@@ -126,6 +126,14 @@
   }
 }
 
+/* The viewport's height less the safe area `#root` is inset by (above). */
+@utility h-app {
+  height: calc(100svh - var(--safe-top) - var(--safe-bottom));
+}
+@utility min-h-app {
+  min-height: calc(100svh - var(--safe-top) - var(--safe-bottom));
+}
+
 /*
  * Font families. `tokens.css` already defines `--font-display`,
  * `--font-body` and `--font-code` on `:root` with the real stacks, so this
@@ -167,6 +175,30 @@
   :root {
     color-scheme: light;
     accent-color: var(--primary);
+  }
+  /*
+   * Safe area. index.html sets `viewport-fit=cover`, so on a notched iPhone
+   * the page runs under the status bar and home indicator wherever no
+   * browser chrome covers them: the iOS app's webview, a home-screen web
+   * app, Safari in landscape. `#root` is inset by the safe area (the body's
+   * background still fills it) — not `body`, whose padding the dialogs'
+   * scroll lock (`react-remove-scroll-bar`) overwrites while one is open,
+   * which slid the page back under the status bar behind every sheet.
+   * Full-height layouts use `h-app` /
+   * `min-h-app` (the viewport less that inset) rather than `h-svh`, and
+   * surfaces `fixed` to a screen edge step in by it themselves. Every inset
+   * is 0 where nothing intrudes (desktop, portrait Safari), so those render
+   * as before.
+   */
+  :root {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+  }
+  #root {
+    padding: var(--safe-top) var(--safe-right) var(--safe-bottom)
+      var(--safe-left);
   }
   .dark {
     color-scheme: dark;

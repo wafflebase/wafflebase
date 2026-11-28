@@ -37,7 +37,7 @@ export default function LoginPage() {
   }, []);
 
   return (
-    <div className="relative min-h-svh bg-[color:var(--wb-bg)] text-[color:var(--wb-ink)] overflow-hidden flex flex-col">
+    <div className="relative min-h-app bg-[color:var(--wb-bg)] text-[color:var(--wb-ink)] overflow-hidden flex flex-col">
       {/* Header — mirrors the homepage NavBar layout for consistent logo
           placement when navigating between / and /login. */}
       <header className="relative z-10 px-4 md:px-12 py-3.5">

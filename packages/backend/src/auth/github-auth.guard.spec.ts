@@ -8,6 +8,7 @@ import {
   parseCliChallenge,
   parseCliNonce,
   parseFetchSite,
+  refusedFetchSite,
 } from './github-auth.guard';
 import { CliAuthStore } from './cli-auth.store';
 
@@ -34,10 +35,12 @@ describe('parseCliNonce', () => {
 });
 
 describe('parseCliAuthMode', () => {
-  it('accepts exactly the two loopback modes', () => {
+  it('accepts exactly the three native modes', () => {
     expect(parseCliAuthMode('cli')).toBe('cli');
     expect(parseCliAuthMode('desktop')).toBe('desktop');
+    expect(parseCliAuthMode('mobile')).toBe('mobile');
     expect(parseCliAuthMode('Desktop')).toBeUndefined();
+    expect(parseCliAuthMode('ios')).toBeUndefined();
     expect(parseCliAuthMode(undefined)).toBeUndefined();
     expect(parseCliAuthMode(['desktop'])).toBeUndefined();
   });
@@ -47,7 +50,9 @@ describe('parseCliChallenge', () => {
   it('accepts a 43-character base64url digest', () => {
     const challenge = 'c'.repeat(43);
     expect(parseCliChallenge(challenge)).toBe(challenge);
-    expect(parseCliChallenge('-_' + 'a'.repeat(41))).toBe('-_' + 'a'.repeat(41));
+    expect(parseCliChallenge('-_' + 'a'.repeat(41))).toBe(
+      '-_' + 'a'.repeat(41),
+    );
   });
 
   it('rejects anything outside the base64url digest vocabulary', () => {
@@ -102,7 +107,8 @@ describe('GitHubAuthGuard.canActivate', () => {
     // trusted, so the cases below that expect one to start need an origin
     // saying so. Loopback is that origin, and it is the one every developer
     // actually runs the flow on.
-    process.env.GITHUB_CALLBACK_URL = 'http://localhost:3000/auth/github/callback';
+    process.env.GITHUB_CALLBACK_URL =
+      'http://localhost:3000/auth/github/callback';
     delete process.env.COOKIE_SECURE;
     superSpy = jest.spyOn(passportProto, 'canActivate').mockReturnValue(true);
   });
@@ -159,11 +165,21 @@ describe('GitHubAuthGuard.canActivate', () => {
 
   it('stores no nonce when the query carries none or a malformed one', () => {
     activate({ mode: 'cli', port: '49152' });
-    expect(createState).toHaveBeenCalledWith('cli', 49152, undefined, undefined);
+    expect(createState).toHaveBeenCalledWith(
+      'cli',
+      49152,
+      undefined,
+      undefined,
+    );
 
     createState.mockClear();
     activate({ mode: 'cli', port: '49152', nonce: 'not-hex&code=evil' });
-    expect(createState).toHaveBeenCalledWith('cli', 49152, undefined, undefined);
+    expect(createState).toHaveBeenCalledWith(
+      'cli',
+      49152,
+      undefined,
+      undefined,
+    );
   });
 
   /**
@@ -173,7 +189,12 @@ describe('GitHubAuthGuard.canActivate', () => {
    */
   it('stores no challenge when the query carries a malformed one', () => {
     activate({ mode: 'cli', port: '49152', challenge: 'short' });
-    expect(createState).toHaveBeenCalledWith('cli', 49152, undefined, undefined);
+    expect(createState).toHaveBeenCalledWith(
+      'cli',
+      49152,
+      undefined,
+      undefined,
+    );
   });
 
   it('mints no CLI state for an out-of-range port', () => {
@@ -254,10 +275,175 @@ describe('GitHubAuthGuard.canActivate', () => {
     });
 
     it('treats an unknown mode as a browser login', () => {
-      const { req } = activate({ mode: 'mobile', port: '51234' });
+      const { req } = activate({ mode: 'tablet', port: '51234' });
 
       expect(createState).not.toHaveBeenCalled();
       expect(req.__oauthState).toMatch(/^web\./);
+    });
+  });
+
+  /**
+   * `?mode=mobile` is the desktop branch for the iOS app, with no loopback
+   * port: its code comes back on the app's URL scheme. That scheme is one
+   * any app may claim, so the nonce and challenge are required at the start
+   * rather than left for the callback to notice.
+   */
+  describe('mode=mobile', () => {
+    const nonce = 'e'.repeat(64);
+    const challenge = 'c'.repeat(43);
+    // What the system browser sends for a start the app handed it; iOS 16.4
+    // (the app's floor) always sends one.
+    const fromApp = { 'sec-fetch-site': 'none' };
+    const activateMobile = (
+      query: Record<string, unknown>,
+      extra: Record<string, unknown> = { __cliConfirmed: true },
+    ) => activate(query, { headers: fromApp, ...extra });
+    const savedMobileSignIn = process.env.WAFFLEBASE_MOBILE_SIGNIN;
+
+    beforeEach(() => {
+      process.env.WAFFLEBASE_MOBILE_SIGNIN = 'true';
+    });
+
+    afterEach(() => {
+      if (savedMobileSignIn === undefined) {
+        delete process.env.WAFFLEBASE_MOBILE_SIGNIN;
+      } else {
+        process.env.WAFFLEBASE_MOBILE_SIGNIN = savedMobileSignIn;
+      }
+    });
+
+    it('binds the mode, nonce and challenge into a state with no port', () => {
+      const { req, res, result } = activateMobile({
+        mode: 'mobile',
+        nonce,
+        challenge,
+      });
+
+      expect(result).toBe(true);
+      expect(createState).toHaveBeenCalledWith(
+        'mobile',
+        undefined,
+        nonce,
+        challenge,
+      );
+      expect(req.__oauthState).toBe('state-token');
+      expect(res.cookie).toHaveBeenCalledWith(
+        'wafflebase_cli_state',
+        'csrf',
+        expect.objectContaining({ httpOnly: true }),
+      );
+    });
+
+    it('ignores a port on a mobile start', () => {
+      activateMobile({ mode: 'mobile', port: '51234', nonce, challenge });
+      expect(createState).toHaveBeenCalledWith(
+        'mobile',
+        undefined,
+        nonce,
+        challenge,
+      );
+    });
+
+    it('refuses a mobile start without a challenge', () => {
+      expect(() => activateMobile({ mode: 'mobile', nonce })).toThrow(
+        /Mobile sign-in requires a nonce and a proof-of-possession/,
+      );
+      expect(() =>
+        activateMobile({ mode: 'mobile', nonce, challenge: 'short' }),
+      ).toThrow(/Mobile sign-in requires/);
+      expect(createState).not.toHaveBeenCalled();
+    });
+
+    it('refuses a mobile start without a nonce', () => {
+      expect(() => activateMobile({ mode: 'mobile', challenge })).toThrow(
+        /Mobile sign-in requires/,
+      );
+      expect(createState).not.toHaveBeenCalled();
+    });
+
+    it('refuses an unconfirmed mobile request instead of a browser login', () => {
+      // The middleware withheld its page (a start some page pointed the
+      // browser at); the app is waiting on its scheme, so a browser login
+      // would only mislead.
+      expect(() =>
+        activateMobile({ mode: 'mobile', nonce, challenge }, {}),
+      ).toThrow(/Start the login from the Wafflebase app/);
+      expect(createState).not.toHaveBeenCalled();
+    });
+
+    it('refuses a mobile start that sends no Sec-Fetch-Site', () => {
+      // Safari before 16.4 sends none, so it cannot say whether another
+      // site navigated it here; the app's iOS floor guarantees the header.
+      expect(() =>
+        activateMobile(
+          { mode: 'mobile', nonce, challenge },
+          { __cliConfirmed: true, headers: {} },
+        ),
+      ).toThrow(/Start the login from the Wafflebase app/);
+      expect(createState).not.toHaveBeenCalled();
+    });
+
+    it('refuses a mobile login navigated in from another site', () => {
+      expect(() =>
+        activateMobile(
+          { mode: 'mobile', nonce, challenge },
+          { __cliConfirmed: true, headers: { 'sec-fetch-site': 'cross-site' } },
+        ),
+      ).toThrow(/Start the login from the Wafflebase app/);
+      expect(createState).not.toHaveBeenCalled();
+    });
+
+    it('refuses a mobile login where the CLI login is refused', () => {
+      process.env.GITHUB_CALLBACK_URL =
+        'http://wafflebase.example.com/auth/github/callback';
+
+      expect(() =>
+        activateMobile({ mode: 'mobile', nonce, challenge }),
+      ).toThrow(/Mobile sign-in requires an https server/);
+      expect(createState).not.toHaveBeenCalled();
+    });
+
+    it('refuses a mobile login navigated in from a sibling subdomain', () => {
+      expect(() =>
+        activateMobile(
+          { mode: 'mobile', nonce, challenge },
+          { __cliConfirmed: true, headers: { 'sec-fetch-site': 'same-site' } },
+        ),
+      ).toThrow(/Start the login from the Wafflebase app/);
+      expect(createState).not.toHaveBeenCalled();
+    });
+
+    it('accepts the same-origin Continue click', () => {
+      const { result } = activateMobile(
+        { mode: 'mobile', nonce, challenge },
+        { __cliConfirmed: true, headers: { 'sec-fetch-site': 'same-origin' } },
+      );
+      expect(result).toBe(true);
+      expect(createState).toHaveBeenCalled();
+    });
+
+    it.each([undefined, '', 'false', '1', 'yes'])(
+      'refuses a mobile start where WAFFLEBASE_MOBILE_SIGNIN is %p',
+      (value) => {
+        if (value === undefined) {
+          delete process.env.WAFFLEBASE_MOBILE_SIGNIN;
+        } else {
+          process.env.WAFFLEBASE_MOBILE_SIGNIN = value;
+        }
+
+        expect(() =>
+          activateMobile({ mode: 'mobile', nonce, challenge }),
+        ).toThrow(
+          /has not enabled sign-in from the Wafflebase app.*WAFFLEBASE_MOBILE_SIGNIN=true/,
+        );
+        expect(createState).not.toHaveBeenCalled();
+      },
+    );
+
+    it('accepts any casing or padding of true', () => {
+      process.env.WAFFLEBASE_MOBILE_SIGNIN = ' TRUE ';
+      activateMobile({ mode: 'mobile', nonce, challenge });
+      expect(createState).toHaveBeenCalled();
     });
   });
 
@@ -673,5 +859,38 @@ describe('parseFetchSite', () => {
     expect(parseFetchSite('  ')).toBeUndefined();
     expect(parseFetchSite([])).toBeUndefined();
     expect(parseFetchSite(42)).toBeUndefined();
+  });
+});
+
+describe('refusedFetchSite', () => {
+  it('returns the verdict a native start is refused for', () => {
+    expect(refusedFetchSite('cross-site')).toBe('cross-site');
+    expect(refusedFetchSite(['Cross-Site', 'none'])).toBe('cross-site');
+    expect(refusedFetchSite('something-new')).toBe('something-new');
+  });
+
+  it('lets a missing header through except on a mobile start', () => {
+    expect(refusedFetchSite(undefined)).toBeUndefined();
+    expect(refusedFetchSite(undefined, 'cli')).toBeUndefined();
+    expect(refusedFetchSite('', 'desktop')).toBeUndefined();
+    expect(refusedFetchSite(undefined, 'mobile')).toBe('missing');
+    expect(refusedFetchSite('', 'mobile')).toBe('missing');
+    expect(refusedFetchSite('none', 'mobile')).toBeUndefined();
+    expect(refusedFetchSite('cross-site', 'mobile')).toBe('cross-site');
+  });
+
+  it('refuses a same-site mobile start but not a same-site cli or desktop one', () => {
+    expect(refusedFetchSite('same-site', 'mobile')).toBe('same-site');
+    expect(refusedFetchSite('Same-Site', 'mobile')).toBe('same-site');
+    expect(refusedFetchSite('same-origin', 'mobile')).toBeUndefined();
+    expect(refusedFetchSite('same-site', 'cli')).toBeUndefined();
+    expect(refusedFetchSite('same-site', 'desktop')).toBeUndefined();
+    expect(refusedFetchSite('same-site')).toBeUndefined();
+  });
+
+  it('lets an allowed or missing verdict through', () => {
+    for (const site of ['none', 'same-origin', 'same-site', undefined, '']) {
+      expect(refusedFetchSite(site)).toBeUndefined();
+    }
   });
 });
