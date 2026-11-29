@@ -9,8 +9,10 @@ import {
 import { IconSend } from "@tabler/icons-react";
 
 import { CHAT_BODY_MAX } from "@/api/chat";
+import { unansweredBotNotices } from "@/app/workspaces/bots/bot-status";
 import { Button } from "@/components/ui/button";
 import type { MentionMember } from "@/components/comments/components/CommentComposer";
+import { extractMentionedUserIds } from "@/components/comments/mentions";
 import { isCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { cn } from "@/lib/utils";
 import { draftStore } from "./draft-store";
@@ -26,6 +28,11 @@ interface ComposerProps {
   /** Sends the body; must not reject (see the component's note). */
   onSend: (body: string) => void | Promise<void>;
   members?: MentionMember[];
+  /**
+   * Bots every message here reaches without a mention (a DM's bots). With
+   * the bots the draft mentions, each that will not answer now says why.
+   */
+  addressedBots?: string[];
   placeholder?: string;
   /** Set when the channel cannot take messages; shown in place of sending. */
   disabledReason?: string;
@@ -60,6 +67,7 @@ export function Composer({
   userId,
   onSend,
   members,
+  addressedBots,
   placeholder = "Message",
   disabledReason,
   waiting = false,
@@ -108,6 +116,11 @@ export function Composer({
   // its `@[name](id)` token, so the limit is checked after that expansion.
   const finalBody = mention.applyMentions(body).trim();
   const tooLong = finalBody.length > CHAT_BODY_MAX;
+  const botNotices = unansweredBotNotices(
+    members,
+    addressedBots,
+    extractMentionedUserIds(finalBody),
+  );
 
   // A different channel, or a different signed-in user, is a different
   // draft. The user is often still loading on the first render, though: text
@@ -190,6 +203,13 @@ export function Composer({
 
   return (
     <div className="@container/composer flex flex-col gap-1.5">
+      {/* Before sending, not after: a bot that will not answer leaves no
+          trace in the conversation, so this is the only place to say so. */}
+      <div aria-live="polite" className="empty:hidden space-y-0.5 text-xs text-muted-foreground">
+        {botNotices.map((notice) => (
+          <p key={notice}>{notice}</p>
+        ))}
+      </div>
       <div
         className={cn(
           "relative flex items-end gap-1 rounded-md border border-input-border bg-background p-1 transition-[color,box-shadow]",

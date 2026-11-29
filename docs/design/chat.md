@@ -519,8 +519,12 @@ model User {
   too (membership + keys), extending `removeMember`'s "a key dies with the
   membership that justified it" to the identity the key belongs to. A deleted
   bot's messages stay, attributed by name.
-- **Where it shows.** Member lists put bots in their own **Bots** group; the
-  mention autocomplete and DM picker include them with the **Bot** label.
+- **Where it shows.** Settings lists bots only under **Bots** (the Members
+  table is people, with a pointer there); a channel's member count says
+  *2 people and 1 bot*. The chat mention autocomplete and DM picker include
+  them with the **Bot** label and, in the `@` list, whether the bot will
+  answer the reader (agent-runner.md § MVP as built); document-comment
+  mentions leave them out, since a comment hands a bot no work yet.
   Bots create no `workspace_member_joined` notification.
 - **Inbox.** A bot's mentions create ordinary `chat_mention` rows; `chat
   inbox` reads them together with DM messages, so the pull needs no new table.

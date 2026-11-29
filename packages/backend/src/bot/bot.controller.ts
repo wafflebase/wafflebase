@@ -53,6 +53,22 @@ export class BotController {
     await this.botService.remove(workspaceId, Number(req.user.id), botId);
   }
 
+  @Delete(':botId/hosts/:apiKeyId')
+  @HttpCode(204)
+  async disconnectHost(
+    @Param('workspaceId') workspaceId: string,
+    @Param('botId', ParseIntPipe) botId: number,
+    @Param('apiKeyId') apiKeyId: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    await this.botService.disconnectHost(
+      workspaceId,
+      Number(req.user.id),
+      botId,
+      apiKeyId,
+    );
+  }
+
   @Post(':botId/pairing-codes')
   async createPairingCode(
     @Param('workspaceId') workspaceId: string,

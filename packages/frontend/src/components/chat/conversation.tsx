@@ -44,6 +44,7 @@ import {
 import { useRovingMessages } from './use-roving-messages';
 import { setOpenChatChannel } from './use-chat-stream';
 import { useMentionableMembers } from './use-mentionable-members';
+import { dmBotIds } from '@/app/workspaces/bots/bot-status';
 
 /** Within this many pixels of the end counts as "at the bottom". */
 const BOTTOM_SLACK_PX = 48;
@@ -108,7 +109,8 @@ export function Conversation({
   const meId = me?.id ?? -1;
   const { data: channels } = useChannels(workspaceId);
   const channel = channels?.find((c) => c.id === channelId);
-  const members = useMentionableMembers(workspaceId, channel);
+  const members = useMentionableMembers(workspaceId, channel, me?.id);
+  const addressedBots = dmBotIds(channel);
   const {
     messages,
     isLoading,
@@ -561,6 +563,7 @@ export function Conversation({
             onSend={send}
             onArrowUpWhenEmpty={editLast}
             members={members}
+            addressedBots={addressedBots}
             placeholder={placeholder}
             autoFocus
             // Until the channel is known, nothing about it can be said.

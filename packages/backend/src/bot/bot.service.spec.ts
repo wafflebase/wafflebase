@@ -352,6 +352,47 @@ describe('BotService', () => {
     });
   });
 
+  describe('disconnectHost', () => {
+    it.each([
+      ['its owner', ALICE],
+      ['a workspace owner', OWNER],
+    ])('lets %s revoke one host key of the bot', async (_who, caller) => {
+      const { service, prisma } = harness();
+      prisma.apiKey.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.disconnectHost('team', caller, BOT, 'key-7');
+
+      expect(prisma.apiKey.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'key-7',
+          workspaceId: WS,
+          createdBy: BOT,
+          revokedAt: null,
+        },
+        data: { revokedAt: expect.any(Date) },
+      });
+      // The bot itself stays: its membership and other hosts are untouched.
+      expect(prisma.workspaceMember.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('answers 404 for a key that is not a live host of this bot', async () => {
+      const { service, prisma } = harness();
+      prisma.apiKey.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.disconnectHost(WS, ALICE, BOT, 'someone-elses-key'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('refuses another ordinary member', async () => {
+      const { service, prisma } = harness();
+      await expect(
+        service.disconnectHost(WS, BOB, BOT, 'key-7'),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(prisma.apiKey.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
   describe('createPairingCode', () => {
     it('stores a ten-minute code for the bot', async () => {
       const { service, prisma } = harness();

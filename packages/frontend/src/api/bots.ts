@@ -93,3 +93,19 @@ export async function createPairingCode(
   await assertOk(res, "Couldn't create a pairing code");
   return res.json();
 }
+
+/**
+ * Disconnects one host: revokes the key it was paired with. The bot and its
+ * other hosts keep running.
+ */
+export async function disconnectHost(
+  workspaceId: string,
+  botId: number,
+  apiKeyId: string,
+): Promise<void> {
+  const res = await fetchWithAuth(
+    `${botsUrl(workspaceId)}/${seg(String(botId))}/hosts/${seg(apiKeyId)}`,
+    { method: 'DELETE' },
+  );
+  await assertOk(res, "Couldn't disconnect the host");
+}

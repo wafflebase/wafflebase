@@ -57,6 +57,7 @@ function setup(
       findUnique: jest.fn().mockResolvedValue({ kind }),
       update: jest.fn().mockResolvedValue({}),
     },
+    apiKey: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     $executeRaw: jest.fn().mockResolvedValue(0),
     $queryRaw: jest.fn(() => {
       const id = claims[Math.min(claim, claims.length - 1)];
@@ -171,6 +172,18 @@ describe('AgentTaskService', () => {
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: BOT },
         data: { botLastSeenAt: anyDate },
+      });
+    });
+
+    // PR review: a host parked on a long wait authenticates once, so its
+    // key's lastUsedAt — what Settings reads per host — must be refreshed
+    // with the bot's, or a listening host reads Offline after a minute.
+    it('records the poll on the polling host too', async () => {
+      const { service, prisma } = setup();
+      await service.next(BOT, 'w1', 0, undefined, 'key-7');
+      expect(prisma.apiKey.updateMany).toHaveBeenCalledWith({
+        where: { id: 'key-7', createdBy: BOT, revokedAt: null },
+        data: { lastUsedAt: anyDate },
       });
     });
 

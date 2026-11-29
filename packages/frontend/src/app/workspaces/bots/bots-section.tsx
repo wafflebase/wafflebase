@@ -1,16 +1,17 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, Fragment, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Copy, Plus, Trash2 } from 'lucide-react';
+import { Monitor, Plus, Trash2 } from 'lucide-react';
 
 import {
   createBot,
-  createPairingCode,
   deleteBot,
+  disconnectHost,
   fetchBots,
   type BotDto,
-  type PairingCode,
+  type BotHost,
 } from '@/api/bots';
+import { isAuthExpiredError } from '@/api/auth';
 import { userFacingError } from '@/api/http-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -34,27 +35,38 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { CLI_DEFAULT_SERVER, apiServer } from '../cli-server';
+import { cn } from '@/lib/utils';
 import {
   BOT_NAME_PATTERN,
   BOTS_SECTION_ID,
-  CONNECT_POLL_MS,
+  botStatus,
   hostStatus,
 } from './bot-status';
+import { ConnectBotDialog } from './connect-bot-dialog';
+import {
+  BOTS_REFRESH_MS,
+  botsQueryKey,
+  useBotsClock,
+} from './use-workspace-bots';
 
-/** The shell line that pairs a server-side host, with `--server` off-default. */
-function serverPairCommand(code: string): string {
-  const server = apiServer();
-  const flag = server === CLI_DEFAULT_SERVER ? '' : ` --server ${server}`;
-  return `wafflebase${flag} agent pair ${code}`;
+/** A host's own line: it has polled, or only redeemed its code so far. */
+function hostLine(
+  host: BotHost,
+  now: number,
+): { text: string; listening: boolean } {
+  if (!host.lastUsedAt)
+    return { text: 'Paired, not listening yet', listening: false };
+  const status = hostStatus(host.lastUsedAt, now);
+  return { text: status.text, listening: status.state === 'listening' };
 }
 
-/** The bot a Connect dialog is open for, and the code it is showing. */
-type Connecting = { botId: number; name: string; code: PairingCode | null };
+/** The host a Disconnect confirmation is open for. */
+type HostToDisconnect = { bot: BotDto; host: BotHost };
 
 /**
  * Workspace settings section for bot members: create one, connect it to a
- * host with a pairing code, see whether a host is listening, delete it.
+ * host with a pairing code, see each host and whether it listens,
+ * disconnect a host, delete the bot.
  *
  * Any member may create a bot; its owner and workspace owners manage it
  * (docs/design/chat.md § Bot Members). `workspaceId` is the real id.
@@ -73,11 +85,13 @@ export function BotsSection({
   onMembersChanged?: () => void;
 }) {
   const queryClient = useQueryClient();
-  const queryKey = ['workspaces', workspaceId, 'bots'];
+  const queryKey = botsQueryKey(workspaceId);
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState('');
-  const [connecting, setConnecting] = useState<Connecting | null>(null);
+  const [connectingId, setConnectingId] = useState<number | null>(null);
   const [botToDelete, setBotToDelete] = useState<BotDto | null>(null);
+  const [hostToDisconnect, setHostToDisconnect] =
+    useState<HostToDisconnect | null>(null);
 
   const {
     data: bots = [],
@@ -85,36 +99,22 @@ export function BotsSection({
     isError,
     refetch,
     isFetching,
+    dataUpdatedAt,
   } = useQuery<BotDto[]>({
     queryKey,
     queryFn: () => fetchBots(workspaceId),
-    // While the Connect dialog waits for a host, re-read every few seconds
-    // and stop once one is listening.
-    refetchInterval: (query) => {
-      if (!connecting) return false;
-      const bot = query.state.data?.find((b) => b.id === connecting.botId);
-      return bot && hostStatus(bot.lastSeenAt).state === 'listening'
-        ? false
-        : CONNECT_POLL_MS;
-    },
+    // Status ages with time: re-read while any bot has a host, and judge it
+    // on a clock that keeps going when a re-read fails.
+    refetchInterval: (query) =>
+      query.state.data?.some((b) => b.hosts.length > 0)
+        ? BOTS_REFRESH_MS
+        : false,
   });
+  const hasHosts = bots.some((b) => b.hosts.length > 0);
+  const tick = useBotsClock(hasHosts);
+  const now = Math.max(dataUpdatedAt, tick);
 
   const canManage = (bot: BotDto) => isOwner || bot.owner?.id === meId;
-
-  const pairMutation = useMutation({
-    mutationFn: (botId: number) => createPairingCode(workspaceId, botId),
-    onSuccess: (code, botId) =>
-      setConnecting((prev) =>
-        prev && prev.botId === botId ? { ...prev, code } : prev,
-      ),
-    onError: (err: Error) =>
-      toast.error(userFacingError(err, "Couldn't create a pairing code")),
-  });
-
-  const openConnect = (bot: { id: number; username: string }) => {
-    setConnecting({ botId: bot.id, name: bot.username, code: null });
-    pairMutation.mutate(bot.id);
-  };
 
   const createMutation = useMutation({
     mutationFn: (botName: string) => createBot(workspaceId, botName),
@@ -123,10 +123,13 @@ export function BotsSection({
       onMembersChanged?.();
       setCreateOpen(false);
       setName('');
-      openConnect(bot);
+      setConnectingId(bot.id);
     },
-    onError: (err: Error) =>
-      toast.error(userFacingError(err, "Couldn't create the bot")),
+    onError: (err: Error) => {
+      // The login redirect is already under way; this would be noise.
+      if (isAuthExpiredError(err)) return;
+      toast.error(userFacingError(err, "Couldn't create the bot"));
+    },
   });
 
   const deleteMutation = useMutation({
@@ -137,18 +140,30 @@ export function BotsSection({
       setBotToDelete(null);
       toast.success('Bot deleted');
     },
-    onError: (err: Error) =>
-      toast.error(userFacingError(err, "Couldn't delete the bot")),
+    onError: (err: Error) => {
+      // The login redirect is already under way; this would be noise.
+      if (isAuthExpiredError(err)) return;
+      toast.error(userFacingError(err, "Couldn't delete the bot"));
+    },
+  });
+
+  const disconnectMutation = useMutation({
+    mutationFn: ({ bot, host }: HostToDisconnect) =>
+      disconnectHost(workspaceId, bot.id, host.apiKeyId),
+    onSuccess: (_void, { bot, host }) => {
+      void queryClient.invalidateQueries({ queryKey });
+      setHostToDisconnect(null);
+      toast.success(`${host.name} disconnected from ${bot.username}`);
+    },
+    onError: (err: Error) => {
+      // The login redirect is already under way; this would be noise.
+      if (isAuthExpiredError(err)) return;
+      toast.error(userFacingError(err, "Couldn't disconnect the host"));
+    },
   });
 
   const trimmed = name.trim();
   const nameValid = BOT_NAME_PATTERN.test(trimmed);
-  const connectingBot = connecting
-    ? bots.find((b) => b.id === connecting.botId)
-    : undefined;
-  const connectStatus = hostStatus(connectingBot?.lastSeenAt ?? null);
-  const code = connecting?.code ?? null;
-  const expired = !!code && new Date(code.expiresAt).getTime() <= Date.now();
 
   return (
     <section id={BOTS_SECTION_ID} className="scroll-mt-4 space-y-2">
@@ -198,57 +213,114 @@ export function BotsSection({
               <TableRow>
                 <TableHead>Name</TableHead>
                 <TableHead>Owner</TableHead>
-                <TableHead>Host</TableHead>
+                <TableHead>Status</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {bots.map((bot) => (
-                <TableRow key={bot.id}>
-                  <TableCell>
-                    <span className="inline-flex items-center gap-2">
-                      {bot.username}
-                      <Badge variant="outline">Bot</Badge>
-                    </span>
-                  </TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {!bot.owner
-                      ? '—'
-                      : bot.owner.id === meId
-                        ? 'You'
-                        : bot.owner.username}
-                  </TableCell>
-                  <TableCell
-                    aria-live="polite"
-                    className="text-sm text-muted-foreground"
-                  >
-                    {hostStatus(bot.lastSeenAt).text}
-                  </TableCell>
-                  <TableCell className="space-x-1 text-right">
-                    {canManage(bot) && (
-                      <>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-label={`Connect ${bot.username}`}
-                          onClick={() => openConnect(bot)}
+              {bots.map((bot) => {
+                const status = botStatus(bot, now);
+                return (
+                  <Fragment key={bot.id}>
+                    <TableRow>
+                      <TableCell>
+                        <span className="inline-flex items-center gap-2">
+                          {bot.username}
+                          <Badge variant="outline">Bot</Badge>
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground">
+                        {!bot.owner
+                          ? '—'
+                          : bot.owner.id === meId
+                            ? 'You'
+                            : bot.owner.username}
+                      </TableCell>
+                      <TableCell
+                        aria-live="polite"
+                        className={cn(
+                          'text-sm',
+                          status.state === 'listening'
+                            ? 'text-success'
+                            : 'text-muted-foreground',
+                        )}
+                      >
+                        {status.text}
+                      </TableCell>
+                      <TableCell className="space-x-1 text-right">
+                        {canManage(bot) && (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Connect ${bot.username}`}
+                              onClick={() => setConnectingId(bot.id)}
+                            >
+                              Connect
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="text-destructive hover:text-destructive"
+                              aria-label={`Delete ${bot.username}`}
+                              onClick={() => setBotToDelete(bot)}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                    {/* One row per paired machine, under its bot: what is
+                    listening, and the one way to cut a machine off. */}
+                    {bot.hosts.map((host) => {
+                      const line = hostLine(host, now);
+                      return (
+                        <TableRow
+                          key={host.apiKeyId}
+                          className="hover:bg-transparent"
                         >
-                          Connect
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-destructive hover:text-destructive"
-                          aria-label={`Delete ${bot.username}`}
-                          onClick={() => setBotToDelete(bot)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
+                          <TableCell className="pl-8">
+                            <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                              <Monitor
+                                className="h-3.5 w-3.5 shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span className="sr-only">Host </span>
+                              {host.name}
+                            </span>
+                          </TableCell>
+                          <TableCell />
+                          <TableCell
+                            className={cn(
+                              'text-sm',
+                              line.listening
+                                ? 'text-success'
+                                : 'text-muted-foreground',
+                            )}
+                          >
+                            {line.text}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {canManage(bot) && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Disconnect ${host.name} from ${bot.username}`}
+                                onClick={() =>
+                                  setHostToDisconnect({ bot, host })
+                                }
+                              >
+                                Disconnect
+                              </Button>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </Fragment>
+                );
+              })}
             </TableBody>
           </Table>
         </div>
@@ -355,85 +427,48 @@ export function BotsSection({
         </DialogContent>
       </Dialog>
 
-      {/* Connect */}
+      <ConnectBotDialog
+        workspaceId={workspaceId}
+        botId={connectingId}
+        onClose={() => setConnectingId(null)}
+      />
+
+      {/* Disconnect a host */}
       <Dialog
-        open={!!connecting}
+        open={!!hostToDisconnect}
         onOpenChange={(open) => {
-          if (!open) setConnecting(null);
+          if (!open) setHostToDisconnect(null);
         }}
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Connect {connecting?.name ?? ''}</DialogTitle>
+            <DialogTitle>
+              Disconnect {hostToDisconnect?.host.name ?? ''}
+            </DialogTitle>
             <DialogDescription>
-              Give this code to the Claude Code session or server that will
-              answer as the bot. It works once.
+              Its key stops working right away, and it can no longer answer as{' '}
+              {hostToDisconnect?.bot.username ?? 'the bot'}. The bot and its
+              other hosts keep running. To use this machine again, connect it
+              with a new code.
             </DialogDescription>
           </DialogHeader>
-          {code ? (
-            <div className="space-y-4">
-              <div className="flex items-center gap-2 rounded-md border bg-muted p-3">
-                <code
-                  aria-label="Pairing code"
-                  className="flex-1 font-mono text-2xl font-semibold tracking-wider"
-                >
-                  {code.code}
-                </code>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-label="Copy pairing code"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(code.code);
-                    toast.success('Pairing code copied');
-                  }}
-                >
-                  <Copy className="h-4 w-4" />
-                </Button>
-              </div>
-              <p className="text-sm text-muted-foreground">
-                {expired
-                  ? 'This code has expired. Get a new one.'
-                  : `Expires at ${new Date(code.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`}
-              </p>
-              <div className="space-y-1">
-                <p className="text-sm">In Claude Code:</p>
-                <pre className="whitespace-pre-wrap rounded-md border bg-muted p-3 font-mono text-xs [overflow-wrap:anywhere]">
-                  {`/wafflebase:listen ${code.code}`}
-                </pre>
-              </div>
-              <div className="space-y-1">
-                <p className="text-sm">On a server:</p>
-                <pre className="whitespace-pre-wrap rounded-md border bg-muted p-3 font-mono text-xs [overflow-wrap:anywhere]">
-                  {serverPairCommand(code.code)}
-                </pre>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-2" aria-busy="true">
-              <Skeleton className="h-12 w-full" />
-              <Skeleton className="h-4 w-1/2" />
-            </div>
-          )}
-          <p className="text-sm">
-            Host:{' '}
-            <span aria-live="polite" className="text-muted-foreground">
-              {connectStatus.text}
-            </span>
-          </p>
           <DialogFooter>
             <Button
               type="button"
               variant="outline"
-              disabled={!connecting || pairMutation.isPending}
+              onClick={() => setHostToDisconnect(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={disconnectMutation.isPending}
               onClick={() =>
-                connecting && pairMutation.mutate(connecting.botId)
+                hostToDisconnect && disconnectMutation.mutate(hostToDisconnect)
               }
             >
-              New code
-            </Button>
-            <Button type="button" onClick={() => setConnecting(null)}>
-              Done
+              Disconnect
             </Button>
           </DialogFooter>
         </DialogContent>

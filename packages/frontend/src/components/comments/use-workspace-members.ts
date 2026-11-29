@@ -6,7 +6,7 @@ import { fetchWorkspace } from "@/api/workspaces";
 import type { MentionMember } from "./components/CommentComposer";
 
 /**
- * Workspace members for the comment `@` mention autocomplete, sourced from
+ * Workspace people for the comment `@` mention autocomplete, sourced from
  * the existing `GET /workspaces/:id` response (no dedicated endpoint). The
  * userId is stringified to match `CommentAuthor.userId`.
  *
@@ -17,7 +17,10 @@ import type { MentionMember } from "./components/CommentComposer";
 export function useWorkspaceMembers(
   workspaceId: string | undefined,
 ): MentionMember[] {
-  return useWorkspaceMembersQuery(workspaceId).members;
+  const { members } = useWorkspaceMembersQuery(workspaceId);
+  // A comment mention hands a bot no work (only chat queues tasks), so
+  // offering one would only produce a mention that goes nowhere.
+  return useMemo(() => members.filter((m) => m.kind !== "bot"), [members]);
 }
 
 /**

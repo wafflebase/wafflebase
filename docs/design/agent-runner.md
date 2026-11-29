@@ -563,7 +563,36 @@ bot". Where it departs from the sections above:
   session and refresh all refuse `kind: "bot"`; a bot authenticates only by
   key.
 - **Not yet:** the headless runner, people pairing, `Any member`, caps, the
-  task log, *Pause all bots*, and a non-owner notice.
+  task log, *Pause all bots*, and a system notice in the thread.
+- **Saying it before sending** (`bot-status.ts` `botReach`). A message that
+  creates no task, or one no host will claim yet, leaves no trace, so the
+  composer says so while the draft is written: for each bot the draft
+  mentions — and, in a DM, the DM's bots — that the reader may not ask
+  (*Only alex can give deck-bot work*), or that no host listens (*offline,
+  it will pick this up*). The `@` list labels each bot *Listening*,
+  *Offline*, *Not connected* or *Owner only*. Chat reads `GET …/bots`
+  (any member may) only when the workspace has a bot, every 30 s.
+  Document-comment mentions leave bots out until comments feed the queue
+  (phase 5).
+- **Hosts are visible and revocable.** Settings → Bots lists each paired
+  host under its bot (from its key's `lastUsedAt`) with *Disconnect*:
+  `DELETE /workspaces/:ws/bots/:botId/hosts/:apiKeyId` revokes that one
+  key (owner or workspace owner; another bot's or a revoked key is 404).
+  A bot with no live host reads *Not connected* whatever polled last.
+- **The connect step, as built.** One moment at a time: a bot already
+  listening opens to *listening* with *Message <bot>* (opens the DM) and
+  mints no code until *Connect another host*; otherwise the dialog shows
+  the one `/wafflebase:listen CODE` line with *Copy*, a countdown, what it
+  needs (plugin, CLI signed in to this server, the setup guide), and —
+  folded under *Pair a script instead* — `agent pair` with a note that no
+  runner ships yet. A host that redeems the code turns it into *Paired,
+  approve in Claude Code*, then *listening on <host>*.
+- **Fewer prompts to listen.** The listen skill runs no `--version` /
+  `agent list` preflight, so a fresh code asks twice (pairing, then the
+  listen consent) and a resume once. Carrying the pairing approval to the
+  first `agent next` was tried and dropped: a hook-held capability that
+  turns an `ask` into an `allow` cannot see tool calls outside its
+  matchers (MCP, Task) in between, nor a pre-exported `WAFFLEBASE_*`.
 
 ## Phases
 

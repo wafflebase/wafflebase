@@ -77,6 +77,17 @@ interface ChannelMembersDialogProps {
   onAddPeople: () => void;
 }
 
+/** "2 people and 1 bot are in this channel.": a bot is never a person. */
+function membersSentence(list: { kind?: "person" | "bot" }[]): string {
+  const bots = list.filter((m) => m.kind === "bot").length;
+  const people = list.length - bots;
+  const parts = [
+    people === 1 ? "1 person" : `${people} people`,
+    ...(bots === 0 ? [] : [bots === 1 ? "1 bot" : `${bots} bots`]),
+  ];
+  return `${parts.join(" and ")} ${list.length === 1 ? "is" : "are"} in this channel.`;
+}
+
 /** Who is in a public or private channel, with Add people and Remove. */
 export function ChannelMembersDialog({
   workspaceId,
@@ -127,9 +138,7 @@ export function ChannelMembersDialog({
           <DialogTitle>Members of #{name}</DialogTitle>
           <DialogDescription>
             {members.data
-              ? list.length === 1
-                ? "1 person is in this channel."
-                : `${list.length} people are in this channel.`
+              ? membersSentence(list)
               : "Everyone in this channel."}
           </DialogDescription>
         </DialogHeader>

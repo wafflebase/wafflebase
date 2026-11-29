@@ -314,6 +314,10 @@ export default function WorkspaceSettings() {
 
   if (!workspace) return null;
 
+  // Bots have their own section, which manages and deletes them.
+  const people = workspace.members.filter((m) => m.user.kind !== "bot");
+  const botCount = workspace.members.length - people.length;
+
   const copyInviteLink = (token: string) => {
     const link = `${window.location.origin}/invite/${token}`;
     navigator.clipboard.writeText(link);
@@ -408,6 +412,20 @@ export default function WorkspaceSettings() {
         <h2 className="text-lg font-semibold">Members</h2>
         <p className="text-sm text-muted-foreground">
           People who have access to this workspace.
+          {botCount > 0 && (
+            <>
+              {" "}
+              {botCount === 1 ? "Its bot is" : `Its ${botCount} bots are`}{" "}
+              listed under{" "}
+              <a
+                href={`#${BOTS_SECTION_ID}`}
+                className="underline underline-offset-4"
+              >
+                Bots
+              </a>
+              .
+            </>
+          )}
         </p>
         <div className="rounded-md border">
           <Table>
@@ -420,16 +438,9 @@ export default function WorkspaceSettings() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {workspace.members.map((member) => (
+              {people.map((member) => (
                 <TableRow key={member.id}>
-                  <TableCell>
-                    <span className="inline-flex items-center gap-2">
-                      {member.user.username}
-                      {member.user.kind === "bot" && (
-                        <Badge variant="outline">Bot</Badge>
-                      )}
-                    </span>
-                  </TableCell>
+                  <TableCell>{member.user.username}</TableCell>
                   {/* Wraps instead of nowrap so a long address cannot push
                       the Actions column off a phone-width screen. */}
                   <TableCell className="text-muted-foreground whitespace-normal [overflow-wrap:anywhere]">

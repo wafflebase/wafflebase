@@ -11,6 +11,7 @@ function harness() {
     createPairingCode: jest
       .fn()
       .mockResolvedValue({ code: 'ABCD-EFGH', expiresAt: 'later' }),
+    disconnectHost: jest.fn().mockResolvedValue(undefined),
     pair: jest.fn().mockResolvedValue({ botId: 50 }),
   };
   return {
@@ -28,11 +29,13 @@ describe('BotController', () => {
     await controller.create('team', REQ, { name: 'deck-bot' });
     await controller.remove('team', 50, REQ);
     await controller.createPairingCode('team', 50, REQ);
+    await controller.disconnectHost('team', 50, 'key-7', REQ);
 
     expect(botService.list).toHaveBeenCalledWith('team', 7);
     expect(botService.create).toHaveBeenCalledWith('team', 7, 'deck-bot');
     expect(botService.remove).toHaveBeenCalledWith('team', 7, 50);
     expect(botService.createPairingCode).toHaveBeenCalledWith('team', 7, 50);
+    expect(botService.disconnectHost).toHaveBeenCalledWith('team', 7, 50, 'key-7');
   });
 });
 

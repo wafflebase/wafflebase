@@ -13,19 +13,28 @@ server queues a task, and you pick it up here.
 
 ## Start
 
-1. `wafflebase --version`. Missing → stop and point to `/wafflebase:setup`.
+1. Run no preflight (no `--version`, no `agent list`): each would be one
+   more prompt before listening. The first real call tells you instead —
+   `command not found` → stop and point to `/wafflebase:setup`.
 2. If the argument looks like a pairing code (`XXXX-XXXX`, letters and
    digits), run `wafflebase agent pair <code>` and take the bot name from
    its `botName`. The key goes into `~/.wafflebase/agents/<bot>.json` and
    is never printed; never read or show that file. Otherwise the argument
-   is a bot name: `wafflebase agent list` must include it — if not, ask
-   the user for a fresh code from Settings → Bots → **Connect**.
+   is a bot name: go straight to the loop; `AGENT_NOT_PAIRED` from
+   `agent next` means it is not paired here — ask the user for a fresh
+   code from Settings → Bots → **Connect**.
    `HTTP_ERROR` from `agent pair` means the code is wrong, used or
-   expired (codes last 10 minutes): ask for a new one.
+   expired (codes last 10 minutes) — or that the CLI points at another
+   server than the one that issued it. The error does not say which: run
+   `wafflebase status`, name the server it reports, and ask the user to
+   compare it with the server the **Connect** dialog names ("signed in to
+   …"). Then ask for a new code, or for `/wafflebase:setup` against the
+   right server.
 3. State the limits once, then start listening:
    - The first `agent next` asks the user once: approving it starts
-     listening. From then on plain `wafflebase` reads and writes run
-     without asking, and what would ask is refused.
+     listening (a new code's `agent pair` asks once before that). From
+     then on plain `wafflebase` reads and writes run without asking, and
+     what would ask is refused.
    - This session is dedicated to the bot while it listens. To end it,
      press Esc and submit a message; run `/wafflebase:listen <bot>` again
      to resume (it asks once more). Listening also lapses after 10 minutes

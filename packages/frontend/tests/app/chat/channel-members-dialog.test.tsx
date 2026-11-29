@@ -99,6 +99,10 @@ describe("ChannelMembersDialog", () => {
     expect(within(row).getByText("Bot")).toBeInTheDocument();
     const person = within(list).getByText("minji").closest("li")!;
     expect(within(person).queryByText("Bot")).toBeNull();
+    // A bot is counted as a bot, never as a person.
+    expect(
+      screen.getByText(`${people.length} people and 1 bot are in this channel.`),
+    ).toBeInTheDocument();
   });
 
   it("offers Remove only where the server allows it, not wherever the caller manages", async () => {
