@@ -86,6 +86,12 @@ async function serverNowHas(client: QueryClient, bots: BotDto[]) {
   await client.invalidateQueries();
 }
 
+/** The listen line, which renders as two unbreakable spans in one <code>. */
+function listenLine(code: string) {
+  return (_: string, el: Element | null) =>
+    el?.tagName === 'CODE' && el.textContent === `/wafflebase:listen ${code}`;
+}
+
 function botRow(name: string): HTMLElement {
   const row = screen.getByText(name).closest('tr');
   if (!row) throw new Error(`No bot row for ${name}`);
@@ -192,7 +198,7 @@ describe('BotsSection', () => {
       name: /Connect helper/,
     });
     expect(
-      await within(connect).findByText('/wafflebase:listen ABCD-EFGH'),
+      await within(connect).findByText(listenLine('ABCD-EFGH')),
     ).toBeTruthy();
     expect(within(connect).getByText('Expires in 10:00.')).toBeTruthy();
     expect(within(connect).getByText(/Wafflebase plugin in Claude Code/)).toBeTruthy();
@@ -224,7 +230,7 @@ describe('BotsSection', () => {
       within(connect).getByRole('button', { name: 'New code' }),
     );
     expect(
-      await within(connect).findByText('/wafflebase:listen WXYZ-2345'),
+      await within(connect).findByText(listenLine('WXYZ-2345')),
     ).toBeTruthy();
 
     // The code is redeemed: paired, waiting for the approval in Claude Code…
@@ -270,7 +276,7 @@ describe('BotsSection', () => {
     });
     await userEvent.click(screen.getByRole('button', { name: 'Connect other' }));
     const next = await screen.findByRole('dialog', { name: /Connect other/ });
-    expect(await within(next).findByText('/wafflebase:listen ABCD-EFGH')).toBeTruthy();
+    expect(await within(next).findByText(listenLine('ABCD-EFGH'))).toBeTruthy();
   });
 
   // Review round 2: a late answer once showed one bot's code under another.
@@ -289,8 +295,8 @@ describe('BotsSection', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Connect other' }));
     const connect = await screen.findByRole('dialog', { name: /Connect other/ });
     answerFirst({ code: 'AAAA-AAAA', expiresAt });
-    expect(await within(connect).findByText('/wafflebase:listen BBBB-BBBB')).toBeTruthy();
-    expect(within(connect).queryByText(/AAAA-AAAA/)).toBeNull();
+    expect(await within(connect).findByText(listenLine('BBBB-BBBB'))).toBeTruthy();
+    expect(within(connect).queryByText(listenLine('AAAA-AAAA'))).toBeNull();
   });
 
   it('opens Connect on a listening bot without minting a code', async () => {
@@ -309,7 +315,7 @@ describe('BotsSection', () => {
       within(connect).getByRole('button', { name: 'Connect another host' }),
     );
     expect(
-      await within(connect).findByText('/wafflebase:listen ABCD-EFGH'),
+      await within(connect).findByText(listenLine('ABCD-EFGH')),
     ).toBeTruthy();
     // A host that listened before resumes by name.
     expect(within(connect).getByText('/wafflebase:listen reviewer')).toBeTruthy();

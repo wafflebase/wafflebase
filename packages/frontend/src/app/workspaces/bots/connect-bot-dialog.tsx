@@ -252,8 +252,11 @@ export function ConnectBotDialog({
         {view === 'code' && code && (
           <div className="space-y-3">
             <div className="flex items-center gap-2 rounded-md border bg-muted py-2 pr-2 pl-3">
-              <code className="min-w-0 flex-1 font-mono text-base font-semibold break-all">
-                {listenLine}
+              {/* Wraps only between the command and the code: a code split
+                  across lines is a code misread. */}
+              <code className="min-w-0 flex-1 font-mono text-base font-semibold">
+                <span className="whitespace-nowrap">/wafflebase:listen</span>{' '}
+                <span className="whitespace-nowrap">{code.code}</span>
               </code>
               <Button
                 type="button"
