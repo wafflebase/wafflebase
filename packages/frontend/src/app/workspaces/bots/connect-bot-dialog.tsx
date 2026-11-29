@@ -237,18 +237,20 @@ export function ConnectBotDialog({
     | 'unknown'
     | 'gone'
     | 'loading' =
-    pairedListening || (listeningNow && !code && !pairMutation.isPending)
-      ? 'listening'
-      : pairedHost
-        ? 'paired'
-        : code
-          ? 'code'
-          : failedFor === botId && !pairMutation.isPending
-            ? 'failed'
-            : !bot && botsFailed && !botsFetching
-              ? 'unknown'
-              : !bot && !botsFetching && !!bots && botsReadAt >= openedAt
-                ? 'gone'
+    // A deletion confirmed by a read after this session opened wins over
+    // everything, a code already on screen included: it can no longer pair.
+    !bot && !botsFetching && !botsFailed && !!bots && botsReadAt >= openedAt
+      ? 'gone'
+      : pairedListening || (listeningNow && !code && !pairMutation.isPending)
+        ? 'listening'
+        : pairedHost
+          ? 'paired'
+          : code
+            ? 'code'
+            : failedFor === botId && !pairMutation.isPending
+              ? 'failed'
+              : !bot && botsFailed && !botsFetching
+                ? 'unknown'
                 : 'loading';
 
   return (

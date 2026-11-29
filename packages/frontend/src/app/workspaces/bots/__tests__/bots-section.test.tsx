@@ -351,6 +351,21 @@ describe('BotsSection', () => {
     expect(await within(connect).findByText(/no longer exists/)).toBeTruthy();
   });
 
+  // PR review: deletion must also replace a code already on screen.
+  it('replaces a shown code once the bot is deleted', async () => {
+    vi.mocked(createPairingCode).mockResolvedValue({
+      code: 'ABCD-EFGH',
+      expiresAt: new Date(NOW + 10 * 60_000).toISOString(),
+    });
+    const client = renderSection([NEVER]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Connect drafter' }));
+    const connect = await screen.findByRole('dialog', { name: /Connect drafter/ });
+    expect(await within(connect).findByText(listenLine('ABCD-EFGH'))).toBeTruthy();
+    await serverNowHas(client, []);
+    expect(await within(connect).findByText(/no longer exists/)).toBeTruthy();
+    expect(within(connect).queryByText(listenLine('ABCD-EFGH'))).toBeNull();
+  });
+
   it('ages a host to Offline without a re-read succeeding', async () => {
     // Capture the status clock's tick instead of faking every timer.
     const ticks: (() => void)[] = [];
