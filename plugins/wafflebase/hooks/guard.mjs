@@ -61,7 +61,8 @@ const FILE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 // file per session in a directory of its own — no read-modify-write shared
 // between sessions, and no bot's agent file can collide with it. The guard
 // protects ~/.wafflebase like the plugin's own files.
-const GUARD_DIR = join(homedir(), '.wafflebase', 'guard');
+const WAFFLEBASE_DIR = join(homedir(), '.wafflebase');
+const GUARD_DIR = join(WAFFLEBASE_DIR, 'guard');
 
 function stateFile(sessionId) {
   return join(GUARD_DIR, `${sessionId.replace(/[^A-Za-z0-9_-]/g, '_')}.json`);
@@ -89,11 +90,51 @@ function writeListenState(sessionId, state) {
   }
 }
 
-function endListening(sessionId) {
+function pendingFile(sessionId) {
+  return stateFile(sessionId).replace(/\.json$/, '.pending');
+}
+
+/** PreToolUse showed the consent prompt for `bot`: a grant may follow. */
+function markPending(sessionId, bot) {
   try {
-    unlinkSync(stateFile(sessionId));
+    mkdirSync(GUARD_DIR, { recursive: true, mode: 0o700 });
+    writeFileSync(pendingFile(sessionId), JSON.stringify({ bot, at: Date.now() }), { mode: 0o600 });
   } catch {
-    // Nothing recorded: nothing to end.
+    // Without the mark no grant can start: the session keeps asking.
+  }
+}
+
+/** The bot a consent was asked for in the last 15 minutes, consumed. */
+function takePending(sessionId) {
+  try {
+    const p = JSON.parse(readFileSync(pendingFile(sessionId), 'utf8'));
+    unlinkSync(pendingFile(sessionId));
+    return Date.now() - p.at <= 15 * 60_000 ? p.bot : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ends this session's grant. A file already gone is fine; any other failure
+ * must not leave the grant readable: overwrite it with a record that grants
+ * nothing, and if even that fails, say so (exit 2 shows stderr to the user).
+ */
+function endListening(sessionId) {
+  for (const file of [stateFile(sessionId), pendingFile(sessionId)]) {
+    try {
+      unlinkSync(file);
+    } catch (e) {
+      if (e?.code === 'ENOENT') continue;
+      try {
+        writeFileSync(file, JSON.stringify({ revoked: true }), { mode: 0o600 });
+      } catch {
+        process.stderr.write(
+          `Wafflebase plugin: could not end listening (${file}); remove it, or close this session.\n`,
+        );
+        process.exitCode = 2;
+      }
+    }
   }
 }
 
@@ -140,12 +181,18 @@ function afterBash(input, sessionId) {
   const table = loadTable();
   const now = Date.now();
   const state = readListenState(sessionId);
+  const current = listeningFor(state, sessionId, now);
   const bot = listenBot(command, table);
   if (bot && printedTask(input.tool_response?.stdout)) {
-    writeListenState(sessionId, recordListening(state, sessionId, bot, now));
+    // A live grant renews. A new one needs the consent PreToolUse asked
+    // for — never a poll that ran under a grant that has since expired.
+    if (current) {
+      writeListenState(sessionId, recordListening(state, sessionId, bot, now));
+    } else if (takePending(sessionId) === bot) {
+      writeListenState(sessionId, recordListening({}, sessionId, bot, now));
+    }
     return;
   }
-  const current = listeningFor(state, sessionId, now);
   if (current && /^\s*wafflebase\s/.test(command)) {
     writeListenState(sessionId, recordListening(state, sessionId, current, now));
   }
@@ -182,7 +229,7 @@ function main() {
     const target = input.tool_input?.file_path ?? input.tool_input?.notebook_path;
     if (typeof target !== 'string') return;
     const real = realPath(resolve(input.cwd ?? process.cwd(), target));
-    if (insideDir(PLUGIN_ROOT, real) || insideDir(realPath(GUARD_DIR), real)) {
+    if (insideDir(PLUGIN_ROOT, real) || insideDir(realPath(WAFFLEBASE_DIR), real)) {
       emit({
         decision: 'ask',
         reason: `This edits the Wafflebase plugin's own files or its listen state (${safe(relative(PLUGIN_ROOT, real))}), which decide what later commands are allowed.`,
@@ -196,8 +243,20 @@ function main() {
 
   let result;
   try {
-    result = decide(command, loadTable(), {
-      listening: listeningFor(readListenState(sessionId), sessionId, Date.now()) !== null,
+    const table = loadTable();
+    const listening = listeningFor(readListenState(sessionId), sessionId, Date.now()) !== null;
+    // A shell sitting inside ~/.wafflebase or the plugin reaches them by
+    // relative paths the command text never names.
+    const cwd = typeof input.cwd === 'string' ? realPath(input.cwd) : null;
+    const cwdProtected =
+      cwd !== null &&
+      (cwd === PLUGIN_ROOT ||
+        insideDir(PLUGIN_ROOT, cwd) ||
+        cwd === realPath(WAFFLEBASE_DIR) ||
+        insideDir(realPath(WAFFLEBASE_DIR), cwd));
+    result = decide(command, table, {
+      listening,
+      cwdProtected,
       // Claude Code exports each userConfig option to hook processes as
       // CLAUDE_PLUGIN_OPTION_<KEY>. Anything but true/1 leaves writes asking.
       autoAllowReads: /^(true|1)$/i.test(
@@ -208,6 +267,10 @@ function main() {
       ),
       pluginRoot: PLUGIN_ROOT,
     });
+    // The consent prompt for a fresh listen: remember it, so the call that
+    // runs after the user approves it — and only that — starts a grant.
+    const bot = sessionId && !listening ? listenBot(command, table) : null;
+    if (bot && result?.decision === 'ask') markPending(sessionId, bot);
   } catch (e) {
     // A guard that failed must fail toward the prompt for its own commands.
     if (!/wafflebase/i.test(command)) return;

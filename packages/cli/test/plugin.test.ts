@@ -1197,6 +1197,44 @@ describe('guard.decide — listen mode', () => {
   });
 });
 
+// CodeRabbit on #1216.
+describe('guard — review follow-ups', () => {
+  type D = { decision: string; reason: string } | null;
+  const off = (cmd: string, opts: Record<string, unknown> = {}) =>
+    guard.decide(cmd, table, opts) as D;
+
+  it('reads a grep pattern on stdin as data, but a wrapper as a call', () => {
+    expect(off('cat notes.txt | grep wafflebase')).toBeNull();
+    expect(off('echo docs delete x | xargs wafflebase')?.decision).toBe('ask');
+    expect(off('echo docs list | nohup wafflebase')?.decision).toBe('ask');
+  });
+
+  it('does not count git diff writing a file as a read', () => {
+    expect(off('git diff --output=plugins/wafflebase/hooks/guard-lib.mjs')?.decision).toBe('ask');
+    expect(off('git grep -O vim x plugins/wafflebase/hooks')?.decision).toBe('ask');
+    expect(off('git diff plugins/wafflebase/hooks/guard-lib.mjs')).toBeNull();
+  });
+
+  it('protects a relative path when the shell sits inside ~/.wafflebase', () => {
+    expect(off('rm agents/deck-bot.json', { cwdProtected: true })?.decision).toBe('ask');
+    expect(off('cat agents/deck-bot.json', { cwdProtected: true })).toBeNull();
+    expect(off('rm notes.txt')).toBeNull();
+  });
+
+  it('never starts a listen through a connection override', () => {
+    expect(guard.listenBot('wafflebase --server https://x.example agent next deck-bot', table)).toBeNull();
+    expect(guard.listenBot('wafflebase --api-key wfb_x agent next deck-bot', table)).toBeNull();
+  });
+
+  it('keeps the two-hour deadline when the bot changes', () => {
+    const NOW = Date.parse('2026-11-28T12:00:00Z');
+    let state = guard.recordListening({}, 's1', 'a-bot', NOW);
+    // Inside the live grant (renewed within its ten-minute window).
+    state = guard.recordListening(state, 's1', 'b-bot', NOW + 5 * 60_000);
+    expect(state.sessions.s1.startedAt).toBe(NOW);
+  });
+});
+
 describe('guard listening state', () => {
   const NOW = Date.parse('2026-11-28T12:00:00Z');
 
@@ -1269,9 +1307,40 @@ describe('hook entry points — listen mode', () => {
   const next = 'wafflebase agent next deck-bot --wait 240';
   const write = 'wafflebase sheets cells set d A1 5';
 
+  it('starts a grant only from a consent asked in PreToolUse', () => {
+    const h = mkdtempSync(join(tmpdir(), 'wb-listen-'));
+    const go = (input: Record<string, unknown>) => {
+      const r = spawnSync(process.execPath, [join(hooks, 'guard.mjs')], {
+        input: JSON.stringify({ session_id: 'S9', ...input }),
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH ?? '', HOME: h },
+      });
+      return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : null;
+    };
+    const cmd = (command: string) => ({ tool_name: 'Bash', tool_input: { command } });
+    // A PostToolUse with no consent before it (an expired grant's poll, or
+    // a call approved for another reason) starts nothing.
+    go({
+      hook_event_name: 'PostToolUse',
+      ...cmd(next),
+      tool_response: { stdout: '{"task": null}', interrupted: false },
+    });
+    expect(go({ hook_event_name: 'PreToolUse', ...cmd(write) }).permissionDecision).toBe('ask');
+    // The consent prompt, then the call that ran: listening.
+    expect(go({ hook_event_name: 'PreToolUse', ...cmd(next) }).permissionDecision).toBe('ask');
+    go({
+      hook_event_name: 'PostToolUse',
+      ...cmd(next),
+      tool_response: { stdout: '{"task": null}', interrupted: false },
+    });
+    expect(go({ hook_event_name: 'PreToolUse', ...cmd(write) }).permissionDecision).toBe('allow');
+    rmSync(h, { recursive: true, force: true });
+  });
+
   it('listens only after an approved agent next ran, until the user types', () => {
     expect(pre(next).permissionDecision).toBe('ask');
     expect(pre(write).permissionDecision).toBe('ask');
+    // (The consent above is pending until a next that ran records it.)
     // A next that printed no task (not paired, failed) starts nothing,
     // and neither does one the user interrupted.
     post(next, '{"error":{"code":"AGENT_NOT_PAIRED"}}');

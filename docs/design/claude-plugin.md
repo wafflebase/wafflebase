@@ -175,11 +175,18 @@ collide with. Another Claude Code session on the same machine is
 unaffected. Every plain `wafflebase` call that ran refreshes it; it lapses
 10 minutes after the last one, and one approval never lasts more than two
 hours however often the loop renews it. It **ends** on
-**UserPromptSubmit** — the loop runs inside one turn, so the user typing
+**UserPromptSubmit** — the loop runs inside one turn, so the user submitting
 anything (Esc, then a message) takes the session back — and on
-**SessionEnd**. Any path through `~/.wafflebase` — the listen state and
+**SessionEnd**; if the record cannot be removed it is overwritten with
+one that grants nothing, and if that fails too the hook exits 2 so the
+user sees it. A new grant needs the consent: PreToolUse leaves a pending
+mark when it asks, and PostToolUse starts a grant only by consuming it, so
+a call approved for another reason (a `--server` override) or a poll that
+outlived an expired grant starts nothing; `--server` / `--api-key` never
+start one. Any path through `~/.wafflebase` — the listen state and
 the bots' keys — is protected like the plugin itself, for Bash and the
-Write tool alike.
+Write tool alike; a Bash command run while the shell's working directory
+(the hook's `cwd`) is inside one of them counts as naming it.
 
 Accepted: the shell-state rule cannot see what an *earlier* command did. A
 `PATH` change made before listening started, while nothing was granted

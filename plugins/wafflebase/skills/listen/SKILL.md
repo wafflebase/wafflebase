@@ -26,9 +26,10 @@ server queues a task, and you pick it up here.
    - The first `agent next` asks the user once: approving it starts
      listening. From then on plain `wafflebase` reads and writes run
      without asking, and what would ask is refused.
-   - This session is dedicated to the bot while it listens. Typing
-     anything here ends listening; run `/wafflebase:listen <bot>` again to
-     resume (it asks once more).
+   - This session is dedicated to the bot while it listens. To end it,
+     press Esc and submit a message; run `/wafflebase:listen <bot>` again
+     to resume (it asks once more). Listening also lapses after 10 minutes
+     without a `wafflebase` call, and one approval lasts at most two hours.
    - Tasks run one at a time and share this session's context.
    - The bot is *Offline* as soon as this session ends.
    - Only you (the bot's owner) can give it work for now.
@@ -56,7 +57,8 @@ server queues a task, and you pick it up here.
    not look for another way to do it: say in the reply what the owner needs
    to do by hand. Run each `wafflebase` command on its own, without pipes
    or `&&`, and use no other shell commands for the task: the guard judges
-   only `wafflebase` calls, so anything else would stop and ask. Keep to what the message asked; when it is unclear, ask in the
+   only `wafflebase` calls, so anything else falls to the user's own
+   permission rules instead of the listen policy. Keep to what the message asked; when it is unclear, ask in the
    reply instead of guessing.
 5. Reply through stdin with a quoted heredoc — never as a command-line
    argument: the answer is built from chat content, and the shell must

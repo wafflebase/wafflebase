@@ -525,7 +525,8 @@ bot". Where it departs from the sections above:
   (last seen under 60 s) holds through a 240 s wait.
 - **Listen mode prompts once.** This replaces § 5's "a write still asks"
   and its `--as-bot` guard row: the first `agent next` asks the member to
-  start listening, and from then until they type in the session, plain
+  start listening, and from then until they submit a message in the
+  session (or 10 idle minutes, or two hours, pass), plain
   `wafflebase` reads and writes run without asking while everything the
   guard would ask about — deletes, replaces, local files, credentials,
   connection overrides, compositions — is *denied*, and the bot reports
@@ -613,7 +614,7 @@ phase 3 is a personal bot with a human watching; phase 4 is always-on.
   the bot — can reach writes the member no longer approves one by one.
   They cannot reach anything the guard denies (deletes, replaces, local
   files, credentials), every write is in the revision history, and the
-  member ends listening by typing in the session.
+  member ends listening by submitting a message in the session.
 - **Policy drift.** The terms can change; the credential table (§ 7) is the
   single place to update, and the runner guard is one function.
 - **Self-declared runner.** The server cannot verify which credential a

@@ -24,16 +24,18 @@ workspace is **denied** (the bot says so in the thread) instead of asked.
 - [x] Tests first (`packages/cli/test/plugin.test.ts`)
 - [x] Guard: a single trailing **quoted** heredoc is literal stdin — strip
       it before splitting; unquoted heredocs stay complex
-- [x] Guard: `agent next|thread|complete` and `agent reply` without a local
-      file are allowed when exact, by default (bot-key, task-scoped)
-- [x] Guard: listening state — `agent next <bot>` records
-      `{sessionId, bot, at}` in `~/.wafflebase/agents/listening.json`; a
-      session is listening for 10 minutes after its last `agent next`
+- [x] ~~Guard: bot task commands allowed by default; listening recorded
+      in a shared `~/.wafflebase/agents/listening.json` on a proposed
+      `agent next`~~ — first cut, **superseded** after self-review round 1
+      (see below): the first `agent next` asks once (the consent), a grant
+      starts in PostToolUse only after that consent, state is one file per
+      session in `~/.wafflebase/guard/`, and it ends when a message is
+      submitted
 - [x] Guard, listening: exact reads and writes allow; destructive, local
       file I/O, connection overrides, env prefixes, never-auto-approve,
       unknown and inexact commands **deny** with a reason the bot relays
-- [x] Shell-state changes ask whenever the guard would otherwise grant
-      without the user's opt-in (bot task commands, listening)
+- [x] Shell-state changes ask whenever the guard would grant without the
+      user's per-call approval (read/write opt-ins, listening)
 - [x] Listen skill, plugin README Safety table, docs page, design docs
 - [x] `pnpm verify:fast`; `/self-review` (3 rounds, bound); PR (no merge)
 
@@ -94,6 +96,24 @@ redesign rather than patching:
       per approval.
 - [x] Tests assert exact decisions instead of `not.toBe('allow')`.
 - Accepted, documented: a shell change made before listening started.
+
+## CodeRabbit on #1216 (all 13 valid)
+
+- [x] A shell inside `~/.wafflebase` or the plugin reaches them by relative
+      paths: the hook's `cwd` now counts as naming them.
+- [x] `… | grep wafflebase` is data: a trailing CLI word is a call only
+      after a runner (`xargs`, `nohup`, `env`, `sudo`, …).
+- [x] `git diff --output=<file>` and `git grep -O` are not reads.
+- [x] A bot change inside a live grant keeps its two-hour deadline.
+- [x] Ending listening: only a missing file counts as done; otherwise the
+      record is overwritten with one that grants nothing, or the hook fails
+      visibly (exit 2).
+- [x] Consent and grant use one rule: no listen through `--server` /
+      `--api-key`, and a new grant needs the consent PreToolUse asked for
+      (a pending mark), so a poll that outlives an expired grant starts
+      nothing.
+- [x] Docs: submit a message to end listening; the 10-minute and two-hour
+      limits; other Bash follows the user's own rules.
 
 ## Review
 

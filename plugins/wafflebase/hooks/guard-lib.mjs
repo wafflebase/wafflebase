@@ -508,6 +508,12 @@ const MENTION = /(?:^|[^\w.-])wafflebase(?![\w/-])|@wafflebase\/cli/i;
  * argument to grep — does not, and the user's own rules decide it:
  * developing this repository names it constantly.
  */
+/** Programs that run their trailing word as a command. */
+const RUNNERS = new Set([
+  'xargs', 'nohup', 'nice', 'timeout', 'env', 'sudo', 'doas', 'chronic',
+  'time', 'watch', 'parallel', 'stdbuf', 'exec', 'command', 'builtin', 'ionice',
+]);
+
 function hasHiddenCall(segments, table, depth = 0) {
   const subcommands = new Set();
   for (const [name, node] of Object.entries(table.root?.children ?? {})) {
@@ -534,9 +540,11 @@ function hasHiddenCall(segments, table, depth = 0) {
       const cli = name === 'wafflebase' || text.toLowerCase() === '@wafflebase/cli';
       if (!cli) continue;
       if (i === words.length - 1) {
-        // `… | xargs wafflebase`: the arguments come from elsewhere. A
-        // path ending in the name (`ls ~/src/wafflebase`) is a directory.
-        if (i > 0 && !text.includes('/')) return true;
+        // `… | xargs wafflebase`: a wrapper runs it with arguments from
+        // elsewhere. Anything else ending in the name — a grep pattern
+        // (`… | grep wafflebase`), a directory — is data.
+        const program = words[0].text.split('/').pop();
+        if (i > 0 && !text.includes('/') && RUNNERS.has(program)) return true;
         continue;
       }
       const next = words[i + 1].text;
@@ -577,6 +585,10 @@ function onlyReads(segments) {
     }
     if (program === 'git') {
       if (!READ_GIT.has(texts.find((t, i) => i > 0 && !t.startsWith('-')) ?? '')) return false;
+      // `--output=<file>` writes; `grep -O` runs a pager program.
+      if (texts.some((t) => /^--output(?:=|$)/.test(t) || /^(?:-O|--open-files-in-pager)/.test(t))) {
+        return false;
+      }
       continue;
     }
     if (!READ_PROGRAMS.has(program)) return false;
@@ -846,7 +858,8 @@ export function decide(fullCommand, table, options = {}) {
   const lexedText = segments.map((ws) => ws.map((w) => w.text).join(' ')).join(' ; ');
   if (
     !onlyReads(segments) &&
-    (touchesPlugin(command, options.pluginRoot) ||
+    (options.cwdProtected ||
+      touchesPlugin(command, options.pluginRoot) ||
       touchesPlugin(lexedText, options.pluginRoot) ||
       segments.some((ws) => ws.some((w) => !w.exact && globHitsPluginFile(w.text))))
   ) {
@@ -925,6 +938,9 @@ export function listenBot(command, table) {
   if (!isPlainCall(command)) return null;
   const { segments } = splitCommand(command);
   const hit = wafflebaseArgs(segments[0]);
+  // The consent prompt never shows for these (judge asks about the
+  // connection instead), so they must never start a grant either.
+  if (connectionOptions(hit.args).length > 0) return null;
   const c = classify(hit.args, table);
   if (!c.known || c.path !== 'agent next') return null;
   const words = hit.args.map((w) => w.text);
@@ -978,9 +994,10 @@ export function recordListening(state, sessionId, bot, now) {
     }
   }
   // A renewal keeps the original start, so LISTEN_MAX_MS bounds the grant.
+  // A bot change inside a live grant keeps its deadline too.
   const prior = state?.sessions?.[sessionId];
   const startedAt =
-    prior?.bot === bot && typeof prior.startedAt === 'number' && listeningFor(state, sessionId, now)
+    typeof prior?.startedAt === 'number' && listeningFor(state, sessionId, now)
       ? prior.startedAt
       : now;
   sessions[sessionId] = { bot, at: now, startedAt };

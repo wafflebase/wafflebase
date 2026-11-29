@@ -58,7 +58,7 @@ Then run `/wafflebase:setup` once to check everything is wired up.
 | Anything that changes the plugin's own files (Bash, Edit or Write); reading them does not ask | Always ask |
 | `wafflebase` commands the plugin does not recognize | Ask |
 | Starting to listen as a bot (the first `agent next` of `/wafflebase:listen`) | Asks once — approving it is the consent |
-| `wafflebase` commands while the session listens, until you type in it again | Plain reads and writes run without asking; every "Always ask" or "Ask" row is **denied** instead, and the bot tells you in the thread to do it yourself |
+| `wafflebase` commands while the session listens — until you submit a message there, 10 minutes pass without a call, or two hours pass | Plain reads and writes run without asking; every "Always ask" or "Ask" row is **denied** instead, and the bot tells you in the thread to do it yourself |
 
 The classification comes from the CLI's own schema
 (`wafflebase schema`), generated into

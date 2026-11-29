@@ -107,7 +107,7 @@ A plugin hook checks every `wafflebase` command Claude runs. By default it asks 
 | A command inside a pipe, `&&` chain, or substitution, or one the plugin doesn't recognize | Asks |
 | Any change to the plugin's own files (reading them does not ask) | Always asks |
 | Starting to listen as a bot ([`/wafflebase:listen`](./bots.md)) | Asks once |
-| `wafflebase` commands while the session listens, until you type in it again | Single reads and writes run; everything that would ask is refused, and the bot tells you in the thread |
+| `wafflebase` commands while the session listens — until you send a message in it, 10 minutes pass without a call, or two hours pass | Single reads and writes run; everything that would ask is refused, and the bot tells you in the thread |
 
 Naming `wafflebase` is not the same as running it: a commit message, a file path or a search pattern that contains the word is left to your own permission rules.
 
