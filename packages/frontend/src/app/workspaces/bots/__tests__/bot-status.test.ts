@@ -161,6 +161,16 @@ describe("connectPollMs", () => {
     expect(connectPollMs(host(recent), true, known, NOW)).toBe(false);
   });
 
+  it("stops for any new host that listens, not only the first", () => {
+    const two = {
+      hosts: [
+        { apiKeyId: "k2", name: "idle", lastUsedAt: null },
+        { apiKeyId: "k3", name: "live", lastUsedAt: recent },
+      ],
+    };
+    expect(connectPollMs(two, true, known, NOW)).toBe(false);
+  });
+
   it("is not stopped by an older host that listens", () => {
     // k1 listens, but it is not the host this code pairs.
     expect(connectPollMs(bot(), true, known, NOW)).toBe(CONNECT_POLL_MS);

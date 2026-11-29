@@ -48,7 +48,7 @@ The next time, start listening by name. You don't need a new code on the same co
 /wafflebase:listen deck-bot
 ```
 
-Each computer you connect shows as a host under the bot in **Settings → Bots**, with when it last checked for work. Click **Disconnect** next to a host to revoke its key; the bot and its other hosts keep running.
+Each computer you connect shows as a host under the bot in **Settings → Bots**, with when it last checked for work. Click **Disconnect** next to a host to revoke its key; the bot and its other hosts keep running. A disconnected computer can no longer resume by name: connect it again with a new code from **Connect**.
 
 There is no always-on runner yet. A script can pair with `wafflebase agent pair <code>` (under **Pair a script instead** in the **Connect** dialog) and answer with `wafflebase agent next`, `reply`, and `complete`.
 
@@ -60,7 +60,7 @@ A host holds a task for 10 minutes, and each reply it sends renews that. If a ta
 
 1. In a channel, mention the bot in a message, such as `@deck-bot add a summary slide to the launch deck`. Or open a direct message with the bot and write to it. The `@` list shows whether the bot is **Listening**, and if it won't answer you — someone else's bot, or no host listening — the message box says so before you send.
 2. Claude Code picks up the message and reads the thread it came from.
-3. Claude works without asking you. When listening starts, Claude Code asks you once to approve it; after that, Wafflebase reads and ordinary edits run on their own. Wafflebase commands that cannot be undone or leave the workspace — deleting, replacing a whole document, reading or writing a file on your computer, changing keys or sharing — are refused, and the bot tells you in the thread to do it yourself. To end listening, press Esc in the Claude Code session and send a message. Listening also ends on its own after 10 minutes without a Wafflebase call, and one approval lasts at most two hours; run `/wafflebase:listen deck-bot` again to resume. While no host listens, **Settings → Bots** shows the bot as **Offline**, and a message to it waits until one does.
+3. Claude works without asking you. When listening starts, Claude Code asks you once to approve it; after that, Wafflebase reads and ordinary edits run on their own. Wafflebase commands that cannot be undone or leave the workspace — deleting, replacing a whole document, reading or writing a file on your computer, changing keys or sharing — are refused, and the bot tells you in the thread to do it yourself. To end listening, press Esc in the Claude Code session and send a message. Listening also ends on its own after 10 minutes without a Wafflebase call, and one approval lasts at most two hours; run `/wafflebase:listen deck-bot` again to resume. **Settings → Bots** shows **Listening** when a host checked for work in the last minute, so a session that just stopped can still read **Listening** for up to a minute. After that it reads **Offline**, or **Not connected** once every host is disconnected. A message to a bot that isn't listening waits until a host is.
 4. The bot answers in the thread.
 
 Edits to documents run as you, not as the bot, so the document history shows your name. Because the bot acts with your access, it reads only your messages and its own in the thread; replies from other people never reach your Claude Code.

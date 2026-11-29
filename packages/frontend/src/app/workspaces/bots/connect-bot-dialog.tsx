@@ -10,6 +10,7 @@ import {
   type BotDto,
   type PairingCode,
 } from '@/api/bots';
+import { isAuthExpiredError } from '@/api/auth';
 import { userFacingError } from '@/api/http-error';
 import { Button } from '@/components/ui/button';
 import {
@@ -94,7 +95,12 @@ export function ConnectBotDialog({
   // would loop), but opening another bot — or this one again — starts over.
   const [failedFor, setFailedFor] = useState<number | null>(null);
 
-  const { data: bots } = useQuery<BotDto[]>({
+  const {
+    data: bots,
+    isError: botsFailed,
+    isFetching: botsFetching,
+    refetch: refetchBots,
+  } = useQuery<BotDto[]>({
     queryKey: botsQueryKey(workspaceId),
     queryFn: () => fetchBots(workspaceId),
     refetchInterval: (query) =>
@@ -124,6 +130,7 @@ export function ConnectBotDialog({
     onError: (err: Error, id) => {
       if (id !== openBotRef.current) return;
       setFailedFor(id);
+      if (isAuthExpiredError(err)) return;
       toast.error(userFacingError(err, "Couldn't create a pairing code"));
     },
   });
@@ -133,11 +140,15 @@ export function ConnectBotDialog({
   const messageBot = (id: number) =>
     dmMutation.mutate([id], {
       onSuccess: (channel) => {
+        // The dialog was dismissed (or moved to another bot) meanwhile.
+        if (openBotRef.current !== id) return;
         onClose();
         navigate(`/w/${workspaceId}/chat/${channel.id}`);
       },
-      onError: (err: Error) =>
-        toast.error(userFacingError(err, "Couldn't open the conversation")),
+      onError: (err: Error) => {
+        if (isAuthExpiredError(err)) return;
+        toast.error(userFacingError(err, "Couldn't open the conversation"));
+      },
     });
 
   // Opening the dialog: a bot nobody listens for gets a code at once; one
@@ -167,9 +178,15 @@ export function ConnectBotDialog({
 
   const now = useNow(!!code);
   const expired = !!code && new Date(code.expiresAt).getTime() <= now;
-  const pairedHost = code
-    ? bot?.hosts.find((h) => knownHosts && !knownHosts.has(h.apiKeyId))
-    : undefined;
+  // Codes minted earlier may have paired hosts too: one that listens wins.
+  const freshHosts = code
+    ? (bot?.hosts.filter((h) => knownHosts && !knownHosts.has(h.apiKeyId)) ??
+      [])
+    : [];
+  const pairedHost =
+    freshHosts.find(
+      (h) => hostStatus(h.lastUsedAt, now).state === 'listening',
+    ) ?? freshHosts[0];
   const pairedListening =
     !!pairedHost &&
     hostStatus(pairedHost.lastUsedAt, now).state === 'listening';
@@ -201,7 +218,13 @@ export function ConnectBotDialog({
   );
 
   // What the dialog is showing, in the order the moments happen.
-  const view: 'listening' | 'paired' | 'code' | 'failed' | 'loading' =
+  const view:
+    | 'listening'
+    | 'paired'
+    | 'code'
+    | 'failed'
+    | 'unknown'
+    | 'loading' =
     pairedListening || (listeningNow && !code && !pairMutation.isPending)
       ? 'listening'
       : pairedHost
@@ -210,7 +233,9 @@ export function ConnectBotDialog({
           ? 'code'
           : failedFor === botId && !pairMutation.isPending
             ? 'failed'
-            : 'loading';
+            : !bot && botsFailed && !botsFetching
+              ? 'unknown'
+              : 'loading';
 
   return (
     <Dialog
@@ -327,6 +352,25 @@ export function ConnectBotDialog({
           <p role="alert" className="rounded-md border p-3 text-sm">
             Couldn't create a pairing code. Try again with New code.
           </p>
+        )}
+
+        {/* The bot list could not be read, so the bot is not known yet (a
+            new bot, right after Create). The table's retry is behind this. */}
+        {view === 'unknown' && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 rounded-md border p-3 text-sm"
+          >
+            <span>Couldn't load this bot.</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void refetchBots()}
+            >
+              Try again
+            </Button>
+          </div>
         )}
 
         {view === 'loading' && (

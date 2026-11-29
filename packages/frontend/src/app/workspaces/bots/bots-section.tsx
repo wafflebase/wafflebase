@@ -11,6 +11,7 @@ import {
   type BotDto,
   type BotHost,
 } from '@/api/bots';
+import { isAuthExpiredError } from '@/api/auth';
 import { userFacingError } from '@/api/http-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -107,8 +108,11 @@ export function BotsSection({
       setName('');
       setConnectingId(bot.id);
     },
-    onError: (err: Error) =>
-      toast.error(userFacingError(err, "Couldn't create the bot")),
+    onError: (err: Error) => {
+      // The login redirect is already under way; this would be noise.
+      if (isAuthExpiredError(err)) return;
+      toast.error(userFacingError(err, "Couldn't create the bot"));
+    },
   });
 
   const deleteMutation = useMutation({
@@ -119,8 +123,11 @@ export function BotsSection({
       setBotToDelete(null);
       toast.success('Bot deleted');
     },
-    onError: (err: Error) =>
-      toast.error(userFacingError(err, "Couldn't delete the bot")),
+    onError: (err: Error) => {
+      // The login redirect is already under way; this would be noise.
+      if (isAuthExpiredError(err)) return;
+      toast.error(userFacingError(err, "Couldn't delete the bot"));
+    },
   });
 
   const disconnectMutation = useMutation({
@@ -131,8 +138,11 @@ export function BotsSection({
       setHostToDisconnect(null);
       toast.success(`${host.name} disconnected from ${bot.username}`);
     },
-    onError: (err: Error) =>
-      toast.error(userFacingError(err, "Couldn't disconnect the host")),
+    onError: (err: Error) => {
+      // The login redirect is already under way; this would be noise.
+      if (isAuthExpiredError(err)) return;
+      toast.error(userFacingError(err, "Couldn't disconnect the host"));
+    },
   });
 
   const trimmed = name.trim();

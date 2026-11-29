@@ -25,8 +25,11 @@ server queues a task, and you pick it up here.
    code from Settings → Bots → **Connect**.
    `HTTP_ERROR` from `agent pair` means the code is wrong, used or
    expired (codes last 10 minutes) — or that the CLI points at another
-   server than the one that issued it. Name the server from the error and
-   ask for a new code, or for `/wafflebase:setup` against the right server.
+   server than the one that issued it. The error does not say which: run
+   `wafflebase status`, name the server it reports, and ask the user to
+   compare it with the server the **Connect** dialog names ("signed in to
+   …"). Then ask for a new code, or for `/wafflebase:setup` against the
+   right server.
 3. State the limits once, then start listening:
    - The first `agent next` asks the user once: approving it starts
      listening (a new code's `agent pair` asks once before that). From

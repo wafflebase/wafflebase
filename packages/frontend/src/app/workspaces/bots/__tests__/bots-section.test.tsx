@@ -299,6 +299,50 @@ describe('BotsSection', () => {
     expect(within(connect).queryByText(listenLine('AAAA-AAAA'))).toBeNull();
   });
 
+  // PR review: a DM answered after the dialog was dismissed must not
+  // close another bot's dialog and navigate away.
+  it('ignores a Message answer once its dialog is dismissed', async () => {
+    let answer!: (c: { id: string }) => void;
+    vi.mocked(openDm).mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve as never)),
+    );
+    vi.mocked(createPairingCode).mockResolvedValue({
+      code: 'ABCD-EFGH',
+      expiresAt: new Date(NOW + 10 * 60_000).toISOString(),
+    });
+    renderSection([LISTENING, bot(14, 'other', null)]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Connect reviewer' }));
+    const first = await screen.findByRole('dialog', { name: /Connect reviewer/ });
+    await userEvent.click(within(first).getByRole('button', { name: 'Message reviewer' }));
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByRole('button', { name: 'Connect other' }));
+    await screen.findByRole('dialog', { name: /Connect other/ });
+    answer({ id: 'dm-1' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByRole('dialog', { name: /Connect other/ })).toBeTruthy();
+    expect(screen.queryByText('Chat opened')).toBeNull();
+  });
+
+  it('offers a retry when the bot it opened for cannot be read', async () => {
+    renderSection([]);
+    await screen.findByText(/No bots yet/);
+    vi.mocked(createBot).mockResolvedValue(bot(20, 'helper', null));
+    vi.mocked(fetchBots).mockRejectedValue(new Error('down'));
+    await userEvent.click(screen.getByRole('button', { name: /New bot/ }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText('Bot name'), 'helper');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+    const connect = await screen.findByRole('dialog', { name: /Connect/ });
+    expect(await within(connect).findByText("Couldn't load this bot.")).toBeTruthy();
+    vi.mocked(fetchBots).mockResolvedValue([bot(20, 'helper', null)]);
+    vi.mocked(createPairingCode).mockResolvedValue({
+      code: 'ABCD-EFGH',
+      expiresAt: new Date(NOW + 10 * 60_000).toISOString(),
+    });
+    await userEvent.click(within(connect).getByRole('button', { name: 'Try again' }));
+    expect(await within(connect).findByText(listenLine('ABCD-EFGH'))).toBeTruthy();
+  });
+
   it('opens Connect on a listening bot without minting a code', async () => {
     vi.mocked(createPairingCode).mockResolvedValue({
       code: 'ABCD-EFGH',

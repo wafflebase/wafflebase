@@ -150,8 +150,11 @@ export function connectPollMs(
   now: number = Date.now(),
 ): number | false {
   if (!hasCode) return false;
-  const fresh = bot?.hosts.find((h) => !knownHosts?.has(h.apiKeyId));
-  return fresh && hostStatus(fresh.lastUsedAt, now).state === "listening"
-    ? false
-    : CONNECT_POLL_MS;
+  // Any host this dialog's codes paired that listens ends the wait.
+  const listening = bot?.hosts.some(
+    (h) =>
+      !knownHosts?.has(h.apiKeyId) &&
+      hostStatus(h.lastUsedAt, now).state === "listening",
+  );
+  return listening ? false : CONNECT_POLL_MS;
 }
