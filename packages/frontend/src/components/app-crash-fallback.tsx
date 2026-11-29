@@ -23,7 +23,7 @@ export function AppCrashFallback({ error }: { error?: unknown }) {
   const chunk = isChunkLoadError(error);
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-6 text-center text-foreground">
+    <div className="flex min-h-app flex-col items-center justify-center gap-4 bg-background px-6 text-center text-foreground">
       <h1 className="text-lg font-semibold">
         {chunk ? "Couldn't finish loading" : "Something went wrong"}
       </h1>

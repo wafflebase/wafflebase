@@ -51,7 +51,7 @@ export function MarketingPage({
   const workspacePath = first ? `/w/${first.slug}` : null;
 
   return (
-    <div className="flex min-h-screen flex-col bg-[color:var(--wb-bg)]">
+    <div className="flex min-h-app flex-col bg-[color:var(--wb-bg)]">
       <NavBar workspacePath={workspacePath} signInTo={signInTo} />
       <main className="flex-1">{children}</main>
       <Footer />

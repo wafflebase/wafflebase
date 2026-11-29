@@ -17,6 +17,7 @@ Total archived tasks: 685
 | api key setup flow (2026-11-28) | [20261128-api-key-setup-flow-todo.md](./2026/11/20261128-api-key-setup-flow-todo.md) | [20261128-api-key-setup-flow-lessons.md](./2026/11/20261128-api-key-setup-flow-lessons.md) |
 | board text edit focus (2026-11-28) | [20261128-board-text-edit-focus-todo.md](./2026/11/20261128-board-text-edit-focus-todo.md) | [20261128-board-text-edit-focus-lessons.md](./2026/11/20261128-board-text-edit-focus-lessons.md) |
 | chat ui polish (2026-11-28) | [20261128-chat-ui-polish-todo.md](./2026/11/20261128-chat-ui-polish-todo.md) | [20261128-chat-ui-polish-lessons.md](./2026/11/20261128-chat-ui-polish-lessons.md) |
+| ios mobile shell (2026-11-28) | [20261128-ios-mobile-shell-todo.md](./2026/11/20261128-ios-mobile-shell-todo.md) | [20261128-ios-mobile-shell-lessons.md](./2026/11/20261128-ios-mobile-shell-lessons.md) |
 | listen without prompts (2026-11-28) | [20261128-listen-without-prompts-todo.md](./2026/11/20261128-listen-without-prompts-todo.md) | [20261128-listen-without-prompts-lessons.md](./2026/11/20261128-listen-without-prompts-lessons.md) |
 | workspace bots (2026-11-28) | [20261128-workspace-bots-todo.md](./2026/11/20261128-workspace-bots-todo.md) | [20261128-workspace-bots-lessons.md](./2026/11/20261128-workspace-bots-lessons.md) |
 | instruction context budget (2026-11-27) | [20261127-instruction-context-budget-todo.md](./2026/11/20261127-instruction-context-budget-todo.md) | [20261127-instruction-context-budget-lessons.md](./2026/11/20261127-instruction-context-budget-lessons.md) |
