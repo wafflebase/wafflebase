@@ -247,6 +247,30 @@ export class BotService {
   }
 
   /**
+   * Disconnect one host: revoke the key that pairing minted for it. The bot
+   * and its other hosts keep running; the host's next call answers 401,
+   * which the CLI reports as "disconnected or deleted". A key of another
+   * bot, of a person, or one already revoked answers 404 alike.
+   */
+  async disconnectHost(
+    idOrSlug: string,
+    userId: number,
+    botId: number,
+    apiKeyId: string,
+  ): Promise<void> {
+    const { workspaceId, bot } = await this.manageableBot(
+      idOrSlug,
+      userId,
+      botId,
+    );
+    const { count } = await this.prisma.apiKey.updateMany({
+      where: { id: apiKeyId, workspaceId, createdBy: bot.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    if (count === 0) throw new NotFoundException('Host not found');
+  }
+
+  /**
    * A single-use code that pairs one host with the bot (`POST /auth/pair`).
    * A new code revokes nothing: earlier codes run out on their own, and the
    * hosts already paired keep running.

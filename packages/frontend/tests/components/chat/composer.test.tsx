@@ -341,4 +341,40 @@ describe("Composer", () => {
       expect(hint()).toHaveClass("pointer-coarse:hidden");
     });
   });
+
+  it("says before sending that a mentioned bot will not answer now", async () => {
+    const offline = {
+      userId: "9",
+      username: "helper",
+      kind: "bot" as const,
+      reach: {
+        label: "Offline",
+        tone: "muted" as const,
+        notice: "helper is offline. It will pick this up when its host listens again.",
+      },
+    };
+    render(<Composer channelId="c1" onSend={vi.fn()} members={[offline]} />);
+    const notice = /helper is offline/;
+    fireEvent.change(combo(), { target: { value: "hi @hel", selectionStart: 7 } });
+    expect(screen.queryByText(notice)).toBeNull();
+    fireEvent.mouseDown(await screen.findByRole("option", { name: /helper/ }));
+    expect(screen.getByText(notice).closest("[aria-live='polite']")).toBeTruthy();
+  });
+
+  it("speaks for a DM's bot without a mention", () => {
+    const theirs = {
+      userId: "9",
+      username: "helper",
+      kind: "bot" as const,
+      reach: {
+        label: "Owner only",
+        tone: "muted" as const,
+        notice: "Only alex can give helper work, so it won't answer you.",
+      },
+    };
+    render(
+      <Composer channelId="c1" onSend={vi.fn()} members={[theirs]} addressedBots={["9"]} />,
+    );
+    expect(screen.getByText(/Only alex can give helper work/)).toBeTruthy();
+  });
 });

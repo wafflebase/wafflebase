@@ -21,11 +21,14 @@ server queues a task, and you pick it up here.
    is a bot name: `wafflebase agent list` must include it — if not, ask
    the user for a fresh code from Settings → Bots → **Connect**.
    `HTTP_ERROR` from `agent pair` means the code is wrong, used or
-   expired (codes last 10 minutes): ask for a new one.
+   expired (codes last 10 minutes) — or that the CLI points at another
+   server than the one that issued it. Name the server from the error and
+   ask for a new code, or for `/wafflebase:setup` against the right server.
 3. State the limits once, then start listening:
-   - The first `agent next` asks the user once: approving it starts
-     listening. From then on plain `wafflebase` reads and writes run
-     without asking, and what would ask is refused.
+   - Listening takes one approval: pairing with a code asks once and
+     that covers the first `agent next`; a bot paired earlier asks once
+     at its first `agent next`. From then on plain `wafflebase` reads
+     and writes run without asking, and what would ask is refused.
    - This session is dedicated to the bot while it listens. To end it,
      press Esc and submit a message; run `/wafflebase:listen <bot>` again
      to resume (it asks once more). Listening also lapses after 10 minutes

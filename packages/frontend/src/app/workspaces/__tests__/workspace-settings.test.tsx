@@ -681,18 +681,19 @@ describe("WorkspaceSettings bots", () => {
     vi.clearAllMocks();
   });
 
-  it("labels a bot in the Members table", async () => {
+  it("keeps bots out of the Members table and points to Bots", async () => {
     renderAs(OWNER.user.id, [], [], undefined, {
       ...WORKSPACE,
       members: [...WORKSPACE.members, BOT_MEMBER],
     });
 
-    await waitFor(() =>
-      expect(
-        within(memberRow(BOT_MEMBER.user.email)).getByText("Bot"),
-      ).toBeTruthy(),
-    );
-    expect(within(memberRow(MEMBER.user.email)).queryByText("Bot")).toBeNull();
+    await screen.findByText(MEMBER.user.email);
+    // Its synthetic address and a second delete path stay out of sight.
+    expect(screen.queryByText(BOT_MEMBER.user.email)).toBeNull();
+    const note = screen.getByText(/Its bot is listed under/);
+    expect(
+      within(note).getByRole("link", { name: "Bots" }).getAttribute("href"),
+    ).toBe("#bots");
   });
 
   it("lists the Bots section in the index, between API keys and Data sources", async () => {

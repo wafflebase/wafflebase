@@ -4,13 +4,14 @@ import type { ChannelSummary } from "@/api/chat";
 import { useMentionableMembers } from "@/components/chat/use-mentionable-members";
 
 const useChannelMembers = vi.fn();
+const useWorkspaceBots = vi.fn();
+let workspaceMembers: { userId: string; username: string; kind?: "bot" }[] = [];
 
 vi.mock("@/components/comments/use-workspace-members", () => ({
-  useWorkspaceMembers: () => [
-    { userId: "1", username: "me" },
-    { userId: "2", username: "insider" },
-    { userId: "3", username: "outsider" },
-  ],
+  useWorkspaceMembersQuery: () => ({ members: workspaceMembers }),
+}));
+vi.mock("@/app/workspaces/bots/use-workspace-bots", () => ({
+  useWorkspaceBots: (...args: unknown[]) => useWorkspaceBots(...args),
 }));
 vi.mock("@/components/chat/use-chat", () => ({
   useChannelMembers: (...args: unknown[]) => useChannelMembers(...args),
@@ -40,6 +41,13 @@ const names = (members: { username: string }[]) =>
   members.map((m) => m.username);
 
 beforeEach(() => {
+  workspaceMembers = [
+    { userId: "1", username: "me" },
+    { userId: "2", username: "insider" },
+    { userId: "3", username: "outsider" },
+  ];
+  useWorkspaceBots.mockReset();
+  useWorkspaceBots.mockReturnValue({ bots: undefined, readAt: 0 });
   useChannelMembers.mockReset();
   useChannelMembers.mockReturnValue({
     data: [
@@ -92,8 +100,45 @@ describe("useMentionableMembers", () => {
       renderHook(() => useMentionableMembers("w1", undefined)).result.current,
     ).toEqual([]);
     expect(
-      renderHook(() => useMentionableMembers("w1", channel({ kind: "private" })))
-        .result.current,
+      renderHook(() =>
+        useMentionableMembers("w1", channel({ kind: "private" })),
+      ).result.current,
     ).toEqual([]);
+  });
+
+  it("asks for the bots only when the workspace has one, and says if each will answer", () => {
+    expect(
+      renderHook(() =>
+        useMentionableMembers("w1", channel({ kind: "public" }), 1),
+      ),
+    ).toBeTruthy();
+    expect(useWorkspaceBots).toHaveBeenLastCalledWith("w1", false);
+
+    workspaceMembers = [
+      ...workspaceMembers,
+      { userId: "9", username: "deck-bot", kind: "bot" },
+    ];
+    useWorkspaceBots.mockReturnValue({
+      readAt: 0,
+      bots: [
+        {
+          id: 9,
+          username: "deck-bot",
+          photo: null,
+          invokers: "owner",
+          owner: { id: 2, username: "insider" },
+          createdAt: "2026-11-01T00:00:00.000Z",
+          lastSeenAt: null,
+          hosts: [],
+        },
+      ],
+    });
+    const { result } = renderHook(() =>
+      useMentionableMembers("w1", channel({ kind: "public" }), 1),
+    );
+    expect(useWorkspaceBots).toHaveBeenLastCalledWith("w1", true);
+    const deckBot = result.current.find((m) => m.userId === "9");
+    expect(deckBot?.reach?.label).toBe("Owner only");
+    expect(result.current.find((m) => m.userId === "2")?.reach).toBeUndefined();
   });
 });

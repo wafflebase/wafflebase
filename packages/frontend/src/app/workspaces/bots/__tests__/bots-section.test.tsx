@@ -2,14 +2,17 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 import {
   createBot,
   createPairingCode,
   deleteBot,
+  disconnectHost,
   fetchBots,
   type BotDto,
 } from '@/api/bots';
+import { openDm } from '@/api/chat';
 import { BotsSection } from '../bots-section';
 import { hostStatus } from '../bot-status';
 
@@ -22,7 +25,10 @@ vi.mock('@/api/bots', () => ({
   createBot: vi.fn(),
   deleteBot: vi.fn(),
   createPairingCode: vi.fn(),
+  disconnectHost: vi.fn(),
 }));
+
+vi.mock('@/api/chat', () => ({ openDm: vi.fn() }));
 
 const NOW = new Date('2026-11-28T12:00:00.000Z').getTime();
 const ME = 1;
@@ -41,7 +47,10 @@ function bot(
     owner: { id: ownerId, username: ownerId === ME ? 'me' : 'someone' },
     createdAt: '2026-11-01T00:00:00.000Z',
     lastSeenAt,
-    hosts: [],
+    // A bot that ever polled has the host that did.
+    hosts: lastSeenAt
+      ? [{ apiKeyId: `key-${id}`, name: `${username}-mac`, lastUsedAt: lastSeenAt }]
+      : [],
   };
 }
 
@@ -55,11 +64,26 @@ function renderSection(bots: BotDto[], isOwner = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  render(
     <QueryClientProvider client={client}>
-      <BotsSection workspaceId="ws-1" meId={ME} isOwner={isOwner} />
+      <MemoryRouter initialEntries={['/w/ws-1/settings']}>
+        <Routes>
+          <Route
+            path="/w/:ws/settings"
+            element={<BotsSection workspaceId="ws-1" meId={ME} isOwner={isOwner} />}
+          />
+          <Route path="/w/:ws/chat/:channelId" element={<p>Chat opened</p>} />
+        </Routes>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
+}
+
+/** The bots the server answers from now on, re-read at once. */
+async function serverNowHas(client: QueryClient, bots: BotDto[]) {
+  vi.mocked(fetchBots).mockResolvedValue(bots);
+  await client.invalidateQueries();
 }
 
 function botRow(name: string): HTMLElement {
@@ -128,13 +152,13 @@ describe('BotsSection', () => {
     expect(await screen.findByText(/No bots yet/)).toBeTruthy();
   });
 
-  it('creates a bot, then shows its pairing code and both ways to use it', async () => {
+  it('creates a bot, then shows the one line to run and what it needs', async () => {
     vi.mocked(createBot).mockResolvedValue(bot(20, 'helper', null));
     vi.mocked(createPairingCode).mockResolvedValue({
       code: 'ABCD-EFGH',
       expiresAt: new Date(NOW + 10 * 60_000).toISOString(),
     });
-    renderSection([]);
+    const client = renderSection([]);
 
     await userEvent.click(
       await screen.findByRole('button', { name: /New bot/ }),
@@ -152,6 +176,7 @@ describe('BotsSection', () => {
     expect(within(dialog).getByText('Available with team bots')).toBeTruthy();
 
     await userEvent.type(within(dialog).getByLabelText('Bot name'), 'helper');
+    vi.mocked(fetchBots).mockResolvedValue([bot(20, 'helper', null)]);
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Create' }),
     );
@@ -166,21 +191,30 @@ describe('BotsSection', () => {
     const connect = await screen.findByRole('dialog', {
       name: /Connect helper/,
     });
-    expect(within(connect).getByText('ABCD-EFGH')).toBeTruthy();
     expect(
-      within(connect).getByText('/wafflebase:listen ABCD-EFGH'),
+      await within(connect).findByText('/wafflebase:listen ABCD-EFGH'),
     ).toBeTruthy();
+    expect(within(connect).getByText('Expires in 10:00.')).toBeTruthy();
+    expect(within(connect).getByText(/Wafflebase plugin in Claude Code/)).toBeTruthy();
     expect(
-      within(connect).getByText(
-        /wafflebase( --server \S+)? agent pair ABCD-EFGH/,
-      ),
-    ).toBeTruthy();
-    expect(within(connect).getByText(/Expires/)).toBeTruthy();
+      within(connect).getByRole('link', { name: /Setup guide/ }).getAttribute('href'),
+    ).toBe('https://wafflebase.io/docs/developers/bots');
+    // Scripts are folded away and say no runner ships yet.
+    expect(within(connect).getByText('Pair a script instead')).toBeTruthy();
     expect(
-      within(connect)
-        .getByText('Not connected')
-        .closest("[aria-live='polite']"),
+      within(connect).getByText(/wafflebase( --server \S+)? agent pair ABCD-EFGH/),
     ).toBeTruthy();
+    expect(within(connect).getByText(/no always-on runner yet/)).toBeTruthy();
+
+    // Copy takes the whole line and says so on the button.
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    await userEvent.click(within(connect).getByRole('button', { name: 'Copy' }));
+    expect(writeText).toHaveBeenCalledWith('/wafflebase:listen ABCD-EFGH');
+    expect(await within(connect).findByRole('button', { name: 'Copied' })).toBeTruthy();
 
     vi.mocked(createPairingCode).mockResolvedValue({
       code: 'WXYZ-2345',
@@ -189,7 +223,74 @@ describe('BotsSection', () => {
     await userEvent.click(
       within(connect).getByRole('button', { name: 'New code' }),
     );
-    expect(await within(connect).findByText('WXYZ-2345')).toBeTruthy();
+    expect(
+      await within(connect).findByText('/wafflebase:listen WXYZ-2345'),
+    ).toBeTruthy();
+
+    // The code is redeemed: paired, waiting for the approval in Claude Code…
+    const paired = {
+      ...bot(20, 'helper', null),
+      hosts: [{ apiKeyId: 'key-new', name: 'MacBook', lastUsedAt: null }],
+    };
+    await serverNowHas(client, [paired]);
+    expect(
+      await within(connect).findByText(/Paired with MacBook\. Waiting for it to start listening/),
+    ).toBeTruthy();
+    // …then listening, and the next step is to talk to it.
+    const seen = new Date(NOW - 1_000).toISOString();
+    await serverNowHas(client, [
+      { ...paired, lastSeenAt: seen, hosts: [{ ...paired.hosts[0], lastUsedAt: seen }] },
+    ]);
+    expect(
+      await within(connect).findByText('helper is listening on MacBook.'),
+    ).toBeTruthy();
+    vi.mocked(openDm).mockResolvedValue({ id: 'dm-1' } as never);
+    await userEvent.click(
+      within(connect).getByRole('button', { name: 'Message helper' }),
+    );
+    await waitFor(() => expect(vi.mocked(openDm)).toHaveBeenCalledWith('ws-1', [20]));
+    expect(await screen.findByText('Chat opened')).toBeTruthy();
+  });
+
+  it('opens Connect on a listening bot without minting a code', async () => {
+    vi.mocked(createPairingCode).mockResolvedValue({
+      code: 'ABCD-EFGH',
+      expiresAt: new Date(NOW + 10 * 60_000).toISOString(),
+    });
+    renderSection([LISTENING]);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Connect reviewer' }),
+    );
+    const connect = await screen.findByRole('dialog', { name: /Connect reviewer/ });
+    expect(within(connect).getByText('reviewer is listening.')).toBeTruthy();
+    expect(vi.mocked(createPairingCode)).not.toHaveBeenCalled();
+    await userEvent.click(
+      within(connect).getByRole('button', { name: 'Connect another host' }),
+    );
+    expect(
+      await within(connect).findByText('/wafflebase:listen ABCD-EFGH'),
+    ).toBeTruthy();
+    // A host that listened before resumes by name.
+    expect(within(connect).getByText('/wafflebase:listen reviewer')).toBeTruthy();
+  });
+
+  it('lists each host under its bot and disconnects one after asking', async () => {
+    vi.mocked(disconnectHost).mockResolvedValue(undefined);
+    renderSection([OFFLINE]);
+    const host = await screen.findByText('triager-mac');
+    const row = host.closest('tr')!;
+    expect(within(row).getByText('Offline · last seen 5 min ago')).toBeTruthy();
+
+    await userEvent.click(
+      within(row).getByRole('button', { name: 'Disconnect triager-mac from triager' }),
+    );
+    expect(vi.mocked(disconnectHost)).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole('dialog', { name: /Disconnect triager-mac/ });
+    expect(within(dialog).getByText(/other hosts keep running/)).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }));
+    await waitFor(() =>
+      expect(vi.mocked(disconnectHost)).toHaveBeenCalledWith('ws-1', OFFLINE.id, 'key-12'),
+    );
   });
 
   it('refuses a name the server would', async () => {

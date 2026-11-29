@@ -50,7 +50,7 @@ export function MentionListbox({
           id={id}
           role="listbox"
           aria-label="Mention suggestions"
-          className="absolute bottom-full left-0 z-50 mb-1 max-h-48 w-56 overflow-auto rounded-md border bg-popover p-1 shadow-md"
+          className="absolute bottom-full left-0 z-50 mb-1 max-h-48 w-64 overflow-auto rounded-md border bg-popover p-1 shadow-md"
         >
           {members.map((m, i) => (
             <li
@@ -73,6 +73,19 @@ export function MentionListbox({
               </span>
               <span className="truncate">{m.username}</span>
               {m.kind === "bot" && <Badge variant="outline">Bot</Badge>}
+              {/* Whether the bot will answer the reader, before they ask. */}
+              {m.reach && (
+                <span
+                  className={cn(
+                    "ml-auto shrink-0 text-xs",
+                    m.reach.tone === "success"
+                      ? "text-success"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  {m.reach.label}
+                </span>
+              )}
             </li>
           ))}
         </ul>

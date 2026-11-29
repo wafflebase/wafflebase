@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { IconCheck, IconX } from "@tabler/icons-react";
 
+import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { AuthorAvatar } from "@/components/comments/components/AuthorAvatar";
 import type { MentionMember } from "@/components/comments/components/CommentComposer";
@@ -151,7 +152,9 @@ export function MemberPicker({
                 )}
               >
                 <AuthorAvatar author={m} size="md" />
-                <span className="min-w-0 flex-1 truncate">{m.username}</span>
+                <span className="min-w-0 truncate">{m.username}</span>
+                {m.kind === "bot" && <Badge variant="outline">Bot</Badge>}
+                <span className="flex-1" />
                 {isExcluded ? (
                   <span className="text-xs text-muted-foreground">
                     Already here

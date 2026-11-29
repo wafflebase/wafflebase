@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
 } from "react";
 
+import type { BotReach } from "@/app/workspaces/bots/bot-status";
 import { Button } from "@/components/ui/button";
 
 import {
@@ -35,6 +36,8 @@ export type MentionMember = {
   photo?: string;
   /** "bot" labels the suggestion as a bot member. */
   kind?: "person" | "bot";
+  /** A bot's answer-readiness for the reader; chat sets it, comments never. */
+  reach?: BotReach;
 };
 
 type CommentComposerProps = {

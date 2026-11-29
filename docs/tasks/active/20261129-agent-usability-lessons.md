@@ -1,0 +1,13 @@
+# Agent usability pass — lessons
+
+- **A memo over polled data needs the poll's clock, not only its data.**
+  React Query keeps the same object when a refetch returns equal JSON, so a
+  `useMemo` keyed on `data` never re-ran and a stopped host stayed
+  *Listening*. Status that decays with time keys on `dataUpdatedAt` too.
+- **When a consent model changes, re-read every sentence that describes
+  it.** Making pairing the listen approval left the dialog telling users to
+  "approve the first request" — a prompt that no longer appears. Grep the UI
+  copy, skill text and docs for the old step whenever the guard changes.
+- **Check the composer is empty before typing into it in a browser check.**
+  Drafts persist per channel; typing on top of one and pressing Enter sent a
+  stray message to a real channel.

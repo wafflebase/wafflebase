@@ -23,6 +23,7 @@ import {
 } from "./use-chat";
 import { useRovingMessages } from "./use-roving-messages";
 import { useMentionableMembers } from "./use-mentionable-members";
+import { dmBotIds } from "@/app/workspaces/bots/bot-status";
 
 /** Within this of the end still counts as reading the newest reply. */
 const BOTTOM_SLACK_PX = 48;
@@ -51,7 +52,8 @@ export function ThreadView({
   const meId = me?.id ?? -1;
   const { data: channels } = useChannels(workspaceId);
   const channel = channels?.find((c) => c.id === channelId);
-  const members = useMentionableMembers(workspaceId, channel);
+  const members = useMentionableMembers(workspaceId, channel, me?.id);
+  const addressedBots = dmBotIds(channel);
   const thread = useThreadMessages(workspaceId, channelId, rootId);
   const pending = usePendingMessages(channelId, rootId);
   const sender = useSendMessage(workspaceId, channelId);
@@ -339,6 +341,7 @@ export function ThreadView({
             onSend={send}
             onArrowUpWhenEmpty={editLast}
             members={members}
+            addressedBots={addressedBots}
             placeholder="Reply…"
             autoFocus
             disabledReason={

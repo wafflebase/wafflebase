@@ -1,3 +1,5 @@
+import type { BotDto } from "@/api/bots";
+import type { ChannelSummary } from "@/api/chat";
 import { timeAgo } from "../webhooks/webhook-copy";
 
 export const BOTS_SECTION_ID = "bots";
@@ -29,4 +31,106 @@ export function hostStatus(
     state: "offline",
     text: `Offline · last seen ${timeAgo(lastSeenAt, now)}`,
   };
+}
+
+/** The bot's own status: its hosts' keys, then when one last polled. */
+export function botStatus(
+  bot: Pick<BotDto, "lastSeenAt" | "hosts">,
+  now: number = Date.now(),
+): { state: HostState; text: string } {
+  // Every host disconnected: whatever polled last no longer can.
+  if (bot.hosts.length === 0) return { state: "none", text: "Not connected" };
+  if (!bot.lastSeenAt) {
+    return { state: "none", text: "Paired, not listening yet" };
+  }
+  return hostStatus(bot.lastSeenAt, now);
+}
+
+/** Whether `userId` may hand the bot work (the server's `mayInvoke`). */
+export function mayAsk(
+  bot: Pick<BotDto, "invokers" | "owner">,
+  userId: number | undefined,
+): boolean {
+  if (bot.invokers === "members") return true;
+  return userId !== undefined && bot.owner?.id === userId;
+}
+
+/**
+ * What a member about to write to a bot should know: a short label for the
+ * `@` list, and — when the bot will not answer now — the sentence the
+ * composer shows. Mirrors the server: a task is queued only for someone who
+ * may ask, and a host picks it up only while one listens.
+ */
+export interface BotReach {
+  label: string;
+  tone: "success" | "muted";
+  notice: string | null;
+}
+
+export function botReach(
+  bot: BotDto,
+  meId: number | undefined,
+  now: number = Date.now(),
+): BotReach {
+  const name = bot.username;
+  if (!mayAsk(bot, meId)) {
+    return {
+      label: "Owner only",
+      tone: "muted",
+      notice: bot.owner
+        ? `Only ${bot.owner.username} can give ${name} work, so it won't answer you.`
+        : `${name} has no owner, so it won't answer.`,
+    };
+  }
+  const status = botStatus(bot, now);
+  if (status.state === "listening") {
+    return { label: "Listening", tone: "success", notice: null };
+  }
+  if (status.state === "none") {
+    return {
+      label: "Not connected",
+      tone: "muted",
+      notice: `${name} isn't connected. Connect it in Settings → Bots and it will pick this up.`,
+    };
+  }
+  return {
+    label: "Offline",
+    tone: "muted",
+    notice: `${name} is offline. It will pick this up when its host listens again.`,
+  };
+}
+
+/**
+ * The sentence for each bot this draft reaches that will not answer it now:
+ * not the reader's to ask, or no host listening. A bot that will answer, or
+ * one whose state is not loaded yet, says nothing.
+ */
+export function unansweredBotNotices(
+  members:
+    | readonly { userId: string; kind?: "person" | "bot"; reach?: BotReach }[]
+    | undefined,
+  addressedBots: string[] | undefined,
+  mentionedIds: string[],
+): string[] {
+  if (!members) return [];
+  const reached = new Set([...(addressedBots ?? []), ...mentionedIds]);
+  const notices: string[] = [];
+  for (const m of members) {
+    if (m.kind === "bot" && reached.has(m.userId) && m.reach?.notice) {
+      notices.push(m.reach.notice);
+    }
+  }
+  return notices;
+}
+
+/**
+ * The bots a DM addresses with every message, mention or not: the server
+ * queues a task for each (`ChatAgentTaskTrigger`), so the composer speaks
+ * for them as it does for a mentioned bot.
+ */
+export function dmBotIds(channel: ChannelSummary | undefined): string[] {
+  if (channel?.kind !== "dm") return [];
+  return channel.members
+    .filter((m) => m.kind === "bot")
+    .map((m) => String(m.id));
 }
