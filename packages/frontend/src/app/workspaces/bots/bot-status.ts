@@ -33,17 +33,20 @@ export function hostStatus(
   };
 }
 
-/** The bot's own status: its hosts' keys, then when one last polled. */
+/** The bot's own status: when one of its live hosts last polled. */
 export function botStatus(
-  bot: Pick<BotDto, "lastSeenAt" | "hosts">,
+  bot: Pick<BotDto, "hosts">,
   now: number = Date.now(),
 ): { state: HostState; text: string } {
-  // Every host disconnected: whatever polled last no longer can.
+  // From the live hosts only: the bot-level `lastSeenAt` keeps the poll of
+  // a host since disconnected, which can no longer answer.
   if (bot.hosts.length === 0) return { state: "none", text: "Not connected" };
-  if (!bot.lastSeenAt) {
-    return { state: "none", text: "Paired, not listening yet" };
-  }
-  return hostStatus(bot.lastSeenAt, now);
+  const latest = bot.hosts.reduce<string | null>(
+    (a, h) => (h.lastUsedAt && (!a || h.lastUsedAt > a) ? h.lastUsedAt : a),
+    null,
+  );
+  if (!latest) return { state: "none", text: "Paired, not listening yet" };
+  return hostStatus(latest, now);
 }
 
 /** Whether `userId` may hand the bot work (the server's `mayInvoke`). */

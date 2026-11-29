@@ -28,10 +28,10 @@ server queues a task, and you pick it up here.
    server than the one that issued it. Name the server from the error and
    ask for a new code, or for `/wafflebase:setup` against the right server.
 3. State the limits once, then start listening:
-   - Listening takes one approval: pairing with a code asks once and
-     that covers the first `agent next`; a bot paired earlier asks once
-     at its first `agent next`. From then on plain `wafflebase` reads
-     and writes run without asking, and what would ask is refused.
+   - The first `agent next` asks the user once: approving it starts
+     listening (a new code's `agent pair` asks once before that). From
+     then on plain `wafflebase` reads and writes run without asking, and
+     what would ask is refused.
    - This session is dedicated to the bot while it listens. To end it,
      press Esc and submit a message; run `/wafflebase:listen <bot>` again
      to resume (it asks once more). Listening also lapses after 10 minutes

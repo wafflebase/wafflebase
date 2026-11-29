@@ -10,7 +10,6 @@ import {
   type BotDto,
   type PairingCode,
 } from '@/api/bots';
-import { openDm } from '@/api/chat';
 import { userFacingError } from '@/api/http-error';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,6 +21,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useOpenDm } from '@/components/chat/use-chat';
 import { CLI_DEFAULT_SERVER, apiServer } from '../cli-server';
 import { botStatus, connectPollMs, hostStatus } from './bot-status';
 import { botsQueryKey } from './use-workspace-bots';
@@ -128,15 +128,17 @@ export function ConnectBotDialog({
     },
   });
 
-  const dmMutation = useMutation({
-    mutationFn: (id: number) => openDm(workspaceId, [id]),
-    onSuccess: (channel) => {
-      onClose();
-      navigate(`/w/${workspaceId}/chat/${channel.id}`);
-    },
-    onError: (err: Error) =>
-      toast.error(userFacingError(err, "Couldn't open the conversation")),
-  });
+  // Through the chat hook, so the channel list learns of a new DM.
+  const dmMutation = useOpenDm(workspaceId);
+  const messageBot = (id: number) =>
+    dmMutation.mutate([id], {
+      onSuccess: (channel) => {
+        onClose();
+        navigate(`/w/${workspaceId}/chat/${channel.id}`);
+      },
+      onError: (err: Error) =>
+        toast.error(userFacingError(err, "Couldn't open the conversation")),
+    });
 
   // Opening the dialog: a bot nobody listens for gets a code at once; one
   // already listening gets none until another host is asked for.
@@ -192,7 +194,7 @@ export function ConnectBotDialog({
     <Button
       type="button"
       disabled={!bot || dmMutation.isPending}
-      onClick={() => bot && dmMutation.mutate(bot.id)}
+      onClick={() => bot && messageBot(bot.id)}
     >
       Message {name}
     </Button>

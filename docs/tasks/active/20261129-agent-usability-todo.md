@@ -36,8 +36,10 @@ a minimum.
   - [x] Channel members dialog counts people and bots separately
   - [x] DM picker labels bots
 - [x] Listening uses the `success` token
-- [x] Listen approvals minimized: approving `agent pair` is the listen
-      consent; `--version` / `--help` / `agent list` never ask
+- [x] Listen approvals reduced: the listen skill runs no `--version` /
+      `agent list` preflight (fresh code: 3 prompts → 2; resume: 1)
+- [ ] One prompt for a fresh code — follow-up: needs a verb the guard can
+      judge in one call (pair-and-listen), not a carried consent
 - [x] Design docs: chat.md § Bot Members, agent-runner.md, claude-plugin.md
 - [x] Tests, `pnpm verify:fast`, browser check
 
@@ -49,8 +51,10 @@ a minimum.
   `ConnectBotDialog` split out with listening / code / paired views; host
   rows + Disconnect; Members table lists people only; channel count says
   people and bots; DM picker labels bots; comment mentions skip bots.
-- Plugin guard: a fresh `/wafflebase:listen CODE` went from up to three
-  prompts (version check, pairing, first poll) to one.
+- Plugin: the guard is unchanged from main. The listen skill drops its
+  preflight, so a fresh `/wafflebase:listen CODE` asks twice instead of
+  three times. A consent carried from pairing to the first poll was built
+  and then dropped after three review rounds (see lessons).
 - Browser (local dev, real CLI): created a bot, paired it with
   `agent pair` (dialog showed *Paired*), one `agent next` (*Listening*,
   row and host row green), Connect on a listening bot minted no code,

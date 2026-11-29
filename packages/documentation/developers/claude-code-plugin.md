@@ -101,12 +101,12 @@ A plugin hook checks every `wafflebase` command Claude runs. By default it asks 
 | Writes: create, rename, set cells, import, add slides | Asks |
 | Deletes, whole-document replaces, `--replace` imports | Always asks |
 | Exports and downloads that write a local file, and uploads of a local file | Always asks |
-| `login`, `logout`, `ctx switch`, `api-keys create`, `templates publish`, `templates use`, `bots create`, `bots pair-code`, `agent pair` | Always asks (approving `agent pair` also starts listening as that bot) |
+| `login`, `logout`, `ctx switch`, `api-keys create`, `templates publish`, `templates use`, `bots create`, `bots pair-code`, `agent pair` | Always asks |
 | Any command with `--server`, `--api-key`, `--profile`, or `--frontend`, or with a `VAR=` prefix | Always asks |
 | A cell batch that deletes cells or reads its data from standard input | Always asks |
 | A command inside a pipe, `&&` chain, or substitution, or one the plugin doesn't recognize | Asks |
 | Any change to the plugin's own files (reading them does not ask) | Always asks |
-| Starting to listen as a bot ([`/wafflebase:listen`](./bots.md)) | Asks once: at pairing, or at the first check for work of a bot paired earlier |
+| Starting to listen as a bot ([`/wafflebase:listen`](./bots.md)) | Asks once |
 | `wafflebase` commands while the session listens — until you send a message in it, 10 minutes pass without a call, or two hours pass | Single reads and writes run; everything that would ask is refused, and the bot tells you in the thread |
 
 Naming `wafflebase` is not the same as running it: a commit message, a file path or a search pattern that contains the word is left to your own permission rules.

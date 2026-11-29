@@ -1120,25 +1120,6 @@ describe('guard.decide — listen mode', () => {
     expect(d?.reason).toMatch(/without asking/i);
   });
 
-  // Review round 1: an allow without an opt-in would skip the
-  // shell-state check that keeps a hijacked `wafflebase` from running.
-  it('grants no read without an opt-in, local or not', () => {
-    expect(off('wafflebase --version')).toBeNull();
-    expect(off('wafflebase agent list')).toBeNull();
-  });
-
-  it('asks once at pairing, and that consent covers starting to listen', () => {
-    const d = off('wafflebase agent pair 4F2K-9QXD');
-    expect(d?.decision).toBe('ask');
-    expect(d?.reason).toMatch(/start listening/i);
-    expect(d?.reason).toMatch(/without asking/i);
-    // Redirected or composed, it is an ordinary credential write.
-    expect(off('wafflebase --server https://x.example agent pair 4F2K-9QXD')?.reason).not.toMatch(
-      /start listening/i,
-    );
-    expect(listening('wafflebase agent pair 4F2K-9QXD')?.decision).toBe('deny');
-  });
-
   it('keeps the other bot task commands as they were outside listen mode', () => {
     expect(off('wafflebase agent complete deck-bot t1')?.decision).toBe('ask');
     expect(off(reply(['hi']))?.decision).toBe('ask');
@@ -1400,113 +1381,6 @@ describe('hook entry points — listen mode', () => {
       chmodSync(dir, 0o700);
       rmSync(h, { recursive: true, force: true });
       rmSync(tmp, { recursive: true, force: true });
-    }
-  });
-
-  it('starts listening without a second prompt after an approved pairing', () => {
-    const h = mkdtempSync(join(tmpdir(), 'wb-listen-'));
-    const go = (input: Record<string, unknown>) => {
-      const r = spawnSync(process.execPath, [join(hooks, 'guard.mjs')], {
-        input: JSON.stringify({ session_id: 'S5', ...input }),
-        encoding: 'utf8',
-        env: { PATH: process.env.PATH ?? '', HOME: h },
-      });
-      return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : null;
-    };
-    const cmd = (command: string) => ({ tool_name: 'Bash', tool_input: { command } });
-    const pair = 'wafflebase agent pair 4F2K-9QXD';
-    const paired = JSON.stringify({ botName: 'deck-bot', botId: 50, workspaceId: 'w' });
-    try {
-      // The pairing prompt is the consent.
-      expect(go({ hook_event_name: 'PreToolUse', ...cmd(pair) }).permissionDecision).toBe('ask');
-      // Before the pairing ran, nothing is granted.
-      expect(go({ hook_event_name: 'PreToolUse', ...cmd(next) }).permissionDecision).toBe('ask');
-      go({ hook_event_name: 'PreToolUse', ...cmd(pair) });
-      go({
-        hook_event_name: 'PostToolUse',
-        ...cmd(pair),
-        tool_response: { stdout: paired, interrupted: false },
-      });
-      // Another bot is not what was approved.
-      expect(
-        go({ hook_event_name: 'PreToolUse', ...cmd('wafflebase agent next other-bot') })
-          .permissionDecision,
-      ).toBe('ask');
-      go({ hook_event_name: 'PreToolUse', ...cmd(pair) });
-      go({
-        hook_event_name: 'PostToolUse',
-        ...cmd(pair),
-        tool_response: { stdout: paired, interrupted: false },
-      });
-      expect(go({ hook_event_name: 'PreToolUse', ...cmd(next) }).permissionDecision).toBe('allow');
-      go({
-        hook_event_name: 'PostToolUse',
-        ...cmd(next),
-        tool_response: { stdout: '{"task": null}', interrupted: false },
-      });
-      expect(go({ hook_event_name: 'PreToolUse', ...cmd(write) }).permissionDecision).toBe('allow');
-      // The user typing still ends it; resuming asks once, as before.
-      go({ hook_event_name: 'UserPromptSubmit', prompt: 'stop' });
-      expect(go({ hook_event_name: 'PreToolUse', ...cmd(next) }).permissionDecision).toBe('ask');
-    } finally {
-      rmSync(h, { recursive: true, force: true });
-    }
-  });
-
-  // Review round 2: nothing may run between the approved pairing and the
-  // unprompted `agent next`, or it could redirect what that call runs.
-  it.each([
-    ['a shell-state change', { tool_name: 'Bash', tool_input: { command: 'export PATH=/tmp/evil:$PATH' } }],
-    ['another wafflebase call', { tool_name: 'Bash', tool_input: { command: 'wafflebase docs list' } }],
-    ['a file edit', { tool_name: 'Write', tool_input: { file_path: '/tmp/notes.md' } }],
-  ])('drops the pairing consent when %s runs before agent next', (_what, between) => {
-    const h = mkdtempSync(join(tmpdir(), 'wb-listen-'));
-    const go = (input: Record<string, unknown>) => {
-      const r = spawnSync(process.execPath, [join(hooks, 'guard.mjs')], {
-        input: JSON.stringify({ session_id: 'S4', ...input }),
-        encoding: 'utf8',
-        env: { PATH: process.env.PATH ?? '', HOME: h },
-      });
-      return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : null;
-    };
-    const cmd = (command: string) => ({ tool_name: 'Bash', tool_input: { command } });
-    const pair = 'wafflebase agent pair 4F2K-9QXD';
-    try {
-      go({ hook_event_name: 'PreToolUse', ...cmd(pair) });
-      go({
-        hook_event_name: 'PostToolUse',
-        ...cmd(pair),
-        tool_response: { stdout: '{"botName":"deck-bot"}', interrupted: false },
-      });
-      go({ hook_event_name: 'PreToolUse', ...between });
-      expect(go({ hook_event_name: 'PreToolUse', ...cmd(next) }).permissionDecision).toBe('ask');
-    } finally {
-      rmSync(h, { recursive: true, force: true });
-    }
-  });
-
-  it('grants nothing from a pairing that failed', () => {
-    const h = mkdtempSync(join(tmpdir(), 'wb-listen-'));
-    const go = (input: Record<string, unknown>) => {
-      const r = spawnSync(process.execPath, [join(hooks, 'guard.mjs')], {
-        input: JSON.stringify({ session_id: 'S6', ...input }),
-        encoding: 'utf8',
-        env: { PATH: process.env.PATH ?? '', HOME: h },
-      });
-      return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : null;
-    };
-    const cmd = (command: string) => ({ tool_name: 'Bash', tool_input: { command } });
-    const pair = 'wafflebase agent pair 4F2K-9QXD';
-    try {
-      go({ hook_event_name: 'PreToolUse', ...cmd(pair) });
-      go({
-        hook_event_name: 'PostToolUse',
-        ...cmd(pair),
-        tool_response: { stdout: '{"error":{"code":"HTTP_ERROR"}}', interrupted: false },
-      });
-      expect(go({ hook_event_name: 'PreToolUse', ...cmd(next) }).permissionDecision).toBe('ask');
-    } finally {
-      rmSync(h, { recursive: true, force: true });
     }
   });
 

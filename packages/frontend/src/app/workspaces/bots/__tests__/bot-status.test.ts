@@ -33,7 +33,27 @@ describe("botStatus", () => {
   it("is not connected once every host is gone, whatever polled last", () => {
     expect(botStatus(bot({ hosts: [] }), NOW).state).toBe("none");
     expect(botStatus(bot(), NOW).state).toBe("listening");
-    expect(botStatus(bot({ lastSeenAt: stale }), NOW).state).toBe("offline");
+    expect(
+      botStatus(
+        bot({ hosts: [{ apiKeyId: "k1", name: "m", lastUsedAt: stale }] }),
+        NOW,
+      ).state,
+    ).toBe("offline");
+  });
+
+  // Review round 3: disconnecting the listening host must not leave the
+  // bot Listening on the strength of the bot-level lastSeenAt.
+  it("reads the live hosts, not the bot's last poll", () => {
+    const remaining = [{ apiKeyId: "k2", name: "old", lastUsedAt: stale }];
+    expect(
+      botStatus(bot({ lastSeenAt: recent, hosts: remaining }), NOW).state,
+    ).toBe("offline");
+    expect(
+      botStatus(
+        bot({ hosts: [{ apiKeyId: "k2", name: "new", lastUsedAt: null }] }),
+        NOW,
+      ),
+    ).toEqual({ state: "none", text: "Paired, not listening yet" });
   });
 });
 
@@ -62,7 +82,10 @@ describe("botReach", () => {
   });
 
   it("says a message waits for an offline or unconnected bot", () => {
-    expect(botReach(bot({ lastSeenAt: stale }), ME, NOW)).toMatchObject({
+    const staleHost = [{ apiKeyId: "k1", name: "m", lastUsedAt: stale }];
+    expect(
+      botReach(bot({ lastSeenAt: stale, hosts: staleHost }), ME, NOW),
+    ).toMatchObject({
       label: "Offline",
       notice: expect.stringMatching(/pick this up when its host listens/),
     });
@@ -77,7 +100,11 @@ describe("unansweredBotNotices", () => {
   const offline = {
     userId: "9",
     kind: "bot" as const,
-    reach: botReach(bot({ lastSeenAt: stale }), ME, NOW),
+    reach: botReach(
+      bot({ hosts: [{ apiKeyId: "k1", name: "m", lastUsedAt: stale }] }),
+      ME,
+      NOW,
+    ),
   };
   const listening = {
     userId: "8",

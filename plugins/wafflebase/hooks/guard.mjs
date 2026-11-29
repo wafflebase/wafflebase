@@ -18,8 +18,6 @@ import { basename, dirname, join, relative, resolve, isAbsolute } from 'node:pat
 import { fileURLToPath } from 'node:url';
 import {
   decide,
-  BOT_NAME,
-  isListenPairing,
   listenBot,
   listeningFor,
   recordListening,
@@ -99,40 +97,22 @@ function pendingFile(sessionId) {
   return stateFile(sessionId).replace(/\.json$/, '.pending');
 }
 
-/**
- * PreToolUse showed the consent prompt for `bot`: a grant may follow.
- * `via` is how far a pairing got: 'pair' — its prompt showed, the bot is
- * not known yet; 'paired' — that approved pairing ran and named `bot`, so
- * the first `agent next` for it needs no second prompt.
- */
-function markPending(sessionId, bot, via) {
+/** PreToolUse showed the consent prompt for `bot`: a grant may follow. */
+function markPending(sessionId, bot) {
   try {
     mkdirSync(GUARD_DIR, { recursive: true, mode: 0o700 });
-    writeFileSync(pendingFile(sessionId), JSON.stringify({ bot, via, at: Date.now() }), {
-      mode: 0o600,
-    });
+    writeFileSync(pendingFile(sessionId), JSON.stringify({ bot, at: Date.now() }), { mode: 0o600 });
   } catch {
     // Without the mark no grant can start: the session keeps asking.
   }
 }
 
-/** The consent asked for in the last 15 minutes, or null; `take` consumes it. */
-function readPending(sessionId, take) {
+/** The bot a consent was asked for in the last 15 minutes, consumed. */
+function takePending(sessionId) {
   try {
     const p = JSON.parse(readFileSync(pendingFile(sessionId), 'utf8'));
-    if (take) unlinkSync(pendingFile(sessionId));
-    if (typeof p?.at !== 'number' || Date.now() - p.at > 15 * 60_000) return null;
-    return { bot: typeof p.bot === 'string' ? p.bot : null, via: p.via ?? null };
-  } catch {
-    return null;
-  }
-}
-
-/** The bot an `agent pair` printed it paired, or null. */
-function pairedBot(stdout) {
-  try {
-    const out = JSON.parse(String(stdout ?? ''));
-    return typeof out?.botName === 'string' && BOT_NAME.test(out.botName) ? out.botName : null;
+    unlinkSync(pendingFile(sessionId));
+    return Date.now() - p.at <= 15 * 60_000 ? p.bot : null;
   } catch {
     return null;
   }
@@ -241,22 +221,13 @@ function afterBash(input, sessionId) {
   const now = Date.now();
   const state = readListenState(sessionId);
   const current = liveGrant(sessionId, now) ? listeningFor(state, sessionId, now) : null;
-  // An approved pairing that ran: its consent now names the bot, for the
-  // first `agent next` to start listening without asking again.
-  if (!current && isListenPairing(command, table)) {
-    const paired = pairedBot(input.tool_response?.stdout);
-    if (paired && readPending(sessionId, true)?.via === 'pair') {
-      markPending(sessionId, paired, 'paired');
-    }
-    return;
-  }
   const bot = listenBot(command, table);
   if (bot && printedTask(input.tool_response?.stdout)) {
     // A live grant renews. A new one needs the consent PreToolUse asked
     // for — never a poll that ran under a grant that has since expired.
     if (current) {
       writeListenState(sessionId, recordListening(state, sessionId, bot, now));
-    } else if (readPending(sessionId, true)?.bot === bot) {
+    } else if (takePending(sessionId) === bot) {
       writeListenState(sessionId, recordListening({}, sessionId, bot, now));
     }
     return;
@@ -294,9 +265,6 @@ function main() {
   // The plugin's own files — and the listen state — decide every later
   // answer: an edit to them asks.
   if (FILE_TOOLS.has(input?.tool_name)) {
-    // A file edit could change what `wafflebase` resolves to: a pairing's
-    // consent does not survive one (see the Bash path below).
-    if (sessionId && readPending(sessionId, false)?.via === 'paired') readPending(sessionId, true);
     const target = input.tool_input?.file_path ?? input.tool_input?.notebook_path;
     if (typeof target !== 'string') return;
     const real = realPath(resolve(input.cwd ?? process.cwd(), target));
@@ -341,24 +309,7 @@ function main() {
     // The consent prompt for a fresh listen: remember it, so the call that
     // runs after the user approves it — and only that — starts a grant.
     const bot = sessionId && !listening ? listenBot(command, table) : null;
-    const pending = sessionId && !listening ? readPending(sessionId, false) : null;
-    // A pairing's consent carries only to the very next command, and only
-    // when that is `agent next` for the bot it paired: nothing may run in
-    // between (a PATH change, an alias, an env export) to redirect what the
-    // unprompted call runs or where it connects.
-    if (pending?.via === 'paired' && pending.bot !== bot) readPending(sessionId, true);
-    if (bot && result?.decision === 'ask' && pending?.via === 'paired' && pending.bot === bot) {
-      // The user approved exactly this at pairing; the pending mark stays
-      // for PostToolUse to turn into the grant.
-      result = {
-        decision: 'allow',
-        reason: `Start listening as ${bot}: approved when this session paired it.`,
-      };
-    } else if (bot && result?.decision === 'ask') {
-      markPending(sessionId, bot);
-    } else if (sessionId && !listening && result?.decision === 'ask' && isListenPairing(command, table)) {
-      markPending(sessionId, null, 'pair');
-    }
+    if (bot && result?.decision === 'ask') markPending(sessionId, bot);
   } catch (e) {
     // A guard that failed must fail toward the prompt for its own commands.
     if (!/wafflebase/i.test(command)) return;

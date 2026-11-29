@@ -29,3 +29,15 @@
   WAFFLEBASE_* (rebuttal upheld by the panel — deferred as a known
   limitation shared with main's `agent next` consent, noted in
   claude-plugin.md and the PR body).
+- Round 3 (the bound) — blocked on: status read the bot-level
+  `lastSeenAt`, so Disconnect left a bot *Listening* (fixed: status from
+  live hosts only, test); *Message* bypassed `useOpenDm`'s channel-list
+  invalidation (fixed); the pairing→`agent next` consent carry, raised by
+  security in every round in a new form (tools outside the hook's
+  matchers, an unsigned pending file, env) — dropped: the guard is back to
+  main's, and the skill's preflight removal alone takes a fresh code
+  from three prompts to two. Loop stopped at its bound; a human reviews.
+- **A capability the guard grants must be checkable where it is spent.**
+  Three rounds patched the carry and each found a new hole, because a hook
+  only sees its own matchers. Reach for a design the guard can verify in
+  one call (e.g. one CLI verb that pairs and listens) instead.

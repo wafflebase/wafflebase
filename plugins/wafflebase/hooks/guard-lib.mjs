@@ -933,8 +933,7 @@ export function literalHeredoc(command) {
   return m[1];
 }
 
-/** A bot name, as the server allows it. */
-export const BOT_NAME = /^[a-z0-9][a-z0-9-]{1,31}$/;
+const BOT_NAME = /^[a-z0-9][a-z0-9-]{1,31}$/;
 
 /** The bot an exact `wafflebase agent next <bot>` listens as, or null. */
 export function listenBot(command, table) {
@@ -962,26 +961,6 @@ export function listenBot(command, table) {
   }
   return null;
 }
-
-/**
- * True for an exact `wafflebase agent pair <code>` that connects with the
- * usual server and credential. Approving one is the consent to listen as
- * the bot it pairs (`guard.mjs` carries it to the first `agent next`), so
- * a fresh `/wafflebase:listen CODE` asks once, not twice.
- */
-export function isListenPairing(command, table) {
-  if (!isPlainCall(command)) return false;
-  const { segments } = splitCommand(command);
-  const hit = wafflebaseArgs(segments[0]);
-  if (connectionOptions(hit.args).length > 0) return false;
-  const c = classify(hit.args, table);
-  return c.known && c.path === 'agent pair';
-}
-
-/** What starting to listen grants, as the consent prompt says it. */
-const LISTEN_GRANT_TERMS =
-  'until you type in this session again, plain wafflebase reads and writes run without asking, and anything that would ask (deletes, local files, credentials, compositions) is refused.';
-const LISTEN_GRANT = `start listening as it: ${LISTEN_GRANT_TERMS}`;
 
 /** How long a session counts as listening after its last `agent next`. */
 export const LISTEN_WINDOW_MS = 10 * 60 * 1000;
@@ -1054,19 +1033,11 @@ function judge(found, table, options, exact) {
   }
 
   // Starting to listen is the consent: it always asks, once, and says
-  // what it grants. Pairing with a code asks that same question, and its
-  // approval carries to the first `agent next` (guard.mjs). While
-  // listening, the loop's own call runs below.
-  if (exact && !options.listening && found.length === 1 && found[0].path === 'agent pair') {
-    return {
-      decision: 'ask',
-      reason: `Pair this machine with the bot this code connects (its key is stored in ~/.wafflebase/agents, never shown), and ${LISTEN_GRANT}`,
-    };
-  }
+  // what it grants. While listening, the loop's own call runs below.
   if (exact && !options.listening && found.length === 1 && found[0].path === 'agent next') {
     return {
       decision: 'ask',
-      reason: `Start listening as ${options.listenBot ?? 'this bot'}: ${LISTEN_GRANT_TERMS}`,
+      reason: `Start listening as ${options.listenBot ?? 'this bot'}: until you type in this session again, plain wafflebase reads and writes run without asking, and anything that would ask (deletes, local files, credentials, compositions) is refused.`,
     };
   }
 

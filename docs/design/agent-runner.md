@@ -587,10 +587,12 @@ bot". Where it departs from the sections above:
   folded under *Pair a script instead* — `agent pair` with a note that no
   runner ships yet. A host that redeems the code turns it into *Paired,
   approve in Claude Code*, then *listening on <host>*.
-- **One approval to listen.** Approving the `agent pair` prompt is the
-  consent to listen as that bot; the first `agent next` after it runs
-  without a second prompt, and the listen skill runs no `--version` /
-  `agent list` preflight (claude-plugin.md § Permission guard).
+- **Fewer prompts to listen.** The listen skill runs no `--version` /
+  `agent list` preflight, so a fresh code asks twice (pairing, then the
+  listen consent) and a resume once. Carrying the pairing approval to the
+  first `agent next` was tried and dropped: a hook-held capability that
+  turns an `ask` into an `allow` cannot see tool calls outside its
+  matchers (MCP, Task) in between, nor a pre-exported `WAFFLEBASE_*`.
 
 ## Phases
 

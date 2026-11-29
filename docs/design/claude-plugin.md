@@ -161,8 +161,7 @@ The guard reads the hook's stdin, and only when the Bash command is a
 | Any command with `--server`, `--api-key`, `--profile`, `--frontend` or a `VAR=` prefix | `ask`, always | Chooses where the user's credentials go, or what runs |
 | Not classifiable (unknown subcommand, CLI newer than the table) | `ask` | Fail toward the prompt, never toward silence |
 | Not a `wafflebase` command | no output | The user's own rules apply unchanged |
-| `agent next` while the session is not listening | `ask`, always, naming what listening grants — unless this session just approved pairing that bot | Starting to listen is the consent; approving it is the only way in |
-| `agent pair <code>` (exact, no connection options) while not listening | `ask`, naming the pairing *and* what listening grants | A pasted code is the intent to listen; one prompt, not two |
+| `agent next` while the session is not listening | `ask`, always, naming what listening grants | Starting to listen is the consent; approving it is the only way in |
 | A `wafflebase` call while the session listens as a bot | `allow` for a plain read or write; `deny` (with the reason the bot relays) where it would otherwise `ask` | Nobody is at the prompt during listen mode; a refusal the bot reports beats a prompt nobody answers |
 
 **Listening.** It starts only after an approved `wafflebase agent next
@@ -189,19 +188,7 @@ reader running a `$(…)` or backtick substitution is not a reader. A new grant 
 mark when it asks, and PostToolUse starts a grant only by consuming it, so
 a call approved for another reason (a `--server` override) or a poll that
 outlived an expired grant starts nothing; `--server` / `--api-key` never
-start one. Pairing carries the consent one step: an exact `agent pair`
-the user approved leaves a `{via: "pair"}` mark; when it ran and printed a
-`botName`, PostToolUse turns that into `{bot, via: "paired"}`, and the
-first exact `agent next <bot>` for that same bot within 15 minutes is
-allowed instead of asked — then consumed into the grant as above. A
-rejected or failed pairing, another bot, or a regular `agent next` prompt
-(which overwrites the mark) grants nothing. The carry reaches only the very next
-command: any other Bash call or file edit in between drops it, so nothing
-can change `PATH`, an alias or the environment before the unprompted
-call. Known limit, shared with the `agent next` consent on main: an
-`WAFFLEBASE_SERVER` / `WAFFLEBASE_API_KEY` already exported before the
-session is not visible to a hook, so the consent covers whatever server
-that environment names. Any path through `~/.wafflebase` — the listen state and
+start one. Any path through `~/.wafflebase` — the listen state and
 the bots' keys — is protected like the plugin itself, for Bash and the
 Write tool alike; a Bash command run while the shell's working directory
 (the hook's `cwd`) is inside one of them counts as naming it.
