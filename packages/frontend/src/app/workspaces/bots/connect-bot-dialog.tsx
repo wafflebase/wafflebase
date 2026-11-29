@@ -99,6 +99,7 @@ export function ConnectBotDialog({
     data: bots,
     isError: botsFailed,
     isFetching: botsFetching,
+    dataUpdatedAt: botsReadAt,
     refetch: refetchBots,
   } = useQuery<BotDto[]>({
     queryKey: botsQueryKey(workspaceId),
@@ -111,24 +112,26 @@ export function ConnectBotDialog({
       ),
   });
   const bot = bots?.find((b) => b.id === botId);
-  // The bot the dialog is open for now: a mint answered after the dialog
-  // moved to another bot (or closed) is that other bot's, and is dropped.
-  const openBotRef = useRef(botId);
+  // Each opening of the dialog is a session. A request answered after its
+  // session ended — the dialog closed, or reopened, even for the same
+  // bot — belongs to that old session and is dropped.
+  const sessionRef = useRef(0);
   useEffect(() => {
-    openBotRef.current = botId;
+    sessionRef.current += 1;
   }, [botId]);
 
   const pairMutation = useMutation({
-    mutationFn: (id: number) => createPairingCode(workspaceId, id),
-    onSuccess: (minted, id) => {
-      if (id !== openBotRef.current) return;
+    mutationFn: ({ id }: { id: number; session: number }) =>
+      createPairingCode(workspaceId, id),
+    onSuccess: (minted, { id, session }) => {
+      if (session !== sessionRef.current) return;
       const minting = bots?.find((b) => b.id === id);
       setKnownHosts(new Set(minting?.hosts.map((h) => h.apiKeyId) ?? []));
       setCode(minted);
       setCopied(false);
     },
-    onError: (err: Error, id) => {
-      if (id !== openBotRef.current) return;
+    onError: (err: Error, { id, session }) => {
+      if (session !== sessionRef.current) return;
       setFailedFor(id);
       if (isAuthExpiredError(err)) return;
       toast.error(userFacingError(err, "Couldn't create a pairing code"));
@@ -137,11 +140,14 @@ export function ConnectBotDialog({
 
   // Through the chat hook, so the channel list learns of a new DM.
   const dmMutation = useOpenDm(workspaceId);
-  const messageBot = (id: number) =>
+  const mint = (id: number) =>
+    pairMutation.mutate({ id, session: sessionRef.current });
+  const messageBot = (id: number) => {
+    const session = sessionRef.current;
     dmMutation.mutate([id], {
       onSuccess: (channel) => {
-        // The dialog was dismissed (or moved to another bot) meanwhile.
-        if (openBotRef.current !== id) return;
+        // The dialog was dismissed (or reopened) meanwhile.
+        if (session !== sessionRef.current) return;
         onClose();
         navigate(`/w/${workspaceId}/chat/${channel.id}`);
       },
@@ -150,12 +156,17 @@ export function ConnectBotDialog({
         toast.error(userFacingError(err, "Couldn't open the conversation"));
       },
     });
+  };
 
   // Opening the dialog: a bot nobody listens for gets a code at once; one
   // already listening gets none until another host is asked for.
   const [openedFor, setOpenedFor] = useState<number | null>(null);
+  // When this session opened: a bot list read after it that lacks the bot
+  // means the bot is gone, not just not loaded yet.
+  const [openedAt, setOpenedAt] = useState(0);
   if (botId !== openedFor) {
     setOpenedFor(botId);
+    setOpenedAt(Date.now());
     setCode(null);
     setKnownHosts(null);
     setCopied(false);
@@ -170,7 +181,7 @@ export function ConnectBotDialog({
     !pairMutation.isPending &&
     failedFor !== botId;
   useEffect(() => {
-    if (needsCode) pairMutation.mutate(botId);
+    if (needsCode) mint(botId);
     // `pairMutation` is stable enough: re-running on its identity would mint
     // twice.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -224,6 +235,7 @@ export function ConnectBotDialog({
     | 'code'
     | 'failed'
     | 'unknown'
+    | 'gone'
     | 'loading' =
     pairedListening || (listeningNow && !code && !pairMutation.isPending)
       ? 'listening'
@@ -235,7 +247,9 @@ export function ConnectBotDialog({
             ? 'failed'
             : !bot && botsFailed && !botsFetching
               ? 'unknown'
-              : 'loading';
+              : !bot && !botsFetching && !!bots && botsReadAt >= openedAt
+                ? 'gone'
+                : 'loading';
 
   return (
     <Dialog
@@ -373,6 +387,12 @@ export function ConnectBotDialog({
           </div>
         )}
 
+        {view === 'gone' && (
+          <p role="alert" className="rounded-md border p-3 text-sm">
+            This bot no longer exists. Someone deleted it.
+          </p>
+        )}
+
         {view === 'loading' && (
           <div className="space-y-2" aria-busy="true">
             <Skeleton className="h-12 w-full" />
@@ -387,7 +407,7 @@ export function ConnectBotDialog({
                 type="button"
                 variant="outline"
                 disabled={!bot || pairMutation.isPending}
-                onClick={() => bot && pairMutation.mutate(bot.id)}
+                onClick={() => bot && mint(bot.id)}
               >
                 Connect another host
               </Button>
@@ -399,7 +419,7 @@ export function ConnectBotDialog({
                 type="button"
                 variant="outline"
                 disabled={!bot || pairMutation.isPending}
-                onClick={() => bot && pairMutation.mutate(bot.id)}
+                onClick={() => bot && mint(bot.id)}
               >
                 New code
               </Button>

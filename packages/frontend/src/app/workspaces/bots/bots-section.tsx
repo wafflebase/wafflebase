@@ -43,13 +43,20 @@ import {
   hostStatus,
 } from './bot-status';
 import { ConnectBotDialog } from './connect-bot-dialog';
-import { botsQueryKey } from './use-workspace-bots';
+import {
+  BOTS_REFRESH_MS,
+  botsQueryKey,
+  useBotsClock,
+} from './use-workspace-bots';
 
 /** A host's own line: it has polled, or only redeemed its code so far. */
-function hostLine(host: BotHost): { text: string; listening: boolean } {
+function hostLine(
+  host: BotHost,
+  now: number,
+): { text: string; listening: boolean } {
   if (!host.lastUsedAt)
     return { text: 'Paired, not listening yet', listening: false };
-  const status = hostStatus(host.lastUsedAt);
+  const status = hostStatus(host.lastUsedAt, now);
   return { text: status.text, listening: status.state === 'listening' };
 }
 
@@ -92,10 +99,20 @@ export function BotsSection({
     isError,
     refetch,
     isFetching,
+    dataUpdatedAt,
   } = useQuery<BotDto[]>({
     queryKey,
     queryFn: () => fetchBots(workspaceId),
+    // Status ages with time: re-read while any bot has a host, and judge it
+    // on a clock that keeps going when a re-read fails.
+    refetchInterval: (query) =>
+      query.state.data?.some((b) => b.hosts.length > 0)
+        ? BOTS_REFRESH_MS
+        : false,
   });
+  const hasHosts = bots.some((b) => b.hosts.length > 0);
+  const tick = useBotsClock(hasHosts);
+  const now = Math.max(dataUpdatedAt, tick);
 
   const canManage = (bot: BotDto) => isOwner || bot.owner?.id === meId;
 
@@ -202,7 +219,7 @@ export function BotsSection({
             </TableHeader>
             <TableBody>
               {bots.map((bot) => {
-                const status = botStatus(bot);
+                const status = botStatus(bot, now);
                 return (
                   <Fragment key={bot.id}>
                     <TableRow>
@@ -257,7 +274,7 @@ export function BotsSection({
                     {/* One row per paired machine, under its bot: what is
                     listening, and the one way to cut a machine off. */}
                     {bot.hosts.map((host) => {
-                      const line = hostLine(host);
+                      const line = hostLine(host, now);
                       return (
                         <TableRow
                           key={host.apiKeyId}

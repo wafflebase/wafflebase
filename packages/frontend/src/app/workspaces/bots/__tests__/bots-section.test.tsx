@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -321,6 +321,53 @@ describe('BotsSection', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.getByRole('dialog', { name: /Connect other/ })).toBeTruthy();
     expect(screen.queryByText('Chat opened')).toBeNull();
+  });
+
+  // PR review: reopening the same bot is a new session too.
+  it('ignores a Message answer once the same bot was reopened', async () => {
+    let answer!: (c: { id: string }) => void;
+    vi.mocked(openDm).mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve as never)),
+    );
+    renderSection([LISTENING]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Connect reviewer' }));
+    const first = await screen.findByRole('dialog', { name: /Connect reviewer/ });
+    await userEvent.click(within(first).getByRole('button', { name: 'Message reviewer' }));
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByRole('button', { name: 'Connect reviewer' }));
+    await screen.findByRole('dialog', { name: /Connect reviewer/ });
+    answer({ id: 'dm-1' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByRole('dialog', { name: /Connect reviewer/ })).toBeTruthy();
+    expect(screen.queryByText('Chat opened')).toBeNull();
+  });
+
+  it('says so when the bot it is open for was deleted', async () => {
+    const client = renderSection([NEVER]);
+    vi.mocked(createPairingCode).mockImplementation(() => new Promise(() => undefined));
+    await userEvent.click(await screen.findByRole('button', { name: 'Connect drafter' }));
+    const connect = await screen.findByRole('dialog', { name: /Connect drafter/ });
+    await serverNowHas(client, []);
+    expect(await within(connect).findByText(/no longer exists/)).toBeTruthy();
+  });
+
+  it('ages a host to Offline without a re-read succeeding', async () => {
+    // Capture the status clock's tick instead of faking every timer.
+    const ticks: (() => void)[] = [];
+    const realSetInterval = window.setInterval;
+    vi.spyOn(window, 'setInterval').mockImplementation(((fn: () => void, ms?: number) => {
+      if (ms === 30_000) ticks.push(fn);
+      return realSetInterval(() => undefined, 1e9);
+    }) as typeof window.setInterval);
+    const listening = bot(15, 'worker', new Date(NOW - 20_000).toISOString());
+    renderSection([listening]);
+    await screen.findByText('worker');
+    expect(within(botRow('worker')).getByText('Listening')).toBeTruthy();
+
+    vi.mocked(fetchBots).mockRejectedValue(new Error('down'));
+    vi.mocked(Date.now).mockReturnValue(NOW + 60_000);
+    act(() => ticks.forEach((tick) => tick()));
+    expect(within(botRow('worker')).getByText(/Offline/)).toBeTruthy();
   });
 
   it('offers a retry when the bot it opened for cannot be read', async () => {

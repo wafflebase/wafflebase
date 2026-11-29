@@ -40,7 +40,8 @@ const LISTENING_POLL_MS = 15_000;
  */
 export const MAX_WAITERS_PER_BOT = 4;
 /**
- * How often a long-poll still waiting refreshes `botLastSeenAt`, so a host
+ * How often a long-poll still waiting refreshes `botLastSeenAt` and its
+ * host key's `lastUsedAt`, so a host
  * parked on a four-minute wait still reads as listening (Settings shows
  * *Listening* for a bot seen in the last minute).
  */
@@ -190,7 +191,7 @@ export class AgentTaskService implements OnModuleInit, OnModuleDestroy {
     signal?: AbortSignal,
     apiKeyId?: string,
   ): Promise<AgentTaskDto | null> {
-    await this.touch(botId);
+    await this.touch(botId, apiKeyId);
     let touchedAt = Date.now();
     const deadline = Date.now() + waitMs;
     // Set when a sleep ran to the deadline: the look after it is the last.
@@ -215,7 +216,7 @@ export class AgentTaskService implements OnModuleInit, OnModuleDestroy {
       await this.sleep(botId, Math.min(pollMs, remaining), signal);
       if (signal?.aborted || this.stopped) return null;
       if (Date.now() - touchedAt >= TOUCH_MS) {
-        await this.touch(botId);
+        await this.touch(botId, apiKeyId);
         touchedAt = Date.now();
       }
     }
@@ -350,11 +351,23 @@ export class AgentTaskService implements OnModuleInit, OnModuleDestroy {
     return task;
   }
 
-  private async touch(botId: number): Promise<void> {
+  /**
+   * Marks the bot — and the host key polling for it — as seen now. A host
+   * parked on a long wait authenticated once, at its start, so its key's
+   * `lastUsedAt` (what Settings shows per host) is refreshed here too.
+   */
+  private async touch(botId: number, apiKeyId?: string): Promise<void> {
+    const now = new Date();
     await this.prisma.user.update({
       where: { id: botId },
-      data: { botLastSeenAt: new Date() },
+      data: { botLastSeenAt: now },
     });
+    if (apiKeyId) {
+      await this.prisma.apiKey.updateMany({
+        where: { id: apiKeyId, createdBy: botId, revokedAt: null },
+        data: { lastUsedAt: now },
+      });
+    }
   }
 
   /** Hands a claimed task back to the queue, if this host still holds it. */
