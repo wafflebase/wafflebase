@@ -1453,6 +1453,38 @@ describe('hook entry points — listen mode', () => {
     }
   });
 
+  // Review round 2: nothing may run between the approved pairing and the
+  // unprompted `agent next`, or it could redirect what that call runs.
+  it.each([
+    ['a shell-state change', { tool_name: 'Bash', tool_input: { command: 'export PATH=/tmp/evil:$PATH' } }],
+    ['another wafflebase call', { tool_name: 'Bash', tool_input: { command: 'wafflebase docs list' } }],
+    ['a file edit', { tool_name: 'Write', tool_input: { file_path: '/tmp/notes.md' } }],
+  ])('drops the pairing consent when %s runs before agent next', (_what, between) => {
+    const h = mkdtempSync(join(tmpdir(), 'wb-listen-'));
+    const go = (input: Record<string, unknown>) => {
+      const r = spawnSync(process.execPath, [join(hooks, 'guard.mjs')], {
+        input: JSON.stringify({ session_id: 'S4', ...input }),
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH ?? '', HOME: h },
+      });
+      return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : null;
+    };
+    const cmd = (command: string) => ({ tool_name: 'Bash', tool_input: { command } });
+    const pair = 'wafflebase agent pair 4F2K-9QXD';
+    try {
+      go({ hook_event_name: 'PreToolUse', ...cmd(pair) });
+      go({
+        hook_event_name: 'PostToolUse',
+        ...cmd(pair),
+        tool_response: { stdout: '{"botName":"deck-bot"}', interrupted: false },
+      });
+      go({ hook_event_name: 'PreToolUse', ...between });
+      expect(go({ hook_event_name: 'PreToolUse', ...cmd(next) }).permissionDecision).toBe('ask');
+    } finally {
+      rmSync(h, { recursive: true, force: true });
+    }
+  });
+
   it('grants nothing from a pairing that failed', () => {
     const h = mkdtempSync(join(tmpdir(), 'wb-listen-'));
     const go = (input: Record<string, unknown>) => {

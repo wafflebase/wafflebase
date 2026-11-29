@@ -4,12 +4,25 @@
     "lens": "security",
     "file": "plugins/wafflebase/hooks/guard-lib.mjs",
     "summary": "`isListenPairing` judges \"usual server and credential\" from flags only, ignoring ambient WAFFLEBASE_* env, so one approved pairing can silently grant listen mode to a redirected server",
-    "claim": "Not a regression and not a widening: the consent that already starts listening on main (`agent next`, via `listenBot`) uses the identical flags-only predicate, so an ambient WAFFLEBASE_SERVER redirects it exactly the same way today. isListenPairing moves where the one consent is asked; it does not add a path main lacks. A prompt still shows (the pairing is an `ask`), and the guard cannot read the shell's environment from a hook, so it cannot do better than main here.",
+    "claim": "Not introduced here: main's listen consent uses the identical flags-only predicate. The new carry adds no window for env to change (closed in round 2), so the redirect surface equals main's. Deferred and documented as a known limit.",
     "evidence": [
-      "origin/main plugins/wafflebase/hooks/guard-lib.mjs:945 `listenBot`: `if (connectionOptions(hit.args).length > 0) return null;` — flags only, no env",
-      "branch plugins/wafflebase/hooks/guard-lib.mjs:976 `isListenPairing`: the same check, the same predicate",
-      "branch plugins/wafflebase/hooks/guard-lib.mjs:852: once listening, `changesShellState` is refused, so env cannot be changed mid-grant; unchanged from main",
-      "the pairing itself is still `ask` (judge: `agent pair` branch) — the user approves it; nothing is granted without that prompt"
+      "origin/main plugins/wafflebase/hooks/guard-lib.mjs:945 listenBot: `if (connectionOptions(hit.args).length > 0) return null;` — the agent next consent on main reads flags only, so a pre-exported WAFFLEBASE_SERVER already redirects the listen grant on main",
+      "branch plugins/wafflebase/hooks/guard.mjs PreToolUse: a `paired` carry is dropped by any Bash call or file edit that is not `agent next <that bot>` — nothing can export env, change PATH or alias between the approved pairing and the unprompted call (tests: drops the pairing consent when … runs before agent next)",
+      "so the binary and environment of the unprompted agent next are the very ones the user just approved in the pairing prompt; the carry grants nothing the pairing approval did not already run",
+      "the remaining case (env exported before the session started) is identical on main and is now documented as a known limit in docs/design/claude-plugin.md § Listening"
+    ]
+  },
+  {
+    "findingKey": "security::plugins/wafflebase/hooks/guard.mjs::the-bot-that-earns-the-unprompted",
+    "lens": "security",
+    "file": "plugins/wafflebase/hooks/guard.mjs",
+    "summary": "The bot that earns the unprompted listen grant is taken from the pairing command's stdout, so a pairing redirected by ambient WAFFLEBASE_* env (or a hijacked binary) chooses what gets auto-allowed — and the in-tree rebuttal's \"the guard cannot do better\" is false, since that stdout names the server",
+    "claim": "A hijacked binary or redirected env is the one the user approved one call earlier in the pairing prompt; with the carry limited to the very next command, it cannot change before the unprompted agent next. On main the same binary/env runs under the agent next approval. The stdout names the server, but the hook has no trusted server to compare it to (the CLI config is equally env-driven).",
+    "evidence": [
+      "origin/main plugins/wafflebase/hooks/guard-lib.mjs:945 listenBot: `if (connectionOptions(hit.args).length > 0) return null;` — the agent next consent on main reads flags only, so a pre-exported WAFFLEBASE_SERVER already redirects the listen grant on main",
+      "branch plugins/wafflebase/hooks/guard.mjs PreToolUse: a `paired` carry is dropped by any Bash call or file edit that is not `agent next <that bot>` — nothing can export env, change PATH or alias between the approved pairing and the unprompted call (tests: drops the pairing consent when … runs before agent next)",
+      "so the binary and environment of the unprompted agent next are the very ones the user just approved in the pairing prompt; the carry grants nothing the pairing approval did not already run",
+      "the remaining case (env exported before the session started) is identical on main and is now documented as a known limit in docs/design/claude-plugin.md § Listening"
     ]
   }
 ]

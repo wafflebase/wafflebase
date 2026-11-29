@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -105,15 +105,24 @@ export function ConnectBotDialog({
       ),
   });
   const bot = bots?.find((b) => b.id === botId);
+  // The bot the dialog is open for now: a mint answered after the dialog
+  // moved to another bot (or closed) is that other bot's, and is dropped.
+  const openBotRef = useRef(botId);
+  useEffect(() => {
+    openBotRef.current = botId;
+  }, [botId]);
 
   const pairMutation = useMutation({
     mutationFn: (id: number) => createPairingCode(workspaceId, id),
-    onSuccess: (minted) => {
-      setKnownHosts(new Set(bot?.hosts.map((h) => h.apiKeyId) ?? []));
+    onSuccess: (minted, id) => {
+      if (id !== openBotRef.current) return;
+      const minting = bots?.find((b) => b.id === id);
+      setKnownHosts(new Set(minting?.hosts.map((h) => h.apiKeyId) ?? []));
       setCode(minted);
       setCopied(false);
     },
     onError: (err: Error, id) => {
+      if (id !== openBotRef.current) return;
       setFailedFor(id);
       toast.error(userFacingError(err, "Couldn't create a pairing code"));
     },

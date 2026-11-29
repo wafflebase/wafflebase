@@ -273,6 +273,26 @@ describe('BotsSection', () => {
     expect(await within(next).findByText('/wafflebase:listen ABCD-EFGH')).toBeTruthy();
   });
 
+  // Review round 2: a late answer once showed one bot's code under another.
+  it('drops a code minted for a bot the dialog has moved away from', async () => {
+    let answerFirst!: (code: { code: string; expiresAt: string }) => void;
+    const expiresAt = new Date(NOW + 10 * 60_000).toISOString();
+    vi.mocked(createPairingCode)
+      .mockImplementationOnce(() => new Promise((resolve) => (answerFirst = resolve)))
+      .mockResolvedValueOnce({ code: 'BBBB-BBBB', expiresAt });
+    renderSection([NEVER, bot(14, 'other', null)]);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Connect drafter' }),
+    );
+    await screen.findByRole('dialog', { name: /Connect drafter/ });
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByRole('button', { name: 'Connect other' }));
+    const connect = await screen.findByRole('dialog', { name: /Connect other/ });
+    answerFirst({ code: 'AAAA-AAAA', expiresAt });
+    expect(await within(connect).findByText('/wafflebase:listen BBBB-BBBB')).toBeTruthy();
+    expect(within(connect).queryByText(/AAAA-AAAA/)).toBeNull();
+  });
+
   it('opens Connect on a listening bot without minting a code', async () => {
     vi.mocked(createPairingCode).mockResolvedValue({
       code: 'ABCD-EFGH',

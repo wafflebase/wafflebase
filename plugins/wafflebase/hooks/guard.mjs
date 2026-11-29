@@ -294,6 +294,9 @@ function main() {
   // The plugin's own files — and the listen state — decide every later
   // answer: an edit to them asks.
   if (FILE_TOOLS.has(input?.tool_name)) {
+    // A file edit could change what `wafflebase` resolves to: a pairing's
+    // consent does not survive one (see the Bash path below).
+    if (sessionId && readPending(sessionId, false)?.via === 'paired') readPending(sessionId, true);
     const target = input.tool_input?.file_path ?? input.tool_input?.notebook_path;
     if (typeof target !== 'string') return;
     const real = realPath(resolve(input.cwd ?? process.cwd(), target));
@@ -338,7 +341,12 @@ function main() {
     // The consent prompt for a fresh listen: remember it, so the call that
     // runs after the user approves it — and only that — starts a grant.
     const bot = sessionId && !listening ? listenBot(command, table) : null;
-    const pending = bot ? readPending(sessionId, false) : null;
+    const pending = sessionId && !listening ? readPending(sessionId, false) : null;
+    // A pairing's consent carries only to the very next command, and only
+    // when that is `agent next` for the bot it paired: nothing may run in
+    // between (a PATH change, an alias, an env export) to redirect what the
+    // unprompted call runs or where it connects.
+    if (pending?.via === 'paired' && pending.bot !== bot) readPending(sessionId, true);
     if (bot && result?.decision === 'ask' && pending?.via === 'paired' && pending.bot === bot) {
       // The user approved exactly this at pairing; the pending mark stays
       // for PostToolUse to turn into the grant.

@@ -21,3 +21,11 @@
   the listen skill runs no preflight instead); pairing consent ignores env
   redirects (disputed: main's `agent next` consent has the same
   flags-only predicate, guard-lib.mjs:945 on main).
+- Round 2 — blocked on: a late mint showed one bot's code under another
+  (fixed: drop answers for a bot the dialog left, test proven red first);
+  the pairing→`agent next` carry had a window for a PATH/alias change
+  (fixed: the carry reaches only the very next command; any other Bash
+  call or file edit drops it, 3 tests); env redirect via pre-exported
+  WAFFLEBASE_* (rebuttal upheld by the panel — deferred as a known
+  limitation shared with main's `agent next` consent, noted in
+  claude-plugin.md and the PR body).

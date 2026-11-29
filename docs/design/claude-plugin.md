@@ -195,7 +195,13 @@ the user approved leaves a `{via: "pair"}` mark; when it ran and printed a
 first exact `agent next <bot>` for that same bot within 15 minutes is
 allowed instead of asked — then consumed into the grant as above. A
 rejected or failed pairing, another bot, or a regular `agent next` prompt
-(which overwrites the mark) grants nothing. Any path through `~/.wafflebase` — the listen state and
+(which overwrites the mark) grants nothing. The carry reaches only the very next
+command: any other Bash call or file edit in between drops it, so nothing
+can change `PATH`, an alias or the environment before the unprompted
+call. Known limit, shared with the `agent next` consent on main: an
+`WAFFLEBASE_SERVER` / `WAFFLEBASE_API_KEY` already exported before the
+session is not visible to a hook, so the consent covers whatever server
+that environment names. Any path through `~/.wafflebase` — the listen state and
 the bots' keys — is protected like the plugin itself, for Bash and the
 Write tool alike; a Bash command run while the shell's working directory
 (the hook's `cwd`) is inside one of them counts as naming it.
