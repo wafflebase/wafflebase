@@ -102,7 +102,6 @@ A plugin hook checks every `wafflebase` command Claude runs. By default it asks 
 | Deletes, whole-document replaces, `--replace` imports | Always asks |
 | Exports and downloads that write a local file, and uploads of a local file | Always asks |
 | `login`, `logout`, `ctx switch`, `api-keys create`, `templates publish`, `templates use`, `bots create`, `bots pair-code`, `agent pair` | Always asks (approving `agent pair` also starts listening as that bot) |
-| `wafflebase --version`, `wafflebase --help`, `wafflebase agent list` | Runs without asking: nothing leaves your computer |
 | Any command with `--server`, `--api-key`, `--profile`, or `--frontend`, or with a `VAR=` prefix | Always asks |
 | A cell batch that deletes cells or reads its data from standard input | Always asks |
 | A command inside a pipe, `&&` chain, or substitution, or one the plugin doesn't recognize | Asks |

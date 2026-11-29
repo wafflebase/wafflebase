@@ -1,0 +1,15 @@
+[
+  {
+    "findingKey": "security::plugins/wafflebase/hooks/guard-lib.mjs::islistenpairing-judges-usual-server-and-credential",
+    "lens": "security",
+    "file": "plugins/wafflebase/hooks/guard-lib.mjs",
+    "summary": "`isListenPairing` judges \"usual server and credential\" from flags only, ignoring ambient WAFFLEBASE_* env, so one approved pairing can silently grant listen mode to a redirected server",
+    "claim": "Not a regression and not a widening: the consent that already starts listening on main (`agent next`, via `listenBot`) uses the identical flags-only predicate, so an ambient WAFFLEBASE_SERVER redirects it exactly the same way today. isListenPairing moves where the one consent is asked; it does not add a path main lacks. A prompt still shows (the pairing is an `ask`), and the guard cannot read the shell's environment from a hook, so it cannot do better than main here.",
+    "evidence": [
+      "origin/main plugins/wafflebase/hooks/guard-lib.mjs:945 `listenBot`: `if (connectionOptions(hit.args).length > 0) return null;` — flags only, no env",
+      "branch plugins/wafflebase/hooks/guard-lib.mjs:976 `isListenPairing`: the same check, the same predicate",
+      "branch plugins/wafflebase/hooks/guard-lib.mjs:852: once listening, `changesShellState` is refused, so env cannot be changed mid-grant; unchanged from main",
+      "the pairing itself is still `ask` (judge: `agent pair` branch) — the user approves it; nothing is granted without that prompt"
+    ]
+  }
+]

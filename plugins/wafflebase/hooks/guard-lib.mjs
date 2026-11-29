@@ -978,14 +978,6 @@ export function isListenPairing(command, table) {
   return c.known && c.path === 'agent pair';
 }
 
-/**
- * Read-only paths that never leave the machine or read a credential: the
- * CLI's own version and help (no subcommand), and the list of paired bots
- * (names only, never keys). They run without asking, so listening starts
- * with one prompt.
- */
-const LOCAL_READS = new Set(['', 'agent list']);
-
 /** What starting to listen grants, as the consent prompt says it. */
 const LISTEN_GRANT_TERMS =
   'until you type in this session again, plain wafflebase reads and writes run without asking, and anything that would ask (deletes, local files, credentials, compositions) is refused.';
@@ -1117,12 +1109,8 @@ function judge(found, table, options, exact) {
     }
     return refuse(options, `${describe(worst)}.`);
   }
-  // Read-only: allowed only when exact and the user opted in, or local;
-  // otherwise the user's own permission rules decide.
-  const localOnly = exact && found.length === 1 && LOCAL_READS.has(found[0].path);
-  if (localOnly && !options.autoAllowReads && !options.listening) {
-    return { decision: 'allow', reason: `${describe(worst)}; it runs on this machine only.` };
-  }
+  // Read-only: allowed only when exact and the user opted in; otherwise
+  // the user's own permission rules decide.
   return exact && (options.autoAllowReads || options.listening)
     ? { decision: 'allow', reason: `${describe(worst)}; reads are auto-allowed.` }
     : null;

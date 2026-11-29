@@ -589,8 +589,8 @@ bot". Where it departs from the sections above:
   approve in Claude Code*, then *listening on <host>*.
 - **One approval to listen.** Approving the `agent pair` prompt is the
   consent to listen as that bot; the first `agent next` after it runs
-  without a second prompt, and `--version` / `agent list` never ask
-  (claude-plugin.md § Permission guard).
+  without a second prompt, and the listen skill runs no `--version` /
+  `agent list` preflight (claude-plugin.md § Permission guard).
 
 ## Phases
 

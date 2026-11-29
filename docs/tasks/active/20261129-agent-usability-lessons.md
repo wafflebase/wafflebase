@@ -11,3 +11,13 @@
 - **Check the composer is empty before typing into it in a browser check.**
   Drafts persist per channel; typing on top of one and pressing Enter sent a
   stray message to a real channel.
+
+## Self-review
+
+- Round 1 — blocked on: Connect wedged after one failed mint (fixed:
+  per-bot `failedFor`, an error view, test); pairing polling untested
+  (fixed: `connectPollMs` extracted and unit-tested); `--version` /
+  `agent list` auto-allow skipped the shell-state check (fixed: reverted;
+  the listen skill runs no preflight instead); pairing consent ignores env
+  redirects (disputed: main's `agent next` consent has the same
+  flags-only predicate, guard-lib.mjs:945 on main).

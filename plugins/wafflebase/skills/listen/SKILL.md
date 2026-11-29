@@ -13,13 +13,16 @@ server queues a task, and you pick it up here.
 
 ## Start
 
-1. `wafflebase --version`. Missing → stop and point to `/wafflebase:setup`.
+1. Run no preflight (no `--version`, no `agent list`): each would be one
+   more prompt before listening. The first real call tells you instead —
+   `command not found` → stop and point to `/wafflebase:setup`.
 2. If the argument looks like a pairing code (`XXXX-XXXX`, letters and
    digits), run `wafflebase agent pair <code>` and take the bot name from
    its `botName`. The key goes into `~/.wafflebase/agents/<bot>.json` and
    is never printed; never read or show that file. Otherwise the argument
-   is a bot name: `wafflebase agent list` must include it — if not, ask
-   the user for a fresh code from Settings → Bots → **Connect**.
+   is a bot name: go straight to the loop; `AGENT_NOT_PAIRED` from
+   `agent next` means it is not paired here — ask the user for a fresh
+   code from Settings → Bots → **Connect**.
    `HTTP_ERROR` from `agent pair` means the code is wrong, used or
    expired (codes last 10 minutes) — or that the CLI points at another
    server than the one that issued it. Name the server from the error and

@@ -134,3 +134,21 @@ export function dmBotIds(channel: ChannelSummary | undefined): string[] {
     .filter((m) => m.kind === "bot")
     .map((m) => String(m.id));
 }
+
+/**
+ * How often the Connect dialog re-reads the bots: every few seconds while
+ * a code is out, until the host it paired listens; never without a code.
+ * `knownHosts` are the bot's hosts from before the code was minted.
+ */
+export function connectPollMs(
+  bot: Pick<BotDto, "hosts"> | undefined,
+  hasCode: boolean,
+  knownHosts: ReadonlySet<string> | null,
+  now: number = Date.now(),
+): number | false {
+  if (!hasCode) return false;
+  const fresh = bot?.hosts.find((h) => !knownHosts?.has(h.apiKeyId));
+  return fresh && hostStatus(fresh.lastUsedAt, now).state === "listening"
+    ? false
+    : CONNECT_POLL_MS;
+}

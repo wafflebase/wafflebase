@@ -23,7 +23,7 @@ import {
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CLI_DEFAULT_SERVER, apiServer } from '../cli-server';
-import { CONNECT_POLL_MS, botStatus, hostStatus } from './bot-status';
+import { botStatus, connectPollMs, hostStatus } from './bot-status';
 import { botsQueryKey } from './use-workspace-bots';
 
 /** Where the bot setup guide lives; self-hosted images ship no docs site. */
@@ -90,18 +90,19 @@ export function ConnectBotDialog({
   // the one the code paired.
   const [knownHosts, setKnownHosts] = useState<Set<string> | null>(null);
   const [copied, setCopied] = useState(false);
+  // The bot whose code could not be minted: no automatic retry for it (that
+  // would loop), but opening another bot — or this one again — starts over.
+  const [failedFor, setFailedFor] = useState<number | null>(null);
 
   const { data: bots } = useQuery<BotDto[]>({
     queryKey: botsQueryKey(workspaceId),
     queryFn: () => fetchBots(workspaceId),
-    refetchInterval: (query) => {
-      if (botId === null || !code) return false;
-      const bot = query.state.data?.find((b) => b.id === botId);
-      const fresh = bot?.hosts.find((h) => !knownHosts?.has(h.apiKeyId));
-      return fresh && hostStatus(fresh.lastUsedAt).state === 'listening'
-        ? false
-        : CONNECT_POLL_MS;
-    },
+    refetchInterval: (query) =>
+      connectPollMs(
+        query.state.data?.find((b) => b.id === botId),
+        !!code,
+        knownHosts,
+      ),
   });
   const bot = bots?.find((b) => b.id === botId);
 
@@ -112,8 +113,10 @@ export function ConnectBotDialog({
       setCode(minted);
       setCopied(false);
     },
-    onError: (err: Error) =>
-      toast.error(userFacingError(err, "Couldn't create a pairing code")),
+    onError: (err: Error, id) => {
+      setFailedFor(id);
+      toast.error(userFacingError(err, "Couldn't create a pairing code"));
+    },
   });
 
   const dmMutation = useMutation({
@@ -134,6 +137,7 @@ export function ConnectBotDialog({
     setCode(null);
     setKnownHosts(null);
     setCopied(false);
+    setFailedFor(null);
   }
   const listeningNow = !!bot && botStatus(bot).state === 'listening';
   const needsCode =
@@ -141,9 +145,10 @@ export function ConnectBotDialog({
     !!bot &&
     !listeningNow &&
     !code &&
-    !pairMutation.isPending;
+    !pairMutation.isPending &&
+    failedFor !== botId;
   useEffect(() => {
-    if (needsCode && !pairMutation.isError) pairMutation.mutate(botId);
+    if (needsCode) pairMutation.mutate(botId);
     // `pairMutation` is stable enough: re-running on its identity would mint
     // twice.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -185,14 +190,16 @@ export function ConnectBotDialog({
   );
 
   // What the dialog is showing, in the order the moments happen.
-  const view: 'listening' | 'paired' | 'code' | 'loading' =
+  const view: 'listening' | 'paired' | 'code' | 'failed' | 'loading' =
     pairedListening || (listeningNow && !code && !pairMutation.isPending)
       ? 'listening'
       : pairedHost
         ? 'paired'
         : code
           ? 'code'
-          : 'loading';
+          : failedFor === botId && !pairMutation.isPending
+            ? 'failed'
+            : 'loading';
 
   return (
     <Dialog
@@ -300,6 +307,12 @@ export function ConnectBotDialog({
               </div>
             </details>
           </div>
+        )}
+
+        {view === 'failed' && (
+          <p role="alert" className="rounded-md border p-3 text-sm">
+            Couldn't create a pairing code. Try again with New code.
+          </p>
         )}
 
         {view === 'loading' && (

@@ -163,7 +163,6 @@ The guard reads the hook's stdin, and only when the Bash command is a
 | Not a `wafflebase` command | no output | The user's own rules apply unchanged |
 | `agent next` while the session is not listening | `ask`, always, naming what listening grants — unless this session just approved pairing that bot | Starting to listen is the consent; approving it is the only way in |
 | `agent pair <code>` (exact, no connection options) while not listening | `ask`, naming the pairing *and* what listening grants | A pasted code is the intent to listen; one prompt, not two |
-| `--version` / `--help` (no subcommand), `agent list` | `allow` | Local only: no request, no credential read — the listen preflight runs without a prompt |
 | A `wafflebase` call while the session listens as a bot | `allow` for a plain read or write; `deny` (with the reason the bot relays) where it would otherwise `ask` | Nobody is at the prompt during listen mode; a refusal the bot reports beats a prompt nobody answers |
 
 **Listening.** It starts only after an approved `wafflebase agent next

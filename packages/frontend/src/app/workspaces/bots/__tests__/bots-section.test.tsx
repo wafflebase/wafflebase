@@ -252,6 +252,27 @@ describe('BotsSection', () => {
     expect(await screen.findByText('Chat opened')).toBeTruthy();
   });
 
+  // Review round 1: a failed mint once wedged every later Connect.
+  it('recovers from a failed pairing code instead of loading forever', async () => {
+    vi.mocked(createPairingCode).mockRejectedValueOnce(new Error('boom'));
+    renderSection([NEVER, bot(14, 'other', null)]);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Connect drafter' }),
+    );
+    const connect = await screen.findByRole('dialog', { name: /Connect drafter/ });
+    expect(await within(connect).findByRole('alert')).toBeTruthy();
+    expect(vi.mocked(createPairingCode)).toHaveBeenCalledTimes(1);
+
+    await userEvent.keyboard('{Escape}');
+    vi.mocked(createPairingCode).mockResolvedValue({
+      code: 'ABCD-EFGH',
+      expiresAt: new Date(NOW + 10 * 60_000).toISOString(),
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Connect other' }));
+    const next = await screen.findByRole('dialog', { name: /Connect other/ });
+    expect(await within(next).findByText('/wafflebase:listen ABCD-EFGH')).toBeTruthy();
+  });
+
   it('opens Connect on a listening bot without minting a code', async () => {
     vi.mocked(createPairingCode).mockResolvedValue({
       code: 'ABCD-EFGH',

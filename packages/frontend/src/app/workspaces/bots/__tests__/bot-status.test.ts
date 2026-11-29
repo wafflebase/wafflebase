@@ -4,6 +4,8 @@ import type { BotDto } from "@/api/bots";
 import {
   botReach,
   botStatus,
+  CONNECT_POLL_MS,
+  connectPollMs,
   dmBotIds,
   unansweredBotNotices,
 } from "../bot-status";
@@ -107,5 +109,33 @@ describe("dmBotIds", () => {
     expect(dmBotIds({ kind: "dm", members } as never)).toEqual(["9"]);
     expect(dmBotIds({ kind: "public", members } as never)).toEqual([]);
     expect(dmBotIds(undefined)).toEqual([]);
+  });
+});
+
+// Review round 1: the dialog's pairing progress comes from this polling,
+// which the component test only stands in for by invalidating.
+describe("connectPollMs", () => {
+  const known = new Set(["k1"]);
+  const host = (lastUsedAt: string | null) => ({
+    hosts: [
+      { apiKeyId: "k1", name: "old", lastUsedAt: recent },
+      { apiKeyId: "k2", name: "MacBook", lastUsedAt },
+    ],
+  });
+
+  it("polls only while a code is out", () => {
+    expect(connectPollMs(bot(), false, known, NOW)).toBe(false);
+    expect(connectPollMs(bot(), true, known, NOW)).toBe(CONNECT_POLL_MS);
+  });
+
+  it("keeps polling through the paired step, and stops once the new host listens", () => {
+    expect(connectPollMs(host(null), true, known, NOW)).toBe(CONNECT_POLL_MS);
+    expect(connectPollMs(host(stale), true, known, NOW)).toBe(CONNECT_POLL_MS);
+    expect(connectPollMs(host(recent), true, known, NOW)).toBe(false);
+  });
+
+  it("is not stopped by an older host that listens", () => {
+    // k1 listens, but it is not the host this code pairs.
+    expect(connectPollMs(bot(), true, known, NOW)).toBe(CONNECT_POLL_MS);
   });
 });

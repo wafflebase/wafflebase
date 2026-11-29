@@ -1120,13 +1120,11 @@ describe('guard.decide — listen mode', () => {
     expect(d?.reason).toMatch(/without asking/i);
   });
 
-  it('lets the local listen preflight run without asking', () => {
-    // Nothing leaves the machine and no credential is read: a version
-    // check and the paired-bot list need no approval, whatever the opt-ins.
-    expect(off('wafflebase --version')?.decision).toBe('allow');
-    expect(off('wafflebase agent list')?.decision).toBe('allow');
-    expect(off('wafflebase --version | sh')?.decision).toBe('ask');
-    expect(off('wafflebase bots list')).toBeNull();
+  // Review round 1: an allow without an opt-in would skip the
+  // shell-state check that keeps a hijacked `wafflebase` from running.
+  it('grants no read without an opt-in, local or not', () => {
+    expect(off('wafflebase --version')).toBeNull();
+    expect(off('wafflebase agent list')).toBeNull();
   });
 
   it('asks once at pairing, and that consent covers starting to listen', () => {
