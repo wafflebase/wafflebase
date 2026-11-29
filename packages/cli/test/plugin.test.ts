@@ -1365,6 +1365,8 @@ describe('hook entry points — listen mode', () => {
     try {
       go({ hook_event_name: 'UserPromptSubmit', prompt: 'stop' });
       expect(go({ hook_event_name: 'PreToolUse', ...cmd(write) }).out.permissionDecision).toBe('ask');
+      // Closed by the write probe alone: no marker kept anywhere unprotected.
+      expect(readdirSync(tmp)).toEqual([]);
     } finally {
       chmodSync(dir, 0o700);
       rmSync(h, { recursive: true, force: true });
