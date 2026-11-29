@@ -574,6 +574,8 @@ const FIND_WRITES = new Set(['-delete', '-exec', '-execdir', '-ok', '-okdir', '-
 function onlyReads(segments) {
   for (const words of segments) {
     if (words.some((w) => w.redirect && w.text.includes('>'))) return false;
+    // `echo "$(cp …)"`: a reader still runs any substitution in its words.
+    if (words.some((w) => /\$\(|`/.test(w.text))) return false;
     const texts = words.filter((w) => !w.redirect).map((w) => w.text);
     if (texts.length === 0) continue;
     // A wafflebase call is judged on its own, local files included.

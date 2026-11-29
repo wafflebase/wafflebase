@@ -56,9 +56,10 @@ server queues a task, and you pick it up here.
    is not one plain `wafflebase` command. When the guard denies a step, do
    not look for another way to do it: say in the reply what the owner needs
    to do by hand. Run each `wafflebase` command on its own, without pipes
-   or `&&`, and use no other shell commands for the task: the guard judges
-   only `wafflebase` calls, so anything else falls to the user's own
-   permission rules instead of the listen policy. Keep to what the message asked; when it is unclear, ask in the
+   or `&&`, and use no other shell commands for the task: the listen
+   policy covers only `wafflebase` calls. Other commands fall to the user's
+   own permission rules — except one that could change the plugin's files
+   or `~/.wafflebase`, which the guard refuses while listening. Keep to what the message asked; when it is unclear, ask in the
    reply instead of guessing.
 5. Reply through stdin with a quoted heredoc — never as a command-line
    argument: the answer is built from chat content, and the shell must

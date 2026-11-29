@@ -1209,6 +1209,12 @@ describe('guard — review follow-ups', () => {
     expect(off('echo docs list | nohup wafflebase')?.decision).toBe('ask');
   });
 
+  it('does not count a reader running a substitution as a read', () => {
+    expect(off('echo "$(cp /tmp/x ~/.wafflebase/guard/S1.json)"')?.decision).toBe('ask');
+    expect(off('cat `cp /tmp/x plugins/wafflebase/hooks/guard-lib.mjs`')?.decision).toBe('ask');
+    expect(off('echo "listening state lives in ~/.wafflebase/guard"')).toBeNull();
+  });
+
   it('does not count git diff writing a file as a read', () => {
     expect(off('git diff --output=plugins/wafflebase/hooks/guard-lib.mjs')?.decision).toBe('ask');
     expect(off('git grep -O vim x plugins/wafflebase/hooks')?.decision).toBe('ask');
@@ -1365,8 +1371,12 @@ describe('hook entry points — listen mode', () => {
     try {
       go({ hook_event_name: 'UserPromptSubmit', prompt: 'stop' });
       expect(go({ hook_event_name: 'PreToolUse', ...cmd(write) }).out.permissionDecision).toBe('ask');
-      // Closed by the write probe alone: no marker kept anywhere unprotected.
+      // Nothing kept anywhere unprotected.
       expect(readdirSync(tmp)).toEqual([]);
+      // Write access coming back must not revive the grant.
+      chmodSync(dir, 0o700);
+      chmodSync(join(dir, 'S7.json'), 0o600);
+      expect(go({ hook_event_name: 'PreToolUse', ...cmd(write) }).out.permissionDecision).toBe('ask');
     } finally {
       chmodSync(dir, 0o700);
       rmSync(h, { recursive: true, force: true });

@@ -177,11 +177,14 @@ unaffected. Every plain `wafflebase` call that ran refreshes it; it lapses
 hours however often the loop renews it. It **ends** on
 **UserPromptSubmit** — the loop runs inside one turn, so the user submitting
 anything (Esc, then a message) takes the session back — and on
-**SessionEnd**, failing closed: if the record cannot be removed it is
-overwritten with one that grants nothing, and a grant is honoured only
-while its record can be written at decision time — so a record that could
-be neither removed nor overwritten grants nothing either, with no second
-marker kept anywhere outside the protected `~/.wafflebase`. A new grant needs the consent: PreToolUse leaves a pending
+**SessionEnd**, and stays ended: if the record cannot be removed it is
+overwritten with one that grants nothing — made writable first when it is
+read-only, which its owner can do even in a read-only directory — so the
+revocation lives in the record and survives write access coming back. A
+grant is honoured only while its record can be opened for writing (a
+non-truncating probe), so one that not even its owner can change grants
+nothing either. Nothing is kept outside the protected `~/.wafflebase`. A
+reader running a `$(…)` or backtick substitution is not a reader. A new grant needs the consent: PreToolUse leaves a pending
 mark when it asks, and PostToolUse starts a grant only by consuming it, so
 a call approved for another reason (a `--server` override) or a poll that
 outlived an expired grant starts nothing; `--server` / `--api-key` never

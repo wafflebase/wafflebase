@@ -3,7 +3,10 @@
 // rationale live in guard-lib.mjs.
 
 import {
+  chmodSync,
+  closeSync,
   mkdirSync,
+  openSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -121,36 +124,53 @@ function takePending(sessionId) {
  * cannot be written — and a grant is honoured only while its record can be
  * written (`liveGrant`), so it is closed anyway; stderr says to remove it.
  */
+const REVOKED = JSON.stringify({ revoked: true });
+
+/**
+ * Ends this session's grant so that it stays ended. A file already gone is
+ * fine; otherwise it is overwritten with a record that grants nothing — and
+ * if the file is read-only, its owner (this user) can still make it
+ * writable first, even inside a read-only directory, so the revocation is
+ * written into the record itself and survives write access coming back.
+ */
 function endListening(sessionId) {
   for (const file of [stateFile(sessionId), pendingFile(sessionId)]) {
     try {
       unlinkSync(file);
+      continue;
     } catch (e) {
       if (e?.code === 'ENOENT') continue;
-      try {
-        writeFileSync(file, JSON.stringify({ revoked: true }), { mode: 0o600 });
-      } catch {
-        process.stderr.write(
-          `Wafflebase plugin: could not remove ${file}; listening is closed because it cannot be written, but remove it by hand.\n`,
-        );
-      }
+    }
+    try {
+      writeFileSync(file, REVOKED, { mode: 0o600 });
+      continue;
+    } catch {
+      // Read-only: make it writable, then write the revocation.
+    }
+    try {
+      chmodSync(file, 0o600);
+      writeFileSync(file, REVOKED, { mode: 0o600 });
+    } catch {
+      // Not even the owner can change it: it cannot be written, so
+      // `liveGrant` refuses it; still tell the user.
+      process.stderr.write(
+        `Wafflebase plugin: could not revoke ${file}; listening is closed while it cannot be written, but remove it by hand.\n`,
+      );
     }
   }
 }
 
 /**
  * This session's live grant, or null. It is honoured only if its record can
- * be written right now: one the user ended but that could be neither
- * removed nor overwritten fails this probe, so revocation fails closed with
- * no second, unprotected marker kept anywhere else.
+ * be opened for writing right now — a record that could not even be
+ * revoked fails this — without truncating it, so a concurrent reader never
+ * sees an empty record.
  */
 function liveGrant(sessionId, now) {
   const state = readListenState(sessionId);
   if (listeningFor(state, sessionId, now) === null) return null;
   try {
-    writeFileSync(stateFile(sessionId), JSON.stringify(state.sessions[sessionId]), {
-      mode: 0o600,
-    });
+    closeSync(openSync(stateFile(sessionId), 'r+'));
   } catch {
     return null;
   }
