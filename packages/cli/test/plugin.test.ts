@@ -1337,6 +1337,41 @@ describe('hook entry points — listen mode', () => {
     rmSync(h, { recursive: true, force: true });
   });
 
+  // CodeRabbit on #1216: ending must fail closed even when the record
+  // can neither be removed nor overwritten.
+  it('ends listening even when the record cannot be removed or overwritten', () => {
+    const h = mkdtempSync(join(tmpdir(), 'wb-listen-'));
+    const tmp = mkdtempSync(join(tmpdir(), 'wb-tmp-'));
+    const go = (input: Record<string, unknown>) => {
+      const r = spawnSync(process.execPath, [join(hooks, 'guard.mjs')], {
+        input: JSON.stringify({ session_id: 'S7', ...input }),
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH ?? '', HOME: h, TMPDIR: tmp },
+      });
+      return { out: r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : null, status: r.status };
+    };
+    const cmd = (command: string) => ({ tool_name: 'Bash', tool_input: { command } });
+    go({ hook_event_name: 'PreToolUse', ...cmd(next) });
+    go({
+      hook_event_name: 'PostToolUse',
+      ...cmd(next),
+      tool_response: { stdout: '{"task": null}', interrupted: false },
+    });
+    expect(go({ hook_event_name: 'PreToolUse', ...cmd(write) }).out.permissionDecision).toBe('allow');
+    // Lock the record: neither unlink nor overwrite can succeed.
+    const dir = join(h, '.wafflebase', 'guard');
+    chmodSync(join(dir, 'S7.json'), 0o400);
+    chmodSync(dir, 0o500);
+    try {
+      go({ hook_event_name: 'UserPromptSubmit', prompt: 'stop' });
+      expect(go({ hook_event_name: 'PreToolUse', ...cmd(write) }).out.permissionDecision).toBe('ask');
+    } finally {
+      chmodSync(dir, 0o700);
+      rmSync(h, { recursive: true, force: true });
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   it('listens only after an approved agent next ran, until the user types', () => {
     expect(pre(next).permissionDecision).toBe('ask');
     expect(pre(write).permissionDecision).toBe('ask');

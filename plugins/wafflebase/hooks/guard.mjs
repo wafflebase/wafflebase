@@ -3,6 +3,7 @@
 // rationale live in guard-lib.mjs.
 
 import {
+  existsSync,
   mkdirSync,
   readFileSync,
   realpathSync,
@@ -10,7 +11,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -116,9 +117,19 @@ function takePending(sessionId) {
 }
 
 /**
- * Ends this session's grant. A file already gone is fine; any other failure
- * must not leave the grant readable: overwrite it with a record that grants
- * nothing, and if even that fails, say so (exit 2 shows stderr to the user).
+ * A marker outside ~/.wafflebase that this session's listening ended. Used
+ * only when the record there could be neither removed nor overwritten, so
+ * that a stuck record still grants nothing: PreToolUse checks it first.
+ */
+function endedFile(sessionId) {
+  return join(tmpdir(), `wafflebase-guard-ended-${sessionId.replace(/[^A-Za-z0-9_-]/g, '_')}`);
+}
+
+/**
+ * Ends this session's grant, failing closed. A file already gone is fine;
+ * otherwise overwrite it with a record that grants nothing; if that fails
+ * too, leave the ended marker; and if even that fails, say so (exit 2
+ * shows stderr to the user).
  */
 function endListening(sessionId) {
   for (const file of [stateFile(sessionId), pendingFile(sessionId)]) {
@@ -129,12 +140,31 @@ function endListening(sessionId) {
       try {
         writeFileSync(file, JSON.stringify({ revoked: true }), { mode: 0o600 });
       } catch {
-        process.stderr.write(
-          `Wafflebase plugin: could not end listening (${file}); remove it, or close this session.\n`,
-        );
-        process.exitCode = 2;
+        try {
+          writeFileSync(endedFile(sessionId), String(Date.now()), { mode: 0o600 });
+        } catch {
+          process.stderr.write(
+            `Wafflebase plugin: could not end listening (${file}); remove it, or close this session.\n`,
+          );
+          process.exitCode = 2;
+        }
       }
     }
+  }
+}
+
+/** True while this session's listening was ended but its record is stuck. */
+function endedButStuck(sessionId) {
+  return Boolean(sessionId) && existsSync(endedFile(sessionId));
+}
+
+/** A new grant clears an old ended marker — or, if it cannot, does not start. */
+function clearEnded(sessionId) {
+  try {
+    unlinkSync(endedFile(sessionId));
+    return true;
+  } catch (e) {
+    return e?.code === 'ENOENT';
   }
 }
 
@@ -181,14 +211,14 @@ function afterBash(input, sessionId) {
   const table = loadTable();
   const now = Date.now();
   const state = readListenState(sessionId);
-  const current = listeningFor(state, sessionId, now);
+  const current = endedButStuck(sessionId) ? null : listeningFor(state, sessionId, now);
   const bot = listenBot(command, table);
   if (bot && printedTask(input.tool_response?.stdout)) {
     // A live grant renews. A new one needs the consent PreToolUse asked
     // for — never a poll that ran under a grant that has since expired.
     if (current) {
       writeListenState(sessionId, recordListening(state, sessionId, bot, now));
-    } else if (takePending(sessionId) === bot) {
+    } else if (takePending(sessionId) === bot && clearEnded(sessionId)) {
       writeListenState(sessionId, recordListening({}, sessionId, bot, now));
     }
     return;
@@ -244,7 +274,9 @@ function main() {
   let result;
   try {
     const table = loadTable();
-    const listening = listeningFor(readListenState(sessionId), sessionId, Date.now()) !== null;
+    const listening =
+      !endedButStuck(sessionId) &&
+      listeningFor(readListenState(sessionId), sessionId, Date.now()) !== null;
     // A shell sitting inside ~/.wafflebase or the plugin reaches them by
     // relative paths the command text never names.
     const cwd = typeof input.cwd === 'string' ? realPath(input.cwd) : null;

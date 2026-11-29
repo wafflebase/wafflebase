@@ -177,9 +177,11 @@ unaffected. Every plain `wafflebase` call that ran refreshes it; it lapses
 hours however often the loop renews it. It **ends** on
 **UserPromptSubmit** — the loop runs inside one turn, so the user submitting
 anything (Esc, then a message) takes the session back — and on
-**SessionEnd**; if the record cannot be removed it is overwritten with
-one that grants nothing, and if that fails too the hook exits 2 so the
-user sees it. A new grant needs the consent: PreToolUse leaves a pending
+**SessionEnd**, failing closed: if the record cannot be removed it is
+overwritten with one that grants nothing; if that fails too, an ended
+marker in the temp directory makes every later decision treat the session
+as not listening (a new grant must clear it first); and only if that fails
+as well does the hook exit 2 so the user sees it. A new grant needs the consent: PreToolUse leaves a pending
 mark when it asks, and PostToolUse starts a grant only by consuming it, so
 a call approved for another reason (a `--server` override) or a poll that
 outlived an expired grant starts nothing; `--server` / `--api-key` never
