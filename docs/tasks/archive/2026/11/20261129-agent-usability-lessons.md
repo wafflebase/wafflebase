@@ -41,3 +41,12 @@
   Three rounds patched the carry and each found a new hole, because a hook
   only sees its own matchers. Reach for a design the guard can verify in
   one call (e.g. one CLI verb that pairs and listens) instead.
+
+## PR review (CodeRabbit, #1219)
+
+- 14 findings over three passes, 13 fixed and 1 disputed (and withdrawn).
+  The real one the self-review missed: `agent next --wait` authenticates
+  once, so a host parked on a long wait read *Offline* after a minute; the
+  long poll now refreshes its key's `lastUsedAt`.
+- **Guard async callbacks by session, not by id.** A dialog reopened for the
+  same bot passed an id check; a counter bumped on every opening does not.

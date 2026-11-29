@@ -38,12 +38,15 @@ a minimum.
 - [x] Listening uses the `success` token
 - [x] Listen approvals reduced: the listen skill runs no `--version` /
       `agent list` preflight (fresh code: 3 prompts → 2; resume: 1)
-- [ ] One prompt for a fresh code — follow-up: needs a verb the guard can
-      judge in one call (pair-and-listen), not a carried consent
+- [x] One prompt for a fresh code — deferred to a follow-up (needs a verb
+      the guard can judge in one call, pair-and-listen); listed in PR #1219
 - [x] Design docs: chat.md § Bot Members, agent-runner.md, claude-plugin.md
 - [x] Tests, `pnpm verify:fast`, browser check
 
 ## Review
+
+PR #1219. Self-review: 3 rounds (bound). CodeRabbit: 14 findings, 13 fixed.
+
 
 - Backend: `DELETE /workspaces/:ws/bots/:botId/hosts/:apiKeyId` (+3 specs).
 - Frontend: `bot-status.ts` gains `botStatus` (no live host = not
