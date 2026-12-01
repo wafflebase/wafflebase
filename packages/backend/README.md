@@ -540,6 +540,16 @@ pnpm --filter @wafflebase/backend exec prisma migrate deploy
 | `POST` | `/auth/refresh` | Refresh cookie | Rotate access/refresh cookies |
 | `POST` | `/auth/logout` | - | Clear session cookies |
 
+### Account (`/users/me`)
+
+JWT only (an API key cannot reach these). A JWT whose user no longer exists
+is refused on every route, which is what ends a deleted account's sessions.
+
+| Method | Route | Auth | Description |
+|--------|-------|------|-------------|
+| `GET` | `/users/me/deletion` | JWT | `{ deleteWorkspaces, leaveWorkspaces, blockingWorkspaces }` (each `{ id, name, slug }`): what deleting the account would do right now |
+| `DELETE` | `/users/me` | JWT | Body `{ confirmation }` = the account's email (case-insensitive). Deletes the account → `204` with session cookies expired. `400` on a wrong confirmation; `409` with `blockingWorkspaces` while a workspace the user solely owns has other people in it. Workspaces with no other person are deleted with their documents; the rest are left as on a member removal. Documents, folders and chat messages they wrote stay unattributed; share links, template listings and data sources pass to the workspace's earliest remaining owner |
+
 ### Documents (`/documents`)
 
 All document endpoints require JWT authentication.
