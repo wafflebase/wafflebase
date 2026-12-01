@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type { AppleSignInService } from '../auth/apple-signin';
 import type { PrismaService } from '../database/prisma.service';
 import { encryptSecret } from '../webhook/webhook-secret';
@@ -158,10 +159,55 @@ describe('AccountDeletionService.deleteAccount', () => {
     expect(files.delete).not.toHaveBeenCalled();
   });
 
-  it('locks the workspaces before planning', async () => {
-    const { prisma, service } = setup([solo('ws-a')]);
+  it('locks the workspaces FOR UPDATE before planning, in the transaction', async () => {
+    const { prisma, service } = setup([solo('ws-a'), solo('ws-b')]);
+    // Every read and the lock, tagged with whether it ran inside the
+    // transaction callback.
+    const events: string[] = [];
+    let inTx = false;
+    const tag = (what: string) => events.push(`${inTx ? 'tx' : 'db'}:${what}`);
+    prisma.$transaction.mockImplementation(
+      async (fn: (tx: unknown) => Promise<unknown>) => {
+        inTx = true;
+        try {
+          return await fn(prisma);
+        } finally {
+          inTx = false;
+        }
+      },
+    );
+    const findMembers =
+      prisma.workspaceMember.findMany.getMockImplementation()!;
+    prisma.workspaceMember.findMany.mockImplementation(
+      (args: { select: { workspaceId?: boolean } }) => {
+        tag(args.select.workspaceId ? 'ids' : 'plan');
+        return findMembers(args);
+      },
+    );
+    let lock: Prisma.Sql | undefined;
+    prisma.$queryRaw.mockImplementation(
+      (strings: TemplateStringsArray, ...values: unknown[]) => {
+        tag('lock');
+        lock = Prisma.sql(strings, ...values);
+        return Promise.resolve([]);
+      },
+    );
+    prisma.workspace.deleteMany.mockImplementation(() => {
+      tag('delete');
+      return Promise.resolve({ count: 2 });
+    });
+
     await service.deleteAccount(1, USER.email);
-    expect(prisma.$queryRaw).toHaveBeenCalled();
+
+    // The lock targets exactly this user's workspaces, row-locked.
+    expect(lock).toBeDefined();
+    expect(lock!.sql.replace(/\s+/g, ' ')).toBe(
+      'SELECT id FROM "Workspace" WHERE id IN (?,?) FOR UPDATE',
+    );
+    expect(lock!.values).toEqual(['ws-a', 'ws-b']);
+    // ...and is taken inside the transaction, after reading which
+    // workspaces they are and before the memberships the plan reads.
+    expect(events).toEqual(['tx:ids', 'tx:lock', 'tx:plan', 'tx:delete']);
   });
 
   it('deletes sole workspaces, personal rows and the user, then blobs', async () => {
