@@ -51,6 +51,7 @@ model User {
   botPairingCodesCreated BotPairingCode[] @relation("BotPairingCodeCreator")
   agentTasks             AgentTask[]      @relation("AgentTaskBot")
   agentTasksInvoked      AgentTask[]      @relation("AgentTaskInvoker")
+  pushDevices            PushDevice[]
 
   @@index([botWorkspaceId])
 }
@@ -780,4 +781,27 @@ model AgentTask {
   @@index([botId, status, createdAt])
   @@index([workspaceId])
   @@index([channelId])
+}
+
+/// A phone that receives this user's notifications as pushes. Registered by
+/// the frontend when the iOS app hands it an APNs device token; removed on
+/// sign-out, when APNs reports the token dead, or with the user. See
+/// `src/push/` and "Push devices" in the backend README.
+model PushDevice {
+  id          String   @id @default(uuid())
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Lowercase hex, as APNs issued it. Unique: a token names one install of
+  /// the app on one device, so whoever registered it last is who it serves.
+  token       String   @unique
+  /// "ios" — the only platform today.
+  platform    String
+  /// "sandbox" (a debug build) | "production". Picks the APNs host; a token
+  /// sent to the other one is refused as `BadDeviceToken`.
+  environment String
+  createdAt   DateTime @default(now())
+  /// The last registration. The app re-registers on every page load.
+  lastSeenAt  DateTime @default(now())
+
+  @@index([userId, lastSeenAt])
 }

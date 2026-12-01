@@ -1,6 +1,7 @@
 import { User } from "@/types/users";
 import { toast } from "sonner";
 import { createSingleFlightRunner } from "./single-flight";
+import { unregisterCurrentPushDevice } from "@/lib/apns-token";
 
 export class AuthExpiredError extends Error {
   constructor() {
@@ -119,6 +120,10 @@ export async function logout(options: LogoutOptions = {}): Promise<void> {
     suppressFailure = false,
   } = options;
   let res: Response | null = null;
+
+  // Before the session ends, while the request can still say whose device
+  // this is: a signed-out phone must stop showing this user's pushes.
+  await unregisterCurrentPushDevice();
 
   try {
     res = await fetch(`${import.meta.env.VITE_BACKEND_API_URL}/auth/logout`, {

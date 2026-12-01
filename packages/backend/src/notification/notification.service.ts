@@ -11,6 +11,7 @@ import { LIVE_DOCUMENT } from '../document/live-document';
 import { mentionBodyToPlainText } from '@wafflebase/sheets';
 import { canRead } from '../chat/chat-access';
 import { ChannelKind } from '../chat/chat.types';
+import { PushService } from '../push/push.service';
 
 /** One report may not fan out further than this. */
 export const MAX_RECIPIENTS = 20;
@@ -106,6 +107,7 @@ export class NotificationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly hub: NotificationHub,
+    private readonly push: PushService,
   ) {}
 
   /**
@@ -628,22 +630,29 @@ export class NotificationService {
     if (rows.length === 0) return { created: 0 };
 
     // `skipDuplicates` lets the unique index absorb a client retry or a
-    // double submit without a round trip to check first.
-    const { count } = await this.prisma.notification.createMany({
+    // double submit without a round trip to check first. The rows come back
+    // so the push fan-out reaches exactly the ones written, not the absorbed
+    // duplicates a second report would otherwise push again.
+    const created = await this.prisma.notification.createManyAndReturn({
       data: rows as never,
       skipDuplicates: true,
+      select: { id: true },
     });
 
     // Nothing was written (every row was an absorbed duplicate), so no badge
     // anywhere changed.
-    if (count === 0) return { created: 0 };
+    if (created.length === 0) return { created: 0 };
 
     await Promise.all(
       unique(rows.map((r) => r.recipientId as number)).map((id) =>
         this.publishSummary(id),
       ),
     );
-    return { created: count };
+    // Not awaited: a push is a slow round trip to Apple that the caller must
+    // not wait on, and it never throws, so a failed push cannot fail the
+    // notification it is about.
+    void this.push.notifyCreated(created.map((n) => n.id));
+    return { created: created.length };
   }
 
   /**
