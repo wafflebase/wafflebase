@@ -221,7 +221,7 @@ describe('AuthController — Sign in with Apple', () => {
         'access',
         expect.anything(),
       );
-      expect(res.redirect).toHaveBeenCalledWith(FRONTEND);
+      expect(res.redirect).toHaveBeenCalledWith(303, FRONTEND);
       // The cookie is spent whatever the outcome.
       expect(res.clearCookie).toHaveBeenCalledWith(
         COOKIE,
@@ -255,7 +255,7 @@ describe('AuthController — Sign in with Apple', () => {
         );
         await done;
 
-        expect(res.redirect).toHaveBeenCalledWith(FRONTEND);
+        expect(res.redirect).toHaveBeenCalledWith(303, FRONTEND);
         for (const name of ['wafflebase_session', 'wafflebase_refresh']) {
           expect(res.cookie).toHaveBeenCalledWith(
             name,
@@ -298,7 +298,7 @@ describe('AuthController — Sign in with Apple', () => {
       await done;
       expect(userService.findOrCreateUser).not.toHaveBeenCalled();
       expect(userService.updateUser).not.toHaveBeenCalled();
-      expect(res.redirect).toHaveBeenCalledWith(FRONTEND);
+      expect(res.redirect).toHaveBeenCalledWith(303, FRONTEND);
     });
 
     it('keeps the refresh token, sealed, for revocation on deletion', async () => {
@@ -322,7 +322,7 @@ describe('AuthController — Sign in with Apple', () => {
       expect(where).toEqual({ id: 7 });
       expect(data.appleRefreshToken).not.toContain('r.apple');
       expect(openAppleRefreshToken(data.appleRefreshToken)).toBe('r.apple');
-      expect(res.redirect).toHaveBeenCalledWith(FRONTEND);
+      expect(res.redirect).toHaveBeenCalledWith(303, FRONTEND);
     });
 
     it('keeps the sign-in when linking the sub fails', async () => {
@@ -333,7 +333,7 @@ describe('AuthController — Sign in with Apple', () => {
         login.cookies,
       );
       await done;
-      expect(res.redirect).toHaveBeenCalledWith(FRONTEND);
+      expect(res.redirect).toHaveBeenCalledWith(303, FRONTEND);
     });
 
     it.each([

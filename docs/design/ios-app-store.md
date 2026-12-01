@@ -200,7 +200,9 @@ http(s) → `tauri://` top-level navigation and the picker's IPC works after.
      callback; `useSecureCookies()` is not taught Apple's URL, for the
      reason it ignores Google's (it also gates the GitHub and CLI flows).
   Every failure after the state check goes where the login is waiting
-  (`/login?error=…`, or the app callback with its nonce). Codes:
+  (`/login?error=…`, or the app callback with its nonce). Every redirect
+  answering this POST, success included, is a 303 See Other: after a POST
+  a 302 may keep the method and re-POST to `FRONTEND_URL`. Codes:
   `oauth_state`, `oauth_denied`, `apple_failed`, `no_email`,
   `unverified_email`, `email_conflict`, `bot_account`.
 - `/auth/providers`: `apple` = configured; `desktop.apple` = `apple` and

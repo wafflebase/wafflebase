@@ -536,7 +536,11 @@ export class AuthController {
     // `Secure` cookie lands. The shared answer is left alone, as for Google
     // (`isSecureCookie` in `oauth-state.ts`): it also gates the CLI login and
     // the GitHub flow's cookies, which this URL says nothing about.
-    return this.finishWebLogin(req, res, result.user, { secure: true });
+    // 303 like every other answer here: this one too ends Apple's POST.
+    return this.finishWebLogin(req, res, result.user, {
+      secure: true,
+      seeOther: true,
+    });
   }
 
   /**
@@ -802,12 +806,16 @@ export class AuthController {
    *
    * `secure: true` forces `Secure` session cookies for a flow known to be
    * on https; otherwise the deployment's `useSecureCookies()` decides.
+   *
+   * `seeOther: true` answers with 303 rather than the default 302, for a
+   * login that ends on a POST (Apple's `form_post`): after a POST a 302 may
+   * keep the method and re-POST to `FRONTEND_URL`; a 303 is always a GET.
    */
   private finishWebLogin(
     req: Request,
     res: Response,
     user: User,
-    options: { secure?: boolean } = {},
+    options: { secure?: boolean; seeOther?: boolean } = {},
   ) {
     const tokens = this.authService.createTokens(user);
     this.setAuthCookies(res, tokens.accessToken, tokens.refreshToken, options);
@@ -816,12 +824,11 @@ export class AuthController {
     if (returnCookie !== undefined) {
       res.clearCookie(loginReturnCookieName(), loginReturnCookieOptions());
     }
-    return res.redirect(
-      loginRedirectUrl(
-        this.configService.get('FRONTEND_URL')!,
-        safeReturnPath(returnCookie),
-      ),
+    const target = loginRedirectUrl(
+      this.configService.get('FRONTEND_URL')!,
+      safeReturnPath(returnCookie),
     );
+    return options.seeOther ? res.redirect(303, target) : res.redirect(target);
   }
 
   /**
