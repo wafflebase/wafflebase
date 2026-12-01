@@ -60,4 +60,15 @@ commits to its own branch `app-store/<track>`, so finished tracks survive.
 
 ## Review
 
-(filled in at the end)
+- Workflow: five tracks in worktrees, integrated with four conflicts (one
+  migration renamed to keep order), a two-lens review whose three real
+  findings were fixed (Apple grant revocation on deletion, push unregister
+  on Change server, push tokens only to servers that can push).
+- Self-review: round 1 (7 blocking: 6 fixed, 1 disputed), round 2 (4: 3
+  fixed, token proof of possession deferred to the PR), round 3 did not run
+  (usage limit) — to re-run after the refill.
+- Found on the way: backend `lint:arch` matched 7 of 449 files, so the
+  layering rule never ran (repaired); frontend `lint:arch` has the same bug
+  (8 of 854 files, 51 problems when run) — follow-up.
+- Not verified: real Apple sign-in, revocation, and push delivery; they
+  need the Apple account steps in `docs/design/ios-app-store.md` §9.

@@ -27,3 +27,7 @@
   `lint:arch` was repaired: its glob matched 7 of 449 files, so the layering
   rule had never run. Deferred to the PR as a reviewer question: proof of
   possession for push tokens (needs a silent-push round trip).
+- Round 3 did not run: four lenses hit the account's usage limit (HTTP
+  429) and the correctness lens re-raised the already-fixed 302 finding
+  unverified. A round that did not run is not a clean round; re-run it
+  after the limit refills.
