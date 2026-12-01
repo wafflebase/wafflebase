@@ -194,9 +194,11 @@ fn decide_sign_in_link<R: Runtime>(app: &AppHandle<R>, label: &str, target: Url)
             decision
         );
         match decision {
-            Decision::StartSignIn { backend, return_to } => {
-                signin::start(&app, &label, backend, return_to)
-            }
+            Decision::StartSignIn {
+                provider,
+                backend,
+                return_to,
+            } => signin::start(&app, &label, provider, backend, return_to),
             Decision::OpenExternal => open_external(&app, &target),
             // A web sign-in link is always one of the two above.
             _ => {}
@@ -243,7 +245,7 @@ fn build_window<R: Runtime>(
         .min_inner_size(480.0, 360.0);
     builder
         .on_navigation(move |url| {
-            if navigation::is_web_github_sign_in(url) {
+            if navigation::web_sign_in_provider(url).is_some() {
                 decide_sign_in_link(&nav_app, &nav_label, url.clone());
                 return false;
             }
@@ -446,7 +448,13 @@ fn smoke_signin<R: Runtime>(window: &WebviewWindow<R>, url: &Url) {
                 "smoke: starting sign-in against {}",
                 server::origin_string(&backend)
             );
-            signin::start(app, MAIN_WINDOW, backend, None);
+            signin::start(
+                app,
+                MAIN_WINDOW,
+                navigation::Provider::GitHub,
+                backend,
+                None,
+            );
         }
         None => dlog!("smoke: WAFFLEBASE_DESKTOP_SMOKE_SIGNIN is not an http(s) URL"),
     }

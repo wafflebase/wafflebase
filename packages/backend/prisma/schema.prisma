@@ -10,6 +10,12 @@ model User {
   // `UserService.findOrCreateUser`): the email is the shared identity, and an
   // unverified GitHub primary address could have squatted somebody else's.
   emailVerifiedAt DateTime?
+  /// Sign in with Apple's stable user id (`sub`) for this app's team. Apple
+  /// may hand out a private-relay address and is not obliged to repeat the
+  /// email on later sign-ins, so an Apple sign-in resolves the user by this
+  /// first and by email only when no user carries it yet. Null for every
+  /// user that never signed in with Apple.
+  appleSub String? @unique
   documents Document[]
   shareLinks ShareLink[]
   datasources DataSource[]

@@ -69,6 +69,21 @@ GOOGLE_CALLBACK_URL=                     # GitHub button, e.g.
                                         # change nothing. A *partially*
                                         # configured install logs one warning
                                         # at boot naming what is missing.
+APPLE_SIGNIN_CLIENT_ID=                  # Optional. Set all five to offer
+APPLE_SIGNIN_TEAM_ID=                    # "Continue with Apple": the Services
+APPLE_SIGNIN_KEY_ID=                     # ID, the Apple team id, the Sign in
+APPLE_SIGNIN_PRIVATE_KEY=                # with Apple key's id and its .p8 PEM
+APPLE_SIGNIN_CALLBACK_URL=               # text (`\n` escapes are accepted),
+                                        # and the return URL registered on the
+                                        # Services ID, e.g.
+                                        #   https://api.example.com/auth/apple/callback
+                                        # It must be https (Apple requires it,
+                                        # and the flow's state cookie is
+                                        # SameSite=None, which needs Secure).
+                                        # Unset, /auth/apple answers 404 and
+                                        # GET /auth/providers reports
+                                        # `apple: false`; a partial or http
+                                        # setup logs one warning at boot.
 COOKIE_SECURE=                          # Optional. Whether session and login
                                         # cookies carry `Secure` (and so the
                                         # `__Host-` prefix). Unset — the normal
@@ -534,7 +549,9 @@ pnpm --filter @wafflebase/backend exec prisma migrate deploy
 | `GET` | `/auth/github/callback` | - | OAuth callback; requires a matching `state`, sets access/refresh cookies, redirects to frontend |
 | `GET` | `/auth/google` | - | Initiate Google OAuth flow (browser only — no `?mode=cli`). `404` unless `GOOGLE_*` is configured |
 | `GET` | `/auth/google/callback` | - | OAuth callback; same browser `state` check as GitHub's, then session cookies |
-| `GET` | `/auth/providers` | - | `{ github, google, desktop: { github, google, windowsOrigin }, mobile: { github } }` — which sign-in buttons the login page should offer, which the desktop and iOS apps can run (`mobile.github` is `false` unless `WAFFLEBASE_MOBILE_SIGNIN=true`), and whether the Windows app's handoff origin is still accepted |
+| `GET` | `/auth/apple` | - | Initiate Sign in with Apple (`response_mode=form_post`; mints the `state`, a `nonce` derived from the same secret, and the `SameSite=None` Apple state cookie). `?mode=desktop` and `?mode=mobile` take the same parameters, consent page and gates as GitHub's; `?mode=cli` answers `400`. `404` unless `APPLE_SIGNIN_*` is configured with an https callback |
+| `POST` | `/auth/apple/callback` | - | Apple's `form_post` return: requires a `state` matching the Apple state cookie, redeems `code` with an ES256 client secret, verifies the ID token (Apple's keys, `iss`, `aud`, `exp`, `nonce`), resolves the user by Apple `sub` then verified email, then session cookies (browser) or a PKCE-bound code to the loopback port or `wafflebase://auth/callback` (native) |
+| `GET` | `/auth/providers` | - | `{ github, google, apple, desktop: { github, google, apple, windowsOrigin }, mobile: { github, apple } }` — which sign-in buttons the login page should offer, which the desktop and iOS apps can run (`mobile.*` is `false` unless `WAFFLEBASE_MOBILE_SIGNIN=true`), and whether the Windows app's handoff origin is still accepted |
 | `POST` | `/auth/desktop/session` | Desktop `Origin` | Form `code`, `verifier` from a `?mode=desktop` or `?mode=mobile` login (`mobile` only while `WAFFLEBASE_MOBILE_SIGNIN=true`) → session cookies + `303 FRONTEND_URL`; `403` from any origin but `tauri://localhost` and `http://tauri.localhost` (the latter droppable with `WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN=false`) |
 | `GET` | `/auth/me` | JWT | Get current authenticated user |
 | `POST` | `/auth/refresh` | Refresh cookie | Rotate access/refresh cookies |

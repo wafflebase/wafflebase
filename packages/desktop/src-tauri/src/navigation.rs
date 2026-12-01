@@ -35,6 +35,7 @@ pub enum Decision {
     /// link's `returnTo`, if any, goes along so the session lands on the page
     /// the user was sent to sign in from; the backend re-validates it.
     StartSignIn {
+        provider: Provider,
         backend: Url,
         return_to: Option<String>,
     },
@@ -78,13 +79,55 @@ fn is_bundled_on(url: &Url, (scheme, host): (&str, &str)) -> bool {
     url.scheme() == scheme && url.host_str() == Some(host) && url.port().is_none()
 }
 
-/// A `<backend>/auth/github` with no `mode`: the web sign-in link the
-/// frontend renders. A URL that already carries `mode` (`cli`, `desktop`) is
-/// some other flow's and is left alone.
-pub fn is_web_github_sign_in(url: &Url) -> bool {
-    matches!(url.scheme(), "http" | "https")
-        && url.path() == "/auth/github"
-        && !url.query_pairs().any(|(key, _)| key == "mode")
+/// A sign-in provider whose web link the shell takes over. Each runs the same
+/// native flow (`?mode=desktop` or `?mode=mobile`, a PKCE code, the handoff
+/// page); only the start route and the `/auth/providers` field differ.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Provider {
+    GitHub,
+    /// Sign in with Apple, which the App Store requires beside GitHub.
+    Apple,
+}
+
+impl Provider {
+    /// The backend route that starts this provider's sign-in.
+    pub fn path(self) -> &'static str {
+        match self {
+            Self::GitHub => "/auth/github",
+            Self::Apple => "/auth/apple",
+        }
+    }
+
+    /// The provider's name in `/auth/providers` (`desktop.<id>`,
+    /// `mobile.<id>`).
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::GitHub => "github",
+            Self::Apple => "apple",
+        }
+    }
+
+    /// The provider's name as people know it.
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::GitHub => "GitHub",
+            Self::Apple => "Apple",
+        }
+    }
+}
+
+/// The provider of a `<backend>/auth/github` or `<backend>/auth/apple` with
+/// no `mode`: a web sign-in link the frontend renders. A URL that already
+/// carries `mode` (`cli`, `desktop`, `mobile`) is some other flow's and is
+/// left alone.
+pub fn web_sign_in_provider(url: &Url) -> Option<Provider> {
+    if !matches!(url.scheme(), "http" | "https") || url.query_pairs().any(|(key, _)| key == "mode")
+    {
+        return None;
+    }
+    [Provider::GitHub, Provider::Apple]
+        .into_iter()
+        .find(|provider| url.path() == provider.path())
 }
 
 /// Whether a URL's origin can carry the sign-in's secrets: `https://`, or
@@ -169,12 +212,12 @@ pub fn decide(url: &Url, request: Request, ctx: Context<'_>) -> Decision {
     }
 
     // The sign-in link is taken over only when the frontend's own login page
-    // follows it in the same window. A link to `/auth/github` anywhere else
-    // (a collaborator's hyperlink in a sheet, a new window) is somebody
-    // else's sign-in page as far as the shell knows, so it goes to the system
-    // browser, never in-window: OAuth in a window without an address bar is
-    // what this design avoids.
-    if is_web_github_sign_in(url) {
+    // follows it in the same window. A link to `/auth/github` (or
+    // `/auth/apple`) anywhere else (a collaborator's hyperlink in a sheet, a
+    // new window) is somebody else's sign-in page as far as the shell knows,
+    // so it goes to the system browser, never in-window: OAuth in a window
+    // without an address bar is what this design avoids.
+    if let Some(provider) = web_sign_in_provider(url) {
         let from_login = request == Request::Navigate
             && matches!((ctx.current, ctx.frontend), (Some(c), Some(f)) if is_frontend_login(c, f));
         // A plaintext remote backend is handed to the system browser like any
@@ -188,7 +231,11 @@ pub fn decide(url: &Url, request: Request, ctx: Context<'_>) -> Decision {
                 .query_pairs()
                 .find(|(key, _)| key == "returnTo")
                 .map(|(_, value)| value.into_owned());
-            return Decision::StartSignIn { backend, return_to };
+            return Decision::StartSignIn {
+                provider,
+                backend,
+                return_to,
+            };
         }
         return Decision::OpenExternal;
     }
@@ -355,7 +402,12 @@ mod tests {
     }
 
     fn sign_in(backend: &str) -> Decision {
+        sign_in_with(Provider::GitHub, backend)
+    }
+
+    fn sign_in_with(provider: Provider, backend: &str) -> Decision {
         Decision::StartSignIn {
+            provider,
             backend: u(backend),
             return_to: None,
         }
@@ -562,10 +614,68 @@ mod tests {
                 "https://app.example.com/login?returnTo=%2Fw%2F1"
             ),
             Decision::StartSignIn {
+                provider: Provider::GitHub,
                 backend: u("http://localhost:3000"),
                 return_to: Some("/w/1".into()),
             }
         );
+    }
+
+    /// Sign in with Apple's link is taken over exactly as GitHub's is, and
+    /// the decision says which provider to start.
+    #[test]
+    fn apple_sign_in_is_intercepted_like_github() {
+        let login = "https://app.example.com/login";
+        assert_eq!(
+            nav_from("https://api.example.com/auth/apple", login),
+            sign_in_with(Provider::Apple, "https://api.example.com")
+        );
+        assert_eq!(
+            nav_from(
+                "https://api.example.com/auth/apple?returnTo=%2Fw%2F1",
+                "https://app.example.com/login?returnTo=%2Fw%2F1"
+            ),
+            Decision::StartSignIn {
+                provider: Provider::Apple,
+                backend: u("https://api.example.com"),
+                return_to: Some("/w/1".into()),
+            }
+        );
+        // The same rules as GitHub's: only from the login page, only in
+        // window, only over a secure origin, and never a link with a mode.
+        assert_eq!(
+            nav("https://api.example.com/auth/apple"),
+            Decision::OpenExternal
+        );
+        assert_eq!(
+            new_window("https://api.example.com/auth/apple", login),
+            Decision::OpenExternal
+        );
+        assert_eq!(
+            nav_from("http://api.example.com/auth/apple", login),
+            Decision::OpenExternal
+        );
+        for url in [
+            "https://api.example.com/auth/apple?mode=mobile",
+            "https://api.example.com/auth/apple/callback",
+            "https://api.example.com/auth/apple/",
+            "https://api.example.com/auth/applesauce",
+        ] {
+            assert_eq!(nav_from(url, login), Decision::OpenExternal, "{url}");
+        }
+    }
+
+    #[test]
+    fn web_sign_in_provider_reads_the_start_route() {
+        let p = |s: &str| web_sign_in_provider(&u(s));
+        assert_eq!(p("https://a.example/auth/github"), Some(Provider::GitHub));
+        assert_eq!(p("https://a.example/auth/apple"), Some(Provider::Apple));
+        assert_eq!(p("https://a.example/auth/google"), None);
+        assert_eq!(p("https://a.example/auth/apple?mode=desktop"), None);
+        assert_eq!(p("tauri://localhost/auth/apple"), None);
+        assert_eq!(Provider::Apple.path(), "/auth/apple");
+        assert_eq!(Provider::Apple.id(), "apple");
+        assert_eq!(Provider::GitHub.id(), "github");
     }
 
     #[test]

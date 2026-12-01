@@ -33,14 +33,32 @@ import {
   oauthRefusal,
   type OAuthProfile,
 } from './auth.types';
-import { CliAuthStore, MOBILE_CALLBACK_URL } from './cli-auth.store';
+import {
+  CliAuthMode,
+  CliAuthStore,
+  MOBILE_CALLBACK_URL,
+} from './cli-auth.store';
 import {
   cliLoginAvailable,
   GitHubAuthGuard,
   mobileSignInEnabled,
 } from './github-auth.guard';
 import { GoogleAuthGuard, GoogleCallbackGuard } from './google-auth.guard';
-import { googleAuthConfigured } from './oauth-providers';
+import {
+  AppleAuthGuard,
+  AppleCallbackGuard,
+  type AppleStartRequest,
+} from './apple-auth.guard';
+import {
+  appleDisplayName,
+  type AppleIdentity,
+  appleNonceFor,
+  AppleSignInError,
+  AppleSignInService,
+  appleStateCookieName,
+  appleStateCookieOptions,
+} from './apple-signin';
+import { appleAuthConfigured, googleAuthConfigured } from './oauth-providers';
 import { consumeWebOAuthState } from './web-oauth-login';
 import {
   cliStateCookieName,
@@ -50,6 +68,7 @@ import {
   sessionCookieName,
   UNPREFIXED_SESSION_COOKIE_NAMES,
   useSecureCookies,
+  webOAuthStateMatches,
 } from './oauth-state';
 import {
   loginRedirectUrl,
@@ -156,6 +175,90 @@ function canHoldSession(user: Pick<User, 'kind'>): boolean {
   return user.kind !== 'bot';
 }
 
+/** Where a native login (`cli`, `desktop`, `mobile`) is told how it ended. */
+interface NativeCallbackTarget {
+  mode: CliAuthMode;
+  /** The loopback listener, or the iOS app's scheme. */
+  callbackUrl: string;
+  /** `&state=<nonce>`, or empty for a CLI too old to send one. */
+  stateParam: string;
+  challenge: string;
+  /** The callback URL reporting refusal `error`. */
+  refusal(error: string): string;
+}
+
+/**
+ * Read a consumed `CliAuthStore` state into where its login's result goes.
+ * Shared by the GitHub and Apple callbacks, which end a native login the
+ * same way.
+ */
+function nativeCallbackTarget(state: {
+  mode: CliAuthMode;
+  port?: number;
+  nonce?: string;
+  challenge?: string;
+}): NativeCallbackTarget {
+  let callbackUrl: string;
+  if (state.mode === 'mobile') {
+    callbackUrl = MOBILE_CALLBACK_URL;
+  } else {
+    const port = state.port;
+    if (port === undefined || port < 1024 || port > 65535) {
+      throw new BadRequestException('Invalid CLI port');
+    }
+    callbackUrl = `http://127.0.0.1:${port}/callback`;
+  }
+  // No challenge, no code. The code is delivered as plaintext in a
+  // loopback URL, so on its own it is a bearer credential worth a
+  // full session; the challenge is what makes redeeming it require
+  // the verifier only the CLI process holds. A CLI that did not
+  // send one is older than this server, and is told so rather than
+  // handed a weaker credential.
+  if (!state.challenge) {
+    throw new BadRequestException(
+      state.mode === 'desktop'
+        ? 'Desktop sign-in is missing its proof-of-possession ' +
+          'challenge. Update the Wafflebase desktop app and sign ' +
+          'in again.'
+        : state.mode === 'mobile'
+          ? 'Mobile sign-in is missing its proof-of-possession ' +
+            'challenge. Update the Wafflebase app and sign in again.'
+          : 'CLI login is missing its proof-of-possession challenge. ' +
+            'Update the wafflebase CLI and run `wafflebase login` again.',
+    );
+  }
+  // Echo the CLI's per-attempt nonce back as `state`: the CLI's
+  // loopback callback server only accepts a callback that carries it,
+  // which is what stops a web page from feeding the CLI a code for
+  // someone else's account (login CSRF). It rides refusals too, for
+  // the same reason.
+  const stateParam = state.nonce
+    ? `&state=${encodeURIComponent(state.nonce)}`
+    : '';
+  return {
+    mode: state.mode,
+    callbackUrl,
+    stateParam,
+    challenge: state.challenge,
+    refusal: (error) =>
+      `${callbackUrl}?error=${encodeURIComponent(error)}${stateParam}`,
+  };
+}
+
+/**
+ * A native state token was provided but is invalid, expired, or came from
+ * another browser — a native login that failed. An error rather than a fall
+ * through to the web flow. Which program started it is unknown here — the
+ * state is gone — so the message names them all.
+ */
+function nativeStateRefused(): BadRequestException {
+  return new BadRequestException(
+    'CLI login state expired, invalid, or completed in a different ' +
+      'browser. Please run `wafflebase login` again (or sign in again ' +
+      'from the Wafflebase desktop or mobile app).',
+  );
+}
+
 @Controller('auth')
 export class AuthController {
   private readonly logger = new Logger(AuthController.name);
@@ -165,6 +268,7 @@ export class AuthController {
     private readonly userService: UserService,
     private readonly configService: ConfigService,
     private readonly cliAuthStore: CliAuthStore,
+    private readonly appleSignIn: AppleSignInService,
   ) {}
 
   @Get('me')
@@ -301,43 +405,7 @@ export class AuthController {
       // the same session endpoint as the desktop app's.
       const state = this.cliAuthStore.consumeState(stateToken, cliCookieSecret);
       if (state) {
-        let callbackUrl: string;
-        if (state.mode === 'mobile') {
-          callbackUrl = MOBILE_CALLBACK_URL;
-        } else {
-          const port = state.port;
-          if (port === undefined || port < 1024 || port > 65535) {
-            throw new BadRequestException('Invalid CLI port');
-          }
-          callbackUrl = `http://127.0.0.1:${port}/callback`;
-        }
-        // No challenge, no code. The code is delivered as plaintext in a
-        // loopback URL, so on its own it is a bearer credential worth a
-        // full session; the challenge is what makes redeeming it require
-        // the verifier only the CLI process holds. A CLI that did not
-        // send one is older than this server, and is told so rather than
-        // handed a weaker credential.
-        if (!state.challenge) {
-          throw new BadRequestException(
-            state.mode === 'desktop'
-              ? 'Desktop sign-in is missing its proof-of-possession ' +
-                'challenge. Update the Wafflebase desktop app and sign ' +
-                'in again.'
-              : state.mode === 'mobile'
-                ? 'Mobile sign-in is missing its proof-of-possession ' +
-                  'challenge. Update the Wafflebase app and sign in again.'
-                : 'CLI login is missing its proof-of-possession challenge. ' +
-                  'Update the wafflebase CLI and run `wafflebase login` again.',
-          );
-        }
-        // Echo the CLI's per-attempt nonce back as `state`: the CLI's
-        // loopback callback server only accepts a callback that carries it,
-        // which is what stops a web page from feeding the CLI a code for
-        // someone else's account (login CSRF). It rides the refusal below
-        // for the same reason.
-        const stateParam = state.nonce
-          ? `&state=${encodeURIComponent(state.nonce)}`
-          : '';
+        const target = nativeCallbackTarget(state);
 
         // A refused profile is reported to the loopback listener (or the
         // app's scheme) rather than thrown. `wafflebase login` is blocked on
@@ -345,32 +413,183 @@ export class AuthController {
         // waiting out the whole five-minute timeout with nothing to act on.
         const result = await this.resolveOAuthUser('github', githubUser);
         if ('error' in result) {
-          return res.redirect(
-            `${callbackUrl}?error=${encodeURIComponent(result.error)}${stateParam}`,
-          );
+          return res.redirect(target.refusal(result.error));
         }
-
-        const code = this.cliAuthStore.createCode(
-          result.user.id,
-          state.challenge,
-          state.mode,
-        );
-        return res.redirect(
-          `${callbackUrl}?code=${encodeURIComponent(code)}${stateParam}`,
-        );
+        return res.redirect(this.mintNativeCode(target, result.user));
       }
 
-      // State token was provided but invalid, expired, or came from
-      // another browser — this is a CLI flow that failed. Return an error
-      // instead of falling through to web flow.
-      // Which program started it is unknown here — the state is gone — so
-      // the message names both.
-      throw new BadRequestException(
-        'CLI login state expired, invalid, or completed in a different ' +
-          'browser. Please run `wafflebase login` again (or sign in again ' +
-          'from the Wafflebase desktop or mobile app).',
-      );
+      throw nativeStateRefused();
     }
+  }
+
+  /**
+   * Start Sign in with Apple. `AppleAuthGuard` has already minted the
+   * binding (or answered the 404 / 400), and `AppleLoginConfirmMiddleware`
+   * has shown a native start its consent page; all that is left is the
+   * redirect to Apple.
+   */
+  @Get('apple')
+  @UseGuards(AppleAuthGuard)
+  appleAuth(@Req() req: AppleStartRequest, @Res() res: Response) {
+    return res.redirect(req.__appleAuthorizeUrl!);
+  }
+
+  /**
+   * Apple's return: a cross-site top-level `form_post` carrying `state`,
+   * `code` and — on the first authorization only — `user` (the name).
+   *
+   * The order is the GitHub callback's, with the binding read from the
+   * Apple state cookie (`appleStateCookieName`, `SameSite=None`, since the
+   * `Lax` ones are withheld on this POST):
+   *
+   * 1. `state` must belong to this browser: a web state must hash to the
+   *    cookie, a native one must be a live `CliAuthStore` entry whose csrf
+   *    hash matches it. The cookie is cleared first, whatever happens, so
+   *    a callback can be accepted once per login (state replay); a native
+   *    state is single-use in the store as well.
+   * 2. Only then is `code` redeemed at Apple and the ID token verified —
+   *    including its `nonce`, which must be the one derived from the same
+   *    cookie (`appleNonceFor`). A code from somebody else's Apple login,
+   *    replayed into this callback with this browser's `state`, carries
+   *    their nonce and is refused (code injection).
+   * 3. The identity is resolved by `sub`, else by verified email
+   *    (`resolveAppleUser`), and the login ends the way the state says:
+   *    session cookies for a browser, a PKCE-bound code on the loopback
+   *    port or the app's scheme for a native start.
+   *
+   * Every refusal past step 1 is reported where the login is waiting — the
+   * sign-in page, or the app's callback with its nonce — never as JSON on
+   * the backend origin.
+   */
+  @Post('apple/callback')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @UseGuards(AppleCallbackGuard)
+  async appleAuthCallback(@Req() req: Request, @Res() res: Response) {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const cookieName = appleStateCookieName();
+    const secret: unknown = req.cookies?.[cookieName];
+    res.clearCookie(cookieName, {
+      ...appleStateCookieOptions(),
+      maxAge: undefined,
+    });
+
+    const stateToken = body.state;
+    if (typeof stateToken !== 'string' || !stateToken) {
+      return res.redirect(303, this.loginErrorUrl('oauth_state'));
+    }
+
+    let native: NativeCallbackTarget | undefined;
+    if (isWebOAuthState(stateToken)) {
+      if (!webOAuthStateMatches(stateToken, secret)) {
+        return res.redirect(303, this.loginErrorUrl('oauth_state'));
+      }
+    } else {
+      const state = this.cliAuthStore.consumeState(stateToken, secret);
+      // `AppleAuthGuard` never mints a `cli` state; one arriving here was
+      // minted by a GitHub start and has no business finishing at Apple.
+      if (!state || state.mode === 'cli') {
+        throw nativeStateRefused();
+      }
+      native = nativeCallbackTarget(state);
+    }
+    // Past the state check the secret is known to be a string.
+    const nonce = appleNonceFor(secret as string);
+    const refuse = (error: string) =>
+      res.redirect(
+        303,
+        native ? native.refusal(error) : this.loginErrorUrl(error),
+      );
+
+    // The person cancelled at Apple (`user_cancelled_authorize`), or Apple
+    // refused the request. Apple's text is not echoed; the code is ours.
+    if (body.error !== undefined) {
+      return refuse('oauth_denied');
+    }
+    const code = body.code;
+    if (typeof code !== 'string' || !code) {
+      return refuse('apple_failed');
+    }
+
+    let identity: AppleIdentity;
+    try {
+      identity = await this.appleSignIn.identify(code, nonce);
+    } catch (error) {
+      this.logger.warn(
+        error instanceof AppleSignInError
+          ? error.message
+          : `Sign in with Apple failed: ${String(error)}`,
+      );
+      return refuse('apple_failed');
+    }
+
+    const result = await this.resolveAppleUser(identity, body.user);
+    if ('error' in result) {
+      return refuse(result.error);
+    }
+    if (native) {
+      return res.redirect(303, this.mintNativeCode(native, result.user));
+    }
+    return this.finishWebLogin(req, res, result.user);
+  }
+
+  /**
+   * The user an Apple identity signs in as.
+   *
+   * By `sub` first: once linked, the person is found whatever address Apple
+   * relays now, or whether it sends one at all. A first Apple sign-in is
+   * matched on the verified email exactly like GitHub and Google — through
+   * `resolveOAuthUser`, so the same cross-provider merge rule
+   * (`email_conflict`) and bot refusal apply — and the `sub` is then linked
+   * to whichever user that was. A user already linked to another `sub` keeps
+   * its link; the verified email is still theirs, so the sign-in proceeds.
+   */
+  private async resolveAppleUser(
+    identity: AppleIdentity,
+    rawUser: unknown,
+  ): Promise<{ user: User } | { error: string }> {
+    const linked = await this.userService.user({ appleSub: identity.sub });
+    if (linked) {
+      if (linked.kind === 'bot') return { error: 'bot_account' };
+      return { user: linked };
+    }
+    if (!identity.email) return { error: 'no_email' };
+    if (!identity.emailVerified) return { error: 'unverified_email' };
+
+    const result = await this.resolveOAuthUser('apple', {
+      authProvider: 'apple',
+      username: appleDisplayName(rawUser, identity.email),
+      email: identity.email,
+    });
+    if ('error' in result || result.user.appleSub) return result;
+
+    // Losing the link costs nothing but the next sign-in matching by email
+    // again, so a failure here (a concurrent first sign-in won the unique
+    // `appleSub`) does not cost the person this one.
+    try {
+      const user = await this.userService.updateUser({
+        where: { id: result.user.id },
+        data: { appleSub: identity.sub },
+      });
+      return { user };
+    } catch (error) {
+      this.logger.warn(
+        `Linking an Apple id to user ${result.user.id} failed: ${String(error)}`,
+      );
+      return result;
+    }
+  }
+
+  /**
+   * Mint the PKCE-bound code a native login ends in and say where it goes.
+   * Workspace claims (GitHub) already ran when the user was resolved.
+   */
+  private mintNativeCode(target: NativeCallbackTarget, user: User): string {
+    const code = this.cliAuthStore.createCode(
+      user.id,
+      target.challenge,
+      target.mode,
+    );
+    return `${target.callbackUrl}?code=${encodeURIComponent(code)}${target.stateParam}`;
   }
 
   /**
@@ -386,7 +605,7 @@ export class AuthController {
    * browser login, to the loopback listener for a CLI one.
    */
   private async resolveOAuthUser(
-    authProvider: 'github' | 'google',
+    authProvider: 'github' | 'google' | 'apple',
     profile: OAuthProfile,
   ): Promise<{ user: User } | { error: string }> {
     const refusal = oauthRefusal(profile);
@@ -461,19 +680,28 @@ export class AuthController {
    * in (`mobileSignInEnabled`, `WAFFLEBASE_MOBILE_SIGNIN=true`); nothing for
    * Google, which has no native mode. iOS hands off from `tauri://localhost`,
    * so it needs no origin field.
+   *
+   * `apple` is Sign in with Apple, optional like Google (`APPLE_SIGNIN_*`).
+   * Unlike Google it has the native modes, behind the same gates as GitHub's
+   * (`AppleAuthGuard` runs `nativeLoginStart`), so `desktop.apple` and
+   * `mobile.apple` are GitHub's answers with Apple's configuration on top.
    */
   @Get('providers')
   authProviders() {
+    const apple = appleAuthConfigured();
     return {
       github: true,
       google: googleAuthConfigured(),
+      apple,
       desktop: {
         github: cliLoginAvailable(),
         google: false,
+        apple: apple && cliLoginAvailable(),
         windowsOrigin: windowsDesktopOriginAllowed(),
       },
       mobile: {
         github: cliLoginAvailable() && mobileSignInEnabled(),
+        apple: apple && cliLoginAvailable() && mobileSignInEnabled(),
       },
     };
   }

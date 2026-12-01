@@ -18,6 +18,12 @@
 //! `cfg!(mobile)`, not `#[cfg]`, so both waits are compiled, and tested, on
 //! every target.
 //!
+//! Sign in with Apple (`/auth/apple`) runs the identical flow: the link is
+//! intercepted the same way (`navigation::web_sign_in_provider`), step 1
+//! reads `desktop.apple` or `mobile.apple`, and step 2 opens
+//! `<backend>/auth/apple?mode=…` with the same parameters. The backend ends
+//! it in the same PKCE-bound code, so step 3 does not know which it was.
+//!
 //! Only one sign-in runs at a time: starting another cancels the previous
 //! listener (or pending deep link), and a result from a superseded attempt
 //! is dropped.
@@ -32,6 +38,7 @@ use url::Url;
 
 use crate::login::{self, Canceller, Event, Listener, Outcome};
 use crate::mobile_signin::{self, Pending};
+use crate::navigation::Provider;
 use crate::{bundled_url, dlog, AppState};
 
 /// What the bundled sign-in page shows.
@@ -384,11 +391,15 @@ struct Providers {
 #[derive(serde::Deserialize)]
 struct MobileProviders {
     github: Option<bool>,
+    /// Absent on a server older than Sign in with Apple.
+    apple: Option<bool>,
 }
 
 #[derive(serde::Deserialize)]
 struct DesktopProviders {
     github: Option<bool>,
+    /// Absent on a server older than Sign in with Apple.
+    apple: Option<bool>,
     /// Whether the server accepts `http://tauri.localhost` as a handoff
     /// origin. Only Windows hands off from it — macOS and Linux use
     /// `tauri://localhost`, which the server always accepts. Absent on a
@@ -404,9 +415,29 @@ struct DesktopProviders {
 /// (`WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN=false`) would 403 the handoff POST at
 /// the very end, after the user signed in — so Windows refuses here instead,
 /// while macOS and Linux are unaffected by the setting.
-fn desktop_signin_verdict(desktop: Option<&DesktopProviders>, windows: bool) -> Result<(), String> {
-    match desktop.and_then(|d| d.github) {
+///
+/// `provider` picks the field: `desktop.github` or `desktop.apple`. Apple's
+/// is GitHub's gate with Apple's configuration on top, so its `false` is
+/// worded for either cause.
+fn desktop_signin_verdict(
+    desktop: Option<&DesktopProviders>,
+    windows: bool,
+    provider: Provider,
+) -> Result<(), String> {
+    let offered = desktop.and_then(|d| match provider {
+        Provider::GitHub => d.github,
+        Provider::Apple => d.apple,
+    });
+    match offered {
         Some(true) => {}
+        Some(false) if provider == Provider::Apple => {
+            return Err(
+                "This server does not offer Sign in with Apple to the desktop app: it \
+                 needs the APPLE_SIGNIN_* settings and an https sign-in address. Ask \
+                 its administrator, or sign in another way."
+                    .to_string(),
+            )
+        }
         // A current server that cannot run the loopback login: it reports
         // the same for the CLI. See `cliLoginAvailable` in the backend.
         Some(false) => {
@@ -436,7 +467,7 @@ fn desktop_signin_verdict(desktop: Option<&DesktopProviders>, windows: bool) -> 
     Ok(())
 }
 
-async fn check_providers(backend: &Url) -> Result<(), String> {
+async fn check_providers(backend: &Url, provider: Provider) -> Result<(), String> {
     let url = backend.join("/auth/providers").map_err(|e| e.to_string())?;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
@@ -460,20 +491,31 @@ async fn check_providers(backend: &Url) -> Result<(), String> {
         .await
         .map_err(|_| "The server's sign-in options could not be read.".to_string())?;
     if cfg!(mobile) {
-        mobile_signin::verdict(providers.mobile.and_then(|m| m.github))
+        let offered = providers.mobile.and_then(|m| match provider {
+            Provider::GitHub => m.github,
+            Provider::Apple => m.apple,
+        });
+        mobile_signin::verdict(provider, offered)
     } else {
-        desktop_signin_verdict(providers.desktop.as_ref(), cfg!(windows))
+        desktop_signin_verdict(providers.desktop.as_ref(), cfg!(windows), provider)
     }
 }
 
-/// Start desktop sign-in against `backend` in window `label`. Cancels any
-/// sign-in already running. Called from the navigation hook (and, in debug
-/// builds, from the smoke hook), so it never blocks.
-pub fn start<R: Runtime>(app: &AppHandle<R>, label: &str, backend: Url, return_to: Option<String>) {
+/// Start desktop sign-in with `provider` against `backend` in window
+/// `label`. Cancels any sign-in already running. Called from the navigation
+/// hook (and, in debug builds, from the smoke hook), so it never blocks.
+pub fn start<R: Runtime>(
+    app: &AppHandle<R>,
+    label: &str,
+    provider: Provider,
+    backend: Url,
+    return_to: Option<String>,
+) {
     let state = app.state::<AppState>();
     let generation = state.signin.begin(label);
     dlog!(
-        "sign-in started against {}",
+        "{} sign-in started against {}",
+        provider.display_name(),
         crate::server::origin_string(&backend)
     );
 
@@ -503,12 +545,12 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, label: &str, backend: Url, return_t
             return;
         }
 
-        let checked = check_providers(&backend).await;
+        let checked = check_providers(&backend, provider).await;
         dlog!(
             "providers checked: {}",
             match &checked {
-                Ok(()) if cfg!(mobile) => "mobile.github is true".to_string(),
-                Ok(()) => "desktop.github is true".to_string(),
+                Ok(()) if cfg!(mobile) => format!("mobile.{} is true", provider.id()),
+                Ok(()) => format!("desktop.{} is true", provider.id()),
                 Err(e) => e.clone(),
             }
         );
@@ -521,9 +563,9 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, label: &str, backend: Url, return_t
         let verifier = login::create_verifier();
         let challenge = login::pkce_challenge(&verifier);
         let waited = if cfg!(mobile) {
-            wait_for_scheme(&app, generation, &backend, &nonce, &challenge).await
+            wait_for_scheme(&app, generation, provider, &backend, &nonce, &challenge).await
         } else {
-            wait_for_loopback(&app, generation, &backend, &nonce, &challenge).await
+            wait_for_loopback(&app, generation, provider, &backend, &nonce, &challenge).await
         };
         // Already failed, or superseded.
         let Some(outcome) = waited else { return };
@@ -584,13 +626,14 @@ pub fn start<R: Runtime>(app: &AppHandle<R>, label: &str, backend: Url, return_t
 async fn wait_for_loopback<R: Runtime>(
     app: &AppHandle<R>,
     generation: u64,
+    provider: Provider,
     backend: &Url,
     nonce: &str,
     challenge: &str,
 ) -> Option<Outcome> {
     let state = app.state::<AppState>();
     let listener = match Listener::start(nonce, |port| {
-        login::authorization_url(backend, port, nonce, challenge)
+        login::authorization_url(backend, provider, port, nonce, challenge)
     }) {
         Ok(l) => l,
         Err(e) => {
@@ -632,6 +675,7 @@ async fn wait_for_loopback<R: Runtime>(
 async fn wait_for_scheme<R: Runtime>(
     app: &AppHandle<R>,
     generation: u64,
+    provider: Provider,
     backend: &Url,
     nonce: &str,
     challenge: &str,
@@ -643,7 +687,7 @@ async fn wait_for_scheme<R: Runtime>(
     if !state.signin.arm(generation, Waiter::Scheme(pending)) {
         return None;
     }
-    let authorization = mobile_signin::authorization_url(backend, nonce, challenge);
+    let authorization = mobile_signin::authorization_url(backend, provider, nonce, challenge);
     if let Err(message) = open_launch_url(app, authorization.as_str()) {
         state.signin.fail(generation, message);
         return None;
@@ -686,8 +730,42 @@ mod tests {
     fn desktop(github: Option<bool>, windows_origin: Option<bool>) -> DesktopProviders {
         DesktopProviders {
             github,
+            apple: None,
             windows_origin,
         }
+    }
+
+    /// Apple is read off `desktop.apple`, never `desktop.github`: a server
+    /// with GitHub on and Apple off (or too old to say) refuses an Apple
+    /// sign-in before the browser opens, and the Windows origin rule applies
+    /// to Apple too.
+    #[test]
+    fn apple_reads_its_own_field() {
+        let github_only = desktop(Some(true), Some(true));
+        assert!(
+            desktop_signin_verdict(Some(&github_only), false, Provider::Apple)
+                .unwrap_err()
+                .contains("too old")
+        );
+
+        let apple_off = DesktopProviders {
+            apple: Some(false),
+            ..desktop(Some(true), Some(true))
+        };
+        assert!(
+            desktop_signin_verdict(Some(&apple_off), false, Provider::Apple)
+                .unwrap_err()
+                .contains("Sign in with Apple")
+        );
+        assert!(desktop_signin_verdict(Some(&apple_off), false, Provider::GitHub).is_ok());
+
+        let apple_on = DesktopProviders {
+            apple: Some(true),
+            ..desktop(Some(false), Some(false))
+        };
+        assert!(desktop_signin_verdict(Some(&apple_on), false, Provider::Apple).is_ok());
+        assert!(desktop_signin_verdict(Some(&apple_on), true, Provider::Apple).is_err());
+        assert!(desktop_signin_verdict(Some(&apple_on), false, Provider::GitHub).is_err());
     }
 
     /// The preflight's whole reading of `/auth/providers`, platform by
@@ -697,29 +775,37 @@ mod tests {
     #[test]
     fn a_refused_windows_origin_stops_only_windows() {
         let off = desktop(Some(true), Some(false));
-        assert!(desktop_signin_verdict(Some(&off), true).is_err());
-        assert!(desktop_signin_verdict(Some(&off), false).is_ok());
+        assert!(desktop_signin_verdict(Some(&off), true, Provider::GitHub).is_err());
+        assert!(desktop_signin_verdict(Some(&off), false, Provider::GitHub).is_ok());
 
         let on = desktop(Some(true), Some(true));
-        assert!(desktop_signin_verdict(Some(&on), true).is_ok());
-        assert!(desktop_signin_verdict(Some(&on), false).is_ok());
+        assert!(desktop_signin_verdict(Some(&on), true, Provider::GitHub).is_ok());
+        assert!(desktop_signin_verdict(Some(&on), false, Provider::GitHub).is_ok());
 
         // A server that predates the field accepted the origin
         // unconditionally, so its silence is not a refusal.
         let old = desktop(Some(true), None);
-        assert!(desktop_signin_verdict(Some(&old), true).is_ok());
+        assert!(desktop_signin_verdict(Some(&old), true, Provider::GitHub).is_ok());
     }
 
     #[test]
     fn a_server_without_desktop_sign_in_is_refused_everywhere() {
         for windows in [true, false] {
             // Too old for desktop sign-in at all.
-            assert!(desktop_signin_verdict(None, windows).is_err());
-            assert!(desktop_signin_verdict(Some(&desktop(None, Some(true))), windows).is_err());
+            assert!(desktop_signin_verdict(None, windows, Provider::GitHub).is_err());
+            assert!(desktop_signin_verdict(
+                Some(&desktop(None, Some(true))),
+                windows,
+                Provider::GitHub
+            )
+            .is_err());
             // Current, but the loopback login is gated off.
-            assert!(
-                desktop_signin_verdict(Some(&desktop(Some(false), Some(true))), windows).is_err()
-            );
+            assert!(desktop_signin_verdict(
+                Some(&desktop(Some(false), Some(true))),
+                windows,
+                Provider::GitHub
+            )
+            .is_err());
         }
     }
 
@@ -736,7 +822,13 @@ mod tests {
     /// the wait ended.
     fn listener() -> (Canceller, mpsc::Receiver<Outcome>) {
         let listener = Listener::start("n", |port| {
-            login::authorization_url(&u("https://api.example.com"), port, "n", "c")
+            login::authorization_url(
+                &u("https://api.example.com"),
+                Provider::GitHub,
+                port,
+                "n",
+                "c",
+            )
         })
         .unwrap();
         let canceller = listener.canceller();
