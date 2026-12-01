@@ -21,3 +21,9 @@
   matched only the 7 top-level files. Lint the `src` directory and let the
   config's `files` select; prove an arch rule with a probe import. The
   frontend `lint:arch` has the same glob and hides 51 problems.
+- Round 2: 4 blocking. Fixed: 303 on every redirect answering Apple's
+  form_post; the deletion lock test now proves order and SQL; `src/user` no
+  longer imports `src/auth` (revocation moved to the auth controller), and
+  `lint:arch` was repaired: its glob matched 7 of 449 files, so the layering
+  rule had never run. Deferred to the PR as a reviewer question: proof of
+  possession for push tokens (needs a silent-push round trip).
