@@ -127,6 +127,13 @@ pub fn is_docs_site(url: &Url) -> bool {
 }
 
 pub fn decide(url: &Url, request: Request, ctx: Context<'_>) -> Decision {
+    // A bundled page, whoever navigates to it: the shell itself (sign-in,
+    // handoff, offline, picker), one bundled page from another (offline →
+    // picker), and the frontend's iOS Change server… (→ picker). The hook
+    // cannot tell those apart, since wry passes only the URL, and none needs
+    // telling apart: landing on any bundled page grants the page that sent
+    // the window there nothing (it does not keep running, and the bundled
+    // pages read no query or fragment), and the bundled origin is exact.
     if is_bundled(url) {
         return match request {
             Request::Navigate => Decision::Allow,
@@ -368,6 +375,54 @@ mod tests {
         assert_eq!(
             decide(&u(page), Request::NewWindow, Context::default()),
             Decision::Deny
+        );
+    }
+
+    /// The iOS account menu's Change server… (`ios-shell.ts` in the
+    /// frontend) navigates the frontend's window to the picker, the only way
+    /// back to it from a loaded server on a platform with no app menu. Same
+    /// window only: a new window is never a bundled page.
+    #[test]
+    fn the_frontend_may_open_the_bundled_picker() {
+        let picker = crate::bundled_url("index.html");
+        let from_frontend = |request| {
+            let f = u(FRONTEND);
+            let current = u("https://app.example.com/w/team");
+            decide(
+                &picker,
+                request,
+                Context {
+                    frontend: Some(&f),
+                    current: Some(&current),
+                    session_post: None,
+                },
+            )
+        };
+        assert_eq!(from_frontend(Request::Navigate), Decision::Allow);
+        assert_eq!(from_frontend(Request::NewWindow), Decision::Deny);
+        // As the hook asks: wry passes only the URL, never the current page.
+        let f = u(FRONTEND);
+        let hook = Context {
+            frontend: Some(&f),
+            ..Context::default()
+        };
+        assert_eq!(decide(&picker, Request::Navigate, hook), Decision::Allow);
+        // The frontend names the iOS (and macOS) bundled origin literally.
+        if !cfg!(windows) {
+            assert_eq!(picker.as_str(), "tauri://localhost/index.html");
+        }
+    }
+
+    /// Only the app's own bundled origin is a bundled page: a frontend link
+    /// to a lookalike is decided like any other URL, never allowed.
+    #[test]
+    fn lookalike_picker_urls_are_not_bundled_pages() {
+        assert_eq!(nav("tauri://localhost:1/index.html"), Decision::Deny);
+        assert_eq!(nav("tauri://evil/index.html"), Decision::Deny);
+        assert_eq!(nav("wafflebase://localhost/index.html"), Decision::Deny);
+        assert_eq!(
+            nav("https://tauri.localhost/index.html"),
+            Decision::OpenExternal
         );
     }
 
