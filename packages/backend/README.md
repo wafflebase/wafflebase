@@ -313,6 +313,20 @@ WAFFLEBASE_DEMO_RESET_LABEL=demo-golden # Optional, the label that boot-time
                                         # current version".
 WAFFLEBASE_DEMO_RESET_HOUR_UTC=15       # Optional, 0..23. 15 = 00:00 KST.
                                         # Anything else falls back to 15.
+APNS_KEY_ID=                            # Optional. Set the first three to push
+APNS_TEAM_ID=                           # notifications to the iOS app over
+APNS_PRIVATE_KEY=                       # APNs (token auth): the key's id, the
+                                        # Apple team id, and the `.p8` file's
+                                        # PEM text (literal `\n`s are accepted
+                                        # for one-line env files). With any
+                                        # unset, nothing is pushed — the boot
+                                        # log says so once, as a warning when
+                                        # only some are set or the key does
+                                        # not parse — and the in-app bell is
+                                        # unaffected. Devices still register.
+APNS_TOPIC=                             # Optional, the iOS bundle ID pushes
+                                        # are addressed to. Default
+                                        # `io.wafflebase.app`.
 ```
 
 `GITHUB_CALLBACK_URL`'s scheme is read as the deployment's public scheme: it
@@ -939,6 +953,35 @@ same replica) merged with a 60-second database re-check, which is what makes
 the stream correct across multiple replicas without Redis or Kafka. No
 environment variable configures any of this.
 
+### Push devices (`/push/devices`)
+
+Every new notification row is also pushed to the recipient's iOS devices
+through APNs, when `APNS_*` is configured (see the environment variables).
+Both routes need the session cookie (an API key has no device) and are
+throttled to 30 per minute per user.
+
+| Method | Route | Description |
+|--------|-------|-------------|
+| `POST` | `/push/devices` | `{ token, platform: "ios", environment: "sandbox" \| "production" }` → 204. Idempotent upsert on the token; a token another account registered moves to the caller. The oldest devices beyond 10 per user are dropped |
+| `DELETE` | `/push/devices/:token` | → 204. Removes the caller's own device; anybody else's token, or an unknown one, is a no-op |
+
+`token` is the APNs device token in lowercase hex. The iOS app hands it to
+the page as `window.__WAFFLEBASE_APNS__` plus a `wafflebase:apns-token`
+event; the frontend registers it while signed in and unregisters it on
+sign-out (`src/lib/apns-token.ts` in the frontend).
+
+The push is fanned out from `NotificationService`'s insert, after the rows
+are written and only for the rows actually written (a deduplicated repeat
+pushes nothing), and is never awaited by the request that created it: a push
+failure is logged and dropped, never a failed notification. The title is the
+sentence the bell shows, the body is the row's preview, and `path` is the
+route the bell row opens (`src/push/push-message.ts` mirrors the frontend's
+`notification-text.ts`). Pushes about one document stack together
+(`thread-id`), and a template's or webhook's newer state replaces the older
+push (`apns-collapse-id`). A device APNs reports gone — 410, `Unregistered`
+or `BadDeviceToken` — is deleted; a 410 spares a device registered again
+after the token died.
+
 ### Chat (`/workspaces/:workspaceId/chat`)
 
 Workspace chat: public and private channels, DMs of 2–8 people, threads,
@@ -1494,6 +1537,7 @@ src/
 ├── image/                     # Image document type upload/serve (image-viewer.md)
 ├── analytics/                 # View-event Kafka producer + StarRocks reader (share-link-analytics.md)
 ├── notification/              # In-app notifications: REST + SSE, in-process hub (notifications.md)
+├── push/                      # iOS device registration + APNs sender (HTTP/2, ES256 token auth)
 ├── webhook/                   # Workspace webhooks: outbox, delivery worker, management (webhooks.md)
 ├── chat/                      # Workspace chat: channels, DMs, messages, LISTEN/NOTIFY bus + SSE hub (chat.md)
 ├── user-doc-styles/           # Per-user default docs named styles
