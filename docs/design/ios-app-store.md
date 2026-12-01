@@ -276,7 +276,8 @@ the shell explains why after the click rather than hiding the button.
   success; 400 wrong confirmation; 403 bot; 404 already gone; 409 with
   `blockingWorkspaces` and a message naming them. Throttled to 5 a minute.
 - Both live in `account.controller.ts` (in `src/auth`, mounted at `/users`,
-  because the architecture lint forbids `src/user` importing `src/auth` and
+  because the architecture lint (`pnpm backend lint:arch`) forbids
+  `src/user` importing `src/auth`, by absolute or relative path, and
   ending a session is auth's job); `account-deletion.service.ts` lives in
   `src/user`. Both use the JWT guard only: an API key acts for a workspace,
   not an account.
@@ -343,8 +344,10 @@ stores it sealed (AES-GCM, the webhook-secret key
 `WAFFLEBASE_SECRETS_ENCRYPTION_KEY`, falling back to
 `DATASOURCE_ENCRYPTION_KEY`) in `User.appleRefreshToken`, replacing the
 previous one; without a key it is not kept and a warning is logged. After
-the deletion transaction commits, the service posts it to Apple's
-`/auth/revoke` with the ES256 client secret. Like blob cleanup this is
+the deletion transaction commits, `AccountDeletionService` returns the
+sealed token and `AccountController` (in `src/auth`, since `src/user` may
+not import the Apple client there) posts it to Apple's `/auth/revoke` with
+the ES256 client secret. Like blob cleanup this is
 best effort: a failure is logged and never undoes the deletion. Accounts
 from before this change have no stored token until their next Apple
 sign-in.

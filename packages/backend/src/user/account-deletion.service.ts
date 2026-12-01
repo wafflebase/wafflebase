@@ -7,11 +7,6 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import {
-  AppleSignInService,
-  openAppleRefreshToken,
-} from 'src/auth/apple-signin';
-import { appleAuthConfigured } from 'src/auth/oauth-providers';
 import { announceMembershipRaw } from 'src/chat/chat-bus';
 import { PrismaService } from 'src/database/prisma.service';
 import { VALID_FILE_ID_PATTERN } from 'src/file/file.constants';
@@ -26,6 +21,12 @@ import {
 } from './account-deletion';
 
 type Tx = Prisma.TransactionClient;
+
+/** What is left of an account `deleteAccount` deleted. */
+export interface DeletedAccount {
+  /** `User.appleRefreshToken` as stored (sealed), or `null` if none. */
+  appleRefreshToken: string | null;
+}
 
 /**
  * Generous on purpose: a user in many workspaces leaves each one in this
@@ -70,10 +71,11 @@ const DELETE_TIMEOUT_MS = 60_000;
  * - **Sessions**: tokens are stateless JWTs, so `JwtStrategy` refuses any
  *   token whose user no longer exists, and `/auth/refresh` already did. The
  *   controller expires the cookies on the way out.
- * - **Sign in with Apple**: the stored refresh token is revoked at Apple
- *   (`AppleSignInService.revoke`) once the rows are gone, as Apple requires
- *   of apps offering it. Best-effort, like the blob cleanup: the account is
- *   already deleted, so a failure is logged, not reported.
+ * - **Sign in with Apple**: the stored (sealed) refresh token is handed
+ *   back to the caller, read before the row went, for `AccountController`
+ *   in `src/auth` to revoke at Apple, as Apple requires of apps offering
+ *   it. `src/user` may not depend on `src/auth`, and the Apple client lives
+ *   there.
  */
 @Injectable()
 export class AccountDeletionService {
@@ -83,7 +85,6 @@ export class AccountDeletionService {
     private readonly prisma: PrismaService,
     private readonly webhookEvents: WebhookEventService,
     private readonly files: FileService,
-    private readonly appleSignIn: AppleSignInService,
   ) {}
 
   /** What `deleteAccount` would do right now, for the confirm dialog. */
@@ -98,8 +99,14 @@ export class AccountDeletionService {
    * Delete the account, after checking `confirmation` is its email address.
    * Throws 400 on a mismatch and 409 (with `blockingWorkspaces`) when a
    * workspace it solely owns still has other members.
+   *
+   * Resolves to the account's sealed Sign in with Apple refresh token, if it
+   * had one, for the caller to revoke now that the rows are gone.
    */
-  async deleteAccount(userId: number, confirmation: string): Promise<void> {
+  async deleteAccount(
+    userId: number,
+    confirmation: string,
+  ): Promise<DeletedAccount> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw new NotFoundException('Account not found');
     if (user.kind === 'bot') {
@@ -126,30 +133,8 @@ export class AccountDeletionService {
         );
       });
     }
-    if (user.appleRefreshToken) {
-      await this.revokeApple(userId, user.appleRefreshToken);
-    }
     this.logger.log(`Deleted account ${userId}`);
-  }
-
-  /** Withdraw the app's Sign in with Apple authorization; never throws. */
-  private async revokeApple(userId: number, sealed: string): Promise<void> {
-    if (!appleAuthConfigured()) {
-      this.logger.warn(
-        `Account ${userId} has an Apple refresh token but Sign in with ` +
-          'Apple is not configured; it was not revoked at Apple',
-      );
-      return;
-    }
-    try {
-      await this.appleSignIn.revoke(openAppleRefreshToken(sealed));
-    } catch (err) {
-      this.logger.warn(
-        `Failed to revoke Sign in with Apple for account ${userId}: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
-    }
+    return { appleRefreshToken: user.appleRefreshToken ?? null };
   }
 
   private async deleteInTx(

@@ -6,9 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import type { AppleSignInService } from '../auth/apple-signin';
 import type { PrismaService } from '../database/prisma.service';
-import { encryptSecret } from '../webhook/webhook-secret';
 import type { FileService } from '../file/file.service';
 import type { WebhookEventService } from '../webhook/webhook-event.service';
 import { AccountDeletionService } from './account-deletion.service';
@@ -78,24 +76,13 @@ function solo(id: string) {
 function setup(memberships: unknown[] = []) {
   const prisma = makePrisma(memberships);
   const files = { delete: jest.fn().mockResolvedValue(undefined) };
-  const apple = { revoke: jest.fn().mockResolvedValue(undefined) };
   const service = new AccountDeletionService(
     prisma as unknown as PrismaService,
     { emitMemberEvent: jest.fn() } as unknown as WebhookEventService,
     files as unknown as FileService,
-    apple as unknown as AppleSignInService,
   );
-  return { prisma, files, apple, service };
+  return { prisma, files, service };
 }
-
-const APPLE_ENV = {
-  APPLE_SIGNIN_CLIENT_ID: 'io.wafflebase.web',
-  APPLE_SIGNIN_TEAM_ID: 'WRGGVTC2RN',
-  APPLE_SIGNIN_KEY_ID: 'KEY123',
-  APPLE_SIGNIN_PRIVATE_KEY: 'pem',
-  APPLE_SIGNIN_CALLBACK_URL: 'https://api.example.com/auth/apple/callback',
-  WAFFLEBASE_SECRETS_ENCRYPTION_KEY: '11'.repeat(32),
-};
 
 describe('AccountDeletionService.deleteAccount', () => {
   beforeEach(() => {
@@ -242,68 +229,34 @@ describe('AccountDeletionService.deleteAccount', () => {
   it('still succeeds when a blob cannot be deleted', async () => {
     const { files, service } = setup([solo('ws-a')]);
     files.delete.mockRejectedValue(new Error('s3 down'));
-    await expect(service.deleteAccount(1, USER.email)).resolves.toBeUndefined();
+    await expect(service.deleteAccount(1, USER.email)).resolves.toEqual({
+      appleRefreshToken: null,
+    });
   });
 
-  describe('Sign in with Apple', () => {
-    const saved = { ...process.env };
-    beforeEach(() => Object.assign(process.env, APPLE_ENV));
-    afterEach(() => {
-      process.env = { ...saved };
+  // Revoking it at Apple is `AccountController`'s (`src/auth`) job.
+  it('hands back the sealed Apple refresh token, read before the row went', async () => {
+    const { prisma, service } = setup([solo('ws-a')]);
+    const order: string[] = [];
+    prisma.user.findUnique.mockImplementation(() => {
+      order.push('read');
+      return Promise.resolve({ ...USER, appleRefreshToken: 'sealed' });
+    });
+    prisma.user.delete.mockImplementation(() => {
+      order.push('delete');
+      return Promise.resolve(USER);
     });
 
-    it('revokes the stored refresh token after the rows are gone', async () => {
-      const { prisma, apple, service } = setup([solo('ws-a')]);
-      prisma.user.findUnique.mockResolvedValue({
-        ...USER,
-        appleRefreshToken: encryptSecret('r.apple-refresh'),
-      });
-      const order: string[] = [];
-      prisma.user.delete.mockImplementation(() => {
-        order.push('user');
-        return Promise.resolve(USER);
-      });
-      apple.revoke.mockImplementation(() => {
-        order.push('revoke');
-        return Promise.resolve();
-      });
-
-      await service.deleteAccount(1, USER.email);
-
-      expect(apple.revoke).toHaveBeenCalledWith('r.apple-refresh');
-      expect(order).toEqual(['user', 'revoke']);
+    await expect(service.deleteAccount(1, USER.email)).resolves.toEqual({
+      appleRefreshToken: 'sealed',
     });
+    expect(order).toEqual(['read', 'delete']);
+  });
 
-    it('still succeeds when Apple refuses the revocation', async () => {
-      const { prisma, apple, service } = setup();
-      prisma.user.findUnique.mockResolvedValue({
-        ...USER,
-        appleRefreshToken: encryptSecret('r.apple-refresh'),
-      });
-      apple.revoke.mockRejectedValue(new Error('invalid_client'));
-      await expect(
-        service.deleteAccount(1, USER.email),
-      ).resolves.toBeUndefined();
-      expect(prisma.user.delete).toHaveBeenCalled();
-    });
-
-    it('does not call Apple for an account without a token', async () => {
-      const { apple, service } = setup();
-      await service.deleteAccount(1, USER.email);
-      expect(apple.revoke).not.toHaveBeenCalled();
-    });
-
-    it('does not call Apple when Sign in with Apple is not configured', async () => {
-      const { prisma, apple, service } = setup();
-      prisma.user.findUnique.mockResolvedValue({
-        ...USER,
-        appleRefreshToken: encryptSecret('r.apple-refresh'),
-      });
-      delete process.env.APPLE_SIGNIN_CLIENT_ID;
-      await expect(
-        service.deleteAccount(1, USER.email),
-      ).resolves.toBeUndefined();
-      expect(apple.revoke).not.toHaveBeenCalled();
+  it('hands back no token for an account without one', async () => {
+    const { service } = setup();
+    await expect(service.deleteAccount(1, USER.email)).resolves.toEqual({
+      appleRefreshToken: null,
     });
   });
 
