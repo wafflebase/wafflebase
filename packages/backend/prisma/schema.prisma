@@ -16,6 +16,12 @@ model User {
   /// first and by email only when no user carries it yet. Null for every
   /// user that never signed in with Apple.
   appleSub String? @unique
+  /// The latest Sign in with Apple refresh token, encrypted at rest
+  /// (`sealAppleRefreshToken`). Never sent to a client. Deleting the account
+  /// revokes it at Apple (`AppleSignInService.revoke`), as Apple requires of
+  /// apps offering Sign in with Apple. Null when the user never signed in
+  /// with Apple, or when no secrets encryption key was configured then.
+  appleRefreshToken String?
   documents Document[]
   shareLinks ShareLink[]
   datasources DataSource[]

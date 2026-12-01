@@ -64,6 +64,12 @@ export class PushService implements OnModuleDestroy {
    * Record that this device belongs to this user now. Idempotent, and a
    * token another account registered moves to this one: the token names the
    * device, and the device is whoever signed in on it last.
+   *
+   * A bare token is therefore enough to claim a device, which is safe only
+   * while tokens stay secret: the iOS app hands its token to no server but
+   * the ones that can push to it (`packages/desktop`, `push.rs`
+   * `hands_token_to`), so a server the user merely visited cannot replay it
+   * here under another account.
    */
   async register(
     userId: number,

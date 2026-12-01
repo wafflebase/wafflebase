@@ -7,6 +7,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import {
+  AppleSignInService,
+  openAppleRefreshToken,
+} from 'src/auth/apple-signin';
+import { appleAuthConfigured } from 'src/auth/oauth-providers';
 import { announceMembershipRaw } from 'src/chat/chat-bus';
 import { PrismaService } from 'src/database/prisma.service';
 import { VALID_FILE_ID_PATTERN } from 'src/file/file.constants';
@@ -65,6 +70,10 @@ const DELETE_TIMEOUT_MS = 60_000;
  * - **Sessions**: tokens are stateless JWTs, so `JwtStrategy` refuses any
  *   token whose user no longer exists, and `/auth/refresh` already did. The
  *   controller expires the cookies on the way out.
+ * - **Sign in with Apple**: the stored refresh token is revoked at Apple
+ *   (`AppleSignInService.revoke`) once the rows are gone, as Apple requires
+ *   of apps offering it. Best-effort, like the blob cleanup: the account is
+ *   already deleted, so a failure is logged, not reported.
  */
 @Injectable()
 export class AccountDeletionService {
@@ -74,6 +83,7 @@ export class AccountDeletionService {
     private readonly prisma: PrismaService,
     private readonly webhookEvents: WebhookEventService,
     private readonly files: FileService,
+    private readonly appleSignIn: AppleSignInService,
   ) {}
 
   /** What `deleteAccount` would do right now, for the confirm dialog. */
@@ -116,7 +126,30 @@ export class AccountDeletionService {
         );
       });
     }
+    if (user.appleRefreshToken) {
+      await this.revokeApple(userId, user.appleRefreshToken);
+    }
     this.logger.log(`Deleted account ${userId}`);
+  }
+
+  /** Withdraw the app's Sign in with Apple authorization; never throws. */
+  private async revokeApple(userId: number, sealed: string): Promise<void> {
+    if (!appleAuthConfigured()) {
+      this.logger.warn(
+        `Account ${userId} has an Apple refresh token but Sign in with ` +
+          'Apple is not configured; it was not revoked at Apple',
+      );
+      return;
+    }
+    try {
+      await this.appleSignIn.revoke(openAppleRefreshToken(sealed));
+    } catch (err) {
+      this.logger.warn(
+        `Failed to revoke Sign in with Apple for account ${userId}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
   }
 
   private async deleteInTx(

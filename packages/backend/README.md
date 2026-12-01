@@ -84,6 +84,14 @@ APPLE_SIGNIN_CALLBACK_URL=               # text (`\n` escapes are accepted),
                                         # GET /auth/providers reports
                                         # `apple: false`; a partial or http
                                         # setup logs one warning at boot.
+                                        # Each Apple sign-in keeps Apple's
+                                        # refresh token, encrypted under
+                                        # WAFFLEBASE_SECRETS_ENCRYPTION_KEY
+                                        # (or DATASOURCE_ENCRYPTION_KEY), so
+                                        # DELETE /users/me can revoke it at
+                                        # Apple as App Review requires. With
+                                        # neither key set nothing is kept and
+                                        # deletion cannot revoke.
 COOKIE_SECURE=                          # Optional. Whether session and login
                                         # cookies carry `Secure` (and so the
                                         # `__Host-` prefix). Unset — the normal

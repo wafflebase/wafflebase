@@ -15,6 +15,15 @@
 //!   frontend page load, as `window.__WAFFLEBASE_APNS__` plus a
 //!   `wafflebase:apns-token` event (`token_script`). The frontend posts it to
 //!   the server it is signed in to; the shell never talks to the server.
+//! - **Only a server that can push gets it** (`hands_token_to`). Pushing to
+//!   this app takes the APNs key of the team that ships it, so the official
+//!   server (plus whatever `WAFFLEBASE_PUSH_ORIGINS` names at build time) is
+//!   the only one a token is any use to. Every other server would only learn
+//!   it, and a token is all the backend asks for to (re)register a device:
+//!   a hostile server the user once picked could replay it under its own
+//!   account on the official one and have its notifications shown on this
+//!   phone. Debug builds hand it to any server, for local development. On
+//!   other servers the app does not ask for notification permission either.
 //! - **A tap** opens `<frontend origin><path>` from the payload's `path`
 //!   (`tap_target`), in the main window once it shows the frontend: at once
 //!   when it does, otherwise after the next frontend page load. That covers a
@@ -41,6 +50,35 @@ pub(crate) fn tap_target(frontend: &Url, path: Option<&str>) -> Url {
         Ok(target) if target.origin() == root.origin() => target,
         _ => root,
     }
+}
+
+/// The servers a release build hands the device token to, besides the
+/// official one: a comma-separated list of origins set when the app is
+/// built (`WAFFLEBASE_PUSH_ORIGINS=https://staging.example.com cargo ...`),
+/// for a build signed by a team whose APNs key another server holds.
+#[cfg(target_os = "ios")]
+const EXTRA_PUSH_ORIGINS: Option<&str> = option_env!("WAFFLEBASE_PUSH_ORIGINS");
+
+/// Whether the device token may go to the page of `frontend` (see the
+/// module docs): the official server, an origin in `extra`, or, in a debug
+/// build (`any`), every server.
+pub(crate) fn token_allowed_for(frontend: &Url, extra: Option<&str>, any: bool) -> bool {
+    if any || frontend.origin() == crate::server::official_server().origin() {
+        return true;
+    }
+    extra
+        .into_iter()
+        .flat_map(|list| list.split(','))
+        .any(|origin| {
+            crate::server::parse_server_origin(origin.trim())
+                .is_ok_and(|allowed| allowed.origin() == frontend.origin())
+        })
+}
+
+/// `token_allowed_for` with this build's settings.
+#[cfg(target_os = "ios")]
+pub(crate) fn hands_token_to(frontend: &Url) -> bool {
+    token_allowed_for(frontend, EXTRA_PUSH_ORIGINS, cfg!(debug_assertions))
 }
 
 /// Whether the main window's page looks signed in, so asking for
@@ -106,7 +144,7 @@ mod native {
     use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
     use url::Url;
 
-    use super::{aps_environment, ios, may_ask_on, tap_target, token_script};
+    use super::{aps_environment, hands_token_to, ios, may_ask_on, tap_target, token_script};
     use crate::{dlog, log_url, AppState, MAIN_WINDOW};
 
     /// How long after a frontend page load the window is checked for a
@@ -170,6 +208,9 @@ mod native {
         if let Some(path) = tap {
             // The token follows on the load this starts.
             open_tap(window, frontend, path.as_deref());
+            return;
+        }
+        if !hands_token_to(frontend) {
             return;
         }
         if let Some(script) = push
@@ -239,8 +280,10 @@ mod native {
                 dlog!("push: APNs token received");
                 let script = token_script(&hex::encode(bytes), push.environment);
                 *push.script.lock().unwrap_or_else(|e| e.into_inner()) = Some(script.clone());
-                with_main_on_frontend(app, move |window, _| {
-                    let _ = window.eval(&script);
+                with_main_on_frontend(app, move |window, frontend| {
+                    if hands_token_to(&frontend) {
+                        let _ = window.eval(&script);
+                    }
                 });
             }
             Event::Tapped(path) => {
@@ -327,6 +370,31 @@ mod tests {
                 "{path:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_token_goes_only_to_a_server_that_can_push() {
+        let official = u("https://wafflebase.io/");
+        let other = u("https://sheets.example.com");
+        assert!(token_allowed_for(&official, None, false));
+        assert!(!token_allowed_for(&other, None, false));
+        assert!(!token_allowed_for(&u("http://wafflebase.io"), None, false));
+        assert!(!token_allowed_for(
+            &u("https://evil.wafflebase.io"),
+            None,
+            false
+        ));
+        let extra = Some(" https://staging.example.com , http://localhost:5173");
+        assert!(token_allowed_for(
+            &u("https://staging.example.com"),
+            extra,
+            false
+        ));
+        assert!(token_allowed_for(&u("http://localhost:5173"), extra, false));
+        assert!(!token_allowed_for(&other, extra, false));
+        assert!(!token_allowed_for(&other, Some("not a url,"), false));
+        // A debug build hands it to any server, for local development.
+        assert!(token_allowed_for(&other, None, true));
     }
 
     #[test]

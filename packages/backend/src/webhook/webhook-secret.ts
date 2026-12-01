@@ -7,7 +7,9 @@ import {
 /**
  * At-rest encryption of webhook signing secrets. They must be decryptable to
  * sign, so they are encrypted (AES-256-GCM, `crypto.util.ts`) rather than
- * hashed like API keys.
+ * hashed like API keys. Sign in with Apple refresh tokens, kept to be
+ * revoked when the account is deleted, use the same key
+ * (`sealAppleRefreshToken`).
  *
  * The key is `WAFFLEBASE_SECRETS_ENCRYPTION_KEY`, falling back to
  * `DATASOURCE_ENCRYPTION_KEY` so a deployment that already set the datasource

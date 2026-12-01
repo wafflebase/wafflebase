@@ -57,6 +57,7 @@ import {
   AppleSignInService,
   appleStateCookieName,
   appleStateCookieOptions,
+  sealAppleRefreshToken,
 } from './apple-signin';
 import { appleAuthConfigured, googleAuthConfigured } from './oauth-providers';
 import { consumeWebOAuthState } from './web-oauth-login';
@@ -525,6 +526,7 @@ export class AuthController {
     if ('error' in result) {
       return refuse(result.error);
     }
+    await this.storeAppleRefreshToken(result.user.id, identity.refreshToken);
     if (native) {
       return res.redirect(303, this.mintNativeCode(native, result.user));
     }
@@ -575,6 +577,37 @@ export class AuthController {
         `Linking an Apple id to user ${result.user.id} failed: ${String(error)}`,
       );
       return result;
+    }
+  }
+
+  /**
+   * Keep the refresh token this Apple sign-in bought, replacing the last
+   * one, so that deleting the account can revoke the app's authorization at
+   * Apple. Best-effort: a sign-in never fails over it.
+   */
+  private async storeAppleRefreshToken(
+    userId: number,
+    refreshToken: string | undefined,
+  ): Promise<void> {
+    if (!refreshToken) return;
+    const sealed = sealAppleRefreshToken(refreshToken);
+    if (!sealed) {
+      this.logger.warn(
+        'No secrets encryption key (WAFFLEBASE_SECRETS_ENCRYPTION_KEY or ' +
+          'DATASOURCE_ENCRYPTION_KEY): the Apple refresh token is not kept, ' +
+          'so deleting this account cannot revoke Sign in with Apple',
+      );
+      return;
+    }
+    try {
+      await this.userService.updateUser({
+        where: { id: userId },
+        data: { appleRefreshToken: sealed },
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Storing the Apple refresh token of user ${userId} failed: ${String(error)}`,
+      );
     }
   }
 

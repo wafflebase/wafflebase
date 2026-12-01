@@ -399,6 +399,13 @@ taps; the server decides what to send and sends it.
   `aps-environment` `development` (every debug build, and a release build
   signed for development) or on the simulator, `production` for an ad hoc
   profile that says so or with no profile at all (App Store, TestFlight).
+- **Only to a server that can push.** A release build hands the token
+  (and asks for permission) only on the official server, `wafflebase.io`,
+  plus any origin in the comma-separated `WAFFLEBASE_PUSH_ORIGINS` set at
+  build time; a debug build, on every server. Pushing to this app takes the
+  APNs key of the team that ships it, so another server could not use the
+  token, only learn it, and a known token is enough to register the device
+  under another account on the official server.
 - **A tap** opens `<frontend origin><path>` from the payload's `path` when it
   starts with `/` but not `//` and stays on that origin, otherwise the
   frontend's root. It waits for the main window to show the frontend, so a

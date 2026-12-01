@@ -136,7 +136,11 @@ server… on the offline page, on a failed sign-in (`signin.html`; without it
 a server with mobile sign-in off, the default, was a dead end), and in the
 frontend's account menu (`nav-user.tsx` → `change-server-menu-item.tsx`,
 shown only for `platform === "ios"`), which calls
-`location.assign("tauri://localhost/index.html")`.
+`location.assign("tauri://localhost/index.html")`. Before navigating, the
+account-menu entry awaits `unregisterCurrentPushDevice` (§7), so the server
+being left stops pushing to this device; the offline and failed-sign-in
+entries are bundled pages that cannot reach that server, and their devices
+age out instead (see Risks).
 
 The navigation policy did not change. `navigation::decide` already allows a
 same-window navigation to any URL on the exact bundled origin
@@ -325,6 +329,21 @@ of up to an hour. `/auth/refresh` already refused a missing user; Yorkie
 webhook tokens fail on the membership re-check; the cookie helpers moved to
 `auth-cookies.ts` so both controllers expire sessions the same way.
 
+#### Revoking Sign in with Apple
+
+Apple's deletion guidance under 5.1.1(v) asks an app that offers Sign in
+with Apple to revoke the user's tokens when the account is deleted. The
+token endpoint's `refresh_token` is therefore kept: each Apple sign-in
+stores it sealed (AES-GCM, the webhook-secret key
+`WAFFLEBASE_SECRETS_ENCRYPTION_KEY`, falling back to
+`DATASOURCE_ENCRYPTION_KEY`) in `User.appleRefreshToken`, replacing the
+previous one; without a key it is not kept and a warning is logged. After
+the deletion transaction commits, the service posts it to Apple's
+`/auth/revoke` with the ES256 client secret. Like blob cleanup this is
+best effort: a failure is logged and never undoes the deletion. Accounts
+from before this change have no stored token until their next Apple
+sign-in.
+
 ### 7. Push: backend
 
 #### Model
@@ -456,6 +475,16 @@ crates, no Swift step). `lib.rs` calls `push::install` in `setup` and
   frontend page load takes it, which covers a cold start before the server
   answered and the offline, picker or sign-in pages. The navigation still
   passes `on_navigation`. A tap opens on the currently chosen server.
+- **Which servers get the token.** A token alone was enough to move a
+  device to another account (`register` upserts on the token), and any
+  server the user picks sees it. Pushing to `io.wafflebase.app` needs the
+  APNs key of the team that ships the app, so only the official server can
+  use a token. A release build therefore asks for permission and hands the
+  token only on `https://wafflebase.io` and on origins named in the
+  comma-separated `WAFFLEBASE_PUSH_ORIGINS` when the app is built; a debug
+  build hands it to any server for local development. A per-install secret
+  would not help (it reaches a hostile server the same way), and a
+  per-origin one has a first-claim race the server cannot settle.
 - **Foreground.** `willPresent` shows banner, list and sound.
 - **Entitlement.** `aps-environment` is `development` in
   `wafflebase-desktop_iOS.entitlements` and in `project.yml` (`tauri ios
@@ -482,9 +511,13 @@ crates, no Swift step). `lib.rs` calls `push::install` in `setup` and
    register the backend domain and `https://<backend>/auth/apple/callback`,
    create a Sign in with Apple key; set the five `APPLE_SIGNIN_*` variables.
 4. Turn on `WAFFLEBASE_MOBILE_SIGNIN=true` on wafflebase.io once the app
-   ships.
-5. Export the release archive for App Store Connect (not `debugging`).
-6. App Store Connect: app record, privacy labels matching §3 (drop
+   ships, and set `WAFFLEBASE_SECRETS_ENCRYPTION_KEY` (64 hex characters)
+   if it is not set, so Apple grants can be revoked on deletion (§6). Run
+   the new migrations on deploy.
+5. Build release iOS archives with `WAFFLEBASE_PUSH_ORIGINS` set if a
+   server other than wafflebase.io should get push (§8).
+6. Export the release archive for App Store Connect (not `debugging`).
+7. App Store Connect: app record, privacy labels matching §3 (drop
    ProductInteraction or CrashData/PerformanceData if wafflebase.io does not
    set `VITE_GA_ID` / `VITE_SENTRY_DSN`), EU DSA trader status, Korea
    compliance information.
@@ -495,7 +528,7 @@ crates, no Swift step). `lib.rs` calls `push::install` in `setup` and
 |---|---|
 | Apple's cross-site `form_post` cookie handling differs from unit tests | Verify once in Safari, iOS Safari and Chrome with a real Services ID; Apple sign-in needs https, so local dev uses a tunnel |
 | Push token hand-off, banner and tap untested end to end | Manual run with `xcrun simctl push` (desktop README) and a signed device build before submission |
-| A session that expires without sign-out leaves the device registered | It keeps getting that user's pushes until a sign-in moves the token or APNs reports it dead; a follow-up can prune devices older than the refresh-token lifetime |
+| A session that expires without sign-out, or Change server from a bundled page, leaves the device registered | It keeps getting that user's pushes until a sign-in moves the token or APNs reports it dead; a follow-up can prune devices older than the refresh-token lifetime |
 | Push title/path drift from the bell | Move `notificationSentence` / `notificationHref` into `@wafflebase/core` |
 | JWT validation now reads the user on every request | Primary-key read; swap in a cache or denylist if it shows up in latency |
 | Required-reason API set changes with dependencies | Re-run the release-binary scan before each submission |

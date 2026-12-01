@@ -7,6 +7,11 @@ import {
   verify,
 } from 'node:crypto';
 import type { CookieOptions } from 'express';
+import {
+  decryptSecret,
+  encryptSecret,
+  secretsKeyProblem,
+} from '../webhook/webhook-secret';
 import { timingSafeEqualStr } from './oauth-state';
 
 /**
@@ -39,6 +44,7 @@ import { timingSafeEqualStr } from './oauth-state';
 const APPLE_ISSUER = 'https://appleid.apple.com';
 const AUTHORIZE_URL = 'https://appleid.apple.com/auth/authorize';
 const TOKEN_URL = 'https://appleid.apple.com/auth/token';
+const REVOKE_URL = 'https://appleid.apple.com/auth/revoke';
 const KEYS_URL = 'https://appleid.apple.com/auth/keys';
 
 /** How long Apple's signing keys are trusted before they are refetched. */
@@ -144,6 +150,27 @@ export interface AppleIdentity {
   email?: string;
   /** Whether Apple says `email` is verified. */
   emailVerified: boolean;
+  /**
+   * The refresh token the code bought, kept so that deleting the account
+   * can revoke the app's authorization (`AppleSignInService.revoke`).
+   */
+  refreshToken?: string;
+}
+
+/**
+ * A refresh token as `User.appleRefreshToken` stores it: encrypted under the
+ * server's secrets key (`webhook-secret.ts`). `null` when no key is
+ * configured, in which case nothing is stored and a later account deletion
+ * cannot revoke the authorization at Apple; the caller logs that.
+ */
+export function sealAppleRefreshToken(token: string): string | null {
+  if (secretsKeyProblem()) return null;
+  return encryptSecret(token);
+}
+
+/** The refresh token `sealAppleRefreshToken` stored. Throws if unreadable. */
+export function openAppleRefreshToken(sealed: string): string {
+  return decryptSecret(sealed);
 }
 
 /** A failed Apple step; `reason` is for the log, never the browser. */
@@ -242,12 +269,15 @@ export class AppleSignInService {
    * past the state check.
    */
   async identify(code: string, expectedNonce: string): Promise<AppleIdentity> {
-    const idToken = await this.exchangeCode(code);
-    return this.verifyIdToken(idToken, expectedNonce);
+    const { idToken, refreshToken } = await this.exchangeCode(code);
+    const identity = await this.verifyIdToken(idToken, expectedNonce);
+    return refreshToken ? { ...identity, refreshToken } : identity;
   }
 
   /** `POST /auth/token` with `grant_type=authorization_code`. */
-  async exchangeCode(code: string): Promise<string> {
+  async exchangeCode(
+    code: string,
+  ): Promise<{ idToken: string; refreshToken?: string }> {
     let secret: string;
     try {
       secret = this.clientSecret();
@@ -278,6 +308,7 @@ export class AppleSignInService {
     }
     const body = (await response.json().catch(() => ({}))) as {
       id_token?: unknown;
+      refresh_token?: unknown;
       error?: unknown;
     };
     if (!response.ok) {
@@ -291,7 +322,54 @@ export class AppleSignInService {
     if (typeof body.id_token !== 'string' || !body.id_token) {
       throw new AppleSignInError('token response carried no id_token');
     }
-    return body.id_token;
+    const refreshToken =
+      typeof body.refresh_token === 'string' && body.refresh_token
+        ? body.refresh_token
+        : undefined;
+    return { idToken: body.id_token, refreshToken };
+  }
+
+  /**
+   * `POST /auth/revoke`: withdraw the app's Sign in with Apple authorization
+   * for the person a refresh token belongs to. Apple requires this when an
+   * account that signed in with Apple is deleted (App Store Guideline
+   * 5.1.1(v)); afterwards the app no longer appears under the person's Apple
+   * ID, and its private-relay address stops forwarding.
+   */
+  async revoke(refreshToken: string): Promise<void> {
+    let secret: string;
+    try {
+      secret = this.clientSecret();
+    } catch (error) {
+      throw new AppleSignInError(
+        `could not sign the client secret (APPLE_SIGNIN_PRIVATE_KEY): ${String(error)}`,
+      );
+    }
+    let response: Response;
+    try {
+      response = await this.fetch(REVOKE_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: this.clientId(),
+          client_secret: secret,
+          token: refreshToken,
+          token_type_hint: 'refresh_token',
+        }).toString(),
+        signal: AbortSignal.timeout(APPLE_TIMEOUT_MS),
+      });
+    } catch (error) {
+      throw new AppleSignInError(`revoke request failed: ${String(error)}`);
+    }
+    if (!response.ok) {
+      const body = (await response.json().catch(() => ({}))) as {
+        error?: unknown;
+      };
+      const code = typeof body.error === 'string' ? body.error : 'unknown';
+      throw new AppleSignInError(
+        `revoke endpoint answered ${response.status} (${code.slice(0, 40)})`,
+      );
+    }
   }
 
   /**

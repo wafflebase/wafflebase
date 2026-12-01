@@ -9,6 +9,7 @@ import {
   appleNonceFor,
   AppleSignInError,
   AppleSignInService,
+  openAppleRefreshToken,
 } from './apple-signin';
 import { CliAuthStore, hashCliVerifier } from './cli-auth.store';
 import { createWebOAuthState } from './oauth-state';
@@ -42,6 +43,7 @@ function person(overrides: Partial<User> = {}): User {
     photo: null,
     emailVerifiedAt: new Date(),
     appleSub: null,
+    appleRefreshToken: null,
     kind: 'person',
     botOwnerId: null,
     botWorkspaceId: null,
@@ -238,6 +240,30 @@ describe('AuthController — Sign in with Apple', () => {
       await done;
       expect(userService.findOrCreateUser).not.toHaveBeenCalled();
       expect(userService.updateUser).not.toHaveBeenCalled();
+      expect(res.redirect).toHaveBeenCalledWith(FRONTEND);
+    });
+
+    it('keeps the refresh token, sealed, for revocation on deletion', async () => {
+      process.env.WAFFLEBASE_SECRETS_ENCRYPTION_KEY = '33'.repeat(32);
+      userService.user.mockResolvedValue(person({ appleSub: 'apple-sub' }));
+      identify.mockResolvedValue({
+        sub: 'apple-sub',
+        emailVerified: false,
+        refreshToken: 'r.apple',
+      });
+      const login = webLogin();
+      const { res, done } = callback(
+        { state: login.state, code: 'c' },
+        login.cookies,
+      );
+      await done;
+      expect(userService.updateUser).toHaveBeenCalledTimes(1);
+      const [{ where, data }] = userService.updateUser.mock.calls[0] as [
+        { where: { id: number }; data: { appleRefreshToken: string } },
+      ];
+      expect(where).toEqual({ id: 7 });
+      expect(data.appleRefreshToken).not.toContain('r.apple');
+      expect(openAppleRefreshToken(data.appleRefreshToken)).toBe('r.apple');
       expect(res.redirect).toHaveBeenCalledWith(FRONTEND);
     });
 

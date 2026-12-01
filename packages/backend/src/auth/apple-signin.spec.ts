@@ -6,6 +6,8 @@ import {
   AppleSignInService,
   appleStateCookieName,
   appleStateCookieOptions,
+  openAppleRefreshToken,
+  sealAppleRefreshToken,
 } from './apple-signin';
 
 const CLIENT_ID = 'io.wafflebase.web';
@@ -101,6 +103,51 @@ describe('AppleSignInService', () => {
     });
   });
 
+  describe('revoke', () => {
+    it('posts the refresh token to Apple with a client secret', async () => {
+      const fetchMock = jest.fn(() =>
+        Promise.resolve(new Response(null, { status: 200 })),
+      );
+      await service(fetchMock).revoke('r.abc');
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [
+        string,
+        RequestInit,
+      ];
+      expect(url).toBe('https://appleid.apple.com/auth/revoke');
+      expect(init.method).toBe('POST');
+      const form = new URLSearchParams(init.body as string);
+      expect(form.get('client_id')).toBe(CLIENT_ID);
+      expect(form.get('token')).toBe('r.abc');
+      expect(form.get('token_type_hint')).toBe('refresh_token');
+      expect(form.get('client_secret')?.split('.')).toHaveLength(3);
+    });
+
+    it('fails when Apple refuses', async () => {
+      const fetchMock = jest.fn(() =>
+        Promise.resolve(jsonResponse({ error: 'invalid_client' }, 400)),
+      );
+      await expect(service(fetchMock).revoke('r.abc')).rejects.toThrow(
+        /400 \(invalid_client\)/,
+      );
+    });
+  });
+
+  describe('sealAppleRefreshToken', () => {
+    it('round-trips under the secrets key', () => {
+      process.env.WAFFLEBASE_SECRETS_ENCRYPTION_KEY = '22'.repeat(32);
+      const sealed = sealAppleRefreshToken('r.abc');
+      expect(sealed).not.toBeNull();
+      expect(sealed).not.toContain('r.abc');
+      expect(openAppleRefreshToken(sealed!)).toBe('r.abc');
+    });
+
+    it('keeps nothing without a key', () => {
+      delete process.env.WAFFLEBASE_SECRETS_ENCRYPTION_KEY;
+      delete process.env.DATASOURCE_ENCRYPTION_KEY;
+      expect(sealAppleRefreshToken('r.abc')).toBeNull();
+    });
+  });
+
   describe('clientSecret', () => {
     it('is an ES256 JWT from the team about the client, signed by the key', () => {
       const now = Date.UTC(2026, 11, 2);
@@ -157,6 +204,18 @@ describe('AppleSignInService', () => {
         'https://api.example.com/auth/apple/callback',
       );
       expect(form.get('client_secret')?.split('.')).toHaveLength(3);
+    });
+
+    it('passes on the refresh token, for revocation later', async () => {
+      const fetchMock = jest.fn((url: string) =>
+        url.endsWith('/auth/token')
+          ? Promise.resolve(
+              jsonResponse({ id_token: idToken(), refresh_token: 'r.abc' }),
+            )
+          : Promise.resolve(jsonResponse(jwks())),
+      );
+      const identity = await service(fetchMock).identify('the-code', NONCE);
+      expect(identity.refreshToken).toBe('r.abc');
     });
 
     it('fails when the token endpoint refuses the code', async () => {
