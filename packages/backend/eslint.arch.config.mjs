@@ -1,6 +1,20 @@
 // @ts-check
 import tseslint from 'typescript-eslint';
 
+/**
+ * Forbid importing the given `src/<module>` directories, by absolute path
+ * (`src/auth/x`) or by relative path (`../auth/x`), so a layer rule cannot
+ * be sidestepped by spelling the import differently.
+ *
+ * @param {string[]} modules
+ */
+function forbidModules(modules) {
+  return modules.flatMap((name) => [
+    { group: [`src/${name}/*`] },
+    { regex: `^(\\.\\./)+${name}(/|$)` },
+  ]);
+}
+
 export default tseslint.config(
   {
     files: ['src/**/*.ts'],
@@ -11,6 +25,12 @@ export default tseslint.config(
         sourceType: 'module',
       },
     },
+    // Only the layer rules below run here, but source files carry inline
+    // `eslint-disable` comments for the main config's typescript-eslint
+    // rules. Registering the plugin keeps those names defined; they are not
+    // enabled, so the comments are expected to be unused here.
+    plugins: { '@typescript-eslint': tseslint.plugin },
+    linterOptions: { reportUnusedDisableDirectives: 'off' },
   },
   {
     files: ['src/**/*.ts'],
@@ -40,13 +60,13 @@ export default tseslint.config(
       'no-restricted-imports': [
         'error',
         {
-          patterns: [
-            'src/auth/*',
-            'src/user/*',
-            'src/document/*',
-            'src/datasource/*',
-            'src/share-link/*',
-          ],
+          patterns: forbidModules([
+            'auth',
+            'user',
+            'document',
+            'datasource',
+            'share-link',
+          ]),
         },
       ],
     },
@@ -57,7 +77,7 @@ export default tseslint.config(
       'no-restricted-imports': [
         'error',
         {
-          patterns: ['src/document/*', 'src/datasource/*', 'src/share-link/*'],
+          patterns: forbidModules(['document', 'datasource', 'share-link']),
         },
       ],
     },
@@ -68,12 +88,12 @@ export default tseslint.config(
       'no-restricted-imports': [
         'error',
         {
-          patterns: [
-            'src/auth/*',
-            'src/document/*',
-            'src/datasource/*',
-            'src/share-link/*',
-          ],
+          patterns: forbidModules([
+            'auth',
+            'document',
+            'datasource',
+            'share-link',
+          ]),
         },
       ],
     },
