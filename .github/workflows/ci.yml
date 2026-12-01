@@ -471,6 +471,17 @@ jobs:
         working-directory: packages/desktop/src-tauri
         run: cargo "+$RUST_TOOLCHAIN" test --locked
 
+      # The iOS app is this crate with `cfg(desktop)` code compiled out, so a
+      # desktop-only API used outside that gate breaks only the iOS build.
+      # Only the macOS runner has the iOS SDK. Clippy, not a full Xcode
+      # build: it compiles every iOS cfg path without signing or a simulator.
+      - name: Clippy (iOS)
+        if: env.RUN_DESKTOP == 'true' && runner.os == 'macOS'
+        working-directory: packages/desktop/src-tauri
+        run: |
+          rustup target add aarch64-apple-ios-sim --toolchain "$RUST_TOOLCHAIN"
+          cargo "+$RUST_TOOLCHAIN" clippy --locked --target aarch64-apple-ios-sim --all-targets -- -D warnings
+
   verify-backend-image:
     runs-on: ubuntu-latest
     needs: [changes, verify-self]

@@ -60,8 +60,10 @@ do not. CI runs them in the `verify-desktop (macOS)` and
 `verify-desktop (Windows)` jobs of `.github/workflows/ci.yml` whenever this
 package changes, on the crate's `rust-version` (1.90): Windows because its
 `cfg(windows)` code compiles nowhere else, which keeps that build ready for
-the release it is held out of (see [Releasing](#releasing)). Linux
-runners cannot build the crate without the WebKitGTK development libraries.
+the release it is held out of (see [Releasing](#releasing)). The macOS job
+also runs clippy for the iOS simulator target, since a desktop-only API used
+outside `cfg(desktop)` breaks only the iOS build. Linux runners cannot build
+the crate without the WebKitGTK development libraries.
 
 ## Choosing a server
 
