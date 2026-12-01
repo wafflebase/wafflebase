@@ -21,6 +21,8 @@ mod connection;
 mod login;
 mod mobile_signin;
 mod navigation;
+#[cfg(any(target_os = "ios", test))]
+mod push;
 mod server;
 mod signin;
 #[cfg(desktop)]
@@ -378,6 +380,13 @@ fn build_window<R: Runtime>(
                 tauri::async_runtime::spawn(async move {
                     let _ = window.navigate(bundled_url("signin.html"));
                 });
+            }
+            // The push token and a tapped notification's page (push.rs).
+            #[cfg(target_os = "ios")]
+            if on_frontend && window.label() == MAIN_WINDOW {
+                if let Some(frontend) = state.frontend() {
+                    push::frontend_loaded(&window, &frontend);
+                }
             }
             #[cfg(debug_assertions)]
             smoke_signin(&window, payload.url());
@@ -833,6 +842,10 @@ pub fn run() {
                     }
                 });
             }
+            // Before launch finishes, so the tap that launched the app
+            // reaches the notification center's delegate (push.rs).
+            #[cfg(target_os = "ios")]
+            push::install(app.handle());
             // Builds the main window once the server answers (or with the
             // unreachable-server page if it does not).
             connection::open(app.handle(), MAIN_WINDOW, initial);
