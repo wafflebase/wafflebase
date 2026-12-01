@@ -195,7 +195,10 @@ http(s) → `tauri://` top-level navigation and the picker's IPC works after.
   6. Resolve the user, then end like GitHub: session cookies and a redirect
      to `FRONTEND_URL` (plus `returnTo`) for a browser, or a PKCE-bound code
      to the loopback or `wafflebase://auth/callback` for native, redeemed at
-     `POST /auth/desktop/session` unchanged.
+     `POST /auth/desktop/session` unchanged. The browser's session cookies
+     are always `Secure` here, since the route exists only on an https
+     callback; `useSecureCookies()` is not taught Apple's URL, for the
+     reason it ignores Google's (it also gates the GitHub and CLI flows).
   Every failure after the state check goes where the login is waiting
   (`/login?error=…`, or the app callback with its nonce). Codes:
   `oauth_state`, `oauth_denied`, `apple_failed`, `no_email`,

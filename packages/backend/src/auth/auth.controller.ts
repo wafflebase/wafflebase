@@ -530,7 +530,13 @@ export class AuthController {
     if (native) {
       return res.redirect(303, this.mintNativeCode(native, result.user));
     }
-    return this.finishWebLogin(req, res, result.user);
+    // `Secure` regardless of `useSecureCookies()`: this route exists only
+    // where `APPLE_SIGNIN_CALLBACK_URL` is https (`appleAuthConfigured`), so
+    // this response is one Apple's `form_post` reached over https and a
+    // `Secure` cookie lands. The shared answer is left alone, as for Google
+    // (`isSecureCookie` in `oauth-state.ts`): it also gates the CLI login and
+    // the GitHub flow's cookies, which this URL says nothing about.
+    return this.finishWebLogin(req, res, result.user, { secure: true });
   }
 
   /**
@@ -793,10 +799,18 @@ export class AuthController {
    * than trusted: it was written from an unauthenticated request, so this is
    * the read that decides a redirect and it does its own checking (see
    * `login-return-path.ts`).
+   *
+   * `secure: true` forces `Secure` session cookies for a flow known to be
+   * on https; otherwise the deployment's `useSecureCookies()` decides.
    */
-  private finishWebLogin(req: Request, res: Response, user: User) {
+  private finishWebLogin(
+    req: Request,
+    res: Response,
+    user: User,
+    options: { secure?: boolean } = {},
+  ) {
     const tokens = this.authService.createTokens(user);
-    this.setAuthCookies(res, tokens.accessToken, tokens.refreshToken);
+    this.setAuthCookies(res, tokens.accessToken, tokens.refreshToken, options);
 
     const returnCookie = req.cookies?.[loginReturnCookieName()] as unknown;
     if (returnCookie !== undefined) {
@@ -1000,9 +1014,18 @@ export class AuthController {
     res: Response,
     accessToken: string,
     refreshToken: string,
+    { secure }: { secure?: boolean } = {},
   ) {
-    res.cookie(sessionCookieName(), accessToken, {
+    // Only ever tightens: a flow that knows it is on https can add `Secure`,
+    // never drop the one the deployment asks for. The cookie names stay
+    // `sessionCookieName()`'s, which a `Secure` cookie may carry with or
+    // without the `__Host-` prefix.
+    const base = {
       ...sessionCookieBaseOptions(),
+      ...(secure ? { secure: true } : {}),
+    };
+    res.cookie(sessionCookieName(), accessToken, {
+      ...base,
       maxAge: this.cookieMaxAge(
         'JWT_ACCESS_COOKIE_MAX_AGE_MS',
         DEFAULT_ACCESS_COOKIE_MAX_AGE_MS,
@@ -1010,7 +1033,7 @@ export class AuthController {
     });
 
     res.cookie(refreshCookieName(), refreshToken, {
-      ...sessionCookieBaseOptions(),
+      ...base,
       maxAge: this.cookieMaxAge(
         'JWT_REFRESH_COOKIE_MAX_AGE_MS',
         DEFAULT_REFRESH_COOKIE_MAX_AGE_MS,

@@ -12,7 +12,7 @@ import {
   openAppleRefreshToken,
 } from './apple-signin';
 import { CliAuthStore, hashCliVerifier } from './cli-auth.store';
-import { createWebOAuthState } from './oauth-state';
+import { createWebOAuthState, useSecureCookies } from './oauth-state';
 
 /**
  * `POST /auth/apple/callback`: Apple's cross-site `form_post`. The binding
@@ -226,6 +226,64 @@ describe('AuthController — Sign in with Apple', () => {
       expect(res.clearCookie).toHaveBeenCalledWith(
         COOKIE,
         expect.objectContaining({ sameSite: 'none', secure: true }),
+      );
+    });
+
+    // `useSecureCookies()` reads `GITHUB_CALLBACK_URL`, not Apple's; on an
+    // install whose GitHub URL is http (or unset, outside production) it
+    // says no. The Apple flow only runs on an https callback, so its session
+    // must be `Secure` anyway — and the shared answer must not move, since it
+    // gates the GitHub and CLI flows too.
+    it.each([
+      ['an http GitHub callback URL', 'http://api.example.com/cb'],
+      ['no GitHub callback URL', undefined],
+    ])(
+      'mints Secure session cookies with %s',
+      async (_label, githubCallback) => {
+        if (githubCallback === undefined) {
+          delete process.env.GITHUB_CALLBACK_URL;
+        } else {
+          process.env.GITHUB_CALLBACK_URL = githubCallback;
+        }
+        process.env.NODE_ENV = 'development';
+        expect(useSecureCookies()).toBe(false);
+
+        const login = webLogin();
+        const { res, done } = callback(
+          { state: login.state, code: 'c' },
+          login.cookies,
+        );
+        await done;
+
+        expect(res.redirect).toHaveBeenCalledWith(FRONTEND);
+        for (const name of ['wafflebase_session', 'wafflebase_refresh']) {
+          expect(res.cookie).toHaveBeenCalledWith(
+            name,
+            expect.any(String),
+            expect.objectContaining({
+              secure: true,
+              httpOnly: true,
+              sameSite: 'lax',
+            }),
+          );
+        }
+        // The deployment-wide answer is untouched by the Apple flow.
+        expect(useSecureCookies()).toBe(false);
+      },
+    );
+
+    it('keeps COOKIE_SECURE=true sessions Secure and __Host- named', async () => {
+      process.env.COOKIE_SECURE = 'true';
+      const login = webLogin();
+      const { res, done } = callback(
+        { state: login.state, code: 'c' },
+        login.cookies,
+      );
+      await done;
+      expect(res.cookie).toHaveBeenCalledWith(
+        '__Host-wafflebase_session',
+        'access',
+        expect.objectContaining({ secure: true }),
       );
     });
 
