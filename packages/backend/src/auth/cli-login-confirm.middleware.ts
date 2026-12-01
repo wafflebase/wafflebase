@@ -12,6 +12,7 @@ import {
   parseFetchSite,
   refusedFetchSite,
 } from './github-auth.guard';
+import { appleAuthConfigured } from './oauth-providers';
 import {
   hostPrefixedCookieName,
   timingSafeEqualStr,
@@ -118,7 +119,8 @@ export interface CliConfirmedRequest extends Request {
  * The mode is signed in too: the page names the program the sign-in is for
  * (command line or desktop app), and the code the login ends in redeems only
  * through that program's endpoint, so a click on one must not start the
- * other.
+ * other. So is the provider: the page's button names the provider the click
+ * continues to, so a click on the Apple page does not start a GitHub login.
  */
 export function cliConfirmToken(
   cookieSecret: string,
@@ -126,8 +128,10 @@ export function cliConfirmToken(
   nonce?: string,
   challenge?: string,
   mode: CliAuthMode = 'cli',
+  provider: NativeSignInProvider = 'github',
 ): string {
   const parts = [
+    provider,
     mode,
     port === undefined ? '' : String(port),
     nonce ?? '',
@@ -138,11 +142,36 @@ export function cliConfirmToken(
     .digest('base64url');
 }
 
+/**
+ * The providers whose start route this gate stands in front of:
+ * `GET /auth/github` and `GET /auth/apple`. The page and its Continue link
+ * name the provider, and the rest of the gate is identical.
+ */
+export type NativeSignInProvider = 'github' | 'apple';
+
 @Injectable()
 export class CliLoginConfirmMiddleware implements NestMiddleware {
+  /** Which start route this instance guards; see `NativeSignInProvider`. */
+  protected readonly provider: NativeSignInProvider = 'github';
+
+  /**
+   * Whether this provider runs `mode` at all on this deployment. A start it
+   * does not is handed on unconfirmed, and the route's guard answers it
+   * (with the 404 or 400 that says why) instead of a consent page for a
+   * login that could only fail. GitHub runs all three modes.
+   */
+  protected handles(mode: CliAuthMode): boolean {
+    void mode;
+    return true;
+  }
+
   use(req: Request, res: Response, next: NextFunction) {
     const mode = parseCliAuthMode(req.query?.mode);
     if (!mode) {
+      return next();
+    }
+    const provider = this.provider;
+    if (!this.handles(mode)) {
       return next();
     }
 
@@ -220,7 +249,7 @@ export class CliLoginConfirmMiddleware implements NestMiddleware {
       // `cliConfirmToken`.
       timingSafeEqualStr(
         confirm,
-        cliConfirmToken(cookie, port, nonce, challenge, mode),
+        cliConfirmToken(cookie, port, nonce, challenge, mode, provider),
       )
     ) {
       // Single use: the cookie is what makes the secret unforgeable, so
@@ -249,7 +278,14 @@ export class CliLoginConfirmMiddleware implements NestMiddleware {
 
     const secret = randomBytes(32).toString('base64url');
     res.cookie(confirmCookie, secret, confirmCookieOptions());
-    const confirmToken = cliConfirmToken(secret, port, nonce, challenge, mode);
+    const confirmToken = cliConfirmToken(
+      secret,
+      port,
+      nonce,
+      challenge,
+      mode,
+      provider,
+    );
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
     res.setHeader('Cache-Control', 'no-store');
@@ -257,7 +293,27 @@ export class CliLoginConfirmMiddleware implements NestMiddleware {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res
       .status(200)
-      .send(renderConfirmPage(port, nonce, confirmToken, challenge, mode));
+      .send(
+        renderConfirmPage(port, nonce, confirmToken, challenge, mode, provider),
+      );
+  }
+}
+
+/**
+ * The same gate in front of `GET /auth/apple`: a native Apple sign-in
+ * (`?mode=desktop|mobile`) is shown the same consent page, minted against
+ * the same cookie, and its Continue link leads back to `/auth/apple`.
+ */
+@Injectable()
+export class AppleLoginConfirmMiddleware extends CliLoginConfirmMiddleware {
+  protected readonly provider: NativeSignInProvider = 'apple';
+
+  /**
+   * Only where Apple is configured, and only for the apps: `wafflebase
+   * login` is a GitHub flow, so `?mode=cli` here is refused by the guard.
+   */
+  protected handles(mode: CliAuthMode): boolean {
+    return appleAuthConfigured() && mode !== 'cli';
   }
 }
 
@@ -277,6 +333,9 @@ export class CliLoginConfirmMiddleware implements NestMiddleware {
  * `mode` picks the wording and is carried into the link (and signed into
  * `confirmToken`), so a desktop start stays a desktop start through the hop.
  * A `mobile` page has no `port` to name or carry.
+ *
+ * `provider` picks the route the link continues to and the mark on its
+ * button; both come from the fixed table below, never off the request.
  */
 export function renderConfirmPage(
   port: number | undefined,
@@ -284,14 +343,16 @@ export function renderConfirmPage(
   confirmToken: string,
   challenge?: string,
   mode: CliAuthMode = 'cli',
+  provider: NativeSignInProvider = 'github',
 ): string {
   const params = new URLSearchParams({ mode });
   if (port !== undefined) params.set('port', String(port));
   if (nonce) params.set('nonce', nonce);
   if (challenge) params.set('challenge', challenge);
   params.set('confirm', confirmToken);
-  const href = `/auth/github?${params.toString()}`;
+  const href = `/auth/${provider}?${params.toString()}`;
   const copy = CONFIRM_COPY[mode];
+  const mark = PROVIDER_MARK_SVG[provider];
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -412,7 +473,7 @@ export function renderConfirmPage(
         Continuing would hand a sign-in for your account to whoever asked
         for it.</span>
       </p>
-      <a class="button" href="${escapeHtml(href)}">${GITHUB_MARK_SVG}Continue</a>
+      <a class="button" href="${escapeHtml(href)}">${mark}Continue</a>
     </div>
   </main>
 </body>
@@ -482,6 +543,16 @@ const WAFFLE_MARK_SVG = (() => {
 /** GitHub's mark, as on the web sign-in button: the click goes there next. */
 const GITHUB_MARK_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>';
+
+/** Apple's mark, as on the web sign-in button: the click goes there next. */
+const APPLE_MARK_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"/></svg>';
+
+/** The mark on the Continue button, per provider. */
+const PROVIDER_MARK_SVG: Record<NativeSignInProvider, string> = {
+  github: GITHUB_MARK_SVG,
+  apple: APPLE_MARK_SVG,
+};
 
 function escapeHtml(value: string): string {
   return value

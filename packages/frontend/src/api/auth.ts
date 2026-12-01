@@ -201,21 +201,24 @@ export async function fetchMeOptional(): Promise<User | null> {
 export type AuthProviders = {
   github: boolean;
   google: boolean;
+  /** Sign in with Apple (`APPLE_SIGNIN_*` on the backend). */
+  apple: boolean;
 };
 
 /**
  * Asks the backend which sign-in buttons to offer.
  *
- * Google OAuth is optional and configured per deployment, so a build-time
- * `VITE_` flag could not answer this — a self-hosted image is built once and
- * configured per install. Unauthenticated, like the login page itself.
+ * Google and Apple are optional and configured per deployment, so a
+ * build-time `VITE_` flag could not answer this — a self-hosted image is
+ * built once and configured per install. Unauthenticated, like the login
+ * page itself.
  *
  * Never throws: a login page that cannot reach this should still offer
  * GitHub rather than render an error, so a failed call degrades to "GitHub
  * only" — which is what every deployment has today.
  */
 export async function fetchAuthProviders(): Promise<AuthProviders> {
-  const fallback: AuthProviders = { github: true, google: false };
+  const fallback: AuthProviders = { github: true, google: false, apple: false };
   try {
     const res = await fetch(
       `${import.meta.env.VITE_BACKEND_API_URL}/auth/providers`
@@ -227,6 +230,7 @@ export async function fetchAuthProviders(): Promise<AuthProviders> {
     return {
       github: body.github !== false,
       google: body.google === true,
+      apple: body.apple === true,
     };
   } catch {
     return fallback;

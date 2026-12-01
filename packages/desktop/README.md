@@ -153,6 +153,14 @@ in a sheet, a new window) goes to the system browser like any other link:
    backend sets the session cookies on that response and redirects to the
    frontend, at the sign-in link's `returnTo` path when it carried one.
 
+The login page's "Continue with Apple" link (`<backend>/auth/apple`, shown
+where the server has Sign in with Apple configured) is intercepted by the
+same rule and runs the same three steps: step 1 reads `desktop.apple`
+instead of `desktop.github` (absent: too old; `false`: Apple not configured
+or no https), and step 2 redirects to
+`<backend>/auth/apple?mode=desktop&port&nonce&challenge`. The backend ends
+an Apple sign-in in the same PKCE-bound code, so the handoff is unchanged.
+
 Starting another sign-in cancels the running one. If the window sign-in
 started in was closed meanwhile, the handoff runs in the main window (or any
 open one). If the backend's redirect leaves the chosen server (its
@@ -160,9 +168,10 @@ open one). If the backend's redirect leaves the chosen server (its
 
 On iOS (`cfg(mobile)`, see [iOS](#ios)) there is no listener, since iOS
 suspends the app while Safari is in front. Step 1 reads `mobile.github`
+(or `mobile.apple` for Sign in with Apple)
 instead (absent: the server is too old for mobile sign-in; `false`: turned
 off, for the same reasons as desktop). Step 2 opens
-`<backend>/auth/github?mode=mobile&nonce&challenge` in the system browser
+`<backend>/auth/<github|apple>?mode=mobile&nonce&challenge` in the system browser
 directly, with the same nonce and PKCE generators, and the backend redirects
 to `wafflebase://auth/callback?code&state` (or `?error&state`), the
 loopback callback's query on the app's scheme. `mobile_signin.rs` accepts

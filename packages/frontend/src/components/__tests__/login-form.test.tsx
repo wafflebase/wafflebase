@@ -79,18 +79,69 @@ describe("LoginForm", () => {
 
   // `returnTo` is what carries a template link through the sign-in; it has
   // to survive whichever provider the visitor picks.
-  it("forwards returnTo on both providers", () => {
+  it("forwards returnTo on every provider", () => {
     render(
       <MemoryRouter>
-        <LoginForm returnTo="/t/abc" googleEnabled />
+        <LoginForm returnTo="/t/abc" googleEnabled appleEnabled />
       </MemoryRouter>,
     );
-    for (const name of [/continue with github/i, /continue with google/i]) {
+    for (const name of [
+      /continue with github/i,
+      /continue with google/i,
+      /continue with apple/i,
+    ]) {
       expect(screen.getByRole("link", { name }).getAttribute("href")).toContain(
         "returnTo=%2Ft%2Fabc",
       );
     }
   });
+
+  /**
+   * Sign in with Apple is optional like Google (App Store Guideline 4.8
+   * wants it beside GitHub wherever the deployment has it). Its link is
+   * `/auth/apple`, which the desktop and iOS shells intercept.
+   */
+  it("offers no Apple button by default", () => {
+    renderForm(null, true);
+    expect(
+      screen.queryByRole("link", { name: /continue with apple/i }),
+    ).toBeNull();
+  });
+
+  it("offers Apple when the deployment has it", () => {
+    render(
+      <MemoryRouter>
+        <LoginForm appleEnabled />
+      </MemoryRouter>,
+    );
+    const apple = screen.getByRole("link", { name: /continue with apple/i });
+    expect(apple.getAttribute("href")).toMatch(/\/auth\/apple$/);
+    expect(screen.getByText(/Use your GitHub or Apple account/)).toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: /continue with google/i }),
+    ).toBeNull();
+  });
+
+  it("names every offered provider", () => {
+    render(
+      <MemoryRouter>
+        <LoginForm googleEnabled appleEnabled />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.getByText(/Use your GitHub, Google or Apple account/),
+    ).toBeTruthy();
+  });
+
+  it.each(["oauth_denied", "apple_failed"])(
+    "explains the %s refusal",
+    (code) => {
+      renderForm(code);
+      expect(screen.getByRole("alert").textContent).not.toContain(
+        "could not be completed",
+      );
+    },
+  );
 
   it("falls back to a generic message for an unknown code", () => {
     renderForm("something_new");
@@ -163,6 +214,27 @@ describe("LoginPage", () => {
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining("/auth/providers"),
     );
+  });
+
+  it("offers Apple once the backend says the deployment has it", async () => {
+    stubProviders({ github: true, google: false, apple: true });
+    renderPage();
+
+    const apple = await screen.findByRole("link", {
+      name: /continue with apple/i,
+    });
+    expect(apple.getAttribute("href")).toContain("/auth/apple");
+  });
+
+  it("keeps Apple off when the backend does not report it", async () => {
+    const fetchMock = stubProviders({ github: true, google: true });
+    renderPage();
+
+    await screen.findByRole("link", { name: /continue with google/i });
+    expect(fetchMock).toHaveBeenCalled();
+    expect(
+      screen.queryByRole("link", { name: /continue with apple/i }),
+    ).toBeNull();
   });
 
   it("keeps Google off when the backend says it is not configured", async () => {

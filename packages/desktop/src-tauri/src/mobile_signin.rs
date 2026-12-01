@@ -27,6 +27,7 @@ use tokio::sync::oneshot;
 use url::Url;
 
 use crate::login::{self, Outcome, Refusal};
+use crate::navigation::Provider;
 
 /// The scheme the app registers (`plugins.deep-link` in
 /// `tauri.ios.conf.json`), and the callback the backend redirects to
@@ -35,11 +36,12 @@ pub const SCHEME: &str = "wafflebase";
 const CALLBACK_HOST: &str = "auth";
 const CALLBACK_PATH: &str = "/callback";
 
-/// `<backend>/auth/github?mode=mobile&nonce=…&challenge=…`: the desktop's
-/// authorization URL without a port, since the callback is the app's scheme.
-pub fn authorization_url(backend: &Url, nonce: &str, challenge: &str) -> Url {
+/// `<backend>/auth/<provider>?mode=mobile&nonce=…&challenge=…`: the
+/// desktop's authorization URL without a port, since the callback is the
+/// app's scheme.
+pub fn authorization_url(backend: &Url, provider: Provider, nonce: &str, challenge: &str) -> Url {
     let mut url = backend
-        .join("/auth/github")
+        .join(provider.path())
         .expect("a backend origin joins a path");
     url.query_pairs_mut()
         .append_pair("mode", "mobile")
@@ -48,21 +50,29 @@ pub fn authorization_url(backend: &Url, nonce: &str, challenge: &str) -> Url {
     url
 }
 
-/// This app's verdict on a server's `mobile.github` answer in
+/// This app's verdict on a server's `mobile.<provider>` answer in
 /// `/auth/providers`. The backend offers it only when the deployment has
 /// opted in (`WAFFLEBASE_MOBILE_SIGNIN=true`) and desktop sign-in would be
-/// available (an https address), and iOS hands off from `tauri://localhost`,
-/// an origin every server accepts, so there is no origin field to check.
-pub fn verdict(github: Option<bool>) -> Result<(), String> {
-    match github {
-        Some(true) => Ok(()),
-        Some(false) => Err(
+/// available (an https address) — and, for Apple, Sign in with Apple is
+/// configured — and iOS hands off from `tauri://localhost`, an origin every
+/// server accepts, so there is no origin field to check.
+pub fn verdict(provider: Provider, offered: Option<bool>) -> Result<(), String> {
+    match (provider, offered) {
+        (_, Some(true)) => Ok(()),
+        (Provider::Apple, Some(false)) => Err(
+            "This server does not offer Sign in with Apple to the Wafflebase app. \
+             Its administrator turns it on with the APPLE_SIGNIN_* settings and \
+             WAFFLEBASE_MOBILE_SIGNIN=true, on an https address. Until then, sign \
+             in another way or from a web browser."
+                .to_string(),
+        ),
+        (_, Some(false)) => Err(
             "This server has sign-in from the Wafflebase app turned off. Its \
              administrator turns it on with WAFFLEBASE_MOBILE_SIGNIN=true, on an \
              https address. Until then, sign in from a web browser."
                 .to_string(),
         ),
-        None => Err(
+        (_, None) => Err(
             "This server is too old for mobile sign-in. Ask its administrator to \
              upgrade Wafflebase, or sign in from a web browser."
                 .to_string(),
@@ -205,8 +215,12 @@ mod tests {
     #[test]
     fn authorization_url_carries_the_contract() {
         assert_eq!(
-            authorization_url(&u("https://api.example.com"), "n0", "c0").as_str(),
+            authorization_url(&u("https://api.example.com"), Provider::GitHub, "n0", "c0").as_str(),
             "https://api.example.com/auth/github?mode=mobile&nonce=n0&challenge=c0"
+        );
+        assert_eq!(
+            authorization_url(&u("https://api.example.com"), Provider::Apple, "n0", "c0").as_str(),
+            "https://api.example.com/auth/apple?mode=mobile&nonce=n0&challenge=c0"
         );
     }
 
@@ -344,11 +358,19 @@ mod tests {
 
     #[test]
     fn the_mobile_verdict() {
-        assert!(verdict(Some(true)).is_ok());
-        assert!(verdict(Some(false))
+        assert!(verdict(Provider::GitHub, Some(true)).is_ok());
+        assert!(verdict(Provider::GitHub, Some(false))
             .unwrap_err()
             .contains("WAFFLEBASE_MOBILE_SIGNIN=true"));
-        assert!(verdict(None)
+        assert!(verdict(Provider::GitHub, None)
+            .unwrap_err()
+            .contains("too old for mobile sign-in"));
+
+        assert!(verdict(Provider::Apple, Some(true)).is_ok());
+        assert!(verdict(Provider::Apple, Some(false))
+            .unwrap_err()
+            .contains("Sign in with Apple"));
+        assert!(verdict(Provider::Apple, None)
             .unwrap_err()
             .contains("too old for mobile sign-in"));
     }
