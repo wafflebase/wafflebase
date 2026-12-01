@@ -13,12 +13,8 @@ import {
 } from '../chat/default-channel';
 import { PrismaService } from '../database/prisma.service';
 import { NotificationService } from '../notification/notification.service';
-import { stopQueuedDeliveries } from '../webhook/webhook-disable';
 import { WebhookEventService } from '../webhook/webhook-event.service';
-import {
-  removeBotsInTx,
-  WORKSPACE_CONTENT_NOTIFICATION_TYPES,
-} from './bot-teardown';
+import { removeMemberInTx } from './member-teardown';
 
 export { WORKSPACE_CONTENT_NOTIFICATION_TYPES } from './bot-teardown';
 
@@ -145,153 +141,16 @@ export class WorkspaceService {
     if (member.role === 'owner' && requesterId === targetUserId) {
       throw new ForbiddenException('Owner cannot leave their own workspace');
     }
-    // Removing somebody also revokes every API key they minted here. The live
-    // membership check in `WorkspaceScopeGuard` already refuses such a key at
-    // request time, but that is a *suspension*: re-adding the user later would
-    // silently reactivate keys nobody re-issued. Revoking the rows makes the
-    // removal permanent, and keeps the two halves in one transaction so a key
-    // can never survive a committed removal.
-    //
-    // Their webhooks here are disabled in it too (`creator_removed`): a
-    // webhook keeps exporting workspace data with nobody calling anything,
-    // so it must not outlive the authority of whoever registered it. A
-    // remaining owner takes one over by re-enabling it.
-    //
-    // Chat memberships go in the same transaction for the same reason: a
-    // private channel's or DM's events fan out on `ChatChannelMember` rows,
-    // so a row that outlived the workspace membership would keep delivering
-    // that workspace's events to somebody who no longer belongs to it.
-    // (Public channels fan out on workspace membership; see below.)
-    const { deleted, announce } = await this.prisma.$transaction(
-      async (tx) => {
-        const deleted = await tx.workspaceMember.delete({
-          where: { workspaceId_userId: { workspaceId, userId: targetUserId } },
-        });
-        await tx.apiKey.updateMany({
-          where: { workspaceId, createdBy: targetUserId, revokedAt: null },
-          data: { revokedAt: new Date() },
-        });
-        // Like every other disable, it fails what they still had queued.
-        const hooks = await tx.webhook.findMany({
-          where: { workspaceId, createdBy: targetUserId, status: 'active' },
-          select: { id: true },
-        });
-        const hookIds = hooks.map((h) => h.id);
-        if (hookIds.length > 0) {
-          const now = new Date();
-          await tx.webhook.updateMany({
-            where: { id: { in: hookIds }, status: 'active' },
-            data: {
-              status: 'disabled',
-              disabledAt: now,
-              disabledReason: 'creator_removed',
-            },
-          });
-          await stopQueuedDeliveries(tx, hookIds, now);
-        }
-        await this.webhookEvents.emitMemberEvent(tx, {
-          type: 'member.removed',
-          workspaceId,
-          actor: requesterId,
-          userId: targetUserId,
-          role: member.role,
-        });
-        const memberships = await tx.chatChannelMember.findMany({
-          where: { userId: targetUserId, channel: { workspaceId } },
-          select: { channelId: true },
-        });
-        const channelIds = memberships.map((m) => m.channelId);
-        await tx.chatChannelMember.deleteMany({
-          where: { userId: targetUserId, channelId: { in: channelIds } },
-        });
-        // Their bots here go with them (chat.md § Bot Members): a bot is
-        // managed by its owner, and a bot left behind would keep its paired
-        // hosts' read/write keys into a workspace the owner has left.
-        for (const id of await this.removeOwnedBots(
-          tx,
-          workspaceId,
-          targetUserId,
-          requesterId,
-        )) {
-          if (!channelIds.includes(id)) channelIds.push(id);
-        }
-        // Their bell rows that quote this workspace go too: a chat row
-        // quotes a channel (public ones included) and a comment row quotes a
-        // document's comment thread, and they can read neither now. Rows
-        // without content (a join, their own template decisions) stay.
-        await tx.notification.deleteMany({
-          where: {
-            recipientId: targetUserId,
-            workspaceId,
-            type: { in: [...WORKSPACE_CONTENT_NOTIFICATION_TYPES] },
-          },
-        });
-        // A private channel this removal empties is deleted with it. Only
-        // its members can read it, so with none left its messages are
-        // unreadable by anybody, nobody can rejoin or archive it, and its
-        // name would stay reserved forever — the dead end
-        // `ChatChannelService.leave` refuses to create. One statement, so
-        // the emptiness check and the delete see the same rows. A DM keeps
-        // its other participant and a public channel stays open to every
-        // workspace member, so neither is touched.
-        if (channelIds.length > 0) {
-          await tx.chatChannel.deleteMany({
-            where: {
-              id: { in: channelIds },
-              kind: 'private',
-              members: { none: {} },
-            },
-          });
-        }
-        // A `mem` for any channel also evicts every hub's per-workspace
-        // reader set, which is who hears a public channel. Somebody in no
-        // channel row (a workspace from before #general) is announced
-        // through one of its public channels, or their open stream would
-        // keep hearing them until that cache expired.
-        const announce =
-          channelIds.length > 0
-            ? channelIds
-            : await tx.chatChannel
-                .findFirst({
-                  where: { workspaceId, kind: 'public' },
-                  select: { id: true },
-                })
-                .then((c) => (c ? [c.id] : []));
-        return { deleted, announce };
-      },
+    const { deleted, announce } = await this.prisma.$transaction((tx) =>
+      removeMemberInTx(tx, this.webhookEvents, {
+        workspaceId,
+        actor: requesterId,
+        userId: targetUserId,
+        role: member.role,
+      }),
     );
     await this.announceChatMembership(announce);
     return deleted;
-  }
-
-  /**
-   * Inside `removeMember`'s transaction: remove the bots `ownerId` manages
-   * in this workspace the way `BotService.remove` does (membership, keys,
-   * unused pairing codes, chat rows, bell rows, `member.removed`). The bot
-   * `User` rows stay so their messages keep a name. Returns the chat
-   * channels the bots left, for the membership announcement.
-   */
-  private async removeOwnedBots(
-    tx: Prisma.TransactionClient,
-    workspaceId: string,
-    ownerId: number,
-    actor: number,
-  ): Promise<string[]> {
-    const bots = await tx.user.findMany({
-      where: {
-        kind: 'bot',
-        botOwnerId: ownerId,
-        botWorkspaceId: workspaceId,
-        workspaceMembers: { some: { workspaceId } },
-      },
-      select: { id: true },
-    });
-    const { channelIds } = await removeBotsInTx(tx, this.webhookEvents, {
-      workspaceId,
-      botIds: bots.map((b) => b.id),
-      actor,
-    });
-    return channelIds;
   }
 
   /**

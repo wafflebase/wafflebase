@@ -1897,7 +1897,7 @@ describe('JwtStrategy', () => {
   } as unknown as ConfigService;
 
   it('extracts JWT from wafflebase_session cookie', () => {
-    const strategy = new JwtStrategy(mockConfigService);
+    const strategy = new JwtStrategy(mockConfigService, {} as UserService);
     const req = {
       cookies: { wafflebase_session: 'cookie-token' },
       headers: {},
@@ -1911,7 +1911,7 @@ describe('JwtStrategy', () => {
   });
 
   it('extracts JWT from Authorization Bearer header', () => {
-    const strategy = new JwtStrategy(mockConfigService);
+    const strategy = new JwtStrategy(mockConfigService, {} as UserService);
     const req = {
       cookies: {},
       headers: { authorization: 'Bearer bearer-token' },
@@ -1924,7 +1924,7 @@ describe('JwtStrategy', () => {
   });
 
   it('prefers cookie over Authorization Bearer header when both present', () => {
-    const strategy = new JwtStrategy(mockConfigService);
+    const strategy = new JwtStrategy(mockConfigService, {} as UserService);
     const req = {
       cookies: { wafflebase_session: 'cookie-token' },
       headers: { authorization: 'Bearer bearer-token' },
@@ -1962,7 +1962,7 @@ describe('JwtStrategy', () => {
     });
 
     it('reads the __Host- cookie and ignores an unprefixed leftover', () => {
-      const strategy = new JwtStrategy(mockConfigService);
+      const strategy = new JwtStrategy(mockConfigService, {} as UserService);
       const extractor = (strategy as any)._jwtFromRequest;
 
       expect(
