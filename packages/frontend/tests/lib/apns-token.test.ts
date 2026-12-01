@@ -144,6 +144,82 @@ describe('APNs token hand-off', () => {
     ]);
   });
 
+  test('a hanging unregister does not block sign-out', async () => {
+    window.__WAFFLEBASE_APNS__ = { token: TOKEN, environment: 'production' };
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { set href(_value: string) {}, get href() { return '/'; } },
+    });
+    // The DELETE is accepted and never answered, and ignores its abort
+    // signal too: only the deadline can let sign-out go on.
+    let unregisterSignal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init: RequestInit) => {
+        calls.push({ url, init });
+        if (init.method === 'DELETE') {
+          unregisterSignal = init.signal ?? undefined;
+          return new Promise<Response>(() => {});
+        }
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }),
+    );
+    vi.useFakeTimers();
+    try {
+      const { logout } = await import('../../src/api/auth.ts');
+      const { UNREGISTER_TIMEOUT_MS } = await import(
+        '../../src/api/push-devices.ts'
+      );
+
+      let finished = false;
+      const signingOut = logout({ showSuccessToast: false }).then(() => {
+        finished = true;
+      });
+
+      await vi.advanceTimersByTimeAsync(UNREGISTER_TIMEOUT_MS - 1);
+      expect(finished).toBe(false);
+      expect(calls.map((c) => c.init.method)).toEqual(['DELETE']);
+
+      await vi.advanceTimersByTimeAsync(1);
+      await signingOut;
+
+      expect(finished).toBe(true);
+      expect(unregisterSignal?.aborted).toBe(true);
+      expect(calls.map((c) => [c.init.method, c.url])).toEqual([
+        ['DELETE', `${BACKEND}/push/devices/${TOKEN}`],
+        ['POST', `${BACKEND}/auth/logout`],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a hanging unregister does not block Change server', async () => {
+    window.__WAFFLEBASE_APNS__ = { token: TOKEN, environment: 'production' };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+    vi.useFakeTimers();
+    try {
+      const { unregisterCurrentPushDevice } = await load();
+      const { UNREGISTER_TIMEOUT_MS } = await import(
+        '../../src/api/push-devices.ts'
+      );
+
+      let settled = false;
+      const leaving = unregisterCurrentPushDevice().then(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(UNREGISTER_TIMEOUT_MS);
+      await leaving;
+
+      expect(settled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('sign-out outside the iOS app sends no unregister', async () => {
     Object.defineProperty(window, 'location', {
       configurable: true,

@@ -80,7 +80,9 @@ export function startPushRegistration(): () => void {
 
 /**
  * Called on sign-out, before the session ends: the device stops receiving
- * this user's pushes. A no-op outside the iOS app.
+ * this user's pushes. A no-op outside the iOS app. Never throws, and settles
+ * within `UNREGISTER_TIMEOUT_MS` (`api/push-devices.ts`) however the server
+ * behaves, so callers can await it on the way out.
  */
 export async function unregisterCurrentPushDevice(): Promise<void> {
   const device = currentApnsToken();

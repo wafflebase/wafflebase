@@ -122,7 +122,9 @@ export async function logout(options: LogoutOptions = {}): Promise<void> {
   let res: Response | null = null;
 
   // Before the session ends, while the request can still say whose device
-  // this is: a signed-out phone must stop showing this user's pushes.
+  // this is: a signed-out phone must stop showing this user's pushes. It
+  // never throws and gives up after `UNREGISTER_TIMEOUT_MS`, so a hung
+  // server delays sign-out by at most that, never blocks it.
   await unregisterCurrentPushDevice();
 
   try {
