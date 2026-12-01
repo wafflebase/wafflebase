@@ -86,7 +86,39 @@ describe('PushService', () => {
     });
 
     it('drops the devices seen longest ago beyond the ceiling', async () => {
-      prisma.pushDevice.findMany.mockResolvedValue([{ id: 'old-1' }]);
+      // One device more than the ceiling, plus a tie on `lastSeenAt` at the
+      // boundary. The mock applies the query's own `orderBy` and `skip` to
+      // this table, so an inverted or missing order evicts the wrong row.
+      const base = Date.UTC(2026, 0, 1);
+      const devices = Array.from(
+        { length: MAX_DEVICES_PER_USER + 1 },
+        (_, i) => ({
+          // Inserted newest-first so the table's own order is no help.
+          id: `dev-${String(MAX_DEVICES_PER_USER - i).padStart(3, '0')}`,
+          lastSeenAt: new Date(base + (MAX_DEVICES_PER_USER - i) * 1000),
+        }),
+      );
+      // The oldest two share a timestamp; `id` breaks the tie, newer id kept.
+      devices[devices.length - 1].lastSeenAt =
+        devices[devices.length - 2].lastSeenAt;
+      const oldest = devices[devices.length - 1].id;
+
+      type Order = Record<string, 'asc' | 'desc'>;
+      prisma.pushDevice.findMany.mockImplementation(
+        ({ orderBy, skip }: { orderBy: Order[]; skip: number }) => {
+          const sorted = [...devices].sort((a, b) => {
+            for (const key of orderBy) {
+              const [field, dir] = Object.entries(key)[0];
+              const av = a[field as keyof typeof a];
+              const bv = b[field as keyof typeof b];
+              if (av < bv) return dir === 'asc' ? -1 : 1;
+              if (av > bv) return dir === 'asc' ? 1 : -1;
+            }
+            return 0;
+          });
+          return Promise.resolve(sorted.slice(skip).map((d) => ({ id: d.id })));
+        },
+      );
 
       await service.register(1, {
         token: TOKEN_A,
@@ -101,7 +133,7 @@ describe('PushService', () => {
         }),
       );
       expect(prisma.pushDevice.deleteMany).toHaveBeenCalledWith({
-        where: { id: { in: ['old-1'] } },
+        where: { id: { in: [oldest] } },
       });
     });
   });
