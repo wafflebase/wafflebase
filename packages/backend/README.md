@@ -1010,8 +1010,9 @@ are written and only for the rows actually written (a deduplicated repeat
 pushes nothing), and is never awaited by the request that created it: a push
 failure is logged and dropped, never a failed notification. The title is the
 sentence the bell shows, the body is the row's preview, and `path` is the
-route the bell row opens (`src/push/push-message.ts` mirrors the frontend's
-`notification-text.ts`). Pushes about one document stack together
+route the bell row opens: `src/push/push-message.ts` calls the bell's own
+`notificationSentence` / `notificationHref` from
+`@wafflebase/core/notification`. Pushes about one document stack together
 (`thread-id`), and a template's or webhook's newer state replaces the older
 push (`apns-collapse-id`). A device APNs reports gone — 410, `Unregistered`
 or `BadDeviceToken` — is deleted; a 410 spares a device registered again

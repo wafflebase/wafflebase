@@ -115,8 +115,9 @@ describe('buildPushMessage', () => {
 });
 
 describe('pushPath', () => {
-  // Mirrors the frontend's `notificationHref`; the cases where it returns
-  // null open the root here, since a push must go somewhere.
+  // Routes as the bell's `notificationHref` (`@wafflebase/core/notification`)
+  // does; where that returns null the push opens the root, since a push must
+  // go somewhere.
   it.each([
     [row(), '/d/doc-1'],
     [row({ document: { id: 'doc-2', title: 'x', type: 'sheet' } }), '/s/doc-2'],

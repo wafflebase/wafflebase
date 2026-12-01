@@ -386,14 +386,15 @@ database. `PushModule` imports nothing; `NotificationModule` imports it.
 
 #### Content (`push-message.ts`)
 
-- title: the bell's sentence (copied from the frontend's
-  `notification-text.ts`, kept in sync by hand), falling back to "X sent you
-  a notification" for unknown types; at most 178 code points.
+- title: the bell's sentence, `notificationSentence` from
+  `@wafflebase/core/notification` (the same function the bell calls),
+  falling back to "X sent you a notification" for unknown types; at most
+  178 code points.
 - body: the row's cleaned preview (≤200 characters), else empty; at most
   400 code points.
-- path: the bell row's link, built with `documentRoute` from
-  `@wafflebase/core`; `/` where the bell has none. Every path starts with
-  exactly one `/` and its ids are URL-encoded.
+- path: the bell row's link, `notificationHref` from the same module; `/`
+  where the bell has none. Every path starts with exactly one `/` and its
+  ids are URL-encoded.
 - `thread-id`: `doc:<id>`, `chat:<channelId>`, else `workspace:<id>`.
 - `apns-collapse-id` only where a newer push makes the older stale:
   `webhook:<id>`, `template:<documentId>`.
@@ -529,7 +530,6 @@ crates, no Swift step). `lib.rs` calls `push::install` in `setup` and
 | Apple's cross-site `form_post` cookie handling differs from unit tests | Verify once in Safari, iOS Safari and Chrome with a real Services ID; Apple sign-in needs https, so local dev uses a tunnel |
 | Push token hand-off, banner and tap untested end to end | Manual run with `xcrun simctl push` (desktop README) and a signed device build before submission |
 | A session that expires without sign-out, or Change server from a bundled page, leaves the device registered | It keeps getting that user's pushes until a sign-in moves the token or APNs reports it dead; a follow-up can prune devices older than the refresh-token lifetime |
-| Push title/path drift from the bell | Move `notificationSentence` / `notificationHref` into `@wafflebase/core` |
 | JWT validation now reads the user on every request | Primary-key read; swap in a cache or denylist if it shows up in latency |
 | Required-reason API set changes with dependencies | Re-run the release-binary scan before each submission |
 | Guideline 4.2 still judged thin | Push plus native sign-in and offline handling; share sheet and Files export remain options |

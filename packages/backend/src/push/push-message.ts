@@ -1,17 +1,15 @@
-import { documentRoute } from '@wafflebase/core/document-link';
+import {
+  notificationHref,
+  notificationSentence,
+  type NotificationTextInput,
+} from '@wafflebase/core/notification';
 import type { ApnsPayload } from './apns.client';
 
 /** The notification row a push is built from (the bell's own select). */
-export interface PushNotificationRow {
-  type: string;
+export interface PushNotificationRow extends NotificationTextInput {
   workspaceId: string;
   documentId: string | null;
-  threadId: string | null;
-  commentId: string | null;
   preview: string | null;
-  actor: { username: string } | null;
-  document: { id: string; title: string; type: string } | null;
-  workspace: { id: string; name: string } | null;
 }
 
 export interface PushMessage {
@@ -26,88 +24,13 @@ const MAX_TITLE_LENGTH = 178;
 /** The preview is already capped at 200 on the row; this is a backstop. */
 const MAX_BODY_LENGTH = 400;
 
-const UNKNOWN_ACTOR = 'Someone';
-const UNTITLED_DOCUMENT = 'a document';
-const UNNAMED_WORKSPACE = 'the workspace';
-
 /**
- * The sentence the bell shows for this notification, as the push title.
- *
- * Mirrors `notificationSentence` in the frontend's
- * `components/notifications/notification-text.ts` word for word, so a push
- * and the row it opens say the same thing. Keep the two in lockstep; an
- * unknown type falls back to the same generic sentence there and here.
- */
-export function pushTitle(n: PushNotificationRow): string {
-  const actor = n.actor?.username || UNKNOWN_ACTOR;
-  const document = n.document?.title || UNTITLED_DOCUMENT;
-  const workspace = n.workspace?.name || UNNAMED_WORKSPACE;
-
-  switch (n.type) {
-    case 'comment_mention':
-      return `${actor} mentioned you in ${document}`;
-    case 'comment_reply':
-      return `${actor} replied to your comment in ${document}`;
-    case 'thread_resolved':
-      return `${actor} resolved your comment in ${document}`;
-    case 'workspace_member_joined':
-      return `${actor} joined ${workspace}`;
-    case 'template_approved':
-      return `Your template ${document} is now in the public gallery`;
-    case 'template_rejected':
-      return `Your template ${document} was not accepted into the gallery`;
-    case 'template_removed':
-      return `Your template ${document} was removed from the gallery`;
-    case 'template_needs_review':
-      return `${document} left the public gallery for review after it changed`;
-    case 'template_review_queued':
-      return `${document} is waiting in the template review queue`;
-    case 'chat_mention':
-      return `${actor} mentioned you in chat`;
-    case 'chat_thread_reply':
-      return `${actor} replied to a thread you're in`;
-    case 'webhook_failing':
-      return `A webhook in ${workspace} has been failing and will be turned off soon`;
-    case 'webhook_disabled':
-      return `A webhook in ${workspace} was turned off`;
-    default:
-      return `${actor} sent you a notification`;
-  }
-}
-
-/**
- * Where tapping the push goes: the route the bell row links to.
- *
- * Mirrors `notificationHref` in the frontend's `notification-text.ts`. Where
- * the bell has nowhere to go (a document deleted since, a workspace row
- * missing), the push opens the app's root rather than nothing.
+ * Where tapping the push goes: the route the bell row links to. Where the
+ * bell has nowhere to go (a document deleted since, a workspace row missing),
+ * the push opens the app's root rather than nothing.
  */
 export function pushPath(n: PushNotificationRow): string {
-  switch (n.type) {
-    case 'workspace_member_joined':
-      return n.workspace ? `/w/${n.workspace.id}/settings` : '/';
-    case 'template_review_queued':
-      return '/admin/templates';
-    case 'webhook_failing':
-    case 'webhook_disabled': {
-      if (!n.workspace) return '/';
-      const settings = `/w/${encodeURIComponent(n.workspace.id)}/settings`;
-      return n.threadId
-        ? `${settings}/webhooks/${encodeURIComponent(n.threadId)}`
-        : `${settings}#webhooks`;
-    }
-    case 'chat_mention':
-    case 'chat_thread_reply': {
-      if (!n.workspace || !n.threadId) return '/';
-      const channel = `/w/${n.workspace.id}/chat/${encodeURIComponent(n.threadId)}`;
-      return n.commentId
-        ? `${channel}?message=${encodeURIComponent(n.commentId)}`
-        : channel;
-    }
-    default:
-      if (!n.document) return '/';
-      return `/${documentRoute(n.document.type) ?? 's'}/${n.document.id}`;
-  }
+  return notificationHref(n) ?? '/';
 }
 
 /**
@@ -152,7 +75,7 @@ export function buildPushMessage(n: PushNotificationRow): PushMessage {
   const payload: ApnsPayload = {
     aps: {
       alert: {
-        title: truncate(pushTitle(n), MAX_TITLE_LENGTH),
+        title: truncate(notificationSentence(n), MAX_TITLE_LENGTH),
         // The bell's second line; empty when the row has none, which iOS
         // renders as a title-only alert.
         body: truncate(n.preview ?? '', MAX_BODY_LENGTH),
