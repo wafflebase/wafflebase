@@ -19,16 +19,19 @@ import { removeMemberInTx } from './member-teardown';
 export { WORKSPACE_CONTENT_NOTIFICATION_TYPES } from './bot-teardown';
 
 /**
- * `User` columns that only the Bots section reads (`src/bot/`), left out of
- * the member list every member receives. `kind` stays, so the UI can badge a
- * bot.
+ * The `User` columns every member of a workspace receives about every other
+ * member: what the member list and the @-mention picker render. An allowlist,
+ * not a denylist, so a column added to `User` later (a provider subject, a
+ * stored refresh token, a bot's management fields) stays private until it is
+ * deliberately added here. `kind` is included so the UI can badge a bot.
  */
-export const BOT_PRIVATE_FIELDS = {
-  botOwnerId: true,
-  botWorkspaceId: true,
-  botInvokers: true,
-  botLastSeenAt: true,
-} as const satisfies Prisma.UserOmit;
+export const MEMBER_USER_SELECT = {
+  id: true,
+  username: true,
+  email: true,
+  photo: true,
+  kind: true,
+} as const satisfies Prisma.UserSelect;
 
 @Injectable()
 export class WorkspaceService {
@@ -93,7 +96,7 @@ export class WorkspaceService {
     const workspace = await this.prisma.workspace.findUnique({
       where: isUUID ? { id: idOrSlug } : { slug: idOrSlug },
       include: {
-        members: { include: { user: { omit: BOT_PRIVATE_FIELDS } } },
+        members: { include: { user: { select: MEMBER_USER_SELECT } } },
       },
     });
     if (!workspace) throw new NotFoundException('Workspace not found');
