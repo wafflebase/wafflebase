@@ -28,6 +28,7 @@ open.
 | `src-tauri/src/update.rs` | Updater: silent launch/daily check installed on quit; menu check with Restart Now / Later |
 | `src-tauri/src/lib.rs` | Windows, hooks, menu, plugins, commands |
 | `src-tauri/capabilities/local.json` | IPC for the bundled pages only |
+| `src-tauri/src/push.rs`, `src-tauri/src/push/ios.rs` | iOS only: notification permission, APNs token hand-off to the frontend, notification taps (pure rules tested on the host) |
 | `src-tauri/src/mobile_new_window.js` | iOS only: turns `window.open` and `target=_blank` links into navigations of the one window |
 | `test/` | Node tests for the iOS new-window script (`node --test`, run by `check`) |
 | `app-icon.svg` | Icon source; `pnpm icon` regenerates `src-tauri/icons/` |
@@ -328,6 +329,57 @@ cargo check --manifest-path packages/desktop/src-tauri/Cargo.toml --target aarch
 
 A device build also needs a signing team (`bundle > iOS > developmentTeam`
 or `APPLE_DEVELOPMENT_TEAM`); the simulator does not.
+
+### Push notifications
+
+`src-tauri/src/push.rs` (iOS only) gets the device an APNs token and routes
+taps; the server decides what to send and sends it.
+
+- **Permission** is asked once the user is signed in, never at launch: a
+  few seconds after a frontend page loads in the main window, if the window
+  is still on the frontend and off `/login` (the frontend routes on the
+  client, so the URL is polled for up to 20 s). The system prompt shows
+  once; on later runs the same request answers silently, and a yes
+  registers with APNs again.
+- **The token** (lowercase hex) is handed to the page only while the main
+  window is on the chosen server's frontend origin, when it arrives and
+  after every frontend page load:
+  `window.__WAFFLEBASE_APNS__ = { token, environment }` plus a
+  `wafflebase:apns-token` `CustomEvent` with the same `detail`. The frontend
+  registers it with its server. `environment` is the signing profile's:
+  `sandbox` when the bundle's `embedded.mobileprovision` says
+  `aps-environment` `development` (every debug build, and a release build
+  signed for development) or on the simulator, `production` for an ad hoc
+  profile that says so or with no profile at all (App Store, TestFlight).
+- **A tap** opens `<frontend origin><path>` from the payload's `path` when it
+  starts with `/` but not `//` and stays on that origin, otherwise the
+  frontend's root. It waits for the main window to show the frontend, so a
+  tap that launched the app opens once the server has answered.
+  Notifications that arrive while the app is open show as banners.
+
+There is no plugin: the notification center's delegate and the two
+`UIApplicationDelegate` callbacks APNs answers on are added to tao's app
+delegate at runtime in `src/push/ios.rs`, with the `objc2` bindings tao and
+wry already link. The delegate is set in `setup`, which runs inside
+`didFinishLaunchingWithOptions:` only because the app declares no scene
+manifest (a test pins that); set later, a cold-start tap is lost.
+
+The `aps-environment` entitlement is `development` in
+`wafflebase-desktop_iOS.entitlements` (and in `project.yml`, which XcodeGen
+writes over it on every `tauri ios build`). A release needs no second file:
+exporting an archive for App Store Connect re-signs the app with the
+distribution profile, whose `aps-environment` is `production`. Both profiles
+need the App ID's Push Notifications capability.
+
+To try it on a simulator, sign in (or point `WAFFLEBASE_DESKTOP_SERVER` at a
+page that leaves `/login`), allow notifications, then send a payload:
+
+```bash
+echo '{"aps":{"alert":{"title":"Hi","body":"Open a sheet"},"sound":"default"},"path":"/s/<id>"}' \
+  | xcrun simctl push booted io.wafflebase.desktop -
+```
+
+Real delivery from a server needs the APNs key configured on the backend.
 
 ## Releasing
 
