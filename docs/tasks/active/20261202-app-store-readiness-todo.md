@@ -19,18 +19,18 @@ commits to its own branch `app-store/<track>`, so finished tracks survive.
 
 ## Tracks
 
-- [ ] C/D ios-shell: bundle ID override for iOS, regenerate `gen/apple`,
+- [x] C/D ios-shell: bundle ID override for iOS, regenerate `gen/apple`,
       opaque 1024px icon, `PrivacyInfo.xcprivacy`, a way back to the server
       picker on iOS, design doc and README.
-- [ ] E1 apple-signin: Sign in with Apple (web + `mode=mobile`),
+- [x] E1 apple-signin: Sign in with Apple (web + `mode=mobile`),
       env-gated, frontend button, shell sign-in interception.
-- [ ] E2 account-deletion: delete my account (backend + settings UI),
+- [x] E2 account-deletion: delete my account (backend + settings UI),
       App Store 5.1.1(v).
-- [ ] F1 push-backend: device registry, APNs sender (token auth, env-gated),
+- [x] F1 push-backend: device registry, APNs sender (token auth, env-gated),
       fan-out from the notification module, frontend token hand-off.
-- [ ] F2 push-ios: iOS APNs registration in the shell (Swift plugin),
+- [x] F2 push-ios: iOS APNs registration in the shell (objc2 glue, no plugin),
       `aps-environment` entitlement, token hand-off and tap-to-open.
-- [ ] Integrate: merge tracks, migrations, builds, tests.
+- [x] Integrate: merge tracks, migrations, builds, tests.
 - [ ] Review (security, correctness) → fix → verify; PR.
 
 ## Maintainer-only steps (need the account owner)
@@ -40,6 +40,23 @@ commits to its own branch `app-store/<track>`, so finished tracks survive.
   for Sign in with Apple (web).
 - App Store Connect: EU DSA trader status, Korea compliance info, create
   the app record.
+
+## Integration (2026-12-02)
+
+- Merged `app-store/ios-shell`, `apple-signin`, `account-deletion`,
+  `push-backend`, `push-ios` into `feat/app-store-readiness` (`--no-ff`).
+- Conflicts: `auth.controller.ts` imports (account-deletion moved the
+  cookie helpers to `auth-cookies.ts`; Apple still needs
+  `webOAuthStateMatches`) and `docs/tasks/README.md` (both task rows kept).
+- Both new migrations used `20261202000000`; the push one is now
+  `20261202000001_push_devices`. A fresh scratch DB applies all migrations
+  and `prisma migrate diff` reports no drift.
+- Contract checked across tracks: marker `{ version, platform }`,
+  `wafflebase:apns-token` + `__WAFFLEBASE_APNS__`, `POST /push/devices`
+  payload, tap path rule, provider id `apple`. The push-ios README example
+  now uses `io.wafflebase.app`.
+- Design doc: [ios-app-store.md](../../design/ios-app-store.md), linked
+  from the design index and desktop-app.md §11.
 
 ## Review
 

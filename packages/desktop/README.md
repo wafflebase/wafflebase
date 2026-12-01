@@ -424,7 +424,7 @@ page that leaves `/login`), allow notifications, then send a payload:
 
 ```bash
 echo '{"aps":{"alert":{"title":"Hi","body":"Open a sheet"},"sound":"default"},"path":"/s/<id>"}' \
-  | xcrun simctl push booted io.wafflebase.desktop -
+  | xcrun simctl push booted io.wafflebase.app -
 ```
 
 Real delivery from a server needs the APNs key configured on the backend.
