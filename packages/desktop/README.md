@@ -29,7 +29,8 @@ open.
 | `src-tauri/src/lib.rs` | Windows, hooks, menu, plugins, commands |
 | `src-tauri/capabilities/local.json` | IPC for the bundled pages only |
 | `src-tauri/src/mobile_new_window.js` | iOS only: turns `window.open` and `target=_blank` links into navigations of the one window |
-| `test/` | Node tests for the iOS new-window script (`node --test`, run by `check`) |
+| `test/` | Node tests for the iOS new-window script and the iOS icon set (`node --test`, run by `check`) |
+| `scripts/flatten-ios-icons.swift` | Drops the alpha channel from the iOS icon set (`pnpm icon`, macOS only) |
 | `app-icon.svg` | Icon source; `pnpm icon` regenerates `src-tauri/icons/` |
 
 ## Prerequisites
@@ -282,7 +283,7 @@ The same crate builds an iOS app (status: scaffold; not released). Tauri sets
 
 | Desktop only | Why, and what iOS does instead |
 |--------------|--------------------------------|
-| App menu (Change server…, Check for Updates…, Back/Forward/Reload) | iOS has no app menu. The picker is reached from the unreachable-server page's **Change server…**; a reachable server has no way back to it yet |
+| App menu (Change server…, Check for Updates…, Back/Forward/Reload) | iOS has no app menu. The picker is reached from **Change server…** on the unreachable-server page, on a failed sign-in, and in the frontend's account menu, which shows it only when the marker says `platform: "ios"` and navigates to `tauri://localhost/index.html` (the navigation policy lets any page open a bundled page in its own window) |
 | Updater and its dialogs | The App Store updates the app |
 | Single-instance, window-state | iOS runs one instance with one full-screen window |
 | Extra app windows | A link that asks for a new app window loads in the one window |
@@ -302,14 +303,52 @@ for iOS builds; the plugin's build script writes it into
 build. It is deliberately not a universal link: a self-hosted deployment
 cannot serve an `apple-app-site-association` for this app's id.
 
-The bundle identifier stays `io.wafflebase.desktop` on iOS too: the app is
-one product, and its `server.json` location follows the identifier.
+The iOS app's bundle identifier is `io.wafflebase.app`, its App Store
+product, set for iOS builds only by `identifier` in `tauri.ios.conf.json` and
+in the Xcode project (`project.yml` and the generated `.pbxproj`, which Xcode
+builds from); the desktop app keeps `io.wafflebase.desktop`. Its
+`server.json` lives in its own container, under
+`Library/Application Support/io.wafflebase.app/`. `lib.rs` tests pin both ids.
+
+Every page gets the shell's marker, `window.__WAFFLEBASE_DESKTOP__ =
+{ version, platform }`, with `platform` one of `"ios"`, `"macos"`,
+`"windows"` or `"linux"`; the frontend shows iOS-only UI for `"ios"`.
 
 `src-tauri/gen/apple/` is the Xcode project `tauri ios init` generated
 (XcodeGen `project.yml`, the generated `.xcodeproj`, `Info.plist`,
 entitlements, the app icon set); its own `.gitignore` keeps build output
 (`build/`, `Externals/`, `xcuserdata/`) out. The app icon set comes from
-`app-icon.svg` through `tauri icon`.
+`app-icon.svg` through `pnpm icon`: `tauri icon --ios-color "#FFF8F0"` paints
+the tile's own cream behind the mark, full bleed, and
+`scripts/flatten-ios-icons.swift` rewrites the set without an alpha channel,
+which App Store Connect requires of the 1024px marketing icon even when it is
+opaque (`test/ios-app-icon.test.mjs` checks). `pnpm icon` also rewrites
+`icons/icon.icns` with new bytes; leave it out of a commit that changes no
+icon.
+
+`gen/apple/wafflebase-desktop_iOS/PrivacyInfo.xcprivacy` is the privacy
+manifest, a resource of the app target:
+
+- No tracking, no tracking domains.
+- Collected data, for the official server at wafflebase.io (a self-hosted
+  server collects for its own operator, not for this app): email address,
+  name and user ID (the account), photos or videos and other user content
+  (documents and uploads), all linked to the user, for app functionality;
+  product interaction (Google Analytics, when the deployment sets
+  `VITE_GA_ID`) for analytics, and crash and performance data (Sentry, when
+  it sets `VITE_SENTRY_DSN`) for app functionality, both unlinked. None is
+  used for tracking. The App Store privacy labels must say the same.
+- Required-reason APIs: file timestamps only, `C617.1` (files inside the app
+  container). The release binary imports `stat`, `fstat` and `lstat`, which
+  Rust's `std::fs` calls for metadata (`Path::exists` in the download
+  dedupe, the size hint in `fs::read_to_string` for `server.json`, directory
+  creation). It imports no `mach_absolute_time` (Rust's `Instant` uses
+  `clock_gettime`, not on Apple's list), no `statfs`/`statvfs`, and references
+  no `NSUserDefaults`, `systemUptime` or volume-capacity keys. WebKit and the
+  other system frameworks are Apple's and declare their own. Recheck after a
+  dependency upgrade on a release simulator build:
+  `nm -u <app>/Wafflebase | grep -E '_(f|l)?stat|mach_absolute|statv?fs'` and
+  `strings -a <app>/Wafflebase | grep -E 'UserDefaults|systemUptime|Capacity'`.
 
 Prerequisites, on top of the desktop ones: full Xcode (not only the Command
 Line Tools) with the iOS platform and a simulator runtime matching its SDK

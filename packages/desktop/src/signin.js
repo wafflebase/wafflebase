@@ -4,6 +4,7 @@ const { invoke } = window.__TAURI__.core;
 const title = document.getElementById("title");
 const message = document.getElementById("message");
 const cancel = document.getElementById("cancel");
+const change = document.getElementById("change");
 
 const TEXT = {
   idle: ["Signing in…", "Starting."],
@@ -26,6 +27,9 @@ async function poll() {
     title.textContent = "Sign-in did not finish";
     message.textContent = status.message;
     cancel.textContent = "Back to Wafflebase";
+    // A server that will not sign this app in (mobile sign-in turned off,
+    // say) is a dead end on iOS, which has no app menu to pick another from.
+    change.hidden = false;
     return; // Final: stop polling.
   }
   const [t, m] = TEXT[status.state] || TEXT.idle;
@@ -36,6 +40,10 @@ async function poll() {
 
 cancel.addEventListener("click", () => {
   invoke("cancel_login").catch(() => {});
+});
+
+change.addEventListener("click", () => {
+  window.location.href = "index.html";
 });
 
 poll();

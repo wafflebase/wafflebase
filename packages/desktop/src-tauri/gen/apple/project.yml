@@ -1,6 +1,6 @@
 name: wafflebase-desktop
 options:
-  bundleIdPrefix: io.wafflebase.desktop
+  bundleIdPrefix: io.wafflebase.app
   deploymentTarget:
     iOS: 16.4
 fileGroups: [../../src]
@@ -11,7 +11,7 @@ settingGroups:
   app:
     base:
       PRODUCT_NAME: Wafflebase
-      PRODUCT_BUNDLE_IDENTIFIER: io.wafflebase.desktop
+      PRODUCT_BUNDLE_IDENTIFIER: io.wafflebase.app
 targetTemplates:
   app:
     type: application
