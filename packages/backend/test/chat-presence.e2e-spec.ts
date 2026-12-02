@@ -424,6 +424,28 @@ describeDb('Chat presence integration', () => {
         .expect(404);
     });
 
+    it('re-registers a live tab whose row was swept', async () => {
+      // A tab that missed heartbeats past the TTL (a sleeping laptop whose
+      // stream survived) must come back online on its next heartbeat rather
+      // than stay offline until the stream reconnects.
+      const { owner, members } = await team(1);
+      const id = '00000000-0000-4000-8000-000000000002';
+      await connectSeen(owner.id, members[0].id, id);
+      await prisma.chatPresence.deleteMany({ where: { connectionId: id } });
+      const back = nextFrame(
+        members[0].id,
+        (e) => e.t === 'prs' && e.u === owner.id && e.s === 'active',
+      );
+      await as(owner)
+        .put('/chat/presence')
+        .send({ connectionId: id, state: 'active' })
+        .expect(204);
+      await back;
+      expect(
+        await prisma.chatPresence.findUnique({ where: { connectionId: id } }),
+      ).toMatchObject({ userId: owner.id, state: 'active' });
+    });
+
     it('sweeps a crashed replica’s rows with exactly one offline frame', async () => {
       const { owner, members } = await team(1);
       await presence.connect(owner.id, 'tab-crashed', 'active');

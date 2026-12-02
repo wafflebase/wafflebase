@@ -87,7 +87,11 @@ export class ChatPresenceService implements OnModuleInit, OnModuleDestroy {
   /**
    * `PUT /chat/presence`: a state change or a heartbeat. A heartbeat whose
    * state is unchanged, on a row still live, only refreshes `seenAt`. A
-   * connection that is not the caller's — or no longer exists — is a 404.
+   * connection that is not the caller's is a 404. One that no longer exists
+   * is re-created for the caller: the sweeper removes a row whose tab missed
+   * heartbeats past the TTL (a sleeping laptop whose stream survived), and
+   * that tab must come back on its next heartbeat, not stay offline until
+   * its stream happens to reconnect.
    */
   async report(
     userId: number,
@@ -103,7 +107,13 @@ export class ChatPresenceService implements OnModuleInit, OnModuleDestroy {
       const updated = await tx.$executeRaw`
         UPDATE "ChatPresence" SET state = ${state}, "seenAt" = ${NOW}
         WHERE "connectionId" = ${connectionId} AND "userId" = ${userId}`;
-      if (updated === 0) throw new NotFoundException('Connection not found');
+      if (updated > 0) return;
+      // Absent, or somebody else's: the insert only lands in the first case.
+      const inserted = await tx.$executeRaw`
+        INSERT INTO "ChatPresence" ("connectionId", "userId", state, "seenAt")
+        VALUES (${connectionId}, ${userId}, ${state}, ${NOW})
+        ON CONFLICT ("connectionId") DO NOTHING`;
+      if (inserted === 0) throw new NotFoundException('Connection not found');
     });
   }
 

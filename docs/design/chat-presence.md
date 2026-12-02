@@ -928,8 +928,11 @@ alone planned. Where the code departs from or pins down the text above:
   frame carries ids only and reaches members only.
 - **Client deploy skew.** A typing 404 stops sending for that channel (not
   the whole session), so leaving one channel cannot silence the others. A
-  heartbeat 404 (the server lost the connection) stops the reporter until
-  the next `ready`.
+  heartbeat for a connection whose row was swept (a tab that missed
+  heartbeats past the TTL while its stream survived) re-creates the row for
+  the caller, so the tab comes back online on that heartbeat. Only a
+  connection that belongs to somebody else is a 404, which stops the
+  reporter until the next `ready`.
 - **Client presence store** is a module store (`use-presence.ts`), not React
   Query: every `ready` clears it and refetches the snapshots of the
   workspaces on screen, which is the "invalidate `chatKeys.presence(*)`" step.
