@@ -611,6 +611,8 @@ model ChatMessage {
   @@index([threadRootId, seq])
   @@index([channelId, threadRootId, seq])
   @@index([agentTaskId])
+  /// Jump to date: the first message at or after an instant.
+  @@index([channelId, createdAt])
 }
 
 /// A document card: a Wafflebase document URL in a message body that names a

@@ -21,6 +21,7 @@ import { ChatDocumentRefService } from './chat-document-refs';
 import { ChatMessageService } from './chat-message.service';
 import {
   AddMembersDto,
+  ContextQueryDto,
   CreateChannelDto,
   EditMessageDto,
   ListFilesQueryDto,
@@ -32,6 +33,7 @@ import {
 import {
   ChannelMember,
   ChannelSummary,
+  ChatContextDto,
   ChatFileDto,
   ChatMessageDto,
   ChatSharedInDto,
@@ -178,6 +180,22 @@ export class ChatController {
     const userId = Number(req.user.id);
     await this.channels.resolve(userId, channelId, workspaceId);
     return this.messages.page(userId, channelId, query);
+  }
+
+  /**
+   * A window around one message, `seq` or instant: what a deep link, a jump
+   * to date and a search result open (docs/design/chat-message-links.md).
+   */
+  @Get('channels/:channelId/context')
+  async context(
+    @Param('workspaceId') workspaceId: string,
+    @Param('channelId') channelId: string,
+    @Req() req: AuthenticatedRequest,
+    @Query() query: ContextQueryDto,
+  ): Promise<ChatContextDto> {
+    const userId = Number(req.user.id);
+    await this.channels.resolve(userId, channelId, workspaceId);
+    return this.messages.context(userId, channelId, query);
   }
 
   /**
