@@ -18,8 +18,6 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
-| app store readiness (2026-12-02) | [20261202-app-store-readiness-todo.md](./active/20261202-app-store-readiness-todo.md) | [20261202-app-store-readiness-lessons.md](./active/20261202-app-store-readiness-lessons.md) |
-| account deletion (2026-12-02) | [20261202-account-deletion-todo.md](./active/20261202-account-deletion-todo.md) | [20261202-account-deletion-lessons.md](./active/20261202-account-deletion-lessons.md) |
 | release v0.6.20 (2026-11-28) | [20261128-release-v0.6.20-todo.md](./active/20261128-release-v0.6.20-todo.md) | [20261128-release-v0.6.20-lessons.md](./active/20261128-release-v0.6.20-lessons.md) |
 | desktop download (2026-11-27) | [20261127-desktop-download-todo.md](./active/20261127-desktop-download-todo.md) | [20261127-desktop-download-lessons.md](./active/20261127-desktop-download-lessons.md) |
 | desktop release (2026-11-26) | [20261126-desktop-release-todo.md](./active/20261126-desktop-release-todo.md) | [20261126-desktop-release-lessons.md](./active/20261126-desktop-release-lessons.md) |
@@ -65,7 +63,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 686
+- Archived task count: 688
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: app store readiness (2026-12-02)
+Latest active task: release v0.6.20 (2026-11-28)

@@ -31,7 +31,7 @@ commits to its own branch `app-store/<track>`, so finished tracks survive.
 - [x] F2 push-ios: iOS APNs registration in the shell (objc2 glue, no plugin),
       `aps-environment` entitlement, token hand-off and tap-to-open.
 - [x] Integrate: merge tracks, migrations, builds, tests.
-- [ ] Review (security, correctness) → fix → verify; PR.
+- [x] Review (security, correctness) → fix → verify; PR (#1225).
 
 ## Maintainer-only steps (need the account owner)
 
