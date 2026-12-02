@@ -25,7 +25,20 @@ cross-checked for conflicts on shared files and stream events.
 - [x] Update `docs/design/chat.md` non-goals that these docs reverse
 - [x] Add the four docs to `docs/design/README.md`
 - [x] `pnpm verify:fast`, commit
-- [ ] PR (after maintainer review of the four docs)
+- [x] Implementation, one worktree agent per doc (maintainer: "implement all
+      in one PR with parallel agents", 2026-12-02)
+  - [x] presence (P1–P3) — `chat-impl/presence`, fast-forwarded
+  - [x] message links (P1–P3) — merged; import conflicts unioned
+  - [x] markdown (all but highlighting) — merged; broadcast self-wash moved
+        into the render context, `mapOutsideCode` keeps typed broadcasts out
+        of code, server `broadcastsIn` reads `chatMentionIds`
+  - [x] reactions (R1–R2) — merged; window fetch uses batched `toDtos`,
+        `messageCacheKeys` covers the window
+  - [x] reactions R3 (`:shortcode:`, ☺ insert button, sent emoji → recents);
+        its 277 chunk bump dropped (the icon fold keeps 276)
+- [x] Integration e2e on a scratch DB: chat/notification/bots 160/160
+- [x] verify:self: chunk cap (icon fold), entropy (package-file refs)
+- [ ] Browser check + phone Before→After, /self-review, PR
 
 ## Review
 

@@ -2,8 +2,10 @@ import {
   cpSync,
   createReadStream,
   existsSync,
+  mkdirSync,
   readFileSync,
   statSync,
+  writeFileSync,
 } from "fs";
 import { createRequire } from "module";
 import path from "path";
@@ -190,8 +192,19 @@ function emojibaseAssets(): Plugin {
     path.dirname(require.resolve("emojibase-data/package.json")),
     "en",
   );
-  const files = ["data.json", "messages.json"];
+  const files = ["data.json", "messages.json", "shortcodes/iamcal.json"];
   const prefix = `/emoji/${emojibaseVersion}/en/`;
+  // `data.json` carries each emoji's iamcal (Slack) names among its tags,
+  // so the picker's search finds `tada` and `+1` (chat-reactions.md R3).
+  let tagged: string | null = null;
+  const contents = (name: string): string | Buffer => {
+    if (name !== "data.json") return readFileSync(path.join(dir, name));
+    tagged ??= withShortcodeTags(
+      readFileSync(path.join(dir, "data.json"), "utf-8"),
+      readFileSync(path.join(dir, "shortcodes/iamcal.json"), "utf-8"),
+    );
+    return tagged;
+  };
   let outDir = path.resolve(__dirname, "dist");
   return {
     name: "emojibase-assets",
@@ -204,16 +217,36 @@ function emojibaseAssets(): Plugin {
         const name = url.startsWith(prefix) ? url.slice(prefix.length) : "";
         if (!files.includes(name)) return next();
         res.setHeader("Content-Type", "application/json");
-        createReadStream(path.join(dir, name)).pipe(res);
+        res.end(contents(name));
       }) as Connect.NextHandleFunction);
     },
     writeBundle() {
       const out = path.join(outDir, "emoji", emojibaseVersion, "en");
       for (const name of files) {
-        cpSync(path.join(dir, name), path.join(out, name), { recursive: true });
+        mkdirSync(path.dirname(path.join(out, name)), { recursive: true });
+        writeFileSync(path.join(out, name), contents(name));
       }
     },
   };
+}
+
+/**
+ * `emojibase-data`'s `data.json` with each emoji's iamcal names appended to
+ * its `tags`, the field the picker searches.
+ */
+function withShortcodeTags(data: string, iamcal: string): string {
+  const names = JSON.parse(iamcal) as Record<string, string | string[]>;
+  const entries = JSON.parse(data) as { hexcode: string; tags?: string[] }[];
+  for (const entry of entries) {
+    const extra = names[entry.hexcode];
+    if (extra === undefined) continue;
+    const tags = entry.tags ?? [];
+    entry.tags = [
+      ...tags,
+      ...(Array.isArray(extra) ? extra : [extra]).filter((n) => !tags.includes(n)),
+    ];
+  }
+  return JSON.stringify(entries);
 }
 
 function manualChunks(id: string): string | undefined {

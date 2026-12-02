@@ -957,6 +957,52 @@ Shipped on branch `chat-impl/reactions`; R3 and R4 are still to come.
 - **Chunk budget.** One new lazy chunk, `emoji-picker` (30 kB raw); see
   `maxChunkCountChatReactionsReason` in `harness.config.json`.
 
+### R3 as built
+
+Shipped on branch `chat-impl/reactions-r3`; R4 is still to come.
+
+- **Core, data-free** (`packages/core/src/emoji/shortcodes.ts`):
+  `buildShortcodes` joins `data.json` to `shortcodes/iamcal.json` (one row
+  per name, aliases included, with the five single-tone skins);
+  `detectShortcodeQuery` / `detectShortcodeClose` implement the trigger;
+  `searchShortcodes` ranks exact, then prefix, then substring; and
+  `emojiInText` finds the canonical emoji in a body by longest match against
+  the allowlist index. A text-default character (`©`, `™`, a bare `❤`)
+  counts only when written with U+FE0F, so prose records nothing. Names
+  match case-insensitively (`:Tada` opens the list).
+- **The names are not bundled.** `emojibaseAssets` also serves and copies
+  `shortcodes/iamcal.json`; `shortcode-data.ts` fetches it with the
+  picker's own `data.json` (same URL, so one download for both) the first
+  time a shortcode is typed. The plugin also appends each emoji's iamcal
+  names to its `tags` in the served `data.json`, so the picker's search
+  finds `tada` and `+1` — the library searches label and tags only, and a
+  custom `resolveEmojiData` would lose its platform filtering.
+- **One keyboard, two lists.** `useShortcodeAutocomplete` wraps the `@`
+  hook's `inputProps` rather than generalizing it: it takes a key only while
+  its own list is open and passes everything else (the `@` list, Enter to
+  send, format keys, ↑ to edit) through. Only one list can be open, since
+  the token before the caret starts with either `@` or `:`. Its listbox is
+  `shortcode-listbox.tsx`, the `MentionListbox` pattern. Where nobody can
+  be mentioned the box is a plain textbox until the `:` list opens. A pick
+  inserts the emoji in the picker's skin tone plus a space; the closing `:`
+  of an exact name converts in place (not on a deletion); nothing happens
+  in code or during an IME composition.
+- **☺** is `emoji-insert-button.tsx`, beside Send in the composer and at
+  the end of the edit box's button row. It opens `ReactionPicker` (now
+  taking `label` and `returnFocus`) mounted only while open, inserts over
+  the selection the box had, and puts the caret back after the emoji.
+- **Sent emoji into recents** is `recordSentEmoji` in `chat-reactions.ts`,
+  called from `ChatMessageService.post` and `.edit` (one line each). It
+  skips code (`maskChatCode`), counts at most 10 per message, and for an
+  edit only what the edit added; the last emoji in a body is newest
+  (`usedAt` spaced a millisecond apart, the column's precision). It is best
+  effort: a failure is logged, never fails the send. The add path shares its
+  upsert-and-trim (`touchEmojiRecents`). The client's recents cache is not
+  bumped on send (it is fetched once per session), so a sent emoji shows in
+  Recently used from the next session.
+- **Chunk budget.** R3 adds no chunk; see
+  `maxChunkCountChatReactionsR3Reason` for the cap its base already needed.
+
 ## Risks and Mitigation
 
 - **A hot message serializes on its row lock.** Every add takes

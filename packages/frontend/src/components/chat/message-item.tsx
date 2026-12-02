@@ -62,6 +62,8 @@ import { mentionsUser, messageLink } from "./message-links";
 import { useDeleteMessage, useEditMessage } from "./use-chat";
 import { useLongPress } from "./use-long-press";
 import { useMentionAutocomplete } from "./use-mention-autocomplete";
+import { EmojiInsertButton } from "./emoji-insert-button";
+import { useShortcodeAutocomplete } from "./use-shortcode-autocomplete";
 import { ROW_ATTR } from "./use-roving-messages";
 
 const UNKNOWN_AUTHOR = "Deleted user";
@@ -757,6 +759,11 @@ function EditBox({
     onKeyDown,
     initialMentions: mentionsOf(message.body),
   });
+  const shortcode = useShortcodeAutocomplete({
+    textareaRef: ref,
+    onChange: setText,
+    inner: mention.inputProps,
+  });
   // Measured as sent: picked mentions expand into their tokens.
   const tooLong = mention.applyMentions(text).trim().length > CHAT_BODY_MAX;
 
@@ -771,9 +778,10 @@ function EditBox({
           data-chat-edit=""
           aria-invalid={tooLong || undefined}
           className="min-h-16 resize-none"
-          {...mention.inputProps}
+          {...shortcode.inputProps}
         />
         {mention.listbox}
+        {shortcode.listbox}
       </div>
       <div className="flex items-center gap-2">
         <Button
@@ -792,6 +800,11 @@ function EditBox({
         <span className="whitespace-nowrap text-xs text-muted-foreground @max-xs/edit:hidden">
           Enter to save · Esc to cancel
         </span>
+        <EmojiInsertButton
+          textareaRef={ref}
+          onChange={setText}
+          className="ml-auto"
+        />
       </div>
     </div>
   );

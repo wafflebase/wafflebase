@@ -22,6 +22,8 @@ import { draftStore } from "./draft-store";
 import { applyFormatKey, enterSends } from "./markdown-keys";
 import type { ComposerBroadcast } from "./use-broadcast";
 import { useMentionAutocomplete } from "./use-mention-autocomplete";
+import { EmojiInsertButton } from "./emoji-insert-button";
+import { useShortcodeAutocomplete } from "./use-shortcode-autocomplete";
 import { useBroadcastConfirm } from "./use-broadcast-confirm";
 
 const MAX_TEXTAREA_HEIGHT_PX = 200;
@@ -130,18 +132,25 @@ export function Composer({
     }
   };
 
+  // Only the person's own edits arrive here, IME composition included —
+  // never a restored draft — so this is also the typing signal.
+  const edited = (value: string) => {
+    update(value);
+    onType?.(value);
+  };
   const mention = useMentionAutocomplete({
     textareaRef,
-    // Only the person's own edits arrive here, IME composition included —
-    // never a restored draft — so this is also the typing signal.
-    onChange: (value) => {
-      update(value);
-      onType?.(value);
-    },
+    onChange: edited,
     members,
     onKeyDown: handleKey,
     broadcasts: broadcast?.options,
     workspaceId,
+  });
+  // `:shortcode:` emoji, layered over the `@` list (chat-reactions.md R3).
+  const shortcode = useShortcodeAutocomplete({
+    textareaRef,
+    onChange: edited,
+    inner: mention.inputProps,
   });
   const confirm = useBroadcastConfirm(broadcast);
 
@@ -257,7 +266,7 @@ export function Composer({
         <textarea
           ref={textareaRef}
           value={body}
-          {...mention.inputProps}
+          {...shortcode.inputProps}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
@@ -271,6 +280,11 @@ export function Composer({
           }
           // 16px below `md` so iOS does not zoom the page on focus.
           className="caret-primary placeholder:text-muted-foreground min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-base outline-none disabled:cursor-not-allowed md:text-sm"
+        />
+        <EmojiInsertButton
+          textareaRef={textareaRef}
+          onChange={edited}
+          disabled={disabled}
         />
         {/* Syrup only once there is something to send: a channel and its
             open thread each mount a composer, and two idle primary buttons
@@ -287,6 +301,7 @@ export function Composer({
           <IconSend />
         </Button>
         {mention.listbox}
+        {shortcode.listbox}
       </div>
       <BroadcastConfirmDialog
         pending={confirm.pending}
