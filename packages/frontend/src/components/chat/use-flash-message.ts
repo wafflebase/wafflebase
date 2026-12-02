@@ -11,9 +11,15 @@ const FLASH_MS = 2000;
 export function useFlashMessage(
   targetId: string | null | undefined,
   present: boolean,
+  /**
+   * Names one landing, when the same message can be landed on twice (a link
+   * followed again): each new key scrolls and flashes again.
+   */
+  landingKey?: string | null,
 ): string | null {
   const [flashing, setFlashing] = useState<string | null>(null);
   const done = useRef<string | null>(null);
+  const once = landingKey ? `${landingKey}\n${targetId}` : targetId;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -24,8 +30,8 @@ export function useFlashMessage(
   );
 
   useEffect(() => {
-    if (!targetId || !present || done.current === targetId) return;
-    done.current = targetId;
+    if (!targetId || !present || done.current === once) return;
+    done.current = once ?? null;
     const el = document.getElementById(`chat-message-${targetId}`);
     const reduced =
       typeof window.matchMedia === "function" &&
@@ -37,7 +43,7 @@ export function useFlashMessage(
     setFlashing(targetId);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => setFlashing(null), FLASH_MS);
-  }, [targetId, present]);
+  }, [targetId, present, once]);
 
   return flashing;
 }

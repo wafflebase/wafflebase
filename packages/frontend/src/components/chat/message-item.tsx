@@ -82,6 +82,8 @@ export interface LineHost {
   /** Who the edit box can mention. */
   members?: MentionMember[];
   highlightId?: string | null;
+  /** The message a link landed on: `aria-current="location"` past the flash. */
+  currentId?: string | null;
   /** The roving tab stop: the one row (and its controls) Tab reaches. */
   activeId?: string | null;
   /** The message open for editing; the log owns it so ↑ can open one. */
@@ -193,6 +195,9 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
             : -1
       }
       aria-busy={local === "pending" || undefined}
+      aria-current={
+        host.currentId && host.currentId === message.id ? "location" : undefined
+      }
       {...longPress}
       onClick={touchActions ? selectOnTap : undefined}
       className={cn(

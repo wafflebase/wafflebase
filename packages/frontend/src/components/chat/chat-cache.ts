@@ -25,6 +25,12 @@ export const chatKeys = {
   members: (channelId: string) => ['chat', 'members', channelId] as const,
   /** The reader's own sends to a channel or its threads not yet answered. */
   pending: (channelId: string) => ['chat', 'pending', channelId] as const,
+  /**
+   * A channel's detached window (`useConversationWindow`): a contiguous run
+   * of its flow that does not reach the tail. Its own prefix, so nothing
+   * that invalidates or re-reads the tail touches it.
+   */
+  window: (channelId: string) => ['chat', 'window', channelId] as const,
 };
 
 export interface ChatEventState {
@@ -305,4 +311,51 @@ export function withPending(
     return false;
   });
   return visible.length === 0 ? server : [...server, ...visible];
+}
+
+/** The most rows a detached window holds; paging past it drops the far end. */
+export const WINDOW_CAP = 500;
+
+/** A detached window's rows and whether more lie beyond each end. */
+export interface WindowRun {
+  messages: ChatMessageDto[];
+  hasOlder: boolean;
+  hasNewer: boolean;
+}
+
+/**
+ * Whether a window and the tail are one contiguous run (the meeting rule,
+ * docs/design/chat-message-links.md). `seq` counts thread-only replies too,
+ * so `window.newest + 1 === tail.oldest` proves nothing; adjacency is proven
+ * only by a read that crossed the tail's edge — the window's newest row is
+ * at or past the tail's oldest — or by the window reaching the channel's
+ * end, which the tail holds as well.
+ */
+export function windowMeetsTail(
+  window: ChatMessageDto[],
+  hasNewer: boolean,
+  tail: ChatMessageDto[] | undefined,
+): boolean {
+  if (!hasNewer) return true;
+  if (!tail || tail.length === 0) return false;
+  return (lastSeqOf(window) ?? -Infinity) >= tail[0].seq;
+}
+
+/** The tail once a window that meets it is folded in: one copy per id. */
+export function spliceWindow(
+  tail: ChatMessageDto[] | undefined,
+  window: ChatMessageDto[],
+): ChatMessageDto[] {
+  return mergeMessages(tail, window);
+}
+
+/**
+ * Hold a window to `WINDOW_CAP` rows after paging toward `grew`: rows drop
+ * from the other end, and that end says there is more beyond it again.
+ */
+export function trimWindow(run: WindowRun, grew: 'older' | 'newer'): WindowRun {
+  if (run.messages.length <= WINDOW_CAP) return run;
+  return grew === 'newer'
+    ? { ...run, messages: run.messages.slice(-WINDOW_CAP), hasOlder: true }
+    : { ...run, messages: run.messages.slice(0, WINDOW_CAP), hasNewer: true };
 }

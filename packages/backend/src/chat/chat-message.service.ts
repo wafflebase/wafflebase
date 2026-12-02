@@ -41,7 +41,18 @@ import {
   toRefDtos,
 } from './chat-document-refs';
 import { ChatPresenceService } from './chat-presence.service';
-import { ChannelKind, ChatMessageDto, UserKind } from './chat.types';
+import {
+  ChannelKind,
+  ChatContextDto,
+  ChatMessageDto,
+  UserKind,
+} from './chat.types';
+import {
+  assembleWindow,
+  ContextQuery,
+  exactlyOneAnchor,
+  splitLimit,
+} from './chat-context';
 import {
   toUserSummary,
   USER_SUMMARY_SELECT,
@@ -363,19 +374,7 @@ export class ChatMessageService {
   ): Promise<ChatMessageDto[]> {
     await this.channels.resolve(userId, channelId);
 
-    const where: Prisma.ChatMessageWhereInput = { channelId };
-    if (query.thread !== undefined) {
-      const root = await this.prisma.chatMessage.findUnique({
-        where: { id: query.thread },
-        select: { channelId: true, threadRootId: true },
-      });
-      if (!root || root.channelId !== channelId || root.threadRootId !== null) {
-        throw new NotFoundException('Thread not found');
-      }
-      where.OR = [{ id: query.thread }, { threadRootId: query.thread }];
-    } else {
-      where.OR = [{ threadRootId: null }, { alsoInChannel: true }];
-    }
+    const where = await this.flowWhere(channelId, query.thread);
     const seq: Prisma.BigIntFilter = {};
     if (query.before !== undefined) seq.lt = BigInt(query.before);
     if (query.after !== undefined) seq.gt = BigInt(query.after);
@@ -391,6 +390,170 @@ export class ChatMessageService {
       include: MESSAGE_INCLUDE,
     });
     if (!forward) rows.reverse();
+    return rows.map(toDto);
+  }
+
+  /**
+   * The rows `page` and `context` read: the channel's own flow (top-level
+   * messages and replies also sent to it), or with `thread` that thread, root
+   * first. A `thread` that is not a root of this channel is a 404.
+   */
+  private async flowWhere(
+    channelId: string,
+    thread: string | undefined,
+  ): Promise<Prisma.ChatMessageWhereInput> {
+    const where: Prisma.ChatMessageWhereInput = { channelId };
+    if (thread !== undefined) {
+      const root = await this.prisma.chatMessage.findUnique({
+        where: { id: thread },
+        select: { channelId: true, threadRootId: true },
+      });
+      if (!root || root.channelId !== channelId || root.threadRootId !== null) {
+        throw new NotFoundException('Thread not found');
+      }
+      where.OR = [{ id: thread }, { threadRootId: thread }];
+    } else {
+      where.OR = [{ threadRootId: null }, { alsoInChannel: true }];
+    }
+    return where;
+  }
+
+  /**
+   * A window of the channel (or one thread) around one anchor, for a deep
+   * link, a jump to date or a search result
+   * (docs/design/chat-message-links.md § API). Two range reads around the
+   * anchor's `seq`, each one row long so the spare row answers `hasOlder` /
+   * `hasNewer`. A thread-only reply named without `thread` anchors the
+   * channel on its root and says which thread to open. An unknown message,
+   * one in another channel, and one outside the given thread are the same
+   * 404, so a window never confirms what the caller cannot read.
+   */
+  async context(
+    userId: number,
+    channelId: string,
+    query: ContextQuery,
+  ): Promise<ChatContextDto> {
+    const anchor = exactlyOneAnchor(query);
+    await this.channels.resolve(userId, channelId);
+    const where = await this.flowWhere(channelId, query.thread);
+    const split = splitLimit(query.limit ?? PAGE_SIZE);
+
+    let anchorSeq: bigint | null = null;
+    let found: NonNullable<ChatContextDto['anchor']> | null = null;
+    if (anchor.kind === 'message') {
+      const row = await this.prisma.chatMessage.findUnique({
+        where: { id: anchor.id },
+        select: {
+          id: true,
+          channelId: true,
+          seq: true,
+          threadRootId: true,
+          alsoInChannel: true,
+        },
+      });
+      const inScope =
+        !!row &&
+        row.channelId === channelId &&
+        (query.thread === undefined ||
+          row.id === query.thread ||
+          row.threadRootId === query.thread);
+      if (!row || !inScope) throw new NotFoundException('Message not found');
+      if (
+        query.thread === undefined &&
+        row.threadRootId !== null &&
+        !row.alsoInChannel
+      ) {
+        // A thread-only reply is not in the channel's flow: centre on its
+        // root, which is, and hand the thread back to open.
+        const root = await this.prisma.chatMessage.findUnique({
+          where: { id: row.threadRootId },
+          select: { id: true, seq: true },
+        });
+        if (!root) throw new NotFoundException('Message not found');
+        anchorSeq = root.seq;
+        found = {
+          messageId: root.id,
+          threadRootId: root.id,
+          targetSeq: Number(row.seq),
+        };
+      } else {
+        anchorSeq = row.seq;
+        found = {
+          messageId: row.id,
+          threadRootId: null,
+          targetSeq: Number(row.seq),
+        };
+      }
+    } else if (anchor.kind === 'around') {
+      anchorSeq = BigInt(anchor.seq);
+    } else {
+      // `(channelId, createdAt)` index: a range scan in time order that
+      // stops at the first row in the flow.
+      const first = await this.prisma.chatMessage.findFirst({
+        where: { ...where, createdAt: { gte: anchor.at } },
+        orderBy: [{ createdAt: 'asc' }, { seq: 'asc' }],
+        select: { seq: true },
+      });
+      anchorSeq = first ? first.seq : null;
+    }
+
+    if (anchorSeq !== null) {
+      const [olderDesc, newerAsc] = await Promise.all([
+        this.prisma.chatMessage.findMany({
+          where: { ...where, seq: { lt: anchorSeq } },
+          orderBy: { seq: 'desc' },
+          take: split.older + 1,
+          include: MESSAGE_INCLUDE,
+        }),
+        this.prisma.chatMessage.findMany({
+          where: { ...where, seq: { gte: anchorSeq } },
+          orderBy: { seq: 'asc' },
+          take: split.newer + 1,
+          include: MESSAGE_INCLUDE,
+        }),
+      ]);
+      // An `around` past the last message has nothing at or after it.
+      if (newerAsc.length > 0) {
+        const { rows, hasOlder, hasNewer } = assembleWindow(
+          olderDesc,
+          newerAsc,
+          split,
+        );
+        return {
+          messages: this.windowDtos(rows),
+          anchor: found ?? {
+            messageId: newerAsc[0].id,
+            threadRootId: null,
+            targetSeq: null,
+          },
+          hasOlder,
+          hasNewer,
+        };
+      }
+    }
+
+    // Past the end: the newest rows, as the first page would be.
+    const limit = split.older + split.newer;
+    const newest = await this.prisma.chatMessage.findMany({
+      where,
+      orderBy: { seq: 'desc' },
+      take: limit + 1,
+      include: MESSAGE_INCLUDE,
+    });
+    const hasOlder = newest.length > limit;
+    return {
+      messages: this.windowDtos(newest.slice(0, limit).reverse()),
+      anchor: null,
+      hasOlder,
+      hasNewer: false,
+    };
+  }
+
+  /**
+   * The one place a context window turns rows into DTOs, so whatever the
+   * page mapper gains (reaction aggregates) is switched here in one line.
+   */
+  private windowDtos(rows: MessageRow[]): ChatMessageDto[] {
     return rows.map(toDto);
   }
 

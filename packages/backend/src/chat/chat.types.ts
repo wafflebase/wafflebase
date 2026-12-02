@@ -86,6 +86,37 @@ export interface ChatMessageDto {
 }
 
 /**
+ * `GET …/channels/:cid/context`: a contiguous window of the channel's flow
+ * (or of one thread) centred on an anchor. Design:
+ * docs/design/chat-message-links.md § API.
+ */
+export interface ChatContextDto {
+  /** Ascending `seq`. The channel's flow, or the one thread asked for. */
+  messages: ChatMessageDto[];
+  /**
+   * Null only for an `at` or `around` past the last message: `messages` is
+   * then the newest page and `hasNewer` is false.
+   */
+  anchor: {
+    /** The row the window is centred on; always in `messages`. */
+    messageId: string;
+    /**
+     * Set when `message` named a thread-only reply: the thread to open, with
+     * `message` as its target. `messageId` is then the root.
+     */
+    threadRootId: string | null;
+    /**
+     * The `seq` of the message `message` named — the reply's own when
+     * `threadRootId` is set — so the thread view can read back to it. Null
+     * for an `around` or `at` anchor.
+     */
+    targetSeq: number | null;
+  } | null;
+  hasOlder: boolean;
+  hasNewer: boolean;
+}
+
+/**
  * Where a card points inside its document, per type (`docs/design/chat.md`
  * § Document Cards and Anchors). Shared with the frontend, which writes and
  * applies it, so both validate it by one rule.

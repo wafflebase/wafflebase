@@ -298,6 +298,54 @@ export async function fetchMessages(
   return res.json();
 }
 
+/** `GET …/channels/:cid/context`; mirrors `ChatContextDto` in the backend. */
+export interface ChatContextDto {
+  /** Ascending `seq`: the channel's flow, or the one thread asked for. */
+  messages: ChatMessageDto[];
+  /** Null only for an `at` / `around` past the last message (the newest page). */
+  anchor: {
+    /** The row the window is centred on; always in `messages`. */
+    messageId: string;
+    /** Set when `message` named a thread-only reply: open this thread. */
+    threadRootId: string | null;
+    /** The named message's own `seq` (the reply's, for a thread reply). */
+    targetSeq: number | null;
+  } | null;
+  hasOlder: boolean;
+  hasNewer: boolean;
+}
+
+/**
+ * A window of a channel around exactly one anchor: a message, a `seq`
+ * position, or an instant. Null when the message is not found — unknown,
+ * in another channel, or (behind an older backend) a route that is not
+ * there yet: every 404 lands the reader on the tail.
+ */
+export async function fetchContext(
+  workspaceId: string,
+  channelId: string,
+  opts: {
+    message?: string;
+    around?: number;
+    at?: Date;
+    thread?: string;
+    limit?: number;
+  },
+): Promise<ChatContextDto | null> {
+  const url = new URL(`${channelBase(workspaceId, channelId)}/context`);
+  if (opts.message !== undefined) url.searchParams.set("message", opts.message);
+  if (opts.around !== undefined) {
+    url.searchParams.set("around", String(opts.around));
+  }
+  if (opts.at !== undefined) url.searchParams.set("at", opts.at.toISOString());
+  if (opts.thread) url.searchParams.set("thread", opts.thread);
+  if (opts.limit !== undefined) url.searchParams.set("limit", String(opts.limit));
+  const res = await fetchWithAuth(url.toString());
+  if (res.status === 404) return null;
+  await assertOk(res, "Couldn't load messages");
+  return res.json();
+}
+
 /**
  * Whether this backend takes a post's `clientId`. The frontend ships on merge
  * while the backend is deployed later, and a backend from before `clientId`

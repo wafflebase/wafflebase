@@ -7,6 +7,7 @@ import {
 } from "react";
 import {
   Link,
+  useLocation,
   useNavigate,
   useParams,
   useSearchParams,
@@ -15,6 +16,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   IconArchive,
   IconArchiveOff,
+  IconCalendar,
   IconChevronLeft,
   IconDots,
   IconHash,
@@ -28,7 +30,7 @@ import {
 import { toast } from "sonner";
 
 import { fetchMe } from "@/api/auth";
-import { fetchMessage, type ChannelSummary } from "@/api/chat";
+import type { ChannelSummary } from "@/api/chat";
 import { userFacingError } from "@/api/http-error";
 import { fetchWorkspaces, type Workspace } from "@/api/workspaces";
 import { Badge } from "@/components/ui/badge";
@@ -162,22 +164,45 @@ export default function ChatPage() {
     if (target) navigate(hrefFor(target), { replace: true });
   }, [isMobile, channelId, workspaceId, channelsQuery.data, navigate, hrefFor]);
 
-  // A deep link to a thread reply opens that thread. Only the message itself
-  // says whether it is one.
-  const { data: linked } = useQuery({
-    queryKey: ["chat", "message", messageId],
-    queryFn: () => fetchMessage(workspaceId!, messageId!),
-    enabled: !!workspaceId && !!messageId && !threadId,
-    retry: false,
-  });
-  useEffect(() => {
-    if (!linked || threadId || !messageId) return;
-    if (linked.threadRootId && !linked.alsoInChannel) {
-      const next = new URLSearchParams(searchParams);
-      next.set("thread", linked.threadRootId);
-      setSearchParams(next, { replace: true });
-    }
-  }, [linked, threadId, messageId, searchParams, setSearchParams]);
+  // A link lands once per navigation (the location key), and takes focus
+  // only when followed inside the app — a cold load keeps the composer's.
+  const location = useLocation();
+  const inApp = location.key !== "default";
+
+  // A deep link to a thread-only reply opens that thread: the conversation's
+  // context read says so (`onOpenThreadAt`), with the reply's `seq` for the
+  // thread to read back to.
+  const [threadTarget, setThreadTarget] = useState<{
+    rootId: string;
+    seq: number | null;
+  } | null>(null);
+  const openThreadAt = useCallback(
+    (rootId: string, replyId: string, replySeq: number | null) => {
+      setThreadTarget({ rootId, seq: replySeq });
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set("thread", rootId);
+          next.set("message", replyId);
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+  // Back at the present: a reload must not pull the reader back.
+  const leaveTarget = useCallback(() => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("message");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
+  const [datePickerSignal, setDatePickerSignal] = useState(0);
 
   const openThread = (rootId: string) => {
     const next = new URLSearchParams(searchParams);
@@ -189,6 +214,9 @@ export default function ChatPage() {
     const next = new URLSearchParams(searchParams);
     next.delete("thread");
     next.delete("message");
+    // On a phone the thread replaced the channel; Back from a linked reply
+    // steps to the channel at the thread's root.
+    if (isMobile && messageId && threadId) next.set("message", threadId);
     setSearchParams(next);
   };
 
@@ -333,9 +361,13 @@ export default function ChatPage() {
 
   const menu = channelMenu(channel);
   // With a thread open the linked message is a reply in it, which the
-  // channel's log does not hold.
+  // channel's log does not hold: the channel lands on the thread's root.
   const threadHighlight = threadId ? messageId : null;
-  const conversationHighlight = threadId ? null : messageId;
+  const conversationHighlight = threadId
+    ? messageId
+      ? threadId
+      : null
+    : messageId;
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden border-t">
@@ -487,7 +519,7 @@ export default function ChatPage() {
                       onClick={() => setMembersOpen(true)}
                     />
                   )}
-                  {menu.any && channel && (
+                  {channel && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button
@@ -500,6 +532,13 @@ export default function ChatPage() {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          onSelect={() => setDatePickerSignal((n) => n + 1)}
+                        >
+                          <IconCalendar />
+                          Jump to date…
+                        </DropdownMenuItem>
+                        {menu.any && <DropdownMenuSeparator />}
                         {menu.edit && (
                           <>
                             <DropdownMenuItem
@@ -565,6 +604,12 @@ export default function ChatPage() {
                 channelId={channelId}
                 onOpenThread={openThread}
                 highlightMessageId={conversationHighlight}
+                targetKey={location.key}
+                // The thread takes the reader's attention, not its root.
+                focusTarget={inApp && !threadId}
+                onOpenThreadAt={openThreadAt}
+                onLeaveTarget={leaveTarget}
+                datePickerSignal={datePickerSignal}
                 // Until the channel is known the composer says only
                 // "Message", never "Message #" with no name after it.
                 placeholder={
@@ -629,6 +674,9 @@ export default function ChatPage() {
             channelId={channelId}
             rootId={threadId}
             highlightMessageId={threadHighlight}
+            targetSeq={
+              threadTarget?.rootId === threadId ? threadTarget.seq : null
+            }
           />
         </section>
       )}

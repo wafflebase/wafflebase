@@ -23,6 +23,7 @@ import {
 } from "./chat-cache";
 import { setChatConnection } from "./chat-connection";
 import { liveChatStreamUrl, liveStreamListeners } from "./chat-live-stream";
+import { refreshWindowRoot, rereadWindow } from "./window-refresh";
 
 /** The channel whose conversation is on screen, if any. */
 export interface OpenChatChannel {
@@ -221,6 +222,7 @@ export async function refreshMessage(
   const keys = [
     chatKeys.messages(e.channelId),
     chatKeys.thread(e.threadRootId ?? e.messageId),
+    chatKeys.window(e.channelId),
   ];
   // Nothing on screen holds it: skip the request.
   if (keys.every((key) => !queryClient.getQueryData(key))) return;
@@ -309,6 +311,7 @@ export function useChatStream(enabled: boolean): void {
           open.channelId,
           oldest ? oldest.seq - 1 : undefined,
         );
+        void rereadWindow(queryClient, open.workspaceId, open.channelId);
       }
     };
 
@@ -351,6 +354,12 @@ export function useChatStream(enabled: boolean): void {
           queryKey: chatKeys.thread(outcome.invalidateThread),
         });
         void refreshRoot(
+          queryClient,
+          e.workspaceId,
+          e.channelId,
+          outcome.invalidateThread,
+        );
+        void refreshWindowRoot(
           queryClient,
           e.workspaceId,
           e.channelId,

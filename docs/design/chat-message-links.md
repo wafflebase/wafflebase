@@ -678,6 +678,44 @@ The backend image is pinned by hand after the frontend ships on merge
 
 This design adds **no stream event** and no bus payload.
 
+### As built
+
+P1–P3 shipped; the CLI `chat read --around / --date` is deferred (there is
+no chat CLI yet). Where the code differs from the text above:
+
+- **The window key holds rows only.** `chatKeys.window(channelId)` is
+  `['chat', 'window', channelId]` and holds a plain `ChatMessageDto[]`, like
+  the tail and thread keys, so `replaceMessage`, `markMessageDeleted`,
+  `mergeMessages` — and a reaction patch over a shared key list — apply to it
+  unchanged. `hasOlder`, `hasNewer`, the target and `tailSeqAtOpen` live in
+  `useConversationWindow`'s state (`use-conversation-window.ts`), which owns
+  the window for exactly as long as the conversation is mounted. The key's
+  own prefix keeps it out of `onReady`'s `allMessages` invalidation without
+  touching the predicate.
+- **Stream patches** go through `window-refresh.ts`: `refreshMessage` adds
+  the window key to its list; a reply whose root is in the window re-reads
+  that one row (`GET …/messages/:id`) rather than a page from it; `ready`
+  re-reads the window's range and drops rows past its newest, so a re-read
+  never grows it or joins it to the tail behind the reader.
+- **Server.** `ChatMessageService.context` maps rows in one place
+  (`windowDtos`), the call site a batched reaction mapper switches.
+  `anchor.targetSeq` is null for `around` / `at`. Unit tests cover the pure
+  split and assembly (`chat-context.spec.ts`); the anchor, `+1`, 404 and
+  `EXPLAIN` cases run against Postgres in `test/chat-context.e2e-spec.ts`.
+- **In-app vs cold load** on the Chat page is `location.key !== "default"`
+  (react-router's key for the first entry). The panel always focuses.
+- **Thread floor** comes from the landing's `targetSeq`, held by the page
+  (or panel) next to `?thread=`. A cold load of `?thread=…&message=…` has
+  no `seq`, so it reads the usual ten pages.
+- **Phone / panel Back** from a linked reply's thread lands the channel on
+  the root: the page rewrites `?message=` to the root, the panel retargets
+  its conversation, and the remounted conversation reads it again.
+- **Header entry.** The channel header's `⋯` menu now shows on every
+  channel, since *Jump to date…* applies to all of them (a DM or a
+  non-manager's default channel had no menu before).
+- **A landing in the tail** keeps `aria-current` until Jump to latest; a
+  window's target loses it when the window joins the tail.
+
 ## Risks and Mitigation
 
 - **Marking unseen messages read.** The worst failure here is silent: a
