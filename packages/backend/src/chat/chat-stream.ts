@@ -7,6 +7,7 @@ import {
   StreamMessageEvent,
   StreamPresenceEvent,
   StreamTypingEvent,
+  StreamReactionEvent,
   StreamUpdateEvent,
 } from './chat.types';
 
@@ -79,6 +80,15 @@ export function chatStream(
           channelId: e.c,
         };
         return { type: 'channel', data: channel };
+      }
+      if (e.t === 'rct') {
+        const reaction: StreamReactionEvent = {
+          workspaceId: e.w,
+          channelId: e.c,
+          messageId: e.id,
+          threadRootId: e.r,
+        };
+        return { type: 'reaction', data: reaction };
       }
       const data: StreamMessageEvent = {
         workspaceId: e.w,

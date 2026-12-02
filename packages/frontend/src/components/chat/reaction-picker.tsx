@@ -1,0 +1,131 @@
+import { lazy, Suspense, useRef, type ReactNode } from 'react';
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+} from '@/components/ui/popover';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from '@/components/ui/sheet';
+import { loadEmojiPicker } from './emoji-picker-loader';
+
+/*
+ * The shell around the emoji picker: a popover on a fine pointer, a bottom
+ * sheet on a coarse one. The picker itself (`emoji-picker.tsx`, the only
+ * importer of `frimousse`) is a lazy chunk, and its dataset a non-JS asset
+ * fetched on first open, so neither grows any eager chunk.
+ */
+
+const EmojiPickerPanel = lazy(loadEmojiPicker);
+
+interface ReactionPickerProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  recents: readonly string[];
+  /** `keepOpen` when Shift was held: add several without reopening. */
+  onPick: (emoji: string, keepOpen: boolean) => void;
+  coarse: boolean;
+  /** What a popover hangs from. */
+  children: ReactNode;
+}
+
+/**
+ * Holds the 352 × 360 space while the chunk loads: the search box's place,
+ * then a status line.
+ */
+function Skeleton() {
+  return (
+    <div className="flex h-full flex-col">
+      <div className="border-b p-2">
+        <div
+          aria-hidden
+          className="flex h-8 w-full items-center rounded-md border border-input-border px-2 text-sm text-muted-foreground"
+        >
+          Search emoji
+        </div>
+      </div>
+      <div
+        role="status"
+        className="flex flex-1 items-center justify-center text-sm text-muted-foreground"
+      >
+        Loading emoji…
+      </div>
+    </div>
+  );
+}
+
+export function ReactionPicker({
+  open,
+  onOpenChange,
+  recents,
+  onPick,
+  coarse,
+  children,
+}: ReactionPickerProps) {
+  // Whatever had focus when the picker opened gets it back on close: the
+  // Add-reaction button, the row (R), or the composer (Mod+Shift+\).
+  const opener = useRef<HTMLElement | null>(null);
+  const remember = () => {
+    opener.current = document.activeElement as HTMLElement | null;
+  };
+  const restore = (e: Event) => {
+    const el = opener.current;
+    opener.current = null;
+    if (el && el.isConnected) {
+      e.preventDefault();
+      el.focus({ preventScroll: true });
+    }
+  };
+  const panel = (
+    <Suspense fallback={<Skeleton />}>
+      <EmojiPickerPanel
+        recents={recents}
+        coarse={coarse}
+        onPick={(emoji, keepOpen) => {
+          onPick(emoji, keepOpen);
+          if (!keepOpen) onOpenChange(false);
+        }}
+      />
+    </Suspense>
+  );
+
+  if (coarse) {
+    return (
+      <>
+        {children}
+        <Sheet open={open} onOpenChange={onOpenChange}>
+          <SheetContent
+            side="bottom"
+            onOpenAutoFocus={remember}
+            onCloseAutoFocus={restore}
+            className="h-[70dvh] max-h-[70dvh] gap-0 overflow-hidden rounded-t-xl p-0 pt-12 pb-[env(safe-area-inset-bottom)]"
+          >
+            <SheetTitle className="sr-only">Add reaction</SheetTitle>
+            <SheetDescription className="sr-only">
+              Search or pick an emoji
+            </SheetDescription>
+            {panel}
+          </SheetContent>
+        </Sheet>
+      </>
+    );
+  }
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverAnchor asChild>{children}</PopoverAnchor>
+      <PopoverContent
+        align="end"
+        collisionPadding={16}
+        aria-label="Add reaction"
+        onOpenAutoFocus={remember}
+        onCloseAutoFocus={restore}
+        className="h-[360px] w-[352px] max-w-[calc(100vw-32px)] overflow-hidden p-0"
+      >
+        {panel}
+      </PopoverContent>
+    </Popover>
+  );
+}

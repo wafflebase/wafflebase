@@ -26,6 +26,8 @@ model User {
   templateReports       TemplateReport[]
   chatMemberships       ChatChannelMember[]
   chatMessages          ChatMessage[]
+  chatReactions         ChatMessageReaction[]
+  chatEmojiRecents      ChatEmojiRecent[]
   webhooksCreated       Webhook[]
   /// "person" | "bot". A bot is a member only an agent host can drive (see
   /// `docs/design/agent-runner.md`); it never signs in through OAuth.
@@ -619,6 +621,7 @@ model ChatMessage {
   deletedAt     DateTime?
   createdAt     DateTime    @default(now())
   refs          ChatDocumentRef[]
+  reactions     ChatMessageReaction[]
   /// The poster's own id for this send. A retry carrying the same one gets
   /// the message back instead of a second copy.
   clientId      String?
@@ -634,6 +637,35 @@ model ChatMessage {
   @@index([agentTaskId])
   /// Jump to date: the first message at or after an instant.
   @@index([channelId, createdAt])
+}
+
+/// One person's reaction to one message with one emoji. See
+/// `docs/design/chat-reactions.md`.
+model ChatMessageReaction {
+  messageId String
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  /// A reaction is a vote, not authored content: it goes with its user.
+  userId    Int
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The canonical fully-qualified sequence (`@wafflebase/core/emoji`),
+  /// e.g. "❤️", "👍🏽". At most 10 code points.
+  emoji     String
+  createdAt DateTime    @default(now())
+
+  @@id([messageId, emoji, userId])
+  @@index([userId])
+}
+
+/// The emoji a user reacted with, newest first: the picker's Recently used
+/// and the hover bar's quick reactions. Per user, across workspaces.
+model ChatEmojiRecent {
+  userId Int
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emoji  String
+  usedAt DateTime @default(now())
+
+  @@id([userId, emoji])
+  @@index([userId, usedAt])
 }
 
 /// A document card: a Wafflebase document URL in a message body that names a

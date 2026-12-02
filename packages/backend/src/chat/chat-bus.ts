@@ -20,6 +20,7 @@ const PROBE_TIMEOUT_MS = 5_000;
 type MsgEvent = Extract<ChatBusEvent, { t: 'msg' }>;
 type UpdEvent = Extract<ChatBusEvent, { t: 'upd' }>;
 type ChnEvent = Extract<ChatBusEvent, { t: 'chn' }>;
+type RctEvent = Extract<ChatBusEvent, { t: 'rct' }>;
 
 /**
  * Narrow an untrusted NOTIFY payload to a `ChatBusEvent`. Anybody with a
@@ -71,6 +72,14 @@ export function parsePayload(
     (o.r === null || typeof o.r === 'string')
   ) {
     return { t: 'typ', c: o.c, w: o.w, u: o.u, r: o.r };
+  }
+  if (
+    o.t === 'rct' &&
+    typeof o.w === 'string' &&
+    typeof o.id === 'string' &&
+    (o.r === null || typeof o.r === 'string')
+  ) {
+    return { t: 'rct', c: o.c, w: o.w, id: o.id, r: o.r };
   }
   return null;
 }
@@ -230,6 +239,11 @@ export class ChatBus implements OnModuleInit, OnModuleDestroy {
   /** Somebody is typing. Stateless: nothing is written, only announced. */
   async notifyTyping(e: Extract<ChatBusEvent, { t: 'typ' }>): Promise<void> {
     await this.send({ t: 'typ', c: e.c, w: e.w, u: e.u, r: e.r });
+  }
+
+  /** A message's reactions changed. Ids only, like `notifyUpdate`. */
+  async notifyReaction(e: RctEvent): Promise<void> {
+    await this.send({ t: 'rct', c: e.c, w: e.w, id: e.id, r: e.r });
   }
 
   async notifyMembership(channelId: string): Promise<void> {

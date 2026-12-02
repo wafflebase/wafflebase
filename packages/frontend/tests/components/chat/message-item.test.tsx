@@ -1,4 +1,6 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessageDto } from "@/api/chat";
 import { MessageGroupView } from "@/components/chat/message-item";
@@ -8,6 +10,11 @@ vi.mock("@/components/chat/use-chat", () => ({
   useDeleteMessage: () => ({ mutate: vi.fn(), isPending: false }),
   useEditMessage: () => ({ mutate: editMutate, isPending: false }),
 }));
+
+/** Lines read the emoji recents and toggle reactions through React Query. */
+const wrapper = ({ children }: { children: ReactNode }) => (
+  <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+);
 
 const msg = (over: Partial<ChatMessageDto> = {}): ChatMessageDto => ({
   id: "m1",
@@ -49,6 +56,7 @@ function renderLine(message: ChatMessageDto, me = 1) {
         onOpenThread={onOpenThread}
       />
     </ol>,
+    { wrapper },
   );
   return { onOpenThread, line: document.getElementById(`chat-message-${message.id}`)! };
 }
@@ -267,6 +275,7 @@ describe("EditBox", () => {
           members={[{ userId: "123456", username: "minji" }]}
         />
       </ol>,
+      { wrapper },
     );
     const box = screen.getByRole("combobox", { name: "Edit message" });
     const save = screen.getByRole("button", { name: "Save" });
@@ -298,6 +307,7 @@ describe("EditBox", () => {
           onEdit={vi.fn()}
         />
       </ol>,
+      { wrapper },
     );
     const box = screen.getByRole("textbox", { name: "Edit message" });
     fireEvent.change(box, { target: { value: "```\nnpm i" } });
@@ -321,6 +331,7 @@ describe("EditBox", () => {
           onEdit={vi.fn()}
         />
       </ol>,
+      { wrapper },
     );
     const box = screen.getByRole("textbox", {
       name: "Edit message",

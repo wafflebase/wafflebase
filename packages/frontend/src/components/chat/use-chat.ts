@@ -531,7 +531,12 @@ export function useDeleteMessage(workspaceId: string) {
     // A delete keeps the row (a thread root's replies stay reachable) and
     // blanks its body, as the server does.
     onSuccess: (message) =>
-      patchEverywhere(queryClient, { ...message, deleted: true, body: "" }),
+      patchEverywhere(queryClient, {
+        ...message,
+        deleted: true,
+        body: "",
+        ...(message.reactions ? { reactions: [] } : {}),
+      }),
   });
 }
 

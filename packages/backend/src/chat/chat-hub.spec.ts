@@ -162,6 +162,41 @@ describe('ChatHub', () => {
     expect(outsider.seen).toEqual([]);
   });
 
+  it('routes a reaction like an update: members of a private channel', async () => {
+    const h = harness();
+    h.members.set('c1', [1]);
+    const a = h.collect(1);
+    const outsider = h.collect(3);
+    const rct: ChatHubEvent = { t: 'rct', c: 'c1', w: 'w1', id: 'm1', r: null };
+
+    h.events.next(rct);
+    await flush();
+
+    expect(a.seen).toEqual([rct]);
+    expect(outsider.seen).toEqual([]);
+  });
+
+  it('routes a reaction in a public channel to every workspace member', async () => {
+    const h = harness();
+    h.kinds.set('pub', 'public');
+    h.members.set('pub', [1]);
+    const member = h.collect(1);
+    const previewer = h.collect(2);
+    const rct: ChatHubEvent = {
+      t: 'rct',
+      c: 'pub',
+      w: 'w1',
+      id: 'm1',
+      r: null,
+    };
+
+    h.events.next(rct);
+    await flush();
+
+    expect(member.seen).toEqual([rct]);
+    expect(previewer.seen).toEqual([rct]);
+  });
+
   it('drops events for a channel after membership is revoked', async () => {
     const h = harness();
     h.members.set('c1', [1, 2]);

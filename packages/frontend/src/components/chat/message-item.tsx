@@ -10,6 +10,7 @@ import {
   IconDots,
   IconLink,
   IconMessageReply,
+  IconMoodSmile,
   IconPencil,
   IconTrash,
 } from "@tabler/icons-react";
@@ -50,6 +51,13 @@ import { formatShortTime, formatTime } from "./format-time";
 import type { MessageGroup } from "./group-messages";
 import { applyFormatKey, enterSends } from "./markdown-keys";
 import { MessageBody } from "./message-body";
+import {
+  HoverReactionButtons,
+  LineReactionChips,
+  LineReactionPicker,
+  SheetReactionRow,
+} from "./message-reactions";
+import { useLineReactions, type LineReactions } from "./use-line-reactions";
 import { mentionsUser, messageLink } from "./message-links";
 import { useDeleteMessage, useEditMessage } from "./use-chat";
 import { useLongPress } from "./use-long-press";
@@ -96,6 +104,8 @@ export interface LineHost {
   onOpenThread?: (rootId: string) => void;
   onRetry?: (clientId: string) => void;
   onDiscard?: (clientId: string) => void;
+  /** The channel is archived: chips show, nothing new can be reacted. */
+  readOnly?: boolean;
 }
 
 interface GroupProps extends LineHost {
@@ -172,6 +182,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
     setSheetOpen(true);
   }, touchActions);
   const authorName = author?.username ?? UNKNOWN_AUTHOR;
+  const reactions = useLineReactions(message, workspaceId, !!host.readOnly);
   // A tap on the message itself, not on a link or button in it, selects the
   // row: focus lands on it and its "⋯" shows (`focus-within`).
   const selectOnTap = (e: MouseEvent<HTMLDivElement>) => {
@@ -200,6 +211,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
       aria-current={
         host.currentId && host.currentId === message.id ? "location" : undefined
       }
+      {...reactions.rowProps}
       {...longPress}
       onClick={touchActions ? selectOnTap : undefined}
       className={cn(
@@ -374,6 +386,17 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
             </Button>
           </div>
         )}
+        {mode === "view" && (
+          <LineReactionChips
+            r={reactions}
+            message={message}
+            workspaceId={workspaceId}
+            me={me}
+            readOnly={!!host.readOnly}
+            coarse={coarse}
+            tabIndex={tabIndex}
+          />
+        )}
         {message.replyCount > 0 && onOpenThread && !message.threadRootId && (
           <button
             type="button"
@@ -410,8 +433,10 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
           onReply={canReply ? () => onOpenThread!(message.id) : undefined}
           onEdit={canAct ? () => setMode("edit") : undefined}
           onDelete={canAct ? () => setMode("confirm-delete") : undefined}
+          reactions={reactions}
         />
       )}
+      <LineReactionPicker r={reactions} coarse={coarse} />
       {!coarse && mode === "view" && hasActions && (
         <div
           className={cn(
@@ -419,6 +444,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
             "opacity-0 group-hover/message:opacity-100 group-focus-visible/message:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100",
           )}
         >
+          <HoverReactionButtons r={reactions} tabIndex={tabIndex} />
           {canReply && (
             <Button
               variant="ghost"
@@ -470,6 +496,20 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
                 <IconLink />
                 Copy link to message
               </DropdownMenuItem>
+              {reactions.hasReactions && (
+                <DropdownMenuItem
+                  // After the menu has closed and handed focus back, or
+                  // that focus move would dismiss the panel as it opens.
+                  onSelect={() =>
+                    setTimeout(() =>
+                      reactions.setReactorsFor(message.reactions![0].emoji),
+                    )
+                  }
+                >
+                  <IconMoodSmile />
+                  View reactions
+                </DropdownMenuItem>
+              )}
               {canAct && (
                 <>
                   <DropdownMenuSeparator />
@@ -510,6 +550,7 @@ interface TouchActionsProps {
   onReply?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
+  reactions?: LineReactions;
 }
 
 const SHEET_ITEM =
@@ -531,6 +572,7 @@ function TouchActions({
   onReply,
   onEdit,
   onDelete,
+  reactions,
 }: TouchActionsProps) {
   // Edit focuses its textarea and Reply navigates; the sheet must not hand
   // focus back to its trigger over either.
@@ -591,6 +633,9 @@ function TouchActions({
             {preview}
           </SheetDescription>
         </div>
+        {reactions && (
+          <SheetReactionRow r={reactions} onDone={(then) => pick(then)()} />
+        )}
         <div className="flex flex-col">
           {onReply && (
             <button type="button" className={SHEET_ITEM} onClick={pick(onReply)}>
@@ -606,6 +651,20 @@ function TouchActions({
             <IconLink />
             Copy link to message
           </button>
+          {reactions?.hasReactions && message.reactions && (
+            <button
+              type="button"
+              className={SHEET_ITEM}
+              onClick={pick(() =>
+                setTimeout(() =>
+                  reactions.setReactorsFor(message.reactions![0].emoji),
+                ),
+              )}
+            >
+              <IconMoodSmile />
+              View reactions
+            </button>
+          )}
           {onEdit && (
             <button type="button" className={SHEET_ITEM} onClick={pick(onEdit)}>
               <IconPencil />

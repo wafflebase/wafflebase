@@ -84,6 +84,24 @@ export interface ChatMessageDto {
    * this client has not had back from the server yet (an optimistic send).
    */
   refs?: ChatDocumentRefDto[];
+  /**
+   * Reactions, in order of each emoji's first reaction (docs/design/
+   * chat-reactions.md). `undefined` — not `[]` — means a backend from
+   * before reactions: the UI then offers none, so it never calls a route that
+   * would 404.
+   */
+  reactions?: ChatReactionDto[];
+}
+
+/** One emoji's reactions on a message, as the caller sees them. */
+export interface ChatReactionDto {
+  /** The canonical sequence, e.g. "👍🏽". */
+  emoji: string;
+  count: number;
+  /** Whether the caller is among them. */
+  me: boolean;
+  /** The first few who reacted, oldest first (at most 5). */
+  users: ChatUserSummary[];
 }
 
 /**
@@ -143,6 +161,17 @@ export interface StreamUpdateEvent {
 export interface StreamChannelEvent {
   workspaceId: string;
   channelId: string;
+}
+
+/**
+ * The `reaction` event of `GET /chat/stream`: a message's reactions
+ * changed. Ids only; the client refetches the summary.
+ */
+export interface StreamReactionEvent {
+  workspaceId: string;
+  channelId: string;
+  messageId: string;
+  threadRootId: string | null;
 }
 
 /** One page of messages, as the server sizes it. */

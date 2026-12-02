@@ -83,6 +83,25 @@ export interface ChatMessageDto {
    * document drops out.
    */
   refs: ChatDocumentRefDto[];
+  /**
+   * Reactions, in order of each emoji's first reaction. Empty when
+   * `deleted`. See `docs/design/chat-reactions.md`.
+   */
+  reactions: ChatReactionDto[];
+}
+
+/** One emoji's reactions on a message, as the caller sees them. */
+export interface ChatReactionDto {
+  /** The canonical sequence, e.g. "👍🏽". */
+  emoji: string;
+  count: number;
+  /** Whether the caller is among them. */
+  me: boolean;
+  /**
+   * The first few who reacted, oldest first (at most 5), for the tooltip.
+   * The whole list is `GET …/messages/:mid/reactions/:code`.
+   */
+  users: ChatUserSummary[];
 }
 
 /**
@@ -173,7 +192,9 @@ export type ChatBusEvent =
   /** Somebody is typing: channel, workspace, typist, thread root. */
   | { t: 'typ'; c: string; w: string; u: number; r: string | null }
   /** A person's aggregate presence changed. No channel. */
-  | { t: 'prs'; u: number; s: PresenceAggregate };
+  | { t: 'prs'; u: number; s: PresenceAggregate }
+  /** A message's reactions changed: channel, workspace, message, thread root. */
+  | { t: 'rct'; c: string; w: string; id: string; r: string | null };
 
 /** One connection's reported state (`docs/design/chat-presence.md`). */
 export type PresenceState = 'active' | 'away';
@@ -200,7 +221,7 @@ export interface StreamPresenceEvent {
  */
 export type ChatRoutedEvent = Extract<
   ChatBusEvent,
-  { t: 'msg' | 'upd' | 'chn' }
+  { t: 'msg' | 'upd' | 'chn' | 'rct' }
 >;
 
 /**
@@ -241,4 +262,15 @@ export interface StreamUpdateEvent {
 export interface StreamChannelEvent {
   workspaceId: string;
   channelId: string;
+}
+
+/**
+ * The `reaction` event of `GET /chat/stream`: a message's reactions
+ * changed. Ids only; the client refetches the message's reaction summary.
+ */
+export interface StreamReactionEvent {
+  workspaceId: string;
+  channelId: string;
+  messageId: string;
+  threadRootId: string | null;
 }

@@ -8,6 +8,11 @@ import { ChatDocumentRefService } from './chat-document-refs';
 import { ChatController } from './chat.controller';
 import { ChatHub } from './chat-hub';
 import { ChatMessageService } from './chat-message.service';
+import {
+  ChatEmojiController,
+  ChatReactionController,
+} from './chat-reactions.controller';
+import { ChatReactionService } from './chat-reactions';
 import { ChatStreamController } from './chat-stream.controller';
 import { ChatLiveController } from './chat-live.controller';
 import { ChatPresenceService } from './chat-presence.service';
@@ -27,7 +32,13 @@ import { ChatTypingService } from './chat-typing';
  */
 @Module({
   imports: [NotificationModule],
-  controllers: [ChatController, ChatStreamController, ChatLiveController],
+  controllers: [
+    ChatController,
+    ChatStreamController,
+    ChatLiveController,
+    ChatReactionController,
+    ChatEmojiController,
+  ],
   providers: [
     ChatAgentTaskTrigger,
     ChatBus,
@@ -37,6 +48,7 @@ import { ChatTypingService } from './chat-typing';
     ChatMessageService,
     ChatPresenceService,
     ChatTypingService,
+    ChatReactionService,
     PrismaService,
   ],
   exports: [ChatChannelService, ChatMessageService],

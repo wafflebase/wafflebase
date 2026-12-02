@@ -14,6 +14,18 @@ import { loadEnv, type Plugin, type Connect } from "vite";
 import { defineConfig } from "vitest/config";
 import { serviceWorker } from "./service-worker/plugin";
 
+/** The pinned `emojibase-data` version; see `emojibaseAssets`. */
+const emojibaseVersion = (
+  JSON.parse(
+    readFileSync(
+      createRequire(path.join(__dirname, "vite.config.ts")).resolve(
+        "emojibase-data/package.json",
+      ),
+      "utf-8",
+    ),
+  ) as { version: string }
+).version;
+
 const utilShimPath = path.resolve(__dirname, "./src/lib/util-shim.js");
 const assertShimPath = path.resolve(__dirname, "./src/lib/assert-shim.cjs");
 
@@ -158,6 +170,47 @@ function pdfjsAssets(): Plugin {
     writeBundle() {
       for (const m of mounts) {
         cpSync(m.dir, path.join(outDir, m.out), { recursive: true });
+      }
+    },
+  };
+}
+
+/**
+ * Self-hosts the emoji picker's dataset (docs/design/chat-reactions.md §
+ * The picker): `emojibase-data`'s English `data.json` and `messages.json`
+ * at `/emoji/<version>/en/`, the layout the picker library's
+ * `emojibaseUrl` expects. Served from the installed package in dev and
+ * copied into the build, so the picker makes no third-party request and the
+ * files are not JavaScript (outside the chunk gate). The version in the path
+ * busts caches on an upgrade, and matches the backend's allowlist pin.
+ */
+function emojibaseAssets(): Plugin {
+  const require = createRequire(path.join(__dirname, "vite.config.ts"));
+  const dir = path.join(
+    path.dirname(require.resolve("emojibase-data/package.json")),
+    "en",
+  );
+  const files = ["data.json", "messages.json"];
+  const prefix = `/emoji/${emojibaseVersion}/en/`;
+  let outDir = path.resolve(__dirname, "dist");
+  return {
+    name: "emojibase-assets",
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    configureServer(server) {
+      server.middlewares.use(((req, res, next) => {
+        const url = (req.url ?? "").split("?")[0];
+        const name = url.startsWith(prefix) ? url.slice(prefix.length) : "";
+        if (!files.includes(name)) return next();
+        res.setHeader("Content-Type", "application/json");
+        createReadStream(path.join(dir, name)).pipe(res);
+      }) as Connect.NextHandleFunction);
+    },
+    writeBundle() {
+      const out = path.join(outDir, "emoji", emojibaseVersion, "en");
+      for (const name of files) {
+        cpSync(path.join(dir, name), path.join(out, name), { recursive: true });
       }
     },
   };
@@ -326,6 +379,7 @@ export default defineConfig({
     gaSnippet(),
     antlr4tsAssertShim(),
     pdfjsAssets(),
+    emojibaseAssets(),
     // The offline app shell (docs/design/frontend.md § Offline app shell).
     serviceWorker(),
     react(),
@@ -397,6 +451,7 @@ export default defineConfig({
   define: {
     "process.env": {},
     __APP_VERSION__: JSON.stringify(rootPkg.version),
+    __EMOJIBASE_VERSION__: JSON.stringify(emojibaseVersion),
   },
   optimizeDeps: {
     esbuildOptions: {

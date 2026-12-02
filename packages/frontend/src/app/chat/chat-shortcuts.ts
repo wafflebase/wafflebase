@@ -74,6 +74,7 @@ export const CHAT_SHORTCUTS: ReadonlyArray<ShortcutItem> = [
   { category: "Composer", keys: ["Mod+Enter"], description: "Send, even inside a code block" },
   { category: "Composer", keys: ["@"], description: "Mention someone" },
   { category: "Composer", keys: ["↑"], description: "Edit your last message (in an empty box)" },
+  { category: "Composer", keys: ["Mod+Shift+\\"], description: "React to the last message" },
 
   { category: "Formatting", keys: ["Mod+B", "*bold*"], description: "Bold" },
   { category: "Formatting", keys: ["Mod+I", "_italic_"], description: "Italic" },
@@ -87,6 +88,7 @@ export const CHAT_SHORTCUTS: ReadonlyArray<ShortcutItem> = [
   { category: "Messages", keys: ["↑", "↓"], description: "Previous / next message" },
   { category: "Messages", keys: ["Home", "End"], description: "First / last message" },
   { category: "Messages", keys: ["Enter"], description: "Open the message's thread" },
+  { category: "Messages", keys: ["R"], description: "React to the message" },
   { category: "Messages", keys: ["Esc"], description: "Back to the composer; close a thread" },
 
   { category: "Help", keys: ["Mod+/"], description: "Show keyboard shortcuts" },

@@ -25,6 +25,7 @@ import {
   type MessageGroup,
 } from './group-messages';
 import { MessageGroupView } from './message-item';
+import { useReactToLastShortcut } from './react-shortcut';
 import {
   countNewSince,
   countsAsUnread,
@@ -493,6 +494,7 @@ export function Conversation({
     onActivate: openFromRow,
     onEscape: focusComposer,
   });
+  useReactToLastShortcut(composerRef, scrollRef);
 
   // The message open for editing. Owned here so ↑ in the empty composer
   // can open the reader's last message, and so closing an edit opened that
@@ -726,6 +728,7 @@ export function Conversation({
                       onOpenThread={onOpenThread}
                       onRetry={retrySend}
                       onDiscard={sender.discard}
+                      readOnly={!!channel?.archived}
                     />
                   </Fragment>
                 ))}

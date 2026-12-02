@@ -110,6 +110,9 @@ function setup(
     },
     notification: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     chatDocumentRef: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    chatMessageReaction: {
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
   };
   const prisma = {
     chatMessage: {
@@ -137,6 +140,8 @@ function setup(
       count: jest.fn().mockResolvedValue(personMembers),
     },
     $transaction: jest.fn((cb: (t: typeof tx) => unknown) => cb(tx)),
+    /** The reaction aggregate `toDtos` runs. */
+    $queryRaw: jest.fn().mockResolvedValue([]),
   };
   prisma.chatMessage.updateMany.mockImplementation(
     ({ data }: { data: { body: string } }) => {
@@ -255,6 +260,14 @@ describe('ChatMessageService', () => {
       expect(tx.notification.deleteMany).toHaveBeenCalled();
     });
 
+    it("deletes the message's reactions in its transaction", async () => {
+      const { service, tx } = setup();
+      await service.remove(AUTHOR, 'm1');
+      expect(tx.chatMessageReaction.deleteMany).toHaveBeenCalledWith({
+        where: { messageId: 'm1' },
+      });
+    });
+
     it('a delete that lost the race is 404 and recounts nothing', async () => {
       const { service, tx } = setup({
         message: {
@@ -352,6 +365,26 @@ describe('ChatMessageService', () => {
       } finally {
         warn.mockRestore();
       }
+    });
+
+    it("answers with the message's reactions, so the chips survive", async () => {
+      const { service, prisma } = setup();
+      prisma.$queryRaw.mockResolvedValue([
+        { messageId: 'm1', emoji: '👍', count: 1, me: false, userIds: [2] },
+      ]);
+      prisma.user.findMany.mockResolvedValue([
+        { id: 2, username: 'bob', photo: null, kind: 'person' },
+      ]);
+      await expect(service.edit(AUTHOR, 'm1', 'x')).resolves.toMatchObject({
+        reactions: [
+          {
+            emoji: '👍',
+            count: 1,
+            me: false,
+            users: [{ id: 2, username: 'bob', photo: null, kind: 'person' }],
+          },
+        ],
+      });
     });
 
     it('keeps the edit when the bell sync fails', async () => {
@@ -628,6 +661,30 @@ describe('ChatMessageService', () => {
         Record<string, unknown>,
       ];
       expect(arg.keepExisting).toBeUndefined();
+    });
+  });
+
+  describe('toDtos', () => {
+    it('reads no reactions for a deleted row and gives it none', async () => {
+      const { service, prisma } = setup();
+      const row = {
+        id: 'gone',
+        channelId: 'c1',
+        seq: 1n,
+        authorId: AUTHOR,
+        author: null,
+        body: '',
+        threadRootId: null,
+        alsoInChannel: false,
+        replyCount: 0,
+        lastReplyAt: null,
+        editedAt: null,
+        deletedAt: new Date(),
+        createdAt: new Date(),
+      };
+      const [dto] = await service.toDtos([row as never], AUTHOR);
+      expect(dto.reactions).toEqual([]);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
     });
   });
 });

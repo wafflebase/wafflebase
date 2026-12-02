@@ -16,6 +16,7 @@ import {
   lastSeqOf,
   markMessageDeleted,
   mergeMessages,
+  messageCacheKeys,
   parseStreamChannel,
   parseStreamMessage,
   parseStreamUpdate,
@@ -24,6 +25,8 @@ import {
 import { setChatConnection } from "./chat-connection";
 import { liveChatStreamUrl, liveStreamListeners } from "./chat-live-stream";
 import { refreshWindowRoot, rereadWindow } from "./window-refresh";
+import { parseStreamReaction } from "./reaction-cache";
+import { refreshReactions } from "./reaction-refresh";
 
 /** The channel whose conversation is on screen, if any. */
 export interface OpenChatChannel {
@@ -219,11 +222,7 @@ export async function refreshMessage(
   queryClient: QueryClient,
   e: StreamUpdateEvent,
 ): Promise<void> {
-  const keys = [
-    chatKeys.messages(e.channelId),
-    chatKeys.thread(e.threadRootId ?? e.messageId),
-    chatKeys.window(e.channelId),
-  ];
+  const keys = messageCacheKeys(e);
   // Nothing on screen holds it: skip the request.
   if (keys.every((key) => !queryClient.getQueryData(key))) return;
   // Two updates in a row (an edit, then a delete) race; only the latest
@@ -391,6 +390,11 @@ export function useChatStream(enabled: boolean): void {
       ["message", onMessage as EventListener],
       ["update", onUpdate as EventListener],
       ["channel", onChannel as EventListener],
+      // A reaction is not activity: no unread, no channel list, no reorder.
+      ["reaction", ((event: MessageEvent<string>) => {
+        const e = parseStreamReaction(event.data);
+        if (e) refreshReactions(queryClient, e);
+      }) as EventListener],
       ["error", (() => onError()) as EventListener],
       ...liveStreamListeners(),
     ];

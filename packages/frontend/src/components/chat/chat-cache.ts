@@ -31,7 +31,27 @@ export const chatKeys = {
    * that invalidates or re-reads the tail touches it.
    */
   window: (channelId: string) => ['chat', 'window', channelId] as const,
+  /** The reader's recently used emoji (docs/design/chat-reactions.md). */
+  emojiRecent: ['chat', 'emoji-recent'] as const,
 };
+
+/**
+ * Every cache that can hold a copy of one message: its channel log, and the
+ * thread it is in or heads. `refreshMessage`, reaction refreshes and the
+ * optimistic reaction toggle all patch through this one list.
+ */
+export function messageCacheKeys(e: {
+  channelId: string;
+  messageId: string;
+  threadRootId: string | null;
+}): (readonly string[])[] {
+  return [
+    chatKeys.messages(e.channelId),
+    chatKeys.thread(e.threadRootId ?? e.messageId),
+    // The detached window (chat-message-links.md) holds the same rows.
+    chatKeys.window(e.channelId),
+  ];
+}
 
 export interface ChatEventState {
   channels: ChannelSummary[];
@@ -152,7 +172,14 @@ export function markMessageDeleted(
 ): ChatMessageDto[] | undefined {
   if (!messages) return messages;
   return messages.map((m) =>
-    m.id === messageId ? { ...m, body: '', deleted: true } : m,
+    m.id === messageId
+      ? {
+          ...m,
+          body: '',
+          deleted: true,
+          ...(m.reactions ? { reactions: [] } : {}),
+        }
+      : m,
   );
 }
 

@@ -12,6 +12,7 @@ import { chatKeys, withPending } from "./chat-cache";
 import { Composer } from "./composer";
 import { groupMessages, lastOwnMessage } from "./group-messages";
 import { MessageGroupView } from "./message-item";
+import { useReactToLastShortcut } from "./react-shortcut";
 import { useArrivalAnnouncement } from "./use-arrival-announcement";
 import { useFlashMessage } from "./use-flash-message";
 import { useTooFarNotice } from "./use-too-far-notice";
@@ -188,6 +189,7 @@ export function ThreadView({
     [root, display],
   );
   const roving = useRovingMessages(scrollRef, ids);
+  useReactToLastShortcut(composerRef, scrollRef);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const editFromComposer = useRef(false);
@@ -222,6 +224,7 @@ export function ThreadView({
     onEditDone: endEdit,
     onRetry: retrySend,
     onDiscard: sender.discard,
+    readOnly: !!channel?.archived,
   };
 
   const refreshFailed = !!thread.error && !!thread.data?.length;

@@ -90,6 +90,22 @@ describe('chatStream', () => {
     });
   });
 
+  it('maps a reaction change to a reaction event with ids only', () => {
+    const h = harness();
+
+    h.hub.next({ t: 'rct', c: 'c1', w: 'w1', id: 'm9', r: null });
+
+    expect(h.seen[1]).toEqual({
+      type: 'reaction',
+      data: {
+        workspaceId: 'w1',
+        channelId: 'c1',
+        messageId: 'm9',
+        threadRootId: null,
+      },
+    });
+  });
+
   it('maps a channel metadata change to a channel event with ids only', () => {
     const h = harness();
 
