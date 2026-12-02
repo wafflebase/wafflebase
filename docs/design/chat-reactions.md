@@ -892,6 +892,71 @@ image is pinned by hand later):
   test were bypassed): the server answers `400` "Unknown emoji" and the
   toast says "That emoji isn't available yet."
 
+### R1/R2 as built
+
+Shipped on branch `chat-impl/reactions`; R3 and R4 are still to come.
+
+- **Routes live in their own controllers**, `ChatReactionController`
+  (`workspaces/:workspaceId/chat/messages/:messageId/reactions`) and
+  `ChatEmojiController` (`chat/emoji/recent`), in
+  `packages/backend/src/chat/chat-reactions.controller.ts`, not on
+  `ChatController`. The paths, guards and throttles are the ones above. The
+  service, the pipe and the batched aggregate are in `chat-reactions.ts`.
+- **The batched mapper** is `ChatMessageService.toDtos(rows: MessageRow[],
+  viewerId: number)`; `MessageRow` and `MESSAGE_INCLUDE` are exported, so
+  the chat-message-links `context` window reads its rows with
+  `MESSAGE_INCLUDE` and maps them through it. The aggregate itself is the
+  free function `reactionSummaries(prisma, messageIds, viewerId)`. The
+  five-user slice is written into the SQL as `[1:5]`: a bound parameter there
+  arrives as a bigint, which Postgres refuses as an array subscript.
+- **The allowlist** is read with `fs` from
+  `emojibase-data/en/compact.json` (the backend's CommonJS build has no
+  `resolveJsonModule`). `emojibase-data` is pinned to `18.0.0` in the
+  backend, the frontend and, as a devDependency for its tests, core; the
+  equality test is in `packages/core/test/emoji.test.ts` and checks all
+  three. The core module also exports `emojiKey`, `EMOJI_CODE_PATTERN` and
+  `MAX_EMOJI_CODE_POINTS`; `emojiFromCode` refuses a surrogate or a code
+  point past U+10FFFF as well as a malformed code.
+- **Data delivery took the copy step.** A Vite plugin (`emojibaseAssets` in
+  `packages/frontend/vite.config.ts`) serves `data.json` and
+  `messages.json` from the installed package in dev and copies them to
+  `dist/emoji/<version>/en/`, the layout `frimousse`'s `emojibaseUrl`
+  wants. The version in the path, not a content hash, busts caches;
+  `__EMOJIBASE_VERSION__` is a build-time define.
+- **Spike results for `frimousse` 0.4.0.** Self-hosting through
+  `emojibaseUrl` works, and the library keeps its emoji-version and
+  country-flag filtering that way (a custom `resolveEmojiData` would lose
+  it). Its list is a `role="grid"` of `gridcell`s with `aria-selected`, but
+  the search box does not own it through `aria-activedescendant`; the
+  wrapper adds `aria-controls` to the search and makes the footer that names
+  the active emoji an `aria-live="polite"` region, so arrows are heard while
+  focus stays in the box. Screen-reader passes on VoiceOver/NVDA are still
+  owed by the browser lane.
+- **The lazy boundary** is `emoji-picker-loader.ts` (the one dynamic
+  `import("./emoji-picker")`, plus `warmEmojiPicker`); `reaction-picker.tsx`
+  is the popover / bottom-sheet shell around it. A unit test scans
+  `components/chat` and fails if anything else imports the picker or
+  `frimousse` statically.
+- **Skin tone** is one button that cycles none → five tones, not a menu,
+  stored under `wafflebase.chat.skinTone`.
+- **Frontend files.** State per line: `use-line-reactions.ts`; drawing:
+  `message-reactions.tsx` (hover-bar buttons, chip row, picker, touch-sheet
+  row) and `reaction-row.tsx` (chips, "who reacted"); cache helpers:
+  `reaction-cache.ts`; the stream refresh: `reaction-refresh.ts`; the
+  optimistic toggle: `use-reactions.ts`; keys: `react-shortcut.ts`.
+  `messageCacheKeys` is in `chat-cache.ts` and `refreshMessage` uses it; the
+  chat-message-links window key joins it there.
+- **Who reacted** opens from "View reactions" in More actions and the touch
+  sheet, a right-click on a chip, or a long-press on a chip (whose touches
+  stop at the chip, so the row's own hold stays out).
+- **Mod+Shift+\\** is a document-level listener that acts only when the key
+  comes from inside the view's composer, and opens the picker on the newest
+  row marked `data-can-react` (so a pending send at the tail is skipped).
+- **Chip motion** plays only for an emoji that appeared after the line
+  mounted, so opening a channel does not set every chip moving.
+- **Chunk budget.** One new lazy chunk, `emoji-picker` (30 kB raw); see
+  `maxChunkCountChatReactionsReason` in `harness.config.json`.
+
 ## Risks and Mitigation
 
 - **A hot message serializes on its row lock.** Every add takes
