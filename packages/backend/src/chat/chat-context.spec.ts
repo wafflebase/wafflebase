@@ -30,9 +30,9 @@ describe('exactlyOneAnchor', () => {
   });
 
   it('ignores thread and limit when counting anchors', () => {
-    expect(exactlyOneAnchor({ message: 'm1', thread: 't', limit: 3 }).kind).toBe(
-      'message',
-    );
+    expect(
+      exactlyOneAnchor({ message: 'm1', thread: 't', limit: 3 }).kind,
+    ).toBe('message');
   });
 });
 

@@ -167,7 +167,8 @@ describeDb('Chat context windows', () => {
   it('flags the ends exactly, by the spare row', async () => {
     const { owner, ids, url } = await seed(9);
     // limit 5: 2 older + anchor + 2 newer. Anchor seq 3 has exactly 2 older.
-    let body = (await as(owner)(`${url}?message=${ids[2]}&limit=5`)).body as Ctx;
+    let body = (await as(owner)(`${url}?message=${ids[2]}&limit=5`))
+      .body as Ctx;
     expect(seqs(body)).toEqual([1, 2, 3, 4, 5]);
     expect(body.hasOlder).toBe(false);
     expect(body.hasNewer).toBe(true);
@@ -227,7 +228,9 @@ describeDb('Chat context windows', () => {
       expect(res.status).toBe(404);
       expect(res.body.message).toBe('Message not found');
     }
-    const thread = await as(owner)(`${url}?message=${ids[3]}&thread=${ids[3]}x`);
+    const thread = await as(owner)(
+      `${url}?message=${ids[3]}&thread=${ids[3]}x`,
+    );
     expect(thread.status).toBe(404);
     expect(thread.body.message).toBe('Thread not found');
   });

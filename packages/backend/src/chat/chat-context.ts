@@ -30,11 +30,11 @@ export function exactlyOneAnchor(query: ContextQuery): ContextAnchor {
     (v) => v !== undefined,
   );
   if (given.length !== 1) {
-    throw new BadRequestException(
-      'Give exactly one of message, around or at',
-    );
+    throw new BadRequestException('Give exactly one of message, around or at');
   }
-  if (query.message !== undefined) return { kind: 'message', id: query.message };
+  if (query.message !== undefined) {
+    return { kind: 'message', id: query.message };
+  }
   if (query.around !== undefined) return { kind: 'around', seq: query.around };
   const at = new Date(query.at!);
   if (Number.isNaN(at.getTime())) {

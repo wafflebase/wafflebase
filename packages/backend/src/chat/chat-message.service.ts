@@ -416,7 +416,11 @@ export class ChatMessageService {
         };
       } else {
         anchorSeq = row.seq;
-        found = { messageId: row.id, threadRootId: null, targetSeq: Number(row.seq) };
+        found = {
+          messageId: row.id,
+          threadRootId: null,
+          targetSeq: Number(row.seq),
+        };
       }
     } else if (anchor.kind === 'around') {
       anchorSeq = BigInt(anchor.seq);
