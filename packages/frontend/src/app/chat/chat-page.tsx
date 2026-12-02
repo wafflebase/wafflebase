@@ -16,7 +16,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   IconArchive,
   IconArchiveOff,
-  IconCalendar,
+  IconCalendarEvent,
   IconChevronLeft,
   IconDots,
   IconHash,
@@ -535,7 +535,7 @@ export default function ChatPage() {
                         <DropdownMenuItem
                           onSelect={() => setDatePickerSignal((n) => n + 1)}
                         >
-                          <IconCalendar />
+                          <IconCalendarEvent />
                           Jump to date…
                         </DropdownMenuItem>
                         {menu.any && <DropdownMenuSeparator />}
