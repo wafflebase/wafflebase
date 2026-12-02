@@ -70,10 +70,12 @@ export const CHAT_SHORTCUTS: ReadonlyArray<ShortcutItem> = [
   { category: "Composer", keys: ["Shift+Enter"], description: "New line" },
   { category: "Composer", keys: ["@"], description: "Mention someone" },
   { category: "Composer", keys: ["↑"], description: "Edit your last message (in an empty box)" },
+  { category: "Composer", keys: ["Mod+Shift+\\"], description: "React to the last message" },
 
   { category: "Messages", keys: ["↑", "↓"], description: "Previous / next message" },
   { category: "Messages", keys: ["Home", "End"], description: "First / last message" },
   { category: "Messages", keys: ["Enter"], description: "Open the message's thread" },
+  { category: "Messages", keys: ["R"], description: "React to the message" },
   { category: "Messages", keys: ["Esc"], description: "Back to the composer; close a thread" },
 
   { category: "Help", keys: ["Mod+/"], description: "Show keyboard shortcuts" },
