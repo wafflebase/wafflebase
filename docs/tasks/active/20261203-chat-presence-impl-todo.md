@@ -18,8 +18,9 @@ sibling designs).
   members dialog / member picker, Away toggle in the account menu
 - [x] Tests: backend unit + DB e2e (`test/chat-presence.e2e-spec.ts`),
   frontend unit (`tests/components/chat/chat-presence.test.tsx`)
-- [ ] Integrator: run `broadcastsIn` on `maskChatCode(body)` after
-  chat-markdown lands
+- [x] Integrator: run `broadcastsIn` on `maskChatCode(body)` after
+  chat-markdown lands. Done in the integration merge (7d92a6e94):
+  `broadcastsIn` reads `chatMentionIds`, which skips code.
 - [ ] Browser lane (two contexts) from § Testing — not written here
 
 ## Review

@@ -6,14 +6,15 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 688
+Total archived tasks: 689
 
-## 2026/12 (2 tasks)
+## 2026/12 (3 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
 | account deletion (2026-12-02) | [20261202-account-deletion-todo.md](./2026/12/20261202-account-deletion-todo.md) | [20261202-account-deletion-lessons.md](./2026/12/20261202-account-deletion-lessons.md) |
 | app store readiness (2026-12-02) | [20261202-app-store-readiness-todo.md](./2026/12/20261202-app-store-readiness-todo.md) | [20261202-app-store-readiness-lessons.md](./2026/12/20261202-app-store-readiness-lessons.md) |
+| chat gap designs (2026-12-02) | [20261202-chat-gap-designs-todo.md](./2026/12/20261202-chat-gap-designs-todo.md) | [20261202-chat-gap-designs-lessons.md](./2026/12/20261202-chat-gap-designs-lessons.md) |
 
 ## 2026/11 (56 tasks)
 

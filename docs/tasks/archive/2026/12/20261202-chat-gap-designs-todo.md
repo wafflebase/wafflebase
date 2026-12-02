@@ -38,7 +38,9 @@ cross-checked for conflicts on shared files and stream events.
         its 277 chunk bump dropped (the icon fold keeps 276)
 - [x] Integration e2e on a scratch DB: chat/notification/bots 160/160
 - [x] verify:self: chunk cap (icon fold), entropy (package-file refs)
-- [ ] Browser check + phone Before→After, /self-review, PR
+- [x] Browser check (desktop + phone) and phone Before→After pairs
+- [x] /self-review, 3 rounds (fixes logged in the lessons file)
+- [x] PR #1227 — CI green
 
 ## Review
 
