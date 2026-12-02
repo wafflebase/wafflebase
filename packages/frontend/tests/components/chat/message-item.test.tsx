@@ -3,9 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessageDto } from "@/api/chat";
 import { MessageGroupView } from "@/components/chat/message-item";
 
+const { editMutate } = vi.hoisted(() => ({ editMutate: vi.fn() }));
 vi.mock("@/components/chat/use-chat", () => ({
   useDeleteMessage: () => ({ mutate: vi.fn(), isPending: false }),
-  useEditMessage: () => ({ mutate: vi.fn(), isPending: false }),
+  useEditMessage: () => ({ mutate: editMutate, isPending: false }),
 }));
 
 const msg = (over: Partial<ChatMessageDto> = {}): ChatMessageDto => ({
@@ -283,6 +284,50 @@ describe("EditBox", () => {
     // Ten characters shorter, it fits as saved.
     fireEvent.change(box, { target: { value: `${prefix.slice(10)} @minji ` } });
     expect(save).toBeEnabled();
+  });
+
+  it("keeps Enter a newline in an open fence; Mod+Enter saves", () => {
+    editMutate.mockClear();
+    render(
+      <ol>
+        <MessageGroupView
+          group={{ author: msg().author, first: msg(), rest: [] }}
+          workspaceId="w1"
+          me={1}
+          editingId="m1"
+          onEdit={vi.fn()}
+        />
+      </ol>,
+    );
+    const box = screen.getByRole("textbox", { name: "Edit message" });
+    fireEvent.change(box, { target: { value: "```\nnpm i" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(editMutate).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    expect(editMutate).toHaveBeenCalledWith(
+      { messageId: "m1", body: "```\nnpm i" },
+      expect.anything(),
+    );
+  });
+
+  it("wraps the selection on Mod+B", () => {
+    render(
+      <ol>
+        <MessageGroupView
+          group={{ author: msg().author, first: msg(), rest: [] }}
+          workspaceId="w1"
+          me={1}
+          editingId="m1"
+          onEdit={vi.fn()}
+        />
+      </ol>,
+    );
+    const box = screen.getByRole("textbox", {
+      name: "Edit message",
+    }) as HTMLTextAreaElement;
+    box.setSelectionRange(0, 2);
+    fireEvent.keyDown(box, { key: "b", code: "KeyB", metaKey: true });
+    expect(box).toHaveValue("*Q4* planning starts Monday");
   });
 });
 

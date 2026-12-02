@@ -214,6 +214,14 @@ function manualChunks(id: string): string | undefined {
   // `@wafflebase/core`, which is fine while core is small; an engine-only
   // subpath added later (e.g. `/ooxml`) belongs in its engine's chunk, not
   // here, or it becomes eager on every route.
+  //
+  // `chat-markdown` is such a subpath: only the lazily loaded chat UI (and,
+  // for its mention-token grammar, the lazy comment surfaces) reach it, so
+  // it is left to Rollup to place with them (docs/design/chat-markdown.md
+  // § Parser).
+  if (normalizedId.includes("/packages/core/dist/chat-markdown/")) {
+    return undefined;
+  }
   if (
     normalizedId.includes("node_modules/@tanstack") ||
     normalizedId.includes("node_modules/react-router") ||

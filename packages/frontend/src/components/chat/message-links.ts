@@ -1,13 +1,11 @@
 import type { ChatMessageDto } from "@/api/chat";
-import { parseMentionBody } from "@/components/comments/mentions";
+import { chatMentionIds } from "@wafflebase/core/chat-markdown";
 
 import { routerBasename } from "./document-link";
 
-/** Whether a body mentions user `me`. */
+/** Whether a body mentions user `me` (outside code, as the server reads it). */
 export function mentionsUser(body: string, me: number): boolean {
-  return parseMentionBody(body).some(
-    (s) => s.type === "mention" && s.userId === String(me),
-  );
+  return chatMentionIds(body).includes(String(me));
 }
 
 /**

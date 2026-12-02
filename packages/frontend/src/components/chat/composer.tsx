@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { IconSend } from "@tabler/icons-react";
+import { caretInOpenFence } from "@wafflebase/core/chat-markdown";
 
 import { CHAT_BODY_MAX } from "@/api/chat";
 import { unansweredBotNotices } from "@/app/workspaces/bots/bot-status";
@@ -15,7 +16,9 @@ import type { MentionMember } from "@/components/comments/components/CommentComp
 import { extractMentionedUserIds } from "@/components/comments/mentions";
 import { isCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { cn } from "@/lib/utils";
+import { isMac } from "@/components/text-formatting/platform";
 import { draftStore } from "./draft-store";
+import { applyFormatKey, enterSends } from "./markdown-keys";
 import { useMentionAutocomplete } from "./use-mention-autocomplete";
 
 const MAX_TEXTAREA_HEIGHT_PX = 200;
@@ -53,8 +56,10 @@ interface ComposerProps {
 
 /**
  * The chat message box. Enter sends and Shift+Enter breaks the line, as every
- * chat app does; an Enter that confirms an IME composition (Korean, Japanese,
- * Chinese input) is the IME's and never sends. `@` opens the member
+ * chat app does; inside an open code fence Enter is a newline and Mod+Enter
+ * sends. An Enter that confirms an IME composition (Korean, Japanese,
+ * Chinese input) is the IME's and never sends. Mod+B / I / Shift+X / E wrap
+ * the selection in markdown markers. `@` opens the member
  * autocomplete, and picked mentions are tokenized on send exactly as the
  * comment composer does. The draft is kept per channel in `sessionStorage`.
  *
@@ -78,6 +83,8 @@ export function Composer({
   const [body, setBody] = useState(() => draftStore.get(userId, channelId));
   const [sending, setSending] = useState(false);
   const [focused, setFocused] = useState(false);
+  // Where the caret is, for the hint: Enter means a newline in a code fence.
+  const [caret, setCaret] = useState<number | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const update = (value: string) => setBody(value);
@@ -86,7 +93,10 @@ export function Composer({
   const trimmed = body.trim();
 
   const handleKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (applyFormatKey(e, update)) return;
     if (e.key === "Enter" && !e.shiftKey) {
+      // In an open code fence a plain Enter is a newline; Mod+Enter sends.
+      if (!enterSends(e)) return;
       e.preventDefault();
       void send();
       return;
@@ -199,6 +209,7 @@ export function Composer({
   // Shift+Enter is invisible until explained; a touch keyboard has its own
   // return key, so the hint is for fine pointers only.
   const showHint = focused && !!trimmed && !disabled && !tooLong;
+  const inFence = caretInOpenFence(body, Math.min(caret ?? body.length, body.length));
   const hasFooterContent = !!disabledReason || tooLong || !!footer;
 
   return (
@@ -223,6 +234,7 @@ export function Composer({
           {...mention.inputProps}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           disabled={disabled}
           rows={1}
           placeholder={placeholder}
@@ -275,7 +287,9 @@ export function Composer({
               !showHint && "invisible",
             )}
           >
-            Enter to send · Shift+Enter for new line
+            {inFence
+              ? `Enter for new line in code · ${isMac ? "⌘" : "Ctrl+"}Enter to send`
+              : "Enter to send · Shift+Enter for new line"}
           </span>
         )}
         {footer}

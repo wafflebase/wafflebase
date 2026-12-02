@@ -105,6 +105,99 @@ describe("MessageBody", () => {
     expect(screen.getByRole("link")).toHaveAttribute("tabindex", "-1");
   });
 
+  describe("markdown", () => {
+    it("renders Slack-style formatting with semantic elements", () => {
+      const { container } = render(
+        <MessageBody body={"*bold* _it_ ~gone~ `x`\n## Plan"} />,
+      );
+      expect(container.querySelector("strong")).toHaveTextContent("bold");
+      expect(container.querySelector("em")).toHaveTextContent("it");
+      expect(container.querySelector("s")).toHaveTextContent("gone");
+      expect(container.querySelector("code")).toHaveTextContent("x");
+      const strongs = container.querySelectorAll("strong");
+      expect(strongs[strongs.length - 1]).toHaveTextContent("Plan");
+      expect(container.querySelector("h1, h2, h3")).toBeNull();
+      expect(container.textContent).not.toContain("*");
+    });
+
+    it("renders lists, quotes and code blocks in a div root", () => {
+      const { container } = render(
+        <MessageBody body={"> quoted\n- a\n  - b\n3. c\n```ts\nconst a = 1\n```"} />,
+      );
+      const root = container.firstElementChild!;
+      expect(root.tagName).toBe("DIV");
+      expect(container.querySelector("blockquote")).toHaveTextContent("quoted");
+      expect(container.querySelectorAll("ul li")).toHaveLength(2);
+      expect(container.querySelector("ol")).toHaveAttribute("start", "3");
+      const pre = screen.getByLabelText("Code, ts");
+      expect(pre.tagName).toBe("PRE");
+      expect(pre).toHaveTextContent("const a = 1");
+      expect(container.querySelector("p pre, p ul, p blockquote")).toBeNull();
+    });
+
+    it("shows a mention inside code as text", () => {
+      const { container } = render(<MessageBody body="`@[kim](7)`" />);
+      expect(container.querySelector("[data-mention-user-id]")).toBeNull();
+      expect(container.querySelector("code")).toHaveTextContent("@[kim](7)");
+    });
+
+    it("shows an external named link's host beside its label", () => {
+      render(<MessageBody body="[docs](https://evil.test/a)" />);
+      const link = screen.getByRole("link");
+      expect(link).toHaveTextContent("docs");
+      expect(link).toHaveAttribute("href", "https://evil.test/a");
+      expect(link).toHaveAttribute("title", "https://evil.test/a");
+      expect(link.parentElement).toHaveTextContent("docs · evil.test");
+    });
+
+    it("never renders HTML", async () => {
+      const fs = await import("node:fs");
+      const path = await import("node:path");
+      const dir = path.resolve(__dirname, "../../../src/components/chat");
+      for (const file of fs.readdirSync(dir)) {
+        if (!/\.tsx?$/.test(file)) continue;
+        const source = fs.readFileSync(path.join(dir, file), "utf8");
+        expect(source, file).not.toMatch(/dangerouslySetInnerHTML|innerHTML/);
+      }
+    });
+
+    it("copies a code block without its fences", async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText },
+      });
+      render(<MessageBody body={"```sh\nnpm i\nnpm t\n```"} />);
+      fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
+      expect(writeText).toHaveBeenCalledWith("npm i\nnpm t");
+    });
+
+    it("keeps code blocks and their copy button out of the tab order when asked", () => {
+      render(<MessageBody body={"```\nx\n```"} tabbable={false} />);
+      expect(screen.getByLabelText("Code")).toHaveAttribute("tabindex", "-1");
+      expect(screen.getByRole("button", { name: "Copy code" })).toHaveAttribute(
+        "tabindex",
+        "-1",
+      );
+    });
+
+    it("places the suffix at the end of a trailing paragraph", () => {
+      const { container } = render(
+        <MessageBody body="*hi*" suffix={<span>(edited)</span>} />,
+      );
+      expect(container.querySelector("p")).toHaveTextContent("hi (edited)");
+    });
+
+    it("places the suffix on its own line after a trailing block", () => {
+      const { container } = render(
+        <MessageBody body={"```\nx\n```"} suffix={<span>(edited)</span>} />,
+      );
+      const suffix = screen.getByText("(edited)");
+      expect(container.querySelector("pre")).not.toContainElement(suffix);
+      expect(suffix.closest("p")).not.toBeNull();
+    });
+  });
+
   describe("long bodies", () => {
     const saved = {
       scroll: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight"),
@@ -133,6 +226,37 @@ describe("MessageBody", () => {
       fireEvent.click(more);
       expect(p.className).not.toMatch(/line-clamp/);
       expect(screen.getByRole("button", { name: "Show less" })).toBeInTheDocument();
+    });
+
+    it("clamps a body with blocks by height, not line-clamp", () => {
+      Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+        configurable: true,
+        get: () => 600,
+      });
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+        configurable: true,
+        get: () => 240,
+      });
+      const body = `\`\`\`\n${Array.from({ length: 30 }, (_, i) => `line ${i}`).join("\n")}\n\`\`\``;
+      const { container } = render(<MessageBody body={body} />);
+      const root = container.firstElementChild!;
+      expect(root.className).toMatch(/max-h-60/);
+      expect(root.className).not.toMatch(/line-clamp/);
+      fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+      expect(root.className).not.toMatch(/max-h-60/);
+    });
+
+    it("measures a short but tall code block", () => {
+      Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+        configurable: true,
+        get: () => 600,
+      });
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+        configurable: true,
+        get: () => 240,
+      });
+      render(<MessageBody body={"```\na\nb\nc\nd\ne\nf\ng\n```\n```\nh\n```"} />);
+      expect(screen.getByRole("button", { name: "Show more" })).toBeInTheDocument();
     });
 
     it("leaves a short body alone", () => {
@@ -268,6 +392,29 @@ describe("MessageBody", () => {
       const [a, b] = screen.getAllByRole("link");
       expect(a).not.toHaveAttribute("data-document-card");
       expect(b).toHaveAttribute("data-document-card", ID);
+    });
+
+    it("cards a link in a list item, a quote and bold text", () => {
+      const url = `${window.location.origin}/s/${ID}`;
+      for (const body of [`- see ${url}`, `> see ${url}`, `*${url}*`]) {
+        const { container } = renderRouted(body);
+        expect(screen.getByRole("link")).toHaveAttribute("data-document-card", ID);
+        expect(container.textContent).not.toContain("*");
+        cleanup();
+      }
+    });
+
+    it("cards a named link to a resolved document and drops its label", () => {
+      renderRouted(`[my label](${window.location.origin}/s/${ID})`);
+      const card = screen.getByRole("link");
+      expect(card).toHaveAttribute("data-document-card", ID);
+      expect(card).toHaveTextContent("Q4 budget");
+      expect(screen.queryByText("my label")).toBeNull();
+    });
+
+    it("never cards a link inside code", () => {
+      renderRouted(`\`${window.location.origin}/s/${ID}\``);
+      expect(screen.queryByRole("link")).toBeNull();
     });
 
     it("does not card another origin's link even when the id matches", () => {

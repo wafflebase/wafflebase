@@ -1,6 +1,6 @@
 import {
-  Fragment,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type MouseEvent,
@@ -11,14 +11,18 @@ import {
   useInRouterContext,
   useNavigate,
 } from "react-router-dom";
+import { DOCUMENT_ROUTE_LETTERS } from "@wafflebase/core/document-link";
 import {
-  DOCUMENT_PATH_SOURCE,
-  DOCUMENT_ROUTE_LETTERS,
-} from "@wafflebase/core/document-link";
+  blocksLinks,
+  parseChatMarkdown,
+  type Block,
+  type Inline,
+  type ListBlock,
+} from "@wafflebase/core/chat-markdown";
 import type { ChatDocumentRefDto } from "@/api/chat";
 import { typeMeta } from "@/app/documents/document-type-meta";
-import { parseMentionBody } from "@/components/comments/mentions";
 import { cn } from "@/lib/utils";
+import { CodeBlock } from "./code-block";
 import {
   anchorLabel,
   buildDocumentPath,
@@ -26,23 +30,6 @@ import {
   parseDocumentLink,
   routerBasename,
 } from "./document-link";
-
-// A bare http(s) URL, or a root-relative document path standing on its own
-// (`/s/<id>`), which the server also reads as a card — by the same grammar,
-// `@wafflebase/core/document-link`. Trailing sentence punctuation is trimmed
-// off below, so "see https://x.test/a." links `https://x.test/a`, not the
-// period.
-//
-// The path's left boundary is captured (`lead`) rather than asserted with a
-// lookbehind: lookbehind is a SyntaxError before Safari 16.4, below the
-// build's browser floor, and this pattern is built at module scope, so one
-// would take the whole chat chunk down with it. `bodyLinks` steps over the
-// captured character. A lookahead is fine everywhere.
-const URL_RE = new RegExp(
-  `https?://[^\\s<>"]+|(?<lead>^|[\\s(<])${DOCUMENT_PATH_SOURCE}(?![0-9A-Za-z-])(?:[?#][^\\s<>"]*)?`,
-  "g",
-);
-const TRAILING_PUNCTUATION = /[.,!?;:'")\]]+$/;
 
 /** Bodies collapse past this many lines behind "Show more". */
 const COLLAPSED_LINES = 12;
@@ -82,9 +69,12 @@ function isSameOrigin(url: string): boolean {
 function InAppLink({
   url,
   tabIndex,
+  label,
 }: {
   url: string;
   tabIndex?: number;
+  /** A named link's label, shown instead of the URL (then its tooltip). */
+  label?: string;
 }) {
   const navigate = useNavigate();
   // Cut off the basename, so `/app/w/1/chat` navigates to `/w/1/chat`.
@@ -102,8 +92,14 @@ function InAppLink({
     navigate(`${path}${target.search}${target.hash}`);
   };
   return (
-    <a href={url} onClick={onClick} tabIndex={tabIndex} className={LINK_CLASS}>
-      {url}
+    <a
+      href={url}
+      onClick={onClick}
+      tabIndex={tabIndex}
+      title={label === undefined ? undefined : url}
+      className={LINK_CLASS}
+    >
+      {label ?? url}
     </a>
   );
 }
@@ -129,6 +125,60 @@ function BodyLink({ url, tabIndex }: { url: string; tabIndex?: number }) {
     >
       {url}
     </a>
+  );
+}
+
+/** `https://evil.test/a` → `evil.test`; the raw URL when it does not parse. */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * A `[label](url)` link: the label, with the full URL as its tooltip. An
+ * external one is followed by its real host (`docs · evil.test`) so a label
+ * cannot pose as another site; this app's own links show the label only. A
+ * root-relative document path is this app's own.
+ */
+function NamedLink({
+  url,
+  label,
+  tabIndex,
+}: {
+  url: string;
+  label: string;
+  tabIndex?: number;
+}) {
+  const routed = useInRouterContext();
+  const href = url.startsWith("/")
+    ? `${window.location.origin}${routerBasename()}${url}`
+    : url;
+  if (isSameOrigin(href)) {
+    return routed ? (
+      <InAppLink url={href} tabIndex={tabIndex} label={label} />
+    ) : (
+      <a href={href} title={href} tabIndex={tabIndex} className={LINK_CLASS}>
+        {label}
+      </a>
+    );
+  }
+  return (
+    <>
+      <a
+        href={href}
+        title={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        tabIndex={tabIndex}
+        className={LINK_CLASS}
+      >
+        {label}
+      </a>
+      <span className="text-muted-foreground"> · {hostOf(href)}</span>
+    </>
   );
 }
 
@@ -195,26 +245,18 @@ function DocumentCard({
   );
 }
 
-interface LinkContext {
+
+interface RenderContext {
   tabIndex: number | undefined;
+  tabbable: boolean;
   refs: ReadonlyMap<string, ChatDocumentRefDto>;
   channelId?: string;
+  /** The reader's id as tokens carry it: their mention is marked as theirs. */
+  self: string | null;
   /** Per document, which of its links (in body order) renders as the card. */
   cardAt: ReadonlyMap<string, number>;
   /** Per document, how many of its links have been rendered so far. */
   seen: Map<string, number>;
-}
-
-/** The links in `text`, trailing sentence punctuation trimmed off. */
-function* bodyLinks(text: string): Generator<{ start: number; url: string }> {
-  for (const match of text.matchAll(URL_RE)) {
-    // The boundary character before a bare path is matched, not part of it.
-    const lead = match.groups?.lead?.length ?? 0;
-    let url = match[0].slice(lead);
-    const trailing = TRAILING_PUNCTUATION.exec(url)?.[0] ?? "";
-    if (trailing) url = url.slice(0, -trailing.length);
-    yield { start: (match.index ?? 0) + lead, url };
-  }
 }
 
 /** Key-order-insensitive JSON, since a stored anchor comes back from jsonb. */
@@ -237,70 +279,213 @@ function canonical(value: unknown): string {
  * the first's place. The card goes on the first link whose own `?at=`
  * decodes to the stored anchor, else (the stored one matching none) on the
  * first link; the rest stay plain links to where they say.
+ *
+ * `links` are the body's links outside code in body order (`blocksLinks`),
+ * the same list the server reads refs from, so a card never appears for
+ * text that renders unlinked.
  */
 function pickCards(
-  texts: string[],
+  links: ReadonlyArray<{ url: string }>,
   refs: ReadonlyMap<string, ChatDocumentRefDto>,
 ): Map<string, number> {
   const counts = new Map<string, number>();
   const matched = new Map<string, number>();
-  for (const text of texts) {
-    for (const { url } of bodyLinks(text)) {
-      const doc = parseDocumentLink(url);
-      const docRef = doc ? refs.get(doc.documentId) : undefined;
-      if (!doc || !docRef) continue;
-      const index = counts.get(doc.documentId) ?? 0;
-      counts.set(doc.documentId, index + 1);
-      if (
-        !matched.has(doc.documentId) &&
-        canonical(decodeAnchor(doc.at, docRef.type)) === canonical(docRef.anchor)
-      ) {
-        matched.set(doc.documentId, index);
-      }
+  for (const { url } of links) {
+    const doc = parseDocumentLink(url);
+    const docRef = doc ? refs.get(doc.documentId) : undefined;
+    if (!doc || !docRef) continue;
+    const index = counts.get(doc.documentId) ?? 0;
+    counts.set(doc.documentId, index + 1);
+    if (
+      !matched.has(doc.documentId) &&
+      canonical(decodeAnchor(doc.at, docRef.type)) === canonical(docRef.anchor)
+    ) {
+      matched.set(doc.documentId, index);
     }
   }
   return new Map([...counts.keys()].map((id) => [id, matched.get(id) ?? 0]));
 }
 
-function linkify(
-  text: string,
-  keyPrefix: string,
-  ctx: LinkContext,
+/** The card for `url` if it is the chosen link to a referenced document. */
+function cardFor(url: string, key: string, ctx: RenderContext): ReactNode {
+  const doc = parseDocumentLink(url);
+  const docRef = doc ? ctx.refs.get(doc.documentId) : undefined;
+  if (!doc || !docRef) return null;
+  const index = ctx.seen.get(doc.documentId) ?? 0;
+  ctx.seen.set(doc.documentId, index + 1);
+  if (ctx.cardAt.get(doc.documentId) !== index) return null;
+  return (
+    <DocumentCard
+      key={key}
+      url={url}
+      docRef={docRef}
+      channelId={ctx.channelId}
+      tabIndex={ctx.tabIndex}
+    />
+  );
+}
+
+/**
+ * React nodes for inlines. Built by plain calls, in body order, never
+ * through child components: `ctx.seen` counts links as they are drawn, and
+ * that order must be the order `pickCards` counted them in.
+ */
+function renderInlines(
+  inlines: Inline[],
+  prefix: string,
+  ctx: RenderContext,
 ): ReactNode[] {
-  const out: ReactNode[] = [];
-  let last = 0;
-  for (const { start, url } of bodyLinks(text)) {
-    if (start > last) out.push(text.slice(last, start));
-    const key = `${keyPrefix}-${start}`;
-    const doc = parseDocumentLink(url);
-    const docRef = doc ? ctx.refs.get(doc.documentId) : undefined;
-    let isCard = false;
-    if (doc && docRef) {
-      const index = ctx.seen.get(doc.documentId) ?? 0;
-      ctx.seen.set(doc.documentId, index + 1);
-      isCard = ctx.cardAt.get(doc.documentId) === index;
+  return inlines.map((node, i) => {
+    const key = `${prefix}.${i}`;
+    switch (node.t) {
+      case "text":
+        return node.v;
+      case "code":
+        return (
+          <code
+            key={key}
+            className="rounded-sm border border-border bg-muted px-1 font-mono"
+          >
+            {node.v}
+          </code>
+        );
+      case "mention":
+        return (
+          <span
+            key={key}
+            data-mention-user-id={node.userId}
+            data-mention-self={node.userId === ctx.self || undefined}
+            title={node.username}
+            className={cn(
+              "rounded-sm px-0.5 font-medium",
+              node.userId === ctx.self
+                ? "bg-selected text-selected-foreground"
+                : "bg-muted text-foreground",
+            )}
+          >
+            @{node.username}
+          </span>
+        );
+      case "link": {
+        const card = cardFor(node.url, key, ctx);
+        if (card) return card;
+        // A bare path names no document here, or is a second link to a
+        // carded one: it stays text.
+        if (node.url.startsWith("/")) return node.url;
+        return <BodyLink key={key} url={node.url} tabIndex={ctx.tabIndex} />;
+      }
+      case "named":
+        // The card's title is server truth; the label is the sender's claim.
+        return (
+          cardFor(node.url, key, ctx) ?? (
+            <NamedLink
+              key={key}
+              url={node.url}
+              label={node.label}
+              tabIndex={ctx.tabIndex}
+            />
+          )
+        );
+      case "strong":
+        return (
+          <strong key={key} className="font-semibold">
+            {renderInlines(node.c, key, ctx)}
+          </strong>
+        );
+      case "em":
+        return (
+          <em key={key} className="italic">
+            {renderInlines(node.c, key, ctx)}
+          </em>
+        );
+      case "strike":
+        return (
+          <s key={key} className="line-through">
+            {renderInlines(node.c, key, ctx)}
+          </s>
+        );
     }
-    if (isCard && docRef) {
-      out.push(
-        <DocumentCard
-          key={key}
-          url={url}
-          docRef={docRef}
-          channelId={ctx.channelId}
-          tabIndex={ctx.tabIndex}
-        />,
+  });
+}
+
+const TEXT_CLASS = "whitespace-pre-wrap break-words";
+
+function renderList(
+  list: ListBlock,
+  key: string,
+  depth: number,
+  ctx: RenderContext,
+): ReactNode {
+  const className = cn(
+    "my-0.5 pl-4 @md/body:pl-5",
+    list.ordered
+      ? "list-decimal"
+      : depth === 0
+        ? "list-disc"
+        : "list-[circle]",
+  );
+  const items = list.items.map((item, i) => (
+    <li key={i} className={TEXT_CLASS}>
+      {renderInlines(item.c, `${key}.${i}`, ctx)}
+      {item.children &&
+        renderList(item.children, `${key}.${i}.c`, depth + 1, ctx)}
+    </li>
+  ));
+  return list.ordered ? (
+    <ol key={key} start={list.start} className={className}>
+      {items}
+    </ol>
+  ) : (
+    <ul key={key} className={className}>
+      {items}
+    </ul>
+  );
+}
+
+function renderBlock(
+  block: Block,
+  key: string,
+  ctx: RenderContext,
+  suffix: ReactNode,
+): ReactNode {
+  switch (block.t) {
+    case "para":
+      return (
+        <p key={key} className={TEXT_CLASS}>
+          {renderInlines(block.c, key, ctx)}
+          {suffix}
+        </p>
       );
-    } else if (url.startsWith("/")) {
-      // A bare path names no document here, or is a second link to a
-      // carded one: it stays text.
-      out.push(url);
-    } else {
-      out.push(<BodyLink key={key} url={url} tabIndex={ctx.tabIndex} />);
-    }
-    last = start + url.length;
+    case "boldline":
+      return (
+        <p key={key} className={TEXT_CLASS}>
+          <strong className="font-semibold">
+            {renderInlines(block.c, key, ctx)}
+          </strong>
+          {suffix}
+        </p>
+      );
+    case "quote":
+      return (
+        <blockquote
+          key={key}
+          className={cn(TEXT_CLASS, "border-l border-muted-foreground/40 pl-3")}
+        >
+          {renderInlines(block.c, key, ctx)}
+        </blockquote>
+      );
+    case "fence":
+      return (
+        <CodeBlock
+          key={key}
+          code={block.v}
+          lang={block.lang}
+          tabbable={ctx.tabbable}
+        />
+      );
+    case "list":
+      return renderList(block, key, 0, ctx);
   }
-  if (last < text.length) out.push(text.slice(last));
-  return out;
 }
 
 interface MessageBodyProps {
@@ -316,18 +501,27 @@ interface MessageBodyProps {
   refs?: ChatDocumentRefDto[];
   /** The channel a card's document should open its chat panel on. */
   channelId?: string;
+  /**
+   * Trailing text such as "(edited)": inline at the end of the last
+   * paragraph, or on its own line after a trailing block.
+   */
+  suffix?: ReactNode;
 }
 
 /**
- * A chat message body: plain text with line breaks kept, `@[username](id)`
- * tokens as mention chips, and bare URLs as links — this app's own open in
- * place, others in a new tab. A link the server resolved to a document of
+ * A chat message body, rendered from Slack-style markdown
+ * (`docs/design/chat-markdown.md`): `*bold*`, `_italic_`, `~strike~`,
+ * code spans and fenced blocks, `>` quotes, lists, `#` lines as bold lines,
+ * `@[username](id)` tokens as mention chips and links — this app's own open
+ * in place, others in a new tab. A link the server resolved to a document of
  * this workspace (`refs`) renders as a document card. Everything renders as
- * text nodes; nothing in a body becomes markup.
+ * text nodes and a closed set of elements; nothing in a body becomes markup.
  *
  * A mention is a neutral chip, and the reader's own is the butter selected
  * wash: syrup already marks the "New messages" divider, the unread badges
- * and Send. A body past twelve lines collapses behind "Show more".
+ * and Send. A body past twelve lines collapses behind "Show more": a
+ * paragraph-only body by `line-clamp-12`, one with other blocks (where
+ * line-clamp is unreliable across engines) by height.
  */
 export function MessageBody({
   body,
@@ -335,28 +529,33 @@ export function MessageBody({
   tabbable = true,
   refs,
   channelId,
+  suffix,
 }: MessageBodyProps) {
   const tabIndex = tabbable ? undefined : -1;
-  const segments = parseMentionBody(body);
+  const blocks = useMemo(() => parseChatMarkdown(body), [body]);
+  const links = useMemo(() => blocksLinks(blocks), [blocks]);
   const refMap = new Map((refs ?? []).map((r) => [r.documentId, r]));
-  const linkContext: LinkContext = {
+  const ctx: RenderContext = {
     tabIndex,
+    tabbable,
     refs: refMap,
     channelId,
-    cardAt: pickCards(
-      segments.flatMap((s) => (s.type === "text" ? [s.value] : [])),
-      refMap,
-    ),
+    // Tokens carry the id as text.
+    self: me === undefined ? null : String(me),
+    cardAt: pickCards(links, refMap),
     seen: new Map(),
   };
-  // Tokens carry the id as text.
-  const self = me === undefined ? null : String(me);
-  const ref = useRef<HTMLParagraphElement>(null);
+  const paragraphOnly = blocks.length === 1 && blocks[0].t === "para";
+  const ref = useRef<HTMLDivElement & HTMLParagraphElement>(null);
   const [overflows, setOverflows] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  // A code block is taller than its lines (padding, the language label), so
+  // each fence counts for a little more.
+  const fences = blocks.filter((b) => b.t === "fence").length;
   const measured =
     body.length >= MEASURE_MIN_CHARS ||
-    body.split("\n").length > COLLAPSED_LINES;
+    body.split("\n").length + 2 * fences > COLLAPSED_LINES;
+  const clamped = measured && !expanded;
 
   // Measured while clamped: a clamped box whose content is taller than it
   // is cut off. Re-measured as the column's width changes.
@@ -371,38 +570,40 @@ export function MessageBody({
     return () => observer.disconnect();
   }, [body, measured, expanded]);
 
+  const last = blocks[blocks.length - 1];
+  const inlineSuffix =
+    suffix && (last?.t === "para" || last?.t === "boldline");
+  const trailing = inlineSuffix ? <> {suffix}</> : null;
+
   return (
     <>
-      <p
-        ref={ref}
+      <div
+        ref={paragraphOnly ? undefined : ref}
         className={cn(
-          "whitespace-pre-wrap break-words text-sm text-foreground",
-          measured && !expanded && "line-clamp-12",
+          "@container/body min-w-0 basis-full space-y-1 text-sm text-foreground",
+          !paragraphOnly && clamped && "max-h-60 overflow-hidden",
         )}
       >
-        {segments.map((segment, i) =>
-          segment.type === "text" ? (
-            <Fragment key={i}>
-              {linkify(segment.value, String(i), linkContext)}
-            </Fragment>
-          ) : (
-            <span
-              key={i}
-              data-mention-user-id={segment.userId}
-              data-mention-self={segment.userId === self || undefined}
-              title={segment.username}
-              className={cn(
-                "rounded-sm px-0.5 font-medium",
-                segment.userId === self
-                  ? "bg-selected text-selected-foreground"
-                  : "bg-muted text-foreground",
-              )}
-            >
-              @{segment.username}
-            </span>
-          ),
+        {paragraphOnly ? (
+          <p
+            ref={ref}
+            className={cn(TEXT_CLASS, clamped && "line-clamp-12")}
+          >
+            {renderInlines((blocks[0] as { c: Inline[] }).c, "0", ctx)}
+            {trailing}
+          </p>
+        ) : (
+          blocks.map((block, i) =>
+            renderBlock(
+              block,
+              String(i),
+              ctx,
+              i === blocks.length - 1 ? trailing : null,
+            ),
+          )
         )}
-      </p>
+        {suffix && !inlineSuffix && <p>{suffix}</p>}
+      </div>
       {measured && (overflows || expanded) && (
         <button
           type="button"

@@ -53,13 +53,16 @@ export function chatShortcut(e: KeyboardEvent): ChatShortcut | null {
 export const CHAT_SHORTCUT_CATEGORIES = [
   "Channels",
   "Composer",
+  "Formatting",
   "Messages",
   "Help",
 ] as const;
 
 /**
  * The Chat page's shortcut sheet (Mod+/): the page's own keys above, the
- * composer's, and the message log's roving keys (`useRovingMessages`).
+ * composer's, the markdown it understands (`docs/design/chat-markdown.md`;
+ * there is no toolbar, so this is where the syntax is discoverable), and the
+ * message log's roving keys (`useRovingMessages`).
  */
 export const CHAT_SHORTCUTS: ReadonlyArray<ShortcutItem> = [
   { category: "Channels", keys: ["Mod+K"], description: "Jump to a channel or person" },
@@ -68,8 +71,18 @@ export const CHAT_SHORTCUTS: ReadonlyArray<ShortcutItem> = [
 
   { category: "Composer", keys: ["Enter"], description: "Send" },
   { category: "Composer", keys: ["Shift+Enter"], description: "New line" },
+  { category: "Composer", keys: ["Mod+Enter"], description: "Send, even inside a code block" },
   { category: "Composer", keys: ["@"], description: "Mention someone" },
   { category: "Composer", keys: ["↑"], description: "Edit your last message (in an empty box)" },
+
+  { category: "Formatting", keys: ["Mod+B", "*bold*"], description: "Bold" },
+  { category: "Formatting", keys: ["Mod+I", "_italic_"], description: "Italic" },
+  { category: "Formatting", keys: ["Mod+Shift+X", "~strike~"], description: "Strikethrough" },
+  { category: "Formatting", keys: ["Mod+E", "`code`"], description: "Code" },
+  { category: "Formatting", keys: ["```"], description: "Code block (Enter adds a line inside)" },
+  { category: "Formatting", keys: ["> quote"], description: "Quote" },
+  { category: "Formatting", keys: ["- item", "1. item"], description: "List" },
+  { category: "Formatting", keys: ["[label](url)"], description: "Link with a label" },
 
   { category: "Messages", keys: ["↑", "↓"], description: "Previous / next message" },
   { category: "Messages", keys: ["Home", "End"], description: "First / last message" },

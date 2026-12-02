@@ -549,6 +549,44 @@ same `maskChatCode`, so a broadcast typed in code is text.
    `highlight.js/lib/common` import so the chunk exists once. Not
    committed.
 
+### As built (P1 + P2)
+
+P1 and P2 shipped as designed; P3 (highlighting) is not built. Where the
+code settled a detail the text above left open, or differs from it:
+
+- **Mention tokens are per line**, like every other inline: a token
+  cannot span a line break. The server reads mention ids from the AST
+  (`chatMentionIds`) rather than a regex over `maskChatCode(body)`, and
+  `canonicalMentions` rewrites only tokens outside code, line by line, so
+  the screen and the server agree token for token.
+- **A token is a mention wherever it sits outside code.** A bare link
+  stops before a token inside it (the old renderer split mentions out
+  first), and a named link whose label or url holds a token is refused.
+  A bare document path right after a token still links, as before.
+  `@[channel](!channel)` / `@[here](!here)` are ordinary tokens.
+- **Emphasis pairing**: a closer pairs only with the nearest open opener
+  of its kind, and only when the run lengths match; same-kind nesting is
+  unwrapped (`**a *b* c**` is one bold run), so depth stays ≤ 3.
+- **Extra core exports**: `chatMentionIds`, `chatCodeRanges` (code ranges
+  include their backticks and fence lines; `maskChatCode` blanks them but
+  keeps newlines), `blocksLinks`, `blocksPlainText`. `ListItem.children`
+  is typed `ListBlock | null`. The caret helpers read the text before the
+  caret, so a caret inside a closed fence counts as in it.
+- **`extractDocumentLinks`** keeps its glued-host check; `*`, `_` and `~`
+  join the characters that may open a link, so `*<url>*` cards.
+- **`chatPlainText`** numbers ordered items from `start` and indents
+  nested items two spaces, so it can be longer than a body with lists; the
+  property test asserts "never longer" for bodies without lists.
+- **Renderer**: the root `<div>` is `basis-full` in the message row and an
+  `@container/body`, so lists are `pl-4` and `pl-5` from `@md` — the
+  docked panel and phones get `pl-4` without knowing where they are. A
+  named root-relative link with no card is an in-app link reading its
+  label. The "is it worth measuring" count adds two lines per fence. The
+  row's own "mentions me" wash (`mentionsUser`) also ignores code.
+- **Tests**: property tests use a seeded PRNG (fast-check is not a core
+  dependency); the old-linkifier comparison excuses links that an old
+  match swallowed from inside what is now code or a named link.
+
 ### Interactions with Sibling Designs
 
 Written in parallel; these are the seams.

@@ -12,11 +12,12 @@ import {
 } from "react";
 
 import type { MentionMember } from "@/components/comments/components/CommentComposer";
+import { caretInCode } from "@wafflebase/core/chat-markdown";
 import {
-  applySelectedMentions,
   detectMentionQuery,
   type MentionRef,
 } from "@/components/comments/mentions";
+import { applyChatMentions } from "./markdown-keys";
 import { MentionListbox } from "./mention-listbox";
 
 const MAX_MENTION_RESULTS = 8;
@@ -64,7 +65,10 @@ export interface MentionAutocomplete {
   isOpen: boolean;
   /** True while an IME composition is in progress. */
   isComposing: () => boolean;
-  /** Turns picked `@name`s in `text` into canonical `@[username](userId)` tokens. */
+  /**
+   * Turns picked `@name`s in `text` into canonical `@[username](userId)`
+   * tokens, outside code only.
+   */
   applyMentions: (text: string) => string;
   /** The mentions picked so far, to snapshot before clearing. */
   mentions: () => MentionRef[];
@@ -130,7 +134,8 @@ export function useMentionAutocomplete({
   const safeIndex = Math.min(activeIndex, results.length - 1);
 
   const refresh = (value: string, caret: number) => {
-    if (!enabled || composingRef.current) {
+    // Code is verbatim: no member list while the caret is in code.
+    if (!enabled || composingRef.current || caretInCode(value, caret)) {
       setQuery(null);
       return;
     }
@@ -234,7 +239,7 @@ export function useMentionAutocomplete({
       : null,
     isOpen,
     isComposing: () => composingRef.current,
-    applyMentions: (text) => applySelectedMentions(text, selectedRef.current),
+    applyMentions: (text) => applyChatMentions(text, selectedRef.current),
     mentions: () => [...selectedRef.current],
     reset,
   };

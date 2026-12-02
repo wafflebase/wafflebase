@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  CHAT_SHORTCUT_CATEGORIES,
   CHAT_SHORTCUTS,
   chatShortcut,
   formatChatCombo,
@@ -90,6 +91,16 @@ describe("chat shortcut sheet", () => {
     expect(formatChatCombo("Alt+Shift+↑", true)).toBe("⌥⇧↑");
     expect(formatChatCombo("Mod+K", false)).toBe("Ctrl+K");
     expect(formatChatCombo("Alt+Shift+↑", false)).toBe("Alt+Shift+↑");
+  });
+
+  it("lists the formatting syntax and its keys", () => {
+    expect(CHAT_SHORTCUT_CATEGORIES).toContain("Formatting");
+    const formatting = CHAT_SHORTCUTS.filter((s) => s.category === "Formatting");
+    const keys = formatting.flatMap((s) => s.keys);
+    for (const k of ["Mod+B", "*bold*", "Mod+I", "_italic_", "Mod+Shift+X", "Mod+E", "```", "> quote"]) {
+      expect(keys).toContain(k);
+    }
+    expect(CHAT_SHORTCUTS.flatMap((s) => s.keys)).toContain("Mod+Enter");
   });
 
   it("lists every key the page binds", () => {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChatMessageDto } from "@/api/chat";
-import { mentionBodyToPlainText } from "@/components/comments/mentions";
+import { chatPlainText } from "@wafflebase/core/chat-markdown";
 
 /** Longest message text read out; the rest is in the log. */
 const MAX_SPOKEN_CHARS = 140;
@@ -8,7 +8,8 @@ const MAX_SPOKEN_CHARS = 140;
 const MAX_SPOKEN_MESSAGES = 3;
 
 function spoken(m: ChatMessageDto): string {
-  const text = mentionBodyToPlainText(m.body).replace(/\s+/g, " ").trim();
+  // Words, not punctuation: markdown markers are never read aloud.
+  const text = chatPlainText(m.body).replace(/\s+/g, " ").trim();
   const clipped =
     text.length > MAX_SPOKEN_CHARS
       ? `${text.slice(0, MAX_SPOKEN_CHARS - 1)}…`
