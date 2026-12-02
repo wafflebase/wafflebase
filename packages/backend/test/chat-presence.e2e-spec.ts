@@ -182,6 +182,25 @@ describeDb('Chat presence integration', () => {
     );
   }
 
+  /**
+   * Connect `userId` and wait until replica B has delivered the resulting
+   * `active` frame to `observerId`. NOTIFY reaches B's listener
+   * asynchronously, so a test that subscribes for the *next* frame right after
+   * `connect` returns can otherwise receive this one instead.
+   */
+  async function connectSeen(
+    userId: number,
+    observerId: number,
+    connectionId: string,
+  ): Promise<void> {
+    const joined = nextFrame(
+      observerId,
+      (e) => e.t === 'prs' && e.u === userId && e.s === 'active',
+    );
+    await presence.connect(userId, connectionId, 'active');
+    await joined;
+  }
+
   describe('broadcast mentions', () => {
     it('@channel notifies every person member once, author excluded', async () => {
       const { owner, members, workspace, channel } = await team(2);
@@ -369,7 +388,7 @@ describeDb('Chat presence integration', () => {
 
     it("reaches a co-member on replica B when A's connection goes away", async () => {
       const { owner, members } = await team(1);
-      await presence.connect(owner.id, 'tab-a', 'active');
+      await connectSeen(owner.id, members[0].id, 'tab-a');
       const frame = nextFrame(members[0].id, (e) => e.t === 'prs');
       await presence.report(owner.id, 'tab-a', 'away');
       expect(await frame).toEqual({ t: 'prs', u: owner.id, s: 'away' });
@@ -377,7 +396,7 @@ describeDb('Chat presence integration', () => {
 
     it('sends nothing for a heartbeat with an unchanged state', async () => {
       const { owner, members } = await team(1);
-      await presence.connect(owner.id, 'tab-a', 'active');
+      await connectSeen(owner.id, members[0].id, 'tab-a');
       const frames = hubB.subscribe(members[0].id).pipe(
         filter((e) => e.t === 'prs'),
         take(1),
