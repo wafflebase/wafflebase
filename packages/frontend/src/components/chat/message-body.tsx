@@ -19,6 +19,8 @@ import type { ChatDocumentRefDto } from "@/api/chat";
 import { typeMeta } from "@/app/documents/document-type-meta";
 import { parseMentionBody } from "@/components/comments/mentions";
 import { cn } from "@/lib/utils";
+import { useOpenChatLink } from "./chat-link-context";
+import { parseChatMessageLink } from "./message-links";
 import {
   anchorLabel,
   buildDocumentPath,
@@ -87,6 +89,7 @@ function InAppLink({
   tabIndex?: number;
 }) {
   const navigate = useNavigate();
+  const openChatLink = useOpenChatLink();
   // Cut off the basename, so `/app/w/1/chat` navigates to `/w/1/chat`.
   const base = routerBasename();
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
@@ -99,6 +102,9 @@ function InAppLink({
     // Anything else on this origin is a plain same-tab page load.
     if (!IN_APP_PATH.test(path)) return;
     e.preventDefault();
+    // Inside the editor's chat panel a message link opens there.
+    const chat = openChatLink && parseChatMessageLink(path, target.search);
+    if (chat && openChatLink(chat)) return;
     navigate(`${path}${target.search}${target.hash}`);
   };
   return (

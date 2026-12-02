@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -37,6 +37,8 @@ import { Conversation } from "./conversation";
 import { readLastChannel, writeLastChannel } from "./last-channel";
 import { ThreadView } from "./thread-view";
 import { useChannels } from "./use-chat";
+import { ChatLinkContext } from "./chat-link-context";
+import { usePanelMessageLinks } from "./chat-panel-links";
 
 function ChannelIcon({ channel }: { channel: ChannelSummary }) {
   const className = "size-4 shrink-0 text-muted-foreground";
@@ -94,9 +96,13 @@ export function ChatPanel({
   const label = channel ? channelLabel(channel, meId) : "";
 
   // A thread belongs to its channel; switching channel closes it.
-  const [thread, setThread] = useState<{ channelId: string; rootId: string } | null>(
-    null,
-  );
+  const [thread, setThread] = useState<{
+    channelId: string;
+    rootId: string;
+    /** A linked reply to land on in it, with its `seq` to read back to. */
+    replyId?: string;
+    replySeq?: number | null;
+  } | null>(null);
   // Cleared, not just hidden: coming back to the channel shows its
   // conversation, not the thread left open in it.
   if (thread && thread.channelId !== channelId) setThread(null);
@@ -120,8 +126,22 @@ export function ChatPanel({
     : `/w/${slug}/chat`;
   const listed = channels ? panelChannels(channels, channelId) : [];
 
+  const panelRef = useRef<HTMLElement>(null);
+  const links = usePanelMessageLinks({
+    workspaceId,
+    slug,
+    channelId,
+    channels,
+    state,
+    panelRef,
+    onThread: (rootId, replyId, replySeq) =>
+      channelId && setThread({ channelId, rootId, replyId, replySeq }),
+  });
+
   return (
+    <ChatLinkContext.Provider value={links.openChatLink}>
     <aside
+      ref={panelRef}
       className={cn(SIDE_PANEL_CLASS, "md:w-80")}
       aria-label={label ? `Chat: ${label}` : "Chat"}
     >
@@ -200,6 +220,7 @@ export function ChatPanel({
         )}
         <Link
           to={chatHref}
+          onClick={links.onOpenInChat}
           className="shrink-0 rounded-sm px-1.5 text-xs text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           Open in Chat
@@ -245,6 +266,8 @@ export function ChatPanel({
             workspaceId={workspaceId}
             channelId={channelId}
             rootId={threadId}
+            highlightMessageId={thread?.replyId ?? null}
+            targetSeq={thread?.replySeq ?? null}
           />
         </section>
       ) : (
@@ -259,8 +282,10 @@ export function ChatPanel({
           placeholder={
             channel?.kind === "dm" ? `Message ${label}` : `Message #${label}`
           }
+          {...links.conversation}
         />
       )}
     </aside>
+    </ChatLinkContext.Provider>
   );
 }

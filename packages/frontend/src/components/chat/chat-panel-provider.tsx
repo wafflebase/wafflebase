@@ -14,6 +14,7 @@ import {
   ChatPanelContext,
   seedChatDraft,
   type ChatPanelApi,
+  type ChatPanelMessageTarget,
   type ChatPanelOpenOptions,
   type ChatPanelState,
 } from "./chat-panel-context";
@@ -46,6 +47,18 @@ export function ChatPanelProvider({
   const [channelId, setChannelId] = useState<string | null>(null);
   const [pendingDraft, setPendingDraft] = useState<string | null>(null);
   const [draftSeed, setDraftSeed] = useState(0);
+  const [messageTarget, setTarget] = useState<ChatPanelMessageTarget | null>(
+    null,
+  );
+  const setMessageTarget = useCallback(
+    (channelId: string, messageId: string | null) =>
+      setTarget((prev) =>
+        messageId === null
+          ? null
+          : { channelId, messageId, nonce: (prev?.nonce ?? 0) + 1 },
+      ),
+    [],
+  );
   // Drafts are keyed by user, so a draft asked for before the signed-in user
   // is known waits as pending rather than being stored under nobody.
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
@@ -54,6 +67,9 @@ export function ChatPanelProvider({
   const openPanel = useCallback(
     (opts?: ChatPanelOpenOptions) => {
       if (opts?.channelId) setChannelId(opts.channelId);
+      if (opts?.channelId && opts.messageId) {
+        setMessageTarget(opts.channelId, opts.messageId);
+      }
       if (opts?.draft) {
         if (opts.channelId && userId !== undefined) {
           seedChatDraft(userId, opts.channelId, opts.draft);
@@ -67,7 +83,7 @@ export function ChatPanelProvider({
       }
       onOpenChange(true);
     },
-    [onOpenChange, userId],
+    [onOpenChange, userId, setMessageTarget],
   );
   const close = useCallback(() => onOpenChange(false), [onOpenChange]);
 
@@ -102,8 +118,19 @@ export function ChatPanelProvider({
       pendingDraft,
       takePendingDraft,
       draftSeed,
+      messageTarget,
+      setMessageTarget,
     }),
-    [api, available, channelId, pendingDraft, takePendingDraft, draftSeed],
+    [
+      api,
+      available,
+      channelId,
+      pendingDraft,
+      takePendingDraft,
+      draftSeed,
+      messageTarget,
+      setMessageTarget,
+    ],
   );
 
   return (

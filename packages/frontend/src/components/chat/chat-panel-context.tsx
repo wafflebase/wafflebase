@@ -7,6 +7,15 @@ export interface ChatPanelOpenOptions {
   channelId?: string;
   /** Text to put in that channel's composer, after any draft already there. */
   draft?: string;
+  /** A message of `channelId` to land on, as a `?message=` link does. */
+  messageId?: string;
+}
+
+/** A message the panel was asked to land on; `nonce` names one request. */
+export interface ChatPanelMessageTarget {
+  channelId: string;
+  messageId: string;
+  nonce: number;
 }
 
 /** What an editor surface — a context menu's "Send to chat" — may ask of the panel. */
@@ -38,6 +47,10 @@ export interface ChatPanelState {
    * the composer reads the draft store when it mounts, not on every render.
    */
   draftSeed: number;
+  /** The message `open({ messageId })` asked for, until the reader leaves it. */
+  messageTarget?: ChatPanelMessageTarget | null;
+  /** Land on another message (a thread root on the way back), or none. */
+  setMessageTarget?: (channelId: string, messageId: string | null) => void;
 }
 
 export const ChatPanelContext = createContext<ChatPanelState | null>(null);

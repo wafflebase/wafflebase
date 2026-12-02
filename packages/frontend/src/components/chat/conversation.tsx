@@ -15,7 +15,7 @@ import { toast } from 'sonner';
 import { fetchMe } from '@/api/auth';
 import { userFacingError } from '@/api/http-error';
 import { Button } from '@/components/ui/button';
-import { withPending } from './chat-cache';
+import { withPending, type ChatLine } from './chat-cache';
 import { useChatConnection } from './chat-connection';
 import { Composer } from './composer';
 import { dayLabel } from './format-time';
@@ -45,11 +45,21 @@ import { useRovingMessages } from './use-roving-messages';
 import { setOpenChatChannel } from './use-chat-stream';
 import { useMentionableMembers } from './use-mentionable-members';
 import { dmBotIds } from '@/app/workspaces/bots/bot-status';
+import { DayDividerMenu, JumpToDatePicker } from './jump-to-date-menu';
+import {
+  dateLandingNote,
+  linkLandingNote,
+  presetInstant,
+  type JumpPreset,
+} from './jump-to-date';
+import {
+  useConversationWindow,
+  type LandingRequest,
+} from './use-conversation-window';
+import { rowTopIn, topVisibleRow } from './visible-row';
 
 /** Within this many pixels of the end counts as "at the bottom". */
 const BOTTOM_SLACK_PX = 48;
-/** How far back a deep link may page to find its message. */
-const MAX_DEEP_LINK_PAGES = 10;
 /** Room left above the divider when the view opens at it. */
 const DIVIDER_MARGIN_PX = 8;
 
@@ -74,6 +84,23 @@ interface ConversationProps {
    * log keeps its scroll and roving position.
    */
   draftSeed?: number;
+  /**
+   * Names one navigation to `highlightMessageId` (the location key), so
+   * following the same link again lands again.
+   */
+  targetKey?: string;
+  /** Move focus to the landed message: an in-app activation, not a cold load. */
+  focusTarget?: boolean;
+  /** A link named a thread-only reply: open its thread at that reply. */
+  onOpenThreadAt?: (
+    rootId: string,
+    replyId: string,
+    replySeq: number | null,
+  ) => void;
+  /** The reader went back to the present: drop the link from the URL. */
+  onLeaveTarget?: () => void;
+  /** Bumped to open the jump-to-date picker from outside (a header menu). */
+  datePickerSignal?: number;
 }
 
 /**
@@ -101,6 +128,11 @@ export function Conversation({
   highlightMessageId,
   placeholder,
   draftSeed,
+  targetKey,
+  focusTarget = false,
+  onOpenThreadAt,
+  onLeaveTarget,
+  datePickerSignal,
 }: ConversationProps) {
   const { data: me, isPending: mePending } = useQuery({
     queryKey: ['me'],
@@ -120,11 +152,68 @@ export function Conversation({
     loadOlder,
     retry: retryLoad,
   } = useChannelMessages(workspaceId, channelId);
+
+  // Where to land: a link (`highlightMessageId`, once per navigation) or a
+  // day from the jump-to-date menu. The window hook reads it in one request
+  // and either folds it into the tail or holds it as a detached window.
+  const linkKey = highlightMessageId
+    ? `${targetKey ?? ''}\n${highlightMessageId}`
+    : null;
+  const linkRequest = (): LandingRequest | null =>
+    highlightMessageId && linkKey
+      ? {
+          kind: 'message',
+          key: linkKey,
+          messageId: highlightMessageId,
+          focus: focusTarget,
+        }
+      : null;
+  // Seeded on mount so a cold link never draws the tail first.
+  const [request, setRequest] = useState<LandingRequest | null>(linkRequest);
+  useEffect(() => {
+    const next = linkRequest();
+    if (next) setRequest((prev) => (prev?.key === next.key ? prev : next));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkKey]);
+  const dateJumps = useRef(0);
+  const jumpToDate = useCallback((at: Date, beginning = false) => {
+    dateJumps.current += 1;
+    setRequest({
+      kind: 'date',
+      key: `date-${dateJumps.current}`,
+      at,
+      beginning,
+    });
+  }, []);
+  const view = useConversationWindow({
+    workspaceId,
+    channelId,
+    tail: messages,
+    tailLoaded: !isLoading,
+    request,
+    onThread: onOpenThreadAt,
+  });
+  const detached = view.detached;
+  // While detached the log is the window; the tail keeps growing unseen.
+  const shown = view.rows ?? messages;
   const pending = usePendingMessages(channelId, null);
-  const display = useMemo(
-    () => withPending(messages, pending),
-    [messages, pending],
+  const display = useMemo<ChatLine[]>(
+    // Pending sends only ever sit at the tail.
+    () => (view.rows ? view.rows : withPending(messages, pending)),
+    [view.rows, messages, pending],
   );
+  const landing = view.landing;
+  const landingKey = landing?.key ?? null;
+  // A link whose message is already on screen needs no read, so it is not
+  // waited for; anything else shows "Loading messages…", never the tail
+  // followed by a jump.
+  const awaitingLanding =
+    !!request &&
+    view.settledKey !== request.key &&
+    !(
+      request.kind === 'message' &&
+      display.some((m) => m.id === request.messageId)
+    );
   const sender = useSendMessage(workspaceId, channelId);
   const join = useJoinChannel(workspaceId);
   const markRead = useMarkRead(workspaceId, channelId);
@@ -169,23 +258,33 @@ export function Conversation({
   const dividerId = useMemo(
     () =>
       anyUnreadAtOpen && unreadAtOpen && me
-        ? findUnreadDivider(messages, unreadAtOpen, me.id)
+        ? findUnreadDivider(shown, unreadAtOpen, me.id)
         : null,
-    [messages, unreadAtOpen, anyUnreadAtOpen, me],
+    [shown, unreadAtOpen, anyUnreadAtOpen, me],
   );
 
   // The newest message the reader has been at the bottom for; what arrived
-  // after it is what the "Jump to latest" pill counts.
+  // after it is what the "Jump to latest" pill counts. Detached, it counts
+  // what reached the tail since the window opened.
   const [seenSeq, setSeenSeq] = useState(0);
   useEffect(() => {
     if (atBottomRef.current && newestSeq !== undefined) setSeenSeq(newestSeq);
   }, [atBottom, newestSeq]);
-  const newCount = atBottom ? 0 : countNewSince(messages, seenSeq, meId);
+  const newCount = detached
+    ? countNewSince(messages, view.tailSeqAtOpen, meId)
+    : atBottom
+      ? 0
+      : countNewSince(messages, seenSeq, meId);
 
   // Keep the reader's place when older messages are prepended: the content
   // above grows, so shift by exactly the height it grew.
   const prependAnchor = useRef<{ height: number; top: number } | null>(null);
-  const firstId = messages[0]?.id;
+  // Keep one row still when a window pages newer: rows may also drop off
+  // its top (the cap), so the shift is measured on a row, not the height.
+  const rowAnchor = useRef<{ id: string; top: number } | null>(null);
+  // After Jump to latest leaves a window, scroll once the tail is drawn.
+  const scrollEndAfterLeave = useRef<ScrollBehavior | null>(null);
+  const firstId = shown[0]?.id;
   // The drawn tail, so the reader's own pending send is followed too.
   const lastId = display.at(-1)?.id;
   useLayoutEffect(() => {
@@ -197,10 +296,28 @@ export function Conversation({
       prependAnchor.current = null;
       return;
     }
-    if (atBottomRef.current && !highlightMessageId) {
+    const kept = rowAnchor.current;
+    if (kept) {
+      rowAnchor.current = null;
+      const row = el.querySelector(`[data-message-id="${CSS.escape(kept.id)}"]`);
+      if (row) el.scrollTop += rowTopIn(el, row) - kept.top;
+      return;
+    }
+    const end = scrollEndAfterLeave.current;
+    if (end && !detached) {
+      scrollEndAfterLeave.current = null;
+      if (typeof el.scrollTo === 'function') {
+        el.scrollTo({ top: el.scrollHeight, behavior: end });
+      } else {
+        el.scrollTop = el.scrollHeight;
+      }
+      onScroll();
+      return;
+    }
+    if (atBottomRef.current && !highlightMessageId && !detached) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [firstId, lastId, highlightMessageId]);
+  }, [firstId, lastId, highlightMessageId, detached, onScroll]);
 
   // Open at the divider when the bottom leaves it out of view, once. The
   // reader is then away from the end, which keeps the read position where it
@@ -210,7 +327,7 @@ export function Conversation({
   useLayoutEffect(() => {
     if (!dividerId || openedAtDivider.current) return;
     openedAtDivider.current = true;
-    if (highlightMessageId) return;
+    if (highlightMessageId || request) return;
     const el = scrollRef.current;
     const divider = dividerRef.current;
     if (!el || !divider) return;
@@ -222,14 +339,22 @@ export function Conversation({
     setAtBottom(false);
     const first = messages.find((m) => m.id === dividerId);
     if (first) setSeenSeq(first.seq - 1);
-  }, [dividerId, highlightMessageId, messages]);
+  }, [dividerId, highlightMessageId, request, messages]);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const jumpToLatest = useCallback((e: MouseEvent<HTMLButtonElement>) => {
     const el = scrollRef.current;
     if (!el) return;
     const behavior = prefersReducedMotion() ? 'auto' : 'smooth';
-    if (typeof el.scrollTo === 'function') {
+    if (detached || landing) {
+      // Back to the present: the window goes (the tail is cached already),
+      // and so does the link, so a reload does not pull the reader back.
+      view.leave();
+      onLeaveTarget?.();
+    }
+    if (detached) {
+      scrollEndAfterLeave.current = behavior;
+    } else if (typeof el.scrollTo === 'function') {
       el.scrollTo({ top: el.scrollHeight, behavior });
     } else {
       el.scrollTop = el.scrollHeight;
@@ -243,8 +368,9 @@ export function Conversation({
         preventScroll: true,
       });
     }
-  }, []);
+  }, [detached, landing, view, onLeaveTarget]);
 
+  const loadOlderHere = detached ? view.loadOlder : loadOlder;
   const handleLoadOlder = useCallback(async () => {
     const el = scrollRef.current;
     if (el)
@@ -252,40 +378,40 @@ export function Conversation({
     try {
       // Nothing prepended means no layout run will consume the anchor, and a
       // stale one would hold the next arriving message off the bottom.
-      if (!(await loadOlder())) prependAnchor.current = null;
+      if (!(await loadOlderHere())) prependAnchor.current = null;
     } catch (err) {
       prependAnchor.current = null;
       toast.error(userFacingError(err, "Couldn't load older messages."));
     }
-  }, [loadOlder]);
+  }, [loadOlderHere]);
 
-  // A deep link to an older message pages back until it is loaded.
-  const present =
-    !!highlightMessageId && messages.some((m) => m.id === highlightMessageId);
-  const pagedFor = useRef(0);
-  useEffect(() => {
-    pagedFor.current = 0;
-  }, [highlightMessageId]);
-  useEffect(() => {
-    if (!highlightMessageId || present || isLoading || loadingOlder) return;
-    if (!hasOlder || pagedFor.current >= MAX_DEEP_LINK_PAGES) return;
-    pagedFor.current += 1;
-    void loadOlder().catch(() => {});
-  }, [
-    highlightMessageId,
-    present,
-    isLoading,
-    loadingOlder,
-    hasOlder,
-    loadOlder,
-  ]);
-  const flashing = useFlashMessage(highlightMessageId, present);
+  const handleLoadNewer = useCallback(async () => {
+    rowAnchor.current = topVisibleRow(scrollRef.current);
+    try {
+      await view.loadNewer();
+    } catch (err) {
+      rowAnchor.current = null;
+      toast.error(userFacingError(err, "Couldn't load newer messages."));
+    }
+  }, [view]);
+
+  // The landed message: flashed and scrolled to by `useFlashMessage`, and
+  // `aria-current` until the view returns to the present.
+  const targetId =
+    landing && !landing.missed && landing.kind === 'message'
+      ? landing.targetId
+      : null;
+  const present = !!targetId && display.some((m) => m.id === targetId);
+  const flashing = useFlashMessage(targetId, present, landingKey);
 
   // Read up to the newest message whenever it is in view and the tab is —
   // not while the view opened at the divider (the ref, because that happens
   // in this same commit), nor while who the reader is is still loading with
-  // something unread, since the divider cannot be placed before then.
+  // something unread, since the divider cannot be placed before then. Never
+  // while detached: the bottom of a window is not the tail, and `markRead`
+  // moves forward to any seq it is given.
   useEffect(() => {
+    if (detached || awaitingLanding) return;
     if (!atBottom || newestSeq === undefined || !channel?.isMember) return;
     if (anyUnreadAtOpen && mePending) return;
     const tryMark = () => {
@@ -296,6 +422,8 @@ export function Conversation({
     document.addEventListener('visibilitychange', tryMark);
     return () => document.removeEventListener('visibilitychange', tryMark);
   }, [
+    detached,
+    awaitingLanding,
     atBottom,
     newestSeq,
     channel?.isMember,
@@ -318,6 +446,12 @@ export function Conversation({
     [],
   );
   const send = (body: string) => {
+    // A send belongs at the tail, where pending rows are drawn: leave a
+    // window first, then follow the send down as usual.
+    if (detached) {
+      view.leave();
+      onLeaveTarget?.();
+    }
     atBottomRef.current = true;
     setAtBottom(true);
     sender.send({ body }).catch(reportSendError);
@@ -394,7 +528,82 @@ export function Conversation({
   const readOnlyPreview =
     channel?.kind === 'public' && !channel.isMember && !channel.archived;
 
-  const showJump = !atBottom && messages.length > 0 && !isLoading && !error;
+  // Landing: the row takes focus after an in-app activation (never a cold
+  // load, which keeps the composer's), a date scrolls its day to the top,
+  // and either says where the reader now is.
+  const [landingNote, setLandingNote] = useState('');
+  const handledLanding = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!landing || handledLanding.current === landing.key) return;
+    const el = scrollRef.current;
+    if (landing.kind === 'message') {
+      if (landing.missed) {
+        handledLanding.current = landing.key;
+        return;
+      }
+      const row = display.find((m) => m.id === landing.targetId);
+      if (!row || !el) return;
+      handledLanding.current = landing.key;
+      if (landing.focus) roving.focusRow(row.id);
+      setLandingNote(linkLandingNote(row, detached));
+      return;
+    }
+    // A date.
+    if (!el) return;
+    handledLanding.current = landing.key;
+    const note = dateLandingNote(
+      landing.at ?? new Date(),
+      !!landing.beginning,
+      landing.missed
+        ? null
+        : (display.find((m) => m.id === landing.targetId)?.createdAt ?? null),
+    );
+    setLandingNote(note.text);
+    if (note.miss) toast(note.text);
+    if (landing.missed || !landing.targetId) {
+      el.scrollTop = el.scrollHeight;
+      onScroll();
+      return;
+    }
+    const row = el.querySelector(
+      `[data-message-id="${CSS.escape(landing.targetId)}"]`,
+    );
+    if (!row) return;
+    // Reading forward from a date is the point: its divider goes to the top.
+    const group = row.closest('li');
+    const before = group?.previousElementSibling;
+    const top =
+      before?.hasAttribute('data-day-divider') ? before : (group ?? row);
+    el.scrollTop += rowTopIn(el, top);
+    onScroll();
+    roving.focusRow(landing.targetId);
+  }, [landing, display, detached, roving, onScroll]);
+
+  // The header's "Jump to date…" opens the same picker, beside the log's top.
+  const [picker, setPicker] = useState<{
+    anchor: HTMLElement | null;
+    returnTo: HTMLElement | null;
+    top?: boolean;
+  } | null>(null);
+  const pickerSignalSeen = useRef(datePickerSignal);
+  useEffect(() => {
+    if (!datePickerSignal || pickerSignalSeen.current === datePickerSignal) {
+      return;
+    }
+    pickerSignalSeen.current = datePickerSignal;
+    setPicker({ anchor: scrollRef.current, returnTo: null, top: true });
+  }, [datePickerSignal]);
+  const jumpToPreset = useCallback(
+    (preset: JumpPreset) =>
+      jumpToDate(presetInstant(preset), preset === 'beginning'),
+    [jumpToDate],
+  );
+
+  const showJump =
+    !isLoading &&
+    !error &&
+    !awaitingLanding &&
+    (detached || (!atBottom && messages.length > 0));
   const newLabel = `${newCount} new ${newCount === 1 ? 'message' : 'messages'}`;
   // Away from the end, how many are waiting below. Its own region, apart
   // from arrivals: sharing one would re-read the last arrival every time
@@ -425,7 +634,7 @@ export function Conversation({
             channel?.name ? `Messages in #${channel.name}` : 'Messages'
           }
         >
-          {isLoading ? (
+          {isLoading || awaitingLanding ? (
             <p className="p-6 text-sm text-muted-foreground">
               Loading messages…
             </p>
@@ -448,16 +657,19 @@ export function Conversation({
               </p>
             </div>
           ) : (
-            <div className="pb-3">
-              {hasOlder && (
+            // Detached, the log ends in Load newer, kept clear of the pill.
+            <div className={detached ? 'pb-14' : 'pb-3'}>
+              {(detached ? view.hasOlder : hasOlder) && (
                 <div className="flex justify-center py-3">
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={() => void handleLoadOlder()}
-                    disabled={loadingOlder}
+                    disabled={detached ? view.loadingOlder : loadingOlder}
                   >
-                    {loadingOlder ? 'Loading…' : 'Load older messages'}
+                    {(detached ? view.loadingOlder : loadingOlder)
+                      ? 'Loading…'
+                      : 'Load older messages'}
                   </Button>
                 </div>
               )}
@@ -473,9 +685,13 @@ export function Conversation({
                         className="mx-4 mt-4 flex items-center gap-3"
                       >
                         <span aria-hidden className="h-px flex-1 bg-border" />
-                        <span className="text-xs font-medium text-muted-foreground">
-                          {dayLabel(g.first.createdAt)}
-                        </span>
+                        <DayDividerMenu
+                          label={dayLabel(g.first.createdAt)}
+                          onJump={jumpToPreset}
+                          onPick={(button) =>
+                            setPicker({ anchor: button, returnTo: button })
+                          }
+                        />
                         <span aria-hidden className="h-px flex-1 bg-border" />
                       </li>
                     )}
@@ -497,6 +713,7 @@ export function Conversation({
                       me={meId}
                       members={members}
                       highlightId={flashing}
+                      currentId={targetId}
                       activeId={roving.activeId}
                       editingId={editingId}
                       onEdit={startEdit}
@@ -508,9 +725,33 @@ export function Conversation({
                   </Fragment>
                 ))}
               </ol>
+              {view.hasNewer && (
+                <div className="flex justify-center py-3">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void handleLoadNewer()}
+                    disabled={view.loadingNewer}
+                  >
+                    {view.loadingNewer ? 'Loading…' : 'Load newer messages'}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </div>
+        {picker && (
+          <JumpToDatePicker
+            open
+            anchor={picker.anchor}
+            anchorTop={!!picker.top}
+            returnTo={picker.returnTo}
+            onOpenChange={(open) => {
+              if (!open) setPicker(null);
+            }}
+            onGo={(at) => jumpToDate(at)}
+          />
+        )}
         {showJump && (
           <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-4">
             <Button
@@ -529,6 +770,9 @@ export function Conversation({
         </span>
         <span aria-live="polite" className="sr-only">
           {waiting}
+        </span>
+        <span aria-live="polite" className="sr-only">
+          {landingNote}
         </span>
       </div>
       <div

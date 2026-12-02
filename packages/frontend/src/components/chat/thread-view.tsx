@@ -14,6 +14,7 @@ import { groupMessages, lastOwnMessage } from "./group-messages";
 import { MessageGroupView } from "./message-item";
 import { useArrivalAnnouncement } from "./use-arrival-announcement";
 import { useFlashMessage } from "./use-flash-message";
+import { useTooFarNotice } from "./use-too-far-notice";
 import {
   useChannels,
   useJoinChannel,
@@ -34,6 +35,8 @@ interface ThreadViewProps {
   rootId: string;
   /** A reply to scroll to and highlight (a deep link). */
   highlightMessageId?: string | null;
+  /** That reply's `seq`, when known: opening reads back far enough to load it. */
+  targetSeq?: number | null;
 }
 
 /**
@@ -47,6 +50,7 @@ export function ThreadView({
   channelId,
   rootId,
   highlightMessageId,
+  targetSeq,
 }: ThreadViewProps) {
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
   const meId = me?.id ?? -1;
@@ -54,7 +58,7 @@ export function ThreadView({
   const channel = channels?.find((c) => c.id === channelId);
   const members = useMentionableMembers(workspaceId, channel, me?.id);
   const addressedBots = dmBotIds(channel);
-  const thread = useThreadMessages(workspaceId, channelId, rootId);
+  const thread = useThreadMessages(workspaceId, channelId, rootId, targetSeq);
   const pending = usePendingMessages(channelId, rootId);
   const sender = useSendMessage(workspaceId, channelId);
   const join = useJoinChannel(workspaceId);
@@ -104,6 +108,14 @@ export function ThreadView({
   const present =
     !!highlightMessageId && replies.some((m) => m.id === highlightMessageId);
   const flashing = useFlashMessage(highlightMessageId, present);
+  useTooFarNotice(
+    !!highlightMessageId &&
+      targetSeq != null &&
+      !thread.isLoading &&
+      !present &&
+      thread.hasOlder &&
+      (thread.data?.[0]?.seq ?? -Infinity) > targetSeq,
+  );
 
   // A thread opens at its root, as Slack's does: the root is the context
   // every reply answers. A deep link instead scrolls its reply into view
