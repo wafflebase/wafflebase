@@ -8,6 +8,7 @@ import {
 } from 'src/user/user.service';
 import { AuthController, isDesktopOrigin } from './auth.controller';
 import { AuthService } from './auth.service';
+import { AppleSignInService } from './apple-signin';
 import { CliAuthStore, hashCliVerifier } from './cli-auth.store';
 import { JwtStrategy } from './jwt.strategy';
 import {
@@ -59,6 +60,7 @@ describe('AuthController', () => {
     userService,
     configService,
     cliAuthStore,
+    new AppleSignInService(),
   );
 
   beforeEach(() => {
@@ -904,6 +906,8 @@ describe('AuthController', () => {
       // `mobile.github` is off unless the deployment opts in; these cases
       // are about the other gates, so they opt in.
       process.env.WAFFLEBASE_MOBILE_SIGNIN = 'true';
+      // Apple is optional like Google; off unless a case configures it.
+      delete process.env.APPLE_SIGNIN_CLIENT_ID;
     });
 
     it('reports Google off until all three variables are set', () => {
@@ -913,8 +917,9 @@ describe('AuthController', () => {
       expect(controller.authProviders()).toEqual({
         github: true,
         google: false,
-        desktop: { github: true, google: false, windowsOrigin: true },
-        mobile: { github: true },
+        apple: false,
+        desktop: { github: true, google: false, apple: false, windowsOrigin: true },
+        mobile: { github: true, apple: false },
       });
 
       process.env.GOOGLE_CLIENT_ID = 'id';
@@ -928,8 +933,9 @@ describe('AuthController', () => {
         github: true,
         google: true,
         // Google has no loopback mode yet, configured or not.
-        desktop: { github: true, google: false, windowsOrigin: true },
-        mobile: { github: true },
+        apple: false,
+        desktop: { github: true, google: false, apple: false, windowsOrigin: true },
+        mobile: { github: true, apple: false },
       });
     });
 
@@ -944,6 +950,7 @@ describe('AuthController', () => {
       expect(controller.authProviders().desktop).toEqual({
         github: false,
         google: false,
+        apple: false,
         windowsOrigin: true,
       });
 
@@ -962,15 +969,15 @@ describe('AuthController', () => {
      * sits behind the same gate, so the two answers move together.
      */
     it('reports mobile GitHub sign-in only where the CLI gate allows it', () => {
-      expect(controller.authProviders().mobile).toEqual({ github: true });
+      expect(controller.authProviders().mobile.github).toBe(true);
 
       process.env.GITHUB_CALLBACK_URL =
         'http://wafflebase.example.com/auth/github/callback';
-      expect(controller.authProviders().mobile).toEqual({ github: false });
+      expect(controller.authProviders().mobile.github).toBe(false);
 
       process.env.GITHUB_CALLBACK_URL =
         'https://wafflebase.example.com/auth/github/callback';
-      expect(controller.authProviders().mobile).toEqual({ github: true });
+      expect(controller.authProviders().mobile.github).toBe(true);
     });
 
     /**
@@ -980,16 +987,16 @@ describe('AuthController', () => {
      */
     it('reports mobile GitHub sign-in only where the deployment opts in', () => {
       delete process.env.WAFFLEBASE_MOBILE_SIGNIN;
-      expect(controller.authProviders().mobile).toEqual({ github: false });
+      expect(controller.authProviders().mobile.github).toBe(false);
 
       for (const value of ['', 'false', '1', 'yes', 'on']) {
         process.env.WAFFLEBASE_MOBILE_SIGNIN = value;
-        expect(controller.authProviders().mobile).toEqual({ github: false });
+        expect(controller.authProviders().mobile.github).toBe(false);
       }
 
       for (const value of ['true', ' TRUE ', 'True']) {
         process.env.WAFFLEBASE_MOBILE_SIGNIN = value;
-        expect(controller.authProviders().mobile).toEqual({ github: true });
+        expect(controller.authProviders().mobile.github).toBe(true);
       }
     });
 
@@ -1009,6 +1016,7 @@ describe('AuthController', () => {
       expect(controller.authProviders().desktop).toEqual({
         github: true,
         google: false,
+        apple: false,
         windowsOrigin: false,
       });
 
@@ -1889,7 +1897,7 @@ describe('JwtStrategy', () => {
   } as unknown as ConfigService;
 
   it('extracts JWT from wafflebase_session cookie', () => {
-    const strategy = new JwtStrategy(mockConfigService);
+    const strategy = new JwtStrategy(mockConfigService, {} as UserService);
     const req = {
       cookies: { wafflebase_session: 'cookie-token' },
       headers: {},
@@ -1903,7 +1911,7 @@ describe('JwtStrategy', () => {
   });
 
   it('extracts JWT from Authorization Bearer header', () => {
-    const strategy = new JwtStrategy(mockConfigService);
+    const strategy = new JwtStrategy(mockConfigService, {} as UserService);
     const req = {
       cookies: {},
       headers: { authorization: 'Bearer bearer-token' },
@@ -1916,7 +1924,7 @@ describe('JwtStrategy', () => {
   });
 
   it('prefers cookie over Authorization Bearer header when both present', () => {
-    const strategy = new JwtStrategy(mockConfigService);
+    const strategy = new JwtStrategy(mockConfigService, {} as UserService);
     const req = {
       cookies: { wafflebase_session: 'cookie-token' },
       headers: { authorization: 'Bearer bearer-token' },
@@ -1954,7 +1962,7 @@ describe('JwtStrategy', () => {
     });
 
     it('reads the __Host- cookie and ignores an unprefixed leftover', () => {
-      const strategy = new JwtStrategy(mockConfigService);
+      const strategy = new JwtStrategy(mockConfigService, {} as UserService);
       const extractor = (strategy as any)._jwtFromRequest;
 
       expect(

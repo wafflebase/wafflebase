@@ -13,12 +13,16 @@
 //! `window.open` loads in it instead). Every other rule, the navigation
 //! policy, the reachability probe and the bundled pages, is shared. The
 //! server picker, which the desktop reaches from the menu, is reached on iOS
-//! from the unreachable-server page's **Change server…**.
+//! from a **Change server…** on the unreachable-server page, on a failed
+//! sign-in, and in the frontend's account menu (shown for the marker's
+//! `platform: "ios"`).
 
 mod connection;
 mod login;
 mod mobile_signin;
 mod navigation;
+#[cfg(any(target_os = "ios", test))]
+mod push;
 mod server;
 mod signin;
 #[cfg(desktop)]
@@ -64,13 +68,27 @@ const FORWARD_ID: &str = "nav-forward";
 #[cfg(desktop)]
 const RELOAD_ID: &str = "nav-reload";
 
+/// The OS this shell was built for, as the marker names it. Android is not
+/// built; it would need a name of its own here first.
+const PLATFORM: &str = if cfg!(target_os = "ios") {
+    "ios"
+} else if cfg!(target_os = "macos") {
+    "macos"
+} else if cfg!(windows) {
+    "windows"
+} else {
+    "linux"
+};
+
 /// Run in every page before its own scripts, so the frontend can tell it is
-/// inside the desktop app (`isDesktopShell` in `packages/frontend`). It is a
-/// capability flag, not an identity: the frontend uses it only to turn on its
-/// offline app shell here and not, for now, on the web (§10).
-fn desktop_marker_script(version: &str) -> String {
+/// inside the app (`isDesktopShell` in `packages/frontend`), and on which
+/// platform: `"ios"`, `"macos"`, `"windows"` or `"linux"`. It is a capability
+/// flag, not an identity: the frontend uses it only to turn on its offline
+/// app shell here and not, for now, on the web (§10), and to offer what only
+/// the shell can do (on `"ios"`, the account menu's Change server…).
+fn desktop_marker_script(version: &str, platform: &str) -> String {
     format!(
-        "Object.defineProperty(window, '__WAFFLEBASE_DESKTOP__', {{ value: Object.freeze({{ version: {version:?} }}) }});"
+        "Object.defineProperty(window, '__WAFFLEBASE_DESKTOP__', {{ value: Object.freeze({{ version: {version:?}, platform: {platform:?} }}) }});"
     )
 }
 
@@ -178,9 +196,11 @@ fn decide_sign_in_link<R: Runtime>(app: &AppHandle<R>, label: &str, target: Url)
             decision
         );
         match decision {
-            Decision::StartSignIn { backend, return_to } => {
-                signin::start(&app, &label, backend, return_to)
-            }
+            Decision::StartSignIn {
+                provider,
+                backend,
+                return_to,
+            } => signin::start(&app, &label, provider, backend, return_to),
             Decision::OpenExternal => open_external(&app, &target),
             // A web sign-in link is always one of the two above.
             _ => {}
@@ -211,6 +231,7 @@ fn build_window<R: Runtime>(
     let builder = WebviewWindowBuilder::new(app, label, url)
         .initialization_script(desktop_marker_script(
             &app.package_info().version.to_string(),
+            PLATFORM,
         ))
         .title("Wafflebase")
         .on_document_title_changed(|window, title| {
@@ -226,7 +247,7 @@ fn build_window<R: Runtime>(
         .min_inner_size(480.0, 360.0);
     builder
         .on_navigation(move |url| {
-            if navigation::is_web_github_sign_in(url) {
+            if navigation::web_sign_in_provider(url).is_some() {
                 decide_sign_in_link(&nav_app, &nav_label, url.clone());
                 return false;
             }
@@ -360,6 +381,13 @@ fn build_window<R: Runtime>(
                     let _ = window.navigate(bundled_url("signin.html"));
                 });
             }
+            // The push token and a tapped notification's page (push.rs).
+            #[cfg(target_os = "ios")]
+            if on_frontend && window.label() == MAIN_WINDOW {
+                if let Some(frontend) = state.frontend() {
+                    push::frontend_loaded(&window, &frontend);
+                }
+            }
             #[cfg(debug_assertions)]
             smoke_signin(&window, payload.url());
         })
@@ -429,7 +457,13 @@ fn smoke_signin<R: Runtime>(window: &WebviewWindow<R>, url: &Url) {
                 "smoke: starting sign-in against {}",
                 server::origin_string(&backend)
             );
-            signin::start(app, MAIN_WINDOW, backend, None);
+            signin::start(
+                app,
+                MAIN_WINDOW,
+                navigation::Provider::GitHub,
+                backend,
+                None,
+            );
         }
         None => dlog!("smoke: WAFFLEBASE_DESKTOP_SMOKE_SIGNIN is not an http(s) URL"),
     }
@@ -808,6 +842,10 @@ pub fn run() {
                     }
                 });
             }
+            // Before launch finishes, so the tap that launched the app
+            // reaches the notification center's delegate (push.rs).
+            #[cfg(target_os = "ios")]
+            push::install(app.handle());
             // Builds the main window once the server answers (or with the
             // unreachable-server page if it does not).
             connection::open(app.handle(), MAIN_WINDOW, initial);
@@ -871,10 +909,17 @@ mod tests {
     }
 
     #[test]
-    fn the_desktop_marker_names_the_app_version() {
-        let script = super::desktop_marker_script("0.6.18");
+    fn the_desktop_marker_names_the_app_version_and_platform() {
+        let script = super::desktop_marker_script("0.6.18", "ios");
         assert!(script.contains("__WAFFLEBASE_DESKTOP__"), "{script}");
         assert!(script.contains("version: \"0.6.18\""), "{script}");
+        assert!(script.contains("platform: \"ios\""), "{script}");
+        // The frontend keys iOS-only UI off `platform === "ios"`, and the
+        // contract names exactly these four.
+        assert!(["ios", "macos", "windows", "linux"].contains(&super::PLATFORM));
+        assert_eq!(super::PLATFORM == "ios", cfg!(target_os = "ios"));
+        assert_eq!(super::PLATFORM == "macos", cfg!(target_os = "macos"));
+        assert_eq!(super::PLATFORM == "windows", cfg!(windows));
     }
 
     #[test]
@@ -906,6 +951,61 @@ mod tests {
             plist.contains("<string>wafflebase</string>"),
             "Info.plist is stale; a `tauri ios build` rewrites it"
         );
+    }
+
+    /// The iOS app is its own App Store product, `io.wafflebase.app`; the
+    /// desktop app keeps `io.wafflebase.desktop`, which its installs' config
+    /// directory and signed updates are keyed on. The CLI merges the iOS
+    /// override over `tauri.conf.json`, but Xcode builds from the generated
+    /// project, so the project carries the same id.
+    #[test]
+    fn the_ios_app_has_its_own_bundle_id() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(conf["identifier"], "io.wafflebase.desktop");
+        let release: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.release.conf.json")).unwrap();
+        assert!(release.get("identifier").is_none());
+        let ios: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.ios.conf.json")).unwrap();
+        assert_eq!(ios["identifier"], "io.wafflebase.app");
+
+        // A Windows checkout gives these files CRLF line endings.
+        let project = include_str!("../gen/apple/project.yml").replace("\r\n", "\n");
+        assert!(project.contains("bundleIdPrefix: io.wafflebase.app\n"));
+        assert!(project.contains("PRODUCT_BUNDLE_IDENTIFIER: io.wafflebase.app\n"));
+        let pbxproj = include_str!("../gen/apple/wafflebase-desktop.xcodeproj/project.pbxproj");
+        assert_eq!(
+            pbxproj
+                .matches("PRODUCT_BUNDLE_IDENTIFIER = io.wafflebase.app;")
+                .count(),
+            2,
+            "debug and release"
+        );
+        assert!(!pbxproj.contains("io.wafflebase.desktop"));
+        // The plist follows the build setting, the URL type's name included.
+        let plist = include_str!("../gen/apple/wafflebase-desktop_iOS/Info.plist");
+        assert!(plist.contains("<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>"));
+        assert!(plist.contains("<string>$(PRODUCT_BUNDLE_IDENTIFIER).wafflebase</string>"));
+    }
+
+    /// App Store Connect requires a privacy manifest in the app bundle. It
+    /// declares no tracking, and the one required-reason API category the
+    /// binary links: `stat`/`fstat`/`lstat` from Rust's `std::fs`, on files in
+    /// the app's own container (`C617.1`). See the README's iOS section.
+    #[test]
+    fn the_ios_app_ships_a_privacy_manifest() {
+        let pbxproj = include_str!("../gen/apple/wafflebase-desktop.xcodeproj/project.pbxproj");
+        assert!(pbxproj.contains("/* PrivacyInfo.xcprivacy in Resources */,"));
+        let manifest = include_str!("../gen/apple/wafflebase-desktop_iOS/PrivacyInfo.xcprivacy");
+        let compact: String = manifest.split_whitespace().collect();
+        assert!(compact.contains("<key>NSPrivacyTracking</key><false/>"));
+        assert!(compact.contains("<key>NSPrivacyTrackingDomains</key><array/>"));
+        assert!(compact.contains(
+            "<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>\
+             <key>NSPrivacyAccessedAPITypeReasons</key><array><string>C617.1</string></array>"
+        ));
+        assert!(!compact.contains("NSPrivacyCollectedDataTypeTracking</key><true/>"));
     }
 
     /// The backend refuses a mobile start that sends no `Sec-Fetch-Site`

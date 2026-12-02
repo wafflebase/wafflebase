@@ -23,6 +23,8 @@ describe('AuthService', () => {
     email: 'alice@example.com',
     photo: null,
     emailVerifiedAt: null,
+    appleSub: null,
+    appleRefreshToken: null,
     kind: 'person',
     botOwnerId: null,
     botWorkspaceId: null,

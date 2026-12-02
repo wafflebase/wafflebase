@@ -2,7 +2,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { avatarInitials } from "@/components/avatar-size";
 import type { Notification } from "@/api/notifications";
 import { formatRelativeTime } from "@/app/documents/document-list-utils";
-import { notificationHref, notificationSentence } from "./notification-text";
+import { notificationHref, notificationSentence } from "@wafflebase/core/notification";
 
 interface Props {
   notification: Notification;

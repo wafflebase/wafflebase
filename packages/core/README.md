@@ -18,6 +18,7 @@ exactly the leaf you need so bundlers tree-shake the rest.
 | `@wafflebase/core/url` | Safe-protocol hyperlink gating (`SAFE_PROTOCOLS`, `isSafeUrl`) shared by every renderer/exporter across sheets and docs |
 | `@wafflebase/core/image` | `loadImage`, the CORS-then-plain-retry image loader the engines' image caches share |
 | `@wafflebase/core/document-link` | The document-URL grammar (type → route letter, uuid id rule, path parse) and the chat `?at=` anchor types, limits and codec — read by the backend's chat ref sync and the frontend alike |
+| `@wafflebase/core/notification` | `notificationSentence` / `notificationHref`: the sentence a notification reads as and the route it opens — the frontend's bell and the backend's APNs push alike |
 
 `@wafflebase/tokens` is folded into this package as the `./tokens` subpath.
 

@@ -69,6 +69,29 @@ GOOGLE_CALLBACK_URL=                     # GitHub button, e.g.
                                         # change nothing. A *partially*
                                         # configured install logs one warning
                                         # at boot naming what is missing.
+APPLE_SIGNIN_CLIENT_ID=                  # Optional. Set all five to offer
+APPLE_SIGNIN_TEAM_ID=                    # "Continue with Apple": the Services
+APPLE_SIGNIN_KEY_ID=                     # ID, the Apple team id, the Sign in
+APPLE_SIGNIN_PRIVATE_KEY=                # with Apple key's id and its .p8 PEM
+APPLE_SIGNIN_CALLBACK_URL=               # text (`\n` escapes are accepted),
+                                        # and the return URL registered on the
+                                        # Services ID, e.g.
+                                        #   https://api.example.com/auth/apple/callback
+                                        # It must be https (Apple requires it,
+                                        # and the flow's state cookie is
+                                        # SameSite=None, which needs Secure).
+                                        # Unset, /auth/apple answers 404 and
+                                        # GET /auth/providers reports
+                                        # `apple: false`; a partial or http
+                                        # setup logs one warning at boot.
+                                        # Each Apple sign-in keeps Apple's
+                                        # refresh token, encrypted under
+                                        # WAFFLEBASE_SECRETS_ENCRYPTION_KEY
+                                        # (or DATASOURCE_ENCRYPTION_KEY), so
+                                        # DELETE /users/me can revoke it at
+                                        # Apple as App Review requires. With
+                                        # neither key set nothing is kept and
+                                        # deletion cannot revoke.
 COOKIE_SECURE=                          # Optional. Whether session and login
                                         # cookies carry `Secure` (and so the
                                         # `__Host-` prefix). Unset — the normal
@@ -313,6 +336,20 @@ WAFFLEBASE_DEMO_RESET_LABEL=demo-golden # Optional, the label that boot-time
                                         # current version".
 WAFFLEBASE_DEMO_RESET_HOUR_UTC=15       # Optional, 0..23. 15 = 00:00 KST.
                                         # Anything else falls back to 15.
+APNS_KEY_ID=                            # Optional. Set the first three to push
+APNS_TEAM_ID=                           # notifications to the iOS app over
+APNS_PRIVATE_KEY=                       # APNs (token auth): the key's id, the
+                                        # Apple team id, and the `.p8` file's
+                                        # PEM text (literal `\n`s are accepted
+                                        # for one-line env files). With any
+                                        # unset, nothing is pushed — the boot
+                                        # log says so once, as a warning when
+                                        # only some are set or the key does
+                                        # not parse — and the in-app bell is
+                                        # unaffected. Devices still register.
+APNS_TOPIC=                             # Optional, the iOS bundle ID pushes
+                                        # are addressed to. Default
+                                        # `io.wafflebase.app`.
 ```
 
 `GITHUB_CALLBACK_URL`'s scheme is read as the deployment's public scheme: it
@@ -534,11 +571,23 @@ pnpm --filter @wafflebase/backend exec prisma migrate deploy
 | `GET` | `/auth/github/callback` | - | OAuth callback; requires a matching `state`, sets access/refresh cookies, redirects to frontend |
 | `GET` | `/auth/google` | - | Initiate Google OAuth flow (browser only — no `?mode=cli`). `404` unless `GOOGLE_*` is configured |
 | `GET` | `/auth/google/callback` | - | OAuth callback; same browser `state` check as GitHub's, then session cookies |
-| `GET` | `/auth/providers` | - | `{ github, google, desktop: { github, google, windowsOrigin }, mobile: { github } }` — which sign-in buttons the login page should offer, which the desktop and iOS apps can run (`mobile.github` is `false` unless `WAFFLEBASE_MOBILE_SIGNIN=true`), and whether the Windows app's handoff origin is still accepted |
+| `GET` | `/auth/apple` | - | Initiate Sign in with Apple (`response_mode=form_post`; mints the `state`, a `nonce` derived from the same secret, and the `SameSite=None` Apple state cookie). `?mode=desktop` and `?mode=mobile` take the same parameters, consent page and gates as GitHub's; `?mode=cli` answers `400`. `404` unless `APPLE_SIGNIN_*` is configured with an https callback |
+| `POST` | `/auth/apple/callback` | - | Apple's `form_post` return: requires a `state` matching the Apple state cookie, redeems `code` with an ES256 client secret, verifies the ID token (Apple's keys, `iss`, `aud`, `exp`, `nonce`), resolves the user by Apple `sub` then verified email, then session cookies (browser) or a PKCE-bound code to the loopback port or `wafflebase://auth/callback` (native) |
+| `GET` | `/auth/providers` | - | `{ github, google, apple, desktop: { github, google, apple, windowsOrigin }, mobile: { github, apple } }` — which sign-in buttons the login page should offer, which the desktop and iOS apps can run (`mobile.*` is `false` unless `WAFFLEBASE_MOBILE_SIGNIN=true`), and whether the Windows app's handoff origin is still accepted |
 | `POST` | `/auth/desktop/session` | Desktop `Origin` | Form `code`, `verifier` from a `?mode=desktop` or `?mode=mobile` login (`mobile` only while `WAFFLEBASE_MOBILE_SIGNIN=true`) → session cookies + `303 FRONTEND_URL`; `403` from any origin but `tauri://localhost` and `http://tauri.localhost` (the latter droppable with `WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN=false`) |
 | `GET` | `/auth/me` | JWT | Get current authenticated user |
 | `POST` | `/auth/refresh` | Refresh cookie | Rotate access/refresh cookies |
 | `POST` | `/auth/logout` | - | Clear session cookies |
+
+### Account (`/users/me`)
+
+JWT only (an API key cannot reach these). A JWT whose user no longer exists
+is refused on every route, which is what ends a deleted account's sessions.
+
+| Method | Route | Auth | Description |
+|--------|-------|------|-------------|
+| `GET` | `/users/me/deletion` | JWT | `{ deleteWorkspaces, leaveWorkspaces, blockingWorkspaces }` (each `{ id, name, slug }`): what deleting the account would do right now |
+| `DELETE` | `/users/me` | JWT | Body `{ confirmation }` = the account's email (case-insensitive). Deletes the account → `204` with session cookies expired. `400` on a wrong confirmation; `409` with `blockingWorkspaces` while a workspace the user solely owns has other people in it. Workspaces with no other person are deleted with their documents; the rest are left as on a member removal. Documents, folders and chat messages they wrote stay unattributed; share links, template listings and data sources pass to the workspace's earliest remaining owner |
 
 ### Documents (`/documents`)
 
@@ -938,6 +987,36 @@ opens. Delivery is an in-process hub (instant for notifications created on the
 same replica) merged with a 60-second database re-check, which is what makes
 the stream correct across multiple replicas without Redis or Kafka. No
 environment variable configures any of this.
+
+### Push devices (`/push/devices`)
+
+Every new notification row is also pushed to the recipient's iOS devices
+through APNs, when `APNS_*` is configured (see the environment variables).
+Both routes need the session cookie (an API key has no device) and are
+throttled to 30 per minute per user.
+
+| Method | Route | Description |
+|--------|-------|-------------|
+| `POST` | `/push/devices` | `{ token, platform: "ios", environment: "sandbox" \| "production" }` → 204. Idempotent upsert on the token; a token another account registered moves to the caller. The oldest devices beyond 10 per user are dropped |
+| `DELETE` | `/push/devices/:token` | → 204. Removes the caller's own device; anybody else's token, or an unknown one, is a no-op |
+
+`token` is the APNs device token in lowercase hex. The iOS app hands it to
+the page as `window.__WAFFLEBASE_APNS__` plus a `wafflebase:apns-token`
+event; the frontend registers it while signed in and unregisters it on
+sign-out (`src/lib/apns-token.ts` in the frontend).
+
+The push is fanned out from `NotificationService`'s insert, after the rows
+are written and only for the rows actually written (a deduplicated repeat
+pushes nothing), and is never awaited by the request that created it: a push
+failure is logged and dropped, never a failed notification. The title is the
+sentence the bell shows, the body is the row's preview, and `path` is the
+route the bell row opens: `src/push/push-message.ts` calls the bell's own
+`notificationSentence` / `notificationHref` from
+`@wafflebase/core/notification`. Pushes about one document stack together
+(`thread-id`), and a template's or webhook's newer state replaces the older
+push (`apns-collapse-id`). A device APNs reports gone — 410, `Unregistered`
+or `BadDeviceToken` — is deleted; a 410 spares a device registered again
+after the token died.
 
 ### Chat (`/workspaces/:workspaceId/chat`)
 
@@ -1494,6 +1573,7 @@ src/
 ├── image/                     # Image document type upload/serve (image-viewer.md)
 ├── analytics/                 # View-event Kafka producer + StarRocks reader (share-link-analytics.md)
 ├── notification/              # In-app notifications: REST + SSE, in-process hub (notifications.md)
+├── push/                      # iOS device registration + APNs sender (HTTP/2, ES256 token auth)
 ├── webhook/                   # Workspace webhooks: outbox, delivery worker, management (webhooks.md)
 ├── chat/                      # Workspace chat: channels, DMs, messages, LISTEN/NOTIFY bus + SSE hub (chat.md)
 ├── user-doc-styles/           # Per-user default docs named styles

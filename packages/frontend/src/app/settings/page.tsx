@@ -17,6 +17,7 @@ import {
   useDateFormat,
   type DateDisplayFormat,
 } from "@/lib/date-format-preference";
+import { DeleteAccountSection } from "./delete-account-section";
 
 /**
  * Renders the application settings page.
@@ -84,6 +85,8 @@ export default function Settings() {
           </Select>
         </div>
       </section>
+
+      <DeleteAccountSection />
     </div>
   );
 }

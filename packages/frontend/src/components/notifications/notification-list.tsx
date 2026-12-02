@@ -2,7 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import type { Notification } from "@/api/notifications";
 import { NotificationItem } from "./notification-item";
-import { notificationHref } from "./notification-text";
+import { notificationHref } from "@wafflebase/core/notification";
 import {
   useMarkRead,
   useNotifications,

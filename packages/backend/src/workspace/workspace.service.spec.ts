@@ -7,7 +7,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from 'src/database/prisma.service';
 import { NotificationService } from '../notification/notification.service';
-import { BOT_PRIVATE_FIELDS, WorkspaceService } from './workspace.service';
+import { MEMBER_USER_SELECT, WorkspaceService } from './workspace.service';
 import { CHAT_NOTIFY_CHANNEL, memPayload } from '../chat/chat-bus';
 import type { WebhookEventService } from '../webhook/webhook-event.service';
 
@@ -202,22 +202,83 @@ describe('WorkspaceService', () => {
       expect(prisma.workspace.findUnique).toHaveBeenCalledWith({
         where: { id: '11111111-1111-1111-1111-111111111111' },
         include: {
-          members: { include: { user: { omit: BOT_PRIVATE_FIELDS } } },
+          members: { include: { user: { select: MEMBER_USER_SELECT } } },
         },
       });
     });
 
-    // Members carry `kind` so the UI can badge a bot, but not the bot's
-    // management columns: who owns it and when its host last polled are the
-    // Bots section's business, not every member's.
-    it('omits bot management fields from member users, but not kind', () => {
-      expect(BOT_PRIVATE_FIELDS).toEqual({
-        botOwnerId: true,
-        botWorkspaceId: true,
-        botInvokers: true,
-        botLastSeenAt: true,
+    // Every member receives every other member's user row, so only the
+    // columns the member list and mention picker render go out. `kind` stays
+    // so the UI can badge a bot; the Apple identity, the stored Apple refresh
+    // token, the bot management columns and the auth bookkeeping do not.
+    it('selects only public user fields for the member list', () => {
+      expect(MEMBER_USER_SELECT).toEqual({
+        id: true,
+        username: true,
+        email: true,
+        photo: true,
+        kind: true,
       });
-      expect(BOT_PRIVATE_FIELDS).not.toHaveProperty('kind');
+    });
+
+    it('never returns private user columns in the member list', async () => {
+      // A full `User` row, as the database holds it. The mock applies the
+      // query's own `select`, so whatever the service asks for is exactly
+      // what reaches the response.
+      const fullUser = {
+        id: 1,
+        authProvider: 'apple',
+        username: 'alice',
+        email: 'alice@example.com',
+        photo: null,
+        emailVerifiedAt: new Date(),
+        appleSub: '001234.abcdef',
+        appleRefreshToken: 'r.secret-refresh-token',
+        kind: 'person',
+        botOwnerId: 7,
+        botWorkspaceId: 'ws',
+        botInvokers: 'owner',
+        botLastSeenAt: new Date(),
+      };
+      prisma.workspace.findUnique.mockImplementation(
+        (args: {
+          include: {
+            members: { include: { user: { select: Record<string, true> } } };
+          };
+        }) => {
+          const select = args.include.members.include.user.select;
+          const user = Object.fromEntries(
+            Object.entries(fullUser).filter(([key]) => select[key]),
+          );
+          return Promise.resolve({
+            id: '11111111-1111-1111-1111-111111111111',
+            name: 'Test',
+            members: [{ userId: 1, role: 'owner', user }],
+          });
+        },
+      );
+
+      const result = await service.findOne(
+        '11111111-1111-1111-1111-111111111111',
+        1,
+      );
+
+      const user = result.members[0].user as Record<string, unknown>;
+      expect(Object.keys(user).sort()).toEqual(
+        ['email', 'id', 'kind', 'photo', 'username'].sort(),
+      );
+      for (const secret of [
+        'appleSub',
+        'appleRefreshToken',
+        'authProvider',
+        'emailVerifiedAt',
+        'botOwnerId',
+        'botWorkspaceId',
+        'botInvokers',
+        'botLastSeenAt',
+      ]) {
+        expect(user).not.toHaveProperty(secret);
+      }
     });
 
     it('looks up by slug when identifier is not a UUID', async () => {
@@ -235,7 +296,7 @@ describe('WorkspaceService', () => {
       expect(prisma.workspace.findUnique).toHaveBeenCalledWith({
         where: { slug: 'my-team' },
         include: {
-          members: { include: { user: { omit: BOT_PRIVATE_FIELDS } } },
+          members: { include: { user: { select: MEMBER_USER_SELECT } } },
         },
       });
     });

@@ -28,8 +28,10 @@ open.
 | `src-tauri/src/update.rs` | Updater: silent launch/daily check installed on quit; menu check with Restart Now / Later |
 | `src-tauri/src/lib.rs` | Windows, hooks, menu, plugins, commands |
 | `src-tauri/capabilities/local.json` | IPC for the bundled pages only |
+| `src-tauri/src/push.rs`, `src-tauri/src/push/ios.rs` | iOS only: notification permission, APNs token hand-off to the frontend, notification taps (pure rules tested on the host) |
 | `src-tauri/src/mobile_new_window.js` | iOS only: turns `window.open` and `target=_blank` links into navigations of the one window |
-| `test/` | Node tests for the iOS new-window script (`node --test`, run by `check`) |
+| `test/` | Node tests for the iOS new-window script and the iOS icon set (`node --test`, run by `check`) |
+| `scripts/flatten-ios-icons.swift` | Drops the alpha channel from the iOS icon set (`pnpm icon`, macOS only) |
 | `app-icon.svg` | Icon source; `pnpm icon` regenerates `src-tauri/icons/` |
 
 ## Prerequisites
@@ -153,6 +155,14 @@ in a sheet, a new window) goes to the system browser like any other link:
    backend sets the session cookies on that response and redirects to the
    frontend, at the sign-in link's `returnTo` path when it carried one.
 
+The login page's "Continue with Apple" link (`<backend>/auth/apple`, shown
+where the server has Sign in with Apple configured) is intercepted by the
+same rule and runs the same three steps: step 1 reads `desktop.apple`
+instead of `desktop.github` (absent: too old; `false`: Apple not configured
+or no https), and step 2 redirects to
+`<backend>/auth/apple?mode=desktop&port&nonce&challenge`. The backend ends
+an Apple sign-in in the same PKCE-bound code, so the handoff is unchanged.
+
 Starting another sign-in cancels the running one. If the window sign-in
 started in was closed meanwhile, the handoff runs in the main window (or any
 open one). If the backend's redirect leaves the chosen server (its
@@ -160,9 +170,10 @@ open one). If the backend's redirect leaves the chosen server (its
 
 On iOS (`cfg(mobile)`, see [iOS](#ios)) there is no listener, since iOS
 suspends the app while Safari is in front. Step 1 reads `mobile.github`
+(or `mobile.apple` for Sign in with Apple)
 instead (absent: the server is too old for mobile sign-in; `false`: turned
 off, for the same reasons as desktop). Step 2 opens
-`<backend>/auth/github?mode=mobile&nonce&challenge` in the system browser
+`<backend>/auth/<github|apple>?mode=mobile&nonce&challenge` in the system browser
 directly, with the same nonce and PKCE generators, and the backend redirects
 to `wafflebase://auth/callback?code&state` (or `?error&state`), the
 loopback callback's query on the app's scheme. `mobile_signin.rs` accepts
@@ -282,7 +293,7 @@ The same crate builds an iOS app (status: scaffold; not released). Tauri sets
 
 | Desktop only | Why, and what iOS does instead |
 |--------------|--------------------------------|
-| App menu (Change server…, Check for Updates…, Back/Forward/Reload) | iOS has no app menu. The picker is reached from the unreachable-server page's **Change server…**; a reachable server has no way back to it yet |
+| App menu (Change server…, Check for Updates…, Back/Forward/Reload) | iOS has no app menu. The picker is reached from **Change server…** on the unreachable-server page, on a failed sign-in, and in the frontend's account menu, which shows it only when the marker says `platform: "ios"` and navigates to `tauri://localhost/index.html` (the navigation policy lets any page open a bundled page in its own window) |
 | Updater and its dialogs | The App Store updates the app |
 | Single-instance, window-state | iOS runs one instance with one full-screen window |
 | Extra app windows | A link that asks for a new app window loads in the one window |
@@ -302,14 +313,52 @@ for iOS builds; the plugin's build script writes it into
 build. It is deliberately not a universal link: a self-hosted deployment
 cannot serve an `apple-app-site-association` for this app's id.
 
-The bundle identifier stays `io.wafflebase.desktop` on iOS too: the app is
-one product, and its `server.json` location follows the identifier.
+The iOS app's bundle identifier is `io.wafflebase.app`, its App Store
+product, set for iOS builds only by `identifier` in `tauri.ios.conf.json` and
+in the Xcode project (`project.yml` and the generated `.pbxproj`, which Xcode
+builds from); the desktop app keeps `io.wafflebase.desktop`. Its
+`server.json` lives in its own container, under
+`Library/Application Support/io.wafflebase.app/`. `lib.rs` tests pin both ids.
+
+Every page gets the shell's marker, `window.__WAFFLEBASE_DESKTOP__ =
+{ version, platform }`, with `platform` one of `"ios"`, `"macos"`,
+`"windows"` or `"linux"`; the frontend shows iOS-only UI for `"ios"`.
 
 `src-tauri/gen/apple/` is the Xcode project `tauri ios init` generated
 (XcodeGen `project.yml`, the generated `.xcodeproj`, `Info.plist`,
 entitlements, the app icon set); its own `.gitignore` keeps build output
 (`build/`, `Externals/`, `xcuserdata/`) out. The app icon set comes from
-`app-icon.svg` through `tauri icon`.
+`app-icon.svg` through `pnpm icon`: `tauri icon --ios-color "#FFF8F0"` paints
+the tile's own cream behind the mark, full bleed, and
+`scripts/flatten-ios-icons.swift` rewrites the set without an alpha channel,
+which App Store Connect requires of the 1024px marketing icon even when it is
+opaque (`test/ios-app-icon.test.mjs` checks). `pnpm icon` also rewrites
+`icons/icon.icns` with new bytes; leave it out of a commit that changes no
+icon.
+
+`gen/apple/wafflebase-desktop_iOS/PrivacyInfo.xcprivacy` is the privacy
+manifest, a resource of the app target:
+
+- No tracking, no tracking domains.
+- Collected data, for the official server at wafflebase.io (a self-hosted
+  server collects for its own operator, not for this app): email address,
+  name and user ID (the account), photos or videos and other user content
+  (documents and uploads), all linked to the user, for app functionality;
+  product interaction (Google Analytics, when the deployment sets
+  `VITE_GA_ID`) for analytics, and crash and performance data (Sentry, when
+  it sets `VITE_SENTRY_DSN`) for app functionality, both unlinked. None is
+  used for tracking. The App Store privacy labels must say the same.
+- Required-reason APIs: file timestamps only, `C617.1` (files inside the app
+  container). The release binary imports `stat`, `fstat` and `lstat`, which
+  Rust's `std::fs` calls for metadata (`Path::exists` in the download
+  dedupe, the size hint in `fs::read_to_string` for `server.json`, directory
+  creation). It imports no `mach_absolute_time` (Rust's `Instant` uses
+  `clock_gettime`, not on Apple's list), no `statfs`/`statvfs`, and references
+  no `NSUserDefaults`, `systemUptime` or volume-capacity keys. WebKit and the
+  other system frameworks are Apple's and declare their own. Recheck after a
+  dependency upgrade on a release simulator build:
+  `nm -u <app>/Wafflebase | grep -E '_(f|l)?stat|mach_absolute|statv?fs'` and
+  `strings -a <app>/Wafflebase | grep -E 'UserDefaults|systemUptime|Capacity'`.
 
 Prerequisites, on top of the desktop ones: full Xcode (not only the Command
 Line Tools) with the iOS platform and a simulator runtime matching its SDK
@@ -328,6 +377,64 @@ cargo check --manifest-path packages/desktop/src-tauri/Cargo.toml --target aarch
 
 A device build also needs a signing team (`bundle > iOS > developmentTeam`
 or `APPLE_DEVELOPMENT_TEAM`); the simulator does not.
+
+### Push notifications
+
+`src-tauri/src/push.rs` (iOS only) gets the device an APNs token and routes
+taps; the server decides what to send and sends it.
+
+- **Permission** is asked once the user is signed in, never at launch: a
+  few seconds after a frontend page loads in the main window, if the window
+  is still on the frontend and off `/login` (the frontend routes on the
+  client, so the URL is polled for up to 20 s). The system prompt shows
+  once; on later runs the same request answers silently, and a yes
+  registers with APNs again.
+- **The token** (lowercase hex) is handed to the page only while the main
+  window is on the chosen server's frontend origin, when it arrives and
+  after every frontend page load:
+  `window.__WAFFLEBASE_APNS__ = { token, environment }` plus a
+  `wafflebase:apns-token` `CustomEvent` with the same `detail`. The frontend
+  registers it with its server. `environment` is the signing profile's:
+  `sandbox` when the bundle's `embedded.mobileprovision` says
+  `aps-environment` `development` (every debug build, and a release build
+  signed for development) or on the simulator, `production` for an ad hoc
+  profile that says so or with no profile at all (App Store, TestFlight).
+- **Only to a server that can push.** A release build hands the token
+  (and asks for permission) only on the official server, `wafflebase.io`,
+  plus any origin in the comma-separated `WAFFLEBASE_PUSH_ORIGINS` set at
+  build time; a debug build, on every server. Pushing to this app takes the
+  APNs key of the team that ships it, so another server could not use the
+  token, only learn it, and a known token is enough to register the device
+  under another account on the official server.
+- **A tap** opens `<frontend origin><path>` from the payload's `path` when it
+  starts with `/` but not `//` and stays on that origin, otherwise the
+  frontend's root. It waits for the main window to show the frontend, so a
+  tap that launched the app opens once the server has answered.
+  Notifications that arrive while the app is open show as banners.
+
+There is no plugin: the notification center's delegate and the two
+`UIApplicationDelegate` callbacks APNs answers on are added to tao's app
+delegate at runtime in `src/push/ios.rs`, with the `objc2` bindings tao and
+wry already link. The delegate is set in `setup`, which runs inside
+`didFinishLaunchingWithOptions:` only because the app declares no scene
+manifest (a test pins that); set later, a cold-start tap is lost.
+
+The `aps-environment` entitlement is `development` in
+`wafflebase-desktop_iOS.entitlements` (and in `project.yml`, which XcodeGen
+writes over it on every `tauri ios build`). A release needs no second file:
+exporting an archive for App Store Connect re-signs the app with the
+distribution profile, whose `aps-environment` is `production`. Both profiles
+need the App ID's Push Notifications capability.
+
+To try it on a simulator, sign in (or point `WAFFLEBASE_DESKTOP_SERVER` at a
+page that leaves `/login`), allow notifications, then send a payload:
+
+```bash
+echo '{"aps":{"alert":{"title":"Hi","body":"Open a sheet"},"sound":"default"},"path":"/s/<id>"}' \
+  | xcrun simctl push booted io.wafflebase.app -
+```
+
+Real delivery from a server needs the APNs key configured on the backend.
 
 ## Releasing
 

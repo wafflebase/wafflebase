@@ -27,6 +27,12 @@
       "require": "./dist/cjs/image/index.js",
       "default": "./dist/image/index.js"
     },
+    "./notification": {
+      "types": "./dist/notification/index.d.ts",
+      "import": "./dist/notification/index.js",
+      "require": "./dist/cjs/notification/index.js",
+      "default": "./dist/notification/index.js"
+    },
     "./templates": {
       "types": "./dist/templates/index.d.ts",
       "import": "./dist/templates/index.js",
