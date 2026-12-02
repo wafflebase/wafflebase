@@ -153,6 +153,18 @@ describe('ChatAgentTaskTrigger', () => {
     expect(prisma.agentTask.createMany).not.toHaveBeenCalled();
   });
 
+  it('creates no task for a mention inside code', async () => {
+    const { trigger, prisma, channel } = setup({ bots: [ownerBot] });
+    await trigger.onPosted(
+      message({
+        body: `see \`@[deck-bot](${BOT})\`\n\`\`\`\n@[deck-bot](${BOT})\n\`\`\``,
+      }),
+      channel,
+    );
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+    expect(prisma.agentTask.createMany).not.toHaveBeenCalled();
+  });
+
   it("creates a task for the owner's DM with the bot, unmentioned", async () => {
     const { trigger, prisma, channel } = setup({
       kind: 'dm',

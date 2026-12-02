@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ChatChannel, Prisma } from '@prisma/client';
-import { extractMentionedUserIds } from '@wafflebase/sheets';
+import { chatMentionIds } from '@wafflebase/core/chat-markdown';
 import { PrismaService } from '../database/prisma.service';
 import { describeError } from './chat-document-refs';
 import { ChatUserSummary } from './chat.types';
@@ -86,9 +86,10 @@ export class ChatAgentTaskTrigger {
   }
 
   /**
-   * The bots a message addresses: the ones it mentions and, in a DM, the
-   * DM's own bots — each a bot of this workspace that is still a member of
-   * it (a deleted bot keeps its `User` row but loses its membership).
+   * The bots a message addresses: the ones it mentions outside code and, in
+   * a DM, the DM's own bots — each a bot of this workspace that is still a
+   * member of it (a deleted bot keeps its `User` row but loses its
+   * membership).
    */
   private async targets(
     message: PostedMessage,
@@ -97,7 +98,7 @@ export class ChatAgentTaskTrigger {
   ): Promise<TargetBot[]> {
     const mentioned = [
       ...new Set(
-        extractMentionedUserIds(message.body)
+        chatMentionIds(message.body)
           .map(Number)
           .filter((id) => Number.isSafeInteger(id) && id > 0)
           .filter((id) => id !== authorId),

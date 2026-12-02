@@ -8,7 +8,7 @@ import { PrismaService } from '../database/prisma.service';
 import { NotificationHub, NotificationSummary } from './notification-hub';
 import { CommentNotificationDto } from './notification.dto';
 import { LIVE_DOCUMENT } from '../document/live-document';
-import { mentionBodyToPlainText } from '@wafflebase/sheets';
+import { chatPlainText } from '@wafflebase/core/chat-markdown';
 import { canRead } from '../chat/chat-access';
 import { ChannelKind } from '../chat/chat.types';
 
@@ -465,7 +465,7 @@ export class NotificationService {
         type: { in: ['chat_mention', 'chat_thread_reply'] },
       },
       data: {
-        preview: sanitizePreview(mentionBodyToPlainText(input.preview)),
+        preview: sanitizePreview(chatPlainText(input.preview)),
       },
     });
     await this.createChatMention(input);
@@ -702,6 +702,6 @@ function chatRow(
     threadId: input.channelId,
     commentId: input.messageId,
     dedupeKey,
-    preview: sanitizePreview(mentionBodyToPlainText(input.preview)),
+    preview: sanitizePreview(chatPlainText(input.preview)),
   };
 }
