@@ -220,6 +220,9 @@ export function Conversation({
       request.kind === 'message' &&
       display.some((m) => m.id === request.messageId)
     );
+  // The tail's first page failed. A detached window does not need it, so
+  // it stays drawn; Jump to latest leads back to the error and its Retry.
+  const tailFailed = !!error && !detached;
   const sender = useSendMessage(workspaceId, channelId);
   const join = useJoinChannel(workspaceId);
   const markRead = useMarkRead(workspaceId, channelId);
@@ -555,8 +558,16 @@ export function Conversation({
       setLandingNote(linkLandingNote(row, detached));
       return;
     }
-    // A date.
+    // A date. Its row is found before the landing counts as handled, so a
+    // render that has not drawn it yet does not lose the scroll.
     if (!el) return;
+    const row =
+      landing.missed || !landing.targetId
+        ? null
+        : el.querySelector(
+            `[data-message-id="${CSS.escape(landing.targetId)}"]`,
+          );
+    if (landing.targetId && !landing.missed && !row) return;
     handledLanding.current = landing.key;
     const note = dateLandingNote(
       landing.at ?? new Date(),
@@ -567,15 +578,11 @@ export function Conversation({
     );
     setLandingNote(note.text);
     if (note.miss) toast(note.text);
-    if (landing.missed || !landing.targetId) {
+    if (!row || !landing.targetId) {
       el.scrollTop = el.scrollHeight;
       onScroll();
       return;
     }
-    const row = el.querySelector(
-      `[data-message-id="${CSS.escape(landing.targetId)}"]`,
-    );
-    if (!row) return;
     // Reading forward from a date is the point: its divider goes to the top.
     const group = row.closest('li');
     const before = group?.previousElementSibling;
@@ -608,7 +615,7 @@ export function Conversation({
 
   const showJump =
     !isLoading &&
-    !error &&
+    !tailFailed &&
     !awaitingLanding &&
     (detached || (!atBottom && messages.length > 0));
   const newLabel = `${newCount} new ${newCount === 1 ? 'message' : 'messages'}`;
@@ -645,7 +652,7 @@ export function Conversation({
             <p className="p-6 text-sm text-muted-foreground">
               Loading messages…
             </p>
-          ) : error ? (
+          ) : tailFailed ? (
             <div className="flex flex-col items-start gap-3 p-6">
               <p role="alert" className="text-sm text-muted-foreground">
                 {userFacingError(error, "Couldn't load messages.")}

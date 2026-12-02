@@ -8,7 +8,7 @@ import {
   type BroadcastOption,
 } from "./broadcast";
 import { chatKeys } from "./chat-cache";
-import { presenceOf } from "./use-presence";
+import { loadPresence, presenceOf } from "./use-presence";
 
 /** What a composer needs to offer and confirm broadcasts. */
 export interface ComposerBroadcast {
@@ -59,6 +59,9 @@ export function useComposerBroadcast(
             (m) => m.kind !== "bot" && m.id !== meId,
           );
           if (kind === "channel") return people.length;
+          // The composer mounts no presence mark, so the workspace's
+          // snapshot may not be loaded; unknown presence is not "nobody".
+          if (!(await loadPresence(workspaceId))) return null;
           return people.filter(
             (m) => presenceOf(workspaceId, m.id) === "active",
           ).length;

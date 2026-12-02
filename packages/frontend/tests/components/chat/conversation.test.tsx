@@ -81,6 +81,7 @@ const retryLoad = vi.fn();
 const openThread = vi.fn();
 let pending: ChatMessageDto[] = [];
 let loadError: Error | null = null;
+const channelExhausted = vi.fn();
 
 vi.mock("@/api/auth", () => ({ fetchMe: async () => ({ id: 1 }) }));
 const fetchContext = vi.fn<(...args: unknown[]) => Promise<unknown>>();
@@ -111,7 +112,7 @@ vi.mock("@/components/chat/use-chat", () => ({
   useSendMessage: () => ({ send, retry: retrySend, discard: discardSend }),
   useJoinChannel: () => ({ mutate: joinMutate, isPending: false }),
   useMarkRead: () => markRead,
-  setChannelExhausted: vi.fn(),
+  setChannelExhausted: (...args: unknown[]) => channelExhausted(...args),
   useDeleteMessage: () => ({ mutate: vi.fn(), isPending: false }),
   useEditMessage: () => ({ mutate: vi.fn(), isPending: false }),
 }));
@@ -229,6 +230,7 @@ describe("Conversation", () => {
     leaveTarget.mockReset();
     fetchContext.mockReset();
     fetchMessages.mockReset();
+    channelExhausted.mockReset();
   });
 
   it("opens at the newest message", () => {
@@ -893,6 +895,47 @@ describe("Conversation", () => {
       expect(
         client.getQueryData(["chat", "window", "c1"]),
       ).toBeUndefined();
+      // The tail now starts at 1999, and there is more before it: Load older
+      // must stay.
+      expect(channelExhausted).toHaveBeenCalledWith("c1", false);
+    });
+
+    it("a folded window that reaches the first message ends Load older", async () => {
+      fetchContext.mockResolvedValue(
+        windowCtx({
+          messages: [1, 2, 2001, 2002].map((s) => msg(s)),
+          anchor: { messageId: "m2", threadRootId: null, targetSeq: 2 },
+          hasOlder: false,
+        }),
+      );
+      renderConversation("m2");
+      await waitFor(() =>
+        expect(channelExhausted).toHaveBeenCalledWith("c1", true),
+      );
+      expect(channelExhausted).not.toHaveBeenCalledWith("c1", false);
+    });
+
+    it("a window folded in by Load newer keeps Load older", async () => {
+      await landInWindow();
+      fetchMessages.mockResolvedValue([105, 106].map((s) => msg(s)));
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Load newer messages" }),
+        );
+      });
+      expect(channelExhausted).toHaveBeenCalledWith("c1", false);
+    });
+
+    it("lands in a window even when the tail failed to load", async () => {
+      loadError = new Error("offline");
+      state = { ...state, messages: [] };
+      await landInWindow();
+      expect(row("m102")).toHaveAttribute("aria-current", "location");
+      expect(screen.queryByRole("alert")).toBeNull();
+      // The way back to the tail, where its error and Retry wait.
+      expect(
+        screen.getByRole("button", { name: "Jump to latest" }),
+      ).toBeInTheDocument();
     });
 
     it("a link to a thread-only reply opens its thread at that reply", async () => {
@@ -972,6 +1015,30 @@ describe("Conversation", () => {
       expect(
         document.getElementById("chat-message-m100")?.className,
       ).not.toMatch(/bg-selected/);
+      await waitFor(() =>
+        expect(document.getElementById("chat-message-m100")).toHaveFocus(),
+      );
+    });
+
+    it("lands on the day even if the tail fails while the read is out", async () => {
+      state = { ...state, messages: [2001, 2002].map((s) => msg(s)) };
+      let answer: (v: unknown) => void = () => {};
+      fetchContext.mockReturnValue(new Promise((r) => (answer = r)));
+      renderConversation();
+      openDayMenu();
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Yesterday" }));
+      act(() => {
+        loadError = new Error("offline");
+        setState({ messages: [] });
+      });
+      await act(async () =>
+        answer({
+          messages: [100, 101, 102].map((s) => msg(s)),
+          anchor: { messageId: "m100", threadRootId: null, targetSeq: null },
+          hasOlder: true,
+          hasNewer: true,
+        }),
+      );
       await waitFor(() =>
         expect(document.getElementById("chat-message-m100")).toHaveFocus(),
       );

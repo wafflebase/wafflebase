@@ -110,6 +110,19 @@ export function presenceOf(
   return loaded.has(workspaceId) ? "offline" : undefined;
 }
 
+/**
+ * Load `workspaceId`'s snapshot unless it already is, and say whether its
+ * presence is known: for a read made outside any mounted mark, such as the
+ * `@here` confirmation counting at send time. False when presence is
+ * unavailable or the snapshot failed.
+ */
+export async function loadPresence(workspaceId: string): Promise<boolean> {
+  if (!unsupported && !loaded.has(workspaceId)) {
+    await loadSnapshot(workspaceId);
+  }
+  return loaded.has(workspaceId);
+}
+
 /** Keep `workspaceId`'s snapshot loaded while mounted. */
 function useWorkspacePresence(workspaceId: string | undefined): void {
   useEffect(() => {

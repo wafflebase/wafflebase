@@ -16,3 +16,4 @@ Paired with [20261202-chat-gap-designs-todo.md](20261202-chat-gap-designs-todo.m
   independently and one used a placeholder; a pre-assigned slot per doc
   avoids the renumbering pass.
 - Self-review round 1: 4 of 6 lenses failed on infra (usage limit mid-run); correctness found a swept presence row 404-ing a live tab's heartbeat forever — fixed by re-creating the row for the caller (e2e first).
+- Self-review round 2: correctness (3) + test-adequacy (1) blocked — tail error hid a landed window (fixed), date landing marked handled before its row (guarded), @here confirm counted an unloaded presence store as 0 (load at send time), setChannelExhausted untested (real-hook tests added).

@@ -938,7 +938,9 @@ alone planned. Where the code departs from or pins down the text above:
   workspaces on screen, which is the "invalidate `chatKeys.presence(*)`" step.
 - **Confirm audience** is read at send time (`queryClient.fetchQuery` of the
   channel's members, presence from the store) instead of enabling
-  `useChannelMembers` while the draft holds a token.
+  `useChannelMembers` while the draft holds a token. The composer mounts no
+  presence mark, so `@here` first loads the workspace's snapshot
+  (`loadPresence`); if presence cannot be known, nothing is asked.
 - **Broadcast rows** appear only once the `@` list has people to offer (the
   member list loaded), so a composer never turns into a combobox over an
   empty list.

@@ -18,6 +18,7 @@ import {
   matchesBroadcast,
   tokenizeBroadcasts,
 } from "@/components/chat/broadcast";
+import { chatKeys } from "@/components/chat/chat-cache";
 import { readyConnectionId } from "@/components/chat/chat-live-stream";
 import { Composer } from "@/components/chat/composer";
 import { mapOutsideCode } from "@/components/chat/markdown-keys";
@@ -501,5 +502,56 @@ describe("useComposerBroadcast", () => {
   it("offers them in a thread only while Also send to channel is on", () => {
     expect(allowed(channel(), { thread: true, alsoInChannel: false })).toBe(false);
     expect(allowed(channel(), { thread: true, alsoInChannel: true })).toBe(true);
+  });
+
+  describe("audience", () => {
+    beforeEach(() => {
+      __resetPresenceStore();
+      fetchPresenceSpy.mockReset();
+    });
+
+    // Eight people besides the reader (id 1), plus a bot that never counts.
+    const members = [
+      { id: 1, kind: "user" },
+      ...Array.from({ length: 8 }, (_, i) => ({ id: 10 + i, kind: "user" })),
+      { id: 99, kind: "bot" },
+    ];
+    const audienceOf = (kind: "channel" | "here") => {
+      // Members are cached and fresh, so only presence is fetched.
+      const client = new QueryClient({
+        defaultOptions: { queries: { staleTime: Infinity } },
+      });
+      client.setQueryData(chatKeys.members("c1"), members);
+      const own = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      );
+      const { result } = renderHook(
+        () => useComposerBroadcast("w", channel(), 1),
+        { wrapper: own },
+      );
+      return result.current!.audience(kind);
+    };
+
+    it("loads the workspace's presence when nothing on screen has", async () => {
+      // No presence mark is mounted, so the store has no snapshot for "w".
+      fetchPresenceSpy.mockResolvedValue([
+        ...Array.from({ length: 7 }, (_, i) => ({ userId: 10 + i, state: "active" })),
+        { userId: 17, state: "away" },
+      ]);
+      await expect(audienceOf("here")).resolves.toBe(7);
+      expect(fetchPresenceSpy).toHaveBeenCalledWith("w");
+      await expect(audienceOf("channel")).resolves.toBe(8);
+    });
+
+    it("cannot tell @here's audience on a backend without presence", async () => {
+      fetchPresenceSpy.mockResolvedValue(null);
+      await expect(audienceOf("here")).resolves.toBeNull();
+    });
+
+    it("cannot tell @here's audience when the snapshot fails", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      fetchPresenceSpy.mockRejectedValue(new Error("down"));
+      await expect(audienceOf("here")).resolves.toBeNull();
+    });
   });
 });
