@@ -58,6 +58,7 @@
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "cookie-parser": "^1.4.7",
+    "emojibase-data": "18.0.0",
     "express-session": "^1.18.1",
     "jsonwebtoken": "^9.0.3",
     "kafkajs": "^2.2.4",

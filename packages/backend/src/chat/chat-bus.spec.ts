@@ -54,6 +54,7 @@ describe('ChatBus', () => {
 describe('parsePayload', () => {
   const msg = { t: 'msg', c: 'c1', w: 'w1', s: 3, r: null, a: 7, i: false };
   const upd = { t: 'upd', c: 'c1', w: 'w1', id: 'm1', r: 'root' };
+  const rct = { t: 'rct', c: 'c1', w: 'w1', id: 'm1', r: null };
   const json = (v: unknown) => JSON.stringify(v);
 
   it('accepts each well-formed event', () => {
@@ -62,6 +63,11 @@ describe('parsePayload', () => {
       { ...msg, r: 'root', a: null, i: true },
     );
     expect(parsePayload(json(upd))).toEqual(upd);
+    expect(parsePayload(json(rct))).toEqual(rct);
+    expect(parsePayload(json({ ...rct, r: 'root' }))).toEqual({
+      ...rct,
+      r: 'root',
+    });
     expect(parsePayload(json({ t: 'mem', c: 'c1' }))).toEqual({
       t: 'mem',
       c: 'c1',
@@ -106,6 +112,10 @@ describe('parsePayload', () => {
     ['upd with no id', json({ ...upd, id: undefined })],
     ['upd with no workspace', json({ ...upd, w: undefined })],
     ['upd with a numeric thread root', json({ ...upd, r: 1 })],
+    ['rct with no id', json({ ...rct, id: undefined })],
+    ['rct with a numeric id', json({ ...rct, id: 1 })],
+    ['rct with no workspace', json({ ...rct, w: undefined })],
+    ['rct with a missing thread root', json({ ...rct, r: undefined })],
     ['chn with no workspace', json({ t: 'chn', c: 'c1' })],
     ['chn with a numeric workspace', json({ t: 'chn', c: 'c1', w: 1 })],
     ['chn with a numeric channel', json({ t: 'chn', c: 1, w: 'w1' })],

@@ -83,6 +83,25 @@ export interface ChatMessageDto {
    * document drops out.
    */
   refs: ChatDocumentRefDto[];
+  /**
+   * Reactions, in order of each emoji's first reaction. Empty when
+   * `deleted`. See `docs/design/chat-reactions.md`.
+   */
+  reactions: ChatReactionDto[];
+}
+
+/** One emoji's reactions on a message, as the caller sees them. */
+export interface ChatReactionDto {
+  /** The canonical sequence, e.g. "👍🏽". */
+  emoji: string;
+  count: number;
+  /** Whether the caller is among them. */
+  me: boolean;
+  /**
+   * The first few who reacted, oldest first (at most 5), for the tooltip.
+   * The whole list is `GET …/messages/:mid/reactions/:code`.
+   */
+  users: ChatUserSummary[];
 }
 
 /**
@@ -138,7 +157,9 @@ export type ChatBusEvent =
     }
   | { t: 'upd'; c: string; w: string; id: string; r: string | null }
   | { t: 'chn'; c: string; w: string }
-  | { t: 'mem'; c: string };
+  | { t: 'mem'; c: string }
+  /** A message's reactions changed: channel, workspace, message, thread root. */
+  | { t: 'rct'; c: string; w: string; id: string; r: string | null };
 
 /**
  * The bus events `ChatHub` routes to a channel's readers: its members, or
@@ -146,7 +167,7 @@ export type ChatBusEvent =
  */
 export type ChatRoutedEvent = Extract<
   ChatBusEvent,
-  { t: 'msg' | 'upd' | 'chn' }
+  { t: 'msg' | 'upd' | 'chn' | 'rct' }
 >;
 
 /**
@@ -184,4 +205,15 @@ export interface StreamUpdateEvent {
 export interface StreamChannelEvent {
   workspaceId: string;
   channelId: string;
+}
+
+/**
+ * The `reaction` event of `GET /chat/stream`: a message's reactions
+ * changed. Ids only; the client refetches the message's reaction summary.
+ */
+export interface StreamReactionEvent {
+  workspaceId: string;
+  channelId: string;
+  messageId: string;
+  threadRootId: string | null;
 }

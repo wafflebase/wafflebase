@@ -14,6 +14,7 @@ import { ChatAgentTaskTrigger } from './chat-agent-tasks';
 import { ChatBus } from './chat-bus';
 import { ChatChannelService } from './chat-channel.service';
 import { canonicalMentions } from './chat-mentions';
+import { reactionSummaries } from './chat-reactions';
 import { MAX_BODY_LENGTH } from './chat.dto';
 import {
   ChatDocumentRefService,
@@ -44,13 +45,13 @@ const DELETED_REPLAY = 'That message was sent and has since been deleted';
 const AUTHOR = { select: USER_SUMMARY_SELECT } as const;
 
 /** What a message read includes: its author and its document cards. */
-const MESSAGE_INCLUDE = {
+export const MESSAGE_INCLUDE = {
   author: AUTHOR,
   refs: REFS_INCLUDE,
   channel: { select: { workspaceId: true } },
 } as const;
 
-type MessageRow = ChatMessage & {
+export type MessageRow = ChatMessage & {
   author: UserSummaryRow | null;
   refs?: RefRow[];
   channel?: { workspaceId: string };
@@ -84,6 +85,8 @@ function toDto(m: MessageRow): ChatMessageDto {
     createdAt: m.createdAt.toISOString(),
     refs:
       m.deletedAt || !m.channel ? [] : toRefDtos(m.refs, m.channel.workspaceId),
+    // A new message has none; reads fill them in through `toDtos`.
+    reactions: [],
   };
 }
 
@@ -334,7 +337,7 @@ export class ChatMessageService {
       include: MESSAGE_INCLUDE,
     });
     if (!forward) rows.reverse();
-    return rows.map(toDto);
+    return this.toDtos(rows, userId);
   }
 
   /**
@@ -354,7 +357,8 @@ export class ChatMessageService {
     });
     if (!message) throw new NotFoundException('Message not found');
     await this.channels.resolve(userId, message.channelId, workspaceIdOrSlug);
-    return toDto(message);
+    const [dto] = await this.toDtos([message], userId);
+    return dto;
   }
 
   /**
@@ -392,7 +396,9 @@ export class ChatMessageService {
       include: MESSAGE_INCLUDE,
     });
     await this.announceUpdate(message, channel);
-    const dto = toDto(updated);
+    // Through `toDtos`: the client lays this answer over its cached row,
+    // and one without reactions would wipe the message's chips.
+    const [dto] = await this.toDtos([updated], userId);
     await this.afterEdit(dto, channel, ctx);
     return dto;
   }
@@ -425,6 +431,8 @@ export class ChatMessageService {
       });
       if (count === 0) throw new NotFoundException('Message not found');
       await tx.chatDocumentRef.deleteMany({ where: { messageId } });
+      // Gone from the database, not hidden, as the body is.
+      await tx.chatMessageReaction.deleteMany({ where: { messageId } });
       await tx.notification.deleteMany({
         where: {
           commentId: messageId,
@@ -454,6 +462,24 @@ export class ChatMessageService {
       }
     });
     await this.announceUpdate(message, channel);
+  }
+
+  /**
+   * Map rows read with `MESSAGE_INCLUDE` to DTOs for `viewerId`, with their
+   * reactions. Every read that returns messages goes through here, so none
+   * can forget a field: two queries for the reactions however many rows
+   * there are (`reactionSummaries`), none for a deleted message, which
+   * shows no reactions.
+   */
+  async toDtos(
+    rows: MessageRow[],
+    viewerId: number,
+  ): Promise<ChatMessageDto[]> {
+    const dtos = rows.map(toDto);
+    const live = dtos.filter((d) => !d.deleted).map((d) => d.id);
+    const reactions = await reactionSummaries(this.prisma, live, viewerId);
+    for (const dto of dtos) dto.reactions = reactions.get(dto.id) ?? [];
+    return dtos;
   }
 
   /**
