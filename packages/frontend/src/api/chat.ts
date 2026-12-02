@@ -1,5 +1,6 @@
 import type { ChatDocumentAnchor } from "@wafflebase/core/document-link";
 import { fetchWithAuth } from "./auth";
+import { throwIfBroadcastLimited } from "./chat-live";
 import { assertOk } from "./http-error";
 import { seg } from "./url";
 
@@ -371,6 +372,7 @@ export async function postMessage(
     serverTakesClientId = false;
     res = await fetchWithAuth(url, json("POST", rest));
   }
+  await throwIfBroadcastLimited(res);
   await assertOk(res, "Couldn't send the message", {
     statusMessages: {
       409: "This channel is archived, so it no longer takes messages.",

@@ -16,6 +16,8 @@ import { channelCount } from "@/components/chat/chat-cache";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AuthorAvatar } from "@/components/comments/components/AuthorAvatar";
+import { PresenceMark, PresenceText } from "@/components/chat/presence-mark";
+import { dmPeer } from "@/components/chat/use-presence";
 import { cn } from "@/lib/utils";
 import { isMac } from "@/components/text-formatting/platform";
 
@@ -195,7 +197,16 @@ export function ChannelList({
                 label={channelLabel(c, me)}
                 active={c.id === activeChannelId}
                 href={hrefFor(c.id)}
-                icon={<DmAvatar channel={c} me={me} />}
+                icon={
+                  <DmAvatar channel={c} me={me} workspaceId={workspaceId} />
+                }
+                suffix={
+                  <DmPresenceSuffix
+                    channel={c}
+                    me={me}
+                    workspaceId={workspaceId}
+                  />
+                }
               />
             ))
           )}
@@ -361,7 +372,15 @@ const avatarOf = (m: ChannelSummary["members"][number]) => ({
  * others' stacked corner to corner, so a conversation with six people does
  * not read as a one-to-one. The label already names everyone.
  */
-function DmAvatar({ channel, me }: { channel: ChannelSummary; me: number }) {
+function DmAvatar({
+  channel,
+  me,
+  workspaceId,
+}: {
+  channel: ChannelSummary;
+  me: number;
+  workspaceId: string;
+}) {
   const others = channel.members.filter((m) => m.id !== me);
   if (others.length >= 2) {
     return (
@@ -377,11 +396,29 @@ function DmAvatar({ channel, me }: { channel: ChannelSummary; me: number }) {
   }
   const other = others[0] ?? channel.members[0];
   if (!other) return null;
+  const peer = dmPeer(channel, me);
   return (
-    <span aria-hidden className="flex shrink-0">
+    <span aria-hidden className="relative flex shrink-0">
       <AuthorAvatar author={avatarOf(other)} size="md" />
+      {peer && <PresenceMark workspaceId={workspaceId} userId={peer.id} />}
     </span>
   );
+}
+
+/** ", active" / ", away" in a 1:1 DM row's accessible name. */
+function DmPresenceSuffix({
+  channel,
+  me,
+  workspaceId,
+}: {
+  channel: ChannelSummary;
+  me: number;
+  workspaceId: string;
+}) {
+  const peer = dmPeer(channel, me);
+  return peer ? (
+    <PresenceText workspaceId={workspaceId} userId={peer.id} />
+  ) : null;
 }
 
 function Placeholder({ children }: { children: React.ReactNode }) {
@@ -396,6 +433,7 @@ function ChannelRow({
   icon,
   archived = false,
   transient = false,
+  suffix,
 }: {
   channel: ChannelSummary;
   label: string;
@@ -406,6 +444,8 @@ function ChannelRow({
   archived?: boolean;
   /** Open as a preview, not joined: shown only while it is open. */
   transient?: boolean;
+  /** Read after the label, such as a DM's presence. */
+  suffix?: React.ReactNode;
 }) {
   const unread = !archived && channel.unreadCount > 0;
   const count = archived ? 0 : channelCount(channel);
@@ -435,6 +475,7 @@ function ChannelRow({
         >
           {label}
         </span>
+        {suffix}
         {transient && <span className="sr-only">, not joined</span>}
         {description && <span className="sr-only">, {description}</span>}
         {count > 0 ? (

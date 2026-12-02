@@ -15,8 +15,11 @@ import type { MentionMember } from "@/components/comments/components/CommentComp
 import { extractMentionedUserIds } from "@/components/comments/mentions";
 import { isCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { cn } from "@/lib/utils";
+import { BroadcastConfirmDialog } from "./broadcast-confirm-dialog";
 import { draftStore } from "./draft-store";
+import type { ComposerBroadcast } from "./use-broadcast";
 import { useMentionAutocomplete } from "./use-mention-autocomplete";
+import { useBroadcastConfirm } from "./use-broadcast-confirm";
 
 const MAX_TEXTAREA_HEIGHT_PX = 200;
 
@@ -49,6 +52,15 @@ interface ComposerProps {
    * message for editing. Not called while composing or picking a mention.
    */
   onArrowUpWhenEmpty?: () => void;
+  /** The channel's workspace, for presence marks in the `@` list. */
+  workspaceId?: string;
+  /**
+   * `@channel` / `@here`, where the server would keep them; absent, they are
+   * neither offered nor tokenized (chat-presence.md § Composer tokenization).
+   */
+  broadcast?: ComposerBroadcast;
+  /** Called with the box's text on each edit the person makes (typing). */
+  onType?: (text: string) => void;
 }
 
 /**
@@ -74,6 +86,9 @@ export function Composer({
   footer,
   autoFocus = false,
   onArrowUpWhenEmpty,
+  workspaceId,
+  broadcast,
+  onType,
 }: ComposerProps) {
   const [body, setBody] = useState(() => draftStore.get(userId, channelId));
   const [sending, setSending] = useState(false);
@@ -107,10 +122,18 @@ export function Composer({
 
   const mention = useMentionAutocomplete({
     textareaRef,
-    onChange: update,
+    // Only the person's own edits arrive here, IME composition included —
+    // never a restored draft — so this is also the typing signal.
+    onChange: (value) => {
+      update(value);
+      onType?.(value);
+    },
     members,
     onKeyDown: handleKey,
+    broadcasts: broadcast?.options,
+    workspaceId,
   });
+  const confirm = useBroadcastConfirm(broadcast);
 
   // What is sent, and what the server measures: a picked `@name` grows into
   // its `@[name](id)` token, so the limit is checked after that expansion.
@@ -186,6 +209,9 @@ export function Composer({
   // (`useSendMessage` queues them per channel), not here.
   const send = async () => {
     if (!trimmed || sending || disabled || tooLong) return;
+    // Asked before anything is queued: Cancel leaves the draft as it was.
+    const asked = confirm.ask(finalBody);
+    if (asked !== true && !(await asked)) return;
     setSending(true);
     update("");
     mention.reset();
@@ -250,6 +276,13 @@ export function Composer({
         </Button>
         {mention.listbox}
       </div>
+      <BroadcastConfirmDialog
+        pending={confirm.pending}
+        onAnswer={(ok) => {
+          confirm.answer(ok);
+          if (!ok) textareaRef.current?.focus();
+        }}
+      />
       {/* The row is always there on a fine pointer, so the hint appearing
           never pushes the conversation up. */}
       <div

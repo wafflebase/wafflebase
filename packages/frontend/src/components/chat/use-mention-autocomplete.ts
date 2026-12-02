@@ -17,6 +17,11 @@ import {
   detectMentionQuery,
   type MentionRef,
 } from "@/components/comments/mentions";
+import {
+  matchesBroadcast,
+  tokenizeBroadcasts,
+  type BroadcastOption,
+} from "./broadcast";
 import { MentionListbox } from "./mention-listbox";
 
 const MAX_MENTION_RESULTS = 8;
@@ -36,6 +41,13 @@ export interface MentionAutocompleteOptions {
   onKeyDown?: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
   /** Mentions already in the text, so an edited message keeps its tokens. */
   initialMentions?: MentionRef[];
+  /**
+   * `@channel` / `@here` rows, offered first, where the server would keep
+   * them (chat-presence.md); a typed `@channel` is tokenized on send too.
+   */
+  broadcasts?: BroadcastOption[];
+  /** Marks people in the list with their presence. */
+  workspaceId?: string;
 }
 
 export interface MentionAutocomplete {
@@ -98,6 +110,8 @@ export function useMentionAutocomplete({
   members,
   onKeyDown,
   initialMentions,
+  broadcasts,
+  workspaceId,
 }: MentionAutocompleteOptions): MentionAutocomplete {
   const id = useId();
   const listboxId = `${id}-mentions`;
@@ -117,17 +131,24 @@ export function useMentionAutocomplete({
     setQuery(null);
   }, []);
 
+  // Broadcast rows ride along with the people: a box with nobody to
+  // mention (the list still loading) offers neither.
   const enabled = !!members && members.length > 0;
+  const broadcastResults =
+    enabled && query && broadcasts
+      ? broadcasts.filter((o) => matchesBroadcast(o, query.query))
+      : [];
   const results =
-    enabled && query
-      ? members!
+    enabled && query && members
+      ? members
           .filter((m) =>
             m.username.toLowerCase().includes(query.query.toLowerCase()),
           )
           .slice(0, MAX_MENTION_RESULTS)
       : [];
-  const isOpen = query !== null && results.length > 0;
-  const safeIndex = Math.min(activeIndex, results.length - 1);
+  const total = broadcastResults.length + results.length;
+  const isOpen = query !== null && total > 0;
+  const safeIndex = Math.min(activeIndex, total - 1);
 
   const refresh = (value: string, caret: number) => {
     if (!enabled || composingRef.current) {
@@ -138,26 +159,42 @@ export function useMentionAutocomplete({
     setActiveIndex(0);
   };
 
-  const select = (member: MentionMember) => {
+  const insert = (name: string) => {
     const ta = textareaRef.current;
     if (!ta || !query) return;
     const value = ta.value;
     const queryEnd = query.start + 1 + query.query.length;
     const before = value.slice(0, query.start);
-    const insertion = `@${member.username} `;
+    const insertion = `@${name} `;
     onChange(before + insertion + value.slice(queryEnd));
-    if (!selectedRef.current.some((m) => m.username === member.username)) {
-      selectedRef.current.push({
-        userId: member.userId,
-        username: member.username,
-      });
-    }
     setQuery(null);
     const caret = before.length + insertion.length;
     requestAnimationFrame(() => {
       ta.focus();
       ta.setSelectionRange(caret, caret);
     });
+  };
+
+  const select = (member: MentionMember) => {
+    if (!textareaRef.current || !query) return;
+    insert(member.username);
+    if (!selectedRef.current.some((m) => m.username === member.username)) {
+      selectedRef.current.push({
+        userId: member.userId,
+        username: member.username,
+      });
+    }
+  };
+
+  // A picked broadcast is the literal word; `applyMentions` tokenizes it.
+  const selectBroadcast = (option: BroadcastOption) => insert(option.kind);
+
+  const pick = (index: number) => {
+    if (index < broadcastResults.length) {
+      selectBroadcast(broadcastResults[index]);
+    } else {
+      select(results[index - broadcastResults.length]);
+    }
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -170,17 +207,17 @@ export function useMentionAutocomplete({
     if (isOpen) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
-        setActiveIndex((i) => (i + 1) % results.length);
+        setActiveIndex((i) => (i + 1) % total);
         return;
       }
       if (e.key === "ArrowUp") {
         e.preventDefault();
-        setActiveIndex((i) => (i - 1 + results.length) % results.length);
+        setActiveIndex((i) => (i - 1 + total) % total);
         return;
       }
       if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
         e.preventDefault();
-        select(results[safeIndex]);
+        pick(safeIndex);
         return;
       }
       if (e.key === "Escape") {
@@ -228,13 +265,20 @@ export function useMentionAutocomplete({
           optionId,
           open: isOpen,
           members: results,
+          broadcasts: broadcastResults,
           activeIndex: safeIndex,
           onPick: select,
+          onPickBroadcast: selectBroadcast,
+          workspaceId,
         })
       : null,
     isOpen,
     isComposing: () => composingRef.current,
-    applyMentions: (text) => applySelectedMentions(text, selectedRef.current),
+    applyMentions: (text) =>
+      tokenizeBroadcasts(
+        applySelectedMentions(text, selectedRef.current),
+        (broadcasts ?? []).map((o) => o.kind),
+      ),
     mentions: () => [...selectedRef.current],
     reset,
   };

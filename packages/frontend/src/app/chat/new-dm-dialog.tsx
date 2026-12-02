@@ -99,6 +99,7 @@ export function NewDmDialog({
           </DialogDescription>
         </DialogHeader>
         <MemberPicker
+          workspaceId={workspaceId}
           members={members}
           selected={selected}
           onChange={setSelected}
@@ -187,6 +188,7 @@ export function AddPeopleDialog({
           </DialogDescription>
         </DialogHeader>
         <MemberPicker
+          workspaceId={workspaceId}
           members={members}
           selected={selected}
           onChange={setSelected}

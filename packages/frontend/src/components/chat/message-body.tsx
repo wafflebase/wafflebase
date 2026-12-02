@@ -18,6 +18,8 @@ import {
 import type { ChatDocumentRefDto } from "@/api/chat";
 import { typeMeta } from "@/app/documents/document-type-meta";
 import { parseMentionBody } from "@/components/comments/mentions";
+import { isBroadcastId } from "./broadcast";
+import { useBroadcastAddressesReader } from "./use-broadcast";
 import { cn } from "@/lib/utils";
 import {
   anchorLabel,
@@ -351,6 +353,10 @@ export function MessageBody({
   };
   // Tokens carry the id as text.
   const self = me === undefined ? null : String(me);
+  // `@channel` / `@here` address every member of the channel.
+  const addressed = useBroadcastAddressesReader(channelId);
+  const isSelf = (userId: string) =>
+    userId === self || (addressed && isBroadcastId(userId));
   const ref = useRef<HTMLParagraphElement>(null);
   const [overflows, setOverflows] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -389,11 +395,11 @@ export function MessageBody({
             <span
               key={i}
               data-mention-user-id={segment.userId}
-              data-mention-self={segment.userId === self || undefined}
+              data-mention-self={isSelf(segment.userId) || undefined}
               title={segment.username}
               className={cn(
                 "rounded-sm px-0.5 font-medium",
-                segment.userId === self
+                isSelf(segment.userId)
                   ? "bg-selected text-selected-foreground"
                   : "bg-muted text-foreground",
               )}

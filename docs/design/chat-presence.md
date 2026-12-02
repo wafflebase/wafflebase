@@ -903,6 +903,48 @@ The frontend ships on merge and the backend later
 Each phase is one PR, with docs/design updates and an *as built* section
 here, following chat.md's practice.
 
+### As built (P1–P3 together)
+
+All three phases landed in one change, so `!here` was never flattened as P1
+alone planned. Where the code departs from or pins down the text above:
+
+- **Server layout.** Broadcast parsing, the rate query and the 429 live in
+  `chat/chat-broadcast.ts`; `mayBroadcast` in `chat-access.ts`. Broadcast
+  detection is the single function `broadcastsIn(body)`, so chat-markdown's
+  `maskChatCode(body)` can be applied in one place. Presence is
+  `ChatPresenceService` (`chat-presence.service.ts`); typing is
+  `ChatTypingService` (`chat-typing.ts`); the new routes are in
+  `ChatLiveController` (`chat-live.controller.ts`), leaving
+  `chat.controller.ts` untouched.
+- **The sweeper's "before".** An expired, unswept row already counts as
+  offline in the TTL-filtered aggregate, so a sweep computed against it would
+  never change anything and never announce the crash. The sweep's "before"
+  therefore counts the dead rows too; every other write uses live rows only.
+  The e2e lane pins exactly one `offline` frame with two replicas sweeping.
+- **`GET /chat/presence/away`** was added beside the `PUT`, so the account
+  menu can show the current state.
+- **Typing route.** A non-member is a 404 as specified; an archived channel
+  answers 204 and announces nothing. `threadRootId` is not looked up: the
+  frame carries ids only and reaches members only.
+- **Client deploy skew.** A typing 404 stops sending for that channel (not
+  the whole session), so leaving one channel cannot silence the others. A
+  heartbeat 404 (the server lost the connection) stops the reporter until
+  the next `ready`.
+- **Client presence store** is a module store (`use-presence.ts`), not React
+  Query: every `ready` clears it and refetches the snapshots of the
+  workspaces on screen, which is the "invalidate `chatKeys.presence(*)`" step.
+- **Confirm audience** is read at send time (`queryClient.fetchQuery` of the
+  channel's members, presence from the store) instead of enabling
+  `useChannelMembers` while the draft holds a token.
+- **Broadcast rows** appear only once the `@` list has people to offer (the
+  member list loaded), so a composer never turns into a combobox over an
+  empty list.
+- **The typing line** reserves its 16px in the composer area at all times
+  (`TypingIndicator`), including the editor panel, which renders the same
+  `Conversation`.
+- **Deferred to the integrator:** running `broadcastsIn` and the canonical
+  pass on `maskChatCode(body)` once chat-markdown lands.
+
 ## Interactions with sibling designs
 
 These four designs are written in parallel (task

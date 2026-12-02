@@ -44,6 +44,9 @@ import {
 import { useRovingMessages } from './use-roving-messages';
 import { setOpenChatChannel } from './use-chat-stream';
 import { useMentionableMembers } from './use-mentionable-members';
+import { TypingIndicator } from './typing-indicator';
+import { useComposerBroadcast } from './use-broadcast';
+import { useTypingSignal } from './use-typing';
 import { dmBotIds } from '@/app/workspaces/bots/bot-status';
 
 /** Within this many pixels of the end counts as "at the bottom". */
@@ -111,6 +114,8 @@ export function Conversation({
   const channel = channels?.find((c) => c.id === channelId);
   const members = useMentionableMembers(workspaceId, channel, me?.id);
   const addressedBots = dmBotIds(channel);
+  const broadcast = useComposerBroadcast(workspaceId, channel, me?.id);
+  const onType = useTypingSignal(workspaceId, channelId, null);
   const {
     messages,
     isLoading,
@@ -536,6 +541,12 @@ export function Conversation({
         className="border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       >
         <ConnectionNotice />
+        <TypingIndicator
+          workspaceId={workspaceId}
+          channelId={channelId}
+          threadRootId={null}
+          className="-mt-2 mb-1"
+        />
         {readOnlyPreview ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">
@@ -565,6 +576,9 @@ export function Conversation({
             members={members}
             addressedBots={addressedBots}
             placeholder={placeholder}
+            workspaceId={workspaceId}
+            broadcast={broadcast}
+            onType={onType}
             autoFocus
             // Until the channel is known, nothing about it can be said.
             waiting={!channel}

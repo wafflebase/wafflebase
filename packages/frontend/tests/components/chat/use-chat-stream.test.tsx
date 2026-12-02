@@ -347,7 +347,8 @@ describe("useChatStream", () => {
   it("opens one stream with credentials and closes it on unmount", () => {
     const { source, view } = harness();
     expect(FakeEventSource.instances).toHaveLength(1);
-    expect(source.url).toBe("http://api.test/chat/stream");
+    // With this tab's presence state (chat-presence.md).
+    expect(source.url).toBe("http://api.test/chat/stream?state=active");
     expect(source.init).toEqual({ withCredentials: true });
     view.unmount();
     expect(source.closed).toBe(true);

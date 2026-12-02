@@ -1,9 +1,12 @@
 import { useEffect } from "react";
+import { IconSpeakerphone } from "@tabler/icons-react";
 
 import { Badge } from "@/components/ui/badge";
 import { AuthorAvatar } from "@/components/comments/components/AuthorAvatar";
 import type { MentionMember } from "@/components/comments/components/CommentComposer";
 import { cn } from "@/lib/utils";
+import type { BroadcastOption } from "./broadcast";
+import { PresenceMark, PresenceText } from "./presence-mark";
 
 interface MentionListboxProps {
   id: string;
@@ -12,6 +15,11 @@ interface MentionListboxProps {
   members: MentionMember[];
   activeIndex: number;
   onPick: (member: MentionMember) => void;
+  /** `@channel` / `@here` rows, listed before the members. */
+  broadcasts?: BroadcastOption[];
+  onPickBroadcast?: (option: BroadcastOption) => void;
+  /** Marks people's avatars with their presence (chat-presence.md). */
+  workspaceId?: string;
 }
 
 /**
@@ -29,8 +37,12 @@ export function MentionListbox({
   members,
   activeIndex,
   onPick,
+  broadcasts = [],
+  onPickBroadcast,
+  workspaceId,
 }: MentionListboxProps) {
-  const count = open ? members.length : 0;
+  const offset = broadcasts.length;
+  const count = open ? offset + members.length : 0;
   // Eight rows overflow the list's height; keep the active one in view.
   useEffect(() => {
     if (!open) return;
@@ -52,7 +64,35 @@ export function MentionListbox({
           aria-label="Mention suggestions"
           className="absolute bottom-full left-0 z-50 mb-1 max-h-48 w-64 overflow-auto rounded-md border bg-popover p-1 shadow-md"
         >
-          {members.map((m, i) => (
+          {broadcasts.map((b, i) => (
+            <li
+              key={b.kind}
+              id={optionId(i)}
+              role="option"
+              aria-selected={i === activeIndex}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onPickBroadcast?.(b);
+              }}
+              className={cn(
+                "flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm pointer-coarse:min-h-11",
+                i === activeIndex ? "bg-accent" : "hover:bg-accent",
+              )}
+            >
+              <IconSpeakerphone
+                aria-hidden
+                className="size-5 shrink-0 p-0.5 text-muted-foreground"
+              />
+              <span className="shrink-0 font-medium">{b.kind}</span>
+              <span className="sr-only">, </span>
+              <span className="min-w-0 truncate text-xs text-muted-foreground">
+                {b.description}
+              </span>
+            </li>
+          ))}
+          {members.map((m, j) => {
+            const i = j + offset;
+            return (
             <li
               key={m.userId}
               id={optionId(i)}
@@ -68,10 +108,20 @@ export function MentionListbox({
               )}
             >
               {/* The avatar's initial would prefix the option's name. */}
-              <span aria-hidden="true" className="contents">
+              <span aria-hidden="true" className="relative flex shrink-0">
                 <AuthorAvatar author={m} size="md" />
+                <PresenceMark
+                  workspaceId={workspaceId}
+                  userId={Number(m.userId)}
+                  kind={m.kind}
+                />
               </span>
               <span className="truncate">{m.username}</span>
+              <PresenceText
+                workspaceId={workspaceId}
+                userId={Number(m.userId)}
+                kind={m.kind}
+              />
               {m.kind === "bot" && <Badge variant="outline">Bot</Badge>}
               {/* Whether the bot will answer the reader, before they ask. */}
               {m.reach && (
@@ -87,7 +137,8 @@ export function MentionListbox({
                 </span>
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
     </>

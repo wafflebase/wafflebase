@@ -3,7 +3,6 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { fetchWithAuth, isAuthExpiredError } from "@/api/auth";
 import {
   CHAT_PAGE_SIZE,
-  chatStreamUrl,
   fetchMessage,
   fetchMessages,
   type ChannelSummary,
@@ -23,6 +22,7 @@ import {
   replaceMessage,
 } from "./chat-cache";
 import { setChatConnection } from "./chat-connection";
+import { liveChatStreamUrl, liveStreamListeners } from "./chat-live-stream";
 
 /** The channel whose conversation is on screen, if any. */
 export interface OpenChatChannel {
@@ -383,6 +383,7 @@ export function useChatStream(enabled: boolean): void {
       ["update", onUpdate as EventListener],
       ["channel", onChannel as EventListener],
       ["error", (() => onError()) as EventListener],
+      ...liveStreamListeners(),
     ];
 
     let source: EventSource | null = null;
@@ -394,7 +395,7 @@ export function useChatStream(enabled: boolean): void {
     let checking = false;
 
     const connect = () => {
-      source = new EventSource(chatStreamUrl(), { withCredentials: true });
+      source = new EventSource(liveChatStreamUrl(), { withCredentials: true });
       for (const [type, fn] of listeners) source.addEventListener(type, fn);
     };
     const disconnect = () => {

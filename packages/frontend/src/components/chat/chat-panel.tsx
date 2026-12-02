@@ -16,6 +16,7 @@ import { fetchMe } from "@/api/auth";
 import type { ChannelSummary } from "@/api/chat";
 import { fetchWorkspaces, type Workspace } from "@/api/workspaces";
 import { channelLabel } from "@/app/chat/group-channels";
+import { DmPresenceLabel } from "./presence-mark";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -159,6 +160,12 @@ export function ChatPanel({
                 <span className="truncate text-sm font-semibold">
                   {label || "Chat"}
                 </span>
+                <DmPresenceLabel
+                  workspaceId={workspaceId}
+                  channel={channel}
+                  meId={meId}
+                  className="font-normal"
+                />
                 <IconChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground" />
               </Button>
             </DropdownMenuTrigger>

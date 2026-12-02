@@ -22,6 +22,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { useTheme } from "@/components/theme-provider";
+import { AwayMenuItem } from "@/components/chat/away-menu-item";
 import { logout } from "@/api/auth";
 import { User } from "@/types/users";
 
@@ -90,6 +91,7 @@ export function NavUser({ user }: { user: User }) {
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
+            <AwayMenuItem />
             <DropdownMenuCheckboxItem
               checked={isDark}
               onCheckedChange={(checked) => setTheme(checked ? "dark" : "light")}

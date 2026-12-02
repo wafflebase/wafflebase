@@ -1,0 +1,493 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import type { ReactNode } from "react";
+import type { ChannelSummary } from "@/api/chat";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  broadcastConfirmCopy,
+  broadcastOptions,
+  broadcastsInBody,
+  matchesBroadcast,
+  tokenizeBroadcasts,
+} from "@/components/chat/broadcast";
+import { readyConnectionId } from "@/components/chat/chat-live-stream";
+import { Composer } from "@/components/chat/composer";
+import { MentionListbox } from "@/components/chat/mention-listbox";
+import { PresenceMark, PresenceText } from "@/components/chat/presence-mark";
+import {
+  useComposerBroadcast,
+  type ComposerBroadcast,
+} from "@/components/chat/use-broadcast";
+import {
+  HEARTBEAT_MS,
+  HIDDEN_GRACE_MS,
+  IDLE_MS,
+  PresenceReporter,
+  type ReporterEnv,
+} from "@/components/chat/use-presence-reporter";
+import {
+  __resetPresenceStore,
+  applyPresenceEvent,
+  parseStreamPresence,
+  resetPresence,
+} from "@/components/chat/use-presence";
+import {
+  TYPING_EXPIRY_MS,
+  __resetTypingStore,
+  applyTypingEvent,
+  clearTypist,
+  parseStreamTyping,
+  typingCopy,
+  useTypers,
+} from "@/components/chat/use-typing";
+import { throwIfBroadcastLimited } from "@/api/chat-live";
+
+const fetchPresenceSpy = vi.fn();
+vi.mock("@/api/chat-live", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/chat-live")>();
+  return {
+    ...actual,
+    fetchPresence: (w: string) => fetchPresenceSpy(w),
+    postTyping: vi.fn().mockResolvedValue(true),
+  };
+});
+
+/*
+ * docs/design/chat-presence.md § Testing, frontend: the reporter's state
+ * machine, typing expiry and copy, broadcast tokenization and confirmation,
+ * and the presence mark's words.
+ */
+
+describe("broadcast tokens", () => {
+  it("tokenizes a typed @channel / @here, word-bounded, only where allowed", () => {
+    expect(tokenizeBroadcasts("@channel ship it", ["channel", "here"])).toBe(
+      "@[channel](!channel) ship it",
+    );
+    expect(tokenizeBroadcasts("hey @here!", ["channel", "here"])).toBe(
+      "hey @[here](!here)!",
+    );
+    expect(
+      tokenizeBroadcasts("me@here.com @channels @here-ish", ["channel", "here"]),
+    ).toBe("me@here.com @channels @here-ish");
+    expect(tokenizeBroadcasts("@channel", [])).toBe("@channel");
+    expect(tokenizeBroadcasts("@[channel](!channel)", ["channel"])).toBe(
+      "@[channel](!channel)",
+    );
+  });
+
+  it("finds the broadcasts in a body", () => {
+    expect([...broadcastsInBody("@[here](!here) @[kim](7)")]).toEqual(["here"]);
+  });
+
+  it("matches @channel by its aliases and says #general reaches everyone", () => {
+    const [channel, here] = broadcastOptions(true);
+    expect(matchesBroadcast(channel, "every")).toBe(true);
+    expect(matchesBroadcast(channel, "al")).toBe(true);
+    expect(matchesBroadcast(here, "every")).toBe(false);
+    expect(channel.description).toBe("Notify everyone in the workspace");
+    expect(broadcastOptions(false)[0].description).toBe(
+      "Notify everyone in this channel",
+    );
+  });
+
+  it("puts the count in the confirmation's title", () => {
+    expect(broadcastConfirmCopy("channel", 42, "q4-planning")).toEqual({
+      title: "Notify 42 people in #q4-planning?",
+      description:
+        "@channel notifies everyone in this channel, including people who are away.",
+      action: "Notify 42 people",
+    });
+    expect(broadcastConfirmCopy("here", 5, "x").description).toBe(
+      "@here notifies the 5 people active now.",
+    );
+  });
+
+  it("reads the server's sentence for a broadcast over the rate", async () => {
+    const res = new Response(
+      JSON.stringify({
+        statusCode: 429,
+        code: "broadcast_rate_limited",
+        message: "You've notified #x twice in 10 minutes.",
+      }),
+      { status: 429 },
+    );
+    await expect(throwIfBroadcastLimited(res)).rejects.toMatchObject({
+      status: 429,
+      message: "You've notified #x twice in 10 minutes.",
+    });
+    await expect(
+      throwIfBroadcastLimited(new Response("{}", { status: 429 })),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe("Composer broadcasts", () => {
+  const members = [{ userId: "2", username: "minji" }];
+  const box = () => screen.getByRole("combobox", { name: /message/i });
+  const broadcast = (count: number): ComposerBroadcast => ({
+    options: broadcastOptions(false),
+    channelName: "q4-planning",
+    audience: vi.fn().mockResolvedValue(count),
+  });
+
+  afterEach(() => window.sessionStorage.clear());
+
+  it("tokenizes a typed @channel and sends below six people without asking", async () => {
+    const onSend = vi.fn();
+    render(
+      <Composer
+        channelId="c1"
+        onSend={onSend}
+        members={members}
+        broadcast={broadcast(5)}
+      />,
+    );
+    fireEvent.change(box(), { target: { value: "@channel standup" } });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    await waitFor(() =>
+      expect(onSend).toHaveBeenCalledWith("@[channel](!channel) standup"),
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("leaves @channel as text where broadcasts are not allowed", () => {
+    const onSend = vi.fn();
+    render(<Composer channelId="c1" onSend={onSend} members={members} />);
+    fireEvent.change(box(), { target: { value: "@channel standup" } });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    expect(onSend).toHaveBeenCalledWith("@channel standup");
+  });
+
+  it("asks before notifying six or more, and Cancel keeps the draft", async () => {
+    const onSend = vi.fn();
+    render(
+      <Composer
+        channelId="c1"
+        onSend={onSend}
+        members={members}
+        broadcast={broadcast(6)}
+      />,
+    );
+    fireEvent.change(box(), { target: { value: "@channel ship" } });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Notify 6 people in #q4-planning?");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(onSend).not.toHaveBeenCalled();
+    expect(box()).toHaveValue("@channel ship");
+
+    fireEvent.keyDown(box(), { key: "Enter" });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Notify 6 people" }),
+    );
+    await waitFor(() =>
+      expect(onSend).toHaveBeenCalledWith("@[channel](!channel) ship"),
+    );
+  });
+
+  it("offers broadcast rows first, named with their description", () => {
+    render(
+      <MentionListbox
+        id="m"
+        optionId={(i) => `m-${i}`}
+        open
+        activeIndex={0}
+        onPick={vi.fn()}
+        broadcasts={broadcastOptions(false)}
+        members={[{ userId: "2", username: "minji" }]}
+      />,
+    );
+    const options = screen.getAllByRole("option");
+    expect(options[0]).toHaveTextContent("channel, Notify everyone in this channel");
+    expect(options[1]).toHaveTextContent("here, Notify active members");
+    expect(options[2]).toHaveTextContent("minji");
+  });
+
+  it("signals typing on the person's edits, IME included, never for a draft", () => {
+    window.sessionStorage.clear();
+    const onType = vi.fn();
+    render(
+      <Composer
+        channelId="c1"
+        onSend={vi.fn()}
+        members={members}
+        onType={onType}
+      />,
+    );
+    expect(onType).not.toHaveBeenCalled();
+    fireEvent.compositionStart(box());
+    fireEvent.change(box(), { target: { value: "안" } });
+    expect(onType).toHaveBeenLastCalledWith("안");
+  });
+});
+
+describe("PresenceReporter", () => {
+  function env(start = 0) {
+    let now = start;
+    let visible = true;
+    const timers: { at: number; fn: () => void; id: number }[] = [];
+    let nextId = 1;
+    const send = vi.fn<ReporterEnv["send"]>().mockResolvedValue(true);
+    const e: ReporterEnv = {
+      now: () => now,
+      visible: () => visible,
+      setTimeout: (fn, ms) => {
+        const id = nextId++;
+        timers.push({ at: now + ms, fn, id });
+        return id;
+      },
+      clearTimeout: (h) => {
+        const i = timers.findIndex((t) => t.id === h);
+        if (i >= 0) timers.splice(i, 1);
+      },
+      send,
+    };
+    const advance = (ms: number) => {
+      const until = now + ms;
+      for (;;) {
+        timers.sort((a, b) => a.at - b.at);
+        const next = timers[0];
+        if (!next || next.at > until) break;
+        timers.shift();
+        now = next.at;
+        next.fn();
+      }
+      now = until;
+    };
+    return {
+      env: e,
+      send,
+      advance,
+      hide: () => (visible = false),
+      show: () => (visible = true),
+    };
+  }
+
+  it("goes away only after the hidden grace, and back at once", () => {
+    const t = env();
+    const r = new PresenceReporter(t.env);
+    r.setConnection("conn");
+    expect(t.send).toHaveBeenLastCalledWith("conn", "active");
+    t.hide();
+    r.visibilityChanged();
+    t.advance(HIDDEN_GRACE_MS - 1);
+    expect(r.current()).toBe("active");
+    t.advance(1);
+    expect(r.current()).toBe("away");
+    expect(t.send).toHaveBeenLastCalledWith("conn", "away");
+    t.show();
+    r.visibilityChanged();
+    expect(r.current()).toBe("active");
+    expect(t.send).toHaveBeenLastCalledWith("conn", "active");
+  });
+
+  it("goes away after ten idle minutes while visible; input returns it", () => {
+    const t = env();
+    const r = new PresenceReporter(t.env);
+    t.advance(IDLE_MS);
+    expect(r.current()).toBe("away");
+    r.input();
+    expect(r.current()).toBe("active");
+  });
+
+  it("heartbeats every 45 s and stops for a connection the server lost", async () => {
+    const t = env();
+    const r = new PresenceReporter(t.env);
+    r.setConnection("conn");
+    expect(t.send).toHaveBeenCalledTimes(1);
+    t.advance(HEARTBEAT_MS);
+    expect(t.send).toHaveBeenCalledTimes(2);
+    t.send.mockResolvedValueOnce(false);
+    t.advance(HEARTBEAT_MS);
+    await Promise.resolve();
+    await Promise.resolve();
+    t.advance(HEARTBEAT_MS * 3);
+    expect(t.send).toHaveBeenCalledTimes(3);
+  });
+
+  it("sends nothing without a connection (an older backend's ready {})", () => {
+    const t = env();
+    const r = new PresenceReporter(t.env);
+    r.setConnection(null);
+    t.advance(HEARTBEAT_MS * 2);
+    expect(t.send).not.toHaveBeenCalled();
+    expect(readyConnectionId("{}")).toBeNull();
+    expect(readyConnectionId('{"connectionId":"abc"}')).toBe("abc");
+  });
+});
+
+describe("typing", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    __resetTypingStore();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  function Typers({ thread }: { thread: string | null }) {
+    const ids = useTypers("c1", thread);
+    return <span data-testid="typers">{ids.join(",")}</span>;
+  }
+
+  it("expires a typist after six seconds and clears on their message", () => {
+    render(
+      <>
+        <Typers thread={null} />
+      </>,
+    );
+    act(() =>
+      applyTypingEvent({
+        workspaceId: "w",
+        channelId: "c1",
+        threadRootId: null,
+        userId: 4,
+      }),
+    );
+    expect(screen.getByTestId("typers")).toHaveTextContent("4");
+    act(() => vi.advanceTimersByTime(TYPING_EXPIRY_MS));
+    expect(screen.getByTestId("typers")).toHaveTextContent("");
+
+    act(() =>
+      applyTypingEvent({
+        workspaceId: "w",
+        channelId: "c1",
+        threadRootId: null,
+        userId: 5,
+      }),
+    );
+    act(() => clearTypist("c1", null, 5));
+    expect(screen.getByTestId("typers")).toHaveTextContent("");
+  });
+
+  it("keeps a thread's typist out of the channel's line", () => {
+    render(<Typers thread={null} />);
+    act(() =>
+      applyTypingEvent({
+        workspaceId: "w",
+        channelId: "c1",
+        threadRootId: "root",
+        userId: 4,
+      }),
+    );
+    expect(screen.getByTestId("typers")).toHaveTextContent("");
+  });
+
+  it("words one, two and several typists", () => {
+    expect(typingCopy([])).toBeNull();
+    expect(typingCopy(["Minji"])).toBe("Minji is typing…");
+    expect(typingCopy(["Minji", "Joon"])).toBe("Minji and Joon are typing…");
+    expect(typingCopy(["a", "b", "c"])).toBe("Several people are typing…");
+  });
+
+  it("parses typing and presence frames and rejects malformed ones", () => {
+    expect(
+      parseStreamTyping(
+        JSON.stringify({
+          workspaceId: "w",
+          channelId: "c",
+          threadRootId: null,
+          userId: 1,
+        }),
+      ),
+    ).toEqual({ workspaceId: "w", channelId: "c", threadRootId: null, userId: 1 });
+    expect(parseStreamTyping('{"channelId":"c"}')).toBeNull();
+    expect(parseStreamPresence('{"userId":1,"state":"away"}')).toEqual({
+      userId: 1,
+      state: "away",
+    });
+    expect(parseStreamPresence('{"userId":1,"state":"busy"}')).toBeNull();
+  });
+});
+
+describe("PresenceMark", () => {
+  beforeEach(() => {
+    __resetPresenceStore();
+    fetchPresenceSpy.mockReset();
+  });
+
+  it("shows nothing while the snapshot loads, then a shape per state", async () => {
+    let resolve: (v: unknown) => void = () => {};
+    fetchPresenceSpy.mockReturnValue(new Promise((r) => (resolve = r)));
+    const { container } = render(
+      <span>
+        minji
+        <PresenceMark workspaceId="w" userId={2} />
+        <PresenceText workspaceId="w" userId={2} />
+      </span>,
+    );
+    expect(container.querySelector("[data-presence]")).toBeNull();
+    await act(async () => resolve([{ userId: 2, state: "active" }]));
+    const mark = container.querySelector("[data-presence]")!;
+    expect(mark).toHaveAttribute("data-presence", "active");
+    expect(mark).toHaveAttribute("aria-hidden");
+    expect(container).toHaveTextContent("minji, active");
+
+    act(() => applyPresenceEvent({ userId: 2, state: "away" }));
+    expect(container.querySelector("[data-presence]")).toHaveAttribute(
+      "data-presence",
+      "away",
+    );
+    expect(container).toHaveTextContent("minji, away");
+
+    act(() => applyPresenceEvent({ userId: 2, state: "offline" }));
+    expect(container.querySelector("[data-presence]")).toBeNull();
+    expect(container).toHaveTextContent(/^minji$/);
+  });
+
+  it("never marks a bot, and forgets everything on a reconnect", async () => {
+    fetchPresenceSpy.mockResolvedValue([{ userId: 9, state: "active" }]);
+    const { container } = render(
+      <>
+        <PresenceMark workspaceId="w" userId={9} kind="bot" />
+        <PresenceMark workspaceId="w" userId={2} />
+      </>,
+    );
+    await waitFor(() => expect(fetchPresenceSpy).toHaveBeenCalled());
+    act(() => applyPresenceEvent({ userId: 2, state: "active" }));
+    expect(container.querySelectorAll("[data-presence]")).toHaveLength(1);
+    fetchPresenceSpy.mockReturnValue(new Promise(() => {}));
+    act(() => resetPresence());
+    expect(container.querySelectorAll("[data-presence]")).toHaveLength(0);
+  });
+});
+
+describe("useComposerBroadcast", () => {
+  const channel = (over: Partial<ChannelSummary> = {}) =>
+    ({
+      id: "c1",
+      kind: "public",
+      name: "q4",
+      archived: false,
+      isDefault: false,
+      ...over,
+    }) as ChannelSummary;
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+  );
+  const allowed = (
+    c: ChannelSummary,
+    opts?: { thread?: boolean; alsoInChannel?: boolean },
+  ) =>
+    renderHook(() => useComposerBroadcast("w", c, 1, opts), { wrapper }).result
+      .current !== undefined;
+
+  it("offers broadcasts in channels, never in a DM or an archived channel", () => {
+    expect(allowed(channel())).toBe(true);
+    expect(allowed(channel({ kind: "private" }))).toBe(true);
+    expect(allowed(channel({ kind: "dm" }))).toBe(false);
+    expect(allowed(channel({ archived: true }))).toBe(false);
+  });
+
+  it("offers them in a thread only while Also send to channel is on", () => {
+    expect(allowed(channel(), { thread: true, alsoInChannel: false })).toBe(false);
+    expect(allowed(channel(), { thread: true, alsoInChannel: true })).toBe(true);
+  });
+});

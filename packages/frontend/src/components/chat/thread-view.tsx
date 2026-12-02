@@ -23,6 +23,9 @@ import {
 } from "./use-chat";
 import { useRovingMessages } from "./use-roving-messages";
 import { useMentionableMembers } from "./use-mentionable-members";
+import { TypingIndicator } from "./typing-indicator";
+import { useComposerBroadcast } from "./use-broadcast";
+import { useTypingSignal } from "./use-typing";
 import { dmBotIds } from "@/app/workspaces/bots/bot-status";
 
 /** Within this of the end still counts as reading the newest reply. */
@@ -59,6 +62,11 @@ export function ThreadView({
   const sender = useSendMessage(workspaceId, channelId);
   const join = useJoinChannel(workspaceId);
   const [alsoInChannel, setAlsoInChannel] = useState(false);
+  const broadcast = useComposerBroadcast(workspaceId, channel, me?.id, {
+    thread: true,
+    alsoInChannel,
+  });
+  const onType = useTypingSignal(workspaceId, channelId, rootId);
 
   // The root normally sits in the channel's cache (observed here, never
   // fetched — the conversation owns that query) or in a thread page that
@@ -335,6 +343,12 @@ export function ThreadView({
           ref={composerRef}
           className="border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         >
+          <TypingIndicator
+            workspaceId={workspaceId}
+            channelId={channelId}
+            threadRootId={rootId}
+            className="-mt-2 mb-1"
+          />
           <Composer
             channelId={`${channelId}:thread:${rootId}`}
             userId={me?.id}
@@ -343,6 +357,9 @@ export function ThreadView({
             members={members}
             addressedBots={addressedBots}
             placeholder="Reply…"
+            workspaceId={workspaceId}
+            broadcast={broadcast}
+            onType={onType}
             autoFocus
             disabledReason={
               channel?.archived

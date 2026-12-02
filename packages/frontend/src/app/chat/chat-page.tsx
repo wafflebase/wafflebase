@@ -83,6 +83,7 @@ import {
   modalSurfaceOpen,
 } from "./chat-shortcuts";
 import { adjacentChannelId, channelLabel } from "./group-channels";
+import { DmPresenceLabel } from "@/components/chat/presence-mark";
 import { LeaveChannelDialog } from "./leave-channel-dialog";
 import { NewChannelDialog, type ChannelDialogTab } from "./new-channel-dialog";
 import { ChannelFilesButton } from "./channel-files";
@@ -462,6 +463,11 @@ export default function ChatPage() {
                 ) : channel ? (
                   <h2 className="truncate text-sm font-semibold">{label}</h2>
                 ) : null}
+                <DmPresenceLabel
+                  workspaceId={workspaceId}
+                  channel={channel}
+                  meId={meId}
+                />
                 {channel?.archived && (
                   <Badge variant="secondary" className="font-normal">
                     Archived
