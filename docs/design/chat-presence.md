@@ -953,7 +953,7 @@ alone planned. Where the code departs from or pins down the text above:
 ## Interactions with sibling designs
 
 These four designs are written in parallel (task
-`docs/tasks/active/20261202-chat-gap-designs-todo.md`). The places they
+`docs/tasks/archive/2026/12/20261202-chat-gap-designs-todo.md`). The places they
 meet:
 
 - **[chat-reactions.md](chat-reactions.md)** adds reaction stream events and

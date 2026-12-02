@@ -728,7 +728,7 @@ markdown doc's rendering rules if anywhere.
 ### Interactions with sibling designs
 
 Four designs are being written against chat at once
-(`docs/tasks/active/20261202-chat-gap-designs-todo.md`). Where they meet:
+(`docs/tasks/archive/2026/12/20261202-chat-gap-designs-todo.md`). Where they meet:
 
 **[chat-markdown.md](chat-markdown.md)** — Slack-style markdown rendered in
 `message-body.tsx`.
