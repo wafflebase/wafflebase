@@ -1,6 +1,6 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { extractMentionedUserIds } from '@wafflebase/sheets';
+import { chatMentionIds } from '@wafflebase/core/chat-markdown';
 
 /**
  * Broadcast mentions: `@channel` and `@here` (`docs/design/chat-presence.md`
@@ -48,7 +48,9 @@ export const BROADCAST_TOKEN_SQL = {
  */
 export function broadcastsIn(body: string): Set<BroadcastKind> {
   const found = new Set<BroadcastKind>();
-  for (const id of extractMentionedUserIds(body)) {
+  // Tokens inside code are text (chat-markdown.md): `@channel` typed in a code
+  // span notifies no one.
+  for (const id of chatMentionIds(body)) {
     if (id === BROADCAST_IDS.channel) found.add('channel');
     else if (id === BROADCAST_IDS.here) found.add('here');
   }

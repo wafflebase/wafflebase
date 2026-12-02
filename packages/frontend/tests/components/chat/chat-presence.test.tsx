@@ -20,6 +20,7 @@ import {
 } from "@/components/chat/broadcast";
 import { readyConnectionId } from "@/components/chat/chat-live-stream";
 import { Composer } from "@/components/chat/composer";
+import { mapOutsideCode } from "@/components/chat/markdown-keys";
 import { MentionListbox } from "@/components/chat/mention-listbox";
 import { PresenceMark, PresenceText } from "@/components/chat/presence-mark";
 import {
@@ -81,6 +82,17 @@ describe("broadcast tokens", () => {
     expect(tokenizeBroadcasts("@[channel](!channel)", ["channel"])).toBe(
       "@[channel](!channel)",
     );
+  });
+
+  it("leaves a typed @channel inside code as text", () => {
+    const tokenize = (text: string) =>
+      mapOutsideCode(text, (segment) =>
+        tokenizeBroadcasts(segment, ["channel", "here"]),
+      );
+    expect(tokenize("`@channel` vs @here")).toBe(
+      "`@channel` vs @[here](!here)",
+    );
+    expect(tokenize("```\n@channel\n```")).toBe("```\n@channel\n```");
   });
 
   it("finds the broadcasts in a body", () => {

@@ -14,6 +14,7 @@ import {
   IconTrash,
 } from "@tabler/icons-react";
 import { toast } from "sonner";
+import { chatPlainText } from "@wafflebase/core/chat-markdown";
 
 import type { ChatMessageDto } from "@/api/chat";
 import { CHAT_BODY_MAX } from "@/api/chat";
@@ -47,6 +48,7 @@ import { cn } from "@/lib/utils";
 import type { ChatLine } from "./chat-cache";
 import { formatShortTime, formatTime } from "./format-time";
 import type { MessageGroup } from "./group-messages";
+import { applyFormatKey, enterSends } from "./markdown-keys";
 import { MessageBody } from "./message-body";
 import { mentionsUser, messageLink } from "./message-links";
 import { useDeleteMessage, useEditMessage } from "./use-chat";
@@ -291,10 +293,12 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
               tabbable={active}
               refs={message.refs}
               channelId={message.channelId}
+              suffix={
+                message.editedAt && (
+                  <span className="text-xs text-muted-foreground">(edited)</span>
+                )
+              }
             />
-            {message.editedAt && (
-              <span className="text-xs text-muted-foreground">(edited)</span>
-            )}
             {local === "pending" && <span className="sr-only">Sending…</span>}
           </div>
         )}
@@ -548,7 +552,7 @@ function TouchActions({
       "Link copied",
       "Couldn't copy the link.",
     );
-  const preview = mentionBodyToPlainText(message.body);
+  const preview = chatPlainText(message.body);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -674,8 +678,11 @@ function EditBox({
   };
 
   // IME keystrokes and keys the mention list takes never reach this.
+  // Enter follows the composer's rule: a newline in an open code fence.
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (applyFormatKey(e, setText)) return;
     if (e.key === "Enter" && !e.shiftKey) {
+      if (!enterSends(e)) return;
       e.preventDefault();
       save();
     } else if (e.key === "Escape") {

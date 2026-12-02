@@ -1689,6 +1689,28 @@ describeDb('Chat integration', () => {
       expect(await rowsFor(owner.id, 'chat_mention')).toHaveLength(0);
     });
 
+    it('a mention inside code notifies nobody; previews drop markdown', async () => {
+      const { owner, members, workspace } = await team(2);
+      const [peer, coded] = members;
+      const channel = await channels.create(owner.id, workspace.id, {
+        kind: 'public',
+        name: 'general',
+      });
+      await channels.join(peer.id, channel.id);
+      await channels.join(coded.id, channel.id);
+
+      const body = `*hi* ${mention(peer)} \`${mention(coded)}\`\n\`\`\`\n${mention(coded)}\n\`\`\``;
+      const posted = await messages.post(owner.id, channel.id, { body });
+
+      // Code is verbatim: the token inside it is stored as typed.
+      expect(posted.body).toBe(body);
+      expect(await rowsFor(coded.id, 'chat_mention')).toHaveLength(0);
+      const [row] = await rowsFor(peer.id, 'chat_mention');
+      expect(row.preview).toBe(
+        `hi @${peer.username} @[${coded.username}](${coded.id}) @[${coded.username}](${coded.id})`,
+      );
+    });
+
     it('a mention never reaches someone who cannot read the channel', async () => {
       const { owner, members, workspace } = await team(1);
       const [outsider] = members;

@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ChatChannel, ChatMessage, Prisma } from '@prisma/client';
-import { extractMentionedUserIds } from '@wafflebase/sheets';
+import { chatMentionIds } from '@wafflebase/core/chat-markdown';
 import { PrismaService } from '../database/prisma.service';
 import {
   MAX_RECIPIENTS,
@@ -774,7 +774,7 @@ export class ChatMessageService {
   ): Promise<string> {
     const ids = [
       ...new Set(
-        extractMentionedUserIds(raw)
+        chatMentionIds(raw)
           .filter((id) => /^[1-9]\d*$/.test(id))
           .map(Number)
           .filter((id) => Number.isSafeInteger(id)),
@@ -978,8 +978,8 @@ export class ChatMessageService {
   }
 
   /**
-   * Who a body mentions (`mentioned`, the author excluded) and which of them
-   * a mention may reach (`recipients`): each is classified with
+   * Who a body mentions outside code (`mentioned`, the author excluded) and
+   * which of them a mention may reach (`recipients`): each is classified with
    * `mentionOutcome` against their own access, so a private channel or a DM
    * never leaks to somebody outside it.
    */
@@ -991,7 +991,7 @@ export class ChatMessageService {
   ): Promise<{ mentioned: number[]; recipients: number[] }> {
     const mentioned = [
       ...new Set(
-        extractMentionedUserIds(body)
+        chatMentionIds(body)
           .map(Number)
           .filter((id) => Number.isSafeInteger(id) && id > 0)
           .filter((id) => id !== actorId),

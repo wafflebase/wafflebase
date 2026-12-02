@@ -69,6 +69,12 @@ describe('broadcastsIn', () => {
     expect([...broadcastsIn('@[here](!here)')]).toEqual(['here']);
     expect(broadcastsIn('@channel @here [x](!channel)').size).toBe(0);
   });
+
+  it('ignores broadcast tokens inside code', () => {
+    expect(broadcastsIn('`@[channel](!channel)`').size).toBe(0);
+    expect(broadcastsIn('```\n@[here](!here)\n```').size).toBe(0);
+    expect([...broadcastsIn('`x` @[here](!here)')]).toEqual(['here']);
+  });
 });
 
 describe('broadcastRateLimited', () => {

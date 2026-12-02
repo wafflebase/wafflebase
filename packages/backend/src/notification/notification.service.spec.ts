@@ -743,6 +743,17 @@ describe('NotificationService', () => {
       ]);
     });
 
+    it('drops markdown from the preview', async () => {
+      await service.createChatMention(
+        mention({
+          preview:
+            '## Plan\n*ship* `npm i` @[bob](2)\n- [docs](https://x.test)',
+        }),
+      );
+
+      expect(insertedRows()[0].preview).toBe('Plan ship npm i @bob • docs');
+    });
+
     it('notifies every authorized recipient, as in a group DM', async () => {
       await service.createChatMention(mention({ recipients: [2, 3] }));
 

@@ -9,6 +9,12 @@
     "dist"
   ],
   "exports": {
+    "./chat-markdown": {
+      "types": "./dist/chat-markdown/index.d.ts",
+      "import": "./dist/chat-markdown/index.js",
+      "require": "./dist/cjs/chat-markdown/index.js",
+      "default": "./dist/chat-markdown/index.js"
+    },
     "./document-link": {
       "types": "./dist/document-link/index.d.ts",
       "import": "./dist/document-link/index.js",

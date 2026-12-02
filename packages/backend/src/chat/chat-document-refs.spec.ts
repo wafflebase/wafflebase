@@ -125,6 +125,28 @@ describe('extractDocumentLinks', () => {
     ]);
   });
 
+  it('ignores links inside code', () => {
+    expect(extractDocumentLinks(`\`${BASE}/s/${ID}\``, BASE)).toEqual([]);
+    expect(
+      extractDocumentLinks(`\`\`\`\n${BASE}/s/${ID}\n/s/${ID2}\n\`\`\``, BASE),
+    ).toEqual([]);
+  });
+
+  it('reads a link inside formatting, and a named link', () => {
+    expect(extractDocumentLinks(`*${BASE}/s/${ID}*`, BASE)).toEqual([
+      { documentId: ID, at: null },
+    ]);
+    expect(extractDocumentLinks(`- see _${BASE}/d/${ID}_`, BASE)).toEqual([
+      { documentId: ID, at: null },
+    ]);
+    expect(
+      extractDocumentLinks(`[Q4](${BASE}/s/${ID}) [n](/d/${ID2})`, BASE),
+    ).toEqual([
+      { documentId: ID, at: null },
+      { documentId: ID2, at: null },
+    ]);
+  });
+
   it('lowercases ids and caps the count', () => {
     expect(extractDocumentLinks(`/s/${ID.toUpperCase()}`, BASE)).toEqual([
       { documentId: ID, at: null },

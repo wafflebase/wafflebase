@@ -12,6 +12,7 @@ import {
 } from "react";
 
 import type { MentionMember } from "@/components/comments/components/CommentComposer";
+import { caretInCode } from "@wafflebase/core/chat-markdown";
 import {
   applySelectedMentions,
   detectMentionQuery,
@@ -22,6 +23,7 @@ import {
   tokenizeBroadcasts,
   type BroadcastOption,
 } from "./broadcast";
+import { mapOutsideCode } from "./markdown-keys";
 import { MentionListbox } from "./mention-listbox";
 
 const MAX_MENTION_RESULTS = 8;
@@ -76,7 +78,10 @@ export interface MentionAutocomplete {
   isOpen: boolean;
   /** True while an IME composition is in progress. */
   isComposing: () => boolean;
-  /** Turns picked `@name`s in `text` into canonical `@[username](userId)` tokens. */
+  /**
+   * Turns picked `@name`s in `text` into canonical `@[username](userId)`
+   * tokens, outside code only.
+   */
   applyMentions: (text: string) => string;
   /** The mentions picked so far, to snapshot before clearing. */
   mentions: () => MentionRef[];
@@ -151,7 +156,8 @@ export function useMentionAutocomplete({
   const safeIndex = Math.min(activeIndex, total - 1);
 
   const refresh = (value: string, caret: number) => {
-    if (!enabled || composingRef.current) {
+    // Code is verbatim: no member list while the caret is in code.
+    if (!enabled || composingRef.current || caretInCode(value, caret)) {
       setQuery(null);
       return;
     }
@@ -275,9 +281,11 @@ export function useMentionAutocomplete({
     isOpen,
     isComposing: () => composingRef.current,
     applyMentions: (text) =>
-      tokenizeBroadcasts(
-        applySelectedMentions(text, selectedRef.current),
-        (broadcasts ?? []).map((o) => o.kind),
+      mapOutsideCode(text, (segment) =>
+        tokenizeBroadcasts(
+          applySelectedMentions(segment, selectedRef.current),
+          (broadcasts ?? []).map((o) => o.kind),
+        ),
       ),
     mentions: () => [...selectedRef.current],
     reset,
