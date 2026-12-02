@@ -1,4 +1,4 @@
-import { CookieOptions, Request, Response } from 'express';
+import { Request, Response } from 'express';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import {
@@ -33,14 +33,33 @@ import {
   oauthRefusal,
   type OAuthProfile,
 } from './auth.types';
-import { CliAuthStore, MOBILE_CALLBACK_URL } from './cli-auth.store';
+import {
+  CliAuthMode,
+  CliAuthStore,
+  MOBILE_CALLBACK_URL,
+} from './cli-auth.store';
 import {
   cliLoginAvailable,
   GitHubAuthGuard,
   mobileSignInEnabled,
 } from './github-auth.guard';
 import { GoogleAuthGuard, GoogleCallbackGuard } from './google-auth.guard';
-import { googleAuthConfigured } from './oauth-providers';
+import {
+  AppleAuthGuard,
+  AppleCallbackGuard,
+  type AppleStartRequest,
+} from './apple-auth.guard';
+import {
+  appleDisplayName,
+  type AppleIdentity,
+  appleNonceFor,
+  AppleSignInError,
+  AppleSignInService,
+  appleStateCookieName,
+  appleStateCookieOptions,
+  sealAppleRefreshToken,
+} from './apple-signin';
+import { appleAuthConfigured, googleAuthConfigured } from './oauth-providers';
 import { consumeWebOAuthState } from './web-oauth-login';
 import {
   cliStateCookieName,
@@ -48,9 +67,9 @@ import {
   isWebOAuthState,
   refreshCookieName,
   sessionCookieName,
-  UNPREFIXED_SESSION_COOKIE_NAMES,
-  useSecureCookies,
+  webOAuthStateMatches,
 } from './oauth-state';
+import { clearSessionCookies, sessionCookieBaseOptions } from './auth-cookies';
 import {
   loginRedirectUrl,
   loginReturnCookieName,
@@ -156,6 +175,90 @@ function canHoldSession(user: Pick<User, 'kind'>): boolean {
   return user.kind !== 'bot';
 }
 
+/** Where a native login (`cli`, `desktop`, `mobile`) is told how it ended. */
+interface NativeCallbackTarget {
+  mode: CliAuthMode;
+  /** The loopback listener, or the iOS app's scheme. */
+  callbackUrl: string;
+  /** `&state=<nonce>`, or empty for a CLI too old to send one. */
+  stateParam: string;
+  challenge: string;
+  /** The callback URL reporting refusal `error`. */
+  refusal(error: string): string;
+}
+
+/**
+ * Read a consumed `CliAuthStore` state into where its login's result goes.
+ * Shared by the GitHub and Apple callbacks, which end a native login the
+ * same way.
+ */
+function nativeCallbackTarget(state: {
+  mode: CliAuthMode;
+  port?: number;
+  nonce?: string;
+  challenge?: string;
+}): NativeCallbackTarget {
+  let callbackUrl: string;
+  if (state.mode === 'mobile') {
+    callbackUrl = MOBILE_CALLBACK_URL;
+  } else {
+    const port = state.port;
+    if (port === undefined || port < 1024 || port > 65535) {
+      throw new BadRequestException('Invalid CLI port');
+    }
+    callbackUrl = `http://127.0.0.1:${port}/callback`;
+  }
+  // No challenge, no code. The code is delivered as plaintext in a
+  // loopback URL, so on its own it is a bearer credential worth a
+  // full session; the challenge is what makes redeeming it require
+  // the verifier only the CLI process holds. A CLI that did not
+  // send one is older than this server, and is told so rather than
+  // handed a weaker credential.
+  if (!state.challenge) {
+    throw new BadRequestException(
+      state.mode === 'desktop'
+        ? 'Desktop sign-in is missing its proof-of-possession ' +
+          'challenge. Update the Wafflebase desktop app and sign ' +
+          'in again.'
+        : state.mode === 'mobile'
+          ? 'Mobile sign-in is missing its proof-of-possession ' +
+            'challenge. Update the Wafflebase app and sign in again.'
+          : 'CLI login is missing its proof-of-possession challenge. ' +
+            'Update the wafflebase CLI and run `wafflebase login` again.',
+    );
+  }
+  // Echo the CLI's per-attempt nonce back as `state`: the CLI's
+  // loopback callback server only accepts a callback that carries it,
+  // which is what stops a web page from feeding the CLI a code for
+  // someone else's account (login CSRF). It rides refusals too, for
+  // the same reason.
+  const stateParam = state.nonce
+    ? `&state=${encodeURIComponent(state.nonce)}`
+    : '';
+  return {
+    mode: state.mode,
+    callbackUrl,
+    stateParam,
+    challenge: state.challenge,
+    refusal: (error) =>
+      `${callbackUrl}?error=${encodeURIComponent(error)}${stateParam}`,
+  };
+}
+
+/**
+ * A native state token was provided but is invalid, expired, or came from
+ * another browser — a native login that failed. An error rather than a fall
+ * through to the web flow. Which program started it is unknown here — the
+ * state is gone — so the message names them all.
+ */
+function nativeStateRefused(): BadRequestException {
+  return new BadRequestException(
+    'CLI login state expired, invalid, or completed in a different ' +
+      'browser. Please run `wafflebase login` again (or sign in again ' +
+      'from the Wafflebase desktop or mobile app).',
+  );
+}
+
 @Controller('auth')
 export class AuthController {
   private readonly logger = new Logger(AuthController.name);
@@ -165,6 +268,7 @@ export class AuthController {
     private readonly userService: UserService,
     private readonly configService: ConfigService,
     private readonly cliAuthStore: CliAuthStore,
+    private readonly appleSignIn: AppleSignInService,
   ) {}
 
   @Get('me')
@@ -205,7 +309,7 @@ export class AuthController {
 
   @Post('logout')
   async logout(@Res() res: Response) {
-    this.clearAuthCookies(res);
+    clearSessionCookies(res);
     return res.sendStatus(200);
   }
 
@@ -301,43 +405,7 @@ export class AuthController {
       // the same session endpoint as the desktop app's.
       const state = this.cliAuthStore.consumeState(stateToken, cliCookieSecret);
       if (state) {
-        let callbackUrl: string;
-        if (state.mode === 'mobile') {
-          callbackUrl = MOBILE_CALLBACK_URL;
-        } else {
-          const port = state.port;
-          if (port === undefined || port < 1024 || port > 65535) {
-            throw new BadRequestException('Invalid CLI port');
-          }
-          callbackUrl = `http://127.0.0.1:${port}/callback`;
-        }
-        // No challenge, no code. The code is delivered as plaintext in a
-        // loopback URL, so on its own it is a bearer credential worth a
-        // full session; the challenge is what makes redeeming it require
-        // the verifier only the CLI process holds. A CLI that did not
-        // send one is older than this server, and is told so rather than
-        // handed a weaker credential.
-        if (!state.challenge) {
-          throw new BadRequestException(
-            state.mode === 'desktop'
-              ? 'Desktop sign-in is missing its proof-of-possession ' +
-                'challenge. Update the Wafflebase desktop app and sign ' +
-                'in again.'
-              : state.mode === 'mobile'
-                ? 'Mobile sign-in is missing its proof-of-possession ' +
-                  'challenge. Update the Wafflebase app and sign in again.'
-                : 'CLI login is missing its proof-of-possession challenge. ' +
-                  'Update the wafflebase CLI and run `wafflebase login` again.',
-          );
-        }
-        // Echo the CLI's per-attempt nonce back as `state`: the CLI's
-        // loopback callback server only accepts a callback that carries it,
-        // which is what stops a web page from feeding the CLI a code for
-        // someone else's account (login CSRF). It rides the refusal below
-        // for the same reason.
-        const stateParam = state.nonce
-          ? `&state=${encodeURIComponent(state.nonce)}`
-          : '';
+        const target = nativeCallbackTarget(state);
 
         // A refused profile is reported to the loopback listener (or the
         // app's scheme) rather than thrown. `wafflebase login` is blocked on
@@ -345,32 +413,225 @@ export class AuthController {
         // waiting out the whole five-minute timeout with nothing to act on.
         const result = await this.resolveOAuthUser('github', githubUser);
         if ('error' in result) {
-          return res.redirect(
-            `${callbackUrl}?error=${encodeURIComponent(result.error)}${stateParam}`,
-          );
+          return res.redirect(target.refusal(result.error));
         }
-
-        const code = this.cliAuthStore.createCode(
-          result.user.id,
-          state.challenge,
-          state.mode,
-        );
-        return res.redirect(
-          `${callbackUrl}?code=${encodeURIComponent(code)}${stateParam}`,
-        );
+        return res.redirect(this.mintNativeCode(target, result.user));
       }
 
-      // State token was provided but invalid, expired, or came from
-      // another browser — this is a CLI flow that failed. Return an error
-      // instead of falling through to web flow.
-      // Which program started it is unknown here — the state is gone — so
-      // the message names both.
-      throw new BadRequestException(
-        'CLI login state expired, invalid, or completed in a different ' +
-          'browser. Please run `wafflebase login` again (or sign in again ' +
-          'from the Wafflebase desktop or mobile app).',
+      throw nativeStateRefused();
+    }
+  }
+
+  /**
+   * Start Sign in with Apple. `AppleAuthGuard` has already minted the
+   * binding (or answered the 404 / 400), and `AppleLoginConfirmMiddleware`
+   * has shown a native start its consent page; all that is left is the
+   * redirect to Apple.
+   */
+  @Get('apple')
+  @UseGuards(AppleAuthGuard)
+  appleAuth(@Req() req: AppleStartRequest, @Res() res: Response) {
+    return res.redirect(req.__appleAuthorizeUrl!);
+  }
+
+  /**
+   * Apple's return: a cross-site top-level `form_post` carrying `state`,
+   * `code` and — on the first authorization only — `user` (the name).
+   *
+   * The order is the GitHub callback's, with the binding read from the
+   * Apple state cookie (`appleStateCookieName`, `SameSite=None`, since the
+   * `Lax` ones are withheld on this POST):
+   *
+   * 1. `state` must belong to this browser: a web state must hash to the
+   *    cookie, a native one must be a live `CliAuthStore` entry whose csrf
+   *    hash matches it. The cookie is cleared first, whatever happens, so
+   *    a callback can be accepted once per login (state replay); a native
+   *    state is single-use in the store as well.
+   * 2. Only then is `code` redeemed at Apple and the ID token verified —
+   *    including its `nonce`, which must be the one derived from the same
+   *    cookie (`appleNonceFor`). A code from somebody else's Apple login,
+   *    replayed into this callback with this browser's `state`, carries
+   *    their nonce and is refused (code injection).
+   * 3. The identity is resolved by `sub`, else by verified email
+   *    (`resolveAppleUser`), and the login ends the way the state says:
+   *    session cookies for a browser, a PKCE-bound code on the loopback
+   *    port or the app's scheme for a native start.
+   *
+   * Every refusal past step 1 is reported where the login is waiting — the
+   * sign-in page, or the app's callback with its nonce — never as JSON on
+   * the backend origin.
+   */
+  @Post('apple/callback')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @UseGuards(AppleCallbackGuard)
+  async appleAuthCallback(@Req() req: Request, @Res() res: Response) {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const cookieName = appleStateCookieName();
+    const secret: unknown = req.cookies?.[cookieName];
+    res.clearCookie(cookieName, {
+      ...appleStateCookieOptions(),
+      maxAge: undefined,
+    });
+
+    const stateToken = body.state;
+    if (typeof stateToken !== 'string' || !stateToken) {
+      return res.redirect(303, this.loginErrorUrl('oauth_state'));
+    }
+
+    let native: NativeCallbackTarget | undefined;
+    if (isWebOAuthState(stateToken)) {
+      if (!webOAuthStateMatches(stateToken, secret)) {
+        return res.redirect(303, this.loginErrorUrl('oauth_state'));
+      }
+    } else {
+      const state = this.cliAuthStore.consumeState(stateToken, secret);
+      // `AppleAuthGuard` never mints a `cli` state; one arriving here was
+      // minted by a GitHub start and has no business finishing at Apple.
+      if (!state || state.mode === 'cli') {
+        throw nativeStateRefused();
+      }
+      native = nativeCallbackTarget(state);
+    }
+    // Past the state check the secret is known to be a string.
+    const nonce = appleNonceFor(secret as string);
+    const refuse = (error: string) =>
+      res.redirect(
+        303,
+        native ? native.refusal(error) : this.loginErrorUrl(error),
+      );
+
+    // The person cancelled at Apple (`user_cancelled_authorize`), or Apple
+    // refused the request. Apple's text is not echoed; the code is ours.
+    if (body.error !== undefined) {
+      return refuse('oauth_denied');
+    }
+    const code = body.code;
+    if (typeof code !== 'string' || !code) {
+      return refuse('apple_failed');
+    }
+
+    let identity: AppleIdentity;
+    try {
+      identity = await this.appleSignIn.identify(code, nonce);
+    } catch (error) {
+      this.logger.warn(
+        error instanceof AppleSignInError
+          ? error.message
+          : `Sign in with Apple failed: ${String(error)}`,
+      );
+      return refuse('apple_failed');
+    }
+
+    const result = await this.resolveAppleUser(identity, body.user);
+    if ('error' in result) {
+      return refuse(result.error);
+    }
+    await this.storeAppleRefreshToken(result.user.id, identity.refreshToken);
+    if (native) {
+      return res.redirect(303, this.mintNativeCode(native, result.user));
+    }
+    // `Secure` regardless of `useSecureCookies()`: this route exists only
+    // where `APPLE_SIGNIN_CALLBACK_URL` is https (`appleAuthConfigured`), so
+    // this response is one Apple's `form_post` reached over https and a
+    // `Secure` cookie lands. The shared answer is left alone, as for Google
+    // (`isSecureCookie` in `oauth-state.ts`): it also gates the CLI login and
+    // the GitHub flow's cookies, which this URL says nothing about.
+    // 303 like every other answer here: this one too ends Apple's POST.
+    return this.finishWebLogin(req, res, result.user, {
+      secure: true,
+      seeOther: true,
+    });
+  }
+
+  /**
+   * The user an Apple identity signs in as.
+   *
+   * By `sub` first: once linked, the person is found whatever address Apple
+   * relays now, or whether it sends one at all. A first Apple sign-in is
+   * matched on the verified email exactly like GitHub and Google — through
+   * `resolveOAuthUser`, so the same cross-provider merge rule
+   * (`email_conflict`) and bot refusal apply — and the `sub` is then linked
+   * to whichever user that was. A user already linked to another `sub` keeps
+   * its link; the verified email is still theirs, so the sign-in proceeds.
+   */
+  private async resolveAppleUser(
+    identity: AppleIdentity,
+    rawUser: unknown,
+  ): Promise<{ user: User } | { error: string }> {
+    const linked = await this.userService.user({ appleSub: identity.sub });
+    if (linked) {
+      if (linked.kind === 'bot') return { error: 'bot_account' };
+      return { user: linked };
+    }
+    if (!identity.email) return { error: 'no_email' };
+    if (!identity.emailVerified) return { error: 'unverified_email' };
+
+    const result = await this.resolveOAuthUser('apple', {
+      authProvider: 'apple',
+      username: appleDisplayName(rawUser, identity.email),
+      email: identity.email,
+    });
+    if ('error' in result || result.user.appleSub) return result;
+
+    // Losing the link costs nothing but the next sign-in matching by email
+    // again, so a failure here (a concurrent first sign-in won the unique
+    // `appleSub`) does not cost the person this one.
+    try {
+      const user = await this.userService.updateUser({
+        where: { id: result.user.id },
+        data: { appleSub: identity.sub },
+      });
+      return { user };
+    } catch (error) {
+      this.logger.warn(
+        `Linking an Apple id to user ${result.user.id} failed: ${String(error)}`,
+      );
+      return result;
+    }
+  }
+
+  /**
+   * Keep the refresh token this Apple sign-in bought, replacing the last
+   * one, so that deleting the account can revoke the app's authorization at
+   * Apple. Best-effort: a sign-in never fails over it.
+   */
+  private async storeAppleRefreshToken(
+    userId: number,
+    refreshToken: string | undefined,
+  ): Promise<void> {
+    if (!refreshToken) return;
+    const sealed = sealAppleRefreshToken(refreshToken);
+    if (!sealed) {
+      this.logger.warn(
+        'No secrets encryption key (WAFFLEBASE_SECRETS_ENCRYPTION_KEY or ' +
+          'DATASOURCE_ENCRYPTION_KEY): the Apple refresh token is not kept, ' +
+          'so deleting this account cannot revoke Sign in with Apple',
+      );
+      return;
+    }
+    try {
+      await this.userService.updateUser({
+        where: { id: userId },
+        data: { appleRefreshToken: sealed },
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Storing the Apple refresh token of user ${userId} failed: ${String(error)}`,
       );
     }
+  }
+
+  /**
+   * Mint the PKCE-bound code a native login ends in and say where it goes.
+   * Workspace claims (GitHub) already ran when the user was resolved.
+   */
+  private mintNativeCode(target: NativeCallbackTarget, user: User): string {
+    const code = this.cliAuthStore.createCode(
+      user.id,
+      target.challenge,
+      target.mode,
+    );
+    return `${target.callbackUrl}?code=${encodeURIComponent(code)}${target.stateParam}`;
   }
 
   /**
@@ -386,7 +647,7 @@ export class AuthController {
    * browser login, to the loopback listener for a CLI one.
    */
   private async resolveOAuthUser(
-    authProvider: 'github' | 'google',
+    authProvider: 'github' | 'google' | 'apple',
     profile: OAuthProfile,
   ): Promise<{ user: User } | { error: string }> {
     const refusal = oauthRefusal(profile);
@@ -461,19 +722,28 @@ export class AuthController {
    * in (`mobileSignInEnabled`, `WAFFLEBASE_MOBILE_SIGNIN=true`); nothing for
    * Google, which has no native mode. iOS hands off from `tauri://localhost`,
    * so it needs no origin field.
+   *
+   * `apple` is Sign in with Apple, optional like Google (`APPLE_SIGNIN_*`).
+   * Unlike Google it has the native modes, behind the same gates as GitHub's
+   * (`AppleAuthGuard` runs `nativeLoginStart`), so `desktop.apple` and
+   * `mobile.apple` are GitHub's answers with Apple's configuration on top.
    */
   @Get('providers')
   authProviders() {
+    const apple = appleAuthConfigured();
     return {
       github: true,
       google: googleAuthConfigured(),
+      apple,
       desktop: {
         github: cliLoginAvailable(),
         google: false,
+        apple: apple && cliLoginAvailable(),
         windowsOrigin: windowsDesktopOriginAllowed(),
       },
       mobile: {
         github: cliLoginAvailable() && mobileSignInEnabled(),
+        apple: apple && cliLoginAvailable() && mobileSignInEnabled(),
       },
     };
   }
@@ -533,21 +803,32 @@ export class AuthController {
    * than trusted: it was written from an unauthenticated request, so this is
    * the read that decides a redirect and it does its own checking (see
    * `login-return-path.ts`).
+   *
+   * `secure: true` forces `Secure` session cookies for a flow known to be
+   * on https; otherwise the deployment's `useSecureCookies()` decides.
+   *
+   * `seeOther: true` answers with 303 rather than the default 302, for a
+   * login that ends on a POST (Apple's `form_post`): after a POST a 302 may
+   * keep the method and re-POST to `FRONTEND_URL`; a 303 is always a GET.
    */
-  private finishWebLogin(req: Request, res: Response, user: User) {
+  private finishWebLogin(
+    req: Request,
+    res: Response,
+    user: User,
+    options: { secure?: boolean; seeOther?: boolean } = {},
+  ) {
     const tokens = this.authService.createTokens(user);
-    this.setAuthCookies(res, tokens.accessToken, tokens.refreshToken);
+    this.setAuthCookies(res, tokens.accessToken, tokens.refreshToken, options);
 
     const returnCookie = req.cookies?.[loginReturnCookieName()] as unknown;
     if (returnCookie !== undefined) {
       res.clearCookie(loginReturnCookieName(), loginReturnCookieOptions());
     }
-    return res.redirect(
-      loginRedirectUrl(
-        this.configService.get('FRONTEND_URL')!,
-        safeReturnPath(returnCookie),
-      ),
+    const target = loginRedirectUrl(
+      this.configService.get('FRONTEND_URL')!,
+      safeReturnPath(returnCookie),
     );
+    return options.seeOther ? res.redirect(303, target) : res.redirect(target);
   }
 
   /**
@@ -582,7 +863,10 @@ export class AuthController {
     }
 
     const tokens = this.authService.createTokens(user);
-    return { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
+    return {
+      accessToken: tokens.accessToken,
+      refreshToken: tokens.refreshToken,
+    };
   }
 
   /**
@@ -682,7 +966,7 @@ export class AuthController {
     const refreshToken = cookieToken ?? bodyToken;
 
     if (!refreshToken) {
-      this.clearAuthCookies(res);
+      clearSessionCookies(res);
       throw new UnauthorizedException('Refresh token missing');
     }
 
@@ -693,7 +977,7 @@ export class AuthController {
       });
 
       if (!user || !canHoldSession(user)) {
-        if (!fromBody) this.clearAuthCookies(res);
+        if (!fromBody) clearSessionCookies(res);
         throw new UnauthorizedException('User not found');
       }
 
@@ -709,7 +993,7 @@ export class AuthController {
       this.setAuthCookies(res, tokens.accessToken, tokens.refreshToken);
       return res.sendStatus(200);
     } catch (error) {
-      if (!fromBody) this.clearAuthCookies(res);
+      if (!fromBody) clearSessionCookies(res);
       if (error instanceof UnauthorizedException) {
         throw error;
       }
@@ -727,56 +1011,28 @@ export class AuthController {
    * The code is a fixed identifier, never upstream text.
    */
   private loginErrorUrl(code: string): string {
-    const frontend = (this.configService.get<string>('FRONTEND_URL') ?? '')
-      .replace(/\/+$/, '');
+    const frontend = (
+      this.configService.get<string>('FRONTEND_URL') ?? ''
+    ).replace(/\/+$/, '');
     return `${frontend}/login?error=${encodeURIComponent(code)}`;
-  }
-
-  /**
-   * Expire the session cookies — in every shape this deployment may have
-   * written them.
-   *
-   * One `clearCookie` with the configured options is not enough, in two
-   * independent ways, and both of them end with a session surviving its own
-   * sign-out.
-   *
-   * A `Set-Cookie` carrying `Secure` is discarded by the browser when the
-   * connection is not, so on an origin actually served over plain http —
-   * `COOKIE_SECURE=true` set by hand, or set for a TLS-terminating proxy that
-   * is no longer in front — the expiring cookie never lands, `POST
-   * /auth/logout` answers 200, and the cookie set under the previous config is
-   * still there. The insecure variant is therefore emitted too: over https
-   * both land (a cookie's identity is name/domain/path, so the non-`Secure`
-   * one overwrites and expires the `Secure` one), and over http the one that
-   * can arrive does.
-   *
-   * The name follows `__Host-` as well, so a cookie written before this
-   * deployment turned `Secure` on answers to the bare name. Both names are
-   * expired for the same reason: a deletion carries no credential, so the
-   * blunt sweep is free, whereas *accepting* both names would re-admit the
-   * sibling-subdomain planting the prefix exists to stop.
-   */
-  private clearAuthCookies(res: Response) {
-    const base = this.baseCookieOptions();
-    const names = new Set([
-      sessionCookieName(),
-      refreshCookieName(),
-      ...UNPREFIXED_SESSION_COOKIE_NAMES,
-    ]);
-    for (const name of names) {
-      for (const secure of [true, false]) {
-        res.clearCookie(name, { ...base, secure });
-      }
-    }
   }
 
   private setAuthCookies(
     res: Response,
     accessToken: string,
     refreshToken: string,
+    { secure }: { secure?: boolean } = {},
   ) {
+    // Only ever tightens: a flow that knows it is on https can add `Secure`,
+    // never drop the one the deployment asks for. The cookie names stay
+    // `sessionCookieName()`'s, which a `Secure` cookie may carry with or
+    // without the `__Host-` prefix.
+    const base = {
+      ...sessionCookieBaseOptions(),
+      ...(secure ? { secure: true } : {}),
+    };
     res.cookie(sessionCookieName(), accessToken, {
-      ...this.baseCookieOptions(),
+      ...base,
       maxAge: this.cookieMaxAge(
         'JWT_ACCESS_COOKIE_MAX_AGE_MS',
         DEFAULT_ACCESS_COOKIE_MAX_AGE_MS,
@@ -784,7 +1040,7 @@ export class AuthController {
     });
 
     res.cookie(refreshCookieName(), refreshToken, {
-      ...this.baseCookieOptions(),
+      ...base,
       maxAge: this.cookieMaxAge(
         'JWT_REFRESH_COOKIE_MAX_AGE_MS',
         DEFAULT_REFRESH_COOKIE_MAX_AGE_MS,
@@ -804,22 +1060,5 @@ export class AuthController {
     }
 
     return parsed;
-  }
-
-  private baseCookieOptions(): CookieOptions {
-    // SameSite=Lax for CSRF defense; assumes frontend + backend share eTLD+1.
-    return {
-      httpOnly: true,
-      // One answer for every login cookie (`oauth-state.ts`): the
-      // deployment's own callback scheme, with `NODE_ENV` only as the
-      // fallback when no callback URL is configured.
-      secure: useSecureCookies(),
-      sameSite: 'lax',
-      // Explicit, because it is load-bearing rather than a default: the
-      // `__Host-` prefix `sessionCookieName()` applies is honoured only on a
-      // cookie with `Path=/` and no `Domain`, and a prefixed cookie set
-      // without them is rejected outright.
-      path: '/',
-    };
   }
 }

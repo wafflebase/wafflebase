@@ -2,6 +2,7 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from 'src/database/prisma.service';
 import { NotificationHub } from './notification-hub';
 import { NotificationService } from './notification.service';
+import { PushService } from '../push/push.service';
 
 const WORKSPACE = 'ws-1';
 const DOCUMENT = 'doc-1';
@@ -25,7 +26,7 @@ function createMockPrisma() {
       findMany: jest.fn(),
     },
     notification: {
-      createMany: jest.fn(),
+      createManyAndReturn: jest.fn(),
       findMany: jest.fn(),
       count: jest.fn(),
       updateMany: jest.fn(),
@@ -55,17 +56,23 @@ describe('NotificationService', () => {
   let service: NotificationService;
   let prisma: ReturnType<typeof createMockPrisma>;
   let hub: NotificationHub;
+  let push: { notifyCreated: jest.Mock };
 
   beforeEach(() => {
     prisma = createMockPrisma();
     hub = new NotificationHub();
-    service = new NotificationService(prisma as unknown as PrismaService, hub);
+    push = { notifyCreated: jest.fn().mockResolvedValue(undefined) };
+    service = new NotificationService(
+      prisma as unknown as PrismaService,
+      hub,
+      push as unknown as PushService,
+    );
     prisma.document.findUnique.mockResolvedValue({
       id: DOCUMENT,
       workspaceId: WORKSPACE,
     });
     prisma.workspaceMember.findMany.mockResolvedValue(members(1, 2, 3));
-    prisma.notification.createMany.mockResolvedValue({ count: 1 });
+    prisma.notification.createManyAndReturn.mockResolvedValue([{ id: 'n-1' }]);
     prisma.notification.count.mockResolvedValue(1);
     prisma.notification.findMany.mockResolvedValue([]);
   });
@@ -76,8 +83,8 @@ describe('NotificationService', () => {
 
   /** The rows the service asked Prisma to insert. */
   function insertedRows(): Array<Record<string, unknown>> {
-    expect(prisma.notification.createMany).toHaveBeenCalledTimes(1);
-    const [arg] = prisma.notification.createMany.mock.calls[0] as [
+    expect(prisma.notification.createManyAndReturn).toHaveBeenCalledTimes(1);
+    const [arg] = prisma.notification.createManyAndReturn.mock.calls[0] as [
       { data: Array<Record<string, unknown>> },
     ];
     return arg.data;
@@ -114,14 +121,14 @@ describe('NotificationService', () => {
         at: new Date('2026-09-02T10:00:00Z'),
       });
       const morning = insertedRows()[0].dedupeKey;
-      prisma.notification.createMany.mockClear();
+      prisma.notification.createManyAndReturn.mockClear();
       await service.createTemplateNeedsReview({
         listing: LISTING,
         at: new Date('2026-09-02T23:59:00Z'),
       });
       expect(insertedRows()[0].dedupeKey).toBe(morning);
 
-      prisma.notification.createMany.mockClear();
+      prisma.notification.createManyAndReturn.mockClear();
       await service.createTemplateNeedsReview({
         listing: LISTING,
         at: new Date('2026-09-03T00:01:00Z'),
@@ -147,7 +154,7 @@ describe('NotificationService', () => {
         ['reject', 'template_rejected'],
         ['takedown', 'template_removed'],
       ] as const) {
-        prisma.notification.createMany.mockClear();
+        prisma.notification.createManyAndReturn.mockClear();
         await service.createTemplateReviewed({
           listing: LISTING,
           reviewerId: 9,
@@ -184,7 +191,7 @@ describe('NotificationService', () => {
         decidedAt: new Date('2026-09-02T00:00:00Z'),
       });
       const first = insertedRows()[0].dedupeKey;
-      prisma.notification.createMany.mockClear();
+      prisma.notification.createManyAndReturn.mockClear();
       await service.createTemplateReviewed({
         listing: LISTING,
         reviewerId: 9,
@@ -201,7 +208,7 @@ describe('NotificationService', () => {
         decision: 'approve',
         decidedAt: new Date('2026-09-02T00:00:00Z'),
       });
-      expect(prisma.notification.createMany).not.toHaveBeenCalled();
+      expect(prisma.notification.createManyAndReturn).not.toHaveBeenCalled();
     });
   });
 
@@ -264,7 +271,7 @@ describe('NotificationService', () => {
       );
 
       expect(result).toEqual({ created: 0 });
-      expect(prisma.notification.createMany).not.toHaveBeenCalled();
+      expect(prisma.notification.createManyAndReturn).not.toHaveBeenCalled();
       expect(publish).not.toHaveBeenCalled();
     });
 
@@ -295,7 +302,7 @@ describe('NotificationService', () => {
     it('lets the unique index absorb a duplicate report', async () => {
       await service.createFromComment(1, commentDto());
 
-      expect(prisma.notification.createMany).toHaveBeenCalledWith(
+      expect(prisma.notification.createManyAndReturn).toHaveBeenCalledWith(
         expect.objectContaining({ skipDuplicates: true }),
       );
     });
@@ -379,13 +386,47 @@ describe('NotificationService', () => {
     it('publishes nothing when every row was an absorbed duplicate', async () => {
       const seen: unknown[] = [];
       const sub = hub.subscribe(2).subscribe((s) => seen.push(s));
-      prisma.notification.createMany.mockResolvedValue({ count: 0 });
+      prisma.notification.createManyAndReturn.mockResolvedValue([]);
 
       const result = await service.createFromComment(1, commentDto());
 
       expect(result).toEqual({ created: 0 });
       expect(seen).toEqual([]);
       sub.unsubscribe();
+    });
+
+    it('pushes exactly the rows that were written', async () => {
+      // Two recipients, one absorbed as a duplicate: only the new row's id
+      // reaches the push fan-out, so a retried report does not push twice.
+      prisma.notification.createManyAndReturn.mockResolvedValue([
+        { id: 'n-7' },
+      ]);
+
+      const result = await service.createFromComment(
+        1,
+        commentDto({ recipientUserIds: [2, 3] }),
+      );
+
+      expect(result).toEqual({ created: 1 });
+      expect(push.notifyCreated).toHaveBeenCalledWith(['n-7']);
+    });
+
+    it('pushes nothing when every row was an absorbed duplicate', async () => {
+      prisma.notification.createManyAndReturn.mockResolvedValue([]);
+
+      await service.createFromComment(1, commentDto());
+
+      expect(push.notifyCreated).not.toHaveBeenCalled();
+    });
+
+    it('does not wait on the push to answer', async () => {
+      // A push that never settles must not hold the request that created
+      // the notification.
+      push.notifyCreated.mockReturnValue(new Promise(() => {}));
+
+      await expect(service.createFromComment(1, commentDto())).resolves.toEqual(
+        { created: 1 },
+      );
     });
 
     it('stores the document and workspace the comment belongs to', async () => {
@@ -441,7 +482,7 @@ describe('NotificationService', () => {
       });
 
       expect(result).toEqual({ created: 0 });
-      expect(prisma.notification.createMany).not.toHaveBeenCalled();
+      expect(prisma.notification.createManyAndReturn).not.toHaveBeenCalled();
     });
   });
 
@@ -676,12 +717,13 @@ describe('NotificationService', () => {
 
       // `skipDuplicates` on the message key leaves an existing row (and its
       // read state) alone; only a new recipient gets a new row.
-      expect(prisma.notification.createMany).toHaveBeenCalledWith({
+      expect(prisma.notification.createManyAndReturn).toHaveBeenCalledWith({
         data: [
           expect.objectContaining({ recipientId: 2, dedupeKey: 'msg-1' }),
           expect.objectContaining({ recipientId: 3, dedupeKey: 'msg-1' }),
         ],
         skipDuplicates: true,
+        select: { id: true },
       });
     });
 
@@ -766,7 +808,7 @@ describe('NotificationService', () => {
       );
 
       expect(result).toEqual({ created: 0 });
-      expect(prisma.notification.createMany).not.toHaveBeenCalled();
+      expect(prisma.notification.createManyAndReturn).not.toHaveBeenCalled();
     });
 
     // Defense in depth: the caller authorized these through mentionOutcome,
@@ -785,7 +827,7 @@ describe('NotificationService', () => {
       );
 
       expect(result).toEqual({ created: 0 });
-      expect(prisma.notification.createMany).not.toHaveBeenCalled();
+      expect(prisma.notification.createManyAndReturn).not.toHaveBeenCalled();
     });
 
     it('caps one message at 20 recipients', async () => {
@@ -872,7 +914,7 @@ describe('NotificationService', () => {
       jest.setSystemTime(new Date('2026-11-21T10:00:00.000Z'));
       await service.createChatThreadReply(reply({ messageId: 'msg-11' }));
 
-      const calls = prisma.notification.createMany.mock.calls as Array<
+      const calls = prisma.notification.createManyAndReturn.mock.calls as Array<
         [{ data: Array<Record<string, unknown>> }]
       >;
       const keys = calls.map(([arg]) => arg.data[0].dedupeKey);
@@ -910,7 +952,7 @@ describe('NotificationService', () => {
       const result = await service.createChatThreadReply(reply());
 
       expect(result).toEqual({ created: 0 });
-      expect(prisma.notification.createMany).not.toHaveBeenCalled();
+      expect(prisma.notification.createManyAndReturn).not.toHaveBeenCalled();
     });
 
     it('survives a root whose author was deleted', async () => {
@@ -951,15 +993,15 @@ describe('NotificationService', () => {
 
     it('caps a hand-written list at 20 but a broadcast at 1,000, in chunks', async () => {
       await service.createChatMention(mention({ recipients: many(30) }));
-      const direct = prisma.notification.createMany.mock.calls[0] as [
+      const direct = prisma.notification.createManyAndReturn.mock.calls[0] as [
         { data: unknown[] },
       ];
       expect(direct[0].data).toHaveLength(20);
 
-      prisma.notification.createMany.mockClear();
+      prisma.notification.createManyAndReturn.mockClear();
       await service.createChatMention(mention({ broadcast: true }));
       const sizes = (
-        prisma.notification.createMany.mock.calls as [{ data: unknown[] }][]
+        prisma.notification.createManyAndReturn.mock.calls as [{ data: unknown[] }][]
       ).map(([arg]) => arg.data.length);
       expect(sizes).toEqual([500, 500]);
     });
@@ -981,6 +1023,7 @@ describe('NotificationService', () => {
       const withBus = new NotificationService(
         prisma as unknown as PrismaService,
         hub,
+        push as unknown as PushService,
         bus as never,
       );
       withBus.onModuleInit();

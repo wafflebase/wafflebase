@@ -12,6 +12,7 @@
 		90613F7B9CB6CCD6BBD3A441 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 325F51C4507C8D789D32FF03 /* Metal.framework */; };
 		912C6D8A10421637E1E36180 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2B96CCB0508EA24C30A5C279 /* Security.framework */; };
 		91804C9C448750E28B07168C /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5BB7375F5CA9982262EBD0A5 /* UIKit.framework */; };
+		9F082390F043BDC1073650DD /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B3F30DC91B70BAC5EC6B3D06 /* PrivacyInfo.xcprivacy */; };
 		B9DBF42538CD0D3075F36F5B /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2DA921B7208C881FD6C03817 /* WebKit.framework */; };
 		C42DBEF7A544C7FC45348E6B /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 5CA5361B86BBAF046C2E276E /* libapp.a */; };
 		C8B2BD6F34DB9DA0666E43C8 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4D9A7DCB260844E30530F4C2 /* CoreGraphics.framework */; };
@@ -42,8 +43,11 @@
 		696A811B82931A1E0F4EAD72 /* connection.rs */ = {isa = PBXFileReference; path = connection.rs; sourceTree = "<group>"; };
 		71F4E066CA5B21F0A062DB36 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
 		75B5100C920D49E4FBFE98CA /* update.rs */ = {isa = PBXFileReference; path = update.rs; sourceTree = "<group>"; };
+		8009D0713DF96EEC71CB5A74 /* mobile_signin.rs */ = {isa = PBXFileReference; path = mobile_signin.rs; sourceTree = "<group>"; };
 		8C8B8687EE8762CAFDC40903 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		8FF7F0E53983FB32EE7B7F50 /* mobile_new_window.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = mobile_new_window.js; sourceTree = "<group>"; };
 		ACF96D99F50A05337108FD98 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		B3F30DC91B70BAC5EC6B3D06 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		C74D35F6770C353FF5B44F02 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
 		C8477D3A8962784BB43F292E /* server.rs */ = {isa = PBXFileReference; path = server.rs; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -114,6 +118,8 @@
 				71F4E066CA5B21F0A062DB36 /* lib.rs */,
 				2F5BD2201446993867CA3991 /* login.rs */,
 				65AB9B7A7DBCE2ED80F8C7EB /* main.rs */,
+				8FF7F0E53983FB32EE7B7F50 /* mobile_new_window.js */,
+				8009D0713DF96EEC71CB5A74 /* mobile_signin.rs */,
 				41F6DAC33B1A6EDAA70E0E93 /* navigation.rs */,
 				C8477D3A8962784BB43F292E /* server.rs */,
 				3026E45FD442AD1C5B3F69DD /* signin.rs */,
@@ -135,6 +141,7 @@
 			isa = PBXGroup;
 			children = (
 				3B59179071EBCFE74BE73888 /* Info.plist */,
+				B3F30DC91B70BAC5EC6B3D06 /* PrivacyInfo.xcprivacy */,
 				14F8724EA28119D002AAF11B /* wafflebase-desktop_iOS.entitlements */,
 			);
 			path = "wafflebase-desktop_iOS";
@@ -222,6 +229,7 @@
 			files = (
 				561A5991F62A624C4B2510E2 /* Assets.xcassets in Resources */,
 				D9B3AA5C3263482AFB4CA266 /* LaunchScreen.storyboard in Resources */,
+				9F082390F043BDC1073650DD /* PrivacyInfo.xcprivacy in Resources */,
 				2D37117970B95DF06905A849 /* assets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -406,7 +414,7 @@
 				);
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = io.wafflebase.desktop;
+				PRODUCT_BUNDLE_IDENTIFIER = io.wafflebase.app;
 				PRODUCT_NAME = "Wafflebase";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -437,7 +445,7 @@
 				);
 				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
-				PRODUCT_BUNDLE_IDENTIFIER = io.wafflebase.desktop;
+				PRODUCT_BUNDLE_IDENTIFIER = io.wafflebase.app;
 				PRODUCT_NAME = "Wafflebase";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";

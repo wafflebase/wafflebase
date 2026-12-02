@@ -6,6 +6,7 @@ import { fetchMe, fetchYorkieToken, isBackendUnreachableError } from "./api/auth
 import { OfflineScreen } from "./components/offline-screen";
 import { YorkieProvider } from "@yorkie-js/react";
 import { ChatStreamHost } from "./components/chat/chat-stream-host";
+import { PushDeviceHost } from "./components/push-device-host";
 
 /**
  * Guards routes that require authenticated access.
@@ -39,6 +40,7 @@ export const PrivateRoute = (): ReactElement => {
       authTokenInjector={fetchYorkieToken}
     >
       <ChatStreamHost />
+      <PushDeviceHost />
       <Outlet />
     </YorkieProvider>
   ) : (

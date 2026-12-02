@@ -29,6 +29,8 @@ use subtle::ConstantTimeEq;
 use tiny_http::{Header, Response, Server};
 use url::Url;
 
+use crate::navigation::Provider;
+
 /// How long the listener waits for the callback.
 pub const CALLBACK_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
@@ -96,10 +98,16 @@ pub fn is_loopback_host_header(host: Option<&str>, port: u16) -> bool {
     }
 }
 
-/// `<backend>/auth/github?mode=desktop&port=…&nonce=…&challenge=…`.
-pub fn authorization_url(backend: &Url, port: u16, nonce: &str, challenge: &str) -> Url {
+/// `<backend>/auth/<provider>?mode=desktop&port=…&nonce=…&challenge=…`.
+pub fn authorization_url(
+    backend: &Url,
+    provider: Provider,
+    port: u16,
+    nonce: &str,
+    challenge: &str,
+) -> Url {
     let mut url = backend
-        .join("/auth/github")
+        .join(provider.path())
         .expect("a backend origin joins a path");
     url.query_pairs_mut()
         .append_pair("mode", "desktop")
@@ -184,6 +192,10 @@ pub fn server_refusal_message(code: &str) -> String {
             account created with the other sign-in provider. Sign in once with that \
             provider, then try again."
             .to_string(),
+        // Sign in with Apple's own two: Cancel at Apple, and an answer from
+        // Apple the server could not verify.
+        "oauth_denied" => "Sign-in was cancelled.".to_string(),
+        "apple_failed" => "Apple could not confirm that sign-in. Try again.".to_string(),
         other => {
             let safe = if !other.is_empty()
                 && other.len() <= 40
@@ -544,6 +556,7 @@ mod tests {
     fn authorization_url_carries_the_contract() {
         let url = authorization_url(
             &Url::parse("https://api.example.com").unwrap(),
+            Provider::GitHub,
             4242,
             "n0",
             "c0",
@@ -552,11 +565,27 @@ mod tests {
             url.as_str(),
             "https://api.example.com/auth/github?mode=desktop&port=4242&nonce=n0&challenge=c0"
         );
+        let url = authorization_url(
+            &Url::parse("https://api.example.com").unwrap(),
+            Provider::Apple,
+            4242,
+            "n0",
+            "c0",
+        );
+        assert_eq!(
+            url.as_str(),
+            "https://api.example.com/auth/apple?mode=desktop&port=4242&nonce=n0&challenge=c0"
+        );
     }
 
     #[test]
     fn server_refusal_vocabulary() {
         assert!(server_refusal_message("email_conflict").contains("other sign-in provider"));
+        assert_eq!(
+            server_refusal_message("oauth_denied"),
+            "Sign-in was cancelled."
+        );
+        assert!(server_refusal_message("apple_failed").contains("Apple"));
         assert_eq!(
             server_refusal_message("weird_code"),
             "Sign-in was refused by the server (weird_code)."
@@ -582,6 +611,7 @@ mod tests {
         let listener = Listener::start(nonce, |port| {
             authorization_url(
                 &Url::parse("https://api.example.com").unwrap(),
+                Provider::GitHub,
                 port,
                 nonce,
                 "chal",

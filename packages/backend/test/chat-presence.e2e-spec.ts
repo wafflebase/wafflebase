@@ -14,6 +14,7 @@ import { PrismaService } from 'src/database/prisma.service';
 import { NotificationBus } from 'src/notification/notification-bus';
 import { NotificationHub } from 'src/notification/notification-hub';
 import { NotificationService } from 'src/notification/notification.service';
+import { PushService } from 'src/push/push.service';
 import { YorkieAdminService } from 'src/yorkie/yorkie-admin.service';
 import { YorkieService } from 'src/yorkie/yorkie.service';
 import {
@@ -109,6 +110,7 @@ describeDb('Chat presence integration', () => {
     notificationsB = new NotificationService(
       prismaB,
       notificationHubB,
+      { notifyCreated: () => Promise.resolve() } as unknown as PushService,
       notificationBusB,
     );
     await busB.onModuleInit();

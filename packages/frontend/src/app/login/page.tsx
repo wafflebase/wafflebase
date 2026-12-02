@@ -21,6 +21,8 @@ export default function LoginPage() {
   // away rather than waiting on a request; the call never rejects, so an
   // unreachable backend degrades to GitHub only.
   const [googleEnabled, setGoogleEnabled] = useState(false);
+  // Sign in with Apple, optional the same way.
+  const [appleEnabled, setAppleEnabled] = useState(false);
 
   useEffect(() => {
     document.title = "Sign in — Wafflebase";
@@ -29,7 +31,9 @@ export default function LoginPage() {
   useEffect(() => {
     let cancelled = false;
     void fetchAuthProviders().then((providers) => {
-      if (!cancelled) setGoogleEnabled(providers.google);
+      if (cancelled) return;
+      setGoogleEnabled(providers.google);
+      setAppleEnabled(providers.apple);
     });
     return () => {
       cancelled = true;
@@ -72,6 +76,7 @@ export default function LoginPage() {
               error={searchParams.get("error")}
               returnTo={searchParams.get("returnTo")}
               googleEnabled={googleEnabled}
+              appleEnabled={appleEnabled}
             />
           </div>
 

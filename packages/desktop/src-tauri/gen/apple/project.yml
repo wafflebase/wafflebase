@@ -1,6 +1,6 @@
 name: wafflebase-desktop
 options:
-  bundleIdPrefix: io.wafflebase.desktop
+  bundleIdPrefix: io.wafflebase.app
   deploymentTarget:
     iOS: 16.4
 fileGroups: [../../src]
@@ -11,7 +11,7 @@ settingGroups:
   app:
     base:
       PRODUCT_NAME: Wafflebase
-      PRODUCT_BUNDLE_IDENTIFIER: io.wafflebase.desktop
+      PRODUCT_BUNDLE_IDENTIFIER: io.wafflebase.app
 targetTemplates:
   app:
     type: application
@@ -60,6 +60,11 @@ targets:
         CFBundleVersion: "0.6.20"
     entitlements:
       path: wafflebase-desktop_iOS/wafflebase-desktop_iOS.entitlements
+      # Push (src/push.rs). Development signing keeps this value; exporting
+      # an App Store or TestFlight build re-signs it as `production` from the
+      # distribution profile.
+      properties:
+        aps-environment: development
     scheme:
       environmentVariables:
         RUST_BACKTRACE: full

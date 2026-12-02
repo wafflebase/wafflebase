@@ -18,6 +18,7 @@ import { chatPlainText } from '@wafflebase/core/chat-markdown';
 import { canRead } from '../chat/chat-access';
 import { BROADCAST_MAX_RECIPIENTS } from '../chat/chat-broadcast';
 import { ChannelKind } from '../chat/chat.types';
+import { PushService } from '../push/push.service';
 
 /** One report may not fan out further than this. */
 export const MAX_RECIPIENTS = 20;
@@ -25,7 +26,7 @@ export const MAX_RECIPIENTS = 20;
 export const MAX_PREVIEW_LENGTH = 200;
 /** Page size of the dropdown. */
 export const LIST_PAGE_SIZE = 20;
-/** Rows per `createMany`, so a broadcast's insert stays a bounded statement. */
+/** Rows per `createManyAndReturn`, so a broadcast's insert stays a bounded statement. */
 const INSERT_CHUNK = 500;
 
 /**
@@ -118,6 +119,7 @@ export class NotificationService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly hub: NotificationHub,
+    private readonly push: PushService,
     /** Cross-replica badge refresh; absent in unit tests. */
     @Optional() private readonly bus?: NotificationBus,
   ) {}
@@ -677,22 +679,29 @@ export class NotificationService implements OnModuleInit, OnModuleDestroy {
 
     // `skipDuplicates` lets the unique index absorb a client retry or a
     // double submit without a round trip to check first. A broadcast's rows
-    // go in chunks, so no one statement grows with the channel.
-    let count = 0;
+    // go in chunks, so no one statement grows with the channel. The rows come
+    // back so the push fan-out reaches exactly the ones written, not the
+    // absorbed duplicates a second report would otherwise push again.
+    const created: Array<{ id: string }> = [];
     for (let i = 0; i < rows.length; i += INSERT_CHUNK) {
-      const batch = await this.prisma.notification.createMany({
+      const batch = await this.prisma.notification.createManyAndReturn({
         data: rows.slice(i, i + INSERT_CHUNK) as never,
         skipDuplicates: true,
+        select: { id: true },
       });
-      count += batch.count;
+      created.push(...batch);
     }
 
     // Nothing was written (every row was an absorbed duplicate), so no badge
     // anywhere changed.
-    if (count === 0) return { created: 0 };
+    if (created.length === 0) return { created: 0 };
 
     await this.publishAll(rows.map((r) => r.recipientId as number));
-    return { created: count };
+    // Not awaited: a push is a slow round trip to Apple that the caller must
+    // not wait on, and it never throws, so a failed push cannot fail the
+    // notification it is about.
+    void this.push.notifyCreated(created.map((n) => n.id));
+    return { created: created.length };
   }
 
   /**

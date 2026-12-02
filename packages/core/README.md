@@ -19,6 +19,7 @@ exactly the leaf you need so bundlers tree-shake the rest.
 | `@wafflebase/core/image` | `loadImage`, the CORS-then-plain-retry image loader the engines' image caches share |
 | `@wafflebase/core/document-link` | The document-URL grammar (type → route letter, uuid id rule, path parse) and the chat `?at=` anchor types, limits and codec — read by the backend's chat ref sync and the frontend alike |
 | `@wafflebase/core/chat-markdown` | Slack-style chat markdown: the linear parser, plain-text projection, code masking, links and caret helpers, plus the `@[username](userId)` mention-token grammar (re-exported by sheets) — read by the chat renderer, composer and the backend alike |
+| `@wafflebase/core/notification` | `notificationSentence` / `notificationHref`: the sentence a notification reads as and the route it opens — the frontend's bell and the backend's APNs push alike |
 
 `@wafflebase/tokens` is folded into this package as the `./tokens` subpath.
 

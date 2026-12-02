@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/sidebar";
 import { useTheme } from "@/components/theme-provider";
 import { AwayMenuItem } from "@/components/chat/away-menu-item";
+import { ChangeServerMenuItem } from "@/components/change-server-menu-item";
 import { logout } from "@/api/auth";
 import { User } from "@/types/users";
 
@@ -101,6 +102,7 @@ export function NavUser({ user }: { user: User }) {
               {isDark ? <IconMoon className="size-4" /> : <IconSun className="size-4" />}
               Dark mode
             </DropdownMenuCheckboxItem>
+            <ChangeServerMenuItem />
             <DropdownMenuItem onClick={handleLogout} className="cursor-pointer">
               <IconLogout />
               Sign out

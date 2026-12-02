@@ -355,12 +355,13 @@ Relative times use `date-fns`, already a dependency.
 
 #### Where a click goes
 
-`notificationHref` (`notification-text.ts`) switches on the **type**, because
-the destination follows from what happened and not from which rows the
-notification happens to carry. Most types resolve to the document, routed by
-document type through the existing prefixes (`/s/` sheet, `/d/` doc, `/p/`
-slides, `/f/` file, `/n/` note, `/b/` board) — which is why the list response
-embeds `document: { id, title, type }`. An unrecognized type takes that path
+`notificationHref` (`@wafflebase/core/notification`, shared with the APNs
+push) switches on the **type**, because the destination follows from what
+happened and not from which rows the notification happens to carry. Most
+types resolve to the document, routed by document type through the existing
+prefixes (`/s/` sheet, `/d/` doc, `/p/` slides, `/f/` file, `/n/` note, `/b/`
+board) — which is why the list response embeds
+`document: { id, title, type }`. An unrecognized type takes that path
 too, so a type this client has not learned yet still opens what it is about.
 
 Three are exceptions, and a rule that just opened any attached document got

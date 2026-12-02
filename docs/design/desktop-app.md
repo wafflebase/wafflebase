@@ -629,7 +629,7 @@ shell, not a second one. It is at the spike stage: the Rust crate compiles
 and passes clippy for the iOS simulator and device targets, but a full Xcode
 build and an end-to-end sign-in on a simulator or device are still pending,
 so the Safari hand-off and the scheme callback's arrival are unverified. It
-is not submitted to the App Store (see below).
+is not yet submitted to the App Store (see below).
 
 **What is shared.** Everything that does not depend on a desktop window
 manager: the server profile and picker (§2), the reachability probe and
@@ -772,25 +772,14 @@ callback to the session that asked for it, so a second app registering the
 scheme would never see it. It needs a small Swift plugin, since Tauri does
 not expose it; the backend side does not change.
 
-**Before an App Store submission.** None of these block the spike; each has
-to be answered before the app is submitted:
+**App Store readiness.** The items an App Store submission needs are
+answered in [ios-app-store.md](ios-app-store.md): the iOS bundle ID
+`io.wafflebase.app` and opaque icon, the privacy manifest, a way back to the
+server picker without a menu bar, Sign in with Apple (Guideline 4.8, a new
+`apple` provider that also works under `mode=mobile`), account deletion from
+settings (5.1.1(v)), and APNs push for every bell notification as the
+Guideline 4.2 answer. One item stays open:
 
-- **Guideline 4.2 (minimum functionality).** An app that loads a website in
-  a webview is the classic 4.2 rejection. The argument is that this is a
-  client for a server the user chooses, with native sign-in and offline
-  handling, but it may need more native surface (share sheet, Files export)
-  to pass.
-- **Guideline 4.8 (Sign in with Apple).** An app whose only sign-in is a
-  third-party social login must also offer Sign in with Apple or an
-  equivalent privacy-preserving option. GitHub, and Google in Phase 2, put
-  the app in scope, and that means a new backend provider.
-- **Guideline 5.1.1(v) (account deletion).** An app that lets users create
-  an account must let them delete it from within the app. Wafflebase has no
-  account deletion today; it would be a web-app feature the shell then
-  reaches.
-- **Privacy manifest.** The app needs a privacy manifest declaring the
-  required-reason APIs it and its SDKs use (`UserDefaults`, file timestamps)
-  and the data collected, and the App Store privacy labels to match.
 - **Service Workers and App-Bound Domains.** wry turns on
   `limitsNavigationsToAppBoundDomains` on iOS (§10), and a third-party
   WKWebView on iOS runs Service Workers only for app-bound domains, which
