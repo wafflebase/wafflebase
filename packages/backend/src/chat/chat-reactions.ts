@@ -187,18 +187,22 @@ export async function recordSentEmoji(
   body: string,
   previous?: string,
 ): Promise<void> {
-  const index = emojiIndex();
-  const had = new Set(
-    previous === undefined ? [] : emojiInText(maskChatCode(previous), index),
-  );
-  const emojis = emojiInText(maskChatCode(body), index)
-    .filter((e) => !had.has(e))
-    .slice(0, MAX_SENT_EMOJI);
-  if (emojis.length === 0) return;
+  // Everything is inside the try, the index load included: the post is
+  // already committed, so nothing here may throw past its caller.
   try {
+    const index = emojiIndex();
+    const had = new Set(
+      previous === undefined ? [] : emojiInText(maskChatCode(previous), index),
+    );
+    const emojis = emojiInText(maskChatCode(body), index)
+      .filter((e) => !had.has(e))
+      .slice(0, MAX_SENT_EMOJI);
+    if (emojis.length === 0) return;
     await prisma.$transaction((tx) => touchEmojiRecents(tx, userId, emojis));
   } catch (err) {
-    recentsLogger.warn(`sent emoji recents failed for ${userId}: ${String(err)}`);
+    recentsLogger.warn(
+      `sent emoji recents failed for ${userId}: ${String(err)}`,
+    );
   }
 }
 

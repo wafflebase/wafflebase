@@ -348,6 +348,30 @@ describe('reactionSummaries', () => {
 });
 
 describe('recordSentEmoji', () => {
+  it('never fails the send when the emoji data cannot be read', async () => {
+    // Best effort covers the index too: the post is already committed, so a
+    // throw here would skip its notify, bell and agent-task steps.
+    let isolated: typeof import('./chat-reactions') | undefined;
+    jest.isolateModules(() => {
+      jest.doMock('fs', () => ({
+        ...jest.requireActual<typeof import('fs')>('fs'),
+        readFileSync: () => {
+          throw new Error('EACCES');
+        },
+      }));
+      isolated =
+        jest.requireActual<typeof import('./chat-reactions')>(
+          './chat-reactions',
+        );
+    });
+    const prisma = { $transaction: jest.fn() };
+    await expect(
+      isolated!.recordSentEmoji(prisma as never, ME, 'ship it 🚀'),
+    ).resolves.toBeUndefined();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    jest.dontMock('fs');
+  });
+
   function prismaFor() {
     const tx = { $executeRaw: jest.fn().mockResolvedValue(1) };
     const prisma = {

@@ -17,3 +17,4 @@ Paired with [20261202-chat-gap-designs-todo.md](20261202-chat-gap-designs-todo.m
   avoids the renumbering pass.
 - Self-review round 1: 4 of 6 lenses failed on infra (usage limit mid-run); correctness found a swept presence row 404-ing a live tab's heartbeat forever — fixed by re-creating the row for the caller (e2e first).
 - Self-review round 2: correctness (3) + test-adequacy (1) blocked — tail error hid a landed window (fixed), date landing marked handled before its row (guarded), @here confirm counted an unloaded presence store as 0 (load at send time), setChannelExhausted untested (real-hook tests added).
+- Self-review round 3 (bound): 4 lenses infra-failed again (usage limit); the 3 carried correctness findings were already fixed in c260b0e8e; one new — recordSentEmoji built the emoji index outside its try, so a data read failure could fail a committed post — fixed test-first. design-fit/blast-radius/security last ran clean in round 2.
