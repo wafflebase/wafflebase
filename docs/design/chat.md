@@ -55,10 +55,13 @@ The shape follows the prior-art survey below:
 
 - Calls, huddles, screen sharing.
 - Typing indicators and online/away presence. (Easy to add later over the same
-  stream; not needed to replace Slack for a day.)
+  stream; not needed to replace Slack for a day.) *Reversed for 0.7.0 by
+  [chat-presence.md](chat-presence.md), which also adds `@channel` / `@here`.*
 - File upload into chat. A file is uploaded as a document (the existing
   generic-file spine) and shared as a card.
 - Rich text / markdown formatting beyond line breaks, links and mentions.
+  *Reversed for 0.7.0 by [chat-markdown.md](chat-markdown.md): Slack-style
+  typed syntax rendered on display; the body stays plain text and no HTML.*
 - Guests: share-link and anonymous users get no chat. Chat is for workspace
   members.
 - Per-document auto-created channels (Quip / Nextcloud style). Comments already
@@ -401,6 +404,24 @@ client: GET /chat/stream (EventSource)
   missed NOTIFY self-corrects.
 - Heartbeat every 25 s, `X-Accel-Buffering: no`, as in the notification
   stream.
+- **Bus kinds and stream events.** Every design that adds traffic to the
+  `chat` NOTIFY channel registers its kind here so names never collide:
+
+  | Bus kind (`t`) | SSE event | Owner |
+  | --- | --- | --- |
+  | `msg` | `message` | this doc |
+  | `upd` | `update` | this doc |
+  | `chn` | `channel` | this doc |
+  | `mem` | — (per-replica membership cache invalidation) | this doc |
+  | `probe` | — (listener health) | this doc |
+  | — | `ready`, `ping` (stream-local) | this doc |
+  | `rct` | `reaction` | [chat-reactions.md](chat-reactions.md) |
+  | `typ` | `typing` | [chat-presence.md](chat-presence.md) |
+  | `prs` | `presence` | [chat-presence.md](chat-presence.md) |
+
+  chat-presence.md also adds a separate `notification` NOTIFY channel for
+  bell latency, and [chat-message-links.md](chat-message-links.md) adds no
+  event.
 - The `LISTEN` connection must be direct; transaction-mode poolers
   (PgBouncer) drop it. `CHAT_LISTEN_DATABASE_URL` (optional, defaults to
   `DATABASE_URL`) lets a deployment point it past the pooler.
@@ -542,7 +563,8 @@ Plain text. Rendered with line breaks, autolinked URLs (document URLs become
 cards), and `@[username](userId)` mention chips reusing
 `components/comments/mentions.ts` and the member autocomplete from
 [comments-mentions.md](comments-mentions.md). No HTML, no markdown in v1; body
-capped at 4,000 characters.
+capped at 4,000 characters. Markdown rendering over the same plain-text body
+is designed in [chat-markdown.md](chat-markdown.md).
 
 ### Search
 

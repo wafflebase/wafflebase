@@ -1,0 +1,17 @@
+# Chat gap designs — Lessons
+
+Paired with [20261202-chat-gap-designs-todo.md](20261202-chat-gap-designs-todo.md).
+
+- **Parallel design agents disagree at the seams, not inside their docs.**
+  Each doc was internally sound; the one real conflict (mention tokens before
+  vs inside the markdown parser) only showed when reading two seam sections
+  side by side. Rule: after a parallel fan-out, grep every "Interactions with
+  sibling designs" section against the sibling's actual decision before
+  calling the set done.
+- **Verify names before writing a registry.** The first draft of the chat.md
+  bus-kind table guessed SSE event names (`message-updated`) instead of
+  reading `chat-stream.ts:34-62` (`update`, `channel`; `mem` never reaches
+  SSE). A table that exists to prevent collisions must be copied from code.
+- **Hand each agent a free migration slot.** Two agents picked timestamps
+  independently and one used a placeholder; a pre-assigned slot per doc
+  avoids the renumbering pass.
