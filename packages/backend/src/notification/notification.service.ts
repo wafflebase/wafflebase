@@ -2,14 +2,21 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
+  Optional,
 } from '@nestjs/common';
+import { Subscription } from 'rxjs';
 import { PrismaService } from '../database/prisma.service';
+import { NotificationBus } from './notification-bus';
 import { NotificationHub, NotificationSummary } from './notification-hub';
 import { CommentNotificationDto } from './notification.dto';
 import { LIVE_DOCUMENT } from '../document/live-document';
 import { mentionBodyToPlainText } from '@wafflebase/sheets';
 import { canRead } from '../chat/chat-access';
+import { BROADCAST_MAX_RECIPIENTS } from '../chat/chat-broadcast';
 import { ChannelKind } from '../chat/chat.types';
 
 /** One report may not fan out further than this. */
@@ -18,6 +25,8 @@ export const MAX_RECIPIENTS = 20;
 export const MAX_PREVIEW_LENGTH = 200;
 /** Page size of the dropdown. */
 export const LIST_PAGE_SIZE = 20;
+/** Rows per `createMany`, so a broadcast's insert stays a bounded statement. */
+const INSERT_CHUNK = 500;
 
 /**
  * Exactly what the dropdown renders. An explicit select rather than an
@@ -102,11 +111,37 @@ function dedupeKeyFor(dto: CommentNotificationDto): string {
 }
 
 @Injectable()
-export class NotificationService {
+export class NotificationService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(NotificationService.name);
+  private busSubscription: Subscription | null = null;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly hub: NotificationHub,
+    /** Cross-replica badge refresh; absent in unit tests. */
+    @Optional() private readonly bus?: NotificationBus,
   ) {}
+
+  /**
+   * A badge changed on some replica (this one included): refresh it for the
+   * recipients connected here. `publishSummary` skips everyone else, so a
+   * 1,000-row broadcast costs nothing where none of them is connected.
+   */
+  onModuleInit(): void {
+    if (!this.bus) return;
+    this.busSubscription = this.bus.changed$.subscribe((ids) => {
+      for (const id of ids) {
+        this.publishSummary(id).catch((err: unknown) => {
+          this.logger.warn(`badge refresh failed: ${String(err)}`);
+        });
+      }
+    });
+  }
+
+  onModuleDestroy(): void {
+    this.busSubscription?.unsubscribe();
+    this.busSubscription = null;
+  }
 
   /**
    * Record a comment event reported by the client. The body is *not* trusted
@@ -400,6 +435,13 @@ export class NotificationService {
     threadRootId: string | null;
     recipients: number[];
     preview: string;
+    /**
+     * The recipients include a `@channel` / `@here` expansion the server
+     * computed, so the cap is `BROADCAST_MAX_RECIPIENTS` rather than the 20
+     * that bounds a hand-written list (chat-presence.md § Notification
+     * fan-out).
+     */
+    broadcast?: boolean;
   }): Promise<{ created: number }> {
     const candidates = unique(input.recipients).filter(
       (id) => id !== input.actorId,
@@ -408,7 +450,7 @@ export class NotificationService {
     const memberIds = await this.memberIdsAmong(input.workspaceId, candidates);
     const recipients = candidates
       .filter((id) => memberIds.has(id))
-      .slice(0, MAX_RECIPIENTS);
+      .slice(0, input.broadcast ? BROADCAST_MAX_RECIPIENTS : MAX_RECIPIENTS);
 
     return this.insert(
       recipients.map((recipientId) =>
@@ -436,24 +478,34 @@ export class NotificationService {
     threadRootId: string | null;
     recipients: number[];
     preview: string;
+    broadcast?: boolean;
+    /**
+     * The body still holds the broadcast it was posted with: every row it
+     * created stays, since `@here` was resolved against presence at send
+     * time and recomputing would notify whoever is active now. People newly
+     * mentioned by name are still added.
+     */
+    keepExisting?: boolean;
   }): Promise<void> {
     const quoting = {
       workspaceId: input.workspaceId,
       threadId: input.channelId,
       commentId: input.messageId,
     };
-    const dropped = await this.prisma.notification.findMany({
-      where: {
-        ...quoting,
-        type: 'chat_mention',
-        // No mention left drops every row: said outright rather than left
-        // to how an empty `notIn` compiles.
-        ...(input.recipients.length > 0 && {
-          recipientId: { notIn: input.recipients },
-        }),
-      },
-      select: { id: true, recipientId: true },
-    });
+    const dropped = input.keepExisting
+      ? []
+      : await this.prisma.notification.findMany({
+          where: {
+            ...quoting,
+            type: 'chat_mention',
+            // No mention left drops every row: said outright rather than left
+            // to how an empty `notIn` compiles.
+            ...(input.recipients.length > 0 && {
+              recipientId: { notIn: input.recipients },
+            }),
+          },
+          select: { id: true, recipientId: true },
+        });
     if (dropped.length > 0) {
       await this.prisma.notification.deleteMany({
         where: { id: { in: dropped.map((n) => n.id) } },
@@ -472,11 +524,7 @@ export class NotificationService {
     // `createChatMention` refreshed the badges it raised; one that dropped
     // needs the same, or it shows a count with nothing behind it.
     if (dropped.length > 0) {
-      await Promise.all(
-        unique(dropped.map((n) => n.recipientId)).map((id) =>
-          this.publishSummary(id),
-        ),
-      );
+      await this.publishAll(dropped.map((n) => n.recipientId));
     }
   }
 
@@ -601,7 +649,7 @@ export class NotificationService {
         : { recipientId, readAt: null },
       data: { readAt: new Date() },
     });
-    await this.publishSummary(recipientId);
+    await this.publishAll([recipientId]);
   }
 
   /** Current stream summary for a user, used by the SSE poll fallback too. */
@@ -628,22 +676,35 @@ export class NotificationService {
     if (rows.length === 0) return { created: 0 };
 
     // `skipDuplicates` lets the unique index absorb a client retry or a
-    // double submit without a round trip to check first.
-    const { count } = await this.prisma.notification.createMany({
-      data: rows as never,
-      skipDuplicates: true,
-    });
+    // double submit without a round trip to check first. A broadcast's rows
+    // go in chunks, so no one statement grows with the channel.
+    let count = 0;
+    for (let i = 0; i < rows.length; i += INSERT_CHUNK) {
+      const batch = await this.prisma.notification.createMany({
+        data: rows.slice(i, i + INSERT_CHUNK) as never,
+        skipDuplicates: true,
+      });
+      count += batch.count;
+    }
 
     // Nothing was written (every row was an absorbed duplicate), so no badge
     // anywhere changed.
     if (count === 0) return { created: 0 };
 
-    await Promise.all(
-      unique(rows.map((r) => r.recipientId as number)).map((id) =>
-        this.publishSummary(id),
-      ),
-    );
+    await this.publishAll(rows.map((r) => r.recipientId as number));
     return { created: count };
+  }
+
+  /**
+   * Refresh these badges here at once, and tell the other replicas
+   * (`NotificationBus`), whose subscribers used to wait for the 60 s poll.
+   * This replica hears its own NOTIFY too; publishing a summary twice is
+   * harmless, since the client sets its badge to the value.
+   */
+  private async publishAll(recipientIds: number[]): Promise<void> {
+    const ids = unique(recipientIds);
+    await Promise.all(ids.map((id) => this.publishSummary(id)));
+    await this.bus?.announce(ids);
   }
 
   /**
@@ -652,8 +713,8 @@ export class NotificationService {
    * A summary costs two queries and `publish` only reaches *local*
    * subscribers, so computing one for a user with no connection here is pure
    * waste — a 20-recipient mention would otherwise fire 40 queries, most of
-   * them discarded. Users connected to another replica pick the change up
-   * from that replica's poll tick.
+   * them discarded. Users connected to another replica hear of it through
+   * `NotificationBus` (or, if that NOTIFY is lost, their replica's poll).
    */
   private async publishSummary(recipientId: number): Promise<void> {
     if (this.hub.subscriberCount(recipientId) === 0) return;

@@ -9,6 +9,9 @@ import { ChatController } from './chat.controller';
 import { ChatHub } from './chat-hub';
 import { ChatMessageService } from './chat-message.service';
 import { ChatStreamController } from './chat-stream.controller';
+import { ChatLiveController } from './chat-live.controller';
+import { ChatPresenceService } from './chat-presence.service';
+import { ChatTypingService } from './chat-typing';
 
 /**
  * Workspace chat. Deliberately does **not** import `WorkspaceModule`: the
@@ -24,7 +27,7 @@ import { ChatStreamController } from './chat-stream.controller';
  */
 @Module({
   imports: [NotificationModule],
-  controllers: [ChatController, ChatStreamController],
+  controllers: [ChatController, ChatStreamController, ChatLiveController],
   providers: [
     ChatAgentTaskTrigger,
     ChatBus,
@@ -32,6 +35,8 @@ import { ChatStreamController } from './chat-stream.controller';
     ChatChannelService,
     ChatDocumentRefService,
     ChatMessageService,
+    ChatPresenceService,
+    ChatTypingService,
     PrismaService,
   ],
   exports: [ChatChannelService, ChatMessageService],

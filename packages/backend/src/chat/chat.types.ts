@@ -138,7 +138,30 @@ export type ChatBusEvent =
     }
   | { t: 'upd'; c: string; w: string; id: string; r: string | null }
   | { t: 'chn'; c: string; w: string }
-  | { t: 'mem'; c: string };
+  | { t: 'mem'; c: string }
+  /** Somebody is typing: channel, workspace, typist, thread root. */
+  | { t: 'typ'; c: string; w: string; u: number; r: string | null }
+  /** A person's aggregate presence changed. No channel. */
+  | { t: 'prs'; u: number; s: PresenceAggregate };
+
+/** One connection's reported state (`docs/design/chat-presence.md`). */
+export type PresenceState = 'active' | 'away';
+/** A person's state across every live connection. */
+export type PresenceAggregate = PresenceState | 'offline';
+
+/** The `typing` event of `GET /chat/stream`. */
+export interface StreamTypingEvent {
+  workspaceId: string;
+  channelId: string;
+  threadRootId: string | null;
+  userId: number;
+}
+
+/** The `presence` event of `GET /chat/stream`. */
+export interface StreamPresenceEvent {
+  userId: number;
+  state: PresenceAggregate;
+}
 
 /**
  * The bus events `ChatHub` routes to a channel's readers: its members, or
@@ -153,7 +176,10 @@ export type ChatRoutedEvent = Extract<
  * What `ChatHub` hands one user's streams: their channels' routed events,
  * plus `ready` when the bus reconnected and anything may have been missed.
  */
-export type ChatHubEvent = ChatRoutedEvent | { t: 'ready' };
+export type ChatHubEvent =
+  | ChatRoutedEvent
+  | { t: 'ready' }
+  | Extract<ChatBusEvent, { t: 'typ' | 'prs' }>;
 
 /** The `message` event of `GET /chat/stream`. Carries no body. */
 export interface StreamMessageEvent {

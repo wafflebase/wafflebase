@@ -53,14 +53,24 @@ function harness() {
   // is a member of `w1`; see `workspacesOf`.
   const workspaceUsers = new Set<number>([1, 2, 3, 4, 5]);
   const findWorkspaceMembers = jest.fn(
-    ({ where }: { where: { workspaceId: string } }) =>
-      Promise.resolve(
-        [...workspaceUsers]
-          .filter((userId) =>
-            (workspacesOf.get(userId) ?? ['w1']).includes(where.workspaceId),
+    ({ where }: { where: { workspaceId?: string; userId?: number } }) =>
+      where.userId !== undefined
+        ? // A user's workspaces, for routing presence.
+          Promise.resolve(
+            (workspaceUsers.has(where.userId)
+              ? (workspacesOf.get(where.userId) ?? ['w1'])
+              : []
+            ).map((workspaceId) => ({ workspaceId })),
           )
-          .map((userId) => ({ userId })),
-      ),
+        : Promise.resolve(
+            [...workspaceUsers]
+              .filter((userId) =>
+                (workspacesOf.get(userId) ?? ['w1']).includes(
+                  where.workspaceId!,
+                ),
+              )
+              .map((userId) => ({ userId })),
+          ),
   );
   const bus = { events$: events, resets$: resets } as unknown as ChatBus;
   const prisma = {
@@ -617,5 +627,65 @@ describe('ChatHub', () => {
 
     expect(a.seen).toEqual([]);
     expect(h.findMany).not.toHaveBeenCalled();
+  });
+
+  describe('typing and presence (chat-presence.md)', () => {
+    it('routes typ to the channel members only, never the typist', async () => {
+      const h = harness();
+      // A public channel: every workspace member reads it, but only its
+      // members hear typing.
+      h.kinds.set('c1', 'public');
+      h.members.set('c1', [1, 2]);
+      const typist = h.collect(1);
+      const member = h.collect(2);
+      const previewer = h.collect(3);
+
+      h.events.next({ t: 'typ', c: 'c1', w: 'w1', u: 1, r: null });
+      await flush();
+
+      expect(typist.seen).toEqual([]);
+      expect(member.seen).toEqual([
+        { t: 'typ', c: 'c1', w: 'w1', u: 1, r: null },
+      ]);
+      expect(previewer.seen).toEqual([]);
+    });
+
+    it('routes prs to co-members once, the subject included', async () => {
+      const h = harness();
+      // 1 is in w1 and w2; 2 shares both; 3 shares w2 only; 4 shares none.
+      h.workspacesOf.set(1, ['w1', 'w2']);
+      h.workspacesOf.set(2, ['w1', 'w2']);
+      h.workspacesOf.set(3, ['w2']);
+      h.workspacesOf.set(4, ['w3']);
+      const self = h.collect(1);
+      const both = h.collect(2);
+      const one = h.collect(3);
+      const stranger = h.collect(4);
+
+      h.events.next({ t: 'prs', u: 1, s: 'away' });
+      await flush();
+
+      const frame = { t: 'prs', u: 1, s: 'away' };
+      expect(self.seen).toEqual([frame]);
+      expect(both.seen).toEqual([frame]);
+      expect(one.seen).toEqual([frame]);
+      expect(stranger.seen).toEqual([]);
+    });
+
+    it("forgets a user's workspaces on mem", async () => {
+      const h = harness();
+      h.workspacesOf.set(1, ['w1']);
+      const other = h.collect(2);
+      h.events.next({ t: 'prs', u: 1, s: 'active' });
+      await flush();
+      expect(other.seen).toHaveLength(1);
+
+      // User 1 left w1 for w9; a mem announces the removal.
+      h.workspacesOf.set(1, ['w9']);
+      h.events.next({ t: 'mem', c: 'c1' });
+      h.events.next({ t: 'prs', u: 1, s: 'offline' });
+      await flush();
+      expect(other.seen).toHaveLength(1);
+    });
   });
 });

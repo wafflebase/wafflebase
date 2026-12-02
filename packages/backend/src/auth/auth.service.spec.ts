@@ -28,6 +28,7 @@ describe('AuthService', () => {
     botWorkspaceId: null,
     botInvokers: null,
     botLastSeenAt: null,
+    presenceAway: false,
   };
 
   it('creates access and refresh tokens with different token types', () => {

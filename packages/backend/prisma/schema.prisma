@@ -45,6 +45,10 @@ model User {
   botPairingCodesCreated BotPairingCode[] @relation("BotPairingCodeCreator")
   agentTasks             AgentTask[]      @relation("AgentTaskBot")
   agentTasksInvoked      AgentTask[]      @relation("AgentTaskInvoker")
+  /// "Set yourself away": overrides every connection to away. Survives
+  /// reloads and devices; cleared only by the person.
+  presenceAway           Boolean          @default(false)
+  chatPresence           ChatPresence[]
 
   @@index([botWorkspaceId])
 }
@@ -561,6 +565,23 @@ model ChatChannel {
 
   @@unique([workspaceId, name])
   @@index([workspaceId, kind])
+}
+
+/// One open chat stream (one tab or device) and what it last reported.
+/// Ephemeral: losing every row only shows everyone offline until their
+/// next heartbeat. The table is UNLOGGED (raw SQL in its migration). See
+/// docs/design/chat-presence.md.
+model ChatPresence {
+  connectionId String   @id
+  userId       Int
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// active | away
+  state        String
+  /// Last heartbeat or state change. Rows older than PRESENCE_TTL are dead.
+  seenAt       DateTime @default(now())
+
+  @@index([userId])
+  @@index([seenAt])
 }
 
 model ChatChannelMember {

@@ -16,6 +16,7 @@ import {
   canRemove,
 } from './chat-access';
 import { ChatBus } from './chat-bus';
+import { BROADCAST_TOKEN_SQL } from './chat-broadcast';
 import { ChannelKind, ChannelMember, ChannelSummary } from './chat.types';
 import { toUserSummary, USER_SUMMARY_SELECT } from './chat-user';
 import { dmKey } from './dm-key';
@@ -71,6 +72,24 @@ async function dropUnreadableChatRows(
       type: { in: ['chat_mention', 'chat_thread_reply'] },
     },
   });
+}
+
+/**
+ * Whether an unread message `x` calls the reader: their own token, an
+ * `@channel` (every member), or an `@here` that actually notified them —
+ * `@here` reached only the people active when it was sent, so its bell row
+ * is the record of who it called (`docs/design/chat-presence.md` §
+ * Notification fan-out). The `EXISTS` is a point lookup on the
+ * notification's unique key, run only for unread `@here` messages.
+ */
+function mentionsReader(mention: string, userId: number): Prisma.Sql {
+  return Prisma.sql`(x.body ~ ${mention}
+      OR x.body ~ ${BROADCAST_TOKEN_SQL.channel}
+      OR (x.body ~ ${BROADCAST_TOKEN_SQL.here} AND EXISTS (
+        SELECT 1 FROM "Notification" n
+        WHERE n."recipientId" = ${userId}
+          AND n.type = 'chat_mention'
+          AND n."dedupeKey" = x.id)))`;
 }
 
 function isUniqueViolation(err: unknown): boolean {
@@ -681,7 +700,7 @@ export class ChatChannelService {
         ON wm."workspaceId" = c."workspaceId" AND wm."userId" = ${userId}
       LEFT JOIN LATERAL (
         SELECT count(*) AS unread,
-               count(*) FILTER (WHERE x.body ~ ${mention}) AS mentions
+               count(*) FILTER (WHERE ${mentionsReader(mention, userId)}) AS mentions
         FROM "ChatMessage" x
         WHERE m."userId" IS NOT NULL
           AND x."channelId" = c.id

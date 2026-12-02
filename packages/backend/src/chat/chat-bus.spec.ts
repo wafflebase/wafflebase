@@ -5,6 +5,7 @@ import {
   ChatBus,
   memPayload,
   parsePayload,
+  presencePayload,
 } from './chat-bus';
 
 jest.mock('pg', () => {
@@ -114,6 +115,43 @@ describe('parsePayload', () => {
     ['a probe with no id', json({ t: 'probe' })],
   ])('rejects %s', (_label, raw) => {
     expect(parsePayload(raw)).toBeNull();
+  });
+
+  describe('typing and presence (chat-presence.md)', () => {
+    const typ = { t: 'typ', c: 'c1', w: 'w1', u: 7, r: null };
+
+    it('accepts typ, and prs without a channel', () => {
+      expect(parsePayload(json(typ))).toEqual(typ);
+      expect(parsePayload(json({ ...typ, r: 'root' }))).toEqual({
+        ...typ,
+        r: 'root',
+      });
+      for (const s of ['active', 'away', 'offline']) {
+        expect(parsePayload(json({ t: 'prs', u: 7, s }))).toEqual({
+          t: 'prs',
+          u: 7,
+          s,
+        });
+      }
+      expect(parsePayload(presencePayload(9, 'away'))).toEqual({
+        t: 'prs',
+        u: 9,
+        s: 'away',
+      });
+    });
+
+    it.each([
+      ['typ with no channel', json({ ...typ, c: undefined })],
+      ['typ with no workspace', json({ ...typ, w: undefined })],
+      ['typ with a string user', json({ ...typ, u: '7' })],
+      ['typ with a fractional user', json({ ...typ, u: 1.5 })],
+      ['typ with a missing thread root', json({ ...typ, r: undefined })],
+      ['prs with no user', json({ t: 'prs', s: 'active' })],
+      ['prs with a zero user', json({ t: 'prs', u: 0, s: 'active' })],
+      ['prs with an unknown state', json({ t: 'prs', u: 7, s: 'busy' })],
+    ])('rejects %s', (_label, raw) => {
+      expect(parsePayload(raw)).toBeNull();
+    });
   });
 
   it('round-trips the membership payload other modules send', () => {

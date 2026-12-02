@@ -1,0 +1,499 @@
+import { INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { Test, TestingModule } from '@nestjs/testing';
+import * as cookieParser from 'cookie-parser';
+import { firstValueFrom, filter, take, timeout, toArray } from 'rxjs';
+import * as request from 'supertest';
+import { AppModule } from 'src/app.module';
+import { ChatBus } from 'src/chat/chat-bus';
+import { ChatHub } from 'src/chat/chat-hub';
+import { ChatMessageService } from 'src/chat/chat-message.service';
+import { ChatPresenceService } from 'src/chat/chat-presence.service';
+import { ChatHubEvent } from 'src/chat/chat.types';
+import { PrismaService } from 'src/database/prisma.service';
+import { NotificationBus } from 'src/notification/notification-bus';
+import { NotificationHub } from 'src/notification/notification-hub';
+import { NotificationService } from 'src/notification/notification.service';
+import { YorkieAdminService } from 'src/yorkie/yorkie-admin.service';
+import { YorkieService } from 'src/yorkie/yorkie.service';
+import {
+  applyGlobalBootstrap,
+  clearDatabase,
+  createUserFactory,
+  createWorkspace,
+  describeDb,
+  setAuthEnvDefaults,
+  setIntegrationEnvDefaults,
+} from './helpers/integration-helpers';
+
+type TestUser = { id: number; username: string; email: string };
+
+/**
+ * Presence, typing and broadcast mentions against a real database
+ * (`docs/design/chat-presence.md` § Testing, DB lane). The app is replica A;
+ * a second `ChatBus`/`ChatHub` and `NotificationService` on their own Prisma
+ * client stand in for replica B, so every cross-replica claim round-trips
+ * through Postgres `LISTEN/NOTIFY`.
+ */
+describeDb('Chat presence integration', () => {
+  let app: INestApplication;
+  let moduleRef: TestingModule;
+  let prisma: PrismaService;
+  let jwtService: JwtService;
+  let messages: ChatMessageService;
+  let presence: ChatPresenceService;
+  let createUser: ReturnType<typeof createUserFactory>;
+  // Replica B.
+  let prismaB: PrismaService;
+  let busB: ChatBus;
+  let hubB: ChatHub;
+  let presenceB: ChatPresenceService;
+  let notificationHubB: NotificationHub;
+  let notificationBusB: NotificationBus;
+  let notificationsB: NotificationService;
+
+  function as(user: TestUser) {
+    const token = jwtService.sign(
+      {
+        tokenType: 'access',
+        sub: user.id,
+        username: user.username,
+        email: user.email,
+        photo: null,
+      },
+      { secret: process.env.JWT_SECRET!, expiresIn: '1h' },
+    );
+    const cookie = `wafflebase_session=${token}`;
+    const server = app.getHttpServer();
+    return {
+      get: (url: string) => request(server).get(url).set('Cookie', cookie),
+      post: (url: string) => request(server).post(url).set('Cookie', cookie),
+      put: (url: string) => request(server).put(url).set('Cookie', cookie),
+      patch: (url: string) => request(server).patch(url).set('Cookie', cookie),
+    };
+  }
+
+  beforeAll(async () => {
+    setIntegrationEnvDefaults();
+    setAuthEnvDefaults();
+    moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(YorkieService)
+      .useValue({
+        onModuleInit: () => Promise.resolve(),
+        onModuleDestroy: () => Promise.resolve(),
+        withDocument: () => Promise.resolve(null),
+      })
+      .overrideProvider(YorkieAdminService)
+      .useValue({
+        getEditors: async () => new Map(),
+        getSummaries: async () => new Map(),
+      })
+      .compile();
+    app = moduleRef.createNestApplication();
+    app.use(cookieParser());
+    applyGlobalBootstrap(app);
+    await app.init();
+    prisma = moduleRef.get(PrismaService);
+    jwtService = moduleRef.get(JwtService);
+    messages = moduleRef.get(ChatMessageService);
+    presence = moduleRef.get(ChatPresenceService);
+    createUser = createUserFactory(prisma, 'presence');
+
+    prismaB = new PrismaService();
+    await prismaB.$connect();
+    busB = new ChatBus(prismaB);
+    hubB = new ChatHub(busB, prismaB);
+    presenceB = new ChatPresenceService(prismaB);
+    notificationHubB = new NotificationHub();
+    notificationBusB = new NotificationBus(prismaB);
+    notificationsB = new NotificationService(
+      prismaB,
+      notificationHubB,
+      notificationBusB,
+    );
+    await busB.onModuleInit();
+    hubB.onModuleInit();
+    await notificationBusB.onModuleInit();
+    notificationsB.onModuleInit();
+  });
+
+  beforeEach(async () => {
+    await clearDatabase(prisma);
+  });
+
+  afterAll(async () => {
+    notificationsB?.onModuleDestroy();
+    await notificationBusB?.onModuleDestroy();
+    hubB?.onModuleDestroy();
+    await busB?.onModuleDestroy();
+    await prismaB?.$disconnect();
+    await clearDatabase(prisma);
+    await app.close();
+    await moduleRef.close();
+  });
+
+  /** An owner and `extra` members, all in one public channel. */
+  async function team(extra: number) {
+    const owner = await createUser();
+    const workspace = await createWorkspace(prisma, owner.id);
+    const members: TestUser[] = [];
+    for (let i = 0; i < extra; i += 1) {
+      const user = await createUser();
+      await prisma.workspaceMember.create({
+        data: { workspaceId: workspace.id, userId: user.id, role: 'member' },
+      });
+      members.push(user);
+    }
+    const channel = await prisma.chatChannel.create({
+      data: {
+        workspaceId: workspace.id,
+        kind: 'public',
+        name: 'q4-planning',
+        createdBy: owner.id,
+        members: {
+          create: [owner, ...members].map((u) => ({ userId: u.id })),
+        },
+      },
+    });
+    return { owner, members, workspace, channel };
+  }
+
+  const base = (workspaceId: string) => `/workspaces/${workspaceId}/chat`;
+
+  async function mentionRows(messageId: string) {
+    return (
+      await prisma.notification.findMany({
+        where: { commentId: messageId, type: 'chat_mention' },
+        select: { recipientId: true },
+        orderBy: { recipientId: 'asc' },
+      })
+    ).map((n) => n.recipientId);
+  }
+
+  function nextFrame(
+    userId: number,
+    predicate: (e: ChatHubEvent) => boolean,
+    ms = 3_000,
+  ): Promise<ChatHubEvent> {
+    return firstValueFrom(
+      hubB.subscribe(userId).pipe(filter(predicate), timeout(ms)),
+    );
+  }
+
+  describe('broadcast mentions', () => {
+    it('@channel notifies every person member once, author excluded', async () => {
+      const { owner, members, workspace, channel } = await team(2);
+      const bot = await prisma.user.create({
+        data: {
+          authProvider: 'bot',
+          username: 'helper',
+          email: 'helper@bots.invalid',
+          kind: 'bot',
+          botWorkspaceId: workspace.id,
+        },
+      });
+      await prisma.workspaceMember.create({
+        data: { workspaceId: workspace.id, userId: bot.id, role: 'member' },
+      });
+      await prisma.chatChannelMember.create({
+        data: { channelId: channel.id, userId: bot.id },
+      });
+
+      const res = await as(owner)
+        .post(`${base(workspace.id)}/channels/${channel.id}/messages`)
+        .send({
+          body: `@[channel](!channel) and @[${members[0].username}](${members[0].id})`,
+        })
+        .expect(201);
+      expect(res.body.body).toBe(
+        `@[channel](!channel) and @[${members[0].username}](${members[0].id})`,
+      );
+      expect(await mentionRows(res.body.id)).toEqual(
+        members.map((m) => m.id).sort((a, b) => a - b),
+      );
+      expect(await prisma.agentTask.count()).toBe(0);
+    });
+
+    it('@here notifies only the members active when it is sent', async () => {
+      const { owner, members, workspace, channel } = await team(3);
+      await presence.connect(members[0].id, 'c-active', 'active');
+      await presence.connect(members[1].id, 'c-away', 'away');
+      await presence.connect(members[2].id, 'c-manual', 'active');
+      await presence.setAway(members[2].id, true);
+
+      const res = await as(owner)
+        .post(`${base(workspace.id)}/channels/${channel.id}/messages`)
+        .send({ body: '@[here](!here) standup' })
+        .expect(201);
+      expect(await mentionRows(res.body.id)).toEqual([members[0].id]);
+    });
+
+    it('allows two broadcasts per 10 minutes, then 429 without a seq', async () => {
+      const { owner, workspace, channel } = await team(1);
+      const url = `${base(workspace.id)}/channels/${channel.id}/messages`;
+      await as(owner)
+        .post(url)
+        .send({ body: '@[channel](!channel) 1' })
+        .expect(201);
+      await as(owner).post(url).send({ body: '@[here](!here) 2' }).expect(201);
+      const before = await prisma.chatChannel.findUniqueOrThrow({
+        where: { id: channel.id },
+      });
+      const refused = await as(owner)
+        .post(url)
+        .send({ body: '@[channel](!channel) 3' })
+        .expect(429);
+      expect(refused.body).toMatchObject({
+        code: 'broadcast_rate_limited',
+        message: expect.stringContaining('#q4-planning') as unknown,
+      });
+      const after = await prisma.chatChannel.findUniqueOrThrow({
+        where: { id: channel.id },
+      });
+      expect(after.lastSeq).toBe(before.lastSeq);
+      // A plain message is not limited.
+      await as(owner).post(url).send({ body: 'plain' }).expect(201);
+    });
+
+    it('serializes the limit across concurrent posts: exactly one 429', async () => {
+      const { owner, channel } = await team(1);
+      await messages.post(owner.id, channel.id, {
+        body: '@[channel](!channel)',
+      });
+      const results = await Promise.allSettled([
+        messages.post(owner.id, channel.id, { body: '@[channel](!channel) a' }),
+        messages.post(owner.id, channel.id, { body: '@[channel](!channel) b' }),
+      ]);
+      const refused = results.filter((r) => r.status === 'rejected');
+      expect(refused).toHaveLength(1);
+      expect((refused[0] as PromiseRejectedResult).reason).toMatchObject({
+        status: 429,
+      });
+    });
+
+    it('an edit keeps the rows of a kept broadcast and retracts a removed one', async () => {
+      const { owner, members, workspace, channel } = await team(2);
+      const posted = await messages.post(owner.id, channel.id, {
+        body: '@[channel](!channel) v1',
+      });
+      expect(await mentionRows(posted.id)).toHaveLength(2);
+      const url = `${base(workspace.id)}/messages/${posted.id}`;
+
+      await as(owner)
+        .patch(url)
+        .send({ body: '@[channel](!channel) v2' })
+        .expect(200);
+      expect(await mentionRows(posted.id)).toHaveLength(2);
+
+      await as(owner)
+        .patch(url)
+        .send({ body: `v3 for @[${members[1].username}](${members[1].id})` })
+        .expect(200);
+      expect(await mentionRows(posted.id)).toEqual([members[1].id]);
+
+      // Putting it back in is an edit introducing a broadcast: flattened.
+      const back = await as(owner)
+        .patch(url)
+        .send({ body: '@[channel](!channel) v4' })
+        .expect(200);
+      expect(back.body.body).toBe('@channel v4');
+    });
+
+    it('counts @channel for every member and @here only where it notified', async () => {
+      const { owner, members, workspace, channel } = await team(2);
+      await presence.connect(members[0].id, 'c-0', 'active');
+      await messages.post(owner.id, channel.id, {
+        body: '@[channel](!channel)',
+      });
+      await messages.post(owner.id, channel.id, { body: '@[here](!here)' });
+
+      const count = async (user: TestUser) => {
+        const res = await as(user)
+          .get(`${base(workspace.id)}/channels`)
+          .expect(200);
+        return (res.body as { id: string; mentionCount: number }[]).find(
+          (c) => c.id === channel.id,
+        )!.mentionCount;
+      };
+      expect(await count(members[0])).toBe(2);
+      expect(await count(members[1])).toBe(1);
+    });
+  });
+
+  describe('bell latency', () => {
+    it('raises a badge on replica B within a second of a mention on A', async () => {
+      const { owner, members, channel } = await team(1);
+      const recipient = members[0].id;
+      const summary = firstValueFrom(
+        notificationHubB.subscribe(recipient).pipe(
+          filter((s) => s.unreadCount > 0),
+          timeout(1_000),
+        ),
+      );
+      await messages.post(owner.id, channel.id, {
+        body: `hi @[${members[0].username}](${recipient})`,
+      });
+      expect((await summary).unreadCount).toBe(1);
+    });
+  });
+
+  describe('presence', () => {
+    async function aggregate(userId: number) {
+      const rows = await presence.snapshot(
+        (await prisma.workspaceMember.findFirstOrThrow({ where: { userId } }))
+          .workspaceId,
+      );
+      return rows.find((r) => r.userId === userId)?.state ?? 'offline';
+    }
+
+    it('aggregates connections: any active, all away, manual away, expired', async () => {
+      const { members } = await team(1);
+      const u = members[0].id;
+      expect(await aggregate(u)).toBe('offline');
+      await presence.connect(u, 'tab-1', 'away');
+      expect(await aggregate(u)).toBe('away');
+      await presence.connect(u, 'tab-2', 'active');
+      expect(await aggregate(u)).toBe('active');
+      await presence.setAway(u, true);
+      expect(await aggregate(u)).toBe('away');
+      await presence.setAway(u, false);
+      await prisma.$executeRaw`
+        UPDATE "ChatPresence" SET "seenAt" = "seenAt" - interval '10 minutes'
+        WHERE "connectionId" = 'tab-2'`;
+      expect(await aggregate(u)).toBe('away');
+      await presence.disconnect(u, 'tab-1');
+      expect(await aggregate(u)).toBe('offline');
+    });
+
+    it("reaches a co-member on replica B when A's connection goes away", async () => {
+      const { owner, members } = await team(1);
+      await presence.connect(owner.id, 'tab-a', 'active');
+      const frame = nextFrame(members[0].id, (e) => e.t === 'prs');
+      await presence.report(owner.id, 'tab-a', 'away');
+      expect(await frame).toEqual({ t: 'prs', u: owner.id, s: 'away' });
+    });
+
+    it('sends nothing for a heartbeat with an unchanged state', async () => {
+      const { owner, members } = await team(1);
+      await presence.connect(owner.id, 'tab-a', 'active');
+      const frames = hubB.subscribe(members[0].id).pipe(
+        filter((e) => e.t === 'prs'),
+        take(1),
+        timeout(700),
+        toArray(),
+      );
+      const seen = firstValueFrom(frames).catch(() => []);
+      await presence.report(owner.id, 'tab-a', 'active');
+      expect(await seen).toEqual([]);
+    });
+
+    it('404s a heartbeat for somebody else’s connection', async () => {
+      const { owner, members } = await team(1);
+      await presence.connect(
+        owner.id,
+        '00000000-0000-4000-8000-000000000001',
+        'active',
+      );
+      await as(members[0])
+        .put('/chat/presence')
+        .send({
+          connectionId: '00000000-0000-4000-8000-000000000001',
+          state: 'away',
+        })
+        .expect(404);
+    });
+
+    it('sweeps a crashed replica’s rows with exactly one offline frame', async () => {
+      const { owner, members } = await team(1);
+      await presence.connect(owner.id, 'tab-crashed', 'active');
+      await prisma.$executeRaw`
+        UPDATE "ChatPresence" SET "seenAt" = "seenAt" - interval '10 minutes'`;
+      const collected: ChatHubEvent[] = [];
+      const sub = hubB
+        .subscribe(members[0].id)
+        .pipe(filter((e) => e.t === 'prs'))
+        .subscribe((e) => collected.push(e));
+      await Promise.all([presence.sweep(), presenceB.sweep()]);
+      await new Promise((r) => setTimeout(r, 800));
+      sub.unsubscribe();
+      expect(collected).toEqual([{ t: 'prs', u: owner.id, s: 'offline' }]);
+      expect(await prisma.chatPresence.count()).toBe(0);
+    });
+
+    it('ends in the state the last commit computed under interleaving', async () => {
+      const { owner } = await team(0);
+      await presence.connect(owner.id, 'tab-a', 'active');
+      await presenceB.connect(owner.id, 'tab-b', 'active');
+      await Promise.all([
+        presence.report(owner.id, 'tab-a', 'away'),
+        presenceB.report(owner.id, 'tab-b', 'away'),
+        presence.report(owner.id, 'tab-a', 'active'),
+      ]);
+      const rows = await prisma.chatPresence.findMany({
+        where: { userId: owner.id },
+      });
+      const expected = rows.some((r) => r.state === 'active')
+        ? 'active'
+        : 'away';
+      expect(await aggregate(owner.id)).toBe(expected);
+    });
+
+    it('serves the snapshot to members only, without timestamps', async () => {
+      const { owner, workspace } = await team(0);
+      const outsider = await createUser();
+      await presence.connect(owner.id, 'tab-a', 'active');
+      const res = await as(owner)
+        .get(`${base(workspace.id)}/presence`)
+        .expect(200);
+      expect(res.body).toEqual({
+        users: [{ userId: owner.id, state: 'active' }],
+      });
+      await as(outsider)
+        .get(`${base(workspace.id)}/presence`)
+        .expect(404);
+    });
+
+    it('sets and reads "Set yourself away"', async () => {
+      const { owner } = await team(0);
+      await as(owner)
+        .put('/chat/presence/away')
+        .send({ away: true })
+        .expect(200, { away: true });
+      await as(owner).get('/chat/presence/away').expect(200, { away: true });
+    });
+  });
+
+  describe('typing', () => {
+    it('relays a member’s typing to the other members on replica B', async () => {
+      const { owner, members, workspace, channel } = await team(1);
+      const frame = nextFrame(members[0].id, (e) => e.t === 'typ');
+      await as(owner)
+        .post(`${base(workspace.id)}/channels/${channel.id}/typing`)
+        .send({})
+        .expect(204);
+      expect(await frame).toEqual({
+        t: 'typ',
+        c: channel.id,
+        w: workspace.id,
+        u: owner.id,
+        r: null,
+      });
+    });
+
+    it('404s a previewer of a public channel', async () => {
+      const { workspace, channel } = await team(0);
+      const previewer = await createUser();
+      await prisma.workspaceMember.create({
+        data: {
+          workspaceId: workspace.id,
+          userId: previewer.id,
+          role: 'member',
+        },
+      });
+      await as(previewer)
+        .post(`${base(workspace.id)}/channels/${channel.id}/typing`)
+        .send({})
+        .expect(404);
+    });
+  });
+});

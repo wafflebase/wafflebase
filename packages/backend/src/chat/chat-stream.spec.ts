@@ -21,6 +21,41 @@ describe('chatStream', () => {
     expect(h.seen).toEqual([{ type: 'ready', data: {} }]);
   });
 
+  describe('typing and presence (chat-presence.md)', () => {
+    it('sends the connection id in every ready', () => {
+      const hub = new Subject<MsgEvent>();
+      const seen: MessageEvent[] = [];
+      chatStream({
+        hub,
+        heartbeat: new Subject<void>(),
+        connectionId: 'conn-1',
+      }).subscribe((e) => seen.push(e));
+      hub.next({ t: 'ready' });
+      expect(seen).toEqual([
+        { type: 'ready', data: { connectionId: 'conn-1' } },
+        { type: 'ready', data: { connectionId: 'conn-1' } },
+      ]);
+    });
+
+    it('maps typ to typing and prs to presence, ids only', () => {
+      const h = harness();
+      h.hub.next({ t: 'typ', c: 'c1', w: 'w1', u: 4, r: null });
+      h.hub.next({ t: 'prs', u: 4, s: 'away' });
+      expect(h.seen.slice(1)).toEqual([
+        {
+          type: 'typing',
+          data: {
+            workspaceId: 'w1',
+            channelId: 'c1',
+            threadRootId: null,
+            userId: 4,
+          },
+        },
+        { type: 'presence', data: { userId: 4, state: 'away' } },
+      ]);
+    });
+  });
+
   it('maps hub events to message events with no body', () => {
     const h = harness();
 

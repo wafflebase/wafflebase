@@ -1,4 +1,5 @@
-import { ChannelKind } from './chat.types';
+import { BROADCAST_MAX_RECIPIENTS, BroadcastKind } from './chat-broadcast';
+import { ChannelKind, UserKind } from './chat.types';
 
 /**
  * Who may do what in a chat channel, as pure functions over facts the caller
@@ -77,4 +78,42 @@ export function mentionOutcome(
 ): 'notify' | 'notify-preview' | 'none' {
   if (!canRead(ctx)) return 'none';
   return ctx.isChannelMember ? 'notify' : 'notify-preview';
+}
+
+/** The facts `mayBroadcast` decides on, loaded by the caller. */
+export interface BroadcastContext {
+  kind: ChannelKind;
+  /** The reply's thread root; null for a top-level message. */
+  threadRootId: string | null;
+  alsoInChannel: boolean;
+  authorKind: UserKind;
+  /** Set when an API key posted it (every bot reply, the CLI). */
+  apiKeyId: string | null;
+  mode: 'post' | 'edit';
+  /** Edit only: the broadcasts the stored body already holds. */
+  stored: ReadonlySet<BroadcastKind>;
+  /** The channel's person members (bots never count). */
+  personMembers: number;
+}
+
+/**
+ * Whether a body may keep a broadcast token (`@channel` / `@here`), per
+ * `docs/design/chat-presence.md` § Parsing and authorization: a public or
+ * private channel, never a DM; a message in the channel's own flow (a
+ * top-level message or a reply also sent to it); a person posting with their
+ * session, never a bot or an API key; on an edit, only a broadcast the stored
+ * body already held, so an edit cannot turn a quiet message into an
+ * announcement past the confirmation and the rate limit; and a channel of at
+ * most `BROADCAST_MAX_RECIPIENTS` people. Anything else is flattened to text,
+ * so a stored body never claims a broadcast that notified nobody.
+ */
+export function mayBroadcast(
+  ctx: BroadcastContext,
+  broadcast: BroadcastKind,
+): boolean {
+  if (ctx.kind !== 'public' && ctx.kind !== 'private') return false;
+  if (ctx.threadRootId !== null && !ctx.alsoInChannel) return false;
+  if (ctx.authorKind !== 'person' || ctx.apiKeyId !== null) return false;
+  if (ctx.mode === 'edit' && !ctx.stored.has(broadcast)) return false;
+  return ctx.personMembers <= BROADCAST_MAX_RECIPIENTS;
 }

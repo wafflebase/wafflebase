@@ -8,8 +8,26 @@ import {
 import { ChatChannel, ChatMessage, Prisma } from '@prisma/client';
 import { extractMentionedUserIds } from '@wafflebase/sheets';
 import { PrismaService } from '../database/prisma.service';
-import { NotificationService } from '../notification/notification.service';
-import { AccessContext, canPost, mentionOutcome } from './chat-access';
+import {
+  MAX_RECIPIENTS,
+  NotificationService,
+} from '../notification/notification.service';
+import {
+  AccessContext,
+  BroadcastContext,
+  canPost,
+  mayBroadcast,
+  mentionOutcome,
+} from './chat-access';
+import {
+  BROADCAST_IDS,
+  BROADCAST_MAX_RECIPIENTS,
+  BROADCAST_RATE_LIMIT,
+  BroadcastKind,
+  broadcastRateLimited,
+  broadcastsIn,
+  recentBroadcastCount,
+} from './chat-broadcast';
 import { ChatAgentTaskTrigger } from './chat-agent-tasks';
 import { ChatBus } from './chat-bus';
 import { ChatChannelService } from './chat-channel.service';
@@ -22,7 +40,8 @@ import {
   RefRow,
   toRefDtos,
 } from './chat-document-refs';
-import { ChatMessageDto } from './chat.types';
+import { ChatPresenceService } from './chat-presence.service';
+import { ChannelKind, ChatMessageDto, UserKind } from './chat.types';
 import {
   toUserSummary,
   USER_SUMMARY_SELECT,
@@ -30,6 +49,25 @@ import {
 } from './chat-user';
 
 export const PAGE_SIZE = 50;
+
+/** Where a body comes from, for `mayBroadcast`. */
+interface BroadcastOrigin {
+  mode: 'post' | 'edit';
+  authorId: number;
+  threadRootId: string | null;
+  alsoInChannel: boolean;
+  apiKeyId: string | null;
+  /** Edit only: the body as stored before this edit. */
+  stored?: string;
+}
+
+/** A person (never a bot) who still belongs to the channel's workspace. */
+function personInWorkspace(channel: ChatChannel): Prisma.UserWhereInput {
+  return {
+    kind: 'person',
+    workspaceMembers: { some: { workspaceId: channel.workspaceId } },
+  };
+}
 
 /**
  * Twenty parallel posts to one channel queue on its row lock, each holding a
@@ -118,6 +156,7 @@ export class ChatMessageService {
     private readonly notifications: NotificationService,
     private readonly documentRefs: ChatDocumentRefService,
     private readonly agentTasks: ChatAgentTaskTrigger,
+    private readonly presence: ChatPresenceService,
   ) {}
 
   /**
@@ -165,9 +204,16 @@ export class ChatMessageService {
       if (earlier) return replayed(earlier);
     }
     if (!canPost(ctx)) throw new ConflictException('Channel is archived');
-    const body = await this.canonicalBody(data.body, channel);
-
     const threadRootId = data.threadRootId ?? null;
+    const body = await this.canonicalBody(data.body, channel, {
+      mode: 'post',
+      authorId: userId,
+      threadRootId,
+      alsoInChannel: threadRootId !== null && data.alsoInChannel === true,
+      apiKeyId: data.apiKeyId ?? null,
+    });
+    const broadcasts = broadcastsIn(body);
+
     if (threadRootId !== null) {
       const root = await this.prisma.chatMessage.findUnique({
         where: { id: threadRootId },
@@ -196,6 +242,17 @@ export class ChatMessageService {
         throw new ConflictException('Channel is archived');
       }
       const seq = allocated[0].lastSeq;
+      // Under the channel's row lock, so concurrent posts on any replica
+      // serialize here; the throw rolls the `lastSeq` bump back.
+      if (broadcasts.size > 0) {
+        const sent = await recentBroadcastCount(tx, channelId, userId, seq);
+        if (sent >= BROADCAST_RATE_LIMIT) {
+          throw broadcastRateLimited(
+            channel.name,
+            broadcasts.has('channel') ? 'channel' : 'here',
+          );
+        }
+      }
 
       const message = await tx.chatMessage.create({
         data: {
@@ -376,7 +433,14 @@ export class ChatMessageService {
       messageId,
       workspaceIdOrSlug,
     );
-    const text = await this.canonicalBody(body, channel);
+    const text = await this.canonicalBody(body, channel, {
+      mode: 'edit',
+      authorId: userId,
+      threadRootId: message.threadRootId,
+      alsoInChannel: message.alsoInChannel,
+      apiKeyId: null,
+      stored: message.body,
+    });
     // `deletedAt: null` in the write itself: a delete that commits after
     // `ownMessage` read the row must not have its cleared body written back.
     const { count } = await this.prisma.chatMessage.updateMany({
@@ -543,6 +607,7 @@ export class ChatMessageService {
   private async canonicalBody(
     raw: string,
     channel: ChatChannel,
+    origin: BroadcastOrigin,
   ): Promise<string> {
     const ids = [
       ...new Set(
@@ -566,11 +631,79 @@ export class ChatMessageService {
             select: { id: true, username: true },
           });
     const names = new Map(users.map((u) => [String(u.id), u.username]));
+    // A broadcast stays a token only where `mayBroadcast` allows it, under
+    // its fixed name; anywhere else it flattens like an unresolved mention.
+    for (const kind of await this.allowedBroadcasts(raw, channel, origin)) {
+      names.set(BROADCAST_IDS[kind], kind);
+    }
     const body = canonicalMentions(raw, names);
     if (body === null) {
       throw new BadRequestException('Message body has malformed mentions');
     }
     return checkBody(body);
+  }
+
+  /**
+   * The broadcasts `raw` asks for that `mayBroadcast` allows. The facts it
+   * needs cost two queries, so they are read only for a body that asks.
+   */
+  private async allowedBroadcasts(
+    raw: string,
+    channel: ChatChannel,
+    origin: BroadcastOrigin,
+  ): Promise<BroadcastKind[]> {
+    const requested = [...broadcastsIn(raw)];
+    if (requested.length === 0) return [];
+    if (channel.kind !== 'public' && channel.kind !== 'private') return [];
+    const [author, personMembers] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: origin.authorId },
+        select: { kind: true },
+      }),
+      this.prisma.chatChannelMember.count({
+        where: { channelId: channel.id, user: personInWorkspace(channel) },
+      }),
+    ]);
+    const ctx: BroadcastContext = {
+      kind: channel.kind as ChannelKind,
+      threadRootId: origin.threadRootId,
+      alsoInChannel: origin.alsoInChannel,
+      authorKind: (author?.kind ?? 'bot') as UserKind,
+      apiKeyId: origin.apiKeyId,
+      mode: origin.mode,
+      stored: broadcastsIn(origin.stored ?? ''),
+      personMembers,
+    };
+    return requested.filter((kind) => mayBroadcast(ctx, kind));
+  }
+
+  /**
+   * Who a broadcast in a stored body reaches (chat-presence.md §
+   * Notification fan-out): `@channel` every person member of the channel
+   * who is still a workspace member, `@here` those of them active right now,
+   * the author never. Bots are never recipients. The stored body holds a
+   * token only where `mayBroadcast` allowed it, so detection is enough.
+   */
+  private async broadcastRecipients(
+    body: string,
+    channel: ChatChannel,
+    actorId: number,
+  ): Promise<number[]> {
+    const broadcasts = broadcastsIn(body);
+    if (broadcasts.size === 0) return [];
+    const rows = await this.prisma.chatChannelMember.findMany({
+      where: {
+        channelId: channel.id,
+        userId: { not: actorId },
+        user: personInWorkspace(channel),
+      },
+      select: { userId: true },
+      take: BROADCAST_MAX_RECIPIENTS,
+    });
+    const everyone = rows.map((r) => r.userId);
+    if (broadcasts.has('channel')) return everyone;
+    const active = await this.presence.activeAmong(everyone);
+    return everyone.filter((id) => active.has(id));
   }
 
   /**
@@ -597,16 +730,27 @@ export class ChatMessageService {
         ctx,
         actorId,
       );
-      if (mentioned.length > 0) {
+      const broadcast = await this.broadcastRecipients(
+        message.body,
+        channel,
+        actorId,
+      );
+      if (mentioned.length > 0 || broadcast.length > 0) {
         await this.notifications.createChatMention({
           workspaceId: channel.workspaceId,
           actorId,
           channelId: channel.id,
           messageId: message.id,
           threadRootId: message.threadRootId,
-          recipients,
+          // The direct mentions keep their own cap; a person both named
+          // and broadcast to gets one row (the unique key absorbs it).
+          recipients:
+            broadcast.length > 0
+              ? [...recipients.slice(0, MAX_RECIPIENTS), ...broadcast]
+              : recipients,
           // Raw body: the service flattens mention tokens and sanitizes.
           preview: message.body,
+          broadcast: broadcast.length > 0,
         });
       }
       if (message.threadRootId !== null) {
@@ -617,7 +761,8 @@ export class ChatMessageService {
           messageId: message.id,
           threadRootId: message.threadRootId,
           preview: message.body,
-          excludeUserIds: mentioned,
+          // One message, one row: a broadcast's recipients got a mention.
+          excludeUserIds: [...mentioned, ...broadcast],
         });
       }
     } catch (err) {
@@ -657,6 +802,9 @@ export class ChatMessageService {
         threadRootId: message.threadRootId,
         recipients,
         preview: message.body,
+        // An edit that keeps its broadcast keeps every row it created;
+        // one that removes it retracts all but the direct mentions.
+        ...(broadcastsIn(message.body).size > 0 && { keepExisting: true }),
       });
     } catch (err) {
       // The class and code only: the failed call carried the body as preview.
