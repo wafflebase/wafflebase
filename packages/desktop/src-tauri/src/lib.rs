@@ -970,7 +970,8 @@ mod tests {
             serde_json::from_str(include_str!("../tauri.ios.conf.json")).unwrap();
         assert_eq!(ios["identifier"], "io.wafflebase.app");
 
-        let project = include_str!("../gen/apple/project.yml");
+        // A Windows checkout gives these files CRLF line endings.
+        let project = include_str!("../gen/apple/project.yml").replace("\r\n", "\n");
         assert!(project.contains("bundleIdPrefix: io.wafflebase.app\n"));
         assert!(project.contains("PRODUCT_BUNDLE_IDENTIFIER: io.wafflebase.app\n"));
         let pbxproj = include_str!("../gen/apple/wafflebase-desktop.xcodeproj/project.pbxproj");

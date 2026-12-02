@@ -465,10 +465,13 @@ mod tests {
     #[test]
     fn the_ios_app_is_entitled_to_push() {
         let entitlement = "<key>aps-environment</key>\n\t<string>development</string>";
+        // A Windows checkout gives these files CRLF line endings.
         let entitlements =
-            include_str!("../gen/apple/wafflebase-desktop_iOS/wafflebase-desktop_iOS.entitlements");
+            include_str!("../gen/apple/wafflebase-desktop_iOS/wafflebase-desktop_iOS.entitlements")
+                .replace("\r\n", "\n");
         assert!(entitlements.contains(entitlement), "{entitlements}");
         assert!(include_str!("../gen/apple/project.yml")
+            .replace("\r\n", "\n")
             .contains("properties:\n        aps-environment: development"));
     }
 
