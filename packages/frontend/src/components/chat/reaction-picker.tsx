@@ -30,6 +30,13 @@ interface ReactionPickerProps {
   coarse: boolean;
   /** What a popover hangs from. */
   children: ReactNode;
+  /** The surface's name; "Insert emoji" when opened from a text box. */
+  label?: string;
+  /**
+   * Give focus back to whatever had it on open (the default). A text box's
+   * ☺ passes false and puts the caret back itself.
+   */
+  returnFocus?: boolean;
 }
 
 /**
@@ -64,6 +71,8 @@ export function ReactionPicker({
   onPick,
   coarse,
   children,
+  label = 'Add reaction',
+  returnFocus = true,
 }: ReactionPickerProps) {
   // Whatever had focus when the picker opened gets it back on close: the
   // Add-reaction button, the row (R), or the composer (Mod+Shift+\).
@@ -74,6 +83,10 @@ export function ReactionPicker({
   const restore = (e: Event) => {
     const el = opener.current;
     opener.current = null;
+    if (!returnFocus) {
+      e.preventDefault();
+      return;
+    }
     if (el && el.isConnected) {
       e.preventDefault();
       el.focus({ preventScroll: true });
@@ -103,7 +116,7 @@ export function ReactionPicker({
             onCloseAutoFocus={restore}
             className="h-[70dvh] max-h-[70dvh] gap-0 overflow-hidden rounded-t-xl p-0 pt-12 pb-[env(safe-area-inset-bottom)]"
           >
-            <SheetTitle className="sr-only">Add reaction</SheetTitle>
+            <SheetTitle className="sr-only">{label}</SheetTitle>
             <SheetDescription className="sr-only">
               Search or pick an emoji
             </SheetDescription>
@@ -119,7 +132,7 @@ export function ReactionPicker({
       <PopoverContent
         align="end"
         collisionPadding={16}
-        aria-label="Add reaction"
+        aria-label={label}
         onOpenAutoFocus={remember}
         onCloseAutoFocus={restore}
         className="h-[360px] w-[352px] max-w-[calc(100vw-32px)] overflow-hidden p-0"

@@ -92,3 +92,5 @@ export function emojiFromCode(code: string): string | null {
   }
   return String.fromCodePoint(...points);
 }
+
+export * from './shortcodes';

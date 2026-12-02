@@ -375,6 +375,25 @@ describeDb('Chat reactions integration', () => {
     expect(recent).not.toContain(many[0]);
   });
 
+  it('counts sent emoji in recents, last in a body newest', async () => {
+    const { owner, channel, message } = await scene();
+    await reactions.add(owner.id, message.id, THUMBS);
+
+    const sent = await messages.post(owner.id, channel.id, {
+      body: 'ship 🎉 then 🚀 `🐛 in code`',
+    });
+    expect(await reactions.recents(owner.id)).toEqual(['🚀', '🎉', THUMBS]);
+
+    // An edit counts only what it adds.
+    await messages.edit(owner.id, sent.id, 'ship 🎉 then 🚀 and ❤️');
+    expect(await reactions.recents(owner.id)).toEqual([
+      HEART,
+      '🚀',
+      '🎉',
+      THUMBS,
+    ]);
+  });
+
   it('removes a deleted user’s reactions', async () => {
     const { peer, message } = await scene();
     await reactions.add(peer.id, message.id, THUMBS);

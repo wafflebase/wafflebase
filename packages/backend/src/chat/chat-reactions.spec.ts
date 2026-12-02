@@ -10,8 +10,10 @@ import { ChatChannelService } from './chat-channel.service';
 import {
   ChatReactionService,
   MAX_REACTION_KINDS,
+  MAX_SENT_EMOJI,
   ParseEmojiCodePipe,
   reactionSummaries,
+  recordSentEmoji,
 } from './chat-reactions';
 
 const ME = 1;
@@ -342,5 +344,64 @@ describe('reactionSummaries', () => {
     const sql = sqlOf(prisma.$queryRaw.mock.calls[0]);
     expect(sql).toContain('[1:5]');
     expect(sql).toContain('ORDER BY r."messageId", min(r."createdAt")');
+  });
+});
+
+describe('recordSentEmoji', () => {
+  function prismaFor() {
+    const tx = { $executeRaw: jest.fn().mockResolvedValue(1) };
+    const prisma = {
+      $transaction: jest.fn((cb: (t: typeof tx) => unknown) => cb(tx)),
+    };
+    return { prisma, tx };
+  }
+  const record = (prisma: unknown, body: string, previous?: string) =>
+    recordSentEmoji(prisma as PrismaService, ME, body, previous);
+  /** The emoji array bound into the upsert. */
+  const bound = (tx: { $executeRaw: jest.Mock }) =>
+    (tx.$executeRaw.mock.calls[0] as unknown[]).slice(1).find(Array.isArray);
+
+  it('upserts the emoji a body holds, in order, then trims', async () => {
+    const { prisma, tx } = prismaFor();
+
+    await record(prisma, `ship it 🎉 ${THUMBS} 🎉`);
+
+    const writes = tx.$executeRaw.mock.calls.map(sqlOf);
+    expect(writes[0]).toContain('INSERT INTO "ChatEmojiRecent"');
+    expect(writes[0]).toContain('WITH ORDINALITY');
+    expect(bound(tx)).toEqual(['🎉', THUMBS]);
+    expect(writes[1]).toContain('DELETE FROM "ChatEmojiRecent"');
+  });
+
+  it('skips emoji inside code and ones the previous body had', async () => {
+    const { prisma, tx } = prismaFor();
+
+    await record(prisma, `${HEART} and \`🎉\` and ${THUMBS}`, `was ${HEART}`);
+
+    expect(bound(tx)).toEqual([THUMBS]);
+  });
+
+  it('writes nothing for a body without emoji', async () => {
+    const { prisma } = prismaFor();
+
+    await record(prisma, 'hi © 2026');
+
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('caps one message', async () => {
+    const { prisma, tx } = prismaFor();
+
+    await record(prisma, '😀😃😄😁😆😅🤣😂🙂🙃😉😊');
+
+    expect(bound(tx)).toHaveLength(MAX_SENT_EMOJI);
+  });
+
+  it('never fails the send', async () => {
+    const prisma = {
+      $transaction: jest.fn().mockRejectedValue(new Error('db down')),
+    };
+
+    await expect(record(prisma, THUMBS)).resolves.toBeUndefined();
   });
 });

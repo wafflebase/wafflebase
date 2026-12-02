@@ -9,10 +9,12 @@ import {
 import {
   buildEmojiIndex,
   emojiFromCode,
+  emojiInText,
   normalizeEmoji,
   type EmojiEntry,
   type EmojiIndex,
 } from '@wafflebase/core/emoji';
+import { maskChatCode } from '@wafflebase/core/chat-markdown';
 import { readFileSync } from 'fs';
 import { PrismaService } from '../database/prisma.service';
 import { canPost } from './chat-access';
@@ -137,6 +139,69 @@ export async function reactionSummaries(
   return out;
 }
 
+/** What a recents write runs on: the client or a transaction. */
+type RecentsWriter = Pick<PrismaService, '$executeRaw'>;
+
+/**
+ * Move `emojis` (distinct, canonical) to the front of the user's recents,
+ * the last one newest, and trim to `MAX_EMOJI_RECENTS`. `usedAt` is spaced
+ * a millisecond apart (the column's precision) so one message's emoji keep
+ * their order.
+ */
+async function touchEmojiRecents(
+  tx: RecentsWriter,
+  userId: number,
+  emojis: string[],
+): Promise<void> {
+  await tx.$executeRaw`
+    INSERT INTO "ChatEmojiRecent" ("userId", emoji, "usedAt")
+    SELECT ${userId}, t.emoji,
+           clock_timestamp() AT TIME ZONE 'UTC'
+             - (${emojis.length}::int - t.n) * interval '1 millisecond'
+    FROM unnest(${emojis}::text[]) WITH ORDINALITY AS t(emoji, n)
+    ON CONFLICT ("userId", emoji) DO UPDATE SET "usedAt" = EXCLUDED."usedAt"`;
+  await tx.$executeRaw`
+    DELETE FROM "ChatEmojiRecent"
+    WHERE "userId" = ${userId} AND emoji NOT IN (
+      SELECT emoji FROM "ChatEmojiRecent"
+      WHERE "userId" = ${userId}
+      ORDER BY "usedAt" DESC, emoji
+      LIMIT ${MAX_EMOJI_RECENTS})`;
+}
+
+/** Most emoji one sent message moves into recents. */
+export const MAX_SENT_EMOJI = 10;
+
+const recentsLogger = new Logger('ChatEmojiRecents');
+
+/**
+ * Sent emoji count as used (chat-reactions.md § Composer, R3): the emoji a
+ * posted or edited body holds go to the front of the author's recents, so
+ * "recently used" means reacted *or* sent. Code is skipped, as it is for
+ * mentions; an edit counts only what it added over `previous`. Best effort:
+ * the message is already stored, so a failure is logged, never thrown.
+ */
+export async function recordSentEmoji(
+  prisma: Pick<PrismaService, '$transaction'>,
+  userId: number,
+  body: string,
+  previous?: string,
+): Promise<void> {
+  const index = emojiIndex();
+  const had = new Set(
+    previous === undefined ? [] : emojiInText(maskChatCode(previous), index),
+  );
+  const emojis = emojiInText(maskChatCode(body), index)
+    .filter((e) => !had.has(e))
+    .slice(0, MAX_SENT_EMOJI);
+  if (emojis.length === 0) return;
+  try {
+    await prisma.$transaction((tx) => touchEmojiRecents(tx, userId, emojis));
+  } catch (err) {
+    recentsLogger.warn(`sent emoji recents failed for ${userId}: ${String(err)}`);
+  }
+}
+
 /**
  * Adding, removing and reading reactions. Access is the message's channel,
  * through `ChatChannelService.resolve`: unreadable is 404, archived is 409
@@ -187,17 +252,7 @@ export class ChatReactionService {
         INSERT INTO "ChatMessageReaction" ("messageId", emoji, "userId", "createdAt")
         VALUES (${messageId}, ${emoji}, ${userId}, clock_timestamp() AT TIME ZONE 'UTC')
         ON CONFLICT DO NOTHING`;
-      await tx.$executeRaw`
-        INSERT INTO "ChatEmojiRecent" ("userId", emoji, "usedAt")
-        VALUES (${userId}, ${emoji}, clock_timestamp() AT TIME ZONE 'UTC')
-        ON CONFLICT ("userId", emoji) DO UPDATE SET "usedAt" = EXCLUDED."usedAt"`;
-      await tx.$executeRaw`
-        DELETE FROM "ChatEmojiRecent"
-        WHERE "userId" = ${userId} AND emoji NOT IN (
-          SELECT emoji FROM "ChatEmojiRecent"
-          WHERE "userId" = ${userId}
-          ORDER BY "usedAt" DESC, emoji
-          LIMIT ${MAX_EMOJI_RECENTS})`;
+      await touchEmojiRecents(tx, userId, [emoji]);
       return inserted > 0;
     }, REACTION_TRANSACTION);
     if (written) await this.announce(target);

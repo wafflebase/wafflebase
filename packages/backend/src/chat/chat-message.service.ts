@@ -32,7 +32,7 @@ import { ChatAgentTaskTrigger } from './chat-agent-tasks';
 import { ChatBus } from './chat-bus';
 import { ChatChannelService } from './chat-channel.service';
 import { canonicalMentions } from './chat-mentions';
-import { reactionSummaries } from './chat-reactions';
+import { reactionSummaries, recordSentEmoji } from './chat-reactions';
 import { MAX_BODY_LENGTH } from './chat.dto';
 import {
   ChatDocumentRefService,
@@ -325,6 +325,7 @@ export class ChatMessageService {
 
     const dto = toDto(created);
     dto.refs = await this.documentRefs.sync(dto.id, channel, body);
+    await recordSentEmoji(this.prisma, userId, body);
     try {
       await this.bus.notifyMessage({
         t: 'msg',
@@ -610,6 +611,7 @@ export class ChatMessageService {
     // The re-read below carries the refs as stored: the new body's on
     // success, none after a failed sync (which clears them to match).
     await this.documentRefs.sync(messageId, channel, text);
+    await recordSentEmoji(this.prisma, userId, text, message.body);
     const updated = await this.prisma.chatMessage.findUniqueOrThrow({
       where: { id: messageId },
       include: MESSAGE_INCLUDE,
