@@ -10,10 +10,12 @@ import {
   IconDots,
   IconLink,
   IconMessageReply,
+  IconMoodSmile,
   IconPencil,
   IconTrash,
 } from "@tabler/icons-react";
 import { toast } from "sonner";
+import { chatPlainText } from "@wafflebase/core/chat-markdown";
 
 import type { ChatMessageDto } from "@/api/chat";
 import { CHAT_BODY_MAX } from "@/api/chat";
@@ -47,11 +49,21 @@ import { cn } from "@/lib/utils";
 import type { ChatLine } from "./chat-cache";
 import { formatShortTime, formatTime } from "./format-time";
 import type { MessageGroup } from "./group-messages";
+import { applyFormatKey, enterSends } from "./markdown-keys";
 import { MessageBody } from "./message-body";
+import {
+  HoverReactionButtons,
+  LineReactionChips,
+  LineReactionPicker,
+  SheetReactionRow,
+} from "./message-reactions";
+import { useLineReactions, type LineReactions } from "./use-line-reactions";
 import { mentionsUser, messageLink } from "./message-links";
 import { useDeleteMessage, useEditMessage } from "./use-chat";
 import { useLongPress } from "./use-long-press";
 import { useMentionAutocomplete } from "./use-mention-autocomplete";
+import { EmojiInsertButton } from "./emoji-insert-button";
+import { useShortcodeAutocomplete } from "./use-shortcode-autocomplete";
 import { ROW_ATTR } from "./use-roving-messages";
 
 const UNKNOWN_AUTHOR = "Deleted user";
@@ -82,6 +94,8 @@ export interface LineHost {
   /** Who the edit box can mention. */
   members?: MentionMember[];
   highlightId?: string | null;
+  /** The message a link landed on: `aria-current="location"` past the flash. */
+  currentId?: string | null;
   /** The roving tab stop: the one row (and its controls) Tab reaches. */
   activeId?: string | null;
   /** The message open for editing; the log owns it so ↑ can open one. */
@@ -92,6 +106,8 @@ export interface LineHost {
   onOpenThread?: (rootId: string) => void;
   onRetry?: (clientId: string) => void;
   onDiscard?: (clientId: string) => void;
+  /** The channel is archived: chips show, nothing new can be reacted. */
+  readOnly?: boolean;
 }
 
 interface GroupProps extends LineHost {
@@ -168,6 +184,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
     setSheetOpen(true);
   }, touchActions);
   const authorName = author?.username ?? UNKNOWN_AUTHOR;
+  const reactions = useLineReactions(message, workspaceId, !!host.readOnly);
   // A tap on the message itself, not on a link or button in it, selects the
   // row: focus lands on it and its "⋯" shows (`focus-within`).
   const selectOnTap = (e: MouseEvent<HTMLDivElement>) => {
@@ -193,6 +210,10 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
             : -1
       }
       aria-busy={local === "pending" || undefined}
+      aria-current={
+        host.currentId && host.currentId === message.id ? "location" : undefined
+      }
+      {...reactions.rowProps}
       {...longPress}
       onClick={touchActions ? selectOnTap : undefined}
       className={cn(
@@ -286,10 +307,12 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
               tabbable={active}
               refs={message.refs}
               channelId={message.channelId}
+              suffix={
+                message.editedAt && (
+                  <span className="text-xs text-muted-foreground">(edited)</span>
+                )
+              }
             />
-            {message.editedAt && (
-              <span className="text-xs text-muted-foreground">(edited)</span>
-            )}
             {local === "pending" && <span className="sr-only">Sending…</span>}
           </div>
         )}
@@ -365,6 +388,17 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
             </Button>
           </div>
         )}
+        {mode === "view" && (
+          <LineReactionChips
+            r={reactions}
+            message={message}
+            workspaceId={workspaceId}
+            me={me}
+            readOnly={!!host.readOnly}
+            coarse={coarse}
+            tabIndex={tabIndex}
+          />
+        )}
         {message.replyCount > 0 && onOpenThread && !message.threadRootId && (
           <button
             type="button"
@@ -401,8 +435,10 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
           onReply={canReply ? () => onOpenThread!(message.id) : undefined}
           onEdit={canAct ? () => setMode("edit") : undefined}
           onDelete={canAct ? () => setMode("confirm-delete") : undefined}
+          reactions={reactions}
         />
       )}
+      <LineReactionPicker r={reactions} coarse={coarse} />
       {!coarse && mode === "view" && hasActions && (
         <div
           className={cn(
@@ -410,6 +446,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
             "opacity-0 group-hover/message:opacity-100 group-focus-visible/message:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100",
           )}
         >
+          <HoverReactionButtons r={reactions} tabIndex={tabIndex} />
           {canReply && (
             <Button
               variant="ghost"
@@ -461,6 +498,20 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
                 <IconLink />
                 Copy link to message
               </DropdownMenuItem>
+              {reactions.hasReactions && (
+                <DropdownMenuItem
+                  // After the menu has closed and handed focus back, or
+                  // that focus move would dismiss the panel as it opens.
+                  onSelect={() =>
+                    setTimeout(() =>
+                      reactions.setReactorsFor(message.reactions![0].emoji),
+                    )
+                  }
+                >
+                  <IconMoodSmile />
+                  View reactions
+                </DropdownMenuItem>
+              )}
               {canAct && (
                 <>
                   <DropdownMenuSeparator />
@@ -501,6 +552,7 @@ interface TouchActionsProps {
   onReply?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
+  reactions?: LineReactions;
 }
 
 const SHEET_ITEM =
@@ -522,6 +574,7 @@ function TouchActions({
   onReply,
   onEdit,
   onDelete,
+  reactions,
 }: TouchActionsProps) {
   // Edit focuses its textarea and Reply navigates; the sheet must not hand
   // focus back to its trigger over either.
@@ -543,7 +596,7 @@ function TouchActions({
       "Link copied",
       "Couldn't copy the link.",
     );
-  const preview = mentionBodyToPlainText(message.body);
+  const preview = chatPlainText(message.body);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -582,6 +635,9 @@ function TouchActions({
             {preview}
           </SheetDescription>
         </div>
+        {reactions && (
+          <SheetReactionRow r={reactions} onDone={(then) => pick(then)()} />
+        )}
         <div className="flex flex-col">
           {onReply && (
             <button type="button" className={SHEET_ITEM} onClick={pick(onReply)}>
@@ -597,6 +653,20 @@ function TouchActions({
             <IconLink />
             Copy link to message
           </button>
+          {reactions?.hasReactions && message.reactions && (
+            <button
+              type="button"
+              className={SHEET_ITEM}
+              onClick={pick(() =>
+                setTimeout(() =>
+                  reactions.setReactorsFor(message.reactions![0].emoji),
+                ),
+              )}
+            >
+              <IconMoodSmile />
+              View reactions
+            </button>
+          )}
           {onEdit && (
             <button type="button" className={SHEET_ITEM} onClick={pick(onEdit)}>
               <IconPencil />
@@ -669,8 +739,11 @@ function EditBox({
   };
 
   // IME keystrokes and keys the mention list takes never reach this.
+  // Enter follows the composer's rule: a newline in an open code fence.
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (applyFormatKey(e, setText)) return;
     if (e.key === "Enter" && !e.shiftKey) {
+      if (!enterSends(e)) return;
       e.preventDefault();
       save();
     } else if (e.key === "Escape") {
@@ -686,6 +759,11 @@ function EditBox({
     onKeyDown,
     initialMentions: mentionsOf(message.body),
   });
+  const shortcode = useShortcodeAutocomplete({
+    textareaRef: ref,
+    onChange: setText,
+    inner: mention.inputProps,
+  });
   // Measured as sent: picked mentions expand into their tokens.
   const tooLong = mention.applyMentions(text).trim().length > CHAT_BODY_MAX;
 
@@ -700,9 +778,10 @@ function EditBox({
           data-chat-edit=""
           aria-invalid={tooLong || undefined}
           className="min-h-16 resize-none"
-          {...mention.inputProps}
+          {...shortcode.inputProps}
         />
         {mention.listbox}
+        {shortcode.listbox}
       </div>
       <div className="flex items-center gap-2">
         <Button
@@ -721,6 +800,11 @@ function EditBox({
         <span className="whitespace-nowrap text-xs text-muted-foreground @max-xs/edit:hidden">
           Enter to save · Esc to cancel
         </span>
+        <EmojiInsertButton
+          textareaRef={ref}
+          onChange={setText}
+          className="ml-auto"
+        />
       </div>
     </div>
   );

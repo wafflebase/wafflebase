@@ -12,8 +12,10 @@ import { chatKeys, withPending } from "./chat-cache";
 import { Composer } from "./composer";
 import { groupMessages, lastOwnMessage } from "./group-messages";
 import { MessageGroupView } from "./message-item";
+import { useReactToLastShortcut } from "./react-shortcut";
 import { useArrivalAnnouncement } from "./use-arrival-announcement";
 import { useFlashMessage } from "./use-flash-message";
+import { useTooFarNotice } from "./use-too-far-notice";
 import {
   useChannels,
   useJoinChannel,
@@ -23,6 +25,9 @@ import {
 } from "./use-chat";
 import { useRovingMessages } from "./use-roving-messages";
 import { useMentionableMembers } from "./use-mentionable-members";
+import { TypingIndicator } from "./typing-indicator";
+import { useComposerBroadcast } from "./use-broadcast";
+import { useTypingSignal } from "./use-typing";
 import { dmBotIds } from "@/app/workspaces/bots/bot-status";
 
 /** Within this of the end still counts as reading the newest reply. */
@@ -34,6 +39,8 @@ interface ThreadViewProps {
   rootId: string;
   /** A reply to scroll to and highlight (a deep link). */
   highlightMessageId?: string | null;
+  /** That reply's `seq`, when known: opening reads back far enough to load it. */
+  targetSeq?: number | null;
 }
 
 /**
@@ -47,6 +54,7 @@ export function ThreadView({
   channelId,
   rootId,
   highlightMessageId,
+  targetSeq,
 }: ThreadViewProps) {
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
   const meId = me?.id ?? -1;
@@ -54,11 +62,16 @@ export function ThreadView({
   const channel = channels?.find((c) => c.id === channelId);
   const members = useMentionableMembers(workspaceId, channel, me?.id);
   const addressedBots = dmBotIds(channel);
-  const thread = useThreadMessages(workspaceId, channelId, rootId);
+  const thread = useThreadMessages(workspaceId, channelId, rootId, targetSeq);
   const pending = usePendingMessages(channelId, rootId);
   const sender = useSendMessage(workspaceId, channelId);
   const join = useJoinChannel(workspaceId);
   const [alsoInChannel, setAlsoInChannel] = useState(false);
+  const broadcast = useComposerBroadcast(workspaceId, channel, me?.id, {
+    thread: true,
+    alsoInChannel,
+  });
+  const onType = useTypingSignal(workspaceId, channelId, rootId);
 
   // The root normally sits in the channel's cache (observed here, never
   // fetched — the conversation owns that query) or in a thread page that
@@ -104,6 +117,14 @@ export function ThreadView({
   const present =
     !!highlightMessageId && replies.some((m) => m.id === highlightMessageId);
   const flashing = useFlashMessage(highlightMessageId, present);
+  useTooFarNotice(
+    !!highlightMessageId &&
+      targetSeq != null &&
+      !thread.isLoading &&
+      !present &&
+      thread.hasOlder &&
+      (thread.data?.[0]?.seq ?? -Infinity) > targetSeq,
+  );
 
   // A thread opens at its root, as Slack's does: the root is the context
   // every reply answers. A deep link instead scrolls its reply into view
@@ -168,6 +189,7 @@ export function ThreadView({
     [root, display],
   );
   const roving = useRovingMessages(scrollRef, ids);
+  useReactToLastShortcut(composerRef, scrollRef);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const editFromComposer = useRef(false);
@@ -202,6 +224,7 @@ export function ThreadView({
     onEditDone: endEdit,
     onRetry: retrySend,
     onDiscard: sender.discard,
+    readOnly: !!channel?.archived,
   };
 
   const refreshFailed = !!thread.error && !!thread.data?.length;
@@ -335,6 +358,12 @@ export function ThreadView({
           ref={composerRef}
           className="border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         >
+          <TypingIndicator
+            workspaceId={workspaceId}
+            channelId={channelId}
+            threadRootId={rootId}
+            className="-mt-2 mb-1"
+          />
           <Composer
             channelId={`${channelId}:thread:${rootId}`}
             userId={me?.id}
@@ -343,6 +372,9 @@ export function ThreadView({
             members={members}
             addressedBots={addressedBots}
             placeholder="Reply…"
+            workspaceId={workspaceId}
+            broadcast={broadcast}
+            onType={onType}
             autoFocus
             disabledReason={
               channel?.archived

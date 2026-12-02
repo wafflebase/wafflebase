@@ -8,7 +8,15 @@ import { ChatDocumentRefService } from './chat-document-refs';
 import { ChatController } from './chat.controller';
 import { ChatHub } from './chat-hub';
 import { ChatMessageService } from './chat-message.service';
+import {
+  ChatEmojiController,
+  ChatReactionController,
+} from './chat-reactions.controller';
+import { ChatReactionService } from './chat-reactions';
 import { ChatStreamController } from './chat-stream.controller';
+import { ChatLiveController } from './chat-live.controller';
+import { ChatPresenceService } from './chat-presence.service';
+import { ChatTypingService } from './chat-typing';
 
 /**
  * Workspace chat. Deliberately does **not** import `WorkspaceModule`: the
@@ -24,7 +32,13 @@ import { ChatStreamController } from './chat-stream.controller';
  */
 @Module({
   imports: [NotificationModule],
-  controllers: [ChatController, ChatStreamController],
+  controllers: [
+    ChatController,
+    ChatStreamController,
+    ChatLiveController,
+    ChatReactionController,
+    ChatEmojiController,
+  ],
   providers: [
     ChatAgentTaskTrigger,
     ChatBus,
@@ -32,6 +46,9 @@ import { ChatStreamController } from './chat-stream.controller';
     ChatChannelService,
     ChatDocumentRefService,
     ChatMessageService,
+    ChatPresenceService,
+    ChatTypingService,
+    ChatReactionService,
     PrismaService,
   ],
   exports: [ChatChannelService, ChatMessageService],

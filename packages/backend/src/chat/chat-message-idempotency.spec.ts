@@ -7,6 +7,7 @@ import { ChatBus } from './chat-bus';
 import { ChatChannelService } from './chat-channel.service';
 import { ChatDocumentRefService } from './chat-document-refs';
 import { ChatMessageService } from './chat-message.service';
+import { ChatPresenceService } from './chat-presence.service';
 
 const AUTHOR = 1;
 
@@ -71,6 +72,7 @@ function setup() {
   };
   const documentRefs = { sync: jest.fn().mockResolvedValue([]) };
   const agentTasks = { onPosted: jest.fn().mockResolvedValue(undefined) };
+  const presence = { activeAmong: jest.fn().mockResolvedValue(new Set()) };
   const service = new ChatMessageService(
     prisma as unknown as PrismaService,
     channels as unknown as ChatChannelService,
@@ -78,6 +80,7 @@ function setup() {
     notifications as unknown as NotificationService,
     documentRefs as unknown as ChatDocumentRefService,
     agentTasks as unknown as ChatAgentTaskTrigger,
+    presence as unknown as ChatPresenceService,
   );
   return { service, prisma, tx, bus, notifications };
 }

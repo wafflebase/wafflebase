@@ -1,5 +1,6 @@
 import type { ChatDocumentAnchor } from "@wafflebase/core/document-link";
 import { fetchWithAuth } from "./auth";
+import { throwIfBroadcastLimited } from "./chat-live";
 import { assertOk } from "./http-error";
 import { seg } from "./url";
 
@@ -83,6 +84,24 @@ export interface ChatMessageDto {
    * this client has not had back from the server yet (an optimistic send).
    */
   refs?: ChatDocumentRefDto[];
+  /**
+   * Reactions, in order of each emoji's first reaction (docs/design/
+   * chat-reactions.md). `undefined` — not `[]` — means a backend from
+   * before reactions: the UI then offers none, so it never calls a route that
+   * would 404.
+   */
+  reactions?: ChatReactionDto[];
+}
+
+/** One emoji's reactions on a message, as the caller sees them. */
+export interface ChatReactionDto {
+  /** The canonical sequence, e.g. "👍🏽". */
+  emoji: string;
+  count: number;
+  /** Whether the caller is among them. */
+  me: boolean;
+  /** The first few who reacted, oldest first (at most 5). */
+  users: ChatUserSummary[];
 }
 
 /**
@@ -142,6 +161,17 @@ export interface StreamUpdateEvent {
 export interface StreamChannelEvent {
   workspaceId: string;
   channelId: string;
+}
+
+/**
+ * The `reaction` event of `GET /chat/stream`: a message's reactions
+ * changed. Ids only; the client refetches the summary.
+ */
+export interface StreamReactionEvent {
+  workspaceId: string;
+  channelId: string;
+  messageId: string;
+  threadRootId: string | null;
 }
 
 /** One page of messages, as the server sizes it. */
@@ -297,6 +327,54 @@ export async function fetchMessages(
   return res.json();
 }
 
+/** `GET …/channels/:cid/context`; mirrors `ChatContextDto` in the backend. */
+export interface ChatContextDto {
+  /** Ascending `seq`: the channel's flow, or the one thread asked for. */
+  messages: ChatMessageDto[];
+  /** Null only for an `at` / `around` past the last message (the newest page). */
+  anchor: {
+    /** The row the window is centred on; always in `messages`. */
+    messageId: string;
+    /** Set when `message` named a thread-only reply: open this thread. */
+    threadRootId: string | null;
+    /** The named message's own `seq` (the reply's, for a thread reply). */
+    targetSeq: number | null;
+  } | null;
+  hasOlder: boolean;
+  hasNewer: boolean;
+}
+
+/**
+ * A window of a channel around exactly one anchor: a message, a `seq`
+ * position, or an instant. Null when the message is not found — unknown,
+ * in another channel, or (behind an older backend) a route that is not
+ * there yet: every 404 lands the reader on the tail.
+ */
+export async function fetchContext(
+  workspaceId: string,
+  channelId: string,
+  opts: {
+    message?: string;
+    around?: number;
+    at?: Date;
+    thread?: string;
+    limit?: number;
+  },
+): Promise<ChatContextDto | null> {
+  const url = new URL(`${channelBase(workspaceId, channelId)}/context`);
+  if (opts.message !== undefined) url.searchParams.set("message", opts.message);
+  if (opts.around !== undefined) {
+    url.searchParams.set("around", String(opts.around));
+  }
+  if (opts.at !== undefined) url.searchParams.set("at", opts.at.toISOString());
+  if (opts.thread) url.searchParams.set("thread", opts.thread);
+  if (opts.limit !== undefined) url.searchParams.set("limit", String(opts.limit));
+  const res = await fetchWithAuth(url.toString());
+  if (res.status === 404) return null;
+  await assertOk(res, "Couldn't load messages");
+  return res.json();
+}
+
 /**
  * Whether this backend takes a post's `clientId`. The frontend ships on merge
  * while the backend is deployed later, and a backend from before `clientId`
@@ -371,6 +449,7 @@ export async function postMessage(
     serverTakesClientId = false;
     res = await fetchWithAuth(url, json("POST", rest));
   }
+  await throwIfBroadcastLimited(res);
   await assertOk(res, "Couldn't send the message", {
     statusMessages: {
       409: "This channel is archived, so it no longer takes messages.",

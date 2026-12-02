@@ -785,6 +785,17 @@ describe('NotificationService', () => {
       ]);
     });
 
+    it('drops markdown from the preview', async () => {
+      await service.createChatMention(
+        mention({
+          preview:
+            '## Plan\n*ship* `npm i` @[bob](2)\n- [docs](https://x.test)',
+        }),
+      );
+
+      expect(insertedRows()[0].preview).toBe('Plan ship npm i @bob • docs');
+    });
+
     it('notifies every authorized recipient, as in a group DM', async () => {
       await service.createChatMention(mention({ recipients: [2, 3] }));
 
@@ -958,6 +969,81 @@ describe('NotificationService', () => {
       const result = await service.createChatThreadReply(reply());
 
       expect(result).toEqual({ created: 0 });
+    });
+  });
+
+  describe('broadcasts and the bell bus (chat-presence.md)', () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => i + 2);
+    function mention(over: Partial<Record<string, unknown>> = {}) {
+      return {
+        workspaceId: WORKSPACE,
+        actorId: 1,
+        channelId: 'ch-1',
+        messageId: 'msg-1',
+        threadRootId: null,
+        recipients: many(1200),
+        preview: '@[channel](!channel) hello',
+        ...over,
+      } as Parameters<NotificationService['createChatMention']>[0];
+    }
+
+    beforeEach(() => {
+      prisma.workspaceMember.findMany.mockResolvedValue(members(...many(1200)));
+    });
+
+    it('caps a hand-written list at 20 but a broadcast at 1,000, in chunks', async () => {
+      await service.createChatMention(mention({ recipients: many(30) }));
+      const direct = prisma.notification.createManyAndReturn.mock.calls[0] as [
+        { data: unknown[] },
+      ];
+      expect(direct[0].data).toHaveLength(20);
+
+      prisma.notification.createManyAndReturn.mockClear();
+      await service.createChatMention(mention({ broadcast: true }));
+      const sizes = (
+        prisma.notification.createManyAndReturn.mock.calls as [{ data: unknown[] }][]
+      ).map(([arg]) => arg.data.length);
+      expect(sizes).toEqual([500, 500]);
+    });
+
+    it('keeps every row of an edit that keeps its broadcast', async () => {
+      await service.syncChatMessage({
+        ...mention({ recipients: [] }),
+        keepExisting: true,
+      });
+      expect(prisma.notification.findMany).not.toHaveBeenCalled();
+      expect(prisma.notification.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('announces changed badges to the other replicas and refreshes on theirs', async () => {
+      const announce = jest.fn().mockResolvedValue(undefined);
+      const { Subject } = jest.requireActual<typeof import('rxjs')>('rxjs');
+      const changed = new Subject<number[]>();
+      const bus = { announce, changed$: changed };
+      const withBus = new NotificationService(
+        prisma as unknown as PrismaService,
+        hub,
+        push as unknown as PushService,
+        bus as never,
+      );
+      withBus.onModuleInit();
+
+      await withBus.createChatMention(mention({ recipients: [2, 3] }));
+      expect(announce).toHaveBeenCalledWith([2, 3]);
+      await withBus.markRead(2);
+      expect(announce).toHaveBeenLastCalledWith([2]);
+
+      // A NOTIFY from another replica pushes a summary to a local subscriber
+      // only.
+      const seen: unknown[] = [];
+      const sub = hub.subscribe(3).subscribe((s) => seen.push(s));
+      prisma.notification.count.mockClear();
+      changed.next([3, 4]);
+      await new Promise((r) => setImmediate(r));
+      expect(seen).toHaveLength(1);
+      expect(prisma.notification.count).toHaveBeenCalledTimes(1);
+      sub.unsubscribe();
+      withBus.onModuleDestroy();
     });
   });
 });

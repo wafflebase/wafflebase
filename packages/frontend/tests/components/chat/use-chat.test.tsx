@@ -3,7 +3,14 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatMessageDto } from "@/api/chat";
-import { useThreadMessages } from "@/components/chat/use-chat";
+import {
+  useChannelMessages,
+  useThreadMessages,
+} from "@/components/chat/use-chat";
+import {
+  useConversationWindow,
+  type LandingRequest,
+} from "@/components/chat/use-conversation-window";
 
 const PAGE = 50;
 
@@ -34,7 +41,8 @@ const fetchMessagesSpy = vi.fn(
   async (
     _w: string,
     _c: string,
-    opts: { before?: number; after?: number; thread?: string },
+    // A channel's first page passes no options.
+    opts: { before?: number; after?: number; thread?: string } = {},
   ): Promise<ChatMessageDto[]> => {
     const rows = thread.filter(
       (m) =>
@@ -45,8 +53,11 @@ const fetchMessagesSpy = vi.fn(
   },
 );
 
+const fetchContextSpy = vi.fn();
+
 vi.mock("@/api/chat", () => ({
   CHAT_PAGE_SIZE: 50,
+  fetchContext: (...args: unknown[]) => fetchContextSpy(...args),
   fetchMessages: (
     w: string,
     c: string,
@@ -138,5 +149,68 @@ describe("useThreadMessages", () => {
       thread.map((m) => m.seq),
     );
     expect(result.current.hasOlder).toBe(false);
+  });
+});
+
+describe("folding a window into the channel tail", () => {
+  /** A channel of 200 top-level messages; its tail is the newest page. */
+  const channelOf = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ ...msg(i + 1), threadRootId: null }));
+
+  function renderChannel(request: LandingRequest) {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children);
+    return renderHook(
+      () => {
+        const tail = useChannelMessages("w1", "c1");
+        const view = useConversationWindow({
+          workspaceId: "w1",
+          channelId: "c1",
+          tail: tail.messages,
+          tailLoaded: !tail.isLoading,
+          request,
+        });
+        return { tail, view };
+      },
+      { wrapper },
+    );
+  }
+  const request: LandingRequest = {
+    kind: "message",
+    key: "k",
+    messageId: "m140",
+    focus: false,
+  };
+
+  it("keeps Load older when the folded window has more before it", async () => {
+    thread = channelOf(200);
+    fetchContextSpy.mockResolvedValue({
+      messages: thread.slice(129, 160),
+      anchor: { messageId: "m140", threadRootId: null, targetSeq: 140 },
+      hasOlder: true,
+      hasNewer: true,
+    });
+    const { result } = renderChannel(request);
+    await waitFor(() => expect(result.current.view.settledKey).toBe("k"));
+    expect(result.current.view.detached).toBe(false);
+    expect(result.current.tail.messages[0].seq).toBe(130);
+    expect(result.current.tail.hasOlder).toBe(true);
+  });
+
+  it("ends Load older when the folded window reaches the first message", async () => {
+    thread = channelOf(200);
+    fetchContextSpy.mockResolvedValue({
+      messages: thread.slice(0, 160),
+      anchor: { messageId: "m140", threadRootId: null, targetSeq: 140 },
+      hasOlder: false,
+      hasNewer: true,
+    });
+    const { result } = renderChannel(request);
+    await waitFor(() => expect(result.current.view.settledKey).toBe("k"));
+    expect(result.current.tail.messages[0].seq).toBe(1);
+    expect(result.current.tail.hasOlder).toBe(false);
   });
 });

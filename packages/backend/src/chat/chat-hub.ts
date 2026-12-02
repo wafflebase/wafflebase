@@ -41,6 +41,7 @@ const MEMBER_LOAD_ATTEMPTS = 3;
 export const CHANNEL_CACHE_MAX = 10_000;
 
 type CachedSet = { set: Set<number>; loadedAt: number };
+type CachedWorkspaces = { ids: string[]; loadedAt: number };
 type CachedChannel = {
   kind: ChannelKind;
   workspaceId: string;
@@ -79,6 +80,8 @@ export class ChatHub implements OnModuleInit, OnModuleDestroy {
   private readonly members = new Map<string, CachedSet>();
   private readonly workspaceMembers = new Map<string, CachedSet>();
   private readonly channels = new Map<string, CachedChannel>();
+  /** Each user's workspaces, for routing `prs` (chat-presence.md). */
+  private readonly workspacesOfUser = new Map<number, CachedWorkspaces>();
   /** Bumped by every reset, so a load that straddles one is not trusted. */
   private generation = 0;
   private subscription: Subscription | null = null;
@@ -97,7 +100,7 @@ export class ChatHub implements OnModuleInit, OnModuleDestroy {
         concatMap((event) =>
           this.route(event).catch((err: unknown) => {
             this.logger.warn(
-              `chat event routing failed for ${event.c}: ${String(err)}`,
+              `chat event routing failed for ${'c' in event ? event.c : event.t}: ${String(err)}`,
             );
           }),
         ),
@@ -148,6 +151,7 @@ export class ChatHub implements OnModuleInit, OnModuleDestroy {
     this.members.clear();
     this.workspaceMembers.clear();
     this.channels.clear();
+    this.workspacesOfUser.clear();
     for (const set of this.subscribers.values()) {
       for (const subject of set) subject.next({ t: 'ready' });
     }
@@ -158,6 +162,7 @@ export class ChatHub implements OnModuleInit, OnModuleDestroy {
       this.members.delete(event.c);
       this.channels.delete(event.c);
       this.workspaceMembers.clear();
+      this.workspacesOfUser.clear();
       return;
     }
     // A channel's metadata changed: route this event, and those after it, by
@@ -165,6 +170,8 @@ export class ChatHub implements OnModuleInit, OnModuleDestroy {
     if (event.t === 'chn') this.channels.delete(event.c);
     // An idle replica has nobody to deliver to; skip the database.
     if (this.subscribers.size === 0) return;
+    if (event.t === 'prs') return this.routePresence(event);
+    if (event.t === 'typ') return this.routeTyping(event);
 
     let members: Set<number>;
     try {
@@ -182,6 +189,84 @@ export class ChatHub implements OnModuleInit, OnModuleDestroy {
       if (!set) continue;
       for (const subject of set) subject.next(event);
     }
+  }
+
+  /**
+   * A typing frame goes to the channel's **members** connected here, never
+   * the typist: a public channel's previewers miss it, and in exchange a big
+   * workspace does not take a frame every few seconds per typist.
+   */
+  private async routeTyping(
+    event: Extract<ChatBusEvent, { t: 'typ' }>,
+  ): Promise<void> {
+    const channel = await this.channelOf(event.c);
+    if (!channel) return;
+    const members = await this.membersOf(event.c, channel.workspaceId);
+    for (const userId of members) {
+      if (userId === event.u) continue;
+      this.deliver(userId, event);
+    }
+  }
+
+  /**
+   * A presence frame goes once to every connected user who shares a
+   * workspace with its subject, the subject included (their other tabs show
+   * their own state). Nobody else learns it.
+   */
+  private async routePresence(
+    event: Extract<ChatBusEvent, { t: 'prs' }>,
+  ): Promise<void> {
+    const reached = new Set<number>();
+    for (const workspaceId of await this.workspacesOf(event.u)) {
+      const members = await this.workspaceMemberSet(workspaceId);
+      for (const userId of members) {
+        if (reached.has(userId) || !this.subscribers.has(userId)) continue;
+        reached.add(userId);
+        this.deliver(userId, event);
+      }
+    }
+  }
+
+  private deliver(userId: number, event: ChatHubEvent): void {
+    const set = this.subscribers.get(userId);
+    if (!set) return;
+    for (const subject of set) subject.next(event);
+  }
+
+  /** A user's workspaces, cached and reset-guarded like the member sets. */
+  private async workspacesOf(userId: number): Promise<string[]> {
+    const cached = this.workspacesOfUser.get(userId);
+    if (cached && Date.now() - cached.loadedAt < MEMBER_CACHE_TTL_MS) {
+      return cached.ids;
+    }
+    for (let attempt = 0; attempt < MEMBER_LOAD_ATTEMPTS; attempt += 1) {
+      const generation = this.generation;
+      const rows = await this.prisma.workspaceMember.findMany({
+        where: { userId },
+        select: { workspaceId: true },
+      });
+      if (generation !== this.generation) continue;
+      const ids = rows.map((row) => row.workspaceId);
+      if (this.workspacesOfUser.size >= CHANNEL_CACHE_MAX) {
+        this.workspacesOfUser.clear();
+      }
+      this.workspacesOfUser.set(userId, { ids, loadedAt: Date.now() });
+      return ids;
+    }
+    throw new Error(
+      `workspace load interrupted by ${MEMBER_LOAD_ATTEMPTS} resets`,
+    );
+  }
+
+  private workspaceMemberSet(workspaceId: string): Promise<Set<number>> {
+    return this.cachedLoad(this.workspaceMembers, workspaceId, async () =>
+      (
+        await this.prisma.workspaceMember.findMany({
+          where: { workspaceId },
+          select: { userId: true },
+        })
+      ).map((row) => row.userId),
+    );
   }
 
   /**

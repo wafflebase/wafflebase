@@ -6,6 +6,7 @@ import { ChatAgentTaskTrigger } from './chat-agent-tasks';
 import { ChatBus } from './chat-bus';
 import { ChatChannelService } from './chat-channel.service';
 import { ChatMessageService } from './chat-message.service';
+import { ChatPresenceService } from './chat-presence.service';
 import { ChatDocumentRefService } from './chat-document-refs';
 
 const AUTHOR = 1;
@@ -37,6 +38,12 @@ function setup(
     /** Who the mention lookup finds in the workspace / the channel. */
     workspaceMembers?: number[];
     channelMembers?: number[];
+    /** The author's `User.kind`, read only for a body with a broadcast. */
+    authorKind?: 'person' | 'bot';
+    /** The channel's person members, as `mayBroadcast` counts them. */
+    personMembers?: number;
+    /** Who `ChatPresenceService.activeAmong` reports active. */
+    active?: number[];
   } = {},
 ) {
   const {
@@ -54,6 +61,9 @@ function setup(
     users = [],
     workspaceMembers = [],
     channelMembers = [],
+    authorKind = 'person',
+    personMembers = 3,
+    active = [],
   } = opts;
   const channel = {
     id: 'c1',
@@ -100,6 +110,9 @@ function setup(
     },
     notification: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     chatDocumentRef: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    chatMessageReaction: {
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
   };
   const prisma = {
     chatMessage: {
@@ -113,6 +126,7 @@ function setup(
     },
     user: {
       findMany: jest.fn().mockResolvedValue(users),
+      findUnique: jest.fn().mockResolvedValue({ kind: authorKind }),
     },
     workspaceMember: {
       findMany: jest
@@ -123,8 +137,11 @@ function setup(
       findMany: jest
         .fn()
         .mockResolvedValue(channelMembers.map((userId) => ({ userId }))),
+      count: jest.fn().mockResolvedValue(personMembers),
     },
     $transaction: jest.fn((cb: (t: typeof tx) => unknown) => cb(tx)),
+    /** The reaction aggregate `toDtos` runs. */
+    $queryRaw: jest.fn().mockResolvedValue([]),
   };
   prisma.chatMessage.updateMany.mockImplementation(
     ({ data }: { data: { body: string } }) => {
@@ -147,6 +164,11 @@ function setup(
   };
   const documentRefs = { sync: jest.fn().mockResolvedValue([]) };
   const agentTasks = { onPosted: jest.fn().mockResolvedValue(undefined) };
+  const presence = {
+    activeAmong: jest.fn((ids: number[]) =>
+      Promise.resolve(new Set(ids.filter((id) => active.includes(id)))),
+    ),
+  };
   const service = new ChatMessageService(
     prisma as unknown as PrismaService,
     channels as unknown as ChatChannelService,
@@ -154,8 +176,9 @@ function setup(
     notifications as unknown as NotificationService,
     documentRefs as unknown as ChatDocumentRefService,
     agentTasks as unknown as ChatAgentTaskTrigger,
+    presence as unknown as ChatPresenceService,
   );
-  return { service, prisma, tx, notifications, agentTasks };
+  return { service, prisma, tx, notifications, agentTasks, presence };
 }
 
 describe('ChatMessageService', () => {
@@ -235,6 +258,14 @@ describe('ChatMessageService', () => {
       await service.remove(AUTHOR, 'm1');
       expect(tx.$executeRaw).not.toHaveBeenCalled();
       expect(tx.notification.deleteMany).toHaveBeenCalled();
+    });
+
+    it("deletes the message's reactions in its transaction", async () => {
+      const { service, tx } = setup();
+      await service.remove(AUTHOR, 'm1');
+      expect(tx.chatMessageReaction.deleteMany).toHaveBeenCalledWith({
+        where: { messageId: 'm1' },
+      });
     });
 
     it('a delete that lost the race is 404 and recounts nothing', async () => {
@@ -336,6 +367,26 @@ describe('ChatMessageService', () => {
       }
     });
 
+    it("answers with the message's reactions, so the chips survive", async () => {
+      const { service, prisma } = setup();
+      prisma.$queryRaw.mockResolvedValue([
+        { messageId: 'm1', emoji: '👍', count: 1, me: false, userIds: [2] },
+      ]);
+      prisma.user.findMany.mockResolvedValue([
+        { id: 2, username: 'bob', photo: null, kind: 'person' },
+      ]);
+      await expect(service.edit(AUTHOR, 'm1', 'x')).resolves.toMatchObject({
+        reactions: [
+          {
+            emoji: '👍',
+            count: 1,
+            me: false,
+            users: [{ id: 2, username: 'bob', photo: null, kind: 'person' }],
+          },
+        ],
+      });
+    });
+
     it('keeps the edit when the bell sync fails', async () => {
       const { service, notifications } = setup();
       notifications.syncChatMessage.mockRejectedValue(new Error('down'));
@@ -431,6 +482,209 @@ describe('ChatMessageService', () => {
         },
         select: { id: true, username: true },
       });
+    });
+  });
+
+  describe('broadcast mentions (chat-presence.md)', () => {
+    const storedBody = (tx: { chatMessage: { create: jest.Mock } }) =>
+      (tx.chatMessage.create.mock.calls[0] as [{ data: { body: string } }])[0]
+        .data.body;
+
+    it('keeps @channel from a person, under its fixed name', async () => {
+      const { service, tx } = setup();
+      await service.post(AUTHOR, 'c1', { body: 'hey @[ceo](!channel)' });
+      expect(storedBody(tx)).toBe('hey @[channel](!channel)');
+    });
+
+    it.each([
+      ['in a DM', { kind: 'dm' as const }, {}],
+      ['from a bot', { authorKind: 'bot' as const }, {}],
+      ['through an API key', {}, { apiKeyId: 'k1' }],
+      ['in a thread-only reply', {}, { threadRootId: 'r1' }],
+      ['over the member cap', { personMembers: 1001 }, {}],
+    ])('flattens it %s', async (_name, opts, data) => {
+      const { service, tx } = setup({
+        ...opts,
+        root: { channelId: 'c1', threadRootId: null, deletedAt: null },
+      });
+      await service.post(AUTHOR, 'c1', {
+        body: 'hey @[channel](!channel) @[here](!here)',
+        ...data,
+      });
+      expect(storedBody(tx)).toBe('hey @channel @here');
+    });
+
+    it('keeps it in a reply also sent to the channel', async () => {
+      const { service, tx } = setup({
+        root: { channelId: 'c1', threadRootId: null, deletedAt: null },
+      });
+      await service.post(AUTHOR, 'c1', {
+        body: '@[here](!here)',
+        threadRootId: 'r1',
+        alsoInChannel: true,
+      });
+      expect(storedBody(tx)).toBe('@[here](!here)');
+    });
+
+    it('refuses a third broadcast in the window with a 429 under the lock', async () => {
+      const { service, tx, notifications } = setup();
+      tx.$queryRaw
+        .mockResolvedValueOnce([{ lastSeq: 6n }])
+        .mockResolvedValueOnce([{ n: 2 }]);
+      await expect(
+        service.post(AUTHOR, 'c1', { body: '@[channel](!channel) ship it' }),
+      ).rejects.toMatchObject({
+        status: 429,
+        response: expect.objectContaining({
+          code: 'broadcast_rate_limited',
+        }) as unknown,
+      });
+      expect(tx.chatMessage.create).not.toHaveBeenCalled();
+      expect(notifications.createChatMention).not.toHaveBeenCalled();
+    });
+
+    it('does not rate-check a post without a broadcast', async () => {
+      const { service, tx } = setup();
+      await service.post(AUTHOR, 'c1', { body: 'plain' });
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    });
+
+    it('notifies every person member for @channel, once, author excluded', async () => {
+      const { service, prisma, notifications } = setup({
+        users: [{ id: 2, username: 'bob' }],
+        workspaceMembers: [2],
+        channelMembers: [2, 3, 4],
+      });
+      await service.post(AUTHOR, 'c1', {
+        body: '@[channel](!channel) and @[bob](2)',
+      });
+      const broadcastQuery = prisma.chatChannelMember.findMany.mock.calls.find(
+        ([arg]) =>
+          (arg as { where: { userId?: unknown } }).where.userId !== undefined &&
+          !Array.isArray(
+            (arg as { where: { userId: { in?: unknown } } }).where.userId.in,
+          ),
+      ) as [{ where: Record<string, unknown> }];
+      expect(broadcastQuery[0].where).toEqual({
+        channelId: 'c1',
+        userId: { not: AUTHOR },
+        user: {
+          kind: 'person',
+          workspaceMembers: { some: { workspaceId: 'w1' } },
+        },
+      });
+      expect(notifications.createChatMention).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recipients: [2, 2, 3, 4],
+          broadcast: true,
+        }),
+      );
+    });
+
+    it('notifies only the active members for @here', async () => {
+      const { service, notifications } = setup({
+        channelMembers: [2, 3, 4],
+        active: [3],
+      });
+      await service.post(AUTHOR, 'c1', { body: '@[here](!here) standup' });
+      expect(notifications.createChatMention).toHaveBeenCalledWith(
+        expect.objectContaining({ recipients: [3], broadcast: true }),
+      );
+    });
+
+    it("excludes a broadcast's recipients from the thread-reply row", async () => {
+      const { service, notifications } = setup({
+        channelMembers: [2, 3],
+        root: { channelId: 'c1', threadRootId: null, deletedAt: null },
+      });
+      await service.post(AUTHOR, 'c1', {
+        body: '@[channel](!channel)',
+        threadRootId: 'r1',
+        alsoInChannel: true,
+      });
+      expect(notifications.createChatThreadReply).toHaveBeenCalledWith(
+        expect.objectContaining({ excludeUserIds: [2, 3] }),
+      );
+    });
+
+    it('never makes a broadcast into an agent task target', async () => {
+      const { service, agentTasks } = setup({ channelMembers: [2] });
+      await service.post(AUTHOR, 'c1', { body: '@[channel](!channel)' });
+      const [message] = agentTasks.onPosted.mock.calls[0] as [{ body: string }];
+      // The trigger keeps numeric ids only (chat-agent-tasks.ts).
+      expect(Number('!channel')).toBeNaN();
+      expect(message.body).toBe('@[channel](!channel)');
+    });
+
+    it('lets an edit keep a stored broadcast and its rows', async () => {
+      const { service, notifications } = setup({
+        message: {
+          id: 'm1',
+          channelId: 'c1',
+          authorId: AUTHOR,
+          threadRootId: null,
+          alsoInChannel: false,
+          deletedAt: null,
+          body: '@[here](!here) standup',
+        },
+      });
+      await service.edit(AUTHOR, 'm1', '@[here](!here) standup at 10');
+      expect(notifications.syncChatMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          preview: '@[here](!here) standup at 10',
+          keepExisting: true,
+        }),
+      );
+    });
+
+    it('flattens a broadcast an edit tries to introduce', async () => {
+      const { service, prisma, notifications } = setup({
+        message: {
+          id: 'm1',
+          channelId: 'c1',
+          authorId: AUTHOR,
+          threadRootId: null,
+          alsoInChannel: false,
+          deletedAt: null,
+          body: 'standup',
+        },
+      });
+      await service.edit(AUTHOR, 'm1', '@[channel](!channel) standup');
+      expect(prisma.chatMessage.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            body: '@channel standup',
+          }) as unknown,
+        }),
+      );
+      const [arg] = notifications.syncChatMessage.mock.calls[0] as [
+        Record<string, unknown>,
+      ];
+      expect(arg.keepExisting).toBeUndefined();
+    });
+  });
+
+  describe('toDtos', () => {
+    it('reads no reactions for a deleted row and gives it none', async () => {
+      const { service, prisma } = setup();
+      const row = {
+        id: 'gone',
+        channelId: 'c1',
+        seq: 1n,
+        authorId: AUTHOR,
+        author: null,
+        body: '',
+        threadRootId: null,
+        alsoInChannel: false,
+        replyCount: 0,
+        lastReplyAt: null,
+        editedAt: null,
+        deletedAt: new Date(),
+        createdAt: new Date(),
+      };
+      const [dto] = await service.toDtos([row as never], AUTHOR);
+      expect(dto.reactions).toEqual([]);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
     });
   });
 });

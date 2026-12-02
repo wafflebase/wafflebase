@@ -377,4 +377,117 @@ describe("Composer", () => {
     );
     expect(screen.getByText(/Only alex can give helper work/)).toBeTruthy();
   });
+  describe("markdown", () => {
+    it("inserts a newline on Enter inside an open fence", () => {
+      const onSend = vi.fn();
+      render(<Composer channelId="c1" onSend={onSend} />);
+      type("```ts");
+      const event = fireEvent.keyDown(box(), { key: "Enter" });
+      expect(onSend).not.toHaveBeenCalled();
+      // Not prevented: the textarea inserts the newline itself.
+      expect(event).toBe(true);
+    });
+
+    it("sends on Enter after the closing fence", () => {
+      const onSend = vi.fn();
+      render(<Composer channelId="c1" onSend={onSend} />);
+      type("```\nnpm i\n```");
+      fireEvent.keyDown(box(), { key: "Enter" });
+      expect(onSend).toHaveBeenCalledWith("```\nnpm i\n```");
+    });
+
+    it("sends on Mod+Enter inside a fence", () => {
+      const onSend = vi.fn();
+      render(<Composer channelId="c1" onSend={onSend} />);
+      type("```\nunfinished");
+      fireEvent.keyDown(box(), { key: "Enter", metaKey: true });
+      expect(onSend).toHaveBeenCalledWith("```\nunfinished");
+    });
+
+    it("never sends on an IME Enter inside a fence either", () => {
+      const onSend = vi.fn();
+      render(<Composer channelId="c1" onSend={onSend} />);
+      type("```\n한");
+      fireEvent.keyDown(box(), { key: "Enter", metaKey: true, isComposing: true });
+      expect(onSend).not.toHaveBeenCalled();
+    });
+
+    it("explains Enter while the caret is in a fence", () => {
+      render(<Composer channelId="c1" onSend={vi.fn()} />);
+      fireEvent.focus(box());
+      type("```\nx");
+      fireEvent.select(box());
+      expect(screen.getByText(/Enter for new line in code/)).toBeInTheDocument();
+    });
+
+    it("keeps the @ list closed inside code", () => {
+      render(
+        <Composer
+          channelId="c1"
+          onSend={vi.fn()}
+          members={[{ userId: "2", username: "minji" }]}
+        />,
+      );
+      fireEvent.change(combo(), {
+        target: { value: "see `@min", selectionStart: 9 },
+      });
+      expect(screen.queryByRole("option")).toBeNull();
+    });
+
+    it("does not tokenize a picked mention retyped inside backticks", async () => {
+      const onSend = vi.fn().mockResolvedValue(undefined);
+      render(
+        <Composer
+          channelId="c1"
+          onSend={onSend}
+          members={[{ userId: "2", username: "minji" }]}
+        />,
+      );
+      fireEvent.change(combo(), {
+        target: { value: "hi @min", selectionStart: 7 },
+      });
+      fireEvent.mouseDown(await screen.findByRole("option", { name: /minji/ }));
+      fireEvent.change(combo(), {
+        target: { value: "hi @minji `@minji`", selectionStart: 18 },
+      });
+      fireEvent.keyDown(combo(), { key: "Enter" });
+      expect(onSend).toHaveBeenCalledWith("hi @[minji](2) `@minji`");
+    });
+
+    it.each([
+      [{ key: "b", code: "KeyB" }, "*"],
+      [{ key: "i", code: "KeyI" }, "_"],
+      [{ key: "x", code: "KeyX", shiftKey: true }, "~"],
+      [{ key: "e", code: "KeyE" }, "`"],
+    ])("wraps the selection on %j", async (keys, marker) => {
+      render(<Composer channelId="c1" onSend={vi.fn()} />);
+      type("make this bold");
+      const ta = box() as HTMLTextAreaElement;
+      ta.setSelectionRange(5, 9);
+      fireEvent.keyDown(ta, { ...keys, ctrlKey: true });
+      expect(ta).toHaveValue(`make ${marker}this${marker} bold`);
+    });
+
+    it("fences a multi-line selection on Mod+E", () => {
+      render(<Composer channelId="c1" onSend={vi.fn()} />);
+      type("a\nb");
+      const ta = box() as HTMLTextAreaElement;
+      ta.setSelectionRange(0, 3);
+      fireEvent.keyDown(ta, { key: "e", code: "KeyE", metaKey: true });
+      expect(ta).toHaveValue("```\na\nb\n```");
+    });
+
+    it("keeps Mod+B from reaching an editor underneath", () => {
+      const editorBold = vi.fn();
+      document.addEventListener("keydown", editorBold);
+      try {
+        render(<Composer channelId="c1" onSend={vi.fn()} />);
+        type("x");
+        fireEvent.keyDown(box(), { key: "b", code: "KeyB", metaKey: true });
+        expect(editorBold).not.toHaveBeenCalled();
+      } finally {
+        document.removeEventListener("keydown", editorBold);
+      }
+    });
+  });
 });

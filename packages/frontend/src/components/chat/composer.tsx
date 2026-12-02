@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { IconSend } from "@tabler/icons-react";
+import { caretInOpenFence } from "@wafflebase/core/chat-markdown";
 
 import { CHAT_BODY_MAX } from "@/api/chat";
 import { unansweredBotNotices } from "@/app/workspaces/bots/bot-status";
@@ -15,8 +16,15 @@ import type { MentionMember } from "@/components/comments/components/CommentComp
 import { extractMentionedUserIds } from "@/components/comments/mentions";
 import { isCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { cn } from "@/lib/utils";
+import { isMac } from "@/components/text-formatting/platform";
+import { BroadcastConfirmDialog } from "./broadcast-confirm-dialog";
 import { draftStore } from "./draft-store";
+import { applyFormatKey, enterSends } from "./markdown-keys";
+import type { ComposerBroadcast } from "./use-broadcast";
 import { useMentionAutocomplete } from "./use-mention-autocomplete";
+import { EmojiInsertButton } from "./emoji-insert-button";
+import { useShortcodeAutocomplete } from "./use-shortcode-autocomplete";
+import { useBroadcastConfirm } from "./use-broadcast-confirm";
 
 const MAX_TEXTAREA_HEIGHT_PX = 200;
 
@@ -49,12 +57,23 @@ interface ComposerProps {
    * message for editing. Not called while composing or picking a mention.
    */
   onArrowUpWhenEmpty?: () => void;
+  /** The channel's workspace, for presence marks in the `@` list. */
+  workspaceId?: string;
+  /**
+   * `@channel` / `@here`, where the server would keep them; absent, they are
+   * neither offered nor tokenized (chat-presence.md § Composer tokenization).
+   */
+  broadcast?: ComposerBroadcast;
+  /** Called with the box's text on each edit the person makes (typing). */
+  onType?: (text: string) => void;
 }
 
 /**
  * The chat message box. Enter sends and Shift+Enter breaks the line, as every
- * chat app does; an Enter that confirms an IME composition (Korean, Japanese,
- * Chinese input) is the IME's and never sends. `@` opens the member
+ * chat app does; inside an open code fence Enter is a newline and Mod+Enter
+ * sends. An Enter that confirms an IME composition (Korean, Japanese,
+ * Chinese input) is the IME's and never sends. Mod+B / I / Shift+X / E wrap
+ * the selection in markdown markers. `@` opens the member
  * autocomplete, and picked mentions are tokenized on send exactly as the
  * comment composer does. The draft is kept per channel in `sessionStorage`.
  *
@@ -74,10 +93,15 @@ export function Composer({
   footer,
   autoFocus = false,
   onArrowUpWhenEmpty,
+  workspaceId,
+  broadcast,
+  onType,
 }: ComposerProps) {
   const [body, setBody] = useState(() => draftStore.get(userId, channelId));
   const [sending, setSending] = useState(false);
   const [focused, setFocused] = useState(false);
+  // Where the caret is, for the hint: Enter means a newline in a code fence.
+  const [caret, setCaret] = useState<number | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const update = (value: string) => setBody(value);
@@ -86,7 +110,10 @@ export function Composer({
   const trimmed = body.trim();
 
   const handleKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (applyFormatKey(e, update)) return;
     if (e.key === "Enter" && !e.shiftKey) {
+      // In an open code fence a plain Enter is a newline; Mod+Enter sends.
+      if (!enterSends(e)) return;
       e.preventDefault();
       void send();
       return;
@@ -105,12 +132,27 @@ export function Composer({
     }
   };
 
+  // Only the person's own edits arrive here, IME composition included —
+  // never a restored draft — so this is also the typing signal.
+  const edited = (value: string) => {
+    update(value);
+    onType?.(value);
+  };
   const mention = useMentionAutocomplete({
     textareaRef,
-    onChange: update,
+    onChange: edited,
     members,
     onKeyDown: handleKey,
+    broadcasts: broadcast?.options,
+    workspaceId,
   });
+  // `:shortcode:` emoji, layered over the `@` list (chat-reactions.md R3).
+  const shortcode = useShortcodeAutocomplete({
+    textareaRef,
+    onChange: edited,
+    inner: mention.inputProps,
+  });
+  const confirm = useBroadcastConfirm(broadcast);
 
   // What is sent, and what the server measures: a picked `@name` grows into
   // its `@[name](id)` token, so the limit is checked after that expansion.
@@ -186,6 +228,9 @@ export function Composer({
   // (`useSendMessage` queues them per channel), not here.
   const send = async () => {
     if (!trimmed || sending || disabled || tooLong) return;
+    // Asked before anything is queued: Cancel leaves the draft as it was.
+    const asked = confirm.ask(finalBody);
+    if (asked !== true && !(await asked)) return;
     setSending(true);
     update("");
     mention.reset();
@@ -199,6 +244,7 @@ export function Composer({
   // Shift+Enter is invisible until explained; a touch keyboard has its own
   // return key, so the hint is for fine pointers only.
   const showHint = focused && !!trimmed && !disabled && !tooLong;
+  const inFence = caretInOpenFence(body, Math.min(caret ?? body.length, body.length));
   const hasFooterContent = !!disabledReason || tooLong || !!footer;
 
   return (
@@ -220,9 +266,10 @@ export function Composer({
         <textarea
           ref={textareaRef}
           value={body}
-          {...mention.inputProps}
+          {...shortcode.inputProps}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           disabled={disabled}
           rows={1}
           placeholder={placeholder}
@@ -233,6 +280,11 @@ export function Composer({
           }
           // 16px below `md` so iOS does not zoom the page on focus.
           className="caret-primary placeholder:text-muted-foreground min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-base outline-none disabled:cursor-not-allowed md:text-sm"
+        />
+        <EmojiInsertButton
+          textareaRef={textareaRef}
+          onChange={edited}
+          disabled={disabled}
         />
         {/* Syrup only once there is something to send: a channel and its
             open thread each mount a composer, and two idle primary buttons
@@ -249,7 +301,15 @@ export function Composer({
           <IconSend />
         </Button>
         {mention.listbox}
+        {shortcode.listbox}
       </div>
+      <BroadcastConfirmDialog
+        pending={confirm.pending}
+        onAnswer={(ok) => {
+          confirm.answer(ok);
+          if (!ok) textareaRef.current?.focus();
+        }}
+      />
       {/* The row is always there on a fine pointer, so the hint appearing
           never pushes the conversation up. */}
       <div
@@ -275,7 +335,9 @@ export function Composer({
               !showHint && "invisible",
             )}
           >
-            Enter to send · Shift+Enter for new line
+            {inFence
+              ? `Enter for new line in code · ${isMac ? "⌘" : "Ctrl+"}Enter to send`
+              : "Enter to send · Shift+Enter for new line"}
           </span>
         )}
         {footer}

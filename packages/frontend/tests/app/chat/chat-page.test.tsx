@@ -49,10 +49,19 @@ vi.mock("@/hooks/use-mobile", () => ({
   useIsMobile: () => mobile.value,
 }));
 // The page's own logic is the subject; its columns are stand-ins.
-const conversationProps: { placeholder?: string } = {};
+interface ConversationStandInProps {
+  placeholder?: string;
+  highlightMessageId?: string | null;
+  focusTarget?: boolean;
+  onOpenThreadAt?: (rootId: string, replyId: string, seq: number | null) => void;
+  onLeaveTarget?: () => void;
+  datePickerSignal?: number;
+}
+const conversationProps: ConversationStandInProps = {};
+const threadProps: { targetSeq?: number | null } = {};
 vi.mock("@/components/chat/conversation", () => ({
-  Conversation: (props: { placeholder?: string }) => (
-    Object.assign(conversationProps, { placeholder: props.placeholder }),
+  Conversation: (props: ConversationStandInProps) => (
+    Object.assign(conversationProps, props),
     <div data-testid="conversation">
       <div data-message-id="root1">
         <button type="button" data-thread-link>2 replies</button>
@@ -62,7 +71,8 @@ vi.mock("@/components/chat/conversation", () => ({
   ),
 }));
 vi.mock("@/components/chat/thread-view", () => ({
-  ThreadView: () => (
+  ThreadView: (props: { targetSeq?: number | null }) => (
+    Object.assign(threadProps, { targetSeq: props.targetSeq }),
     <div data-testid="thread">
       <textarea aria-label="Reply" />
     </div>
@@ -98,22 +108,6 @@ const channel = (id: string, over: Partial<ChannelSummary> = {}) =>
     ...over,
   }) satisfies ChannelSummary;
 
-const reply = (over: Partial<ChatMessageDto> = {}) =>
-  ({
-    id: "r1",
-    channelId: "c1",
-    seq: 2,
-    author: { id: 2, username: "minji", photo: null },
-    body: "a reply",
-    threadRootId: "root1",
-    alsoInChannel: false,
-    replyCount: 0,
-    lastReplyAt: null,
-    editedAt: null,
-    deleted: false,
-    createdAt: "2026-11-20T10:00:00.000Z",
-    ...over,
-  }) satisfies ChatMessageDto;
 
 function renderAt(url: string) {
   const location: { current: string } = { current: url };
@@ -168,33 +162,66 @@ afterEach(() => {
 });
 
 describe("ChatPage deep links", () => {
-  it("opens the thread of a thread-only reply", async () => {
-    fetchMessageSpy.mockResolvedValue(reply());
+  // The conversation's context read says whether a link is a thread reply;
+  // the page no longer looks the message up itself.
+  it("opens the thread the conversation's landing names", async () => {
     const location = renderAt("/w/team/chat/c1?message=r1");
+    await screen.findByTestId("conversation");
+    expect(conversationProps.highlightMessageId).toBe("r1");
 
+    act(() => conversationProps.onOpenThreadAt?.("root1", "r1", 120));
     await waitFor(() =>
       expect(location.current).toBe("/w/team/chat/c1?message=r1&thread=root1"),
     );
-    expect(fetchMessageSpy).toHaveBeenCalledWith("w1", "r1");
+    // The channel lands on the root; the thread reads back to the reply.
+    expect(conversationProps.highlightMessageId).toBe("root1");
+    expect(threadProps.targetSeq).toBe(120);
+    expect(fetchMessageSpy).not.toHaveBeenCalled();
   });
 
-  it("leaves a reply also sent to the channel in the channel", async () => {
-    fetchMessageSpy.mockResolvedValue(reply({ alsoInChannel: true }));
-    const location = renderAt("/w/team/chat/c1?message=r1");
-
-    await waitFor(() => expect(fetchMessageSpy).toHaveBeenCalled());
-    await settle();
-    expect(location.current).toBe("/w/team/chat/c1?message=r1");
+  it("a cold load takes no focus from the composer; a followed link does", async () => {
+    renderAt("/w/team/chat/c1?message=m1");
+    await screen.findByTestId("conversation");
+    expect(conversationProps.focusTarget).toBe(false);
   });
 
-  it("does not look the message up when a thread is already open", async () => {
-    fetchMessageSpy.mockResolvedValue(reply({ threadRootId: "other" }));
+  it("with a thread already open, anchors the channel on its root", async () => {
     const location = renderAt("/w/team/chat/c1?thread=root1&message=r1");
-
-    await waitFor(() => expect(fetchChannelsSpy).toHaveBeenCalled());
+    await screen.findByTestId("thread");
     await settle();
     expect(fetchMessageSpy).not.toHaveBeenCalled();
+    expect(conversationProps.highlightMessageId).toBe("root1");
     expect(location.current).toBe("/w/team/chat/c1?thread=root1&message=r1");
+  });
+
+  it("on a phone, Back from a linked reply's thread lands on its root", async () => {
+    mobile.value = true;
+    const location = renderAt("/w/team/chat/c1?thread=root1&message=r1");
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Back to conversation" }),
+    );
+    await waitFor(() =>
+      expect(location.current).toBe("/w/team/chat/c1?message=root1"),
+    );
+  });
+
+  it("Jump to latest takes the link out of the URL", async () => {
+    const location = renderAt("/w/team/chat/c1?message=m1");
+    await screen.findByTestId("conversation");
+    act(() => conversationProps.onLeaveTarget?.());
+    await waitFor(() => expect(location.current).toBe("/w/team/chat/c1"));
+  });
+
+  it("the channel menu's Jump to date… opens the conversation's picker", async () => {
+    renderAt("/w/team/chat/c1");
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Channel actions" }),
+    );
+    const before = conversationProps.datePickerSignal ?? 0;
+    await user.click(await screen.findByRole("menuitem", { name: "Jump to date…" }));
+    expect(conversationProps.datePickerSignal).toBe(before + 1);
   });
 });
 
@@ -285,16 +312,17 @@ describe("ChatPage channel actions", () => {
     expect(menu).not.toHaveTextContent("Leave");
   });
 
-  it("offers no menu on the default channel to somebody who may not manage it", async () => {
+  it("offers only Jump to date on the default channel to somebody who may not manage it", async () => {
     fetchChannelsSpy.mockResolvedValue([
       channel("c1", { canManage: false, isDefault: true }),
     ]);
     renderAt("/w/team/chat/c1");
 
-    await screen.findByTestId("conversation");
-    expect(
-      screen.queryByRole("button", { name: "Channel actions" }),
-    ).not.toBeInTheDocument();
+    const menu = await openMenu();
+    expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+      "Jump to date…",
+    ]);
+    expect(menu).not.toHaveTextContent("Leave");
   });
 
   it("offers unarchiving, not posting-time actions, on an archived channel", async () => {

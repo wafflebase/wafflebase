@@ -1,12 +1,20 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessageDto } from "@/api/chat";
 import { MessageGroupView } from "@/components/chat/message-item";
 
+const { editMutate } = vi.hoisted(() => ({ editMutate: vi.fn() }));
 vi.mock("@/components/chat/use-chat", () => ({
   useDeleteMessage: () => ({ mutate: vi.fn(), isPending: false }),
-  useEditMessage: () => ({ mutate: vi.fn(), isPending: false }),
+  useEditMessage: () => ({ mutate: editMutate, isPending: false }),
 }));
+
+/** Lines read the emoji recents and toggle reactions through React Query. */
+const wrapper = ({ children }: { children: ReactNode }) => (
+  <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+);
 
 const msg = (over: Partial<ChatMessageDto> = {}): ChatMessageDto => ({
   id: "m1",
@@ -48,6 +56,7 @@ function renderLine(message: ChatMessageDto, me = 1) {
         onOpenThread={onOpenThread}
       />
     </ol>,
+    { wrapper },
   );
   return { onOpenThread, line: document.getElementById(`chat-message-${message.id}`)! };
 }
@@ -266,6 +275,7 @@ describe("EditBox", () => {
           members={[{ userId: "123456", username: "minji" }]}
         />
       </ol>,
+      { wrapper },
     );
     const box = screen.getByRole("combobox", { name: "Edit message" });
     const save = screen.getByRole("button", { name: "Save" });
@@ -283,6 +293,52 @@ describe("EditBox", () => {
     // Ten characters shorter, it fits as saved.
     fireEvent.change(box, { target: { value: `${prefix.slice(10)} @minji ` } });
     expect(save).toBeEnabled();
+  });
+
+  it("keeps Enter a newline in an open fence; Mod+Enter saves", () => {
+    editMutate.mockClear();
+    render(
+      <ol>
+        <MessageGroupView
+          group={{ author: msg().author, first: msg(), rest: [] }}
+          workspaceId="w1"
+          me={1}
+          editingId="m1"
+          onEdit={vi.fn()}
+        />
+      </ol>,
+      { wrapper },
+    );
+    const box = screen.getByRole("textbox", { name: "Edit message" });
+    fireEvent.change(box, { target: { value: "```\nnpm i" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(editMutate).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    expect(editMutate).toHaveBeenCalledWith(
+      { messageId: "m1", body: "```\nnpm i" },
+      expect.anything(),
+    );
+  });
+
+  it("wraps the selection on Mod+B", () => {
+    render(
+      <ol>
+        <MessageGroupView
+          group={{ author: msg().author, first: msg(), rest: [] }}
+          workspaceId="w1"
+          me={1}
+          editingId="m1"
+          onEdit={vi.fn()}
+        />
+      </ol>,
+      { wrapper },
+    );
+    const box = screen.getByRole("textbox", {
+      name: "Edit message",
+    }) as HTMLTextAreaElement;
+    box.setSelectionRange(0, 2);
+    fireEvent.keyDown(box, { key: "b", code: "KeyB", metaKey: true });
+    expect(box).toHaveValue("*Q4* planning starts Monday");
   });
 });
 

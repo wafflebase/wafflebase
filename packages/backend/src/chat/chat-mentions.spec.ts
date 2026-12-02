@@ -1,3 +1,4 @@
+import { chatMentionIds } from '@wafflebase/core/chat-markdown';
 import { parseMentionBody, serializeMention } from '@wafflebase/sheets';
 import { canonicalMentions } from './chat-mentions';
 
@@ -73,6 +74,37 @@ describe('canonicalMentions', () => {
       const out = canonicalMentions(raw, names);
       if (out === null) throw new Error(`unsettled: ${JSON.stringify(raw)}`);
       if (!tokensResolve(out) || canonicalMentions(out, names) !== out) {
+        throw new Error(`not canonical: ${JSON.stringify(raw)} -> ${out}`);
+      }
+    }
+  });
+});
+
+describe('canonicalMentions and code', () => {
+  it('leaves a token inside code verbatim', () => {
+    expect(
+      canonicalMentions('@[ceo](42) `@[ceo](42)`\n```\n@[x](9)\n```', names),
+    ).toBe('@[victim](42) `@[ceo](42)`\n```\n@[x](9)\n```');
+  });
+
+  it('leaves a token split across lines alone, as the renderer does', () => {
+    expect(canonicalMentions('@[ce\no](42)', names)).toBe('@[ce\no](42)');
+  });
+
+  it('resolves every token outside code, to a fixpoint', () => {
+    let seed = 3;
+    const rand = (n: number) => {
+      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+      return (seed >>> 8) % n;
+    };
+    const bits = ['@[', '](', ')', ']', '`', '```', '\n', '42', '9', 'a', ' '];
+    for (let n = 0; n < 20000; n += 1) {
+      let raw = '';
+      for (let k = rand(16); k > 0; k -= 1) raw += bits[rand(bits.length)];
+      const out = canonicalMentions(raw, names);
+      if (out === null) throw new Error(`unsettled: ${JSON.stringify(raw)}`);
+      const unresolved = chatMentionIds(out).filter((id) => !names.has(id));
+      if (unresolved.length > 0 || canonicalMentions(out, names) !== out) {
         throw new Error(`not canonical: ${JSON.stringify(raw)} -> ${out}`);
       }
     }

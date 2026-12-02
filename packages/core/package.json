@@ -9,11 +9,23 @@
     "dist"
   ],
   "exports": {
+    "./chat-markdown": {
+      "types": "./dist/chat-markdown/index.d.ts",
+      "import": "./dist/chat-markdown/index.js",
+      "require": "./dist/cjs/chat-markdown/index.js",
+      "default": "./dist/chat-markdown/index.js"
+    },
     "./document-link": {
       "types": "./dist/document-link/index.d.ts",
       "import": "./dist/document-link/index.js",
       "require": "./dist/cjs/document-link/index.js",
       "default": "./dist/document-link/index.js"
+    },
+    "./emoji": {
+      "types": "./dist/emoji/index.d.ts",
+      "import": "./dist/emoji/index.js",
+      "require": "./dist/cjs/emoji/index.js",
+      "default": "./dist/emoji/index.js"
     },
     "./geometry": {
       "types": "./dist/geometry/index.d.ts",
@@ -60,6 +72,7 @@
     "format": "prettier --write ."
   },
   "devDependencies": {
+    "emojibase-data": "18.0.0",
     "prettier": "^3.3.2",
     "tsx": "^4.20.3",
     "typescript": "^5.9.3",

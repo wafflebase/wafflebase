@@ -5,6 +5,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsISO8601,
   IsOptional,
   IsString,
   Matches,
@@ -139,6 +140,45 @@ export class ListMessagesQueryDto {
   @IsString()
   @MaxLength(200)
   thread?: string;
+}
+
+/**
+ * `GET …/channels/:cid/context`: a window of the channel (or of one thread)
+ * around exactly one anchor — a message, a `seq`, or an instant. Which one
+ * is given is checked by the service (`exactlyOneAnchor`), so none or two is
+ * the same `400` whatever the pipe makes of the rest.
+ */
+export class ContextQueryDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  message?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(Number.MAX_SAFE_INTEGER)
+  around?: number;
+
+  /** An ISO 8601 instant; jump to date sends the reader's local midnight. */
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  at?: string;
+
+  /** A thread root's id: the window is that thread, root first. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  thread?: string;
+
+  /** Total rows, the anchor included. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
 }
 
 /**

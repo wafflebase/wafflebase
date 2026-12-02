@@ -81,12 +81,17 @@ const retryLoad = vi.fn();
 const openThread = vi.fn();
 let pending: ChatMessageDto[] = [];
 let loadError: Error | null = null;
+const channelExhausted = vi.fn();
 
 vi.mock("@/api/auth", () => ({ fetchMe: async () => ({ id: 1 }) }));
+const fetchContext = vi.fn<(...args: unknown[]) => Promise<unknown>>();
+const fetchMessages = vi.fn<(...args: unknown[]) => Promise<ChatMessageDto[]>>();
 vi.mock("@/api/chat", () => ({
   CHAT_BODY_MAX: 4000,
+  CHAT_PAGE_SIZE: 50,
   fetchMessage: vi.fn(),
-  fetchMessages: vi.fn(),
+  fetchMessages: (...args: unknown[]) => fetchMessages(...args),
+  fetchContext: (...args: unknown[]) => fetchContext(...args),
 }));
 vi.mock("@/components/comments/use-workspace-members", () => ({
   useWorkspaceMembers: () => [],
@@ -107,6 +112,7 @@ vi.mock("@/components/chat/use-chat", () => ({
   useSendMessage: () => ({ send, retry: retrySend, discard: discardSend }),
   useJoinChannel: () => ({ mutate: joinMutate, isPending: false }),
   useMarkRead: () => markRead,
+  setChannelExhausted: (...args: unknown[]) => channelExhausted(...args),
   useDeleteMessage: () => ({ mutate: vi.fn(), isPending: false }),
   useEditMessage: () => ({ mutate: vi.fn(), isPending: false }),
 }));
@@ -158,20 +164,37 @@ afterAll(() => {
   }
 });
 
-function renderConversation(highlightMessageId?: string) {
-  const client = new QueryClient({
+const openThreadAt = vi.fn();
+const leaveTarget = vi.fn();
+let client: QueryClient;
+
+function renderConversation(
+  highlightMessageId?: string,
+  opts: { focusTarget?: boolean; targetKey?: string } = {},
+) {
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const ui = (id: string | undefined, o: typeof opts) => (
     <QueryClientProvider client={client}>
       <Conversation
         workspaceId="w1"
         channelId="c1"
         onOpenThread={openThread}
-        highlightMessageId={highlightMessageId}
+        highlightMessageId={id}
+        targetKey={o.targetKey}
+        focusTarget={o.focusTarget}
+        onOpenThreadAt={openThreadAt}
+        onLeaveTarget={leaveTarget}
       />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(ui(highlightMessageId, opts));
+  return {
+    ...view,
+    navigate: (id: string | undefined, o: typeof opts = {}) =>
+      view.rerender(ui(id, o)),
+  };
 }
 
 const log = () => screen.getByRole("region", { name: "Messages in #general" });
@@ -203,6 +226,11 @@ describe("Conversation", () => {
     pending = [];
     loadError = null;
     openThread.mockReset();
+    openThreadAt.mockReset();
+    leaveTarget.mockReset();
+    fetchContext.mockReset();
+    fetchMessages.mockReset();
+    channelExhausted.mockReset();
   });
 
   it("opens at the newest message", () => {
@@ -274,10 +302,12 @@ describe("Conversation", () => {
     expect(loadOlder).not.toHaveBeenCalled();
   });
 
-  it("pages back for a deep link that is not loaded yet", () => {
-    loadOlder.mockResolvedValue(true);
-    renderConversation("m-older");
-    expect(loadOlder).toHaveBeenCalledTimes(1);
+  it("lands a deep link already in the tail with no request", () => {
+    renderConversation("m3");
+    expect(fetchContext).not.toHaveBeenCalled();
+    expect(
+      document.getElementById("chat-message-m3")?.getAttribute("aria-current"),
+    ).toBe("location");
   });
 
   it("marks the newest message read while at the bottom", () => {
@@ -713,5 +743,325 @@ describe("Conversation", () => {
     renderConversation();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(retryLoad).toHaveBeenCalled();
+  });
+
+  // docs/design/chat-message-links.md: a link anywhere in history lands in
+  // one read, as a detached window when it does not reach the tail.
+  describe("message links and the detached window", () => {
+    /** The tail is 2001..2005; the window around m102 is 100..104. */
+    const windowCtx = (over: Record<string, unknown> = {}) => ({
+      messages: [100, 101, 102, 103, 104].map((s) => msg(s)),
+      anchor: { messageId: "m102", threadRootId: null, targetSeq: 102 },
+      hasOlder: true,
+      hasNewer: true,
+      ...over,
+    });
+    const row = (id: string) => document.getElementById(`chat-message-${id}`);
+
+    beforeEach(() => {
+      state = {
+        messages: [2001, 2002, 2003, 2004, 2005].map((s) => msg(s)),
+        hasOlder: true,
+        loadingOlder: false,
+      };
+      channels = [channel({ lastSeq: 2005, lastReadSeq: 2005 })];
+    });
+
+    async function landInWindow(
+      opts: { focusTarget?: boolean; targetKey?: string } = {},
+    ) {
+      fetchContext.mockResolvedValue(windowCtx());
+      const view = renderConversation("m102", opts);
+      await screen.findByRole("button", { name: "Load newer messages" });
+      return view;
+    }
+
+    it("lands 2,000 rows back with one context read, no paging", async () => {
+      await landInWindow();
+      expect(fetchContext).toHaveBeenCalledTimes(1);
+      expect(fetchContext).toHaveBeenCalledWith("w1", "c1", { message: "m102" });
+      expect(loadOlder).not.toHaveBeenCalled();
+      expect(intoView).toContain("chat-message-m102");
+      expect(row("m102")?.className).toMatch(/bg-selected/);
+      expect(row("m102")).toHaveAttribute("aria-current", "location");
+      // The tail is not drawn; the window is, with both ways out.
+      expect(row("m2005")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Load older messages" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Jump to latest" }),
+      ).toBeInTheDocument();
+    });
+
+    it("shows Loading, not the tail, while the read is out", () => {
+      fetchContext.mockReturnValue(new Promise(() => {}));
+      renderConversation("m102");
+      expect(screen.getByText("Loading messages…")).toBeInTheDocument();
+      expect(row("m2005")).toBeNull();
+      expect(markRead).not.toHaveBeenCalled();
+    });
+
+    it("focuses the target after an in-app activation, not on a cold load", async () => {
+      await landInWindow({ focusTarget: false });
+      expect(row("m102")).not.toHaveFocus();
+    });
+
+    it("focuses the target when the link was followed in the app", async () => {
+      await landInWindow({ focusTarget: true });
+      await waitFor(() => expect(row("m102")).toHaveFocus());
+    });
+
+    it("never marks read while detached, even at the window's bottom", async () => {
+      await landInWindow();
+      scrollTo(1500);
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(markRead).not.toHaveBeenCalled();
+    });
+
+    it("Load newer that reaches the end joins the tail, and only then reads", async () => {
+      await landInWindow();
+      scrollTo(1500);
+      fetchMessages.mockResolvedValue([105, 106].map((s) => msg(s)));
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Load newer messages" }),
+        );
+      });
+      expect(fetchMessages).toHaveBeenCalledWith("w1", "c1", { after: 104 });
+      // A short page reached the end: the window folded into the tail.
+      expect(
+        client.getQueryData<ChatMessageDto[]>(["chat", "window", "c1"]),
+      ).toBeUndefined();
+      expect(
+        client
+          .getQueryData<ChatMessageDto[]>(["chat", "messages", "c1"])
+          ?.map((m) => m.seq),
+      ).toEqual([100, 101, 102, 103, 104, 105, 106]);
+      expect(row("m2005")).toBeInTheDocument();
+      await waitFor(() => expect(markRead).toHaveBeenCalledWith(2005));
+    });
+
+    it("a new message grows the tail and the pill, not the window", async () => {
+      await landInWindow();
+      act(() =>
+        setState({ messages: [...state.messages, msg(2006), msg(2007, 1)] }),
+      );
+      // m2007 is mine: not counted.
+      expect(
+        screen.getByRole("button", { name: "1 new message" }),
+      ).toBeInTheDocument();
+      expect(row("m2006")).toBeNull();
+      expect(markRead).not.toHaveBeenCalled();
+    });
+
+    it("Jump to latest drops the window and the link", async () => {
+      await landInWindow();
+      fireEvent.click(screen.getByRole("button", { name: "Jump to latest" }));
+      expect(leaveTarget).toHaveBeenCalled();
+      expect(row("m102")).toBeNull();
+      expect(row("m2005")).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Load newer messages" }),
+      ).toBeNull();
+    });
+
+    it("a send while detached returns to the tail first", async () => {
+      await landInWindow();
+      const box = screen.getByRole("textbox");
+      fireEvent.change(box, { target: { value: "hi" } });
+      fireEvent.keyDown(box, { key: "Enter" });
+      expect(send).toHaveBeenCalledWith({ body: "hi" });
+      expect(row("m102")).toBeNull();
+      expect(row("m2005")).toBeInTheDocument();
+      expect(leaveTarget).toHaveBeenCalled();
+    });
+
+    it("a window that meets the tail is folded in, not kept", async () => {
+      fetchContext.mockResolvedValue(
+        windowCtx({
+          messages: [1999, 2000, 2001, 2002].map((s) => msg(s)),
+          anchor: { messageId: "m2000", threadRootId: null, targetSeq: 2000 },
+        }),
+      );
+      renderConversation("m2000");
+      await waitFor(() =>
+        expect(
+          client
+            .getQueryData<ChatMessageDto[]>(["chat", "messages", "c1"])
+            ?.map((m) => m.seq),
+        ).toEqual([1999, 2000, 2001, 2002]),
+      );
+      expect(
+        client.getQueryData(["chat", "window", "c1"]),
+      ).toBeUndefined();
+      // The tail now starts at 1999, and there is more before it: Load older
+      // must stay.
+      expect(channelExhausted).toHaveBeenCalledWith("c1", false);
+    });
+
+    it("a folded window that reaches the first message ends Load older", async () => {
+      fetchContext.mockResolvedValue(
+        windowCtx({
+          messages: [1, 2, 2001, 2002].map((s) => msg(s)),
+          anchor: { messageId: "m2", threadRootId: null, targetSeq: 2 },
+          hasOlder: false,
+        }),
+      );
+      renderConversation("m2");
+      await waitFor(() =>
+        expect(channelExhausted).toHaveBeenCalledWith("c1", true),
+      );
+      expect(channelExhausted).not.toHaveBeenCalledWith("c1", false);
+    });
+
+    it("a window folded in by Load newer keeps Load older", async () => {
+      await landInWindow();
+      fetchMessages.mockResolvedValue([105, 106].map((s) => msg(s)));
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Load newer messages" }),
+        );
+      });
+      expect(channelExhausted).toHaveBeenCalledWith("c1", false);
+    });
+
+    it("lands in a window even when the tail failed to load", async () => {
+      loadError = new Error("offline");
+      state = { ...state, messages: [] };
+      await landInWindow();
+      expect(row("m102")).toHaveAttribute("aria-current", "location");
+      expect(screen.queryByRole("alert")).toBeNull();
+      // The way back to the tail, where its error and Retry wait.
+      expect(
+        screen.getByRole("button", { name: "Jump to latest" }),
+      ).toBeInTheDocument();
+    });
+
+    it("a link to a thread-only reply opens its thread at that reply", async () => {
+      fetchContext.mockResolvedValue(
+        windowCtx({
+          anchor: { messageId: "m102", threadRootId: "m102", targetSeq: 150 },
+        }),
+      );
+      renderConversation("r150");
+      await waitFor(() =>
+        expect(openThreadAt).toHaveBeenCalledWith("m102", "r150", 150),
+      );
+    });
+
+    it("an unknown message lands on the tail", async () => {
+      fetchContext.mockResolvedValue(null);
+      renderConversation("gone");
+      await waitFor(() => expect(row("m2005")).toBeInTheDocument());
+      expect(screen.queryByText("Loading messages…")).toBeNull();
+    });
+
+    it("following the same link again lands again", async () => {
+      const view = await landInWindow({ targetKey: "a" });
+      expect(fetchContext).toHaveBeenCalledTimes(1);
+      view.navigate("m102", { targetKey: "b" });
+      // Already in the window: no second read, but a fresh landing.
+      await waitFor(() =>
+        expect(row("m102")).toHaveAttribute("aria-current", "location"),
+      );
+      expect(fetchContext).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("jump to date", () => {
+    const openDayMenu = () => {
+      const trigger = screen.getAllByRole("button", {
+        name: /^Jump to date, from /,
+      })[0];
+      for (const type of ["pointerdown", "pointerup", "click"]) {
+        fireEvent(
+          trigger,
+          new PointerEvent(type, { bubbles: true, cancelable: true, button: 0 }),
+        );
+      }
+    };
+
+    it("each day divider is a menu button", () => {
+      renderConversation();
+      const trigger = screen.getAllByRole("button", {
+        name: /^Jump to date, from /,
+      })[0];
+      expect(trigger).toHaveAttribute("aria-haspopup", "menu");
+    });
+
+    it("a preset asks for local midnight and lands without a flash", async () => {
+      // A tail far past the day asked for, so the day opens detached.
+      state = { ...state, messages: [2001, 2002].map((s) => msg(s)) };
+      fetchContext.mockResolvedValue({
+        messages: [100, 101, 102].map((s) => msg(s)),
+        anchor: { messageId: "m100", threadRootId: null, targetSeq: null },
+        hasOlder: true,
+        hasNewer: true,
+      });
+      renderConversation();
+      openDayMenu();
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Yesterday" }));
+      await screen.findByRole("button", { name: "Load newer messages" });
+      const [, , opts] = fetchContext.mock.calls[0] as [
+        string,
+        string,
+        { at: Date },
+      ];
+      const midnight = new Date();
+      midnight.setDate(midnight.getDate() - 1);
+      midnight.setHours(0, 0, 0, 0);
+      expect(opts.at.getTime()).toBe(midnight.getTime());
+      expect(
+        document.getElementById("chat-message-m100")?.className,
+      ).not.toMatch(/bg-selected/);
+      await waitFor(() =>
+        expect(document.getElementById("chat-message-m100")).toHaveFocus(),
+      );
+    });
+
+    it("lands on the day even if the tail fails while the read is out", async () => {
+      state = { ...state, messages: [2001, 2002].map((s) => msg(s)) };
+      let answer: (v: unknown) => void = () => {};
+      fetchContext.mockReturnValue(new Promise((r) => (answer = r)));
+      renderConversation();
+      openDayMenu();
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Yesterday" }));
+      act(() => {
+        loadError = new Error("offline");
+        setState({ messages: [] });
+      });
+      await act(async () =>
+        answer({
+          messages: [100, 101, 102].map((s) => msg(s)),
+          anchor: { messageId: "m100", threadRootId: null, targetSeq: null },
+          hasOlder: true,
+          hasNewer: true,
+        }),
+      );
+      await waitFor(() =>
+        expect(document.getElementById("chat-message-m100")).toHaveFocus(),
+      );
+    });
+
+    it("past the last message it returns to the tail and says so", async () => {
+      fetchContext.mockResolvedValue({
+        messages: [1, 2, 3, 4, 5].map((s) => msg(s)),
+        anchor: null,
+        hasOlder: false,
+        hasNewer: false,
+      });
+      renderConversation();
+      openDayMenu();
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Today" }));
+      await waitFor(() =>
+        expect(
+          Array.from(document.querySelectorAll("[aria-live=polite]")).some(
+            (r) => /No messages since .*Showing the latest\./.test(r.textContent ?? ""),
+          ),
+        ).toBe(true),
+      );
+      expect(screen.queryByRole("button", { name: "Load newer messages" })).toBeNull();
+    });
   });
 });

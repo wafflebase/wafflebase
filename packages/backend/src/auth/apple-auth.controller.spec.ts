@@ -49,6 +49,7 @@ function person(overrides: Partial<User> = {}): User {
     botWorkspaceId: null,
     botInvokers: null,
     botLastSeenAt: null,
+    presenceAway: false,
     ...overrides,
   };
 }

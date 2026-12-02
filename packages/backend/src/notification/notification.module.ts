@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { NotificationController } from './notification.controller';
+import { NotificationBus } from './notification-bus';
 import { NotificationHub } from './notification-hub';
 import { NotificationService } from './notification.service';
 import { PushModule } from '../push/push.module';
@@ -15,7 +16,12 @@ import { PushModule } from '../push/push.module';
 @Module({
   imports: [PushModule],
   controllers: [NotificationController],
-  providers: [NotificationService, NotificationHub, PrismaService],
+  providers: [
+    NotificationService,
+    NotificationHub,
+    NotificationBus,
+    PrismaService,
+  ],
   exports: [NotificationService],
 })
 export class NotificationModule {}

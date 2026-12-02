@@ -9,7 +9,7 @@ import { randomUUID } from 'crypto';
 import { Observable, Subject } from 'rxjs';
 import { PgBus, sharedPgBus } from '../common/pg-bus';
 import { PrismaService } from '../database/prisma.service';
-import { ChatBusEvent } from './chat.types';
+import { ChatBusEvent, PresenceAggregate } from './chat.types';
 
 /** The Postgres NOTIFY channel every replica listens on. */
 export const CHAT_NOTIFY_CHANNEL = 'chat';
@@ -20,6 +20,7 @@ const PROBE_TIMEOUT_MS = 5_000;
 type MsgEvent = Extract<ChatBusEvent, { t: 'msg' }>;
 type UpdEvent = Extract<ChatBusEvent, { t: 'upd' }>;
 type ChnEvent = Extract<ChatBusEvent, { t: 'chn' }>;
+type RctEvent = Extract<ChatBusEvent, { t: 'rct' }>;
 
 /**
  * Narrow an untrusted NOTIFY payload to a `ChatBusEvent`. Anybody with a
@@ -39,6 +40,8 @@ export function parsePayload(
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
   if (o.t === 'probe' && typeof o.id === 'string') return { probe: o.id };
+  // The kinds without a channel come before the `c` check below.
+  if (o.t === 'prs') return parsePresence(o);
   if (typeof o.c !== 'string') return null;
   if (o.t === 'mem') return { t: 'mem', c: o.c };
   if (
@@ -62,7 +65,46 @@ export function parsePayload(
   if (o.t === 'chn' && typeof o.w === 'string') {
     return { t: 'chn', c: o.c, w: o.w };
   }
+  if (
+    o.t === 'typ' &&
+    typeof o.w === 'string' &&
+    isUserId(o.u) &&
+    (o.r === null || typeof o.r === 'string')
+  ) {
+    return { t: 'typ', c: o.c, w: o.w, u: o.u, r: o.r };
+  }
+  if (
+    o.t === 'rct' &&
+    typeof o.w === 'string' &&
+    typeof o.id === 'string' &&
+    (o.r === null || typeof o.r === 'string')
+  ) {
+    return { t: 'rct', c: o.c, w: o.w, id: o.id, r: o.r };
+  }
   return null;
+}
+
+function isUserId(v: unknown): v is number {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
+}
+
+function parsePresence(o: Record<string, unknown>): ChatBusEvent | null {
+  if (!isUserId(o.u)) return null;
+  if (o.s !== 'active' && o.s !== 'away' && o.s !== 'offline') return null;
+  return { t: 'prs', u: o.u, s: o.s };
+}
+
+/**
+ * The `prs` payload: a person's aggregate presence changed. Sent by
+ * `ChatPresenceService` inside the transaction that changed it, so the wire
+ * shape is written here, beside the parser.
+ */
+export function presencePayload(
+  userId: number,
+  state: PresenceAggregate,
+): string {
+  const event: ChatBusEvent = { t: 'prs', u: userId, s: state };
+  return JSON.stringify(event);
 }
 
 /**
@@ -192,6 +234,16 @@ export class ChatBus implements OnModuleInit, OnModuleDestroy {
   /** A channel was renamed, re-topicked, archived or unarchived. */
   async notifyChannel(e: ChnEvent): Promise<void> {
     await this.send({ t: 'chn', c: e.c, w: e.w });
+  }
+
+  /** Somebody is typing. Stateless: nothing is written, only announced. */
+  async notifyTyping(e: Extract<ChatBusEvent, { t: 'typ' }>): Promise<void> {
+    await this.send({ t: 'typ', c: e.c, w: e.w, u: e.u, r: e.r });
+  }
+
+  /** A message's reactions changed. Ids only, like `notifyUpdate`. */
+  async notifyReaction(e: RctEvent): Promise<void> {
+    await this.send({ t: 'rct', c: e.c, w: e.w, id: e.id, r: e.r });
   }
 
   async notifyMembership(channelId: string): Promise<void> {

@@ -317,6 +317,15 @@ notification created on another replica arrives within 60 seconds, and a
 client that reconnects mid-gap catches up on its first tick. Best case
 instant, worst case one minute, zero new infrastructure.
 
+*As built ([chat-presence.md](chat-presence.md) § Bell latency):* the best
+case is now instant on every replica, not only the writer's. After a write
+that changes badges (`insert`, `markRead`, a chat edit that drops rows),
+`NotificationService` NOTIFYs the shared `PgBus` channel `notification` with
+`{"u":[recipient ids…]}` (≤ 500 ids per payload), and each replica's
+`NotificationBus` listener publishes a fresh summary to the recipients
+connected there (`subscriberCount > 0`). The NOTIFY is best effort; the 60 s
+poll stays as the backstop, so the worst case is still one minute.
+
 **The stream carries `{ unreadCount, latestId }`, not notification objects.**
 The client refreshes the badge from the event and fetches the actual list only
 when the dropdown opens. So a dropped event costs at most a stale badge that

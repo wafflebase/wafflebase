@@ -36,7 +36,7 @@ describeDb('ChatBus LISTEN/NOTIFY integration', () => {
   function next(bus: ChatBus, channelId: string): Promise<ChatBusEvent> {
     return firstValueFrom(
       bus.events$.pipe(
-        filter((e) => e.c === channelId),
+        filter((e) => 'c' in e && e.c === channelId),
         timeout(5_000),
       ),
     );

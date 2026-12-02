@@ -5,6 +5,7 @@ import { IconCheck, IconX } from "@tabler/icons-react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { AuthorAvatar } from "@/components/comments/components/AuthorAvatar";
+import { PresenceMark, PresenceText } from "@/components/chat/presence-mark";
 import type { MentionMember } from "@/components/comments/components/CommentComposer";
 import { cn } from "@/lib/utils";
 
@@ -26,6 +27,8 @@ interface MemberPickerProps {
    * Only owners can invite, so anyone else is told to ask one instead.
    */
   inviteHref?: string;
+  /** Marks people with their presence (chat-presence.md). */
+  workspaceId?: string;
 }
 
 /**
@@ -33,6 +36,7 @@ interface MemberPickerProps {
  * chips above it. Used to start a DM and to add people to a channel.
  */
 export function MemberPicker({
+  workspaceId,
   members,
   selected,
   onChange,
@@ -151,8 +155,20 @@ export function MemberPicker({
                   "disabled:cursor-not-allowed disabled:opacity-50",
                 )}
               >
-                <AuthorAvatar author={m} size="md" />
+                <span className="relative flex shrink-0">
+                  <AuthorAvatar author={m} size="md" />
+                  <PresenceMark
+                    workspaceId={workspaceId}
+                    userId={Number(m.userId)}
+                    kind={m.kind}
+                  />
+                </span>
                 <span className="min-w-0 truncate">{m.username}</span>
+                <PresenceText
+                  workspaceId={workspaceId}
+                  userId={Number(m.userId)}
+                  kind={m.kind}
+                />
                 {m.kind === "bot" && <Badge variant="outline">Bot</Badge>}
                 <span className="flex-1" />
                 {isExcluded ? (

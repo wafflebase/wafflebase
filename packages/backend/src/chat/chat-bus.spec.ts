@@ -5,6 +5,7 @@ import {
   ChatBus,
   memPayload,
   parsePayload,
+  presencePayload,
 } from './chat-bus';
 
 jest.mock('pg', () => {
@@ -54,6 +55,7 @@ describe('ChatBus', () => {
 describe('parsePayload', () => {
   const msg = { t: 'msg', c: 'c1', w: 'w1', s: 3, r: null, a: 7, i: false };
   const upd = { t: 'upd', c: 'c1', w: 'w1', id: 'm1', r: 'root' };
+  const rct = { t: 'rct', c: 'c1', w: 'w1', id: 'm1', r: null };
   const json = (v: unknown) => JSON.stringify(v);
 
   it('accepts each well-formed event', () => {
@@ -62,6 +64,11 @@ describe('parsePayload', () => {
       { ...msg, r: 'root', a: null, i: true },
     );
     expect(parsePayload(json(upd))).toEqual(upd);
+    expect(parsePayload(json(rct))).toEqual(rct);
+    expect(parsePayload(json({ ...rct, r: 'root' }))).toEqual({
+      ...rct,
+      r: 'root',
+    });
     expect(parsePayload(json({ t: 'mem', c: 'c1' }))).toEqual({
       t: 'mem',
       c: 'c1',
@@ -106,6 +113,10 @@ describe('parsePayload', () => {
     ['upd with no id', json({ ...upd, id: undefined })],
     ['upd with no workspace', json({ ...upd, w: undefined })],
     ['upd with a numeric thread root', json({ ...upd, r: 1 })],
+    ['rct with no id', json({ ...rct, id: undefined })],
+    ['rct with a numeric id', json({ ...rct, id: 1 })],
+    ['rct with no workspace', json({ ...rct, w: undefined })],
+    ['rct with a missing thread root', json({ ...rct, r: undefined })],
     ['chn with no workspace', json({ t: 'chn', c: 'c1' })],
     ['chn with a numeric workspace', json({ t: 'chn', c: 'c1', w: 1 })],
     ['chn with a numeric channel', json({ t: 'chn', c: 1, w: 'w1' })],
@@ -114,6 +125,43 @@ describe('parsePayload', () => {
     ['a probe with no id', json({ t: 'probe' })],
   ])('rejects %s', (_label, raw) => {
     expect(parsePayload(raw)).toBeNull();
+  });
+
+  describe('typing and presence (chat-presence.md)', () => {
+    const typ = { t: 'typ', c: 'c1', w: 'w1', u: 7, r: null };
+
+    it('accepts typ, and prs without a channel', () => {
+      expect(parsePayload(json(typ))).toEqual(typ);
+      expect(parsePayload(json({ ...typ, r: 'root' }))).toEqual({
+        ...typ,
+        r: 'root',
+      });
+      for (const s of ['active', 'away', 'offline']) {
+        expect(parsePayload(json({ t: 'prs', u: 7, s }))).toEqual({
+          t: 'prs',
+          u: 7,
+          s,
+        });
+      }
+      expect(parsePayload(presencePayload(9, 'away'))).toEqual({
+        t: 'prs',
+        u: 9,
+        s: 'away',
+      });
+    });
+
+    it.each([
+      ['typ with no channel', json({ ...typ, c: undefined })],
+      ['typ with no workspace', json({ ...typ, w: undefined })],
+      ['typ with a string user', json({ ...typ, u: '7' })],
+      ['typ with a fractional user', json({ ...typ, u: 1.5 })],
+      ['typ with a missing thread root', json({ ...typ, r: undefined })],
+      ['prs with no user', json({ t: 'prs', s: 'active' })],
+      ['prs with a zero user', json({ t: 'prs', u: 0, s: 'active' })],
+      ['prs with an unknown state', json({ t: 'prs', u: 7, s: 'busy' })],
+    ])('rejects %s', (_label, raw) => {
+      expect(parsePayload(raw)).toBeNull();
+    });
   });
 
   it('round-trips the membership payload other modules send', () => {

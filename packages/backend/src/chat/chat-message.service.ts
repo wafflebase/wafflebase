@@ -6,14 +6,33 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ChatChannel, ChatMessage, Prisma } from '@prisma/client';
-import { extractMentionedUserIds } from '@wafflebase/sheets';
+import { chatMentionIds } from '@wafflebase/core/chat-markdown';
 import { PrismaService } from '../database/prisma.service';
-import { NotificationService } from '../notification/notification.service';
-import { AccessContext, canPost, mentionOutcome } from './chat-access';
+import {
+  MAX_RECIPIENTS,
+  NotificationService,
+} from '../notification/notification.service';
+import {
+  AccessContext,
+  BroadcastContext,
+  canPost,
+  mayBroadcast,
+  mentionOutcome,
+} from './chat-access';
+import {
+  BROADCAST_IDS,
+  BROADCAST_MAX_RECIPIENTS,
+  BROADCAST_RATE_LIMIT,
+  BroadcastKind,
+  broadcastRateLimited,
+  broadcastsIn,
+  recentBroadcastCount,
+} from './chat-broadcast';
 import { ChatAgentTaskTrigger } from './chat-agent-tasks';
 import { ChatBus } from './chat-bus';
 import { ChatChannelService } from './chat-channel.service';
 import { canonicalMentions } from './chat-mentions';
+import { reactionSummaries, recordSentEmoji } from './chat-reactions';
 import { MAX_BODY_LENGTH } from './chat.dto';
 import {
   ChatDocumentRefService,
@@ -22,7 +41,19 @@ import {
   RefRow,
   toRefDtos,
 } from './chat-document-refs';
-import { ChatMessageDto } from './chat.types';
+import { ChatPresenceService } from './chat-presence.service';
+import {
+  ChannelKind,
+  ChatContextDto,
+  ChatMessageDto,
+  UserKind,
+} from './chat.types';
+import {
+  assembleWindow,
+  ContextQuery,
+  exactlyOneAnchor,
+  splitLimit,
+} from './chat-context';
 import {
   toUserSummary,
   USER_SUMMARY_SELECT,
@@ -30,6 +61,25 @@ import {
 } from './chat-user';
 
 export const PAGE_SIZE = 50;
+
+/** Where a body comes from, for `mayBroadcast`. */
+interface BroadcastOrigin {
+  mode: 'post' | 'edit';
+  authorId: number;
+  threadRootId: string | null;
+  alsoInChannel: boolean;
+  apiKeyId: string | null;
+  /** Edit only: the body as stored before this edit. */
+  stored?: string;
+}
+
+/** A person (never a bot) who still belongs to the channel's workspace. */
+function personInWorkspace(channel: ChatChannel): Prisma.UserWhereInput {
+  return {
+    kind: 'person',
+    workspaceMembers: { some: { workspaceId: channel.workspaceId } },
+  };
+}
 
 /**
  * Twenty parallel posts to one channel queue on its row lock, each holding a
@@ -44,13 +94,13 @@ const DELETED_REPLAY = 'That message was sent and has since been deleted';
 const AUTHOR = { select: USER_SUMMARY_SELECT } as const;
 
 /** What a message read includes: its author and its document cards. */
-const MESSAGE_INCLUDE = {
+export const MESSAGE_INCLUDE = {
   author: AUTHOR,
   refs: REFS_INCLUDE,
   channel: { select: { workspaceId: true } },
 } as const;
 
-type MessageRow = ChatMessage & {
+export type MessageRow = ChatMessage & {
   author: UserSummaryRow | null;
   refs?: RefRow[];
   channel?: { workspaceId: string };
@@ -84,6 +134,8 @@ function toDto(m: MessageRow): ChatMessageDto {
     createdAt: m.createdAt.toISOString(),
     refs:
       m.deletedAt || !m.channel ? [] : toRefDtos(m.refs, m.channel.workspaceId),
+    // A new message has none; reads fill them in through `toDtos`.
+    reactions: [],
   };
 }
 
@@ -118,6 +170,7 @@ export class ChatMessageService {
     private readonly notifications: NotificationService,
     private readonly documentRefs: ChatDocumentRefService,
     private readonly agentTasks: ChatAgentTaskTrigger,
+    private readonly presence: ChatPresenceService,
   ) {}
 
   /**
@@ -165,9 +218,16 @@ export class ChatMessageService {
       if (earlier) return replayed(earlier);
     }
     if (!canPost(ctx)) throw new ConflictException('Channel is archived');
-    const body = await this.canonicalBody(data.body, channel);
-
     const threadRootId = data.threadRootId ?? null;
+    const body = await this.canonicalBody(data.body, channel, {
+      mode: 'post',
+      authorId: userId,
+      threadRootId,
+      alsoInChannel: threadRootId !== null && data.alsoInChannel === true,
+      apiKeyId: data.apiKeyId ?? null,
+    });
+    const broadcasts = broadcastsIn(body);
+
     if (threadRootId !== null) {
       const root = await this.prisma.chatMessage.findUnique({
         where: { id: threadRootId },
@@ -196,6 +256,17 @@ export class ChatMessageService {
         throw new ConflictException('Channel is archived');
       }
       const seq = allocated[0].lastSeq;
+      // Under the channel's row lock, so concurrent posts on any replica
+      // serialize here; the throw rolls the `lastSeq` bump back.
+      if (broadcasts.size > 0) {
+        const sent = await recentBroadcastCount(tx, channelId, userId, seq);
+        if (sent >= BROADCAST_RATE_LIMIT) {
+          throw broadcastRateLimited(
+            channel.name,
+            broadcasts.has('channel') ? 'channel' : 'here',
+          );
+        }
+      }
 
       const message = await tx.chatMessage.create({
         data: {
@@ -254,6 +325,7 @@ export class ChatMessageService {
 
     const dto = toDto(created);
     dto.refs = await this.documentRefs.sync(dto.id, channel, body);
+    await recordSentEmoji(this.prisma, userId, body);
     try {
       await this.bus.notifyMessage({
         t: 'msg',
@@ -306,19 +378,7 @@ export class ChatMessageService {
   ): Promise<ChatMessageDto[]> {
     await this.channels.resolve(userId, channelId);
 
-    const where: Prisma.ChatMessageWhereInput = { channelId };
-    if (query.thread !== undefined) {
-      const root = await this.prisma.chatMessage.findUnique({
-        where: { id: query.thread },
-        select: { channelId: true, threadRootId: true },
-      });
-      if (!root || root.channelId !== channelId || root.threadRootId !== null) {
-        throw new NotFoundException('Thread not found');
-      }
-      where.OR = [{ id: query.thread }, { threadRootId: query.thread }];
-    } else {
-      where.OR = [{ threadRootId: null }, { alsoInChannel: true }];
-    }
+    const where = await this.flowWhere(channelId, query.thread);
     const seq: Prisma.BigIntFilter = {};
     if (query.before !== undefined) seq.lt = BigInt(query.before);
     if (query.after !== undefined) seq.gt = BigInt(query.after);
@@ -334,7 +394,163 @@ export class ChatMessageService {
       include: MESSAGE_INCLUDE,
     });
     if (!forward) rows.reverse();
-    return rows.map(toDto);
+    return this.toDtos(rows, userId);
+  }
+
+  /**
+   * The rows `page` and `context` read: the channel's own flow (top-level
+   * messages and replies also sent to it), or with `thread` that thread, root
+   * first. A `thread` that is not a root of this channel is a 404.
+   */
+  private async flowWhere(
+    channelId: string,
+    thread: string | undefined,
+  ): Promise<Prisma.ChatMessageWhereInput> {
+    const where: Prisma.ChatMessageWhereInput = { channelId };
+    if (thread !== undefined) {
+      const root = await this.prisma.chatMessage.findUnique({
+        where: { id: thread },
+        select: { channelId: true, threadRootId: true },
+      });
+      if (!root || root.channelId !== channelId || root.threadRootId !== null) {
+        throw new NotFoundException('Thread not found');
+      }
+      where.OR = [{ id: thread }, { threadRootId: thread }];
+    } else {
+      where.OR = [{ threadRootId: null }, { alsoInChannel: true }];
+    }
+    return where;
+  }
+
+  /**
+   * A window of the channel (or one thread) around one anchor, for a deep
+   * link, a jump to date or a search result
+   * (docs/design/chat-message-links.md § API). Two range reads around the
+   * anchor's `seq`, each one row long so the spare row answers `hasOlder` /
+   * `hasNewer`. A thread-only reply named without `thread` anchors the
+   * channel on its root and says which thread to open. An unknown message,
+   * one in another channel, and one outside the given thread are the same
+   * 404, so a window never confirms what the caller cannot read.
+   */
+  async context(
+    userId: number,
+    channelId: string,
+    query: ContextQuery,
+  ): Promise<ChatContextDto> {
+    const anchor = exactlyOneAnchor(query);
+    await this.channels.resolve(userId, channelId);
+    const where = await this.flowWhere(channelId, query.thread);
+    const split = splitLimit(query.limit ?? PAGE_SIZE);
+
+    let anchorSeq: bigint | null = null;
+    let found: NonNullable<ChatContextDto['anchor']> | null = null;
+    if (anchor.kind === 'message') {
+      const row = await this.prisma.chatMessage.findUnique({
+        where: { id: anchor.id },
+        select: {
+          id: true,
+          channelId: true,
+          seq: true,
+          threadRootId: true,
+          alsoInChannel: true,
+        },
+      });
+      const inScope =
+        !!row &&
+        row.channelId === channelId &&
+        (query.thread === undefined ||
+          row.id === query.thread ||
+          row.threadRootId === query.thread);
+      if (!row || !inScope) throw new NotFoundException('Message not found');
+      if (
+        query.thread === undefined &&
+        row.threadRootId !== null &&
+        !row.alsoInChannel
+      ) {
+        // A thread-only reply is not in the channel's flow: centre on its
+        // root, which is, and hand the thread back to open.
+        const root = await this.prisma.chatMessage.findUnique({
+          where: { id: row.threadRootId },
+          select: { id: true, seq: true },
+        });
+        if (!root) throw new NotFoundException('Message not found');
+        anchorSeq = root.seq;
+        found = {
+          messageId: root.id,
+          threadRootId: root.id,
+          targetSeq: Number(row.seq),
+        };
+      } else {
+        anchorSeq = row.seq;
+        found = {
+          messageId: row.id,
+          threadRootId: null,
+          targetSeq: Number(row.seq),
+        };
+      }
+    } else if (anchor.kind === 'around') {
+      anchorSeq = BigInt(anchor.seq);
+    } else {
+      // `(channelId, createdAt)` index: a range scan in time order that
+      // stops at the first row in the flow.
+      const first = await this.prisma.chatMessage.findFirst({
+        where: { ...where, createdAt: { gte: anchor.at } },
+        orderBy: [{ createdAt: 'asc' }, { seq: 'asc' }],
+        select: { seq: true },
+      });
+      anchorSeq = first ? first.seq : null;
+    }
+
+    if (anchorSeq !== null) {
+      const [olderDesc, newerAsc] = await Promise.all([
+        this.prisma.chatMessage.findMany({
+          where: { ...where, seq: { lt: anchorSeq } },
+          orderBy: { seq: 'desc' },
+          take: split.older + 1,
+          include: MESSAGE_INCLUDE,
+        }),
+        this.prisma.chatMessage.findMany({
+          where: { ...where, seq: { gte: anchorSeq } },
+          orderBy: { seq: 'asc' },
+          take: split.newer + 1,
+          include: MESSAGE_INCLUDE,
+        }),
+      ]);
+      // An `around` past the last message has nothing at or after it.
+      if (newerAsc.length > 0) {
+        const { rows, hasOlder, hasNewer } = assembleWindow(
+          olderDesc,
+          newerAsc,
+          split,
+        );
+        return {
+          messages: await this.toDtos(rows, userId),
+          anchor: found ?? {
+            messageId: newerAsc[0].id,
+            threadRootId: null,
+            targetSeq: null,
+          },
+          hasOlder,
+          hasNewer,
+        };
+      }
+    }
+
+    // Past the end: the newest rows, as the first page would be.
+    const limit = split.older + split.newer;
+    const newest = await this.prisma.chatMessage.findMany({
+      where,
+      orderBy: { seq: 'desc' },
+      take: limit + 1,
+      include: MESSAGE_INCLUDE,
+    });
+    const hasOlder = newest.length > limit;
+    return {
+      messages: await this.toDtos(newest.slice(0, limit).reverse(), userId),
+      anchor: null,
+      hasOlder,
+      hasNewer: false,
+    };
   }
 
   /**
@@ -354,7 +570,8 @@ export class ChatMessageService {
     });
     if (!message) throw new NotFoundException('Message not found');
     await this.channels.resolve(userId, message.channelId, workspaceIdOrSlug);
-    return toDto(message);
+    const [dto] = await this.toDtos([message], userId);
+    return dto;
   }
 
   /**
@@ -376,7 +593,14 @@ export class ChatMessageService {
       messageId,
       workspaceIdOrSlug,
     );
-    const text = await this.canonicalBody(body, channel);
+    const text = await this.canonicalBody(body, channel, {
+      mode: 'edit',
+      authorId: userId,
+      threadRootId: message.threadRootId,
+      alsoInChannel: message.alsoInChannel,
+      apiKeyId: null,
+      stored: message.body,
+    });
     // `deletedAt: null` in the write itself: a delete that commits after
     // `ownMessage` read the row must not have its cleared body written back.
     const { count } = await this.prisma.chatMessage.updateMany({
@@ -387,12 +611,15 @@ export class ChatMessageService {
     // The re-read below carries the refs as stored: the new body's on
     // success, none after a failed sync (which clears them to match).
     await this.documentRefs.sync(messageId, channel, text);
+    await recordSentEmoji(this.prisma, userId, text, message.body);
     const updated = await this.prisma.chatMessage.findUniqueOrThrow({
       where: { id: messageId },
       include: MESSAGE_INCLUDE,
     });
     await this.announceUpdate(message, channel);
-    const dto = toDto(updated);
+    // Through `toDtos`: the client lays this answer over its cached row,
+    // and one without reactions would wipe the message's chips.
+    const [dto] = await this.toDtos([updated], userId);
     await this.afterEdit(dto, channel, ctx);
     return dto;
   }
@@ -425,6 +652,8 @@ export class ChatMessageService {
       });
       if (count === 0) throw new NotFoundException('Message not found');
       await tx.chatDocumentRef.deleteMany({ where: { messageId } });
+      // Gone from the database, not hidden, as the body is.
+      await tx.chatMessageReaction.deleteMany({ where: { messageId } });
       await tx.notification.deleteMany({
         where: {
           commentId: messageId,
@@ -454,6 +683,24 @@ export class ChatMessageService {
       }
     });
     await this.announceUpdate(message, channel);
+  }
+
+  /**
+   * Map rows read with `MESSAGE_INCLUDE` to DTOs for `viewerId`, with their
+   * reactions. Every read that returns messages goes through here, so none
+   * can forget a field: two queries for the reactions however many rows
+   * there are (`reactionSummaries`), none for a deleted message, which
+   * shows no reactions.
+   */
+  async toDtos(
+    rows: MessageRow[],
+    viewerId: number,
+  ): Promise<ChatMessageDto[]> {
+    const dtos = rows.map(toDto);
+    const live = dtos.filter((d) => !d.deleted).map((d) => d.id);
+    const reactions = await reactionSummaries(this.prisma, live, viewerId);
+    for (const dto of dtos) dto.reactions = reactions.get(dto.id) ?? [];
+    return dtos;
   }
 
   /**
@@ -543,10 +790,11 @@ export class ChatMessageService {
   private async canonicalBody(
     raw: string,
     channel: ChatChannel,
+    origin: BroadcastOrigin,
   ): Promise<string> {
     const ids = [
       ...new Set(
-        extractMentionedUserIds(raw)
+        chatMentionIds(raw)
           .filter((id) => /^[1-9]\d*$/.test(id))
           .map(Number)
           .filter((id) => Number.isSafeInteger(id)),
@@ -566,11 +814,79 @@ export class ChatMessageService {
             select: { id: true, username: true },
           });
     const names = new Map(users.map((u) => [String(u.id), u.username]));
+    // A broadcast stays a token only where `mayBroadcast` allows it, under
+    // its fixed name; anywhere else it flattens like an unresolved mention.
+    for (const kind of await this.allowedBroadcasts(raw, channel, origin)) {
+      names.set(BROADCAST_IDS[kind], kind);
+    }
     const body = canonicalMentions(raw, names);
     if (body === null) {
       throw new BadRequestException('Message body has malformed mentions');
     }
     return checkBody(body);
+  }
+
+  /**
+   * The broadcasts `raw` asks for that `mayBroadcast` allows. The facts it
+   * needs cost two queries, so they are read only for a body that asks.
+   */
+  private async allowedBroadcasts(
+    raw: string,
+    channel: ChatChannel,
+    origin: BroadcastOrigin,
+  ): Promise<BroadcastKind[]> {
+    const requested = [...broadcastsIn(raw)];
+    if (requested.length === 0) return [];
+    if (channel.kind !== 'public' && channel.kind !== 'private') return [];
+    const [author, personMembers] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: origin.authorId },
+        select: { kind: true },
+      }),
+      this.prisma.chatChannelMember.count({
+        where: { channelId: channel.id, user: personInWorkspace(channel) },
+      }),
+    ]);
+    const ctx: BroadcastContext = {
+      kind: channel.kind as ChannelKind,
+      threadRootId: origin.threadRootId,
+      alsoInChannel: origin.alsoInChannel,
+      authorKind: (author?.kind ?? 'bot') as UserKind,
+      apiKeyId: origin.apiKeyId,
+      mode: origin.mode,
+      stored: broadcastsIn(origin.stored ?? ''),
+      personMembers,
+    };
+    return requested.filter((kind) => mayBroadcast(ctx, kind));
+  }
+
+  /**
+   * Who a broadcast in a stored body reaches (chat-presence.md §
+   * Notification fan-out): `@channel` every person member of the channel
+   * who is still a workspace member, `@here` those of them active right now,
+   * the author never. Bots are never recipients. The stored body holds a
+   * token only where `mayBroadcast` allowed it, so detection is enough.
+   */
+  private async broadcastRecipients(
+    body: string,
+    channel: ChatChannel,
+    actorId: number,
+  ): Promise<number[]> {
+    const broadcasts = broadcastsIn(body);
+    if (broadcasts.size === 0) return [];
+    const rows = await this.prisma.chatChannelMember.findMany({
+      where: {
+        channelId: channel.id,
+        userId: { not: actorId },
+        user: personInWorkspace(channel),
+      },
+      select: { userId: true },
+      take: BROADCAST_MAX_RECIPIENTS,
+    });
+    const everyone = rows.map((r) => r.userId);
+    if (broadcasts.has('channel')) return everyone;
+    const active = await this.presence.activeAmong(everyone);
+    return everyone.filter((id) => active.has(id));
   }
 
   /**
@@ -597,16 +913,27 @@ export class ChatMessageService {
         ctx,
         actorId,
       );
-      if (mentioned.length > 0) {
+      const broadcast = await this.broadcastRecipients(
+        message.body,
+        channel,
+        actorId,
+      );
+      if (mentioned.length > 0 || broadcast.length > 0) {
         await this.notifications.createChatMention({
           workspaceId: channel.workspaceId,
           actorId,
           channelId: channel.id,
           messageId: message.id,
           threadRootId: message.threadRootId,
-          recipients,
+          // The direct mentions keep their own cap; a person both named
+          // and broadcast to gets one row (the unique key absorbs it).
+          recipients:
+            broadcast.length > 0
+              ? [...recipients.slice(0, MAX_RECIPIENTS), ...broadcast]
+              : recipients,
           // Raw body: the service flattens mention tokens and sanitizes.
           preview: message.body,
+          broadcast: broadcast.length > 0,
         });
       }
       if (message.threadRootId !== null) {
@@ -617,7 +944,8 @@ export class ChatMessageService {
           messageId: message.id,
           threadRootId: message.threadRootId,
           preview: message.body,
-          excludeUserIds: mentioned,
+          // One message, one row: a broadcast's recipients got a mention.
+          excludeUserIds: [...mentioned, ...broadcast],
         });
       }
     } catch (err) {
@@ -657,6 +985,9 @@ export class ChatMessageService {
         threadRootId: message.threadRootId,
         recipients,
         preview: message.body,
+        // An edit that keeps its broadcast keeps every row it created;
+        // one that removes it retracts all but the direct mentions.
+        ...(broadcastsIn(message.body).size > 0 && { keepExisting: true }),
       });
     } catch (err) {
       // The class and code only: the failed call carried the body as preview.
@@ -667,8 +998,8 @@ export class ChatMessageService {
   }
 
   /**
-   * Who a body mentions (`mentioned`, the author excluded) and which of them
-   * a mention may reach (`recipients`): each is classified with
+   * Who a body mentions outside code (`mentioned`, the author excluded) and
+   * which of them a mention may reach (`recipients`): each is classified with
    * `mentionOutcome` against their own access, so a private channel or a DM
    * never leaks to somebody outside it.
    */
@@ -680,7 +1011,7 @@ export class ChatMessageService {
   ): Promise<{ mentioned: number[]; recipients: number[] }> {
     const mentioned = [
       ...new Set(
-        extractMentionedUserIds(body)
+        chatMentionIds(body)
           .map(Number)
           .filter((id) => Number.isSafeInteger(id) && id > 0)
           .filter((id) => id !== actorId),

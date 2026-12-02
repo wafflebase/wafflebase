@@ -1,17 +1,43 @@
 import { MessageEvent } from '@nestjs/common';
 import { Observable, map } from 'rxjs';
 import {
+  ChatBusEvent,
   ChatHubEvent,
   StreamChannelEvent,
   StreamMessageEvent,
+  StreamPresenceEvent,
+  StreamTypingEvent,
+  StreamReactionEvent,
   StreamUpdateEvent,
 } from './chat.types';
+
+/** `typing` and `presence` (`docs/design/chat-presence.md`). */
+function liveEvent(
+  e: Extract<ChatBusEvent, { t: 'typ' | 'prs' }>,
+): MessageEvent {
+  if (e.t === 'typ') {
+    const typing: StreamTypingEvent = {
+      workspaceId: e.w,
+      channelId: e.c,
+      threadRootId: e.r,
+      userId: e.u,
+    };
+    return { type: 'typing', data: typing };
+  }
+  const presence: StreamPresenceEvent = { userId: e.u, state: e.s };
+  return { type: 'presence', data: presence };
+}
 
 export interface ChatStreamSources {
   /** This user's message, update and resync events, from `ChatHub.subscribe`. */
   hub: Observable<ChatHubEvent>;
   /** Keep-alive ticks. */
   heartbeat: Observable<unknown>;
+  /**
+   * This connection's presence row (`docs/design/chat-presence.md`), sent in
+   * every `ready` so the client can report its state. Absent: `ready {}`.
+   */
+  connectionId?: string;
 }
 
 /**
@@ -31,9 +57,14 @@ export interface ChatStreamSources {
 export function chatStream(
   sources: ChatStreamSources,
 ): Observable<MessageEvent> {
+  const ready = (): MessageEvent => ({
+    type: 'ready',
+    data: sources.connectionId ? { connectionId: sources.connectionId } : {},
+  });
   const messages = sources.hub.pipe(
     map((e): MessageEvent => {
-      if (e.t === 'ready') return { type: 'ready', data: {} };
+      if (e.t === 'ready') return ready();
+      if (e.t === 'typ' || e.t === 'prs') return liveEvent(e);
       if (e.t === 'upd') {
         const update: StreamUpdateEvent = {
           workspaceId: e.w,
@@ -49,6 +80,15 @@ export function chatStream(
           channelId: e.c,
         };
         return { type: 'channel', data: channel };
+      }
+      if (e.t === 'rct') {
+        const reaction: StreamReactionEvent = {
+          workspaceId: e.w,
+          channelId: e.c,
+          messageId: e.id,
+          threadRootId: e.r,
+        };
+        return { type: 'reaction', data: reaction };
       }
       const data: StreamMessageEvent = {
         workspaceId: e.w,
@@ -66,7 +106,7 @@ export function chatStream(
   );
 
   return new Observable<MessageEvent>((observer) => {
-    observer.next({ type: 'ready', data: {} });
+    observer.next(ready());
     const messageSub = messages.subscribe({
       next: (event) => observer.next(event),
       error: (err) => observer.error(err),

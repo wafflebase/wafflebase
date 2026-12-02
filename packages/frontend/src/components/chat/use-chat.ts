@@ -52,6 +52,18 @@ export function useChannels(workspaceId: string | undefined) {
 const exhausted = new Set<string>();
 /** How many pages of replies opening a thread reads before it stops to ask. */
 const THREAD_OPEN_PAGES = 10;
+/** How far back opening a thread at a linked reply reads to reach it. */
+export const THREAD_TARGET_PAGES = 40;
+
+/**
+ * Record whether the tail reaches the channel's first message: a detached
+ * window spliced into the tail (`useConversationWindow`) carries its own
+ * `hasOlder` there, since the tail now starts where the window did.
+ */
+export function setChannelExhausted(channelId: string, value: boolean): void {
+  if (value) exhausted.add(channelId);
+  else exhausted.delete(channelId);
+}
 
 /**
  * A channel's top-level messages, newest page first loaded.
@@ -151,13 +163,24 @@ export function useThreadMessages(
   workspaceId: string,
   channelId: string,
   rootId: string,
+  /**
+   * A linked reply's `seq` (the context read's `anchor.targetSeq`): opening
+   * reads back until it is loaded, up to `THREAD_TARGET_PAGES` pages.
+   */
+  targetSeq?: number | null,
 ) {
   const queryClient = useQueryClient();
   const key = useMemo(() => chatKeys.thread(rootId), [rootId]);
   const readBack = useCallback(
-    async (before: number | undefined, pages: number, floor: number) => {
+    async (
+      before: number | undefined,
+      pages: number,
+      floor: number,
+      target: number = Infinity,
+    ) => {
       // Reads `pages` pages back from `before` (the newest without it), and
-      // on past them while the oldest read is still above `floor`.
+      // on past them while the oldest read is still above `floor` — or above
+      // `target`, for at most `THREAD_TARGET_PAGES` pages.
       let all: ChatMessageDto[] = [];
       for (let page = 0; ; page++) {
         const batch = await fetchMessages(workspaceId, channelId, {
@@ -168,7 +191,9 @@ export function useThreadMessages(
         const oldest = batch[0];
         if (!oldest || batch.length < CHAT_PAGE_SIZE) break;
         if (batch.some((m) => m.id === rootId)) break;
-        if (page + 1 >= pages && oldest.seq <= floor) break;
+        const toTarget =
+          oldest.seq > target && page + 1 < THREAD_TARGET_PAGES;
+        if (page + 1 >= pages && oldest.seq <= floor && !toTarget) break;
         before = oldest.seq;
       }
       return all;
@@ -183,7 +208,12 @@ export function useThreadMessages(
       // reader paged all the way up — so a refetch never drops it.
       const cached = queryClient.getQueryData<ChatMessageDto[]>(key);
       const reached = cached?.[0]?.seq ?? Infinity;
-      return readBack(undefined, THREAD_OPEN_PAGES, reached);
+      return readBack(
+        undefined,
+        THREAD_OPEN_PAGES,
+        reached,
+        targetSeq ?? Infinity,
+      );
     },
   });
 
@@ -501,7 +531,12 @@ export function useDeleteMessage(workspaceId: string) {
     // A delete keeps the row (a thread root's replies stay reachable) and
     // blanks its body, as the server does.
     onSuccess: (message) =>
-      patchEverywhere(queryClient, { ...message, deleted: true, body: "" }),
+      patchEverywhere(queryClient, {
+        ...message,
+        deleted: true,
+        body: "",
+        ...(message.reactions ? { reactions: [] } : {}),
+      }),
   });
 }
 

@@ -1,4 +1,8 @@
-import { parseMentionBody, serializeMention } from '@wafflebase/sheets';
+import {
+  chatCodeRanges,
+  parseMentionBody,
+  serializeMention,
+} from '@wafflebase/core/chat-markdown';
 
 /**
  * Token syntax a flattened name must not carry. `MENTION_RE` lets a
@@ -15,7 +19,7 @@ const TOKEN_SYNTAX = /[@[\]()]/g;
  */
 const MAX_PASSES = 8;
 
-function canonicalPass(raw: string, names: ReadonlyMap<string, string>) {
+function canonicalText(raw: string, names: ReadonlyMap<string, string>) {
   return parseMentionBody(raw)
     .map((segment) => {
       if (segment.type === 'text') return segment.value;
@@ -25,6 +29,27 @@ function canonicalPass(raw: string, names: ReadonlyMap<string, string>) {
         : serializeMention({ userId: segment.userId, username });
     })
     .join('');
+}
+
+/**
+ * One pass over the text outside code, line by line — where the markdown
+ * renderer reads tokens (`docs/design/chat-markdown.md` § Server Changes).
+ * Code is verbatim: a token typed inside backticks is shown as typed and
+ * notifies nobody, so it is not rewritten either.
+ */
+function canonicalPass(raw: string, names: ReadonlyMap<string, string>) {
+  const outside = (text: string) =>
+    text
+      .split('\n')
+      .map((line) => canonicalText(line, names))
+      .join('\n');
+  let out = '';
+  let last = 0;
+  for (const [start, end] of chatCodeRanges(raw)) {
+    out += outside(raw.slice(last, start)) + raw.slice(start, end);
+    last = end;
+  }
+  return out + outside(raw.slice(last));
 }
 
 /**

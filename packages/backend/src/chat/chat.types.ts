@@ -83,6 +83,56 @@ export interface ChatMessageDto {
    * document drops out.
    */
   refs: ChatDocumentRefDto[];
+  /**
+   * Reactions, in order of each emoji's first reaction. Empty when
+   * `deleted`. See `docs/design/chat-reactions.md`.
+   */
+  reactions: ChatReactionDto[];
+}
+
+/** One emoji's reactions on a message, as the caller sees them. */
+export interface ChatReactionDto {
+  /** The canonical sequence, e.g. "👍🏽". */
+  emoji: string;
+  count: number;
+  /** Whether the caller is among them. */
+  me: boolean;
+  /**
+   * The first few who reacted, oldest first (at most 5), for the tooltip.
+   * The whole list is `GET …/messages/:mid/reactions/:code`.
+   */
+  users: ChatUserSummary[];
+}
+
+/**
+ * `GET …/channels/:cid/context`: a contiguous window of the channel's flow
+ * (or of one thread) centred on an anchor. Design:
+ * docs/design/chat-message-links.md § API.
+ */
+export interface ChatContextDto {
+  /** Ascending `seq`. The channel's flow, or the one thread asked for. */
+  messages: ChatMessageDto[];
+  /**
+   * Null only for an `at` or `around` past the last message: `messages` is
+   * then the newest page and `hasNewer` is false.
+   */
+  anchor: {
+    /** The row the window is centred on; always in `messages`. */
+    messageId: string;
+    /**
+     * Set when `message` named a thread-only reply: the thread to open, with
+     * `message` as its target. `messageId` is then the root.
+     */
+    threadRootId: string | null;
+    /**
+     * The `seq` of the message `message` named — the reply's own when
+     * `threadRootId` is set — so the thread view can read back to it. Null
+     * for an `around` or `at` anchor.
+     */
+    targetSeq: number | null;
+  } | null;
+  hasOlder: boolean;
+  hasNewer: boolean;
 }
 
 /**
@@ -138,7 +188,32 @@ export type ChatBusEvent =
     }
   | { t: 'upd'; c: string; w: string; id: string; r: string | null }
   | { t: 'chn'; c: string; w: string }
-  | { t: 'mem'; c: string };
+  | { t: 'mem'; c: string }
+  /** Somebody is typing: channel, workspace, typist, thread root. */
+  | { t: 'typ'; c: string; w: string; u: number; r: string | null }
+  /** A person's aggregate presence changed. No channel. */
+  | { t: 'prs'; u: number; s: PresenceAggregate }
+  /** A message's reactions changed: channel, workspace, message, thread root. */
+  | { t: 'rct'; c: string; w: string; id: string; r: string | null };
+
+/** One connection's reported state (`docs/design/chat-presence.md`). */
+export type PresenceState = 'active' | 'away';
+/** A person's state across every live connection. */
+export type PresenceAggregate = PresenceState | 'offline';
+
+/** The `typing` event of `GET /chat/stream`. */
+export interface StreamTypingEvent {
+  workspaceId: string;
+  channelId: string;
+  threadRootId: string | null;
+  userId: number;
+}
+
+/** The `presence` event of `GET /chat/stream`. */
+export interface StreamPresenceEvent {
+  userId: number;
+  state: PresenceAggregate;
+}
 
 /**
  * The bus events `ChatHub` routes to a channel's readers: its members, or
@@ -146,14 +221,17 @@ export type ChatBusEvent =
  */
 export type ChatRoutedEvent = Extract<
   ChatBusEvent,
-  { t: 'msg' | 'upd' | 'chn' }
+  { t: 'msg' | 'upd' | 'chn' | 'rct' }
 >;
 
 /**
  * What `ChatHub` hands one user's streams: their channels' routed events,
  * plus `ready` when the bus reconnected and anything may have been missed.
  */
-export type ChatHubEvent = ChatRoutedEvent | { t: 'ready' };
+export type ChatHubEvent =
+  | ChatRoutedEvent
+  | { t: 'ready' }
+  | Extract<ChatBusEvent, { t: 'typ' | 'prs' }>;
 
 /** The `message` event of `GET /chat/stream`. Carries no body. */
 export interface StreamMessageEvent {
@@ -184,4 +262,15 @@ export interface StreamUpdateEvent {
 export interface StreamChannelEvent {
   workspaceId: string;
   channelId: string;
+}
+
+/**
+ * The `reaction` event of `GET /chat/stream`: a message's reactions
+ * changed. Ids only; the client refetches the message's reaction summary.
+ */
+export interface StreamReactionEvent {
+  workspaceId: string;
+  channelId: string;
+  messageId: string;
+  threadRootId: string | null;
 }

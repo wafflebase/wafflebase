@@ -19,6 +19,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { AuthorAvatar } from "@/components/comments/components/AuthorAvatar";
+import { PresenceMark, PresenceText } from "@/components/chat/presence-mark";
 import {
   useChannelMembers,
   useRemoveChannelMember,
@@ -219,13 +220,28 @@ export function ChannelMembersDialog({
                   key={m.id}
                   className="flex items-center gap-2 px-2 py-1.5 pointer-coarse:min-h-11"
                 >
-                  <AuthorAvatar author={author} size="md" />
+                  <span className="relative flex shrink-0">
+                    <AuthorAvatar author={author} size="md" />
+                    <PresenceMark
+                      workspaceId={workspaceId}
+                      userId={m.id}
+                      kind={m.kind}
+                    />
+                  </span>
                   <span className="min-w-0 flex-1 truncate text-sm">
                     {m.username}
                     {isMe && (
                       <span className="text-muted-foreground"> (you)</span>
                     )}
                   </span>
+                  {/* Order stays alphabetical: sorting by presence would
+                      reshuffle the list under the pointer. */}
+                  <PresenceText
+                    workspaceId={workspaceId}
+                    userId={m.id}
+                    kind={m.kind}
+                    visible
+                  />
                   {m.kind === "bot" && <Badge variant="outline">Bot</Badge>}
                   {m.canRemove && (
                     <Button

@@ -3,7 +3,6 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { fetchWithAuth, isAuthExpiredError } from "@/api/auth";
 import {
   CHAT_PAGE_SIZE,
-  chatStreamUrl,
   fetchMessage,
   fetchMessages,
   type ChannelSummary,
@@ -17,12 +16,17 @@ import {
   lastSeqOf,
   markMessageDeleted,
   mergeMessages,
+  messageCacheKeys,
   parseStreamChannel,
   parseStreamMessage,
   parseStreamUpdate,
   replaceMessage,
 } from "./chat-cache";
 import { setChatConnection } from "./chat-connection";
+import { liveChatStreamUrl, liveStreamListeners } from "./chat-live-stream";
+import { refreshWindowRoot, rereadWindow } from "./window-refresh";
+import { parseStreamReaction } from "./reaction-cache";
+import { refreshReactions } from "./reaction-refresh";
 
 /** The channel whose conversation is on screen, if any. */
 export interface OpenChatChannel {
@@ -218,10 +222,7 @@ export async function refreshMessage(
   queryClient: QueryClient,
   e: StreamUpdateEvent,
 ): Promise<void> {
-  const keys = [
-    chatKeys.messages(e.channelId),
-    chatKeys.thread(e.threadRootId ?? e.messageId),
-  ];
+  const keys = messageCacheKeys(e);
   // Nothing on screen holds it: skip the request.
   if (keys.every((key) => !queryClient.getQueryData(key))) return;
   // Two updates in a row (an edit, then a delete) race; only the latest
@@ -309,6 +310,7 @@ export function useChatStream(enabled: boolean): void {
           open.channelId,
           oldest ? oldest.seq - 1 : undefined,
         );
+        void rereadWindow(queryClient, open.workspaceId, open.channelId);
       }
     };
 
@@ -356,6 +358,12 @@ export function useChatStream(enabled: boolean): void {
           e.channelId,
           outcome.invalidateThread,
         );
+        void refreshWindowRoot(
+          queryClient,
+          e.workspaceId,
+          e.channelId,
+          outcome.invalidateThread,
+        );
       }
     };
 
@@ -382,7 +390,13 @@ export function useChatStream(enabled: boolean): void {
       ["message", onMessage as EventListener],
       ["update", onUpdate as EventListener],
       ["channel", onChannel as EventListener],
+      // A reaction is not activity: no unread, no channel list, no reorder.
+      ["reaction", ((event: MessageEvent<string>) => {
+        const e = parseStreamReaction(event.data);
+        if (e) refreshReactions(queryClient, e);
+      }) as EventListener],
       ["error", (() => onError()) as EventListener],
+      ...liveStreamListeners(),
     ];
 
     let source: EventSource | null = null;
@@ -394,7 +408,7 @@ export function useChatStream(enabled: boolean): void {
     let checking = false;
 
     const connect = () => {
-      source = new EventSource(chatStreamUrl(), { withCredentials: true });
+      source = new EventSource(liveChatStreamUrl(), { withCredentials: true });
       for (const [type, fn] of listeners) source.addEventListener(type, fn);
     };
     const disconnect = () => {
