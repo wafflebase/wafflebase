@@ -324,6 +324,11 @@
           "doc": "chat-reactions.md",
           "ref": "ko/compact.json",
           "reason": "A file inside the emojibase-data npm package (or a package the doc compares it with), not a repo path: the doc names it to pin which dataset file the picker and the backend read."
+        },
+        {
+          "doc": "chat-reactions.md",
+          "ref": "shortcodes/iamcal.json",
+          "reason": "A file inside the emojibase-data npm package (or a package the doc compares it with), not a repo path: the doc names it to pin which dataset file the picker and the backend read."
         }
       ]
     },
