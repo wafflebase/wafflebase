@@ -265,6 +265,13 @@ export function chatBadgeCount(channels: ChannelSummary[]): number {
   );
 }
 
+/** The channels Shift+Esc would read: any the reader is in with unread. */
+export function unreadChannels(channels: ChannelSummary[]): ChannelSummary[] {
+  return channels.filter(
+    (c) => c.isMember && c.unreadCount + c.mentionCount > 0,
+  );
+}
+
 /**
  * The number a channel row shows. A mention always counts; in a DM every
  * message is addressed to you, so all of its unread does; anything else is

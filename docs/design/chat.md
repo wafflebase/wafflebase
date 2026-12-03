@@ -78,7 +78,9 @@ The shape follows the prior-art survey below:
   outbound SSE stream of agent tasks.
 - Bots in more than one workspace. A bot belongs to exactly one.
 - Email / push notifications, notification preferences, retention policies,
-  Slack import.
+  Slack import. *Push amended 2026-12-03:* APNs push to the iOS app exists
+  ([ios-app-store.md](ios-app-store.md)) and carries every bell row, chat
+  ones included; email and preferences stay out.
 
 ### Anti-goals
 
@@ -457,10 +459,25 @@ The bell stays the single inbox (anti-goal: no second inbox):
   notify. `dedupeKey` = message id.
 - New `chat_thread_reply` for replies in a thread the user started or replied
   to, deduped per thread per hour so a busy thread is one row.
-- A DM message *without* a mention creates no notification; it drives the
-  sidebar badge, which is what Slack users expect.
-- `notificationHref` routes both types to `/w/:workspaceId/chat/:channelId`
-  with the message (and thread) focused.
+- New `chat_dm` (*reversed 2026-12-03*; this used to read "a DM message
+  without a mention creates no notification; it drives the sidebar badge").
+  A message in a DM's or group DM's own flow — top-level, or a reply also
+  sent to it — raises **one row per DM per recipient**, `dedupeKey` = channel
+  id. A later message folds into it: the row quotes the newest message, turns
+  unread again and moves to the top of the bell, so a chatty DM is one line,
+  never one per message. Reading the DM as far as the quoted message (`POST
+  …/read`) marks the row read. People this message already reached by
+  mention get no `chat_dm` row for it, and a reply also sent to a DM raises
+  the DM row instead of `chat_thread_reply` (one message, one row); a
+  thread-only reply is the thread's business, as anywhere. The row is pushed
+  through APNs like every bell row, the pushes of one DM collapsing into one
+  on the lock screen (`apns-collapse-id` `chat-dm:<channelId>`).
+  Why: a DM without a mention reached neither the bell nor the phone, so
+  someone working in a document, or away from the desk, never learned they
+  had been written to — the sidebar badge shows only on the list pages. The
+  bell stays the single inbox: this puts DMs *in* it rather than beside it.
+- `notificationHref` routes all three types to
+  `/w/:workspaceId/chat/:channelId` with the message (and thread) focused.
 
 ### Document Cards and Anchors
 
@@ -509,6 +526,7 @@ Web routes (JWT) under `/workspaces/:wid/chat/…`, mirrored on `/api/v1`
 | `GET` | `…/chat/messages/:mid` | One message, for a bell deep link that must learn whether it is a thread reply; 404 unless its channel is readable |
 | `PATCH` / `DELETE` | `…/chat/messages/:mid` | Edit / delete own |
 | `POST` | `…/chat/channels/:cid/read` | `{ seq }` advance read position (never moves backwards) |
+| `POST` | `…/chat/channels/:cid/unread` | `{ seq }` Mark unread: read position to `seq - 1`, backwards too; answers the recounted channel summary |
 | `GET` | `…/chat/search` | `?q=` (2+ characters) over the caller's member channels, newest first; `?limit=` (≤50), `?before=<cursor>` |
 | `GET` | `/chat/stream` | SSE (web only) |
 
@@ -671,6 +689,28 @@ say:
   top-level message, or a reply also sent to the channel, reads up to it; a
   thread-only reply leaves an existing read position alone, since replying
   in a thread is not reading the channel.
+- **Mark unread** (*added 2026-12-03*). `POST …/unread { seq }` moves the
+  caller's `lastReadSeq` to `GREATEST(0, LEAST(seq - 1, channel.lastSeq))`
+  — the one route that moves it backwards — and answers the channel's
+  recounted summary (unread and mention counts). `/read` keeps its
+  `GREATEST`: that guards two tabs reporting out of order, while Mark unread
+  is one deliberate act. The client offers it from the message menu and
+  touch sheet, Alt+click and the roving U key, moves the "New messages"
+  divider to that message, and stops auto-reading the open channel until the
+  reader leaves it or presses Esc in the composer. It is the anti-goal-safe
+  stand-in for Slack's "Save for later": a reminder kept in the channel's
+  own unread state, not a second list to check.
+- **Reading without opening** (*added 2026-12-03*). A channel row's menu
+  (right-click, or a long press) offers Mark as read, Copy link and Leave
+  (no Mute: a non-goal); Shift+Esc on the Chat page reads every unread
+  channel after a confirmation; Esc in the composer reads the open one. All
+  of them are `/read` with the channel's `lastSeq`.
+- **Unread outside Chat** (*added 2026-12-03*). The editor header's Chat
+  toggle (the More menu's Chat row on a phone) carries its document's
+  workspace's Chat badge, and every signed-in route's tab title starts with
+  "(n)", the badge summed over the reader's workspaces. Pages own the rest
+  of the title (`packages/frontend/src/lib/page-title.ts`), so an editor
+  naming itself never drops the count.
 - **DM membership is fixed.** A DM cannot be joined, left, renamed or
   archived. Leaving is `DELETE …/members/me` (only the caller).
   Re-opening a DM restores member rows a workspace removal deleted.

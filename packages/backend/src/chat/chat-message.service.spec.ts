@@ -142,6 +142,8 @@ function setup(
     $transaction: jest.fn((cb: (t: typeof tx) => unknown) => cb(tx)),
     /** The reaction aggregate `toDtos` runs. */
     $queryRaw: jest.fn().mockResolvedValue([]),
+    /** `markRead`'s read-position update. */
+    $executeRaw: jest.fn().mockResolvedValue(1),
   };
   prisma.chatMessage.updateMany.mockImplementation(
     ({ data }: { data: { body: string } }) => {
@@ -160,6 +162,8 @@ function setup(
   const notifications = {
     createChatMention: jest.fn().mockResolvedValue({ created: 0 }),
     createChatThreadReply: jest.fn().mockResolvedValue({ created: 0 }),
+    createChatDm: jest.fn().mockResolvedValue({ created: 0 }),
+    readChatDm: jest.fn().mockResolvedValue(undefined),
     syncChatMessage: jest.fn().mockResolvedValue(undefined),
   };
   const documentRefs = { sync: jest.fn().mockResolvedValue([]) };
@@ -661,6 +665,75 @@ describe('ChatMessageService', () => {
         Record<string, unknown>,
       ];
       expect(arg.keepExisting).toBeUndefined();
+    });
+  });
+
+  describe('direct messages (chat_dm)', () => {
+    const root = { channelId: 'c1', threadRootId: null, deletedAt: null };
+
+    it('raises the DM row for a message in the DM', async () => {
+      const { service, notifications } = setup({ kind: 'dm' });
+      await service.post(AUTHOR, 'c1', { body: 'lunch?' });
+      expect(notifications.createChatDm).toHaveBeenCalledWith({
+        workspaceId: 'w1',
+        actorId: AUTHOR,
+        channelId: 'c1',
+        messageId: 'm1',
+        preview: 'lunch?',
+        excludeUserIds: [],
+      });
+      expect(notifications.createChatThreadReply).not.toHaveBeenCalled();
+    });
+
+    it('leaves the people a mention reached to their mention row', async () => {
+      const { service, notifications } = setup({
+        kind: 'dm',
+        users: [{ id: 2, username: 'bob' }],
+        workspaceMembers: [2],
+        channelMembers: [2],
+      });
+      await service.post(AUTHOR, 'c1', { body: '@[bob](2) lunch?' });
+      expect(notifications.createChatDm).toHaveBeenCalledWith(
+        expect.objectContaining({ excludeUserIds: [2] }),
+      );
+    });
+
+    // One message, one row: a reply also sent to the DM is in its flow, so
+    // the DM row stands for it and the thread-reply row would be a second.
+    it('raises the DM row, not a thread-reply row, for a reply also sent to the DM', async () => {
+      const { service, notifications } = setup({ kind: 'dm', root });
+      await service.post(AUTHOR, 'c1', {
+        body: 'agreed',
+        threadRootId: 'r1',
+        alsoInChannel: true,
+      });
+      expect(notifications.createChatDm).toHaveBeenCalled();
+      expect(notifications.createChatThreadReply).not.toHaveBeenCalled();
+    });
+
+    it('leaves a thread-only reply in a DM to the thread-reply row', async () => {
+      const { service, notifications } = setup({ kind: 'dm', root });
+      await service.post(AUTHOR, 'c1', { body: 'agreed', threadRootId: 'r1' });
+      expect(notifications.createChatDm).not.toHaveBeenCalled();
+      expect(notifications.createChatThreadReply).toHaveBeenCalled();
+    });
+
+    it('raises nothing of the kind in a channel', async () => {
+      const { service, notifications } = setup({ kind: 'public' });
+      await service.post(AUTHOR, 'c1', { body: 'hello' });
+      expect(notifications.createChatDm).not.toHaveBeenCalled();
+    });
+
+    it('clears the DM row when the reader reads the DM', async () => {
+      const { service, notifications } = setup({ kind: 'dm' });
+      await service.markRead(AUTHOR, 'c1', 6);
+      expect(notifications.readChatDm).toHaveBeenCalledWith(AUTHOR, 'c1');
+    });
+
+    it('has no DM row to clear in a channel', async () => {
+      const { service, notifications } = setup({ kind: 'public' });
+      await service.markRead(AUTHOR, 'c1', 6);
+      expect(notifications.readChatDm).not.toHaveBeenCalled();
     });
   });
 

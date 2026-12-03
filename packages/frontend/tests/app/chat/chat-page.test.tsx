@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -23,6 +23,7 @@ const searchSpy = vi.fn<
   }>
 >();
 const openDmSpy = vi.fn<(w: string, ids: number[]) => Promise<ChannelSummary>>();
+const markReadSpy = vi.fn<(w: string, c: string, seq: number) => Promise<void>>();
 const toastSuccess = vi.fn();
 const mobile = { value: false };
 
@@ -35,6 +36,7 @@ vi.mock("@/api/chat", () => ({
   fetchChannels: (w: string) => fetchChannelsSpy(w),
   leaveChannel: (w: string, c: string) => leaveSpy(w, c),
   joinChannel: (w: string, c: string) => joinSpy(w, c),
+  markRead: (w: string, c: string, seq: number) => markReadSpy(w, c, seq),
   fetchChannelMembers: () =>
     Promise.resolve([
       { id: 1, username: "me", photo: null },
@@ -488,6 +490,25 @@ describe("ChatPage keyboard", () => {
       );
     });
 
+  it("marks every unread channel read on Shift+Esc, once confirmed", async () => {
+    markReadSpy.mockResolvedValue(undefined);
+    renderAt("/w/team/chat/alpha");
+    await screen.findByTestId("conversation");
+
+    await press("Escape", { shiftKey: true });
+    const dialog = await screen.findByRole("dialog", {
+      name: "Mark everything as read?",
+    });
+    expect(markReadSpy).not.toHaveBeenCalled();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Mark as read" }),
+    );
+    // Only what is unread, each to its end.
+    await waitFor(() =>
+      expect(markReadSpy.mock.calls).toEqual([["w1", "gamma", 0]]),
+    );
+  });
+
   it("walks the channels with Alt+arrows, wrapping past DMs", async () => {
     const location = renderAt("/w/team/chat/alpha");
     await screen.findByTestId("conversation");
@@ -861,7 +882,8 @@ describe("ChatPage shortcut sheet", () => {
 });
 
 describe("ChatPage title", () => {
-  it("names the channel and counts what needs you", async () => {
+  // The "(n)" is `ChatStreamHost`'s, on every route (page-title.test.ts).
+  it("names the channel", async () => {
     fetchChannelsSpy.mockResolvedValue([
       channel("c1", { mentionCount: 2, unreadCount: 5 }),
       channel("c2", { unreadCount: 9 }),
@@ -869,7 +891,7 @@ describe("ChatPage title", () => {
     renderAt("/w/team/chat/c1");
 
     await waitFor(() =>
-      expect(document.title).toBe("(2) #c1 · Chat — Wafflebase"),
+      expect(document.title).toBe("#c1 · Chat — Wafflebase"),
     );
   });
 

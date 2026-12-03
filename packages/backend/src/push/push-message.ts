@@ -40,7 +40,9 @@ export function pushPath(n: PushNotificationRow): string {
 function threadIdFor(n: PushNotificationRow): string {
   if (n.documentId) return `doc:${n.documentId}`;
   if (
-    (n.type === 'chat_mention' || n.type === 'chat_thread_reply') &&
+    (n.type === 'chat_mention' ||
+      n.type === 'chat_thread_reply' ||
+      n.type === 'chat_dm') &&
     n.threadId
   ) {
     return `chat:${n.threadId}`;
@@ -52,8 +54,8 @@ function threadIdFor(n: PushNotificationRow): string {
  * `apns-collapse-id` makes a later push *replace* an earlier one, so it is
  * set only where the later one makes the earlier one stale: a webhook that was
  * failing and is now off, a template whose latest review state is the only
- * one that matters. Mentions, replies and joins are separate events and each
- * stays on screen.
+ * one that matters, a DM whose newest message is the one its bell row quotes.
+ * Mentions, replies and joins are separate events and each stays on screen.
  */
 function collapseIdFor(n: PushNotificationRow): string | null {
   switch (n.type) {
@@ -65,6 +67,9 @@ function collapseIdFor(n: PushNotificationRow): string | null {
     case 'template_removed':
     case 'template_needs_review':
       return n.documentId ? `template:${n.documentId}` : null;
+    // A DM's bell row folds every message into one, so its pushes do too.
+    case 'chat_dm':
+      return n.threadId ? `chat-dm:${n.threadId}` : null;
     default:
       return null;
   }

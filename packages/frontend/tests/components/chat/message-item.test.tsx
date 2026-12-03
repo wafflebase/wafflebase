@@ -64,7 +64,11 @@ function setPointer(coarse: boolean) {
   })) as unknown as typeof window.matchMedia;
 }
 
-function renderLine(message: ChatMessageDto, me = 1) {
+function renderLine(
+  message: ChatMessageDto,
+  me = 1,
+  onMarkUnread?: (message: ChatMessageDto) => void,
+) {
   const onOpenThread = vi.fn();
   render(
     <ol>
@@ -73,6 +77,7 @@ function renderLine(message: ChatMessageDto, me = 1) {
         workspaceId="w1"
         me={me}
         onOpenThread={onOpenThread}
+        onMarkUnread={onMarkUnread}
       />
     </ol>,
     { wrapper },
@@ -129,6 +134,30 @@ describe("MessageLine desktop menu", () => {
     openMenu();
     expect(await screen.findByRole("menuitem", { name: "Edit message" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Delete message" })).toBeInTheDocument();
+  });
+
+  it("offers Mark unread where the log can, and marks from this message", async () => {
+    const onMarkUnread = vi.fn();
+    renderLine(msg({ seq: 4 }), 2, onMarkUnread);
+    openMenu();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Mark unread" }));
+    expect(onMarkUnread).toHaveBeenCalledWith(expect.objectContaining({ seq: 4 }));
+  });
+
+  it("offers no Mark unread where the log has none (a thread)", async () => {
+    renderLine(msg(), 2);
+    openMenu();
+    await screen.findByRole("menuitem", { name: "Copy text" });
+    expect(screen.queryByRole("menuitem", { name: "Mark unread" })).toBeNull();
+  });
+
+  it("marks unread on Alt+click, and leaves a plain click alone", () => {
+    const onMarkUnread = vi.fn();
+    const { line } = renderLine(msg(), 2, onMarkUnread);
+    fireEvent.click(line);
+    expect(onMarkUnread).not.toHaveBeenCalled();
+    fireEvent.click(line, { altKey: true });
+    expect(onMarkUnread).toHaveBeenCalledTimes(1);
   });
 
   it("washes a message that mentions me", () => {
@@ -207,6 +236,14 @@ describe("MessageLine on a coarse pointer", () => {
     expect(screen.getByRole("button", { name: "Reply in thread" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit message" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete message" })).toBeNull();
+  });
+
+  it("offers Mark unread in the sheet", () => {
+    const onMarkUnread = vi.fn();
+    renderLine(msg(), 2, onMarkUnread);
+    fireEvent.click(screen.getByRole("button", { name: "Message actions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark unread" }));
+    expect(onMarkUnread).toHaveBeenCalledTimes(1);
   });
 
   it("Delete asks for confirmation inline", () => {
@@ -516,7 +553,9 @@ describe("a focused row's letter keys", () => {
     const line = document.getElementById("chat-message-m1")!;
     act(() => line.focus());
     fireEvent.keyDown(line, { key: "u" });
-    expect(onMarkUnread).toHaveBeenCalledWith("m1");
+    expect(onMarkUnread).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "m1" }),
+    );
   });
 });
 

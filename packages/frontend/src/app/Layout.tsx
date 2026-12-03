@@ -8,6 +8,7 @@ import { useEffect } from "react";
 import { useWorkspaceNavItems } from "@/hooks/use-workspace-nav-items";
 import { routeTitle } from "@/app/route-titles";
 import { UploadPanel } from "@/app/documents/upload-panel";
+import { setPageTitle } from "@/lib/page-title";
 
 /**
  * Renders the root app layout and providers.
@@ -36,7 +37,7 @@ export default function Layout() {
 
   useEffect(() => {
     if (pageOwnsTab) return;
-    document.title = title ? `${title} — Wafflebase` : "Wafflebase";
+    setPageTitle(title ? `${title} — Wafflebase` : "Wafflebase");
   }, [title, pageOwnsTab]);
 
   // Clean up stale pointer-events style on body when Layout unmounts.

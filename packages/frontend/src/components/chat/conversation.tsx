@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
   type MouseEvent,
 } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -47,6 +48,7 @@ import {
   useSendMessage,
 } from './use-chat';
 import { useRovingMessages } from './use-roving-messages';
+import { useMarkChannelsRead, useMarkUnread } from './use-read-controls';
 import { setOpenChatChannel } from './use-chat-stream';
 import { useMentionableMembers } from './use-mentionable-members';
 import { TypingIndicator } from './typing-indicator';
@@ -242,6 +244,8 @@ export function Conversation({
   const sender = useSendMessage(workspaceId, channelId);
   const join = useJoinChannel(workspaceId);
   const markRead = useMarkRead(workspaceId, channelId);
+  const unreadMark = useMarkUnread(workspaceId, channelId);
+  const readChannels = useMarkChannelsRead(workspaceId);
 
   useEffect(() => {
     setOpenChatChannel({ workspaceId, channelId });
@@ -486,9 +490,10 @@ export function Conversation({
   // in this same commit), nor while who the reader is is still loading with
   // something unread, since the divider cannot be placed before then. Never
   // while detached: the bottom of a window is not the tail, and `markRead`
-  // moves forward to any seq it is given.
+  // moves forward to any seq it is given. Nor after Mark unread, until the
+  // reader leaves the channel or reads it with Esc.
   useEffect(() => {
-    if (detached || awaitingLanding) return;
+    if (detached || awaitingLanding || unreadMark.held) return;
     if (!atBottom || newestSeq === undefined || !channel?.isMember) return;
     if (anyUnreadAtOpen && mePending) return;
     const tryMark = () => {
@@ -501,6 +506,7 @@ export function Conversation({
   }, [
     detached,
     awaitingLanding,
+    unreadMark.held,
     atBottom,
     newestSeq,
     channel?.isMember,
@@ -561,6 +567,31 @@ export function Conversation({
     },
     [display, onOpenThread],
   );
+  // Mark unread from a message (menu, Alt+click, U): the divider moves to
+  // it, as it would have stood had the reader just opened the channel.
+  const canMarkUnread = !!channel?.isMember;
+  const markUnreadAt = useCallback(
+    (m: ChatLine) => {
+      if (!channel) return;
+      setUnreadAtOpen({ readSeq: m.seq - 1, lastSeq: channel.lastSeq });
+      unreadMark.markUnread(m.seq);
+    },
+    [channel, unreadMark],
+  );
+  // Esc in the composer reads the channel to its end, Slack's key for it:
+  // what Mark unread held, or what lies below while scrolled back.
+  const onComposerKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || e.nativeEvent.isComposing)
+      return;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (!channel?.isMember) return;
+    if (!unreadMark.held && channel.unreadCount + channel.mentionCount === 0)
+      return;
+    unreadMark.release();
+    readChannels([channel]).catch((err: unknown) =>
+      toast.error(userFacingError(err, "Couldn't mark the channel read.")),
+    );
+  };
   const roving = useRovingMessages(scrollRef, ids, {
     onActivate: openFromRow,
     onEscape: focusComposer,
@@ -844,6 +875,7 @@ export function Conversation({
                       onOpenThread={onOpenThread}
                       onRetry={retrySend}
                       onDiscard={sender.discard}
+                      onMarkUnread={canMarkUnread ? markUnreadAt : undefined}
                       readOnly={!!channel?.archived}
                     />
                   </Fragment>
@@ -920,6 +952,7 @@ export function Conversation({
       </div>
       <div
         ref={composerRef}
+        onKeyDown={onComposerKeyDown}
         // The composer draws its own box, so only the Join bar needs a rule.
         className={cn(
           'px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]',

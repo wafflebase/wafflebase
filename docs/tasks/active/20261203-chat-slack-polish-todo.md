@@ -77,10 +77,10 @@ Hot files: `packages/frontend/src/components/chat/conversation.tsx`, `packages/f
 
 Hot files: `packages/frontend/src/components/chat/chat-cache.ts`, `packages/frontend/src/components/chat/chat-panel-slot.tsx`, `packages/frontend/src/app/chat/channel-list.tsx`, `packages/backend/src/chat/chat.controller.ts`, `packages/backend/src/chat/chat-channel.service.ts`, `packages/backend/src/notification/notification.service.ts`
 
-- [ ] **P1 unread-visible-everywhere** (S) — Unread badge on the editor Chat toggle, and the '(n)' tab title on every route
-- [ ] **P1 dm-bell-notification** (M, backend) — chat_dm bell row: one per DM channel, deduped, cleared on read, and pushed through APNs
-- [ ] **P1 mark-unread** (M, backend) — Mark unread from here (menu item, Alt+click, U key)
-- [ ] **P1 mark-read-triage** (M) — Mark read without opening a channel: Shift+Esc for all, Esc for the current one, and a channel-row context menu
+- [x] **P1 unread-visible-everywhere** (S) — Unread badge on the editor Chat toggle, and the '(n)' tab title on every route
+- [x] **P1 dm-bell-notification** (M, backend) — chat_dm bell row: one per DM channel, deduped, cleared on read, and pushed through APNs
+- [x] **P1 mark-unread** (M, backend) — Mark unread from here (menu item, Alt+click, U key)
+- [x] **P1 mark-read-triage** (M) — Mark read without opening a channel: Shift+Esc for all, Esc for the current one, and a channel-row context menu
 
 ### E: Search and navigation
 

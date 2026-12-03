@@ -115,13 +115,13 @@ export interface LineHost {
   onOpenThread?: (rootId: string) => void;
   onRetry?: (clientId: string) => void;
   onDiscard?: (clientId: string) => void;
+  /**
+   * Mark unread from this message (menu, Alt+click). Omitted where the log
+   * has no read position to move: a thread, a channel previewed unjoined.
+   */
+  onMarkUnread?: (message: ChatLine) => void;
   /** The channel is archived: chips show, nothing new can be reacted. */
   readOnly?: boolean;
-  /**
-   * Mark the channel unread from this message. Set, the actions offer
-   * "Mark unread" and U on a focused row runs it.
-   */
-  onMarkUnread?: (id: string) => void;
 }
 
 interface GroupProps extends LineHost {
@@ -189,6 +189,10 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
   const canReply =
     !!onOpenThread && !message.threadRootId && !message.deleted && !local;
   const hasActions = !message.deleted && !local;
+  const markUnread =
+    host.onMarkUnread && hasActions
+      ? () => host.onMarkUnread!(message)
+      : undefined;
   const mentionsMe = !message.deleted && mentionsUser(message.body, me);
   // The roving tab stop: only the active row, and the controls inside it,
   // are in the tab order. A host without one (a lone line) keeps them all.
@@ -227,10 +231,6 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
     ? () => onOpenThread!(message.id)
     : message.threadRootId && message.alsoInChannel && onOpenThread
       ? () => onOpenThread(message.threadRootId!)
-      : undefined;
-  const markUnread =
-    host.onMarkUnread && !local
-      ? () => host.onMarkUnread!(message.id)
       : undefined;
   // A focused row's letter keys, Slack's: E edit, T thread, Delete delete,
   // C copy link, U mark unread (R reacts, in `useLineReactions`). On the
@@ -288,7 +288,13 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
       {...reactions.rowProps}
       onKeyDown={onRowKeyDown}
       {...longPress}
-      onClick={touchActions ? selectOnTap : undefined}
+      onClick={(e) => {
+        // Alt+click marks unread from here, as in Slack.
+        if (e.altKey && markUnread) {
+          e.preventDefault();
+          markUnread();
+        } else if (touchActions) selectOnTap(e);
+      }}
       className={cn(
         "group/message relative flex gap-3 px-4 py-1 outline-none hover:bg-muted/60",
         "focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",

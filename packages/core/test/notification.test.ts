@@ -167,6 +167,18 @@ describe('chat notifications', () => {
     );
   });
 
+  it('describes a direct message', () => {
+    expect(notificationSentence(chat('chat_dm'))).toBe(
+      'jinho sent you a direct message',
+    );
+  });
+
+  it('opens a DM at its newest message', () => {
+    expect(notificationHref(chat('chat_dm'))).toBe(
+      '/w/ws-1/chat/ch-1?message=m-1',
+    );
+  });
+
   it('opens the channel with the message focused', () => {
     expect(notificationHref(chat('chat_mention'))).toBe(
       '/w/ws-1/chat/ch-1?message=m-1',

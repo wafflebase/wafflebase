@@ -49,7 +49,7 @@ import {
 } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ShortcutsHelpDialog } from "@/components/shortcuts-help-dialog";
-import { chatBadgeCount } from "@/components/chat/chat-cache";
+import { setPageTitle } from "@/lib/page-title";
 import {
   forgetLastChannel,
   landingChannelId,
@@ -65,6 +65,8 @@ import {
   useUpdateChannel,
 } from "@/components/chat/use-chat";
 import { isCoarsePointer } from "@/hooks/use-coarse-pointer";
+import { useMarkChannelsRead } from "@/components/chat/use-read-controls";
+import { unreadChannels } from "@/components/chat/chat-cache";
 import { MOBILE_BREAKPOINT, useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { ChannelList } from "./channel-list";
@@ -88,6 +90,7 @@ import {
 import { adjacentChannelId, channelLabel } from "./group-channels";
 import { DmPresenceLabel } from "@/components/chat/presence-mark";
 import { LeaveChannelDialog } from "./leave-channel-dialog";
+import { MarkAllReadDialog } from "./mark-all-read-dialog";
 import { NewChannelDialog, type ChannelDialogTab } from "./new-channel-dialog";
 import { ChannelFilesButton } from "./channel-files";
 import {
@@ -254,6 +257,7 @@ export default function ChatPage() {
   };
 
   const leave = useLeaveChannel(workspaceId ?? "");
+  const readChannels = useMarkChannelsRead(workspaceId ?? "");
   const join = useJoinChannel(workspaceId ?? "");
   // The private channel whose leaving waits on a confirmation.
   const [confirmLeave, setConfirmLeave] = useState<ChannelSummary | null>(
@@ -289,8 +293,8 @@ export default function ChatPage() {
     c.kind === "private" ? setConfirmLeave(c) : leaveChannel(c);
 
   // Alt+↑/↓ walk the list, Alt+Shift+↑/↓ the unread part of it, Mod+K opens
-  // the switcher, Mod+/ the shortcut sheet. Read through a ref so the
-  // listener is bound once.
+  // the switcher, Mod+/ the shortcut sheet, Shift+Esc marks everything read
+  // once confirmed. Read through a ref so the listener is bound once.
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   // Message search: the switcher's "Search messages" row opens
@@ -308,6 +312,8 @@ export default function ChatPage() {
       pane?.querySelector<HTMLElement>('[role="region"] [tabindex="0"]')
     )?.focus();
   };
+  // What Shift+Esc found unread, while its confirmation is open.
+  const [readAll, setReadAll] = useState<ChannelSummary[] | null>(null);
   const keysRef = useRef({ channels, channelId, hrefFor, navigate });
   keysRef.current = { channels, channelId, hrefFor, navigate };
   useEffect(() => {
@@ -329,6 +335,13 @@ export default function ChatPage() {
         return;
       }
       if (modalSurfaceOpen()) return;
+      if (action === "mark-all-read") {
+        const unread = unreadChannels(channels);
+        if (unread.length === 0) return;
+        e.preventDefault();
+        setReadAll(unread);
+        return;
+      }
       const unreadOnly = action === "prev-unread" || action === "next-unread";
       const step = action === "prev" || action === "prev-unread" ? -1 : 1;
       e.preventDefault();
@@ -360,13 +373,12 @@ export default function ChatPage() {
     !!channelId && channelsQuery.isError && !channelsQuery.data;
   const label = channel ? channelLabel(channel, meId) : "";
 
-  // The tab says where you are and how much needs you. The page owns the
-  // title on its routes (Layout's ROUTE_TITLES leaves them alone), and the
-  // next route's title replaces it on the way out.
-  const badge = chatBadgeCount(channels);
+  // The tab says where you are. The page owns the title on its routes
+  // (Layout's ROUTE_TITLES leaves them alone), and the next route's title
+  // replaces it on the way out; the "(n)" before it is `ChatStreamHost`'s.
   useEffect(() => {
-    document.title = chatTitle(channel, label, badge);
-  }, [channel, label, badge]);
+    setPageTitle(chatTitle(channel, label));
+  }, [channel, label]);
 
   if (!workspaceId) {
     return (
@@ -428,6 +440,12 @@ export default function ChatPage() {
             onNewMessage={() => setNewDmOpen(true)}
             onJumpTo={() => setSwitcherOpen(true)}
             onShowShortcuts={() => setHelpOpen(true)}
+            onMarkRead={(c) =>
+              readChannels([c]).catch((err: unknown) =>
+                toast.error(userFacingError(err, "Couldn't mark it read.")),
+              )
+            }
+            onLeave={requestLeave}
           />
         </aside>
       )}
@@ -783,6 +801,11 @@ export default function ChatPage() {
         shortcuts={CHAT_SHORTCUTS}
         categoryOrder={CHAT_SHORTCUT_CATEGORIES}
         formatCombo={formatChatCombo}
+      />
+      <MarkAllReadDialog
+        workspaceId={workspaceId}
+        channels={readAll}
+        onClose={() => setReadAll(null)}
       />
       <LeaveChannelDialog
         channel={confirmLeave}

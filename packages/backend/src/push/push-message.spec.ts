@@ -73,6 +73,24 @@ describe('buildPushMessage', () => {
     expect(joined.payload.aps.alert.title).toBe('alice joined Acme');
   });
 
+  // One bell row per DM folds every message, so its pushes fold too: the
+  // newest replaces the last on the lock screen.
+  it('groups and collapses a DM by its channel', () => {
+    const dm = buildPushMessage(
+      row({
+        type: 'chat_dm',
+        documentId: null,
+        document: null,
+        threadId: 'dm-1',
+        commentId: 'msg-2',
+      }),
+    );
+    expect(dm.payload.aps.alert.title).toBe('alice sent you a direct message');
+    expect(dm.payload.aps['thread-id']).toBe('chat:dm-1');
+    expect(dm.payload.path).toBe('/w/ws-1/chat/dm-1?message=msg-2');
+    expect(dm.collapseId).toBe('chat-dm:dm-1');
+  });
+
   it('collapses only where a later push makes the earlier one stale', () => {
     expect(
       buildPushMessage(

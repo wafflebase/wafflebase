@@ -79,6 +79,10 @@ export function notificationSentence(n: NotificationTextInput): string {
       return `${actor} mentioned you in chat`;
     case 'chat_thread_reply':
       return `${actor} replied to a thread you're in`;
+    // One row per DM, quoting its newest message; a group DM is a direct
+    // message too.
+    case 'chat_dm':
+      return `${actor} sent you a direct message`;
     // Owner-facing, from the delivery worker: no actor. The preview line
     // carries "<name>: <reason>", so the sentence only says what state it is.
     case 'webhook_failing':
@@ -127,7 +131,8 @@ export function notificationHref(n: NotificationTextInput): string | null {
     // The channel id rides in `threadId`, the message in `commentId`. The
     // chat page opens the thread itself when that message is a reply.
     case 'chat_mention':
-    case 'chat_thread_reply': {
+    case 'chat_thread_reply':
+    case 'chat_dm': {
       if (!n.workspace || !n.threadId) return null;
       const channel = `/w/${n.workspace.id}/chat/${encodeURIComponent(n.threadId)}`;
       return n.commentId

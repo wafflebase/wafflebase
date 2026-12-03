@@ -2,27 +2,40 @@ import { useState, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
 import {
   IconArchive,
+  IconChecks,
   IconChevronRight,
+  IconDoorExit,
   IconHash,
   IconKeyboard,
+  IconLink,
   IconListSearch,
   IconLock,
   IconPencil,
   IconPlus,
   IconSearch,
 } from "@tabler/icons-react";
+import { toast } from "sonner";
 
 import type { ChannelSummary } from "@/api/chat";
 import { channelCount } from "@/components/chat/chat-cache";
 import { draftStore } from "@/components/chat/draft-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import { routerBasename } from "@/components/chat/document-link";
 import { AuthorAvatar } from "@/components/comments/components/AuthorAvatar";
 import { PresenceMark, PresenceText } from "@/components/chat/presence-mark";
 import { dmPeer } from "@/components/chat/use-presence";
 import { cn } from "@/lib/utils";
 import { isMac } from "@/components/text-formatting/platform";
 
+import { channelMenu } from "./chat-layout";
 import { formatChatCombo } from "./chat-shortcuts";
 import {
   browsableChannels,
@@ -71,6 +84,16 @@ interface ChannelListProps {
   onJumpTo?: () => void;
   /** Opens the shortcut sheet, Mod+/'s dialog. */
   onShowShortcuts?: () => void;
+  /** A row menu's Mark as read: read the channel without opening it. */
+  onMarkRead?: (channel: ChannelSummary) => void;
+  /** A row menu's Leave, offered where the header's menu offers it. */
+  onLeave?: (channel: ChannelSummary) => void;
+}
+
+/** What every row's menu (right-click, or a long press) can do. */
+interface RowActions {
+  onMarkRead?: (channel: ChannelSummary) => void;
+  onLeave?: (channel: ChannelSummary) => void;
 }
 
 /**
@@ -98,7 +121,10 @@ export function ChannelList({
   onNewMessage,
   onJumpTo,
   onShowShortcuts,
+  onMarkRead,
+  onLeave,
 }: ChannelListProps) {
+  const actions: RowActions = { onMarkRead, onLeave };
   const {
     channels: rooms,
     directMessages,
@@ -147,6 +173,7 @@ export function ChannelList({
                 active={c.id === activeChannelId}
                 href={hrefFor(c.id)}
                 transient={!c.isMember}
+                actions={actions}
                 icon={
                   c.kind === "private" ? (
                     <IconLock className="size-4 shrink-0 text-muted-foreground" />
@@ -201,6 +228,7 @@ export function ChannelList({
                 me={me}
                 active={c.id === activeChannelId}
                 href={hrefFor(c.id)}
+                actions={actions}
                 icon={
                   <DmAvatar channel={c} me={me} workspaceId={workspaceId} />
                 }
@@ -439,6 +467,7 @@ function ChannelRow({
   transient = false,
   suffix,
   me,
+  actions,
 }: {
   channel: ChannelSummary;
   label: string;
@@ -453,6 +482,8 @@ function ChannelRow({
   transient?: boolean;
   /** Read after the label, such as a DM's presence. */
   suffix?: React.ReactNode;
+  /** Its right-click / long-press menu; the archived rows have none. */
+  actions?: RowActions;
 }) {
   const unread = !archived && channel.unreadCount > 0;
   const count = archived ? 0 : channelCount(channel);
@@ -466,55 +497,103 @@ function ChannelRow({
   );
   const showDraft = hasDraft && !active;
 
-  return (
-    <li>
-      <Link
-        to={href}
-        aria-current={active ? "page" : undefined}
+  const link = (
+    <Link
+      to={href}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "flex h-8 items-center gap-2 rounded-md px-2 text-sm outline-none pointer-coarse:min-h-11",
+        // A long press opens the row's menu, not the browser's link callout.
+        actions && "[-webkit-touch-callout:none]",
+        "focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        active
+          ? "bg-selected text-selected-foreground"
+          : "text-foreground hover:bg-muted",
+        !active && !unread && "text-muted-foreground hover:text-foreground",
+      )}
+    >
+      {icon}
+      <span
+        // A truncated name reads in full on hover.
+        title={label}
         className={cn(
-          "flex h-8 items-center gap-2 rounded-md px-2 text-sm outline-none pointer-coarse:min-h-11",
-          "focus-visible:ring-[3px] focus-visible:ring-ring/50",
-          active
-            ? "bg-selected text-selected-foreground"
-            : "text-foreground hover:bg-muted",
-          !active && !unread && "text-muted-foreground hover:text-foreground",
+          "min-w-0 flex-1 truncate",
+          unread && "font-semibold",
+          transient && "italic",
         )}
       >
-        {icon}
-        <span
-          // A truncated name reads in full on hover.
-          title={label}
-          className={cn(
-            "min-w-0 flex-1 truncate",
-            unread && "font-semibold",
-            transient && "italic",
-          )}
-        >
-          {label}
-        </span>
-        {showDraft && (
-          <>
-            <IconPencil
-              aria-hidden
-              className="size-3.5 shrink-0 text-muted-foreground"
-            />
-            <span className="sr-only">, draft</span>
-          </>
-        )}
-        {suffix}
-        {transient && <span className="sr-only">, not joined</span>}
-        {description && <span className="sr-only">, {description}</span>}
-        {count > 0 ? (
-          <Badge className="h-5 min-w-5 px-1.5 text-2xs tabular-nums" aria-hidden>
-            {count > 99 ? "99+" : count}
-          </Badge>
-        ) : unread ? (
-          <span
+        {label}
+      </span>
+      {showDraft && (
+        <>
+          <IconPencil
             aria-hidden
-            className="size-2 shrink-0 rounded-full bg-foreground"
+            className="size-3.5 shrink-0 text-muted-foreground"
           />
-        ) : null}
-      </Link>
+          <span className="sr-only">, draft</span>
+        </>
+      )}
+      {suffix}
+      {transient && <span className="sr-only">, not joined</span>}
+      {description && <span className="sr-only">, {description}</span>}
+      {count > 0 ? (
+        <Badge className="h-5 min-w-5 px-1.5 text-2xs tabular-nums" aria-hidden>
+          {count > 99 ? "99+" : count}
+        </Badge>
+      ) : unread ? (
+        <span
+          aria-hidden
+          className="size-2 shrink-0 rounded-full bg-foreground"
+        />
+      ) : null}
+    </Link>
+  );
+  if (!actions) return <li>{link}</li>;
+
+  const { onMarkRead, onLeave } = actions;
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(
+        `${window.location.origin}${routerBasename()}${href}`,
+      );
+      toast.success("Link copied");
+    } catch {
+      toast.error("Couldn't copy the link.");
+    }
+  };
+  // No Mute: muting a channel is a chat.md non-goal.
+  return (
+    <li>
+      <ContextMenu>
+        <ContextMenuTrigger asChild>{link}</ContextMenuTrigger>
+        <ContextMenuContent>
+          {onMarkRead && channel.isMember && (
+            <ContextMenuItem
+              disabled={channel.unreadCount + channel.mentionCount === 0}
+              onSelect={() => onMarkRead(channel)}
+            >
+              <IconChecks />
+              Mark as read
+            </ContextMenuItem>
+          )}
+          <ContextMenuItem onSelect={() => void copyLink()}>
+            <IconLink />
+            Copy link
+          </ContextMenuItem>
+          {onLeave && channelMenu(channel).leave && (
+            <>
+              <ContextMenuSeparator />
+              <ContextMenuItem
+                variant="destructive"
+                onSelect={() => onLeave(channel)}
+              >
+                <IconDoorExit />
+                Leave channel
+              </ContextMenuItem>
+            </>
+          )}
+        </ContextMenuContent>
+      </ContextMenu>
     </li>
   );
 }

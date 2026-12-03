@@ -7,21 +7,21 @@ import {
   type FocusEvent,
   type KeyboardEvent,
   type RefObject,
-} from "react";
+} from 'react';
 
 /** The attribute every focusable message row carries, set to its id. */
-export const ROW_ATTR = "data-message-row";
+export const ROW_ATTR = 'data-message-row';
 
 /**
  * The letters a focused row binds (R react, E edit, T thread, C copy link,
  * U mark unread). They stay the row's even where it declines one — E on
  * someone else's message — so they never type into the composer instead.
  */
-export const ROW_LETTERS = ["r", "e", "t", "c", "u"];
+export const ROW_LETTERS = ['r', 'e', 't', 'c', 'u'];
 
 function rowIn(container: HTMLElement | null, id: string): HTMLElement | null {
   const escaped =
-    typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : id;
+    typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : id;
   return (
     container?.querySelector<HTMLElement>(`[${ROW_ATTR}="${escaped}"]`) ?? null
   );
@@ -31,7 +31,7 @@ function rowIn(container: HTMLElement | null, id: string): HTMLElement | null {
 function typesText(e: KeyboardEvent<HTMLElement>): boolean {
   return (
     e.key.length === 1 &&
-    e.key !== " " &&
+    e.key !== ' ' &&
     !e.altKey &&
     !e.ctrlKey &&
     !e.metaKey &&
@@ -61,10 +61,10 @@ interface RovingOptions {
  * stepping through every message's hidden toolbar.
  *
  * The tab stop rests on the row last focused, or the newest one. ↑/↓ move a
- * message at a time, Home/End to either end; Enter activates the row and
- * Escape leaves for the composer; any other character types into it. Keys
- * pressed inside a row (on its links or toolbar) are theirs, not the log's,
- * and so is a key the row itself handled (its letter keys). When the row
+ * message at a time, Home/End to either end; Enter activates the row,
+ * Escape leaves for the composer; any other character types into it. Keys pressed inside a row (on its links or
+ * toolbar) are theirs, not the log's, and so is a key the row itself handled
+ * (its letter keys). When the row
  * holding the tab stop goes away (a delete), the stop moves to the row now
  * in its place, and so does focus if it went down with the row.
  *
@@ -115,27 +115,28 @@ export function useRovingMessages(
       const i = ids.indexOf(id);
       if (i < 0) return;
       let next: number | null = null;
-      if (e.key === "ArrowUp") next = Math.max(0, i - 1);
-      else if (e.key === "ArrowDown") next = Math.min(ids.length - 1, i + 1);
-      else if (e.key === "Home") next = 0;
-      else if (e.key === "End") next = ids.length - 1;
-      else if (e.key === "Enter" && onActivate) {
+      if (e.key === 'ArrowUp') next = Math.max(0, i - 1);
+      else if (e.key === 'ArrowDown') next = Math.min(ids.length - 1, i + 1);
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = ids.length - 1;
+      else if (e.key === 'Enter' && onActivate) {
         e.preventDefault();
         onActivate(id);
         return;
-      } else if (e.key === "Escape" && onEscape) {
+      } else if (e.key === 'Escape' && onEscape) {
         e.preventDefault();
         onEscape();
         return;
       }
       if (next === null) return;
       e.preventDefault();
-      if (i === 0 && (e.key === "ArrowUp" || e.key === "Home")) onReachStart?.();
+      if (i === 0 && (e.key === 'ArrowUp' || e.key === 'Home'))
+        onReachStart?.();
       const nextId = ids[next];
       setChosen(nextId);
       const row = rowIn(containerRef.current, nextId);
       row?.focus({ preventScroll: true });
-      row?.scrollIntoView?.({ block: "nearest" });
+      row?.scrollIntoView?.({ block: 'nearest' });
     },
     [ids, containerRef, onActivate, onEscape, onReachStart, onType],
   );

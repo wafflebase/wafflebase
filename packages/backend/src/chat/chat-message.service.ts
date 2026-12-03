@@ -627,9 +627,9 @@ export class ChatMessageService {
   /**
    * Soft delete: the row stays so its `seq` keeps the channel gap-free and a
    * thread root keeps its replies reachable. The body is cleared, and so are
-   * the bell rows that quote it — a `chat_mention` or `chat_thread_reply`
-   * carries a preview of the message in `commentId` — so the text is gone
-   * from the database and not merely hidden. A deleted reply no longer
+   * the bell rows that quote it — a `chat_mention`, `chat_thread_reply` or
+   * `chat_dm` carries a preview of the message in `commentId` — so the text
+   * is gone from the database and not merely hidden. A deleted reply no longer
    * counts on its root: `replyCount` is recounted from the replies still
    * standing and `lastReplyAt` falls back to the newest of them.
    */
@@ -657,7 +657,7 @@ export class ChatMessageService {
       await tx.notification.deleteMany({
         where: {
           commentId: messageId,
-          type: { in: ['chat_mention', 'chat_thread_reply'] },
+          type: { in: ['chat_mention', 'chat_thread_reply', 'chat_dm'] },
         },
       });
       if (message.threadRootId !== null) {
@@ -708,14 +708,15 @@ export class ChatMessageService {
    * backwards when two tabs report out of order, and it is capped at the
    * channel's last allocated `seq` so a client cannot pre-read messages that
    * do not exist yet. A public channel the caller has not joined has no read
-   * position, so there is nothing to move.
+   * position, so there is nothing to move. In a DM, reading as far as the
+   * message its bell row quotes clears that row (`readChatDm`).
    */
   async markRead(
     userId: number,
     channelId: string,
     seq: number,
   ): Promise<void> {
-    await this.channels.resolve(userId, channelId);
+    const { channel } = await this.channels.resolve(userId, channelId);
     await this.prisma.$executeRaw`
       UPDATE "ChatChannelMember" m
       SET "lastReadSeq" = GREATEST(m."lastReadSeq", LEAST(${BigInt(seq)}, c."lastSeq"))
@@ -723,6 +724,9 @@ export class ChatMessageService {
       WHERE c.id = m."channelId"
         AND m."channelId" = ${channelId}
         AND m."userId" = ${userId}`;
+    if (channel.kind === 'dm') {
+      await this.notifications.readChatDm(userId, channelId);
+    }
   }
 
   private async ownMessage(
@@ -936,7 +940,22 @@ export class ChatMessageService {
           broadcast: broadcast.length > 0,
         });
       }
-      if (message.threadRootId !== null) {
+      // A message in a DM's own flow is addressed to everyone in it; a
+      // thread-only reply there is a thread's business, as anywhere.
+      const inDmFlow =
+        channel.kind === 'dm' &&
+        (message.threadRootId === null || message.alsoInChannel);
+      if (inDmFlow) {
+        await this.notifications.createChatDm({
+          workspaceId: channel.workspaceId,
+          actorId,
+          channelId: channel.id,
+          messageId: message.id,
+          preview: message.body,
+          // One message, one row: whoever a mention reached has one.
+          excludeUserIds: [...mentioned, ...broadcast],
+        });
+      } else if (message.threadRootId !== null) {
         await this.notifications.createChatThreadReply({
           workspaceId: channel.workspaceId,
           actorId,

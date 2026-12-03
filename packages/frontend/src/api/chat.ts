@@ -497,6 +497,24 @@ export async function markRead(
 }
 
 /**
+ * Mark unread from message `seq`: the read position moves to just before it,
+ * backwards too — the one route that may. Answers the channel's recounted
+ * summary.
+ */
+export async function markUnread(
+  workspaceId: string,
+  channelId: string,
+  seq: number,
+): Promise<ChannelSummary> {
+  const res = await fetchWithAuth(
+    `${channelBase(workspaceId, channelId)}/unread`,
+    json("POST", { seq }),
+  );
+  await assertOk(res, "Couldn't mark the message unread");
+  return res.json();
+}
+
+/**
  * One message by id, or null when the caller cannot see it. A deep link from
  * the bell names a message, and only this tells whether it is a thread reply
  * whose thread has to be opened.

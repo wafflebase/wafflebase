@@ -38,3 +38,7 @@ Paired with [20261203-chat-slack-polish-todo.md](20261203-chat-slack-polish-todo
   the `CREATE INDEX … USING GIN ("body" gin_trgm_ops)` a hand-written
   migration has, so `migrate dev` sees no drift; only the `CREATE EXTENSION`
   has to live in the migration SQL alone.
+- **Never run `prettier --write` on a frontend file.** The frontend has no
+  Prettier gate and mixes quote styles; one `--write` on channel-list.tsx
+  rewrote every line, which would have made the parallel bundles' merge a
+  whole-file conflict. Format by hand there; Prettier is the backend's gate.

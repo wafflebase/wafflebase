@@ -46,19 +46,16 @@ export function channelMenu(channel: ChannelSummary | undefined) {
 }
 
 /**
- * The browser tab's title on the Chat page: "(3) #q4-planning · Chat —
- * Wafflebase". The count is the sidebar Chat badge's (`chatBadgeCount`:
- * mentions plus unread DMs — what Slack badges, and what Gmail-style "(n)"
- * titles count), so the tab and the badge never disagree, and a merely busy
- * channel no more lights up the tab than it lights up the badge.
+ * The browser tab's title on the Chat page: "#q4-planning · Chat —
+ * Wafflebase". The "(3) " before it is not the page's: `ChatStreamHost` puts
+ * the Chat badge's count there on every route (`lib/page-title.ts`).
  */
 export function chatTitle(
   channel: ChannelSummary | undefined,
   label: string,
-  count: number,
 ): string {
   const where = channel
     ? `${channel.kind === "dm" ? label : `#${label}`} · Chat`
     : "Chat";
-  return `${count > 0 ? `(${count > 99 ? "99+" : count}) ` : ""}${where} — Wafflebase`;
+  return `${where} — Wafflebase`;
 }

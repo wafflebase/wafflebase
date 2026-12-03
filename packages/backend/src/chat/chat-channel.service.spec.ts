@@ -348,3 +348,55 @@ describe('ChatChannelService.update', () => {
     );
   });
 });
+
+describe('ChatChannelService.markUnread', () => {
+  function withRaw(opts: Parameters<typeof setup>[0] = {}) {
+    const ctx = setup(opts);
+    const executeRaw = jest.fn().mockResolvedValue(1);
+    Object.assign(ctx.prisma, { $executeRaw: executeRaw });
+    const summary = { id: 'c1', unreadCount: 3 };
+    const summaryOf = jest
+      .spyOn(ctx.service, 'summaryOf')
+      .mockResolvedValue(summary as never);
+    return { ...ctx, executeRaw, summary, summaryOf };
+  }
+
+  it('moves the read position to just before the message, backwards too', async () => {
+    const { service, executeRaw } = withRaw();
+    await service.markUnread(CALLER, 'c1', 7);
+
+    const [strings, ...values] = executeRaw.mock.calls[0] as [
+      TemplateStringsArray,
+      ...unknown[],
+    ];
+    const text = strings.join('?');
+    // Not `GREATEST(m."lastReadSeq", …)` as in markRead: this one may go back.
+    expect(text).not.toContain('GREATEST(m."lastReadSeq"');
+    expect(text).toContain('GREATEST(0, LEAST(');
+    expect(values).toEqual([6n, 'c1', CALLER]);
+  });
+
+  it('answers with the recounted summary', async () => {
+    const { service, summary, summaryOf } = withRaw();
+    await expect(service.markUnread(CALLER, 'c1', 7)).resolves.toBe(summary);
+    expect(summaryOf).toHaveBeenCalledWith(CALLER, 'c1');
+  });
+
+  it('is a 404 for a channel the caller cannot read', async () => {
+    const { service, executeRaw } = withRaw({
+      kind: 'private',
+      callerInChannel: false,
+    });
+    await expect(service.markUnread(CALLER, 'c1', 7)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('is a 404 under another workspace', async () => {
+    const { service } = withRaw();
+    await expect(
+      service.markUnread(CALLER, 'c1', 7, 'elsewhere'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
