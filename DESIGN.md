@@ -425,7 +425,7 @@ Precise and restrained.
 
 ### Inputs / Fields
 - **Style:** 36px high, 1px `input-border` edge (≥3:1, see Control Edge), transparent fill (in dark, 30% of the 15%-white `input` token), 2.8px corners, 12px side padding, hairline lift, syrup caret.
-- **Focus:** the same 3px 50%-syrup ring and syrup border as buttons.
+- **Focus:** the same 3px 50%-syrup ring and syrup border as buttons. *Exception (2026-12-03): the chat composer takes a 1px 30%-syrup ring with the syrup border. It holds focus for as long as a conversation is open, so the full halo sat at the bottom of every chat screen, twice with a thread open.*
 - **Error / Disabled:** `aria-invalid` turns the border and ring destructive red. Disabled fades to 50%.
 - **Textarea:** `components/ui/textarea.tsx`, the same edge, caret, ring and invalid state at `min-h-16` with 8px vertical padding.
 

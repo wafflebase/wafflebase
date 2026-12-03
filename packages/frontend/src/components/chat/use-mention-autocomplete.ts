@@ -44,8 +44,10 @@ export interface MentionAutocompleteOptions {
   /** Mentions already in the text, so an edited message keeps its tokens. */
   initialMentions?: MentionRef[];
   /**
-   * `@channel` / `@here` rows, offered first, where the server would keep
-   * them (chat-presence.md); a typed `@channel` is tokenized on send too.
+   * `@channel` / `@here` rows where the server would keep them
+   * (chat-presence.md): first once the query names one (`@ch`), after the
+   * people for a bare `@`, so Enter right after `@` picks a person. A typed
+   * `@channel` is tokenized on send too.
    */
   broadcasts?: BroadcastOption[];
   /** Marks people in the list with their presence. */
@@ -153,6 +155,8 @@ export function useMentionAutocomplete({
       : [];
   const total = broadcastResults.length + results.length;
   const isOpen = query !== null && total > 0;
+  // A bare `@` is most often a person; the broadcasts wait at the end.
+  const broadcastsLast = query?.query === "";
   const safeIndex = Math.min(activeIndex, total - 1);
 
   const refresh = (value: string, caret: number) => {
@@ -196,7 +200,10 @@ export function useMentionAutocomplete({
   const selectBroadcast = (option: BroadcastOption) => insert(option.kind);
 
   const pick = (index: number) => {
-    if (index < broadcastResults.length) {
+    if (broadcastsLast) {
+      if (index < results.length) select(results[index]);
+      else selectBroadcast(broadcastResults[index - results.length]);
+    } else if (index < broadcastResults.length) {
       selectBroadcast(broadcastResults[index]);
     } else {
       select(results[index - broadcastResults.length]);
@@ -272,6 +279,7 @@ export function useMentionAutocomplete({
           open: isOpen,
           members: results,
           broadcasts: broadcastResults,
+          broadcastsLast,
           activeIndex: safeIndex,
           onPick: select,
           onPickBroadcast: selectBroadcast,

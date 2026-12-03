@@ -1,10 +1,13 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Shortcode } from "@wafflebase/core/emoji";
 
 const NAMES: Shortcode[] = [
   { name: "+1", emoji: "👍", skins: ["👍🏻", "👍🏼", "👍🏽", "👍🏾", "👍🏿"] },
+  { name: "thumbsdown", emoji: "👎" },
+  { name: "thumbsup", emoji: "👍" },
   { name: "joy", emoji: "😂" },
   { name: "joy_cat", emoji: "😹" },
   { name: "tada", emoji: "🎉" },
@@ -89,6 +92,24 @@ describe("useShortcodeAutocomplete", () => {
       "aria-live",
       "polite",
     );
+  });
+
+  it("ranks the reader's recents, then popular emoji, before name order", async () => {
+    const client = new QueryClient();
+    client.setQueryData(["chat", "emoji-recent"], ["😹"]);
+    render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    );
+    await typeAt(":jo");
+    expect(options()).toEqual(["😹:joy_cat:", "😂:joy:"]);
+  });
+
+  it("offers 👍 before 👎 to a reader with no recents", async () => {
+    render(<Harness />);
+    await typeAt(":thu");
+    expect(options()).toEqual(["👍:thumbsup:", "👎:thumbsdown:"]);
   });
 
   it("stays closed for times, URLs and one character", async () => {

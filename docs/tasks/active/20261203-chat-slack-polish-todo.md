@@ -30,12 +30,19 @@ decision need a design-doc amendment in the same change.
 
 Hot files: `packages/frontend/src/components/chat/composer.tsx`, `packages/frontend/src/components/chat/draft-store.ts`, `packages/frontend/src/components/chat/use-mention-autocomplete.ts`, `packages/core/src/emoji/shortcodes.ts`, `packages/frontend/src/components/chat/markdown-keys.ts`
 
-- [ ] **P0 send-click-loses-focus** (S) — Clicking or tapping Send drops focus to <body>, and on a phone it can dismiss the keyboard
-- [ ] **P0 composer-autosize-and-placeholder** (S) — The composer height goes stale when the width changes, and a wrapped placeholder or draft gets clipped
-- [ ] **P0 mention-autocomplete-order** (S) — The @ autocomplete highlights @channel first, so Enter after @ broadcasts
-- [ ] **P0 shortcode-ranking** (S) — The :emoji autocomplete ranks alphabetically, so :thu offers 👎 before 👍
-- [ ] **P0 drafts-durable-indicator** (S) — Drafts are lost on tab close, and no channel row shows a draft
-- [ ] **P0 paste-drop-share-doc** (M) — Share files and documents from the composer: paste or drop uploads as a document, a '+' opens a doc picker, and a URL pasted over a selection becomes a link
+- [x] **P0 send-click-loses-focus** (S) — Clicking or tapping Send drops focus to <body>, and on a phone it can dismiss the keyboard
+- [x] **P0 composer-autosize-and-placeholder** (S) — The composer height goes stale when the width changes, and a wrapped placeholder or draft gets clipped
+- [x] **P0 mention-autocomplete-order** (S) — The @ autocomplete highlights @channel first, so Enter after @ broadcasts
+- [x] **P0 shortcode-ranking** (S) — The :emoji autocomplete ranks alphabetically, so :thu offers 👎 before 👍
+- [x] **P0 drafts-durable-indicator** (S) — Drafts are lost on tab close, and no channel row shows a draft
+- [x] **P0 paste-drop-share-doc** (M) — Share files and documents from the composer: paste or drop uploads as a document, a '+' opens a doc picker, and a URL pasted over a selection becomes a link
+      (paste, drop and a paperclip "Upload a file" button ship; the
+      "Share a document" picker is deferred: the only list API is one
+      folder at a time, so a workspace-wide document search needs a
+      backend route first)
+- [x] **P0 composer-chrome-ring** (S, maintainer-approved exception) — 1px
+      30%-syrup ring on the composer (DESIGN.md § Inputs), and with drafts
+      in both composers only the last-focused one's Send is primary
 
 ### B: Message row and body
 

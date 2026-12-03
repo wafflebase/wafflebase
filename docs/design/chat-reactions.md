@@ -966,7 +966,10 @@ Shipped on branch `chat-impl/reactions-r3`; R4 is still to come.
   `buildShortcodes` joins `data.json` to `shortcodes/iamcal.json` (one row
   per name, aliases included, with the five single-tone skins);
   `detectShortcodeQuery` / `detectShortcodeClose` implement the trigger;
-  `searchShortcodes` ranks exact, then prefix, then substring; and
+  `searchShortcodes` ranks exact, then prefix, then substring, and
+  (since 2026-12-03) within each group the reader's recent emoji, then a
+  short popular list (`POPULAR_EMOJI` in `use-shortcode-autocomplete.ts`:
+  👍 ❤️ 😂 🎉 👀 ✅ 🙏 🔥), before name order, so `:thu` offers 👍 before 👎;
   `emojiInText` finds the canonical emoji in a body by longest match against
   the allowlist index. A text-default character (`©`, `™`, a bare `❤`)
   counts only when written with U+FE0F, so prose records nothing. Names

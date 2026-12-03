@@ -86,12 +86,16 @@ export function detectShortcodeClose(
 
 /**
  * Names containing `query`: an exact name first, then the ones it
- * prefixes, then the rest, each group in name order.
+ * prefixes, then the rest. Within each group, emoji in `preferred` (the
+ * reader's recents, then the most used — best first) lead in that order,
+ * a skin-toned recent counting for its base emoji; the others follow in
+ * name order. So `:thu` offers 👍 before 👎.
  */
 export function searchShortcodes(
   list: readonly Shortcode[],
   query: string,
   limit: number,
+  preferred: readonly string[] = [],
 ): Shortcode[] {
   const q = query.toLowerCase();
   const exact: Shortcode[] = [];
@@ -102,7 +106,26 @@ export function searchShortcodes(
     else if (s.name.startsWith(q)) prefix.push(s);
     else if (s.name.includes(q)) inner.push(s);
   }
-  return [...exact, ...prefix, ...inner].slice(0, limit);
+  const rankOf = new Map<string, number>();
+  preferred.forEach((emoji, i) => {
+    const k = emojiKey(emoji);
+    if (!rankOf.has(k)) rankOf.set(k, i);
+  });
+  const rank = (s: Shortcode) => {
+    let best = Infinity;
+    for (const e of [s.emoji, ...(s.skins ?? [])]) {
+      best = Math.min(best, rankOf.get(emojiKey(e)) ?? Infinity);
+    }
+    return best;
+  };
+  // Stable, so names keep their order within one rank; two unranked names
+  // compare as NaN, which `|| 0` makes a tie.
+  const byRank = (group: Shortcode[]) => {
+    if (rankOf.size === 0) return group;
+    const ranks = new Map(group.map((s) => [s, rank(s)]));
+    return group.sort((a, b) => ranks.get(a)! - ranks.get(b)! || 0);
+  };
+  return [...byRank(exact), ...byRank(prefix), ...byRank(inner)].slice(0, limit);
 }
 
 /** U+FE0E asks for text, U+FE0F for an emoji. */

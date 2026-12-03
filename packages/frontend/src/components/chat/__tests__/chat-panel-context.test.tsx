@@ -44,7 +44,10 @@ function harness(url = "/s/doc-1") {
 }
 
 describe("useChatPanel", () => {
-  beforeEach(() => window.sessionStorage.clear());
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+  });
 
   it("opens and closes the panel through the shared right slot", () => {
     const { result, panels } = harness();
