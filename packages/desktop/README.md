@@ -343,7 +343,9 @@ manifest, a resource of the app target:
 - Collected data, for the official server at wafflebase.io (a self-hosted
   server collects for its own operator, not for this app): email address,
   name and user ID (the account), photos or videos and other user content
-  (documents and uploads), all linked to the user, for app functionality;
+  (documents and uploads), emails or text messages (chat and direct
+  messages) and device ID (the APNs token stored for push), all linked to
+  the user, for app functionality;
   product interaction (Google Analytics, when the deployment sets
   `VITE_GA_ID`) for analytics, and crash and performance data (Sentry, when
   it sets `VITE_SENTRY_DSN`) for app functionality, both unlinked. None is
@@ -375,8 +377,17 @@ pnpm --filter @wafflebase/desktop ios:build:sim      # debug build for the Apple
 cargo check --manifest-path packages/desktop/src-tauri/Cargo.toml --target aarch64-apple-ios-sim
 ```
 
-A device build also needs a signing team (`bundle > iOS > developmentTeam`
-or `APPLE_DEVELOPMENT_TEAM`); the simulator does not.
+A device build signs with team `WRGGVTC2RN`, set as `bundle > iOS >
+developmentTeam` in `tauri.ios.conf.json` (the CLI writes it into the
+project as `DEVELOPMENT_TEAM`); `APPLE_DEVELOPMENT_TEAM` overrides it. The
+simulator needs no team.
+
+`Info.plist` (and `project.yml`, which XcodeGen rewrites it from) sets
+`ITSAppUsesNonExemptEncryption` to false: the app's only encryption is the
+OS's TLS (`reqwest` with `native-tls`, which is Security.framework on iOS,
+and WebKit), so App Store Connect asks no export-compliance question per
+build. A dependency that brings its own cryptography (rustls, ring,
+OpenSSL) reopens that answer.
 
 ### Push notifications
 
@@ -435,6 +446,43 @@ echo '{"aps":{"alert":{"title":"Hi","body":"Open a sheet"},"sound":"default"},"p
 ```
 
 Real delivery from a server needs the APNs key configured on the backend.
+
+### Releasing to the App Store
+
+The iOS app is not part of the GitHub release; it is built and uploaded by
+hand on a Mac with the distribution certificate and the App Store profile
+for `io.wafflebase.app` (Xcode › Settings › Accounts, team `WRGGVTC2RN`).
+
+```bash
+pnpm --filter @wafflebase/desktop tauri ios build --export-method app-store-connect
+```
+
+- `CFBundleShortVersionString` is the app version (the repository's, bumped
+  by the release). `CFBundleVersion` is a plain integer build counter,
+  `bundle > iOS > bundleVersion` in `tauri.ios.conf.json`; the CLI writes
+  it into the bundle and into the checked-in `Info.plist`, and
+  `project.yml` carries the same value so XcodeGen agrees. App Store
+  Connect refuses an upload whose `CFBundleVersion` is not higher than the
+  last one for that app version, compared as up to three integers.
+- **Every upload, bump `bundleVersion` by 1** in `tauri.ios.conf.json`,
+  `project.yml` and `Info.plist` (a `lib.rs` test keeps them equal), and
+  commit the bump. It may reset when the app version changes, but keeping
+  it monotonic is simpler. The first TestFlight upload used `0.6.21`; `2`
+  sorts after it.
+- Do not pass `--build-number`: the CLI appends it to the app version
+  (`0.6.21.N`, four integers, more than Apple allows) and writes that into
+  the checked-in `Info.plist`.
+- The CLI prints where the `.ipa` landed (under
+  `src-tauri/gen/apple/build/`). Upload it with Transporter (Mac App Store
+  app): sign in with the team's Apple ID, add the file, Deliver. The build
+  appears in App Store Connect › TestFlight after processing, usually
+  within an hour.
+- Re-run the required-reason API scan above on a release build after any
+  dependency upgrade, and keep the App Store privacy labels matching the
+  manifest.
+- From April 2027 App Store Connect accepts only builds made with Xcode 27
+  and the iOS 27 SDK (Apple raises the floor every spring); update Xcode on
+  the release Mac before then.
 
 ## Releasing
 

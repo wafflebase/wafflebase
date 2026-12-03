@@ -993,6 +993,11 @@ mod tests {
     /// declares no tracking, and the one required-reason API category the
     /// binary links: `stat`/`fstat`/`lstat` from Rust's `std::fs`, on files in
     /// the app's own container (`C617.1`). See the README's iOS section.
+    ///
+    /// The collected data types are the official server's (ios-app-store.md
+    /// §3) and must match the App Store Connect privacy labels: chat and
+    /// direct messages are EmailsOrTextMessages, the APNs token stored per
+    /// user for push is DeviceID.
     #[test]
     fn the_ios_app_ships_a_privacy_manifest() {
         let pbxproj = include_str!("../gen/apple/wafflebase-desktop.xcodeproj/project.pbxproj");
@@ -1006,6 +1011,103 @@ mod tests {
              <key>NSPrivacyAccessedAPITypeReasons</key><array><string>C617.1</string></array>"
         ));
         assert!(!compact.contains("NSPrivacyCollectedDataTypeTracking</key><true/>"));
+
+        let declared = |kind: &str, linked: bool, purpose: &str| {
+            format!(
+                "<key>NSPrivacyCollectedDataType</key>\
+                 <string>NSPrivacyCollectedDataType{kind}</string>\
+                 <key>NSPrivacyCollectedDataTypeLinked</key><{linked}/>\
+                 <key>NSPrivacyCollectedDataTypeTracking</key><false/>\
+                 <key>NSPrivacyCollectedDataTypePurposes</key>\
+                 <array><string>NSPrivacyCollectedDataTypePurpose{purpose}</string></array>"
+            )
+        };
+        let expected = [
+            ("EmailAddress", true, "AppFunctionality"),
+            ("Name", true, "AppFunctionality"),
+            ("UserID", true, "AppFunctionality"),
+            ("PhotosorVideos", true, "AppFunctionality"),
+            ("OtherUserContent", true, "AppFunctionality"),
+            ("EmailsOrTextMessages", true, "AppFunctionality"),
+            ("DeviceID", true, "AppFunctionality"),
+            ("ProductInteraction", false, "Analytics"),
+            ("CrashData", false, "AppFunctionality"),
+            ("PerformanceData", false, "AppFunctionality"),
+        ];
+        for (kind, linked, purpose) in expected {
+            assert!(
+                compact.contains(&declared(kind, linked, purpose)),
+                "{kind} is missing or declared differently"
+            );
+        }
+        assert_eq!(
+            compact
+                .matches("<key>NSPrivacyCollectedDataType</key>")
+                .count(),
+            expected.len(),
+            "a collected data type is declared but not pinned here"
+        );
+    }
+
+    /// The app's only encryption is the OS's TLS (`reqwest` with
+    /// `native-tls`, which is Security.framework on iOS, and WebKit), which is
+    /// exempt from export documentation. Declaring it in `Info.plist` stops
+    /// App Store Connect asking on every build. `tauri ios build` reruns
+    /// XcodeGen, which rewrites the plist from `project.yml`, so both carry
+    /// it.
+    #[test]
+    fn the_ios_app_declares_exempt_encryption() {
+        let plist: String = include_str!("../gen/apple/wafflebase-desktop_iOS/Info.plist")
+            .split_whitespace()
+            .collect();
+        assert!(plist.contains("<key>ITSAppUsesNonExemptEncryption</key><false/>"));
+        let project = include_str!("../gen/apple/project.yml").replace("\r\n", "\n");
+        assert!(project.contains("\n        ITSAppUsesNonExemptEncryption: false\n"));
+    }
+
+    /// `CFBundleVersion` is a plain integer counter, bumped for every App
+    /// Store Connect upload, not the app version with `--build-number`
+    /// appended (`0.6.21.N` has more than the three integers Apple allows).
+    /// The CLI writes the config's value into `Info.plist`, and XcodeGen
+    /// writes `project.yml`'s, so all three agree and a build changes none.
+    #[test]
+    fn the_ios_build_number_is_an_integer_counter() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.ios.conf.json")).unwrap();
+        let build = conf["bundle"]["iOS"]["bundleVersion"].as_str().unwrap();
+        assert!(
+            !build.is_empty() && build.bytes().all(|b| b.is_ascii_digit()),
+            "{build:?} is not a plain integer"
+        );
+        assert!(
+            build.parse::<u32>().unwrap() >= 2,
+            "0.6.21 was already uploaded"
+        );
+        let plist: String = include_str!("../gen/apple/wafflebase-desktop_iOS/Info.plist")
+            .split_whitespace()
+            .collect();
+        assert!(plist.contains(&format!(
+            "<key>CFBundleVersion</key><string>{build}</string>"
+        )));
+        let project = include_str!("../gen/apple/project.yml").replace("\r\n", "\n");
+        assert!(project.contains(&format!("\n        CFBundleVersion: \"{build}\"\n")));
+    }
+
+    /// `tauri ios build` signs with the configured team, so a release build
+    /// needs no `APPLE_DEVELOPMENT_TEAM`; the CLI writes it into the project.
+    #[test]
+    fn the_ios_app_signs_with_the_wafflebase_team() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.ios.conf.json")).unwrap();
+        assert_eq!(conf["bundle"]["iOS"]["developmentTeam"], "WRGGVTC2RN");
+        let pbxproj = include_str!("../gen/apple/wafflebase-desktop.xcodeproj/project.pbxproj");
+        assert_eq!(
+            pbxproj
+                .matches("DEVELOPMENT_TEAM = \"WRGGVTC2RN\";")
+                .count(),
+            2,
+            "debug and release"
+        );
     }
 
     /// The backend refuses a mobile start that sends no `Sec-Fetch-Site`
