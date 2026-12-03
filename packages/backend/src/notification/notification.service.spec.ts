@@ -1150,7 +1150,9 @@ describe('NotificationService', () => {
       prisma.notification.createManyAndReturn.mockClear();
       await service.createChatMention(mention({ broadcast: true }));
       const sizes = (
-        prisma.notification.createManyAndReturn.mock.calls as [{ data: unknown[] }][]
+        prisma.notification.createManyAndReturn.mock.calls as [
+          { data: unknown[] },
+        ][]
       ).map(([arg]) => arg.data.length);
       expect(sizes).toEqual([500, 500]);
     });

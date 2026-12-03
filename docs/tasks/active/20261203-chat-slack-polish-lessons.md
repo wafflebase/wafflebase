@@ -52,3 +52,10 @@ Paired with [20261203-chat-slack-polish-todo.md](20261203-chat-slack-polish-todo
   reopen the folded `chat_dm` row; unread landing on a bare tombstone; sticky
   day chip recomputed only on scroll; optimistic Mark unread on failure;
   2-character search queries bypass the trigram index.
+- Self-review round 2: all six lenses ran; correctness, security and docs
+  clean. Three blocked, all on `chat_dm` not reaching every place the older
+  bell types do: the access-loss trim (`dropUnreadableChatRows`) kept a DM row
+  after leaving, posting in a DM advanced the poster's read position without
+  clearing their own DM row, and the delete path's type list was untested.
+  Fixed test-first. Rule: a new notification type is a grep for every
+  `type: { in: [...] }` list of its siblings, not just the writer and reader.

@@ -69,7 +69,7 @@ async function dropUnreadableChatRows(
       recipientId: userId,
       workspaceId: channel.workspaceId,
       threadId: channel.id,
-      type: { in: ['chat_mention', 'chat_thread_reply'] },
+      type: { in: ['chat_mention', 'chat_thread_reply', 'chat_dm'] },
     },
   });
 }

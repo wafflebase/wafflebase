@@ -151,7 +151,7 @@ describe('ChatChannelService.removeMember', () => {
           recipientId: TARGET,
           workspaceId: 'w1',
           threadId: 'c1',
-          type: { in: ['chat_mention', 'chat_thread_reply'] },
+          type: { in: ['chat_mention', 'chat_thread_reply', 'chat_dm'] },
         },
       });
     });
@@ -254,7 +254,7 @@ describe('ChatChannelService.leave', () => {
         recipientId: CALLER,
         workspaceId: 'w1',
         threadId: 'c1',
-        type: { in: ['chat_mention', 'chat_thread_reply'] },
+        type: { in: ['chat_mention', 'chat_thread_reply', 'chat_dm'] },
       },
     });
   });

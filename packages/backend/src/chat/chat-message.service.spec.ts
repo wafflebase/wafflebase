@@ -261,7 +261,13 @@ describe('ChatMessageService', () => {
       const { service, tx } = setup();
       await service.remove(AUTHOR, 'm1');
       expect(tx.$executeRaw).not.toHaveBeenCalled();
-      expect(tx.notification.deleteMany).toHaveBeenCalled();
+      // Every bell row quoting it goes, the DM row included.
+      expect(tx.notification.deleteMany).toHaveBeenCalledWith({
+        where: {
+          commentId: 'm1',
+          type: { in: ['chat_mention', 'chat_thread_reply', 'chat_dm'] },
+        },
+      });
     });
 
     it("deletes the message's reactions in its transaction", async () => {
@@ -709,6 +715,20 @@ describe('ChatMessageService', () => {
       });
       expect(notifications.createChatDm).toHaveBeenCalled();
       expect(notifications.createChatThreadReply).not.toHaveBeenCalled();
+    });
+
+    // Posting in the DM's flow reads it to the new message, so the poster's
+    // own DM row, quoting an earlier one, is read too.
+    it("clears the poster's own DM row", async () => {
+      const { service, notifications } = setup({ kind: 'dm' });
+      await service.post(AUTHOR, 'c1', { body: 'on my way' });
+      expect(notifications.readChatDm).toHaveBeenCalledWith(AUTHOR, 'c1');
+    });
+
+    it('reads no DM row for a thread-only reply', async () => {
+      const { service, notifications } = setup({ kind: 'dm', root });
+      await service.post(AUTHOR, 'c1', { body: 'agreed', threadRootId: 'r1' });
+      expect(notifications.readChatDm).not.toHaveBeenCalled();
     });
 
     it('leaves a thread-only reply in a DM to the thread-reply row', async () => {

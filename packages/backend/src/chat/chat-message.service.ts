@@ -963,6 +963,9 @@ export class ChatMessageService {
           // One message, one row: whoever a mention reached has one.
           excludeUserIds: [...mentioned, ...broadcast],
         });
+        // Posting read the DM to here (`post`), so the poster's own row,
+        // quoting an earlier message, is read as well.
+        await this.notifications.readChatDm(actorId, channel.id);
       } else if (message.threadRootId !== null) {
         await this.notifications.createChatThreadReply({
           workspaceId: channel.workspaceId,
