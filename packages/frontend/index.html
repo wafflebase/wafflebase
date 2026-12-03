@@ -34,6 +34,49 @@
     <!-- No font stylesheet here on purpose: the brand faces load only on the
          brand routes, from script (src/lib/brand-fonts.ts), so no route waits
          on a third-party stylesheet before first paint. -->
+    <!-- Pre-paint theme: the mode class and the color theme applied before the
+         bundle loads, so a dark or colored sidebar does not flash from the
+         light Maple default. src/components/theme-provider.tsx stays the
+         source of truth once React mounts; this mirrors its keys and
+         validation. It cannot import, so the id list is hardcoded and
+         tests/index-html-theme.test.ts keeps it equal to COLOR_THEME_IDS. -->
+    <script type="text/javascript">
+      (function () {
+        // Storage can throw (private mode, blocked storage, a sandboxed
+        // iframe); a blocked read must still let the system mode apply.
+        function read(key) {
+          try {
+            return localStorage.getItem(key);
+          } catch (e) {
+            return null;
+          }
+        }
+        try {
+          var root = document.documentElement;
+          var urlMode = new URLSearchParams(window.location.search).get("theme");
+          var mode =
+            urlMode === "light" || urlMode === "dark"
+              ? urlMode
+              : read("vite-ui-theme");
+          if (mode !== "light" && mode !== "dark") {
+            mode = window.matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light";
+          }
+          root.classList.add(mode);
+          // Embeds always render Maple (no attribute).
+          if (window.self !== window.top) return;
+          var colorThemeIds = ["maple", "plum", "blueberry", "lagoon", "matcha", "mint", "honey", "cinnamon", "strawberry", "lavender", "espresso", "earl-grey", "midnight"];
+          var colorTheme = read("wb-color-theme");
+          if (colorTheme !== "maple" && colorThemeIds.indexOf(colorTheme) !== -1) {
+            root.setAttribute("data-color-theme", colorTheme);
+          }
+        } catch (e) {
+          // Anything else (no matchMedia): the provider applies the theme on
+          // mount, as it did before this script existed.
+        }
+      })();
+    </script>
     <!-- Start Single Page Apps for GitHub Pages -->
     <script type="text/javascript">
       // Single Page Apps for GitHub Pages

@@ -129,7 +129,8 @@ gutter wrap a rounded light/dark content pane. No extra frame token.
   `sidebarBorder`, `sidebarRing`) **plus three new ones**:
   - `sidebarHover` — today the menu button hovers with the app's `bg-muted`
     (zinc), which is wrong on a colored fill. Maple's value equals `muted`.
-  - `sidebarMark` — the waffle mark and wordmark color inside the sidebar.
+  - `sidebarMark` — the waffle mark's color inside the sidebar (the
+    `.wordmark` text keeps `sidebarForeground`, as today).
     Maple's value is today's `--wb-syrup` for the mode (syrup / syrup
     bright). Themes use syrup where it clears 3:1 on the fill, otherwise
     `sidebarForeground`.
@@ -166,7 +167,7 @@ Extend `contrast.test.ts` to loop over every theme × mode:
   `rgba`-over-opaque compositing helper in `contrast.ts`.
 - `sidebarPrimaryForeground` on `sidebarPrimary` ≥ 4.5:1.
 - `sidebarRing` on `sidebar` ≥ 3:1.
-- The sidebar wordmark/mark (`--wb-syrup`) on `sidebar` ≥ 3:1 — or, where a
+- The sidebar mark (`--wb-syrup`) on `sidebar` ≥ 3:1 — or, where a
   hue makes that impossible, the mark takes `sidebarForeground` inside a
   themed sidebar (one-color mark rule allows it).
 
