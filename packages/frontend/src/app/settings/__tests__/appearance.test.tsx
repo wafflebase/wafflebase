@@ -7,9 +7,13 @@ import { COLOR_THEME_IDS, colorThemes } from "@wafflebase/core/tokens";
 import Settings from "@/app/settings/page";
 import { ThemeProviderContext } from "@/components/theme-provider";
 
-// The account section fetches on mount; it is not under test here.
+// The account and blocked-users sections fetch on mount; they are not
+// under test here.
 vi.mock("@/app/settings/delete-account-section", () => ({
   DeleteAccountSection: () => null,
+}));
+vi.mock("@/app/settings/blocked-users-section", () => ({
+  BlockedUsersSection: () => null,
 }));
 
 type ContextValue = React.ContextType<typeof ThemeProviderContext>;

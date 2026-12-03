@@ -64,6 +64,10 @@ model User {
   presenceAway           Boolean          @default(false)
   chatPresence           ChatPresence[]
   pushDevices            PushDevice[]
+  contentReportsFiled    ContentReport[] @relation("ContentReporter")
+  contentReportsAbout    ContentReport[] @relation("ContentReportTargetAuthor")
+  blocksMade             UserBlock[]     @relation("UserBlockBlocker")
+  blockedBy              UserBlock[]     @relation("UserBlockBlocked")
 
   @@index([botWorkspaceId])
 }
@@ -241,6 +245,7 @@ model Workspace {
   webhooks     Webhook[]
   bots         User[]
   agentTasks   AgentTask[]
+  contentReports ContentReport[]
 }
 
 model WorkspaceMember {
@@ -846,6 +851,67 @@ model AgentTask {
   @@index([botId, status, createdAt])
   @@index([workspaceId])
   @@index([channelId])
+}
+
+/// A user's report of a chat message or a document comment
+/// (docs/design/report-and-block.md). App Store Guideline 1.2 asks an app
+/// with user-generated content for a report path the developer acts on, and
+/// this row is what the moderators' queue (`/admin/reports`) works.
+model ContentReport {
+  id             String    @id @default(uuid())
+  /// The workspace the content belongs to.
+  workspaceId    String
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  reporterId     Int
+  reporter       User      @relation("ContentReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  /// chat_message | comment
+  targetType     String
+  /// `ChatMessage.id`, or the comment's id inside the document's CRDT.
+  targetId       String
+  /// chat_message only: the message's channel.
+  channelId      String?
+  /// comment only: the document and thread the comment is in.
+  documentId     String?
+  threadId       String?
+  /// Who wrote the content. Null once their account is deleted, so the
+  /// report outlives its subject.
+  targetAuthorId Int?
+  targetAuthor   User?     @relation("ContentReportTargetAuthor", fields: [targetAuthorId], references: [id], onDelete: SetNull)
+  /// spam | harassment | hate | sexual | violence | other
+  reason         String
+  note           String?
+  /// The reported text as it was. Read from the stored body for a chat
+  /// message; reporter-supplied for a comment, which lives only in the CRDT.
+  snapshot       String
+  /// open | reviewed | actioned
+  status         String    @default("open")
+  resolvedBy     Int?
+  resolvedAt     DateTime?
+  resolutionNote String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  /// One report per person per item, as `TemplateReport`: a re-report updates
+  /// the reason and never stacks the queue.
+  @@unique([reporterId, targetType, targetId])
+  /// The moderators' queue: open reports, oldest first.
+  @@index([status, createdAt])
+  /// Closing every report about one item when it is removed.
+  @@index([targetType, targetId])
+}
+
+/// `blockerId` blocked `blockedId` (docs/design/report-and-block.md). Between
+/// people, not inside a workspace: their DMs to the blocker are refused and
+/// their messages collapse for the blocker wherever the two meet.
+model UserBlock {
+  blockerId Int
+  blocker   User     @relation("UserBlockBlocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockedId Int
+  blocked   User     @relation("UserBlockBlocked", fields: [blockedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
 }
 
 /// A phone that receives this user's notifications as pushes. Registered by

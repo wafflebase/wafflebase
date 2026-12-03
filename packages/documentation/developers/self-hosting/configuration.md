@@ -135,6 +135,7 @@ Webhooks stay off until `WAFFLEBASE_WEBHOOKS_ENABLED` is `true`. See [Webhooks](
 | Variable | Required | Default | What it does |
 |----------|----------|---------|--------------|
 | `WAFFLEBASE_TEMPLATE_REVIEWER_IDS` | For the public gallery | empty | Comma-separated user IDs allowed to approve public templates. Empty means nobody, which keeps the public gallery closed. Entries that are not positive integers are ignored |
+| `WAFFLEBASE_MODERATOR_IDS` | For the App Store | template reviewers | Comma-separated user IDs who review reported chat messages and comments at `/admin/reports` and are notified of each report. Unset falls back to `WAFFLEBASE_TEMPLATE_REVIEWER_IDS`; empty in both means nobody, and every report logs an error |
 
 ## Backend: share-link analytics
 

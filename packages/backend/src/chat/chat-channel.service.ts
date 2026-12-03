@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { ChatChannel, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
+import { assertNoDmBlock } from '../moderation/user-blocks';
 import {
   AccessContext,
   canManage,
@@ -240,6 +241,9 @@ export class ChatChannelService {
         'Everyone in a direct message must be a member of this workspace',
       );
     }
+    // Neither a new DM nor reopening an old one past a block, in either
+    // direction (docs/design/report-and-block.md).
+    await assertNoDmBlock(this.prisma, userId, ids);
 
     const key = dmKey(id, ids);
     const existing = await this.prisma.chatChannel.findUnique({

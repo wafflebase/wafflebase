@@ -44,6 +44,16 @@ function setup(
     personMembers?: number;
     /** Who `ChatPresenceService.activeAmong` reports active. */
     active?: number[];
+    /** `UserBlock` rows, as [blockerId, blockedId]. */
+    blocks?: Array<[number, number]>;
+    /** Message ids the caller reported. */
+    reported?: string[];
+    /** The caller's workspace role, read by a delete of another's message. */
+    role?: 'owner' | 'member';
+    /** The DM's other members, read by a post to a DM. */
+    dmOthers?: number[];
+    /** The channel is archived. */
+    archived?: boolean;
   } = {},
 ) {
   const {
@@ -64,6 +74,11 @@ function setup(
     authorKind = 'person',
     personMembers = 3,
     active = [],
+    blocks = [],
+    reported = [],
+    role = 'member',
+    dmOthers = [],
+    archived = false,
   } = opts;
   const channel = {
     id: 'c1',
@@ -74,7 +89,7 @@ function setup(
   };
   const ctx: AccessContext = {
     kind,
-    archived: false,
+    archived,
     isWorkspaceMember: true,
     isChannelMember: true,
   };
@@ -113,6 +128,7 @@ function setup(
     chatMessageReaction: {
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
+    contentReport: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
   };
   const prisma = {
     chatMessage: {
@@ -132,12 +148,59 @@ function setup(
       findMany: jest
         .fn()
         .mockResolvedValue(workspaceMembers.map((userId) => ({ userId }))),
+      findUnique: jest.fn().mockResolvedValue({ role }),
     },
     chatChannelMember: {
-      findMany: jest
-        .fn()
-        .mockResolvedValue(channelMembers.map((userId) => ({ userId }))),
+      findMany: jest.fn(
+        ({ where }: { where: { userId?: { not?: number }; user?: unknown } }) =>
+          Promise.resolve(
+            // A DM post asks for everyone but the author; a broadcast asks
+            // for the same with a person filter.
+            (where.userId?.not !== undefined && where.user === undefined
+              ? dmOthers
+              : channelMembers
+            ).map((userId) => ({ userId })),
+          ),
+      ),
       count: jest.fn().mockResolvedValue(personMembers),
+    },
+    /** Mirrors Prisma's filters over `blocks` for the three block reads. */
+    userBlock: {
+      findMany: jest.fn(
+        ({
+          where,
+        }: {
+          where: {
+            blockerId?: number | { in: number[] };
+            blockedId?: number | { in: number[] };
+            OR?: Array<Record<string, unknown>>;
+          };
+        }) => {
+          const match = (
+            w: Record<string, unknown>,
+            [blocker, blocked]: [number, number],
+          ) => {
+            const ok = (v: unknown, x: number) =>
+              v === undefined ||
+              v === x ||
+              (typeof v === 'object' &&
+                v !== null &&
+                (v as { in: number[] }).in.includes(x));
+            return ok(w.blockerId, blocker) && ok(w.blockedId, blocked);
+          };
+          const rows = blocks.filter((b) =>
+            where.OR ? where.OR.some((w) => match(w, b)) : match(where, b),
+          );
+          return Promise.resolve(
+            rows.map(([blockerId, blockedId]) => ({ blockerId, blockedId })),
+          );
+        },
+      ),
+    },
+    contentReport: {
+      findMany: jest.fn(() =>
+        Promise.resolve(reported.map((targetId) => ({ targetId }))),
+      ),
     },
     $transaction: jest.fn((cb: (t: typeof tx) => unknown) => cb(tx)),
     /** The reaction aggregate `toDtos` runs. */
@@ -784,6 +847,173 @@ describe('ChatMessageService', () => {
       const [dto] = await service.toDtos([row as never], AUTHOR);
       expect(dto.reactions).toEqual([]);
       expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('report and block (report-and-block.md)', () => {
+    const VIEWER = 2;
+    const live = (id: string, authorId: number) => ({
+      id,
+      channelId: 'c1',
+      seq: 1n,
+      authorId,
+      author: {
+        id: authorId,
+        username: `u${authorId}`,
+        photo: null,
+        kind: 'person',
+      },
+      body: 'hello',
+      threadRootId: null,
+      alsoInChannel: false,
+      replyCount: 0,
+      lastReplyAt: null,
+      editedAt: null,
+      deletedAt: null,
+      createdAt: new Date(),
+    });
+
+    it('flags what the viewer reported and whose author they blocked', async () => {
+      const { service } = setup({ blocks: [[VIEWER, 3]], reported: ['a'] });
+      const dtos = await service.toDtos(
+        [live('a', AUTHOR), live('b', 3), live('c', AUTHOR)] as never,
+        VIEWER,
+      );
+      expect(dtos.map((d) => [d.id, d.reportedByMe, d.authorBlocked])).toEqual([
+        ['a', true, false],
+        ['b', false, true],
+        ['c', false, false],
+      ]);
+    });
+
+    it('does not flag a message for a block the other way round', async () => {
+      const { service } = setup({ blocks: [[3, VIEWER]] });
+      const [dto] = await service.toDtos([live('b', 3)] as never, VIEWER);
+      expect(dto.authorBlocked).toBe(false);
+    });
+
+    it('refuses a DM to somebody who blocked the author', async () => {
+      const { service, prisma } = setup({
+        kind: 'dm',
+        dmOthers: [VIEWER],
+        blocks: [[VIEWER, AUTHOR]],
+      });
+      await expect(service.post(AUTHOR, 'c1', { body: 'hi' })).rejects.toThrow(
+        "You can't message this person.",
+      );
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('refuses a DM to somebody the author blocked, saying how to undo it', async () => {
+      const { service } = setup({
+        kind: 'dm',
+        dmOthers: [VIEWER],
+        blocks: [[AUTHOR, VIEWER]],
+      });
+      await expect(service.post(AUTHOR, 'c1', { body: 'hi' })).rejects.toThrow(
+        /Unblock them in Settings/,
+      );
+    });
+
+    it('still posts to a shared channel past a block', async () => {
+      const { service, tx } = setup({ blocks: [[VIEWER, AUTHOR]] });
+      await service.post(AUTHOR, 'c1', { body: 'hi' });
+      expect(tx.chatMessage.create).toHaveBeenCalled();
+    });
+
+    it("keeps a blocker's bell out of the author's mentions and thread replies", async () => {
+      const { service, notifications } = setup({
+        users: [
+          { id: 2, username: 'bob' },
+          { id: 3, username: 'cy' },
+        ],
+        workspaceMembers: [2, 3],
+        channelMembers: [2, 3],
+        blocks: [[3, AUTHOR]],
+        root: { channelId: 'c1', threadRootId: null, deletedAt: null },
+      });
+      await service.post(AUTHOR, 'c1', {
+        body: '@[bob](2) @[cy](3)',
+        threadRootId: 'r1',
+        alsoInChannel: true,
+      });
+      expect(notifications.createChatMention).toHaveBeenCalledWith(
+        expect.objectContaining({ recipients: [2] }),
+      );
+      expect(notifications.createChatThreadReply).toHaveBeenCalledWith(
+        expect.objectContaining({
+          excludeUserIds: expect.arrayContaining([3]) as unknown,
+        }),
+      );
+    });
+
+    it("lets a workspace owner delete another member's message and closes its reports", async () => {
+      const { service, tx } = setup({ role: 'owner' });
+      await service.remove(VIEWER, 'm1');
+      expect(tx.chatMessage.updateMany).toHaveBeenCalledWith({
+        where: { id: 'm1', deletedAt: null },
+        data: { body: '', deletedAt: anyDate },
+      });
+      expect(tx.contentReport.updateMany).toHaveBeenCalledWith({
+        where: { targetType: 'chat_message', targetId: 'm1', status: 'open' },
+        data: expect.objectContaining({
+          status: 'actioned',
+          resolvedBy: VIEWER,
+        }) as unknown,
+      });
+    });
+
+    it('lets an owner delete their own message in an archived channel', async () => {
+      const { service, tx } = setup({ role: 'owner', archived: true });
+      await service.remove(AUTHOR, 'm1');
+      expect(tx.chatMessage.updateMany).toHaveBeenCalledWith({
+        where: { id: 'm1', deletedAt: null },
+        data: { body: '', deletedAt: anyDate },
+      });
+    });
+
+    it('still refuses a plain author in an archived channel', async () => {
+      const { service, tx } = setup({ archived: true });
+      await expect(service.remove(AUTHOR, 'm1')).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(tx.chatMessage.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('closes the reports with the moderator note in the same transaction', async () => {
+      const { service, tx } = setup({
+        message: {
+          id: 'm1',
+          channelId: 'c1',
+          authorId: AUTHOR,
+          threadRootId: null,
+          deletedAt: null,
+          channel: { id: 'c1', workspaceId: 'w1', kind: 'public' },
+        },
+      });
+      await service.removeAsModerator('m1', 9, 'abusive');
+      expect(tx.contentReport.updateMany).toHaveBeenCalledWith({
+        where: { targetType: 'chat_message', targetId: 'm1', status: 'open' },
+        data: expect.objectContaining({
+          status: 'actioned',
+          resolvedBy: 9,
+          resolutionNote: 'abusive',
+        }) as unknown,
+      });
+    });
+
+    it("refuses a plain member deleting another's message as not found", async () => {
+      const { service, tx } = setup({ role: 'member' });
+      await expect(service.remove(VIEWER, 'm1')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(tx.chatMessage.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('leaves the reports open when the author deletes their own message', async () => {
+      const { service, tx } = setup();
+      await service.remove(AUTHOR, 'm1');
+      expect(tx.contentReport.updateMany).not.toHaveBeenCalled();
     });
   });
 });

@@ -1,6 +1,24 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import { Check, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
+
+import type { ReportReason } from "@/api/moderation";
+import { ReportDialog } from "@/components/moderation/report-dialog";
+import {
+  useBlockedIds,
+  useMyCommentReports,
+  useReportComment,
+} from "@/components/moderation/use-moderation";
+import {
+  collapseReason,
+  useReveal,
+  type CollapseReason,
+} from "@/components/moderation/use-reveal";
+import {
+  useCommentDocument,
+  type CommentDocument,
+} from "../comment-document";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -37,6 +55,20 @@ type Props<A extends CommentAnchor> = {
 };
 
 /**
+ * Report and Block for comments (docs/design/report-and-block.md): the
+ * comments the reader reported or whose author they blocked, and how to
+ * report one. Absent without a signed-in reader or a known document.
+ */
+type Moderation = {
+  reported: ReadonlySet<string>;
+  blocked: ReadonlySet<string>;
+  report: (
+    comment: Comment,
+    input: { reason: ReportReason; note?: string },
+  ) => Promise<void>;
+};
+
+/**
  * Render one thread: root comment, replies (indented), action controls
  * on hover, always-visible inline reply composer. Used inside the
  * popover and the side panel. Anchor-agnostic.
@@ -46,7 +78,41 @@ type Props<A extends CommentAnchor> = {
  * rest and brightens on hover or focus, and the reply box is always
  * present so a single click on a marker is enough to start typing.
  */
-export function CommentThreadCard<A extends CommentAnchor>({
+export function CommentThreadCard<A extends CommentAnchor>(props: Props<A>) {
+  // The document comes from the editor route (`/:type/:id`), or from the
+  // shared view, which provides it with its token (`CommentDocumentContext`),
+  // so every comment surface gets Report and Block without plumbing. Off
+  // without a query client (a bare render) or a signed-in reader: an
+  // anonymous share-link guest has a session-local `anon-…` id, no account
+  // to block from, and no session to report with.
+  const document = useCommentDocument();
+  const hasQueryClient = useContext(QueryClientContext) !== undefined;
+  const signedIn =
+    props.currentUserId !== undefined && /^[1-9]\d*$/.test(props.currentUserId);
+  if (document && hasQueryClient && signedIn) {
+    return <ModeratedThreadCard {...props} document={document} />;
+  }
+  return <ThreadCardView {...props} />;
+}
+
+function ModeratedThreadCard<A extends CommentAnchor>({
+  document,
+  ...props
+}: Props<A> & { document: CommentDocument }) {
+  const reports = useMyCommentReports(document.documentId);
+  const blocked = useBlockedIds();
+  const report = useReportComment(document);
+  const moderation: Moderation = {
+    reported: reports.data ?? EMPTY,
+    blocked,
+    report: (comment, input) => report(comment, props.thread.id, input),
+  };
+  return <ThreadCardView {...props} moderation={moderation} />;
+}
+
+const EMPTY: ReadonlySet<string> = new Set();
+
+function ThreadCardView<A extends CommentAnchor>({
   thread,
   currentUserId,
   readOnly = false,
@@ -56,8 +122,10 @@ export function CommentThreadCard<A extends CommentAnchor>({
   onResolveToggle,
   onEdit,
   onDelete,
-}: Props<A>) {
+  moderation,
+}: Props<A> & { moderation?: Moderation }) {
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [reporting, setReporting] = useState<Comment | null>(null);
   const [resolving, setResolving] = useState(false);
   const [rootComment, ...replyComments] = thread.comments;
 
@@ -92,6 +160,15 @@ export function CommentThreadCard<A extends CommentAnchor>({
       c.author.userId === currentUserId &&
       editingCommentId !== c.id;
     const isEditing = editingCommentId === c.id;
+    const mine =
+      currentUserId !== undefined && c.author.userId === currentUserId;
+    const canReport = !!moderation && !mine;
+    const reason = moderation
+      ? collapseReason(
+          moderation.reported.has(c.id),
+          moderation.blocked.has(c.author.userId),
+        )
+      : null;
 
     return (
       <div key={c.id} className="group flex flex-col gap-1">
@@ -121,7 +198,7 @@ export function CommentThreadCard<A extends CommentAnchor>({
               </Button>
             )}
 
-            {canEditOrDelete && (
+            {(canEditOrDelete || canReport) && (
               // Quiet at rest, full on hover or focus — but never hidden:
               // `visibility: hidden` would drop the trigger out of the Tab
               // order, and a fingertip has no hover to reveal it with, so a
@@ -140,18 +217,32 @@ export function CommentThreadCard<A extends CommentAnchor>({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={() => setEditingCommentId(c.id)}>
-                      Edit
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      className="text-destructive focus:text-destructive"
-                      onClick={() => {
-                        void handleDelete(c.id);
-                      }}
-                    >
-                      Delete
-                    </DropdownMenuItem>
+                    {canEditOrDelete ? (
+                      <>
+                        <DropdownMenuItem
+                          onClick={() => setEditingCommentId(c.id)}
+                        >
+                          Edit
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          className="text-destructive focus:text-destructive"
+                          onClick={() => {
+                            void handleDelete(c.id);
+                          }}
+                        >
+                          Delete
+                        </DropdownMenuItem>
+                      </>
+                    ) : (
+                      <DropdownMenuItem
+                        // After the menu has closed, so its focus return
+                        // does not land behind the dialog.
+                        onSelect={() => setTimeout(() => setReporting(c))}
+                      >
+                        Report
+                      </DropdownMenuItem>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
@@ -173,7 +264,7 @@ export function CommentThreadCard<A extends CommentAnchor>({
             onCancel={() => setEditingCommentId(null)}
           />
         ) : (
-          <CommentBody body={c.body} />
+          <ModeratedCommentBody body={c.body} reason={reason} />
         )}
       </div>
     );
@@ -200,6 +291,47 @@ export function CommentThreadCard<A extends CommentAnchor>({
           />
         </div>
       )}
+      {moderation && (
+        <ReportDialog
+          open={reporting !== null}
+          onOpenChange={(open) => !open && setReporting(null)}
+          noun="comment"
+          onSubmit={(input) => moderation.report(reporting!, input)}
+        />
+      )}
     </article>
+  );
+}
+
+/**
+ * A comment's body, or one muted line in its place when the reader reported
+ * it or blocked its author. "Show" holds until that state changes
+ * (`useReveal`), so reporting a revealed comment collapses it again.
+ */
+function ModeratedCommentBody({
+  body,
+  reason,
+}: {
+  body: string;
+  reason: CollapseReason | null;
+}) {
+  const { collapsed, reveal } = useReveal(reason);
+  if (!collapsed) return <CommentBody body={body} />;
+  return (
+    <p className="flex flex-wrap items-baseline gap-x-1.5 text-sm text-muted-foreground">
+      <span className="italic">
+        {collapsed === "reported"
+          ? "You reported this comment"
+          : "Comment from a blocked user"}
+      </span>
+      <span aria-hidden>·</span>
+      <button
+        type="button"
+        onClick={reveal}
+        className="rounded-sm font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
+      >
+        Show
+      </button>
+    </p>
   );
 }

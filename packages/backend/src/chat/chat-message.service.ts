@@ -43,6 +43,11 @@ import {
 } from './chat-document-refs';
 import { ChatPresenceService } from './chat-presence.service';
 import {
+  assertNoDmBlock,
+  blockedByViewer,
+  blockersOf,
+} from '../moderation/user-blocks';
+import {
   ChannelKind,
   ChatContextDto,
   ChatMessageDto,
@@ -136,6 +141,9 @@ function toDto(m: MessageRow): ChatMessageDto {
       m.deletedAt || !m.channel ? [] : toRefDtos(m.refs, m.channel.workspaceId),
     // A new message has none; reads fill them in through `toDtos`.
     reactions: [],
+    // Viewer-relative, like `reactions`: `toDtos` fills them in.
+    reportedByMe: false,
+    authorBlocked: false,
   };
 }
 
@@ -218,6 +226,20 @@ export class ChatMessageService {
       if (earlier) return replayed(earlier);
     }
     if (!canPost(ctx)) throw new ConflictException('Channel is archived');
+    // A block refuses a DM in either direction, including one that was open
+    // before it (docs/design/report-and-block.md). After the replay above,
+    // so a send that landed before the block still reports success.
+    if (channel.kind === 'dm') {
+      const others = await this.prisma.chatChannelMember.findMany({
+        where: { channelId, userId: { not: userId } },
+        select: { userId: true },
+      });
+      await assertNoDmBlock(
+        this.prisma,
+        userId,
+        others.map((m) => m.userId),
+      );
+    }
     const threadRootId = data.threadRootId ?? null;
     const body = await this.canonicalBody(data.body, channel, {
       mode: 'post',
@@ -632,17 +654,96 @@ export class ChatMessageService {
    * is gone from the database and not merely hidden. A deleted reply no longer
    * counts on its root: `replyCount` is recounted from the replies still
    * standing and `lastReplyAt` falls back to the newest of them.
+   *
+   * The author may delete their message; so may a workspace owner who can
+   * read the channel, which is how a report is acted on in the workspace
+   * (docs/design/report-and-block.md). An owner's delete is moderation, so
+   * it is allowed in an archived channel too and closes the open reports
+   * about the message as actioned. Anyone else gets the same 404 as for a
+   * message that does not exist.
    */
   async remove(
     userId: number,
     messageId: string,
     workspaceIdOrSlug?: string,
   ): Promise<void> {
-    const { message, channel } = await this.ownMessage(
+    const message = await this.prisma.chatMessage.findUnique({
+      where: { id: messageId },
+    });
+    if (!message || message.deletedAt) {
+      throw new NotFoundException('Message not found');
+    }
+    const { channel, ctx } = await this.channels.resolve(
       userId,
-      messageId,
+      message.channelId,
       workspaceIdOrSlug,
     );
+    const isAuthor = message.authorId === userId;
+    if (isAuthor && canPost(ctx)) {
+      await this.softDelete(message, channel, null);
+      return;
+    }
+    // Owner authority before the author-only archive rule, so an owner can
+    // still remove their own message from an archived channel, as they can
+    // anyone else's there.
+    const member = await this.prisma.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: { workspaceId: channel.workspaceId, userId },
+      },
+      select: { role: true },
+    });
+    if (member?.role === 'owner') {
+      await this.softDelete(message, channel, { moderatorId: userId });
+      return;
+    }
+    if (isAuthor) throw new ConflictException('Channel is archived');
+    throw new NotFoundException('Message not found');
+  }
+
+  /**
+   * A moderator removes a reported message from the queue
+   * (`/admin/reports`). Moderators belong to no workspace, so there is no
+   * channel access to check: the moderator allowlist is the authority, and
+   * the route's guard enforces it. False when the message is already gone.
+   *
+   * The delete and the closing of every open report about the message are
+   * one transaction (`softDelete`), so a failed delete leaves the reports
+   * open for a retry rather than closed over a message still visible.
+   * `note` is the moderator's resolution note for those reports.
+   */
+  async removeAsModerator(
+    messageId: string,
+    moderatorId: number,
+    note?: string | null,
+  ): Promise<boolean> {
+    const message = await this.prisma.chatMessage.findUnique({
+      where: { id: messageId },
+      include: { channel: true },
+    });
+    if (!message || message.deletedAt) return false;
+    const { channel, ...row } = message;
+    try {
+      await this.softDelete(row, channel, { moderatorId, note });
+    } catch (err) {
+      if (err instanceof NotFoundException) return false;
+      throw err;
+    }
+    return true;
+  }
+
+  /**
+   * The delete itself, for the author (`moderation` null) or a moderator: a
+   * workspace owner or a queue moderator. A moderator's delete also closes
+   * every open report about the message, inside the same transaction, so the
+   * queue never shows a removed message as still waiting, and never a report
+   * closed over a message that is still there.
+   */
+  private async softDelete(
+    message: ChatMessage,
+    channel: ChatChannel,
+    moderation: { moderatorId: number; note?: string | null } | null,
+  ): Promise<void> {
+    const messageId = message.id;
     await this.prisma.$transaction(async (tx) => {
       // `deletedAt: null` under the write, so of two racing deletes only
       // one goes on to touch the root.
@@ -651,6 +752,21 @@ export class ChatMessageService {
         data: { body: '', deletedAt: new Date() },
       });
       if (count === 0) throw new NotFoundException('Message not found');
+      if (moderation !== null) {
+        await tx.contentReport.updateMany({
+          where: {
+            targetType: 'chat_message',
+            targetId: messageId,
+            status: 'open',
+          },
+          data: {
+            status: 'actioned',
+            resolvedBy: moderation.moderatorId,
+            resolvedAt: new Date(),
+            resolutionNote: moderation.note?.trim() || 'Message deleted',
+          },
+        });
+      }
       await tx.chatDocumentRef.deleteMany({ where: { messageId } });
       // Gone from the database, not hidden, as the body is.
       await tx.chatMessageReaction.deleteMany({ where: { messageId } });
@@ -697,10 +813,39 @@ export class ChatMessageService {
     viewerId: number,
   ): Promise<ChatMessageDto[]> {
     const dtos = rows.map(toDto);
-    const live = dtos.filter((d) => !d.deleted).map((d) => d.id);
-    const reactions = await reactionSummaries(this.prisma, live, viewerId);
-    for (const dto of dtos) dto.reactions = reactions.get(dto.id) ?? [];
+    const live = dtos.filter((d) => !d.deleted);
+    const liveIds = live.map((d) => d.id);
+    const authorIds = live.flatMap((d) => (d.author ? [d.author.id] : []));
+    // The viewer's filters (docs/design/report-and-block.md): what they
+    // reported and whom they blocked, one query each per page.
+    const [reactions, reported, blocked] = await Promise.all([
+      reactionSummaries(this.prisma, liveIds, viewerId),
+      this.reportedBy(viewerId, liveIds),
+      blockedByViewer(this.prisma, viewerId, authorIds),
+    ]);
+    for (const dto of dtos) {
+      dto.reactions = reactions.get(dto.id) ?? [];
+      dto.reportedByMe = reported.has(dto.id);
+      dto.authorBlocked = !!dto.author && blocked.has(dto.author.id);
+    }
     return dtos;
+  }
+
+  /** Of `messageIds`, the ones `viewerId` has reported. */
+  private async reportedBy(
+    viewerId: number,
+    messageIds: string[],
+  ): Promise<Set<string>> {
+    if (messageIds.length === 0) return new Set();
+    const rows = await this.prisma.contentReport.findMany({
+      where: {
+        reporterId: viewerId,
+        targetType: 'chat_message',
+        targetId: { in: messageIds },
+      },
+      select: { targetId: true },
+    });
+    return new Set(rows.map((r) => r.targetId));
   }
 
   /**
@@ -919,16 +1064,22 @@ export class ChatMessageService {
     const actorId = message.author?.id;
     if (actorId === undefined) return;
     try {
-      const { mentioned, recipients } = await this.mentionRecipients(
+      // Whoever blocked the author hears nothing from them through the bell
+      // (docs/design/report-and-block.md). Dropped from every list here, and
+      // excluded from the thread-reply fan-out the service computes itself.
+      const blockers = await blockersOf(this.prisma, actorId);
+      const reachable = (ids: number[]) =>
+        ids.filter((id) => !blockers.has(id));
+      const mentions = await this.mentionRecipients(
         message.body,
         channel,
         ctx,
         actorId,
       );
-      const broadcast = await this.broadcastRecipients(
-        message.body,
-        channel,
-        actorId,
+      const mentioned = reachable(mentions.mentioned);
+      const recipients = reachable(mentions.recipients);
+      const broadcast = reachable(
+        await this.broadcastRecipients(message.body, channel, actorId),
       );
       if (mentioned.length > 0 || broadcast.length > 0) {
         await this.notifications.createChatMention({
@@ -960,8 +1111,9 @@ export class ChatMessageService {
           channelId: channel.id,
           messageId: message.id,
           preview: message.body,
-          // One message, one row: whoever a mention reached has one.
-          excludeUserIds: [...mentioned, ...broadcast],
+          // One message, one row: whoever a mention reached has one. A
+          // block refuses the post itself; this covers one made since.
+          excludeUserIds: [...mentioned, ...broadcast, ...blockers],
         });
         // Posting read the DM to here (`post`), so the poster's own row,
         // quoting an earlier message, is read as well.
@@ -975,7 +1127,7 @@ export class ChatMessageService {
           threadRootId: message.threadRootId,
           preview: message.body,
           // One message, one row: a broadcast's recipients got a mention.
-          excludeUserIds: [...mentioned, ...broadcast],
+          excludeUserIds: [...mentioned, ...broadcast, ...blockers],
         });
       }
     } catch (err) {
@@ -1001,12 +1153,12 @@ export class ChatMessageService {
     const actorId = message.author?.id;
     if (actorId === undefined) return;
     try {
-      const { recipients } = await this.mentionRecipients(
-        message.body,
-        channel,
-        ctx,
-        actorId,
-      );
+      const [mentions, blockers] = await Promise.all([
+        this.mentionRecipients(message.body, channel, ctx, actorId),
+        blockersOf(this.prisma, actorId),
+      ]);
+      // As in `afterPost`: an edit cannot mention somebody who blocked you.
+      const recipients = mentions.recipients.filter((id) => !blockers.has(id));
       await this.notifications.syncChatMessage({
         workspaceId: channel.workspaceId,
         actorId,

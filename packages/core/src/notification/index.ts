@@ -89,6 +89,16 @@ export function notificationSentence(n: NotificationTextInput): string {
       return `A webhook in ${workspace} has been failing and will be turned off soon`;
     case 'webhook_disabled':
       return `A webhook in ${workspace} was turned off`;
+    // Owner-facing (docs/design/report-and-block.md). The reporter is never
+    // named, so a reported member cannot learn who reported them by asking an
+    // owner; the preview line carries the reason, never the reported text.
+    case 'content_reported':
+      return n.document
+        ? `A comment in ${document} was reported`
+        : `A message in ${workspace} was reported`;
+    // Moderator-facing, like `template_review_queued`: it names the queue.
+    case 'content_report_queued':
+      return 'A report is waiting in the moderation queue';
     default:
       return `${actor} sent you a notification`;
   }
@@ -118,6 +128,9 @@ export function notificationHref(n: NotificationTextInput): string | null {
     // a page nobody remembers to open on their own.
     case 'template_review_queued':
       return '/admin/templates';
+    // Moderators are members of nothing; the queue is where they act.
+    case 'content_report_queued':
+      return '/admin/reports';
     // The webhook id rides in `threadId`; without it, the settings section
     // still lists every webhook. Recipients are owners, who can open both.
     case 'webhook_failing':
@@ -128,21 +141,35 @@ export function notificationHref(n: NotificationTextInput): string | null {
         ? `${settings}/webhooks/${encodeURIComponent(n.threadId)}`
         : `${settings}#webhooks`;
     }
-    // The channel id rides in `threadId`, the message in `commentId`. The
-    // chat page opens the thread itself when that message is a reply.
+    // A reported message rides like a mention (channel in `threadId`, message
+    // in `commentId`); a reported comment carries its document instead, and
+    // opens it the way every document row does.
+    case 'content_reported':
+      if (n.document) {
+        return `/${documentRoute(n.document.type) ?? 's'}/${n.document.id}`;
+      }
+      return chatHref(n);
     case 'chat_mention':
     case 'chat_thread_reply':
-    case 'chat_dm': {
-      if (!n.workspace || !n.threadId) return null;
-      const channel = `/w/${n.workspace.id}/chat/${encodeURIComponent(n.threadId)}`;
-      return n.commentId
-        ? `${channel}?message=${encodeURIComponent(n.commentId)}`
-        : channel;
-    }
+    case 'chat_dm':
+      return chatHref(n);
     default:
       // Null when a document was deleted since — the row cascades away, but a
       // stale list in an open dropdown can still hold one.
       if (!n.document) return null;
       return `/${documentRoute(n.document.type) ?? 's'}/${n.document.id}`;
   }
+}
+
+/**
+ * A chat row's link. The channel id rides in `threadId`, the message in
+ * `commentId`; the chat page opens the thread itself when that message is a
+ * reply.
+ */
+function chatHref(n: NotificationTextInput): string | null {
+  if (!n.workspace || !n.threadId) return null;
+  const channel = `/w/${n.workspace.id}/chat/${encodeURIComponent(n.threadId)}`;
+  return n.commentId
+    ? `${channel}?message=${encodeURIComponent(n.commentId)}`
+    : channel;
 }

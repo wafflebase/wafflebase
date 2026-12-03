@@ -47,6 +47,9 @@ const TemplateLanding = lazyWithRetry(
 const TemplateReviewQueue = lazyWithRetry(
   () => import("@/app/templates/template-review-queue"),
 );
+const ReportQueue = lazyWithRetry(
+  () => import("@/app/moderation/report-queue"),
+);
 const PublicTemplates = lazyWithRetry(
   () => import("@/app/templates/public-templates"),
 );
@@ -205,6 +208,9 @@ function App() {
                         path="/admin/templates"
                         element={<TemplateReviewQueue />}
                       />
+                      {/* Gated by the backend's moderator allowlist, like
+                          /admin/templates. */}
+                      <Route path="/admin/reports" element={<ReportQueue />} />
                       <Route path="/settings" element={<Settings />} />
                       {/* Nested under the workspace so Layout resolves the
                           current workspace for the sidebar, and inside Layout so

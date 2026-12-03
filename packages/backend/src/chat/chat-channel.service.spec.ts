@@ -274,7 +274,8 @@ describe('ChatChannelService.leave', () => {
 });
 
 describe('ChatChannelService.openDm', () => {
-  it('restores a missing member at the channel tail', async () => {
+  /** `blocks` are `UserBlock` rows as [blockerId, blockedId]. */
+  function opening(blocks: Array<[number, number]> = []) {
     const createMany = jest.fn().mockResolvedValue({ count: 1 });
     const prisma = {
       workspaceMember: {
@@ -287,6 +288,13 @@ describe('ChatChannelService.openDm', () => {
         findUnique: jest.fn().mockResolvedValue({ id: 'dm1', lastSeq: 7n }),
       },
       chatChannelMember: { createMany },
+      userBlock: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue(
+            blocks.map(([blockerId, blockedId]) => ({ blockerId, blockedId })),
+          ),
+      },
     };
     const service = new ChatChannelService(
       prisma as unknown as PrismaService,
@@ -294,7 +302,11 @@ describe('ChatChannelService.openDm', () => {
     );
     // The summary query is not what this pins.
     jest.spyOn(service, 'summaryOf').mockResolvedValue({} as never);
+    return { service, createMany };
+  }
 
+  it('restores a missing member at the channel tail', async () => {
+    const { service, createMany } = opening();
     await service.openDm(CALLER, 'w1', [TARGET]);
 
     expect(createMany).toHaveBeenCalledWith({
@@ -304,6 +316,22 @@ describe('ChatChannelService.openDm', () => {
       ],
       skipDuplicates: true,
     });
+  });
+
+  it('refuses somebody the caller blocked, and says how to undo it', async () => {
+    const { service, createMany } = opening([[CALLER, TARGET]]);
+    await expect(service.openDm(CALLER, 'w1', [TARGET])).rejects.toThrow(
+      /Unblock them in Settings/,
+    );
+    expect(createMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses somebody who blocked the caller, without saying so', async () => {
+    const { service, createMany } = opening([[TARGET, CALLER]]);
+    const refused = service.openDm(CALLER, 'w1', [TARGET]);
+    await expect(refused).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(refused).rejects.toThrow("You can't message this person.");
+    expect(createMany).not.toHaveBeenCalled();
   });
 });
 
