@@ -169,6 +169,17 @@ pub fn is_docs_site(url: &Url) -> bool {
     path == "/docs" || path.starts_with("/docs/")
 }
 
+/// The static legal and support pages (`packages/frontend/public/*.html`),
+/// served on the frontend's origin at `/privacy`, `/terms` and `/support`.
+/// Websites like the docs, not app routes, so they open in the system
+/// browser for the same reason.
+pub fn is_site_page(url: &Url) -> bool {
+    matches!(
+        url.path(),
+        "/privacy" | "/privacy.html" | "/terms" | "/terms.html" | "/support" | "/support.html"
+    )
+}
+
 pub fn decide(url: &Url, request: Request, ctx: Context<'_>) -> Decision {
     // A bundled page, whoever navigates to it: the shell itself (sign-in,
     // handoff, offline, picker), one bundled page from another (offline →
@@ -240,7 +251,7 @@ pub fn decide(url: &Url, request: Request, ctx: Context<'_>) -> Decision {
         return Decision::OpenExternal;
     }
 
-    if is_frontend(url) && is_docs_site(url) {
+    if is_frontend(url) && (is_docs_site(url) || is_site_page(url)) {
         return Decision::OpenExternal;
     }
 
@@ -533,6 +544,31 @@ mod tests {
         // Only the `/docs` segment: app routes that merely start alike stay.
         assert_eq!(nav("https://app.example.com/documents"), Decision::Allow);
         assert_eq!(nav("https://app.example.com/d/docs"), Decision::Allow);
+    }
+
+    /// The privacy, terms and support pages are static files on the
+    /// frontend's origin, websites like the docs.
+    #[test]
+    fn the_legal_pages_go_to_the_system_browser() {
+        assert_eq!(
+            nav("https://app.example.com/privacy"),
+            Decision::OpenExternal
+        );
+        assert_eq!(nav("https://app.example.com/terms"), Decision::OpenExternal);
+        assert_eq!(
+            new_window(
+                "https://app.example.com/support",
+                "https://app.example.com/login"
+            ),
+            Decision::OpenExternal
+        );
+        assert_eq!(
+            nav("https://app.example.com/privacy.html"),
+            Decision::OpenExternal
+        );
+        // Exact paths only: an app route that merely starts alike stays.
+        assert_eq!(nav("https://app.example.com/privacy/x"), Decision::Allow);
+        assert_eq!(nav("https://app.example.com/supporters"), Decision::Allow);
     }
 
     #[test]

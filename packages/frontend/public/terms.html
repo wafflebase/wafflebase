@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<!--
+  A static page, not an app route: GitHub Pages serves this file for
+  /terms with HTTP 200, which App Store review and crawlers need. An SPA
+  route there is answered by 404.html. Linked from the homepage footer and
+  the login page (SITE_PAGES in src/app/home/site-pages.ts).
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- The brand faces, as BRAND_FONTS_HREF in src/lib/brand-fonts.ts loads
+         them on the other brand surfaces (DESIGN.md, Typography). -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&amp;family=Inter:wght@400;600&amp;family=JetBrains+Mono:wght@400&amp;display=swap"
+    />
+    <style>
+      :root {
+        --bg: #faf9f6;
+        --paper: #ffffff;
+        --ink: #1c1b19;
+        --sub: #5f5b55;
+        --rule: #e7e4de;
+        --accent: #8a4a12;
+        /* @wafflebase/core tokens: --font-display, --font-body, --font-code. */
+        --font-display: "Fraunces", ui-serif, Georgia, serif;
+        --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
+        --font-code: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #161615;
+          --paper: #1f1f1d;
+          --ink: #f5f4f1;
+          --sub: #a8a49c;
+          --rule: #2e2d2a;
+          --accent: #e08a3a;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 400 16px/1.6 var(--font-body);
+        -webkit-text-size-adjust: 100%;
+      }
+      header, main, footer { max-width: 760px; margin: 0 auto; padding: 0 20px; }
+      header {
+        display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center;
+        justify-content: space-between; padding-top: 20px; padding-bottom: 20px;
+        border-bottom: 1px solid var(--rule);
+      }
+      header nav { display: flex; gap: 16px; font-size: 14px; }
+      .brand {
+        display: inline-flex; align-items: center; gap: 10px;
+        font: 500 19px/1 var(--font-display); letter-spacing: -0.025em;
+        font-variation-settings: "opsz" 144;
+        color: var(--ink); text-decoration: none;
+      }
+      .brand img { width: 26px; height: 26px; }
+      main { padding-top: 32px; padding-bottom: 48px; }
+      h1 {
+        font: 600 28px/1.2 var(--font-display); letter-spacing: -0.02em;
+        margin: 0 0 8px;
+      }
+      h2 { font: 600 19px/1.3 var(--font-display); margin: 36px 0 8px; }
+      h3 { font-size: 16px; font-weight: 600; margin: 24px 0 4px; }
+      code { font: 400 0.9em var(--font-code); }
+      p, li { overflow-wrap: anywhere; }
+      ul { padding-left: 22px; }
+      li { margin: 4px 0; }
+      a { color: var(--accent); }
+      header nav a, footer a { color: var(--sub); text-decoration: none; }
+      header nav a:hover, footer a:hover { color: var(--ink); }
+      .meta { color: var(--sub); font: 400 12px var(--font-code); margin: 0 0 24px; }
+      .note {
+        background: var(--paper); border: 1px solid var(--rule);
+        border-radius: 10px; padding: 14px 18px; margin: 20px 0;
+      }
+      footer {
+        display: flex; flex-wrap: wrap; gap: 8px 20px; padding-top: 20px;
+        padding-bottom: 32px; border-top: 1px solid var(--rule);
+        color: var(--sub); font: 400 12px var(--font-code);
+      }
+    </style>
+    <title>Terms of Use — Wafflebase</title>
+    <meta name="description" content="The terms for using the Wafflebase service at wafflebase.io." />
+    <link rel="canonical" href="https://wafflebase.io/terms" />
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="/"><img src="/icon.svg" alt="" />Wafflebase</a>
+      <nav aria-label="Site">
+        <a href="/privacy">Privacy</a>
+        <a href="/terms">Terms</a>
+        <a href="/support">Support</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Terms of Use</h1>
+      <p class="meta">Effective December 3, 2026</p>
+
+      <p>
+        These terms govern your use of the Wafflebase service at
+        <a href="https://wafflebase.io/">wafflebase.io</a> and the Wafflebase apps
+        for iOS and desktop when they are connected to it (together, the
+        "Service"). The Service is operated by Youngteac Hong, the maintainer of the
+        open-source Wafflebase project ("we", "us"). By using the Service you agree
+        to these terms and to our <a href="/privacy">Privacy Policy</a>.
+      </p>
+
+      <h2 id="the-software-and-the-service">The software and the Service</h2>
+      <p>
+        The Wafflebase software is open source, licensed under the
+        <a href="https://github.com/wafflebase/wafflebase/blob/main/LICENSE">Apache
+        License 2.0</a>. That license governs the software itself. These terms
+        govern only the hosted Service we operate. If you use a Wafflebase server
+        operated by someone else, that operator's terms apply to it instead.
+      </p>
+
+      <h2 id="your-account">Your account</h2>
+      <ul>
+        <li>You sign in with a GitHub, Google or Apple account and are responsible
+          for keeping that account secure and for activity under your Wafflebase
+          account, including API keys and bots you create.</li>
+        <li>You must be at least 13 years old, and old enough to agree to these
+          terms where you live.</li>
+        <li>You can delete your account at any time in <strong>Settings</strong>.
+          See the <a href="/privacy#deleting-your-account">Privacy Policy</a> for
+          what is deleted.</li>
+      </ul>
+
+      <h2 id="your-content">Your content</h2>
+      <p>
+        You keep all rights to the content you create or upload. You give us
+        permission to store, copy, process, transmit and display it only as needed
+        to operate the Service for you and for the people you share it with (for
+        example, syncing a document to your collaborators, rendering previews, or
+        sending notifications). When you publish a template or create a share link,
+        you let anyone with access to it view, and for templates copy, that
+        content.
+      </p>
+      <p>
+        You are responsible for your content and must have the rights to share it.
+        Keep your own copies of anything important: you can export documents as
+        CSV, XLSX, DOCX or PPTX.
+      </p>
+
+      <h2 id="acceptable-use">Acceptable use</h2>
+      <p>Do not use the Service to:</p>
+      <ul>
+        <li>break the law or infringe anyone's rights, including privacy and
+          intellectual property rights;</li>
+        <li>share content that is abusive, harassing, sexually exploits minors, or
+          promotes violence;</li>
+        <li>distribute malware, phishing or spam;</li>
+        <li>access other people's data or accounts without permission, or probe,
+          disrupt or overload the Service (other than responsibly reporting a
+          security issue to us);</li>
+        <li>resell the Service or use it in a way that harms other users.</li>
+      </ul>
+      <p>
+        We may remove content or suspend or close accounts that break these terms,
+        and may report illegal content to the authorities.
+      </p>
+
+      <h2 id="third-party-services">Third-party services</h2>
+      <p>
+        The Service works with services run by others, such as GitHub, Google and
+        Apple sign-in, Apple push notifications, and the webhooks, databases,
+        storage or Miro boards you connect. Their own terms apply to them, and we
+        are not responsible for them.
+      </p>
+
+      <h2 id="changes-and-availability">Changes and availability</h2>
+      <p>
+        Wafflebase is under active development. We may add, change or remove
+        features, and the Service may be unavailable from time to time. We may stop
+        offering the Service; if we do, we will try to give reasonable notice so you
+        can export your content.
+      </p>
+
+      <h2 id="disclaimer">Disclaimer</h2>
+      <p>
+        The Service is provided "as is" and "as available", without warranties of
+        any kind, express or implied, including warranties of merchantability,
+        fitness for a particular purpose, non-infringement, and that the Service
+        will be uninterrupted, secure or error-free, or that data will not be lost.
+      </p>
+
+      <h2 id="limitation-of-liability">Limitation of liability</h2>
+      <p>
+        To the fullest extent permitted by law, we will not be liable for any
+        indirect, incidental, special, consequential or punitive damages, or for
+        any loss of data, profits or goodwill, arising from your use of or
+        inability to use the Service. Nothing in these terms limits liability that
+        cannot be limited under applicable law.
+      </p>
+
+      <h2 id="apple-app-store">Apple App Store</h2>
+      <p>
+        If you got the iOS app from the App Store, Apple's
+        <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/">Licensed
+        Application End User License Agreement</a> also applies to the app. These
+        terms are between you and us, not Apple, and Apple is not responsible for
+        the app or the Service.
+      </p>
+
+      <h2 id="changes-to-these-terms">Changes to these terms</h2>
+      <p>
+        We may update these terms. We will change the effective date above and,
+        for significant changes, give notice in the Service. If you keep using the
+        Service after a change, you accept the updated terms.
+      </p>
+
+      <h2 id="contact">Contact</h2>
+      <p>
+        Questions about these terms:
+        <a href="mailto:support@wafflebase.io">support@wafflebase.io</a>.
+      </p>
+    </main>
+    <footer>
+      <span>Wafflebase</span>
+      <a href="/">Home</a>
+      <a href="/docs/">Docs</a>
+      <a href="https://github.com/wafflebase/wafflebase">GitHub</a>
+    </footer>
+  </body>
+</html>
