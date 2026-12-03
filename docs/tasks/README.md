@@ -20,8 +20,8 @@ Track task-specific plan/review and lessons files using the active/archive layou
 |---|---|---|
 | chat presence impl (2026-12-03) | [20261203-chat-presence-impl-todo.md](./active/20261203-chat-presence-impl-todo.md) | [20261203-chat-presence-impl-lessons.md](./active/20261203-chat-presence-impl-lessons.md) |
 | chat reactions (2026-12-03) | [20261203-chat-reactions-todo.md](./active/20261203-chat-reactions-todo.md) | [20261203-chat-reactions-lessons.md](./active/20261203-chat-reactions-lessons.md) |
+| release v0.6.21 (2026-12-03) | [20261203-release-v0.6.21-todo.md](./active/20261203-release-v0.6.21-todo.md) | [20261203-release-v0.6.21-lessons.md](./active/20261203-release-v0.6.21-lessons.md) |
 | chat markdown (2026-12-02) | [20261202-chat-markdown-todo.md](./active/20261202-chat-markdown-todo.md) | [20261202-chat-markdown-lessons.md](./active/20261202-chat-markdown-lessons.md) |
-| release v0.6.20 (2026-11-28) | [20261128-release-v0.6.20-todo.md](./active/20261128-release-v0.6.20-todo.md) | [20261128-release-v0.6.20-lessons.md](./active/20261128-release-v0.6.20-lessons.md) |
 | desktop download (2026-11-27) | [20261127-desktop-download-todo.md](./active/20261127-desktop-download-todo.md) | [20261127-desktop-download-lessons.md](./active/20261127-desktop-download-lessons.md) |
 | desktop release (2026-11-26) | [20261126-desktop-release-todo.md](./active/20261126-desktop-release-todo.md) | [20261126-desktop-release-lessons.md](./active/20261126-desktop-release-lessons.md) |
 | sentry console breadcrumb arguments (2026-11-25) | [20261125-sentry-console-breadcrumb-arguments-todo.md](./active/20261125-sentry-console-breadcrumb-arguments-todo.md) | [20261125-sentry-console-breadcrumb-arguments-lessons.md](./active/20261125-sentry-console-breadcrumb-arguments-lessons.md) |
@@ -66,7 +66,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 689
+- Archived task count: 690
 - Archive index: [archive/README.md](./archive/README.md)
 
 Latest active task: chat presence impl (2026-12-03)
