@@ -126,12 +126,26 @@ Hot files: `packages/backend/prisma/schema.prisma`, `packages/backend/src/chat/c
       via parallel worktrees; reverse three documented decisions — chat_dm
       bell row (chat.md *Notifications*), Mark unread (monotonic `/read`),
       and a quieter composer focus ring (DESIGN.md Inputs exception)
-- [ ] Implement bundles in parallel worktrees, merge in order C → B → A → E → D
-- [ ] Design-doc amendments for any reversed decision
-- [ ] `pnpm verify:fast`; integration e2e for backend bundles
-- [ ] Browser check desktop + phone; phone Before→After pairs
-- [ ] /self-review, then PR
+- [x] Implement bundles in parallel worktrees, merge in order C → B → A → E → D
+- [x] Design-doc amendments for any reversed decision
+- [x] `pnpm verify:fast`; integration e2e for backend bundles (170/171 on a
+      scratch DB; the one failure is P2037, a Postgres shared with other
+      sessions running out of connections)
+- [x] Browser check desktop + phone; phone Before→After pairs
+- [x] /self-review, 3 rounds (bound); fixes logged in the lessons file
+- [x] verify:self: chunk cap 277 → 287 with a measured reason
+- [ ] PR
 
 ## Review
 
-(pending)
+Five worktree agents built 35 items in parallel; the integration merge was
+where the seams showed. B and D each added a mark-unread hook to the message
+row (merged into D's, which carries the whole message), B's letter keys made
+D's roving-level U redundant, and E's search pane had to adopt C's new
+side-pane frame so the narrow-window collapse applies to it too. One C test
+still asserted the old one-`li`-per-group shape that B had replaced.
+
+Self-review found nothing in the UI bundles' logic beyond the composer's
+upload routing; every backend finding was the same shape — a new bell type
+(`chat_dm`) missing from one of its siblings' type lists or write paths.
+Deferred findings are listed in the PR body as known limitations.
