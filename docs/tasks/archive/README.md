@@ -6,7 +6,7 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 689
+Total archived tasks: 690
 
 ## 2026/12 (3 tasks)
 
@@ -16,7 +16,7 @@ Total archived tasks: 689
 | app store readiness (2026-12-02) | [20261202-app-store-readiness-todo.md](./2026/12/20261202-app-store-readiness-todo.md) | [20261202-app-store-readiness-lessons.md](./2026/12/20261202-app-store-readiness-lessons.md) |
 | chat gap designs (2026-12-02) | [20261202-chat-gap-designs-todo.md](./2026/12/20261202-chat-gap-designs-todo.md) | [20261202-chat-gap-designs-lessons.md](./2026/12/20261202-chat-gap-designs-lessons.md) |
 
-## 2026/11 (56 tasks)
+## 2026/11 (57 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
@@ -27,6 +27,7 @@ Total archived tasks: 689
 | chat ui polish (2026-11-28) | [20261128-chat-ui-polish-todo.md](./2026/11/20261128-chat-ui-polish-todo.md) | [20261128-chat-ui-polish-lessons.md](./2026/11/20261128-chat-ui-polish-lessons.md) |
 | ios mobile shell (2026-11-28) | [20261128-ios-mobile-shell-todo.md](./2026/11/20261128-ios-mobile-shell-todo.md) | [20261128-ios-mobile-shell-lessons.md](./2026/11/20261128-ios-mobile-shell-lessons.md) |
 | listen without prompts (2026-11-28) | [20261128-listen-without-prompts-todo.md](./2026/11/20261128-listen-without-prompts-todo.md) | [20261128-listen-without-prompts-lessons.md](./2026/11/20261128-listen-without-prompts-lessons.md) |
+| release v0.6.20 (2026-11-28) | [20261128-release-v0.6.20-todo.md](./2026/11/20261128-release-v0.6.20-todo.md) | [20261128-release-v0.6.20-lessons.md](./2026/11/20261128-release-v0.6.20-lessons.md) |
 | workspace bots (2026-11-28) | [20261128-workspace-bots-todo.md](./2026/11/20261128-workspace-bots-todo.md) | [20261128-workspace-bots-lessons.md](./2026/11/20261128-workspace-bots-lessons.md) |
 | instruction context budget (2026-11-27) | [20261127-instruction-context-budget-todo.md](./2026/11/20261127-instruction-context-budget-todo.md) | [20261127-instruction-context-budget-lessons.md](./2026/11/20261127-instruction-context-budget-lessons.md) |
 | release v0.6.19 (2026-11-27) | [20261127-release-v0.6.19-todo.md](./2026/11/20261127-release-v0.6.19-todo.md) | [20261127-release-v0.6.19-lessons.md](./2026/11/20261127-release-v0.6.19-lessons.md) |

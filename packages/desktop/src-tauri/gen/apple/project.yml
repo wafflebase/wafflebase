@@ -56,8 +56,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 0.6.20
-        CFBundleVersion: "0.6.20"
+        CFBundleShortVersionString: 0.6.21
+        CFBundleVersion: "0.6.21"
     entitlements:
       path: wafflebase-desktop_iOS/wafflebase-desktop_iOS.entitlements
       # Push (src/push.rs). Development signing keeps this value; exporting
