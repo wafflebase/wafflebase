@@ -369,13 +369,30 @@ export default function ChatPage() {
       : null
     : messageId;
 
+  // The side column (a thread today) sits right of the conversation. The
+  // page is the window less the 16rem app sidebar and its inset (~264px), so
+  // a 1100px window left list + conversation + side at 260 + ~216 + 360. The
+  // list yields while a side column is open on a page under 1100px (260 +
+  // 360 + a 480px conversation); Alt+↑/↓ and Mod+K still switch channels.
+  const sideOpen = show.includes("thread");
+  // The channel header names the page on a phone, where the site header
+  // steps aside for it (`mobileOwnsHeader`); beside it, "Chat" is the h1.
+  const Title = isMobile ? "h1" : "h2";
+
   return (
-    <div className="flex min-h-0 flex-1 overflow-hidden border-t">
+    <div
+      className={cn(
+        "@container/chat flex min-h-0 flex-1 overflow-hidden border-t",
+        // No site header above it on a phone, so no rule either.
+        channelId && "max-md:border-t-0",
+      )}
+    >
       {show.includes("list") && (
         <aside
           className={cn(
             "flex min-h-0 flex-col",
-            isMobile ? "flex-1" : "w-[260px] shrink-0 border-r",
+            isMobile ? "min-w-0 flex-1" : "w-[260px] shrink-0 border-r",
+            !isMobile && sideOpen && "@max-[1100px]/chat:hidden",
           )}
         >
           <ChannelList
@@ -461,16 +478,21 @@ export default function ChatPage() {
                     <span className="sr-only">Loading channel…</span>
                   </>
                 ) : channel.kind === "private" ? (
-                  <IconLock className="size-4 shrink-0 text-muted-foreground" />
+                  <IconLock className="size-[18px] shrink-0 text-muted-foreground" />
                 ) : channel.kind === "public" ? (
-                  <IconHash className="size-4 shrink-0 text-muted-foreground" />
+                  <IconHash className="size-[18px] shrink-0 text-muted-foreground" />
                 ) : null}
-                {/* An h2: the site header's "Chat" is the page's one h1. */}
                 {channel?.topic ? (
-                  // Name over topic on a phone, side by side on desktop. The
-                  // topic truncates either way, so it opens in full on a tap.
+                  // Name over topic on a phone, side by side on desktop,
+                  // where the topic gives way first. It truncates either way,
+                  // so it opens in full on a tap.
                   <div className="flex min-w-0 flex-col md:flex-row md:items-center md:gap-2">
-                    <h2 className="truncate text-sm font-semibold">{label}</h2>
+                    <Title
+                      title={label}
+                      className="max-w-full truncate text-base font-semibold md:shrink-0"
+                    >
+                      {label}
+                    </Title>
                     <Popover>
                       <PopoverTrigger asChild>
                         <button
@@ -493,7 +515,9 @@ export default function ChatPage() {
                     </Popover>
                   </div>
                 ) : channel ? (
-                  <h2 className="truncate text-sm font-semibold">{label}</h2>
+                  <Title title={label} className="truncate text-base font-semibold">
+                    {label}
+                  </Title>
                 ) : null}
                 <DmPresenceLabel
                   workspaceId={workspaceId}
@@ -610,6 +634,14 @@ export default function ChatPage() {
                 onOpenThreadAt={openThreadAt}
                 onLeaveTarget={leaveTarget}
                 datePickerSignal={datePickerSignal}
+                // The intro at the start of history offers what the ⋯ menu
+                // would, to whoever the menu offers it.
+                onAddPeople={
+                  menu.addPeople ? () => setAddPeopleOpen(true) : undefined
+                }
+                onEditTopic={
+                  menu.edit ? () => setSettingsMode("topic") : undefined
+                }
                 // Until the channel is known the composer says only
                 // "Message", never "Message #" with no name after it.
                 placeholder={
@@ -629,10 +661,7 @@ export default function ChatPage() {
         <section
           aria-label="Thread"
           onKeyDown={onThreadKeyDown}
-          className={cn(
-            "flex min-h-0 flex-col",
-            isMobile ? "min-w-0 flex-1" : "w-[360px] shrink-0 border-l",
-          )}
+          className={cn("flex min-h-0 flex-col", sidePaneClass(isMobile))}
         >
           <header className="flex h-12 shrink-0 items-center gap-2 border-b px-2 md:px-4">
             {isMobile && (
@@ -645,7 +674,7 @@ export default function ChatPage() {
                 <IconChevronLeft />
               </Button>
             )}
-            <h2 className="text-sm font-semibold">Thread</h2>
+            <Title className="text-sm font-semibold">Thread</Title>
             {/* On a phone the thread replaces the conversation, so it says
                 where it is; beside the conversation that is already shown. */}
             {isMobile && label && (
@@ -746,4 +775,15 @@ export default function ChatPage() {
       )}
     </div>
   );
+}
+
+/**
+ * The side column's frame: alone on a phone, else 360px right of the
+ * conversation, never more than 45% of the page so a narrow window keeps a
+ * readable conversation. Any pane that takes the thread's place shares it.
+ */
+function sidePaneClass(isMobile: boolean): string {
+  return isMobile
+    ? "min-w-0 flex-1"
+    : "w-[360px] max-w-[45%] shrink-0 border-l";
 }

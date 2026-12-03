@@ -56,6 +56,8 @@ interface ConversationStandInProps {
   onOpenThreadAt?: (rootId: string, replyId: string, seq: number | null) => void;
   onLeaveTarget?: () => void;
   datePickerSignal?: number;
+  onAddPeople?: () => void;
+  onEditTopic?: () => void;
 }
 const conversationProps: ConversationStandInProps = {};
 const threadProps: { targetSeq?: number | null } = {};
@@ -606,8 +608,9 @@ describe("ChatPage missing channel", () => {
     expect(screen.queryByText("Loading channel…")).toBeNull();
 
     await userEvent.click(retry);
+    // On a phone the channel header stands in for the site header's h1.
     expect(
-      await screen.findByRole("heading", { level: 2, name: "c1" }),
+      await screen.findByRole("heading", { level: 1, name: "c1" }),
     ).toBeInTheDocument();
   });
 });
@@ -625,6 +628,68 @@ describe("ChatPage thread column", () => {
     renderAt("/w/team/chat/c1?thread=root1");
     await screen.findByTestId("thread");
     expect(await screen.findByText("#c1")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Thread" }),
+    ).toBeInTheDocument();
+  });
+
+  it("lets the channel list yield to it on a narrow page", async () => {
+    renderAt("/w/team/chat/c1?thread=root1");
+    await screen.findByTestId("thread");
+    const list = screen.getByTestId("channel-list").parentElement!;
+    expect(list.className).toContain("@max-[1100px]/chat:hidden");
+    expect(screen.getByRole("region", { name: "Thread" }).className).toContain(
+      "max-w-[45%]",
+    );
+  });
+
+  it("keeps the channel list at any width with no thread open", async () => {
+    renderAt("/w/team/chat/c1");
+    await screen.findByTestId("conversation");
+    const list = screen.getByTestId("channel-list").parentElement!;
+    expect(list.className).not.toContain("hidden");
+  });
+});
+
+describe("ChatPage channel header", () => {
+  it("names the channel in full on hover", async () => {
+    fetchChannelsSpy.mockResolvedValue([
+      channel("c1", { name: "a-very-long-channel-name-for-planning" }),
+    ]);
+    renderAt("/w/team/chat/c1");
+    const title = await screen.findByRole("heading", {
+      level: 2,
+      name: "a-very-long-channel-name-for-planning",
+    });
+    expect(title).toHaveAttribute(
+      "title",
+      "a-very-long-channel-name-for-planning",
+    );
+  });
+
+  it("hands the intro only the actions the channel menu offers", async () => {
+    fetchChannelsSpy.mockResolvedValue([channel("c1", { canManage: true })]);
+    renderAt("/w/team/chat/c1");
+    await screen.findByRole("heading", { level: 2, name: "c1" });
+    expect(conversationProps.onAddPeople).toBeTypeOf("function");
+    expect(conversationProps.onEditTopic).toBeTypeOf("function");
+  });
+
+  it("hands the intro nothing on the default channel for a non-manager", async () => {
+    fetchChannelsSpy.mockResolvedValue([
+      channel("c1", { canManage: false, isDefault: true }),
+    ]);
+    renderAt("/w/team/chat/c1");
+    await screen.findByRole("heading", { level: 2, name: "c1" });
+    expect(conversationProps.onAddPeople).toBeUndefined();
+    expect(conversationProps.onEditTopic).toBeUndefined();
+  });
+
+  it("lets the phone's channel list shrink below a long name", async () => {
+    mobile.value = true;
+    renderAt("/w/team/chat");
+    const list = (await screen.findByTestId("channel-list")).parentElement!;
+    expect(list.className).toContain("min-w-0");
   });
 });
 
@@ -689,15 +754,25 @@ describe("ChatPage title", () => {
     expect(routeTitle("/w/team/chat")).toEqual({
       title: "Chat",
       pageOwnsTab: true,
+      mobileOwnsHeader: false,
     });
     expect(routeTitle("/w/team/chat/c1").pageOwnsTab).toBe(true);
     expect(routeTitle("/w/team/trash")).toEqual({
       title: "Trash",
       pageOwnsTab: false,
+      mobileOwnsHeader: false,
     });
     expect(routeTitle("/nowhere/at/all")).toEqual({
       title: "",
       pageOwnsTab: false,
+      mobileOwnsHeader: false,
     });
+  });
+
+  it("gives a phone one header in an open channel, the channel's own", () => {
+    // The list keeps the site header (menu, bell); a channel's header has
+    // Back, so the two would only stack.
+    expect(routeTitle("/w/team/chat").mobileOwnsHeader).toBe(false);
+    expect(routeTitle("/w/team/chat/c1").mobileOwnsHeader).toBe(true);
   });
 });

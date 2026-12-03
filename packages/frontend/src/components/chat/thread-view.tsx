@@ -8,6 +8,7 @@ import { userFacingError } from "@/api/http-error";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 import { chatKeys, withPending } from "./chat-cache";
 import { Composer } from "./composer";
 import { groupMessages, lastOwnMessage } from "./group-messages";
@@ -228,6 +229,10 @@ export function ThreadView({
   };
 
   const refreshFailed = !!thread.error && !!thread.data?.length;
+  const showsReplies =
+    !thread.isLoading &&
+    !(thread.error && !thread.data?.length) &&
+    display.length > 0;
   const checkboxId = `also-in-channel-${rootId}`;
   // An archived channel gets the composer anyway, disabled with its reason,
   // so a non-member previewing one is told why there is no reply box.
@@ -254,7 +259,9 @@ export function ThreadView({
         {root ? (
           // `pt-1` keeps the root's hover toolbar, which rides up over the
           // row's top edge, inside the scroller instead of clipped by it.
-          <ol className="border-b pt-1 pb-2">
+          // Replies follow their own divider; only a thread without them
+          // closes the root with a rule.
+          <ol className={cn("pt-1 pb-2", !showsReplies && "border-b")}>
             <MessageGroupView
               group={{ author: root.author, first: root, rest: [] }}
               {...host}
@@ -280,8 +287,10 @@ export function ThreadView({
           <p className="p-4 text-sm text-muted-foreground">No replies yet.</p>
         ) : (
           <>
-            <p className="mx-4 mt-3 text-xs font-medium text-muted-foreground">
+            {/* A hairline divider like the log's day dividers. */}
+            <p className="mx-4 mt-3 flex items-center gap-3 text-xs font-medium text-muted-foreground">
               {replyCount === 1 ? "1 reply" : `${replyCount} replies`}
+              <span aria-hidden className="h-px flex-1 bg-border" />
             </p>
             {thread.hasOlder && (
               // Below the root and above the replies it reads in, so the
@@ -354,9 +363,10 @@ export function ThreadView({
         </div>
       )}
       {canPost && (
+        // No rule above: the composer draws its own box.
         <div
           ref={composerRef}
-          className="border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+          className="px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         >
           <TypingIndicator
             workspaceId={workspaceId}

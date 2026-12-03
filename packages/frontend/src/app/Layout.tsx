@@ -30,7 +30,9 @@ export default function Layout() {
 
   const items = useWorkspaceNavItems(workspaceSlug);
 
-  const { title, pageOwnsTab } = routeTitle(location.pathname);
+  const { title, pageOwnsTab, mobileOwnsHeader } = routeTitle(
+    location.pathname,
+  );
 
   useEffect(() => {
     if (pageOwnsTab) return;
@@ -62,7 +64,15 @@ export default function Layout() {
         onWorkspaceChange={handleWorkspaceChange}
       />
       <SidebarInset>
-        <SiteHeader title={title} />
+        {mobileOwnsHeader ? (
+          // CSS rather than `useIsMobile`, which reads false on the first
+          // render and would flash a header the phone then drops.
+          <div className="contents max-md:hidden">
+            <SiteHeader title={title} />
+          </div>
+        ) : (
+          <SiteHeader title={title} />
+        )}
         <div className="flex flex-1 flex-col min-h-0 overflow-y-auto">
           <Outlet />
         </div>

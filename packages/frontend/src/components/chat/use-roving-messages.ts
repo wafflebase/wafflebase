@@ -23,6 +23,8 @@ interface RovingOptions {
   onActivate?: (id: string) => void;
   /** Escape on a row: hand focus back to the composer. */
   onEscape?: () => void;
+  /** ↑ or Home on the first row: read in older history, if there is any. */
+  onReachStart?: () => void;
 }
 
 /**
@@ -42,7 +44,7 @@ interface RovingOptions {
 export function useRovingMessages(
   containerRef: RefObject<HTMLElement | null>,
   ids: string[],
-  { onActivate, onEscape }: RovingOptions = {},
+  { onActivate, onEscape, onReachStart }: RovingOptions = {},
 ) {
   const [chosen, setChosen] = useState<string | null>(null);
   const activeId =
@@ -77,13 +79,14 @@ export function useRovingMessages(
       }
       if (next === null) return;
       e.preventDefault();
+      if (i === 0 && (e.key === "ArrowUp" || e.key === "Home")) onReachStart?.();
       const nextId = ids[next];
       setChosen(nextId);
       const row = rowIn(containerRef.current, nextId);
       row?.focus({ preventScroll: true });
       row?.scrollIntoView?.({ block: "nearest" });
     },
-    [ids, containerRef, onActivate, onEscape],
+    [ids, containerRef, onActivate, onEscape, onReachStart],
   );
 
   /** Focus a row by id (after an edit closes, say). */

@@ -121,6 +121,8 @@ vi.mock("@/components/chat/use-chat", () => ({
 // and a writable scrollTop, so the view's scroll decisions are observable.
 let contentHeight = 2000;
 let dividerTop = 0;
+/** Where day dividers' bottoms sit relative to the scroller's top. */
+let dayDividerBottom = 0;
 const tops = new WeakMap<Element, number>();
 const intoView: string[] = [];
 const saved: Record<string, PropertyDescriptor | undefined> = {};
@@ -153,6 +155,9 @@ beforeAll(() => {
   // jsdom puts every rect at 0, so the log itself sits at 0.
   Element.prototype.getBoundingClientRect = function (this: Element) {
     const r = savedRect.call(this);
+    if (this.hasAttribute("data-day-divider")) {
+      return { ...r, bottom: dayDividerBottom } as DOMRect;
+    }
     if (!this.hasAttribute("data-unread-divider")) return r;
     return { ...r, top: dividerTop } as DOMRect;
   };
@@ -209,6 +214,7 @@ describe("Conversation", () => {
   beforeEach(() => {
     contentHeight = 2000;
     dividerTop = 0;
+    dayDividerBottom = 0;
     state = {
       messages: [1, 2, 3, 4, 5].map((s) => msg(s)),
       hasOlder: true,
@@ -1062,6 +1068,271 @@ describe("Conversation", () => {
         ).toBe(true),
       );
       expect(screen.queryByRole("button", { name: "Load newer messages" })).toBeNull();
+    });
+  });
+
+  describe("the start of history", () => {
+    it("introduces an empty channel and offers the host's actions", async () => {
+      state = { messages: [], hasOlder: false, loadingOlder: false };
+      channels = [channel({ topic: "Planning for Q4" })];
+      const onAddPeople = vi.fn();
+      const onEditTopic = vi.fn();
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <Conversation
+            workspaceId="w1"
+            channelId="c1"
+            onOpenThread={openThread}
+            onAddPeople={onAddPeople}
+            onEditTopic={onEditTopic}
+          />
+        </QueryClientProvider>,
+      );
+      expect(
+        screen.getByText("This is the very beginning of the #general channel."),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Planning for Q4")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Add people" }));
+      fireEvent.click(screen.getByRole("button", { name: "Edit topic" }));
+      expect(onAddPeople).toHaveBeenCalled();
+      expect(onEditTopic).toHaveBeenCalled();
+    });
+
+    it("sits above the oldest message once nothing older is left", () => {
+      state = { ...state, hasOlder: false };
+      renderConversation();
+      const intro = document.querySelector("[data-channel-intro]");
+      expect(intro).not.toBeNull();
+      // Text only without the host's actions (the editor panel).
+      expect(screen.queryByRole("button", { name: "Add people" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Load older messages" }),
+      ).toBeNull();
+    });
+
+    it("is not drawn while older history is still to load", () => {
+      renderConversation();
+      expect(document.querySelector("[data-channel-intro]")).toBeNull();
+    });
+
+    it("greets a DM by the other person", async () => {
+      state = { messages: [], hasOlder: false, loadingOlder: false };
+      channels = [
+        channel({
+          kind: "dm",
+          name: null,
+          members: [
+            { id: 1, username: "me", photo: null },
+            { id: 2, username: "minji", photo: null },
+          ],
+        }),
+      ];
+      renderConversation();
+      expect(
+        await screen.findByText(/very beginning of your conversation with minji\./),
+      ).toBeInTheDocument();
+    });
+  });
+
+  describe("the day in view", () => {
+    const chip = () =>
+      document.querySelector('[aria-hidden="true"] [aria-label^="Jump to date"]');
+
+    it("keeps the day over the log once its divider scrolls away", () => {
+      renderConversation();
+      scrollTo(300);
+      expect(chip()).toBeNull();
+
+      dayDividerBottom = -20;
+      scrollTo(400);
+      expect(chip()).not.toBeNull();
+      // Out of the tab order: the log's own divider is the keyboard's.
+      expect(chip()).toHaveAttribute("tabindex", "-1");
+
+      dayDividerBottom = 40;
+      scrollTo(0);
+      expect(chip()).toBeNull();
+    });
+  });
+
+  describe("reading in older history", () => {
+    interface FakeObserver {
+      cb: IntersectionObserverCallback;
+      el?: Element;
+    }
+    let observers: FakeObserver[] = [];
+    const saved = globalThis.IntersectionObserver;
+    beforeEach(() => {
+      observers = [];
+      globalThis.IntersectionObserver = class {
+        el?: Element;
+        constructor(public cb: IntersectionObserverCallback) {
+          observers.push(this);
+        }
+        observe(el: Element) {
+          this.el = el;
+        }
+        disconnect() {}
+        unobserve() {}
+        takeRecords() {
+          return [];
+        }
+      } as unknown as typeof IntersectionObserver;
+    });
+    afterAll(() => {
+      globalThis.IntersectionObserver = saved;
+    });
+    const nearTop = async () => {
+      const io = observers.at(-1)!;
+      await act(async () => {
+        io.cb(
+          [{ isIntersecting: true, target: io.el } as IntersectionObserverEntry],
+          io as unknown as IntersectionObserver,
+        );
+      });
+    };
+
+    it("reads the page before once the top comes near", async () => {
+      loadOlder.mockResolvedValue(true);
+      renderConversation();
+      await act(async () => {});
+      expect(observers.length).toBeGreaterThan(0);
+      expect(observers.at(-1)?.el).toBe(
+        screen.getByRole("button", { name: "Load older messages" })
+          .parentElement,
+      );
+      await nearTop();
+      expect(loadOlder).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops after a failure until Load older is used", async () => {
+      loadOlder.mockRejectedValueOnce(new Error("offline"));
+      renderConversation();
+      await act(async () => {});
+      await nearTop();
+      const before = observers.length;
+      await act(async () => {});
+      // No new observer, so no new automatic read.
+      expect(observers.length).toBe(before);
+
+      loadOlder.mockResolvedValue(true);
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Load older messages" }),
+        );
+      });
+      expect(observers.length).toBeGreaterThan(before);
+    });
+
+    it("↑ on the oldest loaded message reads the page before", async () => {
+      loadOlder.mockResolvedValue(true);
+      renderConversation();
+      const first = document.querySelector<HTMLElement>('[data-message-row="m1"]')!;
+      first.focus();
+      fireEvent.keyDown(first, { key: "ArrowUp" });
+      expect(loadOlder).toHaveBeenCalledTimes(1);
+      await act(async () => {});
+    });
+
+    it("↑ elsewhere only moves", () => {
+      renderConversation();
+      const row = document.querySelector<HTMLElement>('[data-message-row="m3"]')!;
+      row.focus();
+      fireEvent.keyDown(row, { key: "ArrowUp" });
+      expect(loadOlder).not.toHaveBeenCalled();
+    });
+  });
+
+  // docs/design/chat-message-links.md, Rollout step 4.
+  describe("opening at the first unread", () => {
+    beforeEach(() => {
+      state = {
+        messages: [2001, 2002, 2003, 2004, 2005].map((s) => msg(s)),
+        hasOlder: true,
+        loadingOlder: false,
+      };
+    });
+
+    it("reads around the first unread when more is unread than a page", async () => {
+      channels = [channel({ lastSeq: 2005, lastReadSeq: 1000 })];
+      fetchContext.mockResolvedValue({
+        messages: [999, 1000, 1001, 1002].map((s) => msg(s)),
+        anchor: { messageId: "m1001", threadRootId: null, targetSeq: null },
+        hasOlder: true,
+        hasNewer: true,
+      });
+      renderConversation();
+      expect(screen.getByText("Loading messages…")).toBeInTheDocument();
+      expect(fetchContext).toHaveBeenCalledWith("w1", "c1", { around: 1001 });
+
+      // A window: the divider above the first unread, the tail out of view,
+      // nothing marked read, and the way back to the present.
+      await screen.findByRole("button", { name: "Load newer messages" });
+      const sep = await waitFor(() => {
+        const el = document.querySelector("[data-unread-divider]");
+        expect(el).not.toBeNull();
+        return el!;
+      });
+      expect(
+        sep.nextElementSibling?.querySelector("#chat-message-m1001"),
+      ).not.toBeNull();
+      expect(document.getElementById("chat-message-m2005")).toBeNull();
+      expect(markRead).not.toHaveBeenCalled();
+      expect(
+        screen.getByRole("button", { name: "Jump to latest" }),
+      ).toBeInTheDocument();
+      // An open, not an activation: the composer keeps focus.
+      expect(document.getElementById("chat-message-m1001")).not.toHaveFocus();
+    });
+
+    it("a read that meets the tail folds in and opens at the divider", async () => {
+      // 60 seqs unread, mostly thread replies: the channel flow fits.
+      channels = [channel({ lastSeq: 2005, lastReadSeq: 1945 })];
+      fetchContext.mockResolvedValue({
+        messages: [1999, 2000, 2001, 2002].map((s) => msg(s)),
+        anchor: { messageId: "m1999", threadRootId: null, targetSeq: null },
+        hasOlder: true,
+        hasNewer: false,
+      });
+      dividerTop = -700;
+      renderConversation();
+      await waitFor(() =>
+        expect(document.querySelector("[data-unread-divider]")).not.toBeNull(),
+      );
+      expect(
+        screen.queryByRole("button", { name: "Load newer messages" }),
+      ).toBeNull();
+      expect(document.getElementById("chat-message-m2005")).not.toBeNull();
+      await waitFor(() => expect(log().scrollTop).toBe(2000 - 700 - 8));
+      expect(markRead).not.toHaveBeenCalled();
+      // Everything below the divider is new. (The stand-in tail ignores the
+      // splice, so the divider sits on its first row, m2001.)
+      expect(
+        await screen.findByRole("button", { name: /5 new messages/ }),
+      ).toBeInTheDocument();
+    });
+
+    it("opens on the tail as before when the unread fits a page", async () => {
+      channels = [channel({ lastSeq: 2005, lastReadSeq: 2003 })];
+      renderConversation();
+      await act(async () => {});
+      expect(fetchContext).not.toHaveBeenCalled();
+    });
+
+    it("opens on the tail when the loaded tail already reaches it", async () => {
+      channels = [channel({ lastSeq: 2005, lastReadSeq: 1000 })];
+      state = { ...state, hasOlder: false };
+      renderConversation();
+      await act(async () => {});
+      expect(fetchContext).not.toHaveBeenCalled();
+    });
+
+    it("a link wins over the unread", () => {
+      channels = [channel({ lastSeq: 2005, lastReadSeq: 1000 })];
+      fetchContext.mockReturnValue(new Promise(() => {}));
+      renderConversation("m102");
+      expect(fetchContext).toHaveBeenCalledTimes(1);
+      expect(fetchContext).toHaveBeenCalledWith("w1", "c1", { message: "m102" });
     });
   });
 });

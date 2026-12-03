@@ -13,8 +13,11 @@ import { IconArchive, IconArrowDown } from '@tabler/icons-react';
 import { toast } from 'sonner';
 
 import { fetchMe } from '@/api/auth';
+import { CHAT_PAGE_SIZE } from '@/api/chat';
 import { userFacingError } from '@/api/http-error';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import { ChannelIntro } from './channel-intro';
 import { withPending, type ChatLine } from './chat-cache';
 import { useChatConnection } from './chat-connection';
 import { Composer } from './composer';
@@ -105,6 +108,9 @@ interface ConversationProps {
   onLeaveTarget?: () => void;
   /** Bumped to open the jump-to-date picker from outside (a header menu). */
   datePickerSignal?: number;
+  /** Offered by the intro at the start of history, when the reader may. */
+  onAddPeople?: () => void;
+  onEditTopic?: () => void;
 }
 
 /**
@@ -117,7 +123,9 @@ interface ConversationProps {
  * with `key={channelId}` so each channel starts at its own newest message.
  *
  * Opening a channel with unread messages draws a "New messages" divider
- * above the first of them and opens there when it is out of view. Scrolled
+ * above the first of them and opens there when it is out of view; more
+ * unread than a page holds is read around the first of them instead of
+ * behind Load older. Older history reads in as the top nears. Scrolled
  * away from the end, a "Jump to latest" pill counts what arrived since.
  *
  * The log is a labelled region, not a live one — a live log reads the whole
@@ -137,6 +145,8 @@ export function Conversation({
   onOpenThreadAt,
   onLeaveTarget,
   datePickerSignal,
+  onAddPeople,
+  onEditTopic,
 }: ConversationProps) {
   const { data: me, isPending: mePending } = useQuery({
     queryKey: ['me'],
@@ -235,6 +245,9 @@ export function Conversation({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [atBottom, setAtBottom] = useState(true);
   const atBottomRef = useRef(true);
+  // The day being read once its divider has scrolled away: a chip over the
+  // log's top keeps it (and the jump-to-date menu) in view, as Slack does.
+  const [stuckDay, setStuckDay] = useState<string | null>(null);
   const onScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -242,6 +255,7 @@ export function Conversation({
       el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_SLACK_PX;
     atBottomRef.current = next;
     setAtBottom(next);
+    setStuckDay(dayAboveTop(el));
   }, []);
 
   // What was unread when the channel opened, taken the first time the
@@ -253,11 +267,21 @@ export function Conversation({
     UnreadRange | null | undefined
   >(undefined);
   if (unreadAtOpen === undefined && channel) {
-    setUnreadAtOpen(
+    const range =
       channel.isMember && channel.lastReadSeq !== null
         ? { readSeq: channel.lastReadSeq, lastSeq: channel.lastSeq }
-        : null,
-    );
+        : null;
+    setUnreadAtOpen(range);
+    // More unread than a page holds opens at the first unread message
+    // (chat-message-links.md, Rollout step 4), not on the newest page with
+    // the rest behind Load older. `seq` counts thread replies too, so this
+    // may over-ask; a read that meets the tail folds into it, no window.
+    if (range && !request && range.lastSeq - range.readSeq > CHAT_PAGE_SIZE) {
+      const seq = range.readSeq + 1;
+      const tailReaches =
+        !isLoading && (!hasOlder || (messages[0]?.seq ?? Infinity) <= seq);
+      if (!tailReaches) setRequest({ kind: 'unread', key: 'unread', seq });
+    }
   }
   const anyUnreadAtOpen =
     !!unreadAtOpen && unreadAtOpen.lastSeq > unreadAtOpen.readSeq;
@@ -380,6 +404,9 @@ export function Conversation({
   }, [detached, landing, view, onLeaveTarget]);
 
   const loadOlderHere = detached ? view.loadOlder : loadOlder;
+  // A failed read stops reading in on scroll until Load older succeeds, so
+  // a dropped network is one toast, not one per frame near the top.
+  const [olderFailed, setOlderFailed] = useState(false);
   const handleLoadOlder = useCallback(async () => {
     const el = scrollRef.current;
     if (el)
@@ -388,11 +415,46 @@ export function Conversation({
       // Nothing prepended means no layout run will consume the anchor, and a
       // stale one would hold the next arriving message off the bottom.
       if (!(await loadOlderHere())) prependAnchor.current = null;
+      setOlderFailed(false);
     } catch (err) {
       prependAnchor.current = null;
+      setOlderFailed(true);
       toast.error(userFacingError(err, "Couldn't load older messages."));
     }
   }, [loadOlderHere]);
+  const hasOlderHere = detached ? view.hasOlder : hasOlder;
+  const loadingOlderHere = detached ? view.loadingOlder : loadingOlder;
+
+  // Older history reads in on its own once the top comes within a screen of
+  // view, as in Slack; the Load older button stays for when it cannot (no
+  // IntersectionObserver) and as the retry after a failure. A new observer
+  // after each page reports at once, so a short page keeps reading.
+  const olderRef = useRef<HTMLDivElement>(null);
+  const autoOlder =
+    hasOlderHere &&
+    !loadingOlderHere &&
+    !olderFailed &&
+    !isLoading &&
+    !awaitingLanding &&
+    !tailFailed;
+  const loadOlderLatest = useRef(handleLoadOlder);
+  loadOlderLatest.current = handleLoadOlder;
+  useEffect(() => {
+    const root = scrollRef.current;
+    const target = olderRef.current;
+    if (!autoOlder || !root || !target) return;
+    if (typeof IntersectionObserver !== 'function') return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        io.disconnect();
+        void loadOlderLatest.current();
+      },
+      { root, rootMargin: '100% 0px 0px 0px' },
+    );
+    io.observe(target);
+    return () => io.disconnect();
+  }, [autoOlder, firstId]);
 
   const handleLoadNewer = useCallback(async () => {
     rowAnchor.current = topVisibleRow(scrollRef.current);
@@ -496,6 +558,11 @@ export function Conversation({
   const roving = useRovingMessages(scrollRef, ids, {
     onActivate: openFromRow,
     onEscape: focusComposer,
+    // ↑ past the oldest loaded message reads in the page before it.
+    onReachStart:
+      hasOlderHere && !loadingOlderHere
+        ? () => void handleLoadOlder()
+        : undefined,
   });
   useReactToLastShortcut(composerRef, scrollRef);
 
@@ -538,6 +605,17 @@ export function Conversation({
   const readOnlyPreview =
     channel?.kind === 'public' && !channel.isMember && !channel.archived;
 
+  // The start of history: the empty state, and above the oldest message
+  // once nothing older is left to load.
+  const intro = channel ? (
+    <ChannelIntro
+      channel={channel}
+      me={meId}
+      onAddPeople={onAddPeople}
+      onEditTopic={onEditTopic}
+    />
+  ) : null;
+
   // Landing: the row takes focus after an in-app activation (never a cold
   // load, which keeps the composer's), a date scrolls its day to the top,
   // and either says where the reader now is.
@@ -556,6 +634,27 @@ export function Conversation({
       handledLanding.current = landing.key;
       if (landing.focus) roving.focusRow(row.id);
       setLandingNote(linkLandingNote(row, detached));
+      return;
+    }
+    if (landing.kind === 'unread') {
+      if (landing.missed) {
+        handledLanding.current = landing.key;
+        return;
+      }
+      if (!el) return;
+      // The divider once who the reader is is known (it skips their own
+      // messages), else the first unread row itself.
+      const row = landing.targetId
+        ? el.querySelector(`[data-message-id="${CSS.escape(landing.targetId)}"]`)
+        : null;
+      const top = dividerRef.current ?? (me ? row : null);
+      if (!top) return;
+      handledLanding.current = landing.key;
+      el.scrollTop += rowTopIn(el, top) - DIVIDER_MARGIN_PX;
+      onScroll();
+      // Folded into the tail, the pill counts everything below the divider.
+      const first = display.find((m) => m.id === (dividerId ?? landing.targetId));
+      if (first && !detached) setSeenSeq(first.seq - 1);
       return;
     }
     // A date. Its row is found before the landing counts as handled, so a
@@ -591,7 +690,7 @@ export function Conversation({
     el.scrollTop += rowTopIn(el, top);
     onScroll();
     roving.focusRow(landing.targetId);
-  }, [landing, display, detached, roving, onScroll]);
+  }, [landing, display, detached, roving, onScroll, me, dividerId]);
 
   // The header's "Jump to date…" opens the same picker, beside the log's top.
   const [picker, setPicker] = useState<{
@@ -662,30 +761,32 @@ export function Conversation({
               </Button>
             </div>
           ) : display.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center gap-1 p-6 text-center">
-              <p className="text-sm font-medium text-foreground">
+            channel ? (
+              // Where the first message will appear: just above the composer.
+              <div className="flex min-h-full flex-col justify-end pb-3">
+                {intro}
+              </div>
+            ) : (
+              <p className="p-6 text-sm text-muted-foreground">
                 No messages yet
               </p>
-              <p className="text-sm text-muted-foreground">
-                Say hello to start the conversation.
-              </p>
-            </div>
+            )
           ) : (
             // Detached, the log ends in Load newer, kept clear of the pill.
             <div className={detached ? 'pb-14' : 'pb-3'}>
-              {(detached ? view.hasOlder : hasOlder) && (
-                <div className="flex justify-center py-3">
+              {hasOlderHere ? (
+                <div ref={olderRef} className="flex justify-center py-3">
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={() => void handleLoadOlder()}
-                    disabled={detached ? view.loadingOlder : loadingOlder}
+                    disabled={loadingOlderHere}
                   >
-                    {(detached ? view.loadingOlder : loadingOlder)
-                      ? 'Loading…'
-                      : 'Load older messages'}
+                    {loadingOlderHere ? 'Loading…' : 'Load older messages'}
                   </Button>
                 </div>
+              ) : (
+                intro
               )}
               <ol className="flex flex-col">
                 {groups.map((g, i) => (
@@ -696,6 +797,7 @@ export function Conversation({
                     {startsNewDay(groups, i) && (
                       <li
                         data-day-divider
+                        data-day={g.first.createdAt}
                         className="mx-4 mt-4 flex items-center gap-3"
                       >
                         <span aria-hidden className="h-px flex-1 bg-border" />
@@ -767,6 +869,25 @@ export function Conversation({
             onGo={(at) => jumpToDate(at)}
           />
         )}
+        {stuckDay && !isLoading && !awaitingLanding && display.length > 0 && (
+          // A copy of a divider the log already holds, so out of the
+          // accessibility tree; the header's ⋯ menu jumps by date too.
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-4"
+          >
+            <span className="pointer-events-auto">
+              <DayDividerMenu
+                floating
+                label={dayLabel(stuckDay)}
+                onJump={jumpToPreset}
+                onPick={(button) =>
+                  setPicker({ anchor: button, returnTo: button })
+                }
+              />
+            </span>
+          </div>
+        )}
         {showJump && (
           <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-4">
             <Button
@@ -792,7 +913,11 @@ export function Conversation({
       </div>
       <div
         ref={composerRef}
-        className="border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        // The composer draws its own box, so only the Join bar needs a rule.
+        className={cn(
+          'px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]',
+          readOnlyPreview && 'border-t',
+        )}
       >
         <ConnectionNotice />
         <TypingIndicator
@@ -846,6 +971,21 @@ export function Conversation({
       </div>
     </div>
   );
+}
+
+/**
+ * The `createdAt` of the last day divider scrolled fully above the log's
+ * top: the day being read. Null while the reader's own day still shows its
+ * divider.
+ */
+function dayAboveTop(scroller: HTMLElement): string | null {
+  const top = scroller.getBoundingClientRect().top;
+  let day: string | null = null;
+  for (const d of scroller.querySelectorAll<HTMLElement>('[data-day-divider]')) {
+    if (d.getBoundingClientRect().bottom >= top) break;
+    day = d.dataset.day ?? null;
+  }
+  return day;
 }
 
 function startsNewDay(groups: MessageGroup[], i: number): boolean {

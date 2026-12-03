@@ -631,7 +631,7 @@ The backend image is pinned by hand after the frontend ships on merge
      newest page, which today hides older unread rows behind "Load older"
      with the divider drawn on the first *loaded* one. Detached until the
      reader reaches the tail, which is when it should be marked read anyway.
-     Open question below.
+     *Decided and shipped 2026-12-03* (see the Open Questions entry).
    - *Search* (chat.md P3): a result is `{ messageId, channelId, seq,
      threadRootId }`; clicking it navigates to `?message=`; the result list's
      preview is `context?message=<id>&limit=3`.
@@ -750,9 +750,18 @@ no chat CLI yet). Where the code differs from the text above:
 - Should a date jump push a history entry (Back returns to where the reader
   was), and should it be shareable in the URL (`?date=`)? Proposed: no, as in
   Slack.
-- Open at the first unread when it is beyond the newest page (Rollout step
-  4)? It changes what opening a busy channel looks like, so it wants its own
-  decision.
+- ~~Open at the first unread when it is beyond the newest page (Rollout step
+  4)?~~ **Decided 2026-12-03: yes**, as Slack does — coming back to a busy
+  channel showed the newest page with the unread behind "Load older". When
+  more `seq`s are unread at open than a page holds (`lastSeq − lastReadSeq >
+  CHAT_PAGE_SIZE`) and the loaded tail does not already reach
+  `lastReadSeq + 1`, the conversation lands with `context?around=` as a
+  third request kind (`unread`). It opens at the divider with no flash and
+  no focus move (an open, not an activation), detached with Load newer and
+  the Jump to latest pill, and the `markRead` guard keeps the read position
+  until the reader reaches the tail. `seq` counts thread replies, so the
+  test may over-ask; a window that meets the tail folds in and the channel
+  opens at the divider as before. A link or a date jump wins over it.
 - Should a chat link clicked in the editor panel always stay in the panel, or
   only when it points into the panel's current channel?
 - Partial read positions: should reading an old unread stretch in a detached

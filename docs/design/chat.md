@@ -155,6 +155,13 @@ second column:
   or an unread DM show the count in the badge style, others a dot.
 - **Threads** open in a right column of the Chat page (and as a full view on
   mobile). A thread reply can optionally be "also sent to channel".
+  *Amended 2026-12-03:* the page is the window less the app sidebar
+  (~264px), so at a 1100px window the three columns left the conversation
+  ~216px. While a thread is open on a page under 1100px (260 + 360 + a
+  480px conversation, a container query) the channel list yields, and the
+  thread column never takes more than 45% of the page; Alt+↑/↓ and Mod+K
+  still switch channels. A pane that later shares the thread's column
+  (search results) uses the same frame.
 - **Files** in the channel header lists every document card posted in the
   channel, newest first (the part taken from Lark's chat tabs).
 - **Search** is scoped to channels the user is a member of.
@@ -889,6 +896,11 @@ sections above:
   long-press; "Jump to… ⌘K" heads the channel list and Mod+/ opens a
   shortcut sheet (the board's `ShortcutsHelpDialog`). The site header's
   "Chat" is the page's one `h1`; day and unread dividers are not headings.
+  *Amended 2026-12-03:* on a phone an open channel or thread shows one
+  header, its own (with Back), instead of the site header stacked over it
+  (~104px of a 659px screen); the route says so (`mobileOwnsHeader` in
+  `route-titles.ts`) and that header's channel name, or "Thread", is then
+  the page's `h1`. The channel list keeps the site header, menu and bell.
 
 ### Testing
 

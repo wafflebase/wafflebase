@@ -8,3 +8,12 @@ Paired with [20261203-chat-slack-polish-todo.md](20261203-chat-slack-polish-todo
   every item was checked against the design docs' non-goals and decisions.
 - **Browser audits leave data behind.** The usability agent created a scratch
   channel in the dev workspace; tell audit agents to archive what they create.
+- **A flat list cannot carry Slack's sticky day pill.** `position: sticky`
+  is bounded by the parent, so per-day `li`s in one `ol` would all stick for
+  the rest of the log and stack, wider labels peeking out. Rather than nest
+  the log by day (B is changing its list semantics), one floating chip reads
+  the last divider above the scroller's top on scroll.
+- **An auto-loader needs a stop on failure.** An IntersectionObserver that is
+  re-created after each page fires at once while the top is near; after a
+  failed read that is a toast per render. Gate it on "last read failed"
+  until the button succeeds.

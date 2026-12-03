@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
 import {
   Popover,
@@ -36,15 +37,21 @@ import {
  * menu (Slack's wording). *Pick a date…* hands its own button to `onPick`
  * once the menu has closed, so the picker can open beside it and give focus
  * back to it.
+ *
+ * `floating` draws it as the chip that keeps the day in view over a
+ * scrolled log: bordered on the page, and out of the tab order, since it
+ * repeats a divider the keyboard reaches in the log.
  */
 export function DayDividerMenu({
   label,
   onJump,
   onPick,
+  floating = false,
 }: {
   label: string;
   onJump: (preset: JumpPreset) => void;
   onPick: (returnTo: HTMLElement | null) => void;
+  floating?: boolean;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const picking = useRef(false);
@@ -56,7 +63,12 @@ export function DayDividerMenu({
           variant="ghost"
           size="sm"
           aria-label={`Jump to date, from ${label}`}
-          className="h-6 gap-1 px-2 text-xs font-medium text-muted-foreground has-[>svg]:px-2 hover:text-foreground pointer-coarse:h-11"
+          tabIndex={floating ? -1 : undefined}
+          className={cn(
+            "h-6 gap-1 px-2 text-xs font-medium text-muted-foreground has-[>svg]:px-2 hover:text-foreground pointer-coarse:h-11",
+            floating &&
+              "border bg-background text-foreground shadow-xs hover:bg-muted dark:bg-background dark:hover:bg-muted pointer-coarse:h-8",
+          )}
         >
           {label}
           <IconChevronDown aria-hidden className="size-3" />

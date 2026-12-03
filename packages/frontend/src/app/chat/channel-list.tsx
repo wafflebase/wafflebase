@@ -467,6 +467,8 @@ function ChannelRow({
       >
         {icon}
         <span
+          // A truncated name reads in full on hover.
+          title={label}
           className={cn(
             "min-w-0 flex-1 truncate",
             unread && "font-semibold",

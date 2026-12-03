@@ -90,6 +90,7 @@ export const CHAT_SHORTCUTS: ReadonlyArray<ShortcutItem> = [
   { category: "Messages", keys: ["Enter"], description: "Open the message's thread" },
   { category: "Messages", keys: ["R"], description: "React to the message" },
   { category: "Messages", keys: ["Esc"], description: "Back to the composer; close a thread" },
+  { category: "Messages", keys: ["↑", "Home"], description: "Load older messages (from the oldest loaded)" },
 
   { category: "Help", keys: ["Mod+/"], description: "Show keyboard shortcuts" },
 ];

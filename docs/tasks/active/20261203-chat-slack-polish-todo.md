@@ -55,16 +55,16 @@ Hot files: `packages/frontend/src/components/chat/message-item.tsx`, `packages/f
 
 Hot files: `packages/frontend/src/components/chat/conversation.tsx`, `packages/frontend/src/app/chat/chat-page.tsx`, `packages/frontend/src/app/chat/chat-layout.ts`, `packages/frontend/src/components/chat/thread-view.tsx`, `packages/frontend/src/components/chat/use-conversation-window.ts`, `packages/frontend/src/app/Layout.tsx`
 
-- [ ] **P0 phone-channel-list-overflow** (S) — Phone: a long channel name pushes the channel list past the screen and clips the + and shortcut buttons
-- [ ] **P1 open-at-first-unread** (M) — Open a busy channel at its first unread message, not at the tail with 'Load older'
-- [ ] **P0 sticky-day-divider** (M) — Sticky day pill that keeps the date and Jump to date visible
-- [ ] **P0 channel-intro** (M) — Channel and DM intro block replaces 'No messages yet'
-- [ ] **P1 three-pane-squeeze** (M) — With a thread open at about 1100px, the conversation is squeezed to about 220px
-- [ ] **P1 auto-load-older** (M) — Older history loads on scroll and on ArrowUp past the top
-- [ ] **P1 phone-single-header** (M) — Phone: an open channel or thread shows one header instead of two (about 104px of chrome today)
-- [ ] **P1 composer-double-rule** (S) — Remove the full-width rule above the bordered composer
-- [ ] **P1 header-title-scale** (S) — The channel header title is body-sized and has no tooltip
-- [ ] **P1 thread-reply-count-divider** (S) — Make the thread's 'N replies' label a hairline divider, like the log's dividers
+- [x] **P0 phone-channel-list-overflow** (S) — Phone: a long channel name pushes the channel list past the screen and clips the + and shortcut buttons
+- [x] **P1 open-at-first-unread** (M) — Open a busy channel at its first unread message, not at the tail with 'Load older'
+- [x] **P0 sticky-day-divider** (M) — Sticky day pill that keeps the date and Jump to date visible
+- [x] **P0 channel-intro** (M) — Channel and DM intro block replaces 'No messages yet'
+- [x] **P1 three-pane-squeeze** (M) — With a thread open at about 1100px, the conversation is squeezed to about 220px
+- [x] **P1 auto-load-older** (M) — Older history loads on scroll and on ArrowUp past the top
+- [x] **P1 phone-single-header** (M) — Phone: an open channel or thread shows one header instead of two (about 104px of chrome today)
+- [x] **P1 composer-double-rule** (S) — Remove the full-width rule above the bordered composer
+- [x] **P1 header-title-scale** (S) — The channel header title is body-sized and has no tooltip
+- [x] **P1 thread-reply-count-divider** (S) — Make the thread's 'N replies' label a hairline divider, like the log's dividers
 
 ### D: Unread and triage
 
