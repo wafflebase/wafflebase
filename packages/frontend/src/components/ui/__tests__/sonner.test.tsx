@@ -8,7 +8,13 @@ import { Toaster } from '../sonner';
 function renderToaster(resolvedTheme: 'light' | 'dark') {
   return render(
     <ThemeProviderContext.Provider
-      value={{ theme: 'system', resolvedTheme, setTheme: () => {} }}
+      value={{
+        theme: 'system',
+        resolvedTheme,
+        setTheme: () => {},
+        colorTheme: 'maple',
+        setColorTheme: () => {},
+      }}
     >
       <Toaster />
     </ThemeProviderContext.Provider>,

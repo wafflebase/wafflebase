@@ -283,7 +283,14 @@ jobs:
     # median 8.6 — a distribution under a minute wide, so the headroom is large
     # relative to the variance it has to absorb. It is also well under the 31.5
     # minutes the incident actually cost, which a looser value would not be.
-    timeout-minutes: 20
+    #
+    # Those runs were filtered. A FULL run (CI config changed, `full-ci`, or a
+    # failed `changes` job) runs every lane: on 2026-12-03 its lane step alone
+    # took 1010-1028s, and two #1232 runs were cancelled at 20 minutes during
+    # coverage with nothing failing. Full runs get 30 minutes (~1.4x those
+    # ~21-minute runs, still under the 31.5-minute incident); filtered runs
+    # keep 20.
+    timeout-minutes: ${{ (needs.changes.result != 'success' || needs.changes.outputs.full == 'true') && 30 || 20 }}
 
     strategy:
       matrix:

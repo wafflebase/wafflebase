@@ -113,7 +113,10 @@ export function AppSidebar({
               className="data-[slot=sidebar-menu-button]:!p-1.5"
             >
               <Link to="/" className="gap-2">
-                <WaffleLogo size={22} />
+                {/* `fill-*` outranks the SVG's own `fill` attribute, so the
+                    mark takes the theme's `--sidebar-mark` (syrup in Maple)
+                    and the wordmark keeps the sidebar foreground. */}
+                <WaffleLogo size={22} className="fill-sidebar-mark" />
                 <span className="wordmark text-[17px]">
                   Wafflebase
                 </span>

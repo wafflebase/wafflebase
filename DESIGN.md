@@ -445,6 +445,7 @@ Precise and restrained.
 
 ### Navigation
 - **Sidebar:** near-white zinc (`sidebar`), with the mark and `.wordmark` at 17px (Fraunces once a brand page has loaded it this session, the `ui-serif, Georgia` fallback otherwise). The active item is a butter wash with deep-syrup text and the hover a neutral wash. It collapses to an icon rail.
+- **Color themes:** the sidebar is the one themeable surface. A user picks a mode (light / dark / system) and, separately, one of 13 color themes (`colorThemes` in `@wafflebase/core/tokens`; `docs/design/color-themes.md`). The default, Maple, is the neutral zinc above. Other themes set the sidebar's fill, text, hover, border and mark through `[data-color-theme]` blocks in `tokens.css`; since `inset` pages paint the wrapper `bg-sidebar`, the theme also frames the window around the content pane. Interaction stays on brand in every theme: the active item keeps the butter wash and the sidebar ring stays syrup, so the One Accent Rule holds across the sidebar edge. Editors, buttons, focus rings and Canvas engines never take a theme color.
 
 ### Mark
 - **Form:** "Facet": a waffle's 3×3 grid of pockets turned 45°, nine rounded diamonds (5.6 units, 1.4 gap, 1-unit corners) in a 32-unit box. One color, no outline, no container tile: the waffle is the grid, and turning it makes it a mark rather than a spreadsheet icon or an app launcher.

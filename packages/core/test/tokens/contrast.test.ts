@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { semantic, palette } from '../../src/tokens';
-import { contrastRatio } from '../../src/tokens/contrast';
+import { compositeOver, contrastRatio } from '../../src/tokens/contrast';
 
 const AA_NORMAL = 4.5;
 const AA_LARGE = 3.0;
@@ -134,5 +134,35 @@ describe('WCAG AA contrast', () => {
       /unsupported hex format/,
     );
     expect(() => contrastRatio(palette.butter, 'not-a-color')).toThrow();
+  });
+
+  it('composites translucent colors over an opaque background', () => {
+    expect(compositeOver('rgba(0, 0, 0, 0.5)', '#FFFFFF')).toBe('#808080');
+    expect(compositeOver('rgb(255 0 0 / 0%)', '#00FF00')).toBe('#00FF00');
+    expect(compositeOver('oklch(1 0 0 / 20%)', '#000000')).toBe('#333333');
+    expect(compositeOver('oklch(1 0 0 / 0.2)', '#000000')).toBe('#333333');
+    expect(compositeOver('#123456', '#FFFFFF')).toBe('#123456');
+    // The Maple light active item: syrup-deep on the 30% butter wash.
+    const wash = compositeOver(semantic.light.selected, semantic.light.background);
+    expect(wash).toBe('#FCEFCE');
+    expect(contrastRatio(palette.syrupDeep, wash)).toBeCloseTo(5.99, 2);
+  });
+
+  it('measures a translucent foreground composited over its background', () => {
+    expect(contrastRatio('rgba(0, 0, 0, 0)', '#FFFFFF')).toBeCloseTo(1, 5);
+    expect(contrastRatio('rgba(0, 0, 0, 1)', '#FFFFFF')).toBeCloseTo(21, 5);
+    // 20% white over black is exactly #333333 (51/255).
+    expect(contrastRatio('rgba(255, 255, 255, 0.2)', '#000000')).toBeCloseTo(
+      contrastRatio('#333333', '#000000'),
+      5,
+    );
+  });
+
+  it('rejects a translucent background and malformed rgba', () => {
+    expect(() => contrastRatio('#000000', 'rgba(0, 0, 0, 0.5)')).toThrow(/translucent/);
+    expect(() => compositeOver('#000000', 'oklch(1 0 0 / 10%)')).toThrow(/translucent/);
+    expect(() => compositeOver('rgba(0, 0, 0, 2)', '#FFFFFF')).toThrow(/alpha/);
+    expect(() => compositeOver('rgba(300, 0, 0, 1)', '#FFFFFF')).toThrow();
+    expect(() => compositeOver('rgb(0, 0)', '#FFFFFF')).toThrow();
   });
 });

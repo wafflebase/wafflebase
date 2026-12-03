@@ -1,6 +1,15 @@
 import { act, render, screen } from "@testing-library/react";
 import { useContext } from "react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   ThemeProvider,
@@ -118,5 +127,136 @@ describe("ThemeProvider storage guards", () => {
     expect(() => mount()).not.toThrow();
 
     expect(screen.getByTestId("probe").textContent).toBe("system");
+  });
+});
+
+/**
+ * Exposes `colorTheme` and sets Plum on click, the same path the Settings
+ * swatch grid drives.
+ */
+function ColorProbe() {
+  const { colorTheme, setColorTheme } = useContext(ThemeProviderContext);
+  return (
+    <button data-testid="color" onClick={() => setColorTheme("plum")}>
+      {colorTheme}
+    </button>
+  );
+}
+
+function mountColor() {
+  return render(
+    <ThemeProvider>
+      <ColorProbe />
+    </ThemeProvider>,
+  );
+}
+
+describe("ThemeProvider color theme", () => {
+  afterEach(() => {
+    document.documentElement.removeAttribute("data-color-theme");
+  });
+
+  it("defaults to Maple with no attribute", () => {
+    mountColor();
+
+    expect(screen.getByTestId("color").textContent).toBe("maple");
+    expect(document.documentElement.hasAttribute("data-color-theme")).toBe(
+      false,
+    );
+  });
+
+  it("restores a stored theme and applies it to <html>", () => {
+    localStorage.setItem("wb-color-theme", "earl-grey");
+
+    mountColor();
+
+    expect(screen.getByTestId("color").textContent).toBe("earl-grey");
+    expect(document.documentElement.getAttribute("data-color-theme")).toBe(
+      "earl-grey",
+    );
+  });
+
+  it("falls back to Maple on an unknown stored id", () => {
+    localStorage.setItem("wb-color-theme", "not a theme");
+
+    expect(() => mountColor()).not.toThrow();
+
+    expect(screen.getByTestId("color").textContent).toBe("maple");
+    expect(document.documentElement.hasAttribute("data-color-theme")).toBe(
+      false,
+    );
+  });
+
+  it("falls back to Maple when reading storage throws", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("SecurityError");
+    });
+
+    expect(() => mountColor()).not.toThrow();
+
+    expect(screen.getByTestId("color").textContent).toBe("maple");
+  });
+
+  it("persists and applies a chosen theme", () => {
+    mountColor();
+
+    act(() => screen.getByTestId("color").click());
+
+    expect(localStorage.getItem("wb-color-theme")).toBe("plum");
+    expect(document.documentElement.getAttribute("data-color-theme")).toBe(
+      "plum",
+    );
+  });
+
+  it("removes the attribute when switching back to Maple", () => {
+    localStorage.setItem("wb-color-theme", "plum");
+    function Reset() {
+      const { setColorTheme } = useContext(ThemeProviderContext);
+      return (
+        <button data-testid="reset" onClick={() => setColorTheme("maple")} />
+      );
+    }
+    render(
+      <ThemeProvider>
+        <Reset />
+      </ThemeProvider>,
+    );
+    expect(document.documentElement.getAttribute("data-color-theme")).toBe(
+      "plum",
+    );
+
+    act(() => screen.getByTestId("reset").click());
+
+    expect(document.documentElement.hasAttribute("data-color-theme")).toBe(
+      false,
+    );
+    expect(localStorage.getItem("wb-color-theme")).toBe("maple");
+  });
+
+  describe("inside an iframe", () => {
+    beforeEach(() => {
+      // `window.top` differs from `window.self` only in an embed.
+      vi.spyOn(window, "top", "get").mockReturnValue({} as Window);
+    });
+
+    it("renders Maple regardless of the stored theme", () => {
+      localStorage.setItem("wb-color-theme", "plum");
+
+      mountColor();
+
+      expect(screen.getByTestId("color").textContent).toBe("maple");
+      expect(document.documentElement.hasAttribute("data-color-theme")).toBe(
+        false,
+      );
+    });
+
+    it("does not write or apply a theme", () => {
+      mountColor();
+
+      act(() => screen.getByTestId("color").click());
+
+      expect(localStorage.getItem("wb-color-theme")).toBeNull();
+      expect(screen.getByTestId("color").textContent).toBe("maple");
+    });
   });
 });
