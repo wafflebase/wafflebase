@@ -21,6 +21,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 | app store review fixes (2026-12-03) | [20261203-app-store-review-fixes-todo.md](./active/20261203-app-store-review-fixes-todo.md) | [20261203-app-store-review-fixes-lessons.md](./active/20261203-app-store-review-fixes-lessons.md) |
 | chat presence impl (2026-12-03) | [20261203-chat-presence-impl-todo.md](./active/20261203-chat-presence-impl-todo.md) | [20261203-chat-presence-impl-lessons.md](./active/20261203-chat-presence-impl-lessons.md) |
 | chat reactions (2026-12-03) | [20261203-chat-reactions-todo.md](./active/20261203-chat-reactions-todo.md) | [20261203-chat-reactions-lessons.md](./active/20261203-chat-reactions-lessons.md) |
+| color themes (2026-12-03) | [20261203-color-themes-todo.md](./active/20261203-color-themes-todo.md) | [20261203-color-themes-lessons.md](./active/20261203-color-themes-lessons.md) |
 | legal pages (2026-12-03) | [20261203-legal-pages-todo.md](./active/20261203-legal-pages-todo.md) | [20261203-legal-pages-lessons.md](./active/20261203-legal-pages-lessons.md) |
 | release v0.6.21 (2026-12-03) | [20261203-release-v0.6.21-todo.md](./active/20261203-release-v0.6.21-todo.md) | [20261203-release-v0.6.21-lessons.md](./active/20261203-release-v0.6.21-lessons.md) |
 | chat markdown (2026-12-02) | [20261202-chat-markdown-todo.md](./active/20261202-chat-markdown-todo.md) | [20261202-chat-markdown-lessons.md](./active/20261202-chat-markdown-lessons.md) |
