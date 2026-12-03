@@ -1,8 +1,8 @@
 import { matchPath } from "react-router-dom";
 
 // Declarative route → title mapping. First match wins. `pageOwnsTab` marks a
-// page that writes the browser tab's title itself (Chat puts the channel and
-// its unread count there). Layout must stay off the tab there — a parent's
+// page that writes the browser tab's title itself (Chat puts the channel
+// there; `ChatStreamHost` adds the unread count on every route). Layout must stay off the tab there — a parent's
 // effect runs after its child's, so writing it would overwrite the page on
 // mount — but still shows `title` in the header.
 const ROUTE_TITLES: Array<{

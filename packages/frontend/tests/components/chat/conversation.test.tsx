@@ -117,6 +117,28 @@ vi.mock("@/components/chat/use-chat", () => ({
   useEditMessage: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 
+const markUnread = vi.fn();
+const readChannels = vi.fn(() => Promise.resolve());
+// The real hook's state, without its request: held from a mark until
+// released.
+vi.mock("@/components/chat/use-read-controls", async () => {
+  const { useState } = await import("react");
+  return {
+    useMarkUnread: () => {
+      const [held, setHeld] = useState(false);
+      return {
+        held,
+        markUnread: (seq: number) => {
+          markUnread(seq);
+          setHeld(true);
+        },
+        release: () => setHeld(false),
+      };
+    },
+    useMarkChannelsRead: () => readChannels,
+  };
+});
+
 // jsdom does no layout: give the scroller a content height the test controls
 // and a writable scrollTop, so the view's scroll decisions are observable.
 let contentHeight = 2000;
@@ -218,6 +240,8 @@ describe("Conversation", () => {
     intoView.length = 0;
     loadOlder.mockReset();
     markRead.mockReset();
+    markUnread.mockReset();
+    readChannels.mockClear();
     joinMutate.mockReset();
     send.mockClear();
     retryLoad.mockReset();
@@ -620,6 +644,53 @@ describe("Conversation", () => {
 
       fireEvent.keyDown(row("m5"), { key: "Enter" });
       expect(openThread).toHaveBeenCalledWith("m5");
+    });
+
+    it("U marks unread from the message, and the log stops reading", async () => {
+      renderConversation();
+      expect(markRead).toHaveBeenLastCalledWith(5);
+      row("m3").focus();
+      fireEvent.keyDown(row("m3"), { key: "u" });
+      expect(markUnread).toHaveBeenCalledWith(3);
+      // The divider moves to where the reader asked to come back to (once
+      // who the reader is has loaded, as at open).
+      await waitFor(() =>
+        expect(
+          document.querySelector("[data-unread-divider]")?.nextElementSibling,
+        ).toContainElement(row("m3")),
+      );
+
+      // Still at the bottom as a message arrives: held, not read.
+      markRead.mockClear();
+      act(() => setState({ messages: [...state.messages, msg(6)] }));
+      expect(markRead).not.toHaveBeenCalled();
+    });
+
+    it("Alt+click marks unread too", () => {
+      renderConversation();
+      fireEvent.click(row("m2"), { altKey: true });
+      expect(markUnread).toHaveBeenCalledWith(2);
+    });
+
+    it("Esc in the composer reads the channel to its end again", async () => {
+      renderConversation();
+      row("m3").focus();
+      fireEvent.keyDown(row("m3"), { key: "u" });
+      await waitFor(() =>
+        expect(document.querySelector("[data-unread-divider]")).not.toBeNull(),
+      );
+      fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+      expect(readChannels).toHaveBeenCalledWith([channels[0]]);
+      // Let go: the log reads as it goes again.
+      scrollTo(1500);
+      act(() => setState({ messages: [...state.messages, msg(6)] }));
+      expect(markRead).toHaveBeenLastCalledWith(6);
+    });
+
+    it("Esc in the composer leaves a channel with nothing unread alone", () => {
+      renderConversation();
+      fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+      expect(readChannels).not.toHaveBeenCalled();
     });
 
     it("Escape on a message returns to the composer", () => {

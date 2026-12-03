@@ -8,3 +8,7 @@ Paired with [20261203-chat-slack-polish-todo.md](20261203-chat-slack-polish-todo
   every item was checked against the design docs' non-goals and decisions.
 - **Browser audits leave data behind.** The usability agent created a scratch
   channel in the dev workspace; tell audit agents to archive what they create.
+- **Never run `prettier --write` on a frontend file.** The frontend has no
+  Prettier gate and mixes quote styles; one `--write` on channel-list.tsx
+  rewrote every line, which would have made the parallel bundles' merge a
+  whole-file conflict. Format by hand there; Prettier is the backend's gate.

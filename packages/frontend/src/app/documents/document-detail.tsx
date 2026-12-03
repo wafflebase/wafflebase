@@ -93,6 +93,7 @@ import {
   EditingChrome,
   PreviewSurface,
 } from "@/components/history/preview-surface";
+import { setPageTitle } from "@/lib/page-title";
 
 const SheetView = lazyWithRetry(() => import("@/app/spreadsheet/sheet-view"));
 // Lazy: `revision-preview.tsx` statically imports all three of
@@ -251,9 +252,11 @@ function DocumentLayout({ documentId }: { documentId: string }) {
   const previewing = Boolean(previewRevisionId && currentUser);
 
   useEffect(() => {
-    document.title = documentData?.title
-      ? `${documentData.title} — Wafflebase`
-      : "Wafflebase";
+    setPageTitle(
+      documentData?.title
+        ? `${documentData.title} — Wafflebase`
+        : "Wafflebase",
+    );
   }, [documentData?.title]);
 
   useEffect(() => {
@@ -845,7 +848,7 @@ function DocumentLayout({ documentId }: { documentId: string }) {
             // the live selection the preview is covering.
             chat: (
               <EditingChrome previewing={previewing}>
-                <ChatPanelToggle />
+                <ChatPanelToggle workspaceId={documentData?.workspaceId} />
               </EditingChrome>
             ),
             share: <ShareDialog documentId={documentId} />,

@@ -31,7 +31,9 @@ function createMockPrisma() {
       count: jest.fn(),
       updateMany: jest.fn(),
       deleteMany: jest.fn(),
+      upsert: jest.fn(),
     },
+    $executeRaw: jest.fn(),
   };
 }
 
@@ -661,7 +663,7 @@ describe('NotificationService', () => {
           workspaceId: WORKSPACE,
           threadId: 'ch-1',
           commentId: 'msg-1',
-          type: { in: ['chat_mention', 'chat_thread_reply'] },
+          type: { in: ['chat_mention', 'chat_thread_reply', 'chat_dm'] },
         },
         data: { preview: 'now @bob' },
       });
@@ -969,6 +971,144 @@ describe('NotificationService', () => {
       const result = await service.createChatThreadReply(reply());
 
       expect(result).toEqual({ created: 0 });
+    });
+  });
+
+  describe('createChatDm', () => {
+    function dm(over: Partial<Record<string, unknown>> = {}) {
+      return {
+        workspaceId: WORKSPACE,
+        actorId: 1,
+        channelId: 'dm-1',
+        messageId: 'msg-7',
+        preview: 'lunch?\nat noon',
+        excludeUserIds: [],
+        ...over,
+      } as Parameters<NotificationService['createChatDm']>[0];
+    }
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2026-12-03T09:00:00.000Z') });
+      prisma.chatChannelMember.findMany.mockResolvedValue([
+        { userId: 2 },
+        { userId: 3 },
+      ]);
+      prisma.notification.upsert.mockImplementation(
+        ({ create }: { create: { recipientId: number } }) =>
+          Promise.resolve({ id: `n-${create.recipientId}` }),
+      );
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('raises one row per DM per recipient, keyed on the channel', async () => {
+      const result = await service.createChatDm(dm());
+
+      expect(result).toEqual({ created: 2 });
+      expect(prisma.chatChannelMember.findMany).toHaveBeenCalledWith({
+        where: { channelId: 'dm-1', userId: { notIn: [1] } },
+        select: { userId: true },
+      });
+      expect(prisma.notification.upsert).toHaveBeenCalledTimes(2);
+      expect(prisma.notification.upsert).toHaveBeenCalledWith({
+        where: {
+          recipientId_type_dedupeKey: {
+            recipientId: 2,
+            type: 'chat_dm',
+            dedupeKey: 'dm-1',
+          },
+        },
+        create: {
+          type: 'chat_dm',
+          recipientId: 2,
+          actorId: 1,
+          workspaceId: WORKSPACE,
+          documentId: null,
+          threadId: 'dm-1',
+          commentId: 'msg-7',
+          dedupeKey: 'dm-1',
+          preview: 'lunch? at noon',
+        },
+        // A later message folds into the same row: it quotes the newest
+        // message, is unread again and moves to the top of the bell.
+        update: {
+          actorId: 1,
+          commentId: 'msg-7',
+          preview: 'lunch? at noon',
+          readAt: null,
+          createdAt: new Date('2026-12-03T09:00:00.000Z'),
+        },
+        select: { id: true },
+      });
+    });
+
+    it('pushes every raised row, so the phone hears of a DM', async () => {
+      await service.createChatDm(dm());
+
+      expect(push.notifyCreated).toHaveBeenCalledWith(['n-2', 'n-3']);
+    });
+
+    it('skips people this message already reached by mention', async () => {
+      await service.createChatDm(dm({ excludeUserIds: [3] }));
+
+      expect(prisma.chatChannelMember.findMany).toHaveBeenCalledWith({
+        where: { channelId: 'dm-1', userId: { notIn: [1, 3] } },
+        select: { userId: true },
+      });
+    });
+
+    it('drops a member who has left the workspace', async () => {
+      prisma.workspaceMember.findMany.mockResolvedValue(members(1, 3));
+
+      await service.createChatDm(dm());
+
+      const upserted = (
+        prisma.notification.upsert.mock.calls as [
+          { create: { recipientId: number } },
+        ][]
+      ).map(([arg]) => arg.create.recipientId);
+      expect(upserted).toEqual([3]);
+    });
+
+    it('writes nothing when nobody else is in the DM', async () => {
+      prisma.chatChannelMember.findMany.mockResolvedValue([]);
+
+      const result = await service.createChatDm(dm());
+
+      expect(result).toEqual({ created: 0 });
+      expect(prisma.notification.upsert).not.toHaveBeenCalled();
+      expect(push.notifyCreated).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('readChatDm', () => {
+    it('marks the DM row read once the reader reached the message it quotes', async () => {
+      prisma.$executeRaw.mockResolvedValue(1);
+      const publish = jest.spyOn(service as never, 'publishAll' as never);
+
+      await service.readChatDm(2, 'dm-1');
+
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+      const [strings, ...values] = prisma.$executeRaw.mock.calls[0] as [
+        TemplateStringsArray,
+        ...unknown[],
+      ];
+      const text = strings.join('?');
+      expect(text).toContain(`n.type = 'chat_dm'`);
+      expect(text).toContain('x.seq <= m."lastReadSeq"');
+      expect(values).toEqual([2, 'dm-1', 'dm-1', 2]);
+      expect(publish).toHaveBeenCalledWith([2]);
+    });
+
+    it('refreshes no badge when nothing changed', async () => {
+      prisma.$executeRaw.mockResolvedValue(0);
+      const publish = jest.spyOn(service as never, 'publishAll' as never);
+
+      await service.readChatDm(2, 'dm-1');
+
+      expect(publish).not.toHaveBeenCalled();
     });
   });
 

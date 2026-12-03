@@ -274,6 +274,27 @@ export class ChatController {
     await this.messages.markRead(userId, channelId, body.seq);
   }
 
+  /**
+   * Mark unread from message `seq`: the one route that moves a read position
+   * backwards (`ChatChannelService.markUnread`). Answers the channel's
+   * recounted summary.
+   */
+  @Post('channels/:channelId/unread')
+  @HttpCode(200)
+  markUnread(
+    @Param('workspaceId') workspaceId: string,
+    @Param('channelId') channelId: string,
+    @Req() req: AuthenticatedRequest,
+    @Body() body: MarkReadDto,
+  ): Promise<ChannelSummary> {
+    return this.channels.markUnread(
+      Number(req.user.id),
+      channelId,
+      body.seq,
+      workspaceId,
+    );
+  }
+
   @Get('messages/:messageId')
   get(
     @Param('workspaceId') workspaceId: string,

@@ -757,4 +757,7 @@ no chat CLI yet). Where the code differs from the text above:
   only when it points into the panel's current channel?
 - Partial read positions: should reading an old unread stretch in a detached
   window count, as Slack's "mark as read up to here" does? Proposed: not in
-  this design.
+  this design. *Settled 2026-12-03 in part:* the read position can now move
+  backwards by the reader's own act — Mark unread
+  ([chat.md](chat.md) § *P1 as built*, `POST …/unread`). Reading inside a
+  detached window still does not count.

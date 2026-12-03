@@ -8,6 +8,7 @@ import { RulerBackdrop } from "@/app/home/primitives/ruler-backdrop";
 import { ThemeToggle } from "@/app/home/primitives/theme-toggle";
 import { useBrandFonts } from "@/lib/brand-fonts";
 import { SITE_PAGES } from "@/app/home/site-pages";
+import { setPageTitle } from "@/lib/page-title";
 
 const GITHUB_URL = "https://github.com/wafflebase/wafflebase";
 
@@ -26,7 +27,7 @@ export default function LoginPage() {
   const [appleEnabled, setAppleEnabled] = useState(false);
 
   useEffect(() => {
-    document.title = "Sign in — Wafflebase";
+    setPageTitle("Sign in — Wafflebase");
   }, []);
 
   useEffect(() => {

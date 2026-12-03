@@ -23,6 +23,8 @@ interface RovingOptions {
   onActivate?: (id: string) => void;
   /** Escape on a row: hand focus back to the composer. */
   onEscape?: () => void;
+  /** U on a row: mark unread from it (Slack's key). */
+  onMarkUnread?: (id: string) => void;
 }
 
 /**
@@ -31,8 +33,8 @@ interface RovingOptions {
  * stepping through every message's hidden toolbar.
  *
  * The tab stop rests on the row last focused, or the newest one. ↑/↓ move a
- * message at a time, Home/End to either end; Enter activates the row and
- * Escape leaves for the composer. Keys pressed inside a row (on its links or
+ * message at a time, Home/End to either end; Enter activates the row,
+ * Escape leaves for the composer and U marks unread from the row. Keys pressed inside a row (on its links or
  * toolbar) are theirs, not the log's.
  *
  * Spread `onKeyDown` and `onFocus` on the element containing the rows, give
@@ -42,7 +44,7 @@ interface RovingOptions {
 export function useRovingMessages(
   containerRef: RefObject<HTMLElement | null>,
   ids: string[],
-  { onActivate, onEscape }: RovingOptions = {},
+  { onActivate, onEscape, onMarkUnread }: RovingOptions = {},
 ) {
   const [chosen, setChosen] = useState<string | null>(null);
   const activeId =
@@ -74,6 +76,10 @@ export function useRovingMessages(
         e.preventDefault();
         onEscape();
         return;
+      } else if (e.key.toLowerCase() === "u" && onMarkUnread) {
+        e.preventDefault();
+        onMarkUnread(id);
+        return;
       }
       if (next === null) return;
       e.preventDefault();
@@ -83,7 +89,7 @@ export function useRovingMessages(
       row?.focus({ preventScroll: true });
       row?.scrollIntoView?.({ block: "nearest" });
     },
-    [ids, containerRef, onActivate, onEscape],
+    [ids, containerRef, onActivate, onEscape, onMarkUnread],
   );
 
   /** Focus a row by id (after an edit closes, say). */

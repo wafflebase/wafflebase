@@ -594,6 +594,7 @@ describe('WorkspaceService', () => {
             in: [
               'chat_mention',
               'chat_thread_reply',
+              'chat_dm',
               'comment_mention',
               'comment_reply',
               'thread_resolved',

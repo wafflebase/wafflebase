@@ -36,6 +36,7 @@ import {
   BoardCommentsPanel,
   BoardCommentsToggle,
 } from "./rituals/board-comments-panel";
+import { setPageTitle } from "@/lib/page-title";
 
 // Lazy: `revision-preview.tsx` statically imports all three of
 // @wafflebase/sheets, @wafflebase/slides and @wafflebase/notes (it mounts
@@ -121,9 +122,11 @@ function BoardLayout({ documentId }: { documentId: string }) {
   });
 
   useEffect(() => {
-    document.title = documentData?.title
-      ? `${documentData.title} — Wafflebase`
-      : "Wafflebase";
+    setPageTitle(
+      documentData?.title
+        ? `${documentData.title} — Wafflebase`
+        : "Wafflebase",
+    );
   }, [documentData?.title]);
 
   const { data: workspaces = [] } = useQuery<Workspace[]>({
@@ -206,7 +209,7 @@ function BoardLayout({ documentId }: { documentId: string }) {
               />
             ),
             // Withheld during a preview, like comments.
-            chat: previewing ? null : <ChatPanelToggle />,
+            chat: previewing ? null : <ChatPanelToggle workspaceId={documentData?.workspaceId} />,
             share: <ShareDialog documentId={documentId} />,
             presence: (
               <UserPresence
