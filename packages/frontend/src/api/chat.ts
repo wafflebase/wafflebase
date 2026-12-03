@@ -91,6 +91,13 @@ export interface ChatMessageDto {
    * would 404.
    */
   reactions?: ChatReactionDto[];
+  /**
+   * The caller reported this message (docs/design/report-and-block.md): it
+   * collapses for them. Absent from a backend before reporting.
+   */
+  reportedByMe?: boolean;
+  /** The caller blocked this message's author: it collapses for them. */
+  authorBlocked?: boolean;
 }
 
 /** One emoji's reactions on a message, as the caller sees them. */

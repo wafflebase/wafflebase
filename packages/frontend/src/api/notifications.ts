@@ -34,7 +34,12 @@ export type NotificationType =
   // failing (sent once per failure streak) or is turned off. No document;
   // `threadId` carries the webhook id, `preview` its name and the reason.
   | "webhook_failing"
-  | "webhook_disabled";
+  | "webhook_disabled"
+  // Report and Block (docs/design/report-and-block.md). `content_reported`
+  // goes to workspace owners who can read the content and names no reporter;
+  // `content_report_queued` goes to the moderator allowlist.
+  | "content_reported"
+  | "content_report_queued";
 
 export interface Notification {
   id: string;

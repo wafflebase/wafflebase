@@ -29,6 +29,7 @@ import { DemoResetModule } from './demo-reset/demo-reset.module';
 import { ChatModule } from './chat/chat.module';
 import { WebhookModule } from './webhook/webhook.module';
 import { BotModule } from './bot/bot.module';
+import { ModerationModule } from './moderation/moderation.module';
 
 @Module({
   imports: [
@@ -131,6 +132,7 @@ import { BotModule } from './bot/bot.module';
     ChatModule,
     WebhookModule,
     BotModule,
+    ModerationModule,
     // Wires the SDK that `instrument.ts` already initialized into Nest's
     // lifecycle, so spans carry the handler that produced them. A no-op when
     // no `SENTRY_DSN` was configured — `Sentry.init` was never called, and the

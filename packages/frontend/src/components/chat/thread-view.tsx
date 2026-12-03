@@ -12,6 +12,7 @@ import { chatKeys, withPending } from "./chat-cache";
 import { Composer } from "./composer";
 import { groupMessages, lastOwnMessage } from "./group-messages";
 import { MessageGroupView } from "./message-item";
+import { useIsWorkspaceOwner } from "@/components/moderation/use-moderation";
 import { useReactToLastShortcut } from "./react-shortcut";
 import { useArrivalAnnouncement } from "./use-arrival-announcement";
 import { useFlashMessage } from "./use-flash-message";
@@ -61,6 +62,7 @@ export function ThreadView({
   const { data: channels } = useChannels(workspaceId);
   const channel = channels?.find((c) => c.id === channelId);
   const members = useMentionableMembers(workspaceId, channel, me?.id);
+  const canModerate = useIsWorkspaceOwner(workspaceId, me?.id);
   const addressedBots = dmBotIds(channel);
   const thread = useThreadMessages(workspaceId, channelId, rootId, targetSeq);
   const pending = usePendingMessages(channelId, rootId);
@@ -225,6 +227,7 @@ export function ThreadView({
     onRetry: retrySend,
     onDiscard: sender.discard,
     readOnly: !!channel?.archived,
+    canModerate,
   };
 
   const refreshFailed = !!thread.error && !!thread.data?.length;

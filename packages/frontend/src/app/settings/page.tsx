@@ -17,6 +17,7 @@ import {
   useDateFormat,
   type DateDisplayFormat,
 } from "@/lib/date-format-preference";
+import { BlockedUsersSection } from "./blocked-users-section";
 import { DeleteAccountSection } from "./delete-account-section";
 
 /**
@@ -85,6 +86,8 @@ export default function Settings() {
           </Select>
         </div>
       </section>
+
+      <BlockedUsersSection />
 
       <DeleteAccountSection />
     </div>

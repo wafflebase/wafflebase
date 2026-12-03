@@ -1,6 +1,16 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
+import { useParams } from "react-router-dom";
 import { Check, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
+
+import type { ReportReason } from "@/api/moderation";
+import { ReportDialog } from "@/components/moderation/report-dialog";
+import {
+  useBlockedIds,
+  useMyCommentReports,
+  useReportComment,
+} from "@/components/moderation/use-moderation";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -37,6 +47,20 @@ type Props<A extends CommentAnchor> = {
 };
 
 /**
+ * Report and Block for comments (docs/design/report-and-block.md): the
+ * comments the reader reported or whose author they blocked, and how to
+ * report one. Absent where there is no signed-in reader on a document route.
+ */
+type Moderation = {
+  reported: ReadonlySet<string>;
+  blocked: ReadonlySet<string>;
+  report: (
+    comment: Comment,
+    input: { reason: ReportReason; note?: string },
+  ) => Promise<void>;
+};
+
+/**
  * Render one thread: root comment, replies (indented), action controls
  * on hover, always-visible inline reply composer. Used inside the
  * popover and the side panel. Anchor-agnostic.
@@ -46,7 +70,36 @@ type Props<A extends CommentAnchor> = {
  * rest and brightens on hover or focus, and the reply box is always
  * present so a single click on a marker is enough to start typing.
  */
-export function CommentThreadCard<A extends CommentAnchor>({
+export function CommentThreadCard<A extends CommentAnchor>(props: Props<A>) {
+  // The document comes from the editor route (`/:type/:id`), so every
+  // comment surface gets Report without plumbing it through. Off without a
+  // signed-in reader, a document route, or a query client (a bare render).
+  const documentId = useParams().id;
+  const hasQueryClient = useContext(QueryClientContext) !== undefined;
+  if (documentId && hasQueryClient && props.currentUserId !== undefined) {
+    return <ModeratedThreadCard {...props} documentId={documentId} />;
+  }
+  return <ThreadCardView {...props} />;
+}
+
+function ModeratedThreadCard<A extends CommentAnchor>({
+  documentId,
+  ...props
+}: Props<A> & { documentId: string }) {
+  const reports = useMyCommentReports(documentId);
+  const blocked = useBlockedIds();
+  const report = useReportComment(documentId);
+  const moderation: Moderation = {
+    reported: reports.data ?? EMPTY,
+    blocked,
+    report: (comment, input) => report(comment, props.thread.id, input),
+  };
+  return <ThreadCardView {...props} moderation={moderation} />;
+}
+
+const EMPTY: ReadonlySet<string> = new Set();
+
+function ThreadCardView<A extends CommentAnchor>({
   thread,
   currentUserId,
   readOnly = false,
@@ -56,8 +109,11 @@ export function CommentThreadCard<A extends CommentAnchor>({
   onResolveToggle,
   onEdit,
   onDelete,
-}: Props<A>) {
+  moderation,
+}: Props<A> & { moderation?: Moderation }) {
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [reporting, setReporting] = useState<Comment | null>(null);
+  const [revealed, setRevealed] = useState<ReadonlySet<string>>(EMPTY);
   const [resolving, setResolving] = useState(false);
   const [rootComment, ...replyComments] = thread.comments;
 
@@ -92,6 +148,17 @@ export function CommentThreadCard<A extends CommentAnchor>({
       c.author.userId === currentUserId &&
       editingCommentId !== c.id;
     const isEditing = editingCommentId === c.id;
+    const mine =
+      currentUserId !== undefined && c.author.userId === currentUserId;
+    const canReport = !!moderation && !mine;
+    const collapsed: "reported" | "blocked" | null =
+      !moderation || revealed.has(c.id)
+        ? null
+        : moderation.reported.has(c.id)
+          ? "reported"
+          : moderation.blocked.has(c.author.userId)
+            ? "blocked"
+            : null;
 
     return (
       <div key={c.id} className="group flex flex-col gap-1">
@@ -121,7 +188,7 @@ export function CommentThreadCard<A extends CommentAnchor>({
               </Button>
             )}
 
-            {canEditOrDelete && (
+            {(canEditOrDelete || canReport) && !collapsed && (
               // Quiet at rest, full on hover or focus — but never hidden:
               // `visibility: hidden` would drop the trigger out of the Tab
               // order, and a fingertip has no hover to reveal it with, so a
@@ -140,18 +207,32 @@ export function CommentThreadCard<A extends CommentAnchor>({
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={() => setEditingCommentId(c.id)}>
-                      Edit
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      className="text-destructive focus:text-destructive"
-                      onClick={() => {
-                        void handleDelete(c.id);
-                      }}
-                    >
-                      Delete
-                    </DropdownMenuItem>
+                    {canEditOrDelete ? (
+                      <>
+                        <DropdownMenuItem
+                          onClick={() => setEditingCommentId(c.id)}
+                        >
+                          Edit
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          className="text-destructive focus:text-destructive"
+                          onClick={() => {
+                            void handleDelete(c.id);
+                          }}
+                        >
+                          Delete
+                        </DropdownMenuItem>
+                      </>
+                    ) : (
+                      <DropdownMenuItem
+                        // After the menu has closed, so its focus return
+                        // does not land behind the dialog.
+                        onSelect={() => setTimeout(() => setReporting(c))}
+                      >
+                        Report
+                      </DropdownMenuItem>
+                    )}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
@@ -172,6 +253,22 @@ export function CommentThreadCard<A extends CommentAnchor>({
             }}
             onCancel={() => setEditingCommentId(null)}
           />
+        ) : collapsed ? (
+          <p className="flex flex-wrap items-baseline gap-x-1.5 text-sm text-muted-foreground">
+            <span className="italic">
+              {collapsed === "reported"
+                ? "You reported this comment"
+                : "Comment from a blocked user"}
+            </span>
+            <span aria-hidden>·</span>
+            <button
+              type="button"
+              onClick={() => setRevealed((prev) => new Set([...prev, c.id]))}
+              className="rounded-sm font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
+            >
+              Show
+            </button>
+          </p>
         ) : (
           <CommentBody body={c.body} />
         )}
@@ -199,6 +296,14 @@ export function CommentThreadCard<A extends CommentAnchor>({
             members={members}
           />
         </div>
+      )}
+      {moderation && (
+        <ReportDialog
+          open={reporting !== null}
+          onOpenChange={(open) => !open && setReporting(null)}
+          noun="comment"
+          onSubmit={(input) => moderation.report(reporting!, input)}
+        />
       )}
     </article>
   );

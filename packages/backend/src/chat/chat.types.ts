@@ -88,6 +88,14 @@ export interface ChatMessageDto {
    * `deleted`. See `docs/design/chat-reactions.md`.
    */
   reactions: ChatReactionDto[];
+  /**
+   * The reader reported this message, so their client collapses it. A
+   * viewer preference, not access control: the body is still here, so
+   * "Show" needs no refetch. See `docs/design/report-and-block.md`.
+   */
+  reportedByMe: boolean;
+  /** The reader blocked this message's author; collapsed the same way. */
+  authorBlocked: boolean;
 }
 
 /** One emoji's reactions on a message, as the caller sees them. */
