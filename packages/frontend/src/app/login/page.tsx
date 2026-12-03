@@ -7,6 +7,7 @@ import { WaffleLogo } from "@/app/home/primitives/waffle-logo";
 import { RulerBackdrop } from "@/app/home/primitives/ruler-backdrop";
 import { ThemeToggle } from "@/app/home/primitives/theme-toggle";
 import { useBrandFonts } from "@/lib/brand-fonts";
+import { SITE_PAGES } from "@/app/home/site-pages";
 
 const GITHUB_URL = "https://github.com/wafflebase/wafflebase";
 
@@ -98,6 +99,18 @@ export default function LoginPage() {
             >
               Docs
             </a>
+            {/* Static pages, not routes — see `SITE_PAGES`. */}
+            {SITE_PAGES.map((page) => (
+              <span key={page.href}>
+                <span className="mx-2 opacity-50">·</span>
+                <a
+                  href={page.href}
+                  className="no-underline hover:text-[color:var(--wb-ink)] transition-colors"
+                >
+                  {page.label}
+                </a>
+              </span>
+            ))}
           </p>
         </div>
       </main>
