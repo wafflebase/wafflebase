@@ -70,7 +70,8 @@ answer. Everything that needs the Apple account is configuration, listed in
   `/auth/apple` link exactly like `/auth/github`.
 - **Account deletion.** `GET /users/me/deletion` (preview) and
   `DELETE /users/me { confirmation }`, reached from `/settings` in every
-  client.
+  client; the account menu's Account settings opens `/settings` from any
+  page (§6).
 
 ## Proposal Details
 
@@ -106,7 +107,9 @@ full-bleed, because iOS applies its own mask. App Store Connect rejects a
 - Collected data describes the official server, wafflebase.io, the app's
   default; a self-hosted server collects for its own operator. Declared,
   linked and for App Functionality: EmailAddress, Name, UserID (the
-  account), PhotosorVideos and OtherUserContent (documents and uploads).
+  account), PhotosorVideos and OtherUserContent (documents and uploads),
+  EmailsOrTextMessages (chat channels and direct messages) and DeviceID
+  (the APNs device token stored per user for push, §7).
   Unlinked: ProductInteraction for Analytics (Google Analytics when
   `VITE_GA_ID` is set); CrashData and PerformanceData for App Functionality
   (Sentry when `VITE_SENTRY_DSN` is set, `sendDefaultPii` false). Nothing is
@@ -117,6 +120,9 @@ full-bleed, because iOS applies its own mask. App Store Connect rejects a
   `fstat` and `lstat`, which Rust's `std::fs` calls (the download dedupe's
   `Path::exists`, `read_to_string`'s size hint for the server profile,
   `create_dir_all`), all inside the sandbox.
+- `lib.rs` pins every collected type with its linked flag and purpose, and
+  fails on an undeclared extra, so the manifest and the App Store Connect
+  labels (§9) change together.
 - Not declared, with reasons: system boot time (no `mach_absolute_time` or
   `systemUptime`; Rust's `Instant` uses `clock_gettime`, not on Apple's
   list), disk space (no `statfs`/`statvfs` or volume-capacity keys),
@@ -128,6 +134,14 @@ full-bleed, because iOS applies its own mask. App Store Connect rejects a
   dependency upgrades (the desktop README has the commands).
 - The push work (§8) adds the objc2 UIKit and UserNotifications bindings;
   the scan should be repeated on a release build before submission.
+
+- **Export compliance.** The app's only encryption is the OS's: TLS through
+  `reqwest`'s `native-tls` (Security.framework on iOS; no rustls, ring or
+  OpenSSL in the iOS dependency tree) and WebKit. `Info.plist` therefore
+  sets `ITSAppUsesNonExemptEncryption` to false, so App Store Connect does
+  not ask on every build. `project.yml` carries the same key, since
+  `tauri ios build` reruns XcodeGen, which rewrites the plist; a test pins
+  both. A dependency that brings its own cryptography reopens this answer.
 
 ### 4. A way back to the server picker
 
@@ -285,6 +299,11 @@ the shell explains why after the click rather than hiding the button.
   (`delete-account-section.tsx`): the dialog lists the workspaces to be
   deleted, left, or blocking (linked to `/w/:slug/settings#members`), then
   asks for the email, then does a full navigation to `/login`.
+- Finding it: inside a workspace the sidebar's Settings is the workspace's
+  (`/w/:slug/settings`), so the account menu (`nav-user.tsx`) has an
+  Account settings item that opens `/settings` (and closes the phone
+  sidebar sheet). Without it, deletion was reachable only by typing the
+  URL, which App Review reported under 5.1.1(v).
 
 #### Rules per workspace
 
@@ -510,10 +529,11 @@ crates, no Swift step). `lib.rs` calls `push::install` in `setup` and
 ### 9. Maintainer-only steps (Apple account)
 
 1. Register the App ID `io.wafflebase.app` under team `WRGGVTC2RN` with the
-   Push Notifications and Sign in with Apple capabilities; set the
-   development team (Tauri `bundle > iOS > developmentTeam` or
-   `APPLE_DEVELOPMENT_TEAM`) and create development and distribution
-   provisioning profiles.
+   Push Notifications and Sign in with Apple capabilities, and create
+   development and distribution provisioning profiles. The team is set in
+   `tauri.ios.conf.json` (`bundle > iOS > developmentTeam`), which the CLI
+   writes into the project as `DEVELOPMENT_TEAM`, so no
+   `APPLE_DEVELOPMENT_TEAM` is needed.
 2. Create an APNs auth key (.p8); set `APNS_KEY_ID`, `APNS_TEAM_ID`,
    `APNS_PRIVATE_KEY` on the deployment.
 3. Create a Services ID grouped with the App ID (`APPLE_SIGNIN_CLIENT_ID`),
@@ -525,7 +545,12 @@ crates, no Swift step). `lib.rs` calls `push::install` in `setup` and
    the new migrations on deploy.
 5. Build release iOS archives with `WAFFLEBASE_PUSH_ORIGINS` set if a
    server other than wafflebase.io should get push (§8).
-6. Export the release archive for App Store Connect (not `debugging`).
+6. Export the release archive for App Store Connect (not `debugging`):
+   bump the integer `bundle > iOS > bundleVersion` (`CFBundleVersion`) in
+   `tauri.ios.conf.json`, `project.yml` and `Info.plist`, run
+   `tauri ios build --export-method app-store-connect` (no
+   `--build-number`, which appends a fourth component to the version), and
+   upload the `.ipa` with Transporter (desktop README, iOS release).
 7. App Store Connect: app record, privacy labels matching §3 (drop
    ProductInteraction or CrashData/PerformanceData if wafflebase.io does not
    set `VITE_GA_ID` / `VITE_SENTRY_DSN`), EU DSA trader status, Korea

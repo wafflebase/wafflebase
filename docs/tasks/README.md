@@ -18,6 +18,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
+| app store review fixes (2026-12-03) | [20261203-app-store-review-fixes-todo.md](./active/20261203-app-store-review-fixes-todo.md) | [20261203-app-store-review-fixes-lessons.md](./active/20261203-app-store-review-fixes-lessons.md) |
 | chat presence impl (2026-12-03) | [20261203-chat-presence-impl-todo.md](./active/20261203-chat-presence-impl-todo.md) | [20261203-chat-presence-impl-lessons.md](./active/20261203-chat-presence-impl-lessons.md) |
 | chat reactions (2026-12-03) | [20261203-chat-reactions-todo.md](./active/20261203-chat-reactions-todo.md) | [20261203-chat-reactions-lessons.md](./active/20261203-chat-reactions-lessons.md) |
 | release v0.6.21 (2026-12-03) | [20261203-release-v0.6.21-todo.md](./active/20261203-release-v0.6.21-todo.md) | [20261203-release-v0.6.21-lessons.md](./active/20261203-release-v0.6.21-lessons.md) |
@@ -69,4 +70,4 @@ Track task-specific plan/review and lessons files using the active/archive layou
 - Archived task count: 690
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: chat presence impl (2026-12-03)
+Latest active task: app store review fixes (2026-12-03)

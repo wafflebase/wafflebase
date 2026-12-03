@@ -3,7 +3,9 @@
   "identifier": "io.wafflebase.app",
   "bundle": {
     "iOS": {
-      "minimumSystemVersion": "16.4"
+      "minimumSystemVersion": "16.4",
+      "developmentTeam": "WRGGVTC2RN",
+      "bundleVersion": "2"
     }
   },
   "plugins": {
