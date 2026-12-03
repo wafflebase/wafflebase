@@ -132,6 +132,20 @@ describe("Settings appearance", () => {
     });
   });
 
+  it("marks the current mode as checked", () => {
+    renderSettings({ theme: "dark" });
+    const mode = screen.getByRole("radiogroup", { name: "Mode" });
+
+    expect(within(mode).getByRole("radio", { name: "Dark" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(within(mode).getByRole("radio", { name: "Light" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+  });
+
   it.each([
     ["Light", "light"],
     ["Dark", "dark"],

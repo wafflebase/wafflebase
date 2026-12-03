@@ -187,14 +187,17 @@ export const LABEL_TEXT_DARK = '#1A1A1A';
  * needs AA must keep its backgrounds out of that band — the peer palettes
  * do, which their own tests assert.
  *
- * Accepts `#RRGGBB`, `oklch(...)` and `rgb()`/`rgba()` (alpha ignored). Any
- * other format returns white, the color the call sites used before, rather
- * than throwing mid-paint.
+ * Accepts opaque `#RRGGBB`, `oklch(...)` and `rgb()`/`rgba()`. A translucent
+ * color has no single luminance without the surface under it, so it — like
+ * any other format — returns white, the color the call sites used before,
+ * rather than throwing mid-paint.
  */
 export function readableTextColor(background: string): string {
   let bg: RGB;
   try {
-    bg = parseColor(background);
+    const { a, ...rgb } = parseRgba(background);
+    if (a < 1) return LABEL_TEXT_LIGHT;
+    bg = rgb;
   } catch {
     return LABEL_TEXT_LIGHT;
   }

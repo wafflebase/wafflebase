@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { isColorThemeId, type ColorThemeId } from "@wafflebase/core/tokens";
+import { isTheme, type Theme } from "@/lib/theme-mode";
 
-type Theme = "dark" | "light" | "system";
 type ResolvedTheme = "dark" | "light";
 
 type ThemeProviderProps = {
@@ -26,9 +26,6 @@ type ThemeProviderState = {
 const COLOR_THEME_STORAGE_KEY = "wb-color-theme";
 const DEFAULT_COLOR_THEME: ColorThemeId = "maple";
 
-function isTheme(value: unknown): value is Theme {
-  return value === "dark" || value === "light" || value === "system";
-}
 
 /**
  * `localStorage` is not merely empty in Safari private mode, with blocked
@@ -115,8 +112,14 @@ export function ThemeProvider({
   const [colorTheme, setColorThemeState] = useState<ColorThemeId>(() =>
     isIframe ? DEFAULT_COLOR_THEME : readStoredColorTheme(),
   );
-  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(
-    window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+  // From the chosen mode, not the OS alone: an explicit light/dark choice
+  // must hold on the first render too (the Settings previews read it).
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
+    theme === "system"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light"
+      : theme
   );
 
   useEffect(() => {

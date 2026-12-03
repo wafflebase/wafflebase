@@ -2,13 +2,12 @@ import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
+import { isTheme, type Theme } from "@/lib/theme-mode";
 import { toggleVariants } from "@/components/ui/toggle";
 import { cn } from "@/lib/utils";
 
-export type ThemeMode = "light" | "dark" | "system";
-
 const MODES: ReadonlyArray<{
-  value: ThemeMode;
+  value: Theme;
   label: string;
   Icon: ComponentType<{ className?: string }>;
 }> = [
@@ -17,13 +16,9 @@ const MODES: ReadonlyArray<{
   { value: "system", label: "System", Icon: MonitorIcon },
 ];
 
-function isThemeMode(value: string): value is ThemeMode {
-  return value === "light" || value === "dark" || value === "system";
-}
-
 type ModePickerProps = {
-  value: ThemeMode;
-  onValueChange: (mode: ThemeMode) => void;
+  value: Theme;
+  onValueChange: (mode: Theme) => void;
   "aria-labelledby"?: string;
 };
 
@@ -42,7 +37,7 @@ export function ModePicker({
     <RadioGroupPrimitive.Root
       value={value}
       onValueChange={(next) => {
-        if (isThemeMode(next)) onValueChange(next);
+        if (isTheme(next)) onValueChange(next);
       }}
       orientation="horizontal"
       aria-labelledby={labelledBy}

@@ -161,7 +161,10 @@ butter on a given fill misses contrast, the active text may step to
 Extend `contrast.test.ts` to loop over every theme × mode:
 
 - `sidebarForeground` on `sidebar` ≥ 4.5:1.
-- `sidebarMutedForeground` on `sidebar` and on `sidebarHover` ≥ 4.5:1.
+- `sidebarMutedForeground` on `sidebar` and on `sidebarHover` ≥ 4.5:1 —
+  except Maple light, which is today's zinc `mutedForeground` on `muted`
+  (4.39:1) and is pinned there rather than changed, since Maple must not
+  move.
 - `sidebarAccentForeground` on `sidebarAccent` composited over `sidebar`
   ≥ 4.5:1. `contrastRatio` parses only hex and oklch today, so add an
   `rgba`-over-opaque compositing helper in `contrast.ts`.
