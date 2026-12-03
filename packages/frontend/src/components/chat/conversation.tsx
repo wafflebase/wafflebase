@@ -20,6 +20,7 @@ import { useChatConnection } from './chat-connection';
 import { Composer } from './composer';
 import { dayLabel } from './format-time';
 import {
+  dropBareTombstones,
   groupMessages,
   lastOwnMessage,
   type MessageGroup,
@@ -201,12 +202,17 @@ export function Conversation({
   });
   const detached = view.detached;
   // While detached the log is the window; the tail keeps growing unseen.
-  const shown = view.rows ?? messages;
+  // A deleted message nothing hangs off is not drawn, unless a link names it.
+  const linkedId = request?.kind === 'message' ? request.messageId : null;
+  const shown = useMemo(
+    () => dropBareTombstones(view.rows ?? messages, linkedId),
+    [view.rows, messages, linkedId],
+  );
   const pending = usePendingMessages(channelId, null);
   const display = useMemo<ChatLine[]>(
     // Pending sends only ever sit at the tail.
-    () => (view.rows ? view.rows : withPending(messages, pending)),
-    [view.rows, messages, pending],
+    () => (view.rows ? shown : withPending(shown, pending)),
+    [view.rows, shown, pending],
   );
   const landing = view.landing;
   const landingKey = landing?.key ?? null;
@@ -496,6 +502,7 @@ export function Conversation({
   const roving = useRovingMessages(scrollRef, ids, {
     onActivate: openFromRow,
     onEscape: focusComposer,
+    onType: focusComposer,
   });
   useReactToLastShortcut(composerRef, scrollRef);
 

@@ -11,6 +11,22 @@ describe("MessageBody", () => {
     expect(chip).toHaveAttribute("data-mention-user-id", "2");
   });
 
+  it("draws a body of a few emoji and nothing else large", () => {
+    const { container, rerender } = render(<MessageBody body="🎉🎉" />);
+    expect(container.querySelector("[data-jumbomoji]")).not.toBeNull();
+    rerender(<MessageBody body="party 🎉" />);
+    expect(container.querySelector("[data-jumbomoji]")).toBeNull();
+  });
+
+  it("makes a person's mention a profile-card button inside a workspace", () => {
+    render(<MessageBody body="hi @[minji](2) and @[channel](!channel)" workspaceId="w1" />);
+    const chip = screen.getByRole("button", { name: "@minji" });
+    expect(chip).toHaveAttribute("data-mention-user-id", "2");
+    expect(chip).toHaveAttribute("aria-haspopup", "dialog");
+    // `@channel` names no one: it stays a chip.
+    expect(screen.queryByRole("button", { name: "@channel" })).toBeNull();
+  });
+
   it("links a bare URL without its trailing punctuation", () => {
     render(<MessageBody body="see https://example.test/a." />);
     const link = screen.getByRole("link");

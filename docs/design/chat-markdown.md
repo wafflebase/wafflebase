@@ -327,6 +327,16 @@ same reason the card navigates to the stored anchor, not the body's `?at=`,
 **Mentions inside code** are text: `` `@[kim](7)` `` shows exactly that,
 in mono. Code is verbatim.
 
+**Jumbomoji** (added 2026-12-03). A body that is one to three emoji and
+nothing else — one paragraph of plain text, no code, formatting, mention
+or link — draws at `text-[2rem] leading-10`, as Slack does; "(edited)"
+keeps its own `text-xs`. `jumbomojiCount` (core) decides it from the AST
+with a data-free Unicode-property regex (flags, keycaps, skin tones, tags
+and ZWJ sequences count as one emoji; a text-default character such as
+`©` counts only with U+FE0F), so the log loads no emoji dataset to size a
+body. Shortcodes still resolve at pick time only: a `:name:` typed and
+sent as text renders as that text.
+
 **Code block copy.** A copy button (icon `IconCopy`, `aria-label="Copy
 code"`, ghost, `size-7`) sits top-right inside each code block. On a fine
 pointer it appears on hover and `:focus-within`; on a coarse pointer it is

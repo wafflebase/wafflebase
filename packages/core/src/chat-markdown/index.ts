@@ -80,6 +80,37 @@ export function blocksPlainText(blocks: Block[]): string {
 }
 
 /**
+ * One drawn emoji: a flag (a regional-indicator pair), a keycap, or an
+ * emoji-presentation character (or a text-default one forced by U+FE0F)
+ * with its skin tone, tags and ZWJ-joined parts. Data-free, so the log
+ * needs no emoji dataset to size a body.
+ */
+const EMOJI_SEQUENCE =
+  '(?:\\p{Regional_Indicator}{2}|[#*0-9]\\uFE0F?\\u20E3|' +
+  '(?:\\p{Emoji_Presentation}|\\p{Extended_Pictographic}\\uFE0F)' +
+  '(?:\\p{Emoji_Modifier}|\\uFE0F|[\\u{E0020}-\\u{E007F}])*' +
+  '(?:\\u200D(?:\\p{Emoji_Presentation}|\\p{Extended_Pictographic})' +
+  '(?:\\p{Emoji_Modifier}|\\uFE0F)*)*)';
+const EMOJI_ONLY = new RegExp(`^(?:\\s*${EMOJI_SEQUENCE}){1,3}\\s*$`, 'u');
+const EMOJI_ONE = new RegExp(EMOJI_SEQUENCE, 'gu');
+
+/**
+ * How many emoji a body is when it is one to three emoji and nothing else —
+ * plain text in one paragraph, no code or formatting — and 0 otherwise.
+ * The log draws such a body large ("jumbomoji"), as Slack does.
+ */
+export function jumbomojiCount(blocks: Block[]): number {
+  if (blocks.length !== 1 || blocks[0].t !== 'para') return 0;
+  const inlines = blocks[0].c;
+  if (inlines.length === 0 || inlines.some((node) => node.t !== 'text')) {
+    return 0;
+  }
+  const text = inlineText(inlines);
+  if (!EMOJI_ONLY.test(text)) return 0;
+  return text.match(EMOJI_ONE)?.length ?? 0;
+}
+
+/**
  * Bell previews, screen-reader announcements, the phone actions sheet:
  * markers and escape backslashes gone, code kept without backticks,
  * mentions as `@name`, named links as their label, list items as `• ` /

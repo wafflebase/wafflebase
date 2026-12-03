@@ -10,7 +10,11 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { chatKeys, withPending } from "./chat-cache";
 import { Composer } from "./composer";
-import { groupMessages, lastOwnMessage } from "./group-messages";
+import {
+  dropBareTombstones,
+  groupMessages,
+  lastOwnMessage,
+} from "./group-messages";
 import { MessageGroupView } from "./message-item";
 import { useReactToLastShortcut } from "./react-shortcut";
 import { useArrivalAnnouncement } from "./use-arrival-announcement";
@@ -92,9 +96,14 @@ export function ThreadView({
     retry: false,
   });
   const root = cachedRoot ?? fetchedRoot ?? null;
+  // A deleted reply is not drawn, unless a link names it.
   const replies = useMemo(
-    () => (thread.data ?? []).filter((m) => m.id !== rootId),
-    [thread.data, rootId],
+    () =>
+      dropBareTombstones(
+        (thread.data ?? []).filter((m) => m.id !== rootId),
+        highlightMessageId,
+      ),
+    [thread.data, rootId, highlightMessageId],
   );
   const display = useMemo(
     () => withPending(replies, pending),
@@ -188,7 +197,7 @@ export function ThreadView({
     () => [...(root ? [root.id] : []), ...display.map((m) => m.id)],
     [root, display],
   );
-  const roving = useRovingMessages(scrollRef, ids);
+  const roving = useRovingMessages(scrollRef, ids, { onType: focusComposer });
   useReactToLastShortcut(composerRef, scrollRef);
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -252,9 +261,9 @@ export function ThreadView({
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-3"
       >
         {root ? (
-          // `pt-1` keeps the root's hover toolbar, which rides up over the
+          // `pt-2` keeps the root's hover toolbar, which rides up over the
           // row's top edge, inside the scroller instead of clipped by it.
-          <ol className="border-b pt-1 pb-2">
+          <ol className="border-b pt-2 pb-2">
             <MessageGroupView
               group={{ author: root.author, first: root, rest: [] }}
               {...host}

@@ -397,8 +397,8 @@ describe("Conversation", () => {
       channels = [unread(2)];
       renderConversation();
       const sep = await findDivider();
-      // Directly before m4's group.
-      expect(sep.nextElementSibling?.querySelector("#chat-message-m4")).not.toBeNull();
+      // Directly before m4, the first line of its group.
+      expect(sep.nextElementSibling?.id).toBe("chat-message-m4");
     });
 
     it("opens at the divider when it is out of view, without reading", async () => {
@@ -431,7 +431,7 @@ describe("Conversation", () => {
       channels = [channel({ lastSeq: 7, lastReadSeq: 7 })];
       act(() => setState({ messages: [...state.messages, msg(6), msg(7)] }));
       const sep = divider();
-      expect(sep?.nextElementSibling?.querySelector("#chat-message-m4")).not.toBeNull();
+      expect(sep?.nextElementSibling?.id).toBe("chat-message-m4");
     });
 
     it("draws no divider for a message that arrives while reading", async () => {
@@ -451,7 +451,7 @@ describe("Conversation", () => {
       // The catch-up brings in the two unread messages.
       act(() => setState({ messages: [1, 2, 3, 4, 5].map((s) => msg(s)) }));
       const sep = await findDivider();
-      expect(sep.nextElementSibling?.querySelector("#chat-message-m4")).not.toBeNull();
+      expect(sep.nextElementSibling?.id).toBe("chat-message-m4");
     });
   });
 

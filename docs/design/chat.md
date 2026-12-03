@@ -748,7 +748,12 @@ say:
   "Load older" read whole pages aloud. A separate polite region announces
   only others' messages arriving at the tail. Messages are one roving tab
   stop (↑/↓/Home/End, Enter opens the thread, Esc returns to the composer),
-  so each row's hover toolbar no longer sits in the tab order. ↑ in an empty
+  so each row's hover toolbar no longer sits in the tab order. Each message
+  is its own list item, named by its author and time and described by its
+  text. A focused row takes Slack's letter keys — R react, E edit, T
+  thread, Delete delete (the inline confirm opens on Cancel, and Esc goes
+  back to the row), C copy link — and any other character focuses the
+  composer and lands there (2026-12-03). ↑ in an empty
   composer edits the caller's last message; Esc closes an open thread and
   returns focus to its replies link; Alt+↑/↓ moves between channels
   (Alt+Shift for unread ones); Mod+K opens a channel switcher, owned by the
@@ -822,7 +827,11 @@ sections above:
 - **Thread bookkeeping.** Deleting a reply recounts the root's `replyCount`
   and `lastReplyAt`; replying to a deleted root is `409`. A thread reads
   back from its newest reply and loads older ones on demand ("Show earlier
-  replies") instead of dropping what is past ten pages.
+  replies") instead of dropping what is past ten pages. The log draws a
+  deleted message's "This message was deleted" only where it anchors
+  something — a root with replies, or the message a link landed on — and
+  drops the rest (`dropBareTombstones`, 2026-12-03); the row in its place
+  takes focus when the deleted one held it.
 - **Drafts are keyed by user** (`wafflebase:chat-draft:<userId>:<channelId>`),
   as pending sends are.
 - **`ChatDocumentRef` carries `channelId`** (no FK; the message cascade
