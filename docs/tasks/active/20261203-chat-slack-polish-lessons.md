@@ -42,3 +42,13 @@ Paired with [20261203-chat-slack-polish-todo.md](20261203-chat-slack-polish-todo
   Prettier gate and mixes quote styles; one `--write` on channel-list.tsx
   rewrote every line, which would have made the parallel bundles' merge a
   whole-file conflict. Format by hand there; Prettier is the backend's gate.
+- Self-review round 1: 3 of 6 lenses infra-failed (usage limit). Correctness
+  blocked on two composer upload losses — URLs computed from the DOM value
+  dropped all but the last of a batch, and an upload landing after the
+  conversation remounted wrote to storage under a live box; fixed test-first
+  by routing each URL to the box live for that draft (`liveDrafts`) through a
+  functional update. Also fixed: a failed DM bell read no longer 500s a
+  committed mark-read; DM bell rows skip bots. Deferred: Mark unread does not
+  reopen the folded `chat_dm` row; unread landing on a bare tombstone; sticky
+  day chip recomputed only on scroll; optimistic Mark unread on failure;
+  2-character search queries bypass the trigram index.

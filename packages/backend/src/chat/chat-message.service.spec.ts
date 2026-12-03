@@ -730,6 +730,12 @@ describe('ChatMessageService', () => {
       expect(notifications.readChatDm).toHaveBeenCalledWith(AUTHOR, 'c1');
     });
 
+    it('keeps a committed read when the DM row fails to clear', async () => {
+      const { service, notifications } = setup({ kind: 'dm' });
+      notifications.readChatDm.mockRejectedValueOnce(new Error('db down'));
+      await expect(service.markRead(AUTHOR, 'c1', 6)).resolves.toBeUndefined();
+    });
+
     it('has no DM row to clear in a channel', async () => {
       const { service, notifications } = setup({ kind: 'public' });
       await service.markRead(AUTHOR, 'c1', 6);

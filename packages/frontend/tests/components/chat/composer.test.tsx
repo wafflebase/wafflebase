@@ -673,6 +673,32 @@ describe("Composer", () => {
       expect(box()).toHaveValue("http://localhost:3000/f/doc-4 ");
     });
 
+    it("keeps every URL when uploads land together", async () => {
+      shareFile
+        .mockResolvedValueOnce("http://localhost:3000/f/a")
+        .mockResolvedValueOnce("http://localhost:3000/f/b");
+      render(<Composer channelId="c1" onSend={vi.fn()} workspaceId="ws" />);
+      paste({ files: [new File(["x"], "a.png"), new File(["y"], "b.png")] });
+      await vi.waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+      expect(box()).toHaveValue("http://localhost:3000/f/a http://localhost:3000/f/b ");
+    });
+
+    it("puts a URL in the box that took the draft's place", async () => {
+      let resolve!: (url: string) => void;
+      shareFile.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+      const view = render(
+        <Composer key="one" channelId="c1" userId={1} onSend={vi.fn()} workspaceId="ws" />,
+      );
+      type("see");
+      paste({ files: [new File(["x"], "a.png")] });
+      // The conversation remounts (same channel, a new box).
+      view.rerender(
+        <Composer key="two" channelId="c1" userId={1} onSend={vi.fn()} workspaceId="ws" />,
+      );
+      await act(async () => resolve("http://localhost:3000/f/doc-5"));
+      expect(box()).toHaveValue("see http://localhost:3000/f/doc-5 ");
+    });
+
     it("offers no upload without a workspace, and pastes files as usual", () => {
       render(<Composer channelId="c1" onSend={vi.fn()} />);
       expect(screen.queryByRole("button", { name: "Upload a file" })).toBeNull();

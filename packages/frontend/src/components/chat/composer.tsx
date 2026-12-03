@@ -57,6 +57,16 @@ const focusStore = {
   get: () => lastFocused,
 };
 
+/*
+ * The box that holds each draft now, by `user:channel`. A shared file's URL
+ * goes to whichever box holds its draft when the upload lands — the one it
+ * started in may have unmounted (the conversation remounted) — else into the
+ * stored draft.
+ */
+const liveDrafts = new Map<string, (url: string) => void>();
+const draftId = (userId: number | undefined, channelId: string) =>
+  `${userId ?? ""}:${channelId}`;
+
 interface ComposerProps {
   /** Keys the draft; a thread passes its own key so drafts stay apart. */
   channelId: string;
@@ -325,28 +335,44 @@ export function Composer({
   const hasFooterContent =
     !!disabledReason || tooLong || !!footer || uploading.length > 0;
 
-  // Where a shared file's URL goes: this box if it still holds the same
-  // draft, else that draft in storage (the reader moved on mid-upload).
-  const draftKey = useRef({ userId, channelId });
+  // A landed URL goes in at the caret while the box has focus, else at the
+  // end. Built on the latest body, so uploads landing together all keep
+  // theirs.
+  const insertShared = useCallback((url: string) => {
+    const ta = textareaRef.current;
+    const caret =
+      ta && ta === document.activeElement ? ta.selectionStart : null;
+    let placed: number | null = null;
+    setBody((prev) => {
+      const next = insertUrl(prev, Math.min(caret ?? prev.length, prev.length), url);
+      placed = next.caret;
+      return next.value;
+    });
+    if (caret !== null) {
+      requestAnimationFrame(() => {
+        if (placed !== null) ta?.setSelectionRange(placed, placed);
+      });
+    }
+  }, []);
   useEffect(() => {
-    draftKey.current = { userId, channelId };
-  }, [userId, channelId]);
+    const id = draftId(userId, channelId);
+    liveDrafts.set(id, insertShared);
+    return () => {
+      if (liveDrafts.get(id) === insertShared) liveDrafts.delete(id);
+    };
+  }, [userId, channelId, insertShared]);
   const canShare = !!workspaceId && !disabled;
   const share = (files: File[]) => {
     if (!workspaceId) return;
-    const target = { ...draftKey.current };
+    const target = { userId, channelId };
     for (const file of files) {
       const key = ++uploadSeq.current;
       setUploading((list) => [...list, { key, name: file.name }]);
       shareFile(workspaceId, file)
         .then((url) => {
-          const ta = textareaRef.current;
-          const here = draftKey.current;
-          if (ta && here.userId === target.userId && here.channelId === target.channelId) {
-            const at = ta === document.activeElement ? ta.selectionStart : ta.value.length;
-            const next = insertUrl(ta.value, at, url);
-            update(next.value);
-            requestAnimationFrame(() => ta.setSelectionRange(next.caret, next.caret));
+          const live = liveDrafts.get(draftId(target.userId, target.channelId));
+          if (live) {
+            live(url);
           } else {
             const text = draftStore.get(target.userId, target.channelId);
             draftStore.set(target.userId, target.channelId, insertUrl(text, text.length, url).value);

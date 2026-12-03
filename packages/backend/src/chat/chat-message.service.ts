@@ -725,7 +725,15 @@ export class ChatMessageService {
         AND m."channelId" = ${channelId}
         AND m."userId" = ${userId}`;
     if (channel.kind === 'dm') {
-      await this.notifications.readChatDm(userId, channelId);
+      // The read has committed; a bell that fails to follow must not
+      // answer 500 and have the client undo it.
+      try {
+        await this.notifications.readChatDm(userId, channelId);
+      } catch (err) {
+        this.logger.warn(
+          `chat dm bell read failed for ${channelId}: ${describeError(err)}`,
+        );
+      }
     }
   }
 

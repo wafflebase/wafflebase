@@ -638,6 +638,8 @@ export class NotificationService implements OnModuleInit, OnModuleDestroy {
       where: {
         channelId: input.channelId,
         userId: { notIn: unique([input.actorId, ...input.excludeUserIds]) },
+        // A bot reads its DMs through its inbox, not a bell.
+        user: { kind: 'person' },
       },
       select: { userId: true },
     });

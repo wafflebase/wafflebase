@@ -1008,7 +1008,12 @@ describe('NotificationService', () => {
 
       expect(result).toEqual({ created: 2 });
       expect(prisma.chatChannelMember.findMany).toHaveBeenCalledWith({
-        where: { channelId: 'dm-1', userId: { notIn: [1] } },
+        where: {
+          channelId: 'dm-1',
+          userId: { notIn: [1] },
+          // A bot reads its DMs through its inbox, not a bell.
+          user: { kind: 'person' },
+        },
         select: { userId: true },
       });
       expect(prisma.notification.upsert).toHaveBeenCalledTimes(2);
@@ -1054,7 +1059,11 @@ describe('NotificationService', () => {
       await service.createChatDm(dm({ excludeUserIds: [3] }));
 
       expect(prisma.chatChannelMember.findMany).toHaveBeenCalledWith({
-        where: { channelId: 'dm-1', userId: { notIn: [1, 3] } },
+        where: {
+          channelId: 'dm-1',
+          userId: { notIn: [1, 3] },
+          user: { kind: 'person' },
+        },
         select: { userId: true },
       });
     });
