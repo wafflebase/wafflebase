@@ -1,6 +1,5 @@
 import { useContext } from "react";
 import { ThemeProviderContext } from "@/components/theme-provider";
-import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -17,18 +16,17 @@ import {
   useDateFormat,
   type DateDisplayFormat,
 } from "@/lib/date-format-preference";
+import { ColorThemePicker } from "./color-theme-picker";
 import { DeleteAccountSection } from "./delete-account-section";
+import { ModePicker } from "./mode-picker";
 
 /**
  * Renders the application settings page.
  */
 export default function Settings() {
-  const { theme, setTheme } = useContext(ThemeProviderContext);
+  const { theme, resolvedTheme, setTheme, colorTheme, setColorTheme } =
+    useContext(ThemeProviderContext);
   const dateFormat = useDateFormat();
-
-  const handleThemeToggle = () => {
-    setTheme(theme === "dark" ? "light" : "dark");
-  };
 
   // Shown as the option's example so the choice is concrete: a week-old date
   // reads relatively as "7 days ago" and exactly as a same-year "Jul 25".
@@ -38,20 +36,39 @@ export default function Settings() {
     <div className="p-4 lg:p-6 max-w-2xl space-y-8">
       <section className="space-y-2">
         <h2 className="text-lg font-semibold">Appearance</h2>
-        <div className="flex items-center justify-between rounded-md border p-4">
-          <div>
-            <label htmlFor="theme-switch" className="text-sm font-medium">
-              Dark mode
-            </label>
-            <p className="text-xs text-muted-foreground">
-              Toggle between light and dark themes.
-            </p>
+        <div className="divide-y rounded-md border">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div>
+              <p id="mode-label" className="text-sm font-medium">
+                Mode
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Light, dark, or match your system.
+              </p>
+            </div>
+            <ModePicker
+              value={theme}
+              onValueChange={setTheme}
+              aria-labelledby="mode-label"
+            />
           </div>
-          <Switch
-            id="theme-switch"
-            checked={theme === "dark"}
-            onCheckedChange={handleThemeToggle}
-          />
+          <div className="space-y-3 p-4">
+            <div>
+              <p id="color-theme-label" className="text-sm font-medium">
+                Theme
+              </p>
+              <p id="color-theme-hint" className="text-xs text-muted-foreground">
+                Colors the sidebar and window frame. Editors follow the mode.
+              </p>
+            </div>
+            <ColorThemePicker
+              value={colorTheme}
+              onValueChange={setColorTheme}
+              mode={resolvedTheme}
+              aria-labelledby="color-theme-label"
+              aria-describedby="color-theme-hint"
+            />
+          </div>
         </div>
       </section>
 

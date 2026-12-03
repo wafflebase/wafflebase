@@ -89,6 +89,9 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-hover: var(--sidebar-hover);
+  --color-sidebar-muted-foreground: var(--sidebar-muted-foreground);
+  --color-sidebar-mark: var(--sidebar-mark);
   --color-type-sheet: var(--type-sheet);
   --color-type-doc: var(--type-doc);
   --color-type-note: var(--type-note);

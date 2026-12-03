@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
+import { isColorThemeId, type ColorThemeId } from "@wafflebase/core/tokens";
+import { isTheme, type Theme } from "@/lib/theme-mode";
 
-type Theme = "dark" | "light" | "system";
 type ResolvedTheme = "dark" | "light";
 
 type ThemeProviderProps = {
@@ -13,11 +14,18 @@ type ThemeProviderState = {
   theme: Theme;
   resolvedTheme: ResolvedTheme;
   setTheme: (theme: Theme) => void;
+  colorTheme: ColorThemeId;
+  setColorTheme: (colorTheme: ColorThemeId) => void;
 };
 
-function isTheme(value: unknown): value is Theme {
-  return value === "dark" || value === "light" || value === "system";
-}
+/**
+ * The color theme (docs/design/color-themes.md) lives under its own key,
+ * independent of the mode: every theme has a light and a dark variant.
+ * `index.html` reads the same key before first paint; keep the two in step.
+ */
+const COLOR_THEME_STORAGE_KEY = "wb-color-theme";
+const DEFAULT_COLOR_THEME: ColorThemeId = "maple";
+
 
 /**
  * `localStorage` is not merely empty in Safari private mode, with blocked
@@ -50,10 +58,34 @@ function writeStoredTheme(storageKey: string, theme: Theme): void {
   }
 }
 
+/**
+ * Same guards as `readStoredTheme`: the value reaches `setAttribute`, and an
+ * unknown id (a theme removed in a later build, or anything else on the
+ * origin) falls back to Maple rather than leaving the sidebar unstyled.
+ */
+function readStoredColorTheme(): ColorThemeId {
+  try {
+    const stored = localStorage.getItem(COLOR_THEME_STORAGE_KEY);
+    return isColorThemeId(stored) ? stored : DEFAULT_COLOR_THEME;
+  } catch {
+    return DEFAULT_COLOR_THEME;
+  }
+}
+
+function writeStoredColorTheme(colorTheme: ColorThemeId): void {
+  try {
+    localStorage.setItem(COLOR_THEME_STORAGE_KEY, colorTheme);
+  } catch {
+    // As `writeStoredTheme`: applies for this session only.
+  }
+}
+
 const initialState: ThemeProviderState = {
   theme: "system",
   resolvedTheme: "light",
   setTheme: () => null,
+  colorTheme: DEFAULT_COLOR_THEME,
+  setColorTheme: () => null,
 };
 
 export const ThemeProviderContext =
@@ -75,8 +107,19 @@ export function ThemeProvider({
     if (urlTheme === "light" || urlTheme === "dark") return urlTheme;
     return readStoredTheme(storageKey) ?? defaultTheme;
   });
-  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(
-    window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+  // Embeds (iframes driven by `?theme=` / postMessage) have no sidebar of
+  // their own and always render Maple, whatever the host page stored.
+  const [colorTheme, setColorThemeState] = useState<ColorThemeId>(() =>
+    isIframe ? DEFAULT_COLOR_THEME : readStoredColorTheme(),
+  );
+  // From the chosen mode, not the OS alone: an explicit light/dark choice
+  // must hold on the first render too (the Settings previews read it).
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
+    theme === "system"
+      ? window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light"
+      : theme
   );
 
   useEffect(() => {
@@ -100,6 +143,17 @@ export function ThemeProvider({
 
     setResolvedTheme(newResolvedTheme);
   }, [theme]);
+
+  useEffect(() => {
+    // Maple is the absence of the attribute, so `tokens.css` needs no block
+    // for it and the default cannot drift from `:root` / `.dark`.
+    const root = window.document.documentElement;
+    if (colorTheme === DEFAULT_COLOR_THEME) {
+      root.removeAttribute("data-color-theme");
+    } else {
+      root.setAttribute("data-color-theme", colorTheme);
+    }
+  }, [colorTheme]);
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
@@ -143,6 +197,12 @@ export function ThemeProvider({
         writeStoredTheme(storageKey, newTheme);
       }
       setThemeState(newTheme);
+    },
+    colorTheme,
+    setColorTheme: (newColorTheme: ColorThemeId) => {
+      if (isIframe) return;
+      writeStoredColorTheme(newColorTheme);
+      setColorThemeState(newColorTheme);
     },
   };
 

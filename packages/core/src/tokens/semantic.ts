@@ -104,14 +104,27 @@ type SemanticColorMap = {
   chart3: string;
   chart4: string;
   chart5: string;
+  /**
+   * The sidebar — the one surface a color theme may recolor (see
+   * `themes.ts`). These are Maple's values, the default theme.
+   */
   sidebar: string;
   sidebarForeground: string;
+  /** Secondary text inside the sidebar. Maple: `mutedForeground`. */
+  sidebarMutedForeground: string;
+  /** Menu-item hover fill. Maple: `muted`. */
+  sidebarHover: string;
   sidebarPrimary: string;
   sidebarPrimaryForeground: string;
   sidebarAccent: string;
   sidebarAccentForeground: string;
   sidebarBorder: string;
   sidebarRing: string;
+  /**
+   * The waffle mark and wordmark inside the sidebar. Maple: syrup for the
+   * mode (`--wb-syrup`); a theme uses syrup where it clears 3:1 on its fill.
+   */
+  sidebarMark: string;
   /**
    * Per-document-type identity hues (list icons, filter and create menus,
    * template cards) — Drive's convention of one recognisable color per type.
@@ -165,17 +178,22 @@ const light: SemanticColorMap = {
   chart3: 'oklch(0.58 0.10 185)',
   chart4: 'oklch(0.58 0.15 355)',
   chart5: 'oklch(0.64 0.12 95)',
-  // Sidebar chrome is intentionally neutral — brand colors should appear on
-  // interaction (active item, hover, focus ring), not on the surface itself.
-  // Editor tools feel more professional when the chrome is quiet.
+  // Maple, the default theme, keeps the sidebar neutral — brand colors
+  // appear on interaction (active item, focus ring), not on the surface, and
+  // editor tools feel more professional when the chrome is quiet. A color
+  // theme (`themes.ts`) may color the sidebar surface; it never moves the
+  // syrup and butter interaction signals.
   sidebar: 'oklch(0.985 0 0)',
   sidebarForeground: 'oklch(0.141 0.005 285.823)',
+  sidebarMutedForeground: 'oklch(0.552 0.016 285.938)', // = mutedForeground
+  sidebarHover: 'oklch(0.967 0.001 286.375)', // = muted
   sidebarPrimary: palette.syrupStrong,
   sidebarPrimaryForeground: '#FFFAF0',
   sidebarAccent: `rgba(${palette.butterRgb}, 0.30)`,
   sidebarAccentForeground: palette.syrupDeep,
   sidebarBorder: 'oklch(0.92 0.004 286.32)',
   sidebarRing: palette.syrup,
+  sidebarMark: palette.syrup,
   // Ratios on #ffffff.
   typeSheet: palette.leaf, // 4.91:1
   typeDoc: 'oklch(0.52 0.12 250)', // denim, 5.50:1
@@ -224,15 +242,18 @@ const dark: SemanticColorMap = {
   chart3: 'oklch(0.74 0.10 185)',
   chart4: 'oklch(0.72 0.13 355)',
   chart5: 'oklch(0.86 0.13 90)',
-  // Sidebar chrome is intentionally neutral — see light-mode comment.
+  // Maple keeps the sidebar neutral; themes may color it — see light mode.
   sidebar: 'oklch(0.205 0.006 285.885)',
   sidebarForeground: 'oklch(0.985 0 0)',
+  sidebarMutedForeground: 'oklch(0.705 0.015 286.067)', // = mutedForeground
+  sidebarHover: 'oklch(0.274 0.006 286.033)', // = muted
   sidebarPrimary: palette.syrupBright,
   sidebarPrimaryForeground: 'oklch(0.205 0.006 285.885)',
   sidebarAccent: `rgba(${palette.butterRgb}, 0.18)`,
   sidebarAccentForeground: palette.butter,
   sidebarBorder: 'oklch(1 0 0 / 10%)',
   sidebarRing: palette.syrupBright,
+  sidebarMark: palette.syrupBright,
   // Ratios on #09090b.
   typeSheet: palette.leafBright, // 9.76:1
   typeDoc: 'oklch(0.74 0.10 250)', // 8.68:1

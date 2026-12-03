@@ -34,8 +34,16 @@ describe('readableTextColor', () => {
   });
 
   it('falls back to white for a format it cannot parse', () => {
-    expect(readableTextColor('rgb(0, 0, 0)')).toBe(LABEL_TEXT_LIGHT);
+    // A white background: a parsed one would pick near-black text.
+    expect(readableTextColor('hsl(0, 0%, 100%)')).toBe(LABEL_TEXT_LIGHT);
     expect(readableTextColor('#fff')).toBe(LABEL_TEXT_LIGHT);
+  });
+
+  it('falls back to white for a translucent color, as before rgba parsed', () => {
+    // Opaque, rgb() white would pick near-black; with alpha it has no single
+    // luminance, so the pre-rgb() fallback holds.
+    expect(readableTextColor('rgb(255, 255, 255)')).toBe(LABEL_TEXT_DARK);
+    expect(readableTextColor('rgba(255, 255, 255, 0.5)')).toBe(LABEL_TEXT_LIGHT);
   });
 
   it('meets AA (4.5:1) on every peer color', () => {
