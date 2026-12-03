@@ -41,12 +41,16 @@ shapes where they fit:
   member's chat message in a channel they can read. That closes the open
   reports about it as actioned.
 
-Contact information (4) and the zero-tolerance clause belong to the Terms
-of Use and Support pages, which are written on another branch
-(`feat/legal-pages`). **The Terms must state that there is no tolerance for
-objectionable content or abusive users, and that reported content is
-reviewed and acted on within 24 hours.** This design depends on that text
-and does not change it.
+The policy side lives in the static site pages
+(`packages/frontend/public/`). `terms.html` § Acceptable use states zero
+tolerance for objectionable content and abusive users, lists what is
+prohibited (harassment, hate, sexual content, violence, spam, illegal
+content), and § Reporting and blocking promises review within 24 hours,
+removal of offending content and suspension of the accounts that post it.
+`privacy.html` § Reports and blocks says what a report records, who sees it
+and how long it is kept. `support.html` § Report content or block a user
+explains how, and gives `support@wafflebase.io` for urgent reports and as
+the contact information (4).
 
 ### Goals
 
@@ -269,8 +273,9 @@ report, so an unwatched queue is visible in the logs.
    them."
 4. **Settings → Blocked users** lists them, with Unblock.
 5. Comments in documents have **Report** in their "⋯" menu.
-6. The Terms of Use and Support pages (other branch) give the
-   zero-tolerance policy and the contact address.
+6. The Terms of Use, Privacy Policy and Support pages state the
+   zero-tolerance policy, what a report shares, how to report and block,
+   and the contact address.
 
 ### Risks and Mitigation
 
@@ -283,8 +288,7 @@ report, so an unwatched queue is visible in the logs.
 - **Retaliation against reporters.** The reporter is never shown to the
   reported user or to owners, only to moderators.
 - **Snapshot privacy.** A report copies DM text to the operator's
-  moderators. That is the point of a report, and the Privacy Policy
-  (other branch) must say that reported content is shared with
-  moderators.
+  moderators. That is the point of a report, and the Privacy Policy says
+  so, with how long the record is kept.
 - **Blocked user evades by leaving and rejoining.** The block is on the
   user id, not the membership, so it survives.

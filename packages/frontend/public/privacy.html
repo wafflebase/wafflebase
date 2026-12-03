@@ -179,6 +179,24 @@
         off in iOS Settings at any time.
       </p>
 
+      <h3 id="reports-and-blocks">Reports and blocks</h3>
+      <p>
+        When you report a chat message, direct message or comment, we store a
+        moderation record of it: a copy of its text as it was when you reported
+        it (including the text of a direct message), the reason you chose and any
+        note you added, your user ID, the user ID of its author, where it was
+        posted (workspace, channel or document) and when. When you block someone,
+        we store your user ID, theirs and when.
+      </p>
+      <p>
+        The record is shared with the Service's moderators, who see the text,
+        reason, note and both users, and use them only to review the report and
+        act on it. The owners of the workspace are notified that something was
+        reported, with the reason, and can open the message or comment itself if
+        they could already read it; they are not told who reported it. The author
+        is never told who reported them, or who blocked them.
+      </p>
+
       <h3>Share link view analytics</h3>
       <p>
         When someone opens a document through a share link, we record view events
@@ -226,7 +244,8 @@
           it to the people you share it with, and send the notifications you
           asked for;</li>
         <li>to show workspace owners share link analytics;</li>
-        <li>to keep the Service secure, prevent abuse, and fix errors;</li>
+        <li>to keep the Service secure, prevent abuse, review reported content
+          and fix errors;</li>
         <li>to understand, in aggregate, how the website is used.</li>
       </ul>
       <p>
@@ -241,6 +260,9 @@
         <li><strong>People you collaborate with.</strong> Members of your
           workspaces, and anyone with a share link you create, can see the content
           shared with them, together with your name and profile picture.</li>
+        <li><strong>Moderators and workspace owners</strong>, when you report
+          content, as described in
+          <a href="/privacy#reports-and-blocks">Reports and blocks</a>.</li>
         <li><strong>Sign-in providers</strong> (GitHub, Google, Apple), when you
           sign in, and Apple when we revoke Sign in with Apple access.</li>
         <li><strong>Apple Push Notification service</strong>, to deliver push
@@ -266,6 +288,13 @@
         <li>Notifications are kept until the account or workspace they belong to is
           deleted.</li>
         <li>Webhook delivery logs are deleted after 30 days.</li>
+        <li>Moderation records of reports are kept after the reported message or
+          comment is deleted, so a decision can be reviewed later. A record is
+          deleted when the account that filed it or the workspace it belongs to
+          is deleted; if the reported author deletes their account, the record
+          stays without their user ID. There is no other automatic purge.</li>
+        <li>A block is kept until you unblock the person, or either account is
+          deleted.</li>
         <li>Share link view events are kept for as long as the Service offers share
           link analytics.</li>
       </ul>

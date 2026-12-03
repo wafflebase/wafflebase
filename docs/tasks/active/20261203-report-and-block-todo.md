@@ -43,6 +43,15 @@ app (report, block, act on reports, contact info).
 - [x] `/admin/reports` moderator queue
 - [x] Tests: report dialog, collapse, menus, comment card, blocked users
 
+## Site pages (after #1230 merged)
+
+- [x] Merge origin/main
+- [x] `terms.html`: zero tolerance, prohibited content, reporting and
+      blocking, 24-hour review, removal and suspension
+- [x] `privacy.html`: what a report records, who sees it, retention
+- [x] `support.html`: how to report and block, urgent reports by email
+- [x] Design doc: the policy now lives in the site pages
+
 ## Verify
 
 - [x] `pnpm verify:fast`
