@@ -1,6 +1,5 @@
 import { useContext, useState } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
-import { useParams } from "react-router-dom";
 import { Check, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
@@ -11,6 +10,15 @@ import {
   useMyCommentReports,
   useReportComment,
 } from "@/components/moderation/use-moderation";
+import {
+  collapseReason,
+  useReveal,
+  type CollapseReason,
+} from "@/components/moderation/use-reveal";
+import {
+  useCommentDocument,
+  type CommentDocument,
+} from "../comment-document";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -49,7 +57,7 @@ type Props<A extends CommentAnchor> = {
 /**
  * Report and Block for comments (docs/design/report-and-block.md): the
  * comments the reader reported or whose author they blocked, and how to
- * report one. Absent where there is no signed-in reader on a document route.
+ * report one. Absent without a signed-in reader or a known document.
  */
 type Moderation = {
   reported: ReadonlySet<string>;
@@ -71,24 +79,29 @@ type Moderation = {
  * present so a single click on a marker is enough to start typing.
  */
 export function CommentThreadCard<A extends CommentAnchor>(props: Props<A>) {
-  // The document comes from the editor route (`/:type/:id`), so every
-  // comment surface gets Report without plumbing it through. Off without a
-  // signed-in reader, a document route, or a query client (a bare render).
-  const documentId = useParams().id;
+  // The document comes from the editor route (`/:type/:id`), or from the
+  // shared view, which provides it with its token (`CommentDocumentContext`),
+  // so every comment surface gets Report and Block without plumbing. Off
+  // without a query client (a bare render) or a signed-in reader: an
+  // anonymous share-link guest has a session-local `anon-…` id, no account
+  // to block from, and no session to report with.
+  const document = useCommentDocument();
   const hasQueryClient = useContext(QueryClientContext) !== undefined;
-  if (documentId && hasQueryClient && props.currentUserId !== undefined) {
-    return <ModeratedThreadCard {...props} documentId={documentId} />;
+  const signedIn =
+    props.currentUserId !== undefined && /^[1-9]\d*$/.test(props.currentUserId);
+  if (document && hasQueryClient && signedIn) {
+    return <ModeratedThreadCard {...props} document={document} />;
   }
   return <ThreadCardView {...props} />;
 }
 
 function ModeratedThreadCard<A extends CommentAnchor>({
-  documentId,
+  document,
   ...props
-}: Props<A> & { documentId: string }) {
-  const reports = useMyCommentReports(documentId);
+}: Props<A> & { document: CommentDocument }) {
+  const reports = useMyCommentReports(document.documentId);
   const blocked = useBlockedIds();
-  const report = useReportComment(documentId);
+  const report = useReportComment(document);
   const moderation: Moderation = {
     reported: reports.data ?? EMPTY,
     blocked,
@@ -113,7 +126,6 @@ function ThreadCardView<A extends CommentAnchor>({
 }: Props<A> & { moderation?: Moderation }) {
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [reporting, setReporting] = useState<Comment | null>(null);
-  const [revealed, setRevealed] = useState<ReadonlySet<string>>(EMPTY);
   const [resolving, setResolving] = useState(false);
   const [rootComment, ...replyComments] = thread.comments;
 
@@ -151,14 +163,12 @@ function ThreadCardView<A extends CommentAnchor>({
     const mine =
       currentUserId !== undefined && c.author.userId === currentUserId;
     const canReport = !!moderation && !mine;
-    const collapsed: "reported" | "blocked" | null =
-      !moderation || revealed.has(c.id)
-        ? null
-        : moderation.reported.has(c.id)
-          ? "reported"
-          : moderation.blocked.has(c.author.userId)
-            ? "blocked"
-            : null;
+    const reason = moderation
+      ? collapseReason(
+          moderation.reported.has(c.id),
+          moderation.blocked.has(c.author.userId),
+        )
+      : null;
 
     return (
       <div key={c.id} className="group flex flex-col gap-1">
@@ -188,7 +198,7 @@ function ThreadCardView<A extends CommentAnchor>({
               </Button>
             )}
 
-            {(canEditOrDelete || canReport) && !collapsed && (
+            {(canEditOrDelete || canReport) && (
               // Quiet at rest, full on hover or focus — but never hidden:
               // `visibility: hidden` would drop the trigger out of the Tab
               // order, and a fingertip has no hover to reveal it with, so a
@@ -253,24 +263,8 @@ function ThreadCardView<A extends CommentAnchor>({
             }}
             onCancel={() => setEditingCommentId(null)}
           />
-        ) : collapsed ? (
-          <p className="flex flex-wrap items-baseline gap-x-1.5 text-sm text-muted-foreground">
-            <span className="italic">
-              {collapsed === "reported"
-                ? "You reported this comment"
-                : "Comment from a blocked user"}
-            </span>
-            <span aria-hidden>·</span>
-            <button
-              type="button"
-              onClick={() => setRevealed((prev) => new Set([...prev, c.id]))}
-              className="rounded-sm font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
-            >
-              Show
-            </button>
-          </p>
         ) : (
-          <CommentBody body={c.body} />
+          <ModeratedCommentBody body={c.body} reason={reason} />
         )}
       </div>
     );
@@ -306,5 +300,38 @@ function ThreadCardView<A extends CommentAnchor>({
         />
       )}
     </article>
+  );
+}
+
+/**
+ * A comment's body, or one muted line in its place when the reader reported
+ * it or blocked its author. "Show" holds until that state changes
+ * (`useReveal`), so reporting a revealed comment collapses it again.
+ */
+function ModeratedCommentBody({
+  body,
+  reason,
+}: {
+  body: string;
+  reason: CollapseReason | null;
+}) {
+  const { collapsed, reveal } = useReveal(reason);
+  if (!collapsed) return <CommentBody body={body} />;
+  return (
+    <p className="flex flex-wrap items-baseline gap-x-1.5 text-sm text-muted-foreground">
+      <span className="italic">
+        {collapsed === "reported"
+          ? "You reported this comment"
+          : "Comment from a blocked user"}
+      </span>
+      <span aria-hidden>·</span>
+      <button
+        type="button"
+        onClick={reveal}
+        className="rounded-sm font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
+      >
+        Show
+      </button>
+    </p>
   );
 }

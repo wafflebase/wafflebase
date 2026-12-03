@@ -16,3 +16,15 @@ Paired with [20261203-report-and-block-todo.md](20261203-report-and-block-todo.m
 - `prisma migrate dev` names the folder by the current clock; rename it
   to the repo's `YYYYMMDDhhmmss` sequence and update `_prisma_migrations`
   in the scratch database so the next `migrate dev` does not see drift.
+- A policy page must promise only what the code can do. Check for an
+  admin path before writing "suspend" or "remove": there was none for
+  accounts or comments, so the Terms reserve the right to end access and
+  route comment reports to workspace owners.
+- Two writes that must agree (close the report, delete the message) belong
+  in one transaction, or the irreversible one goes first and closes the
+  other inside its own transaction.
+- A route-param lookup (`useParams().id`) misses every surface on another
+  route; `/shared/:token` needed the document id provided by context.
+- Pushing behind a 6-minute pre-push hook: GitHub drops the idle SSH
+  connection. Set `GIT_SSH_COMMAND="ssh -o ServerAliveInterval=30"` and
+  confirm with `git ls-remote`.

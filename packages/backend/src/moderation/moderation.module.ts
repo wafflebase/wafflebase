@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ChatModule } from '../chat/chat.module';
 import { PrismaService } from '../database/prisma.service';
 import { NotificationModule } from '../notification/notification.module';
+import { ShareLinkModule } from '../share-link/share-link.module';
 import { ContentReportService } from './content-report.service';
 import {
   ModerationController,
@@ -16,7 +17,7 @@ import { UserBlockService } from './user-block.service';
  * functions in `user-blocks.ts` — so the import runs one way.
  */
 @Module({
-  imports: [ChatModule, NotificationModule],
+  imports: [ChatModule, NotificationModule, ShareLinkModule],
   controllers: [ModerationController, UserBlockController],
   providers: [ContentReportService, UserBlockService, PrismaService],
 })

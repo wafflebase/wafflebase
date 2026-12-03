@@ -45,8 +45,12 @@ The policy side lives in the static site pages
 (`packages/frontend/public/`). `terms.html` § Acceptable use states zero
 tolerance for objectionable content and abusive users, lists what is
 prohibited (harassment, hate, sexual content, violence, spam, illegal
-content), and § Reporting and blocking promises review within 24 hours,
-removal of offending content and suspension of the accounts that post it.
+content), and § Reporting and blocking promises review within 24 hours and
+says what follows: a reported message is removed; a reported comment, which
+only its author can delete, goes to the workspace owners, who can remove its
+author from the workspace; and the operator may end a violator's access to
+the Service. There is no in-app account suspension, so the page does not
+promise one.
 `privacy.html` § Reports and blocks says what a report records, who sees it
 and how long it is kept. `support.html` § Report content or block a user
 explains how, and gives `support@wafflebase.io` for urgent reports and as
@@ -77,6 +81,9 @@ the contact information (4).
   Moderators are notified through the bell and APNs push, and every report
   is logged. An email adapter is a follow-up, and the queue is the system
   of record either way.
+- **Account suspension.** No admin path disables or deletes another user's
+  account. The Terms therefore promise removal of messages and reserve the
+  right to end access, rather than promising suspension.
 - **Moderator removal of a comment.** Comments live only in the Yorkie
   CRDT. Removing one from the queue needs the `/api/v1` comment
   controller's map-mutation helper moved somewhere the moderation module
@@ -159,9 +166,9 @@ model UserBlock {
 | Action | Who | Refusal |
 | --- | --- | --- |
 | Report a chat message | anyone who can read its channel; not its author | 404 when unreadable, 400 for your own |
-| Report a comment | a member of the document's workspace; not its author | 404 / 400 |
+| Report a comment | a member of the document's workspace, or a signed-in reader with a live share link to it (`shareToken`); not its author | 404 / 400 |
 | Block | anyone sharing a workspace with the target; not yourself | 404 / 400 |
-| Delete a message | its author; **or a workspace owner who can read the channel** | 404 |
+| Delete a message | its author (not in an archived channel); **or a workspace owner who can read the channel**, archived or not | 404 / 409 |
 | List / resolve reports | `WAFFLEBASE_MODERATOR_IDS` (falls back to `WAFFLEBASE_TEMPLATE_REVIEWER_IDS`) | 403 |
 
 The owner delete reuses chat's access rule: an owner cannot read a DM or a
@@ -173,12 +180,14 @@ report about such content reaches the moderators only.
 ```
 POST   /workspaces/:workspaceId/reports            report (10/min per user)
        { targetType, targetId, reason, note?,
-         documentId?, threadId?, snapshot?, authorId? }   // last four: comment only
+         documentId?, threadId?, snapshot?, authorId?,
+         shareToken? }                              // last five: comment only
        → { id, status }
 POST   /documents/:documentId/reports           the same, for a comment, from an
                                                  editor that knows only its document
 GET    /documents/:documentId/reports/mine
        → { targets: [{ targetType, targetId }] }   // the comments you reported there
+                                                   // (your own rows only, so no access check)
 GET    /users/me/blocks           → { blocks: [{ user, createdAt }] }
 PUT    /users/me/blocks/:userId   → 204 (idempotent, 30/min per user)
 DELETE /users/me/blocks/:userId   → 204 (idempotent)
@@ -189,7 +198,9 @@ POST   /admin/reports/:id { outcome: reviewed|actioned, note?, removeContent? }
 `removeContent` soft-deletes a reported chat message through the same path
 an author's delete takes. It clears the body, its document cards,
 reactions and the bell rows that quote it. It is refused for a comment (see
-Non-Goals).
+Non-Goals). The delete runs first and closes every open report about the
+message inside its own transaction, so a failed delete leaves the report
+open for a retry instead of marked actioned over a message still visible.
 
 `ChatMessageDto` gains two viewer-relative flags, filled in by `toDtos`
 with one query each per page, so every read path carries them:
@@ -255,7 +266,14 @@ report, so an unwatched queue is visible in the logs.
 - **Comment**: the "⋯" menu now appears on others' comments too, with
   "Report". Comments you reported, and comments by people you blocked,
   collapse the same way. The document id comes from the editor route
-  (`/:type/:id`), so all six comment surfaces get it without plumbing.
+  (`/:type/:id`), so all six comment surfaces get it without plumbing. A
+  share link (`/shared/:token`) has no `:id`, so the shared view provides
+  the document id and its token through `CommentDocumentContext`: blocks
+  apply there too, and a signed-in reader outside the workspace reports
+  with the token as proof of access. An anonymous guest has neither.
+- **"Show"** holds only for the state it was pressed in (`useReveal`):
+  reporting a revealed message, or blocking its author again, collapses it
+  again.
 - **Settings → Blocked users**: the list with Unblock. It is empty-stated
   and explains what blocking does.
 - **`/admin/reports`**: the moderators' queue. Each report shows its

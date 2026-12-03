@@ -678,21 +678,26 @@ export class ChatMessageService {
       message.channelId,
       workspaceIdOrSlug,
     );
-    if (message.authorId === userId) {
-      if (!canPost(ctx)) throw new ConflictException('Channel is archived');
+    const isAuthor = message.authorId === userId;
+    if (isAuthor && canPost(ctx)) {
       await this.softDelete(message, channel, null);
       return;
     }
+    // Owner authority before the author-only archive rule, so an owner can
+    // still remove their own message from an archived channel, as they can
+    // anyone else's there.
     const member = await this.prisma.workspaceMember.findUnique({
       where: {
         workspaceId_userId: { workspaceId: channel.workspaceId, userId },
       },
       select: { role: true },
     });
-    if (member?.role !== 'owner') {
-      throw new NotFoundException('Message not found');
+    if (member?.role === 'owner') {
+      await this.softDelete(message, channel, { moderatorId: userId });
+      return;
     }
-    await this.softDelete(message, channel, userId);
+    if (isAuthor) throw new ConflictException('Channel is archived');
+    throw new NotFoundException('Message not found');
   }
 
   /**
@@ -700,10 +705,16 @@ export class ChatMessageService {
    * (`/admin/reports`). Moderators belong to no workspace, so there is no
    * channel access to check: the moderator allowlist is the authority, and
    * the route's guard enforces it. False when the message is already gone.
+   *
+   * The delete and the closing of every open report about the message are
+   * one transaction (`softDelete`), so a failed delete leaves the reports
+   * open for a retry rather than closed over a message still visible.
+   * `note` is the moderator's resolution note for those reports.
    */
   async removeAsModerator(
     messageId: string,
     moderatorId: number,
+    note?: string | null,
   ): Promise<boolean> {
     const message = await this.prisma.chatMessage.findUnique({
       where: { id: messageId },
@@ -712,7 +723,7 @@ export class ChatMessageService {
     if (!message || message.deletedAt) return false;
     const { channel, ...row } = message;
     try {
-      await this.softDelete(row, channel, moderatorId);
+      await this.softDelete(row, channel, { moderatorId, note });
     } catch (err) {
       if (err instanceof NotFoundException) return false;
       throw err;
@@ -721,15 +732,16 @@ export class ChatMessageService {
   }
 
   /**
-   * The delete itself, for the author (`moderatorId` null) or a moderator.
-   * A moderator's delete also closes every open report about the message,
-   * inside the same transaction, so the queue never shows a removed message
-   * as still waiting.
+   * The delete itself, for the author (`moderation` null) or a moderator: a
+   * workspace owner or a queue moderator. A moderator's delete also closes
+   * every open report about the message, inside the same transaction, so the
+   * queue never shows a removed message as still waiting, and never a report
+   * closed over a message that is still there.
    */
   private async softDelete(
     message: ChatMessage,
     channel: ChatChannel,
-    moderatorId: number | null,
+    moderation: { moderatorId: number; note?: string | null } | null,
   ): Promise<void> {
     const messageId = message.id;
     await this.prisma.$transaction(async (tx) => {
@@ -740,7 +752,7 @@ export class ChatMessageService {
         data: { body: '', deletedAt: new Date() },
       });
       if (count === 0) throw new NotFoundException('Message not found');
-      if (moderatorId !== null) {
+      if (moderation !== null) {
         await tx.contentReport.updateMany({
           where: {
             targetType: 'chat_message',
@@ -749,9 +761,9 @@ export class ChatMessageService {
           },
           data: {
             status: 'actioned',
-            resolvedBy: moderatorId,
+            resolvedBy: moderation.moderatorId,
             resolvedAt: new Date(),
-            resolutionNote: 'Message deleted',
+            resolutionNote: moderation.note?.trim() || 'Message deleted',
           },
         });
       }

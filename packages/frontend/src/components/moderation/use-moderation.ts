@@ -19,6 +19,7 @@ import {
 import { chatKeys, messageCacheKeys } from "@/components/chat/chat-cache";
 import { useWorkspaceMembersQuery } from "@/components/comments/use-workspace-members";
 import type { Comment } from "@/types/comments";
+import type { CommentDocument } from "@/components/comments/comment-document";
 
 export const moderationKeys = {
   blocks: ["moderation", "blocks"] as const,
@@ -98,6 +99,14 @@ export function setChatAuthorBlocked(
           : old,
     );
   }
+  // Single messages held on their own (a deep-linked thread root).
+  queryClient.setQueriesData<ChatMessageDto>(
+    { queryKey: ["chat", "message"] },
+    (old) =>
+      old && !Array.isArray(old) && old.author?.id === userId
+        ? { ...old, authorBlocked: blocked }
+        : old,
+  );
 }
 
 /**
@@ -124,6 +133,12 @@ export function useReportMessage(workspaceId: string) {
         old?.map((m) => (m.id === message.id ? { ...m, reportedByMe: true } : m)),
       );
     }
+    // A thread opened from a deep link may hold its root on its own
+    // (`thread-view.tsx`); undefined when it is not cached, which is a no-op.
+    queryClient.setQueryData<ChatMessageDto>(
+      ["chat", "message", message.id],
+      (old) => (old ? { ...old, reportedByMe: true } : old),
+    );
   };
 }
 
@@ -131,16 +146,18 @@ export function useReportMessage(workspaceId: string) {
  * Report a comment; on success the document's reported set gains it, so it
  * collapses for the reporter at once.
  */
-export function useReportComment(documentId: string | undefined) {
+export function useReportComment(document: CommentDocument) {
   const queryClient = useQueryClient();
+  const { documentId, shareToken } = document;
   return async (
     comment: Comment,
     threadId: string,
     input: { reason: ReportReason; note?: string },
   ): Promise<void> => {
-    if (!documentId) return;
     const authorId = Number(comment.author.userId);
     await reportComment(documentId, {
+      // A share-link reader outside the workspace reports by the link.
+      ...(shareToken ? { shareToken } : {}),
       targetType: "comment",
       targetId: comment.id,
       threadId,

@@ -11,6 +11,7 @@ import { ChatMessageService } from '../chat/chat-message.service';
 import { PrismaService } from '../database/prisma.service';
 import { LIVE_DOCUMENT } from '../document/live-document';
 import { NotificationService } from '../notification/notification.service';
+import { ShareLinkService } from '../share-link/share-link.service';
 import {
   CONTENT_REPORT_REASON_LABELS,
   ContentReportOutcome,
@@ -91,6 +92,7 @@ export class ContentReportService {
     private readonly notifications: NotificationService,
     private readonly channels: ChatChannelService,
     private readonly messages: ChatMessageService,
+    private readonly shareLinks: ShareLinkService,
   ) {}
 
   /**
@@ -184,8 +186,10 @@ export class ContentReportService {
   /**
    * File a report about a comment. The comment lives only in the document's
    * CRDT, so its text and author are the reporter's word; what is checked is
-   * that the document is live and the reporter belongs to its workspace. A
-   * claimed author outside the workspace is dropped rather than trusted.
+   * that the document is live and the reporter can read it: a member of its
+   * workspace, or a signed-in reader holding a live share link to this very
+   * document (`shareToken`, from the `/shared/:token` page). A claimed author
+   * outside the workspace is dropped rather than trusted.
    */
   async reportComment(
     reporterId: number,
@@ -220,7 +224,10 @@ export class ContentReportService {
       select: { userId: true },
     });
     const memberIds = new Set(members.map((m) => m.userId));
-    if (!memberIds.has(reporterId)) {
+    if (
+      !memberIds.has(reporterId) &&
+      !(await this.holdsShareLink(dto.shareToken, document.id))
+    ) {
       throw new NotFoundException('Document not found');
     }
     if (dto.authorId === reporterId) {
@@ -365,23 +372,32 @@ export class ContentReportService {
     }
   }
 
+  /** Whether `token` is a live share link to `documentId`. */
+  private async holdsShareLink(
+    token: string | undefined,
+    documentId: string,
+  ): Promise<boolean> {
+    if (!token) return false;
+    try {
+      const link = await this.shareLinks.findByToken(token);
+      return link.documentId === documentId;
+    } catch {
+      // Unknown, expired or trashed: the same as no link at all.
+      return false;
+    }
+  }
+
   /**
-   * The comments the caller reported in one document, so the editor can
-   * hide them. Chat needs no such list: `reportedByMe` rides on each message.
+   * The comments the caller reported in one document, so every surface that
+   * shows its comments (an editor, or a share link) can hide them. Only the
+   * caller's own rows, so it needs no access check of its own: it can say
+   * nothing about a document the caller has not already reported in. Chat
+   * needs no such list: `reportedByMe` rides on each message.
    */
   async mine(
     reporterId: number,
     documentId: string,
   ): Promise<{ targets: Array<{ targetType: string; targetId: string }> }> {
-    const document = await this.prisma.document.findFirst({
-      where: {
-        id: documentId,
-        ...LIVE_DOCUMENT,
-        workspace: { members: { some: { userId: reporterId } } },
-      },
-      select: { id: true },
-    });
-    if (!document) throw new NotFoundException('Document not found');
     const rows = await this.prisma.contentReport.findMany({
       where: { reporterId, documentId, targetType: 'comment' },
       select: { targetType: true, targetId: true },
@@ -409,9 +425,17 @@ export class ContentReportService {
   }
 
   /**
-   * Close a report. `removeContent` also deletes a reported chat message,
-   * which closes every other open report about it as actioned. Closing a
-   * report that is no longer open is a 404, like the template queue's.
+   * Close a report. `removeContent` also deletes a reported chat message.
+   *
+   * With `removeContent` the delete goes first and closes this report, and
+   * every other open one about the message, inside the delete's own
+   * transaction (`ChatMessageService.removeAsModerator`). So a failed delete
+   * leaves the report open for a retry from the queue, never a report marked
+   * actioned over a message that is still visible. Only when the message was
+   * already gone is the report closed here.
+   *
+   * Closing a report that is no longer open is a 404, like the template
+   * queue's.
    */
   async resolve(
     reportId: string,
@@ -422,13 +446,24 @@ export class ContentReportService {
   ): Promise<{ resolved: true }> {
     const report = await this.prisma.contentReport.findUnique({
       where: { id: reportId },
-      select: { targetType: true, targetId: true },
+      select: { targetType: true, targetId: true, status: true },
     });
-    if (!report) throw new NotFoundException('Report not found');
+    if (!report || report.status !== 'open') {
+      throw new NotFoundException('Report not found');
+    }
     if (removeContent && report.targetType !== 'chat_message') {
       throw new BadRequestException(
         'Only a chat message can be removed from the queue; remove a comment in its document',
       );
+    }
+    const resolutionNote = note?.trim() || null;
+    if (removeContent) {
+      const removed = await this.messages.removeAsModerator(
+        report.targetId,
+        moderatorId,
+        resolutionNote,
+      );
+      if (removed) return { resolved: true };
     }
     const { count } = await this.prisma.contentReport.updateMany({
       where: { id: reportId, status: 'open' },
@@ -437,13 +472,10 @@ export class ContentReportService {
         resolvedBy: moderatorId,
         resolvedAt: new Date(),
         resolutionNote:
-          note?.trim() || (removeContent ? 'Message deleted' : null),
+          resolutionNote ?? (removeContent ? 'Message already deleted' : null),
       },
     });
     if (count === 0) throw new NotFoundException('Report not found');
-    if (removeContent) {
-      await this.messages.removeAsModerator(report.targetId, moderatorId);
-    }
     return { resolved: true };
   }
 }

@@ -69,6 +69,7 @@ import { useShortcodeAutocomplete } from "./use-shortcode-autocomplete";
 import { ROW_ATTR } from "./use-roving-messages";
 import { BlockDialog } from "@/components/moderation/block-dialog";
 import { ReportDialog } from "@/components/moderation/report-dialog";
+import { collapseReason, useReveal } from "@/components/moderation/use-reveal";
 import {
   useReportMessage,
   useSetBlocked,
@@ -186,15 +187,11 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
   const setBlocked = useSetBlocked();
   // A reported message, or one by somebody the reader blocked, collapses to
   // one line until they ask to see it.
-  const [revealed, setRevealed] = useState(false);
-  const collapsed: "reported" | "blocked" | null =
-    message.deleted || revealed
+  const { collapsed, reveal } = useReveal(
+    message.deleted
       ? null
-      : message.reportedByMe
-        ? "reported"
-        : message.authorBlocked
-          ? "blocked"
-          : null;
+      : collapseReason(!!message.reportedByMe, !!message.authorBlocked),
+  );
   const canReply =
     !!onOpenThread &&
     !message.threadRootId &&
@@ -373,7 +370,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
             <button
               type="button"
               tabIndex={tabIndex}
-              onClick={() => setRevealed(true)}
+              onClick={reveal}
               className="rounded-sm font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
             >
               Show

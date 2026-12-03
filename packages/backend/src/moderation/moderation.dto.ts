@@ -22,7 +22,7 @@ import {
 } from './moderation.constants';
 
 /**
- * A report of a chat message or a comment. The last four fields are for a
+ * A report of a chat message or a comment. The last five fields are for a
  * comment only: it lives in the document's CRDT, so the client names where
  * it is and what it said. A chat message is looked up by id instead, and
  * those fields are ignored for it.
@@ -63,6 +63,15 @@ export class ReportContentDto {
   @IsInt()
   @IsPositive()
   authorId?: number;
+
+  /**
+   * Comment only: the share link the reporter is reading the document
+   * through, when they are not a member of its workspace.
+   */
+  @IsOptional()
+  @IsString()
+  @Length(1, 200)
+  shareToken?: string;
 }
 
 export class ListReportsQueryDto {

@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CommentThreadCard } from "@/components/comments/components/CommentThreadCard";
+import { CommentDocumentContext } from "@/components/comments/comment-document";
 import { addReply, createThread } from "@/components/comments/thread";
 import type { CommentAnchor } from "@/types/comments";
 
@@ -142,5 +143,86 @@ describe("CommentThreadCard — Report", () => {
     renderCard();
     expect(await screen.findByText("Comment from a blocked user")).toBeInTheDocument();
     expect(screen.getByText("please stop")).toBeInTheDocument();
+  });
+});
+
+describe("CommentThreadCard on a share link", () => {
+  beforeEach(() => {
+    reportComment.mockClear();
+    fetchMyCommentReports.mockResolvedValue(new Set());
+    fetchBlocks.mockResolvedValue([
+      {
+        user: { id: 7, username: "mallory", photo: null },
+        createdAt: "2026-12-01T00:00:00.000Z",
+      },
+    ]);
+  });
+
+  /** `/shared/:token` names no `:id`; the shared view provides the document. */
+  function renderShared(currentUserId: string) {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const t = thread();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/shared/tok-1"]}>
+          <Routes>
+            <Route
+              path="/shared/:token"
+              element={
+                <CommentDocumentContext.Provider
+                  value={{ documentId: "doc-1", shareToken: "tok-1" }}
+                >
+                  <CommentThreadCard
+                    thread={t}
+                    currentUserId={currentUserId}
+                    onReply={vi.fn()}
+                    onResolveToggle={vi.fn()}
+                    onEdit={vi.fn()}
+                    onDelete={vi.fn()}
+                  />
+                </CommentDocumentContext.Provider>
+              }
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    return t;
+  }
+
+  it("collapses a blocked user's comment for a signed-in reader", async () => {
+    renderShared("1");
+    expect(await screen.findByText("Comment from a blocked user")).toBeInTheDocument();
+    expect(fetchMyCommentReports).toHaveBeenCalledWith("doc-1");
+  });
+
+  it("reports by the document id, with the token as proof of access", async () => {
+    const t = renderShared("1");
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: "More actions" })).toHaveLength(2),
+    );
+    openMenu(0);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Report" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "Spam" }));
+    fireEvent.click(screen.getByRole("button", { name: "Report" }));
+    await waitFor(() =>
+      expect(reportComment).toHaveBeenCalledWith(
+        "doc-1",
+        expect.objectContaining({
+          shareToken: "tok-1",
+          targetId: t.comments[0].id,
+        }),
+      ),
+    );
+  });
+
+  it("leaves an anonymous guest alone: no block list, no Report", async () => {
+    fetchBlocks.mockClear();
+    renderShared("anon-1234");
+    expect(screen.getByText("spam spam spam")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    expect(fetchBlocks).not.toHaveBeenCalled();
   });
 });

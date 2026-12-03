@@ -52,6 +52,8 @@ function setup(
     role?: 'owner' | 'member';
     /** The DM's other members, read by a post to a DM. */
     dmOthers?: number[];
+    /** The channel is archived. */
+    archived?: boolean;
   } = {},
 ) {
   const {
@@ -76,6 +78,7 @@ function setup(
     reported = [],
     role = 'member',
     dmOthers = [],
+    archived = false,
   } = opts;
   const channel = {
     id: 'c1',
@@ -86,7 +89,7 @@ function setup(
   };
   const ctx: AccessContext = {
     kind,
-    archived: false,
+    archived,
     isWorkspaceMember: true,
     isChannelMember: true,
   };
@@ -857,6 +860,45 @@ describe('ChatMessageService', () => {
         data: expect.objectContaining({
           status: 'actioned',
           resolvedBy: VIEWER,
+        }) as unknown,
+      });
+    });
+
+    it('lets an owner delete their own message in an archived channel', async () => {
+      const { service, tx } = setup({ role: 'owner', archived: true });
+      await service.remove(AUTHOR, 'm1');
+      expect(tx.chatMessage.updateMany).toHaveBeenCalledWith({
+        where: { id: 'm1', deletedAt: null },
+        data: { body: '', deletedAt: anyDate },
+      });
+    });
+
+    it('still refuses a plain author in an archived channel', async () => {
+      const { service, tx } = setup({ archived: true });
+      await expect(service.remove(AUTHOR, 'm1')).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(tx.chatMessage.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('closes the reports with the moderator note in the same transaction', async () => {
+      const { service, tx } = setup({
+        message: {
+          id: 'm1',
+          channelId: 'c1',
+          authorId: AUTHOR,
+          threadRootId: null,
+          deletedAt: null,
+          channel: { id: 'c1', workspaceId: 'w1', kind: 'public' },
+        },
+      });
+      await service.removeAsModerator('m1', 9, 'abusive');
+      expect(tx.contentReport.updateMany).toHaveBeenCalledWith({
+        where: { targetType: 'chat_message', targetId: 'm1', status: 'open' },
+        data: expect.objectContaining({
+          status: 'actioned',
+          resolvedBy: 9,
+          resolutionNote: 'abusive',
         }) as unknown,
       });
     });

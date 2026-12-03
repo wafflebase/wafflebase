@@ -267,10 +267,55 @@ describeDb('Report and Block HTTP integration', () => {
       expect(mine.body).toEqual({
         targets: [{ targetType: 'comment', targetId: 'cm-1' }],
       });
+      // Only your own reports, so a stranger learns nothing: an empty list.
       const outsider = await createUser();
-      await as(outsider)
+      const theirs = await as(outsider)
         .get(`/documents/${document.id}/reports/mine`)
+        .expect(200);
+      expect(theirs.body).toEqual({ targets: [] });
+    });
+
+    it('lets a signed-in share-link reader report a comment, and only with that link', async () => {
+      const { owner, bob, workspace } = await team();
+      const document = await prisma.document.create({
+        data: { title: 'Plan', authorID: owner.id, workspaceId: workspace.id },
+      });
+      const other = await prisma.document.create({
+        data: { title: 'Other', authorID: owner.id, workspaceId: workspace.id },
+      });
+      const link = await prisma.shareLink.create({
+        data: { documentId: document.id, createdBy: owner.id },
+      });
+      const otherLink = await prisma.shareLink.create({
+        data: { documentId: other.id, createdBy: owner.id },
+      });
+      const reader = await createUser();
+      const body = {
+        targetType: 'comment',
+        targetId: 'cm-9',
+        threadId: 't-9',
+        reason: 'harassment',
+        snapshot: 'go away',
+        authorId: bob.id,
+      };
+      await as(reader)
+        .post(`/documents/${document.id}/reports`)
+        .send(body)
         .expect(404);
+      await as(reader)
+        .post(`/documents/${document.id}/reports`)
+        .send({ ...body, shareToken: otherLink.token })
+        .expect(404);
+      await as(reader)
+        .post(`/documents/${document.id}/reports`)
+        .send({ ...body, shareToken: link.token })
+        .expect(201);
+      const mine = await as(reader)
+        .get(`/documents/${document.id}/reports/mine`)
+        .expect(200);
+      expect(mine.body).toEqual({
+        targets: [{ targetType: 'comment', targetId: 'cm-9' }],
+      });
     });
   });
 

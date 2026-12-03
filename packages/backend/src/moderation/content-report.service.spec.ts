@@ -7,6 +7,7 @@ import { PrismaService } from '../database/prisma.service';
 import { NotificationService } from '../notification/notification.service';
 import { ContentReportService } from './content-report.service';
 import { ReportContentDto } from './moderation.dto';
+import { ShareLinkService } from '../share-link/share-link.service';
 
 const REPORTER = 2;
 const AUTHOR = 3;
@@ -101,12 +102,22 @@ function setup(
       key === 'WAFFLEBASE_MODERATOR_IDS' ? moderators : undefined,
     ),
   };
+  const shareLinks = {
+    findByToken: jest.fn((token: string) =>
+      token === 'tok-d1'
+        ? Promise.resolve({ documentId: 'd1' })
+        : token === 'tok-d2'
+          ? Promise.resolve({ documentId: 'd2' })
+          : Promise.reject(new NotFoundException('Share link not found')),
+    ),
+  };
   const service = new ContentReportService(
     prisma as unknown as PrismaService,
     config as unknown as ConfigService,
     notifications as unknown as NotificationService,
     channels as unknown as ChatChannelService,
     messages as unknown as ChatMessageService,
+    shareLinks as unknown as ShareLinkService,
   );
   return { service, prisma, channels, notifications, messages };
 }
@@ -296,6 +307,31 @@ describe('ContentReportService.reportComment', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
+  it('accepts a signed-in reader holding a share link to the document', async () => {
+    const { service, prisma } = setup({ members: [AUTHOR] });
+    await service.reportComment(
+      REPORTER,
+      'd1',
+      commentReport({ shareToken: 'tok-d1' }),
+    );
+    expect(prisma.contentReport.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        reporterId: REPORTER,
+        documentId: 'd1',
+      }) as unknown,
+    });
+  });
+
+  it("is a 404 for a share link to another document, or one that doesn't resolve", async () => {
+    for (const shareToken of ['tok-d2', 'nope']) {
+      const { service, prisma } = setup({ members: [AUTHOR] });
+      await expect(
+        service.reportComment(REPORTER, 'd1', commentReport({ shareToken })),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.contentReport.create).not.toHaveBeenCalled();
+    }
+  });
+
   it('drops a claimed author outside the workspace', async () => {
     const { service, prisma } = setup({ members: [REPORTER] });
     await service.reportComment(REPORTER, 'd1', commentReport());
@@ -316,12 +352,15 @@ describe('ContentReportService.reportComment', () => {
 });
 
 describe('ContentReportService.resolve', () => {
+  const open = (targetType = 'chat_message', targetId = 'm1') => ({
+    targetType,
+    targetId,
+    status: 'open',
+  });
+
   it('closes an open report with the outcome', async () => {
     const { service, prisma, messages } = setup();
-    prisma.contentReport.findUnique.mockResolvedValue({
-      targetType: 'chat_message',
-      targetId: 'm1',
-    });
+    prisma.contentReport.findUnique.mockResolvedValue(open());
     await service.resolve('r1', 9, 'reviewed', 'fine');
     expect(prisma.contentReport.updateMany).toHaveBeenCalledWith({
       where: { id: 'r1', status: 'open' },
@@ -334,41 +373,60 @@ describe('ContentReportService.resolve', () => {
     expect(messages.removeAsModerator).not.toHaveBeenCalled();
   });
 
-  it('removes the message when asked, as actioned', async () => {
+  it('removes the message first; the delete itself closes the report', async () => {
     const { service, prisma, messages } = setup();
-    prisma.contentReport.findUnique.mockResolvedValue({
-      targetType: 'chat_message',
-      targetId: 'm1',
-    });
+    prisma.contentReport.findUnique.mockResolvedValue(open());
+    await service.resolve('r1', 9, 'reviewed', ' spam ', true);
+    expect(messages.removeAsModerator).toHaveBeenCalledWith('m1', 9, 'spam');
+    // Closed inside the delete's transaction, not by a second write here.
+    expect(prisma.contentReport.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('leaves the report open when the removal fails, so a retry works', async () => {
+    const { service, prisma, messages } = setup();
+    prisma.contentReport.findUnique.mockResolvedValue(open());
+    messages.removeAsModerator.mockRejectedValueOnce(new Error('lock timeout'));
+    await expect(
+      service.resolve('r1', 9, 'actioned', undefined, true),
+    ).rejects.toThrow('lock timeout');
+    expect(prisma.contentReport.updateMany).not.toHaveBeenCalled();
+
+    // The retry finds the report still open and finishes the job.
+    await service.resolve('r1', 9, 'actioned', undefined, true);
+    expect(messages.removeAsModerator).toHaveBeenCalledTimes(2);
+  });
+
+  it('closes the report as actioned when the message was already gone', async () => {
+    const { service, prisma, messages } = setup();
+    prisma.contentReport.findUnique.mockResolvedValue(open());
+    messages.removeAsModerator.mockResolvedValueOnce(false);
     await service.resolve('r1', 9, 'reviewed', undefined, true);
-    expect(prisma.contentReport.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ status: 'actioned' }) as unknown,
-      }),
-    );
-    expect(messages.removeAsModerator).toHaveBeenCalledWith('m1', 9);
+    expect(prisma.contentReport.updateMany).toHaveBeenCalledWith({
+      where: { id: 'r1', status: 'open' },
+      data: expect.objectContaining({
+        status: 'actioned',
+        resolutionNote: 'Message already deleted',
+      }) as unknown,
+    });
   });
 
   it('refuses removing a comment from the queue', async () => {
     const { service, prisma } = setup();
-    prisma.contentReport.findUnique.mockResolvedValue({
-      targetType: 'comment',
-      targetId: 'cm1',
-    });
+    prisma.contentReport.findUnique.mockResolvedValue(open('comment', 'cm1'));
     await expect(
       service.resolve('r1', 9, 'actioned', undefined, true),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('is a 404 for a report already closed', async () => {
-    const { service, prisma } = setup();
+  it('is a 404 for a report already closed, without touching the message', async () => {
+    const { service, prisma, messages } = setup();
     prisma.contentReport.findUnique.mockResolvedValue({
-      targetType: 'chat_message',
-      targetId: 'm1',
+      ...open(),
+      status: 'actioned',
     });
-    prisma.contentReport.updateMany.mockResolvedValue({ count: 0 });
-    await expect(service.resolve('r1', 9, 'reviewed')).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
+    await expect(
+      service.resolve('r1', 9, 'reviewed', undefined, true),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(messages.removeAsModerator).not.toHaveBeenCalled();
   });
 });

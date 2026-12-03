@@ -45,6 +45,8 @@ export interface ReportInput {
   threadId?: string;
   snapshot?: string;
   authorId?: number;
+  /** Comment only: the share link a non-member reads the document by. */
+  shareToken?: string;
 }
 
 function json(method: string, body: unknown): RequestInit {

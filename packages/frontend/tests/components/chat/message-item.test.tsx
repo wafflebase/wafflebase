@@ -443,6 +443,36 @@ describe("Report and Block on a message", () => {
     expect(screen.queryByText("Q4 planning starts Monday")).toBeNull();
   });
 
+  it("collapses again once a message I revealed is reported or re-blocked", () => {
+    const view = (m: ChatMessageDto) => (
+      <ol>
+        <MessageGroupView
+          group={{ author: m.author, first: m, rest: [] }}
+          workspaceId="w1"
+          me={2}
+        />
+      </ol>
+    );
+    const { rerender } = render(view(msg({ authorBlocked: true })), {
+      wrapper,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    expect(screen.getByText("Q4 planning starts Monday")).toBeInTheDocument();
+
+    // Reporting it now is the reader asking to see less of it.
+    rerender(view(msg({ authorBlocked: true, reportedByMe: true })));
+    expect(screen.getByText("You reported this message")).toBeInTheDocument();
+
+    // So is unblocking and blocking its author again.
+    rerender(view(msg()));
+    expect(screen.getByText("Q4 planning starts Monday")).toBeInTheDocument();
+    rerender(view(msg({ authorBlocked: true })));
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    rerender(view(msg()));
+    rerender(view(msg({ authorBlocked: true })));
+    expect(screen.getByText("Message from a blocked user")).toBeInTheDocument();
+  });
+
   it("does not collapse a deleted message", () => {
     renderLine(msg({ reportedByMe: true, deleted: true, body: "" }), 2);
     expect(screen.getByText("This message was deleted")).toBeInTheDocument();

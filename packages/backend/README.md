@@ -1100,8 +1100,8 @@ Users report chat messages and document comments, and block other users
 | Route | Who |
 | --- | --- |
 | `POST /workspaces/:workspaceId/reports` | Anyone who can read the message (chat) or is a member (comment) |
-| `POST /documents/:documentId/reports` | A member of the document's workspace (comments) |
-| `GET /documents/:documentId/reports/mine` | The same; the comments the caller reported, to hide them |
+| `POST /documents/:documentId/reports` | A member of the document's workspace, or a signed-in reader with `shareToken` for a live share link to it (comments) |
+| `GET /documents/:documentId/reports/mine` | Any signed-in user; only the comments they reported there, to hide them |
 | `GET /admin/reports?status=open` | `WAFFLEBASE_MODERATOR_IDS` |
 | `POST /admin/reports/:id` `{ outcome, note?, removeContent? }` | `WAFFLEBASE_MODERATOR_IDS` |
 | `GET /users/me/blocks`, `PUT`/`DELETE /users/me/blocks/:userId` | The caller |
