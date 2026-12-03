@@ -414,6 +414,77 @@ export class NotificationService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Somebody reported content in a workspace these owners can see
+   * (docs/design/report-and-block.md). The caller picks the recipients — the
+   * owners who can read the content, minus its author and the reporter.
+   *
+   * `actorId` is null on purpose: naming the reporter would let a reported
+   * member learn who reported them by asking an owner. The preview is the
+   * reason, never the reported text. A message rides like a chat mention
+   * (channel in `threadId`, message in `commentId`); a comment carries its
+   * document. Deduped per item, so ten reports of one message ping once.
+   */
+  async createContentReported(input: {
+    workspaceId: string;
+    recipientIds: number[];
+    target:
+      | { type: 'chat_message'; channelId: string; messageId: string }
+      | { type: 'comment'; documentId: string; commentId: string };
+    reasonLabel: string;
+  }): Promise<{ created: number }> {
+    const { target } = input;
+    const targetId =
+      target.type === 'chat_message' ? target.messageId : target.commentId;
+    return this.insert(
+      unique(input.recipientIds).map((recipientId) => ({
+        type: 'content_reported',
+        recipientId,
+        actorId: null,
+        workspaceId: input.workspaceId,
+        documentId: target.type === 'comment' ? target.documentId : null,
+        threadId: target.type === 'chat_message' ? target.channelId : null,
+        commentId: target.type === 'chat_message' ? target.messageId : null,
+        dedupeKey: `${target.type}:${targetId}:reported`,
+        preview: sanitizePreview(input.reasonLabel),
+      })),
+    );
+  }
+
+  /**
+   * A report is waiting in the moderators' queue. Addressed to the moderator
+   * allowlist, like `createTemplateReviewQueued` and for the same reason: the
+   * queue is a page nobody opens on their own, and Guideline 1.2 expects a
+   * report acted on within a day. Moderators receive the workspace name and,
+   * for a comment, the document title — the same deliberate widening
+   * `LIST_SELECT` describes for template reviewers. Deduped per report.
+   */
+  async createContentReportQueued(input: {
+    moderatorIds: number[];
+    reportId: string;
+    workspaceId: string;
+    documentId: string | null;
+    reporterId: number;
+    reasonLabel: string;
+  }): Promise<{ created: number }> {
+    return this.insert(
+      unique(input.moderatorIds)
+        // A moderator who reported it knows it is there.
+        .filter((id) => id !== input.reporterId)
+        .map((recipientId) => ({
+          type: 'content_report_queued',
+          recipientId,
+          actorId: null,
+          workspaceId: input.workspaceId,
+          documentId: input.documentId,
+          threadId: null,
+          commentId: null,
+          dedupeKey: `${input.reportId}:queued`,
+          preview: sanitizePreview(input.reasonLabel),
+        })),
+    );
+  }
+
+  /**
    * A chat message mentioned these users. Created server-side when the message
    * is posted: chat lives in Postgres, so unlike a comment there is no client
    * report to distrust.

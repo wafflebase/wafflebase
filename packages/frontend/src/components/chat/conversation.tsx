@@ -25,6 +25,7 @@ import {
   type MessageGroup,
 } from './group-messages';
 import { MessageGroupView } from './message-item';
+import { useIsWorkspaceOwner } from '@/components/moderation/use-moderation';
 import { useReactToLastShortcut } from './react-shortcut';
 import {
   countNewSince,
@@ -146,6 +147,7 @@ export function Conversation({
   const { data: channels } = useChannels(workspaceId);
   const channel = channels?.find((c) => c.id === channelId);
   const members = useMentionableMembers(workspaceId, channel, me?.id);
+  const canModerate = useIsWorkspaceOwner(workspaceId, me?.id);
   const addressedBots = dmBotIds(channel);
   const broadcast = useComposerBroadcast(workspaceId, channel, me?.id);
   const onType = useTypingSignal(workspaceId, channelId, null);
@@ -736,6 +738,7 @@ export function Conversation({
                       onRetry={retrySend}
                       onDiscard={sender.discard}
                       readOnly={!!channel?.archived}
+                      canModerate={canModerate}
                     />
                   </Fragment>
                 ))}

@@ -1,11 +1,28 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessageDto } from "@/api/chat";
 import { MessageGroupView } from "@/components/chat/message-item";
 
 const { editMutate } = vi.hoisted(() => ({ editMutate: vi.fn() }));
+const { reportChatMessage, blockUser } = vi.hoisted(() => ({
+  reportChatMessage: vi.fn(() => Promise.resolve({ id: "r1", status: "open" })),
+  blockUser: vi.fn(() => Promise.resolve()),
+}));
+vi.mock("@/api/moderation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/moderation")>()),
+  reportChatMessage,
+  blockUser,
+}));
+
 vi.mock("@/components/chat/use-chat", () => ({
   useDeleteMessage: () => ({ mutate: vi.fn(), isPending: false }),
   useEditMessage: () => ({ mutate: editMutate, isPending: false }),
@@ -45,7 +62,11 @@ function setPointer(coarse: boolean) {
   })) as unknown as typeof window.matchMedia;
 }
 
-function renderLine(message: ChatMessageDto, me = 1) {
+function renderLine(
+  message: ChatMessageDto,
+  me = 1,
+  extra: { canModerate?: boolean } = {},
+) {
   const onOpenThread = vi.fn();
   render(
     <ol>
@@ -54,6 +75,7 @@ function renderLine(message: ChatMessageDto, me = 1) {
         workspaceId="w1"
         me={me}
         onOpenThread={onOpenThread}
+        {...extra}
       />
     </ol>,
     { wrapper },
@@ -356,5 +378,140 @@ describe("MessageGroupView header", () => {
   it("does not label a person", () => {
     renderLine(msg());
     expect(screen.queryByText("Bot")).toBeNull();
+  });
+});
+
+describe("Report and Block on a message", () => {
+  beforeEach(() => {
+    setPointer(false);
+    reportChatMessage.mockClear();
+    blockUser.mockClear();
+  });
+
+  const openMenu = () => {
+    const trigger = screen.getByRole("button", { name: "More actions" });
+    for (const type of ["pointerdown", "pointerup", "click"]) {
+      fireEvent(
+        trigger,
+        new PointerEvent(type, { bubbles: true, cancelable: true, button: 0 }),
+      );
+    }
+  };
+
+  it("offers Report and Block on somebody else's message", async () => {
+    renderLine(msg(), 2);
+    openMenu();
+    expect(await screen.findByRole("menuitem", { name: "Report message" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Block hackerwins" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Delete message" })).toBeNull();
+  });
+
+  it("offers neither on my own", async () => {
+    renderLine(msg());
+    openMenu();
+    expect(await screen.findByRole("menuitem", { name: "Edit message" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Report message" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /Block/ })).toBeNull();
+  });
+
+  it("offers Unblock when the author is blocked and the message is shown", async () => {
+    renderLine(msg({ authorBlocked: true }), 2);
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    openMenu();
+    expect(await screen.findByRole("menuitem", { name: "Unblock hackerwins" })).toBeInTheDocument();
+  });
+
+  it("lets a workspace owner delete somebody else's message, without editing it", async () => {
+    renderLine(msg(), 2, { canModerate: true });
+    openMenu();
+    expect(await screen.findByRole("menuitem", { name: "Delete message" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Edit message" })).toBeNull();
+  });
+
+  it("collapses a message I reported until I ask to see it", () => {
+    renderLine(msg({ reportedByMe: true }), 2);
+    expect(screen.getByText("You reported this message")).toBeInTheDocument();
+    expect(screen.queryByText("Q4 planning starts Monday")).toBeNull();
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    expect(screen.getByText("Q4 planning starts Monday")).toBeInTheDocument();
+  });
+
+  it("collapses a message from a blocked user", () => {
+    renderLine(msg({ authorBlocked: true }), 2);
+    expect(screen.getByText("Message from a blocked user")).toBeInTheDocument();
+    expect(screen.queryByText("Q4 planning starts Monday")).toBeNull();
+  });
+
+  it("collapses again once a message I revealed is reported or re-blocked", () => {
+    const view = (m: ChatMessageDto) => (
+      <ol>
+        <MessageGroupView
+          group={{ author: m.author, first: m, rest: [] }}
+          workspaceId="w1"
+          me={2}
+        />
+      </ol>
+    );
+    const { rerender } = render(view(msg({ authorBlocked: true })), {
+      wrapper,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    expect(screen.getByText("Q4 planning starts Monday")).toBeInTheDocument();
+
+    // Reporting it now is the reader asking to see less of it.
+    rerender(view(msg({ authorBlocked: true, reportedByMe: true })));
+    expect(screen.getByText("You reported this message")).toBeInTheDocument();
+
+    // So is unblocking and blocking its author again.
+    rerender(view(msg()));
+    expect(screen.getByText("Q4 planning starts Monday")).toBeInTheDocument();
+    rerender(view(msg({ authorBlocked: true })));
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    rerender(view(msg()));
+    rerender(view(msg({ authorBlocked: true })));
+    expect(screen.getByText("Message from a blocked user")).toBeInTheDocument();
+  });
+
+  it("does not collapse a deleted message", () => {
+    renderLine(msg({ reportedByMe: true, deleted: true, body: "" }), 2);
+    expect(screen.getByText("This message was deleted")).toBeInTheDocument();
+    expect(screen.queryByText("You reported this message")).toBeNull();
+  });
+
+  it("reports through the dialog", async () => {
+    renderLine(msg(), 2);
+    openMenu();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Report message" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "Hate speech" }));
+    fireEvent.click(screen.getByRole("button", { name: "Report" }));
+    await waitFor(() =>
+      expect(reportChatMessage).toHaveBeenCalledWith("w1", {
+        targetType: "chat_message",
+        targetId: "m1",
+        reason: "hate",
+      }),
+    );
+  });
+
+  it("asks before blocking", async () => {
+    renderLine(msg(), 2);
+    openMenu();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Block hackerwins" }));
+    const dialog = await screen.findByRole("dialog", { name: "Block hackerwins?" });
+    expect(blockUser).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Block" }));
+    await waitFor(() => expect(blockUser).toHaveBeenCalledWith(1));
+  });
+});
+
+describe("Report and Block on a touch screen", () => {
+  beforeEach(() => setPointer(true));
+
+  it("puts Report and Block in the actions sheet", () => {
+    renderLine(msg(), 2);
+    fireEvent.click(screen.getByRole("button", { name: "Message actions" }));
+    expect(screen.getByRole("button", { name: "Report message" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Block hackerwins" })).toBeInTheDocument();
   });
 });

@@ -266,6 +266,15 @@ WAFFLEBASE_TEMPLATE_REVIEWER_IDS=       # Optional, comma-separated user ids
                                         # not a positive integer is dropped,
                                         # so a typo cannot grant review
                                         # authority to user 0.
+WAFFLEBASE_MODERATOR_IDS=               # Comma-separated user ids who work
+                                        # the content report queue
+                                        # (/admin/reports) and get a bell +
+                                        # push per report. Unset falls back
+                                        # to the template reviewers; empty
+                                        # everywhere means nobody, and every
+                                        # report logs an error. App Store
+                                        # Guideline 1.2 expects reports acted
+                                        # on within 24 hours.
 WAFFLEBASE_KAFKA_ADDRESSES=             # Optional, comma-separated Kafka
                                         # broker addresses for the view-event
                                         # analytics producer. Unset disables
@@ -1044,7 +1053,7 @@ one they are not in, any channel once they leave the workspace — answers
 | `POST` | `/workspaces/:wid/chat/channels/:cid/read` | `{ seq }` — never moves backwards, capped at the channel's last `seq` |
 | `GET` | `/workspaces/:wid/chat/messages/:mid` | One message (a bell deep link learns whether it is a thread reply) |
 | `PATCH` | `/workspaces/:wid/chat/messages/:mid` | Edit one's own message (`{ body }`) |
-| `DELETE` | `/workspaces/:wid/chat/messages/:mid` | Soft-delete one's own message: the row and its `seq` stay, the body is cleared |
+| `DELETE` | `/workspaces/:wid/chat/messages/:mid` | Soft-delete one's own message, or (a workspace owner) anyone's in a channel the owner can read: the row and its `seq` stay, the body is cleared |
 | `GET` | `/chat/stream` | Per-user SSE across every workspace: `ready`, `message`, `update`, `ping` |
 
 A post allocates the channel's next `seq` under its row lock inside the
@@ -1082,6 +1091,25 @@ threads and other cached channels. A missed event costs latency, never
 messages. The listener's connect and `LISTEN` are bounded at 10 s, so a
 database that accepts TCP and then stalls reaches the retry path instead of
 holding boot open.
+
+### Reports and blocks
+
+Users report chat messages and document comments, and block other users
+(`docs/design/report-and-block.md`, App Store Guideline 1.2).
+
+| Route | Who |
+| --- | --- |
+| `POST /workspaces/:workspaceId/reports` | Anyone who can read the message (chat) or is a member (comment) |
+| `POST /documents/:documentId/reports` | A member of the document's workspace, or a signed-in reader with `shareToken` for a live share link to it (comments) |
+| `GET /documents/:documentId/reports/mine` | Any signed-in user; only the comments they reported there, to hide them |
+| `GET /admin/reports?status=open` | `WAFFLEBASE_MODERATOR_IDS` |
+| `POST /admin/reports/:id` `{ outcome, note?, removeContent? }` | `WAFFLEBASE_MODERATOR_IDS` |
+| `GET /users/me/blocks`, `PUT`/`DELETE /users/me/blocks/:userId` | The caller |
+
+A report notifies the workspace owners who can read the content and every
+moderator, and logs a `warn` line. A deployment with no moderator logs an
+`error` per report instead. A workspace owner can delete any message in a
+channel they can read; that closes the open reports about it.
 
 ### Webhooks (`/workspaces/:workspaceId/webhooks`)
 

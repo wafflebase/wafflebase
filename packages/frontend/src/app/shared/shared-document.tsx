@@ -7,6 +7,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { lazyWithRetry } from "@/lib/lazy-with-retry";
 import { useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { CommentDocumentContext } from "@/components/comments/comment-document";
 import { YorkieProvider, useDocument } from "@yorkie-js/react";
 import { toast } from "sonner";
 import {
@@ -936,7 +937,31 @@ function useSharedImageTokenResolver(type: string, token?: string): void {
   }, [install, resolver]);
 }
 
+/**
+ * Names the shown document to every comment surface below, since this route
+ * has a share token and no `:id` (docs/design/report-and-block.md): a
+ * signed-in reader's blocks apply here too, and Report goes by the document
+ * id with the token as their proof of access, never the token as the id.
+ */
 function SharedDocumentInner({
+  resolved,
+  token,
+}: {
+  resolved: ResolvedShareLink;
+  token?: string;
+}) {
+  const commentDocument = useMemo(
+    () => ({ documentId: resolved.documentId, shareToken: token }),
+    [resolved.documentId, token],
+  );
+  return (
+    <CommentDocumentContext.Provider value={commentDocument}>
+      <SharedDocumentBody resolved={resolved} token={token} />
+    </CommentDocumentContext.Provider>
+  );
+}
+
+function SharedDocumentBody({
   resolved,
   token,
 }: {
@@ -957,7 +982,7 @@ function SharedDocumentInner({
   const anonUserId = useMemo(() => `anon-${crypto.randomUUID()}`, []);
 
   // Both viewer and editor share-link access count as a view; this mounts
-  // once per SharedDocumentInner render (all document types, including the
+  // once per SharedDocumentBody render (all document types, including the
   // early `pdf` return below), so exactly one session is recorded per visit.
   useViewAnalytics({ shareToken: token ?? "", enabled: Boolean(token) });
 

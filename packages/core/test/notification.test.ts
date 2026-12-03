@@ -245,3 +245,42 @@ describe('webhook notifications', () => {
     ).toBeNull();
   });
 });
+
+describe('content report notifications', () => {
+  const message = build({
+    type: 'content_reported',
+    actor: null,
+    document: null,
+    threadId: 'chan-1',
+    commentId: 'msg-1',
+  });
+
+  it('never names the reporter', () => {
+    expect(notificationSentence(message)).toBe(
+      'A message in Acme was reported',
+    );
+    expect(
+      notificationSentence(build({ type: 'content_reported', actor: null })),
+    ).toBe('A comment in Q3 Plan was reported');
+  });
+
+  it('opens a reported message in its channel', () => {
+    expect(notificationHref(message)).toBe(
+      '/w/ws-1/chat/chan-1?message=msg-1',
+    );
+  });
+
+  it('opens a reported comment in its document', () => {
+    expect(notificationHref(build({ type: 'content_reported' }))).toBe(
+      '/s/doc-1',
+    );
+  });
+
+  it('sends a moderator to the queue', () => {
+    const queued = build({ type: 'content_report_queued' });
+    expect(notificationSentence(queued)).toBe(
+      'A report is waiting in the moderation queue',
+    );
+    expect(notificationHref(queued)).toBe('/admin/reports');
+  });
+});

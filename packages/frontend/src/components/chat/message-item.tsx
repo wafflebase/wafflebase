@@ -6,8 +6,10 @@ import {
   type MouseEvent,
 } from "react";
 import {
+  IconBan,
   IconCopy,
   IconDots,
+  IconFlag,
   IconLink,
   IconMessageReply,
   IconMoodSmile,
@@ -65,6 +67,13 @@ import { useMentionAutocomplete } from "./use-mention-autocomplete";
 import { EmojiInsertButton } from "./emoji-insert-button";
 import { useShortcodeAutocomplete } from "./use-shortcode-autocomplete";
 import { ROW_ATTR } from "./use-roving-messages";
+import { BlockDialog } from "@/components/moderation/block-dialog";
+import { ReportDialog } from "@/components/moderation/report-dialog";
+import { collapseReason, useReveal } from "@/components/moderation/use-reveal";
+import {
+  useReportMessage,
+  useSetBlocked,
+} from "@/components/moderation/use-moderation";
 
 const UNKNOWN_AUTHOR = "Deleted user";
 
@@ -108,6 +117,11 @@ export interface LineHost {
   onDiscard?: (clientId: string) => void;
   /** The channel is archived: chips show, nothing new can be reacted. */
   readOnly?: boolean;
+  /**
+   * The reader is a workspace owner, who may delete anybody's message in a
+   * channel they can read (docs/design/report-and-block.md).
+   */
+  canModerate?: boolean;
 }
 
 interface GroupProps extends LineHost {
@@ -162,9 +176,29 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
   const local = message.localState;
   const mine = !!message.author && message.author.id === me;
   const canAct = mine && !message.deleted && !local;
+  // An owner deletes anybody's message; the server checks it again.
+  const canDelete =
+    (mine || !!host.canModerate) && !message.deleted && !local;
+  // Report and Block are for somebody else's message.
+  const other = !!message.author && !mine && !message.deleted && !local;
+  const [reporting, setReporting] = useState(false);
+  const [confirmingBlock, setConfirmingBlock] = useState(false);
+  const report = useReportMessage(workspaceId);
+  const setBlocked = useSetBlocked();
+  // A reported message, or one by somebody the reader blocked, collapses to
+  // one line until they ask to see it.
+  const { collapsed, reveal } = useReveal(
+    message.deleted
+      ? null
+      : collapseReason(!!message.reportedByMe, !!message.authorBlocked),
+  );
   const canReply =
-    !!onOpenThread && !message.threadRootId && !message.deleted && !local;
-  const hasActions = !message.deleted && !local;
+    !!onOpenThread &&
+    !message.threadRootId &&
+    !message.deleted &&
+    !local &&
+    !collapsed;
+  const hasActions = !message.deleted && !local && !collapsed;
   const mentionsMe = !message.deleted && mentionsUser(message.body, me);
   // The roving tab stop: only the active row, and the controls inside it,
   // are in the tab order. A host without one (a lone line) keeps them all.
@@ -184,6 +218,37 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
     setSheetOpen(true);
   }, touchActions);
   const authorName = author?.username ?? UNKNOWN_AUTHOR;
+  const toggleBlock = (blocked: boolean) =>
+    setBlocked.mutate(
+      { userId: message.author!.id, blocked },
+      {
+        onSuccess: () => {
+          setConfirmingBlock(false);
+          toast.success(
+            blocked ? `Blocked ${authorName}` : `Unblocked ${authorName}`,
+          );
+        },
+        onError: (err) =>
+          toast.error(
+            userFacingError(
+              err,
+              blocked
+                ? "Couldn't block them. Try again."
+                : "Couldn't unblock them. Try again.",
+            ),
+          ),
+      },
+    );
+  const moderationProps = other
+    ? {
+        onReport: () => setReporting(true),
+        blockLabel: message.authorBlocked
+          ? `Unblock ${authorName}`
+          : `Block ${authorName}`,
+        onBlock: () =>
+          message.authorBlocked ? toggleBlock(false) : setConfirmingBlock(true),
+      }
+    : {};
   const reactions = useLineReactions(message, workspaceId, !!host.readOnly);
   // A tap on the message itself, not on a link or button in it, selects the
   // row: focus lands on it and its "⋯" shows (`focus-within`).
@@ -294,6 +359,23 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
           <p className="text-sm italic text-muted-foreground">
             This message was deleted
           </p>
+        ) : collapsed ? (
+          <p className="flex flex-wrap items-baseline gap-x-1.5 text-sm text-muted-foreground">
+            <span className="italic">
+              {collapsed === "reported"
+                ? "You reported this message"
+                : "Message from a blocked user"}
+            </span>
+            <span aria-hidden>·</span>
+            <button
+              type="button"
+              tabIndex={tabIndex}
+              onClick={reveal}
+              className="rounded-sm font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
+            >
+              Show
+            </button>
+          </p>
         ) : (
           <div
             className={cn(
@@ -388,7 +470,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
             </Button>
           </div>
         )}
-        {mode === "view" && (
+        {mode === "view" && !collapsed && (
           <LineReactionChips
             r={reactions}
             message={message}
@@ -434,9 +516,26 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
           }}
           onReply={canReply ? () => onOpenThread!(message.id) : undefined}
           onEdit={canAct ? () => setMode("edit") : undefined}
-          onDelete={canAct ? () => setMode("confirm-delete") : undefined}
+          onDelete={canDelete ? () => setMode("confirm-delete") : undefined}
+          {...moderationProps}
           reactions={reactions}
         />
+      )}
+      {other && (
+        <>
+          <ReportDialog
+            open={reporting}
+            onOpenChange={setReporting}
+            noun="message"
+            onSubmit={(input) => report(message, input)}
+          />
+          <BlockDialog
+            name={confirmingBlock ? authorName : null}
+            pending={setBlocked.isPending}
+            onConfirm={() => toggleBlock(true)}
+            onCancel={() => setConfirmingBlock(false)}
+          />
+        </>
       )}
       <LineReactionPicker r={reactions} coarse={coarse} />
       {!coarse && mode === "view" && hasActions && (
@@ -512,13 +611,36 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
                   View reactions
                 </DropdownMenuItem>
               )}
-              {canAct && (
+              {other && (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => setMode("edit")}>
-                    <IconPencil />
-                    Edit message
+                  <DropdownMenuItem
+                    // After the menu has closed, or its focus return would
+                    // land behind the dialog as it opens.
+                    onSelect={() => setTimeout(() => setReporting(true))}
+                  >
+                    <IconFlag />
+                    Report message
                   </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      setTimeout(() => moderationProps.onBlock?.())
+                    }
+                  >
+                    <IconBan />
+                    {moderationProps.blockLabel}
+                  </DropdownMenuItem>
+                </>
+              )}
+              {canDelete && (
+                <>
+                  <DropdownMenuSeparator />
+                  {canAct && (
+                    <DropdownMenuItem onSelect={() => setMode("edit")}>
+                      <IconPencil />
+                      Edit message
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem
                     variant="destructive"
                     onSelect={() => setMode("confirm-delete")}
@@ -552,6 +674,10 @@ interface TouchActionsProps {
   onReply?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
+  /** Somebody else's message: report it, and block or unblock its author. */
+  onReport?: () => void;
+  onBlock?: () => void;
+  blockLabel?: string;
   reactions?: LineReactions;
 }
 
@@ -574,6 +700,9 @@ function TouchActions({
   onReply,
   onEdit,
   onDelete,
+  onReport,
+  onBlock,
+  blockLabel,
   reactions,
 }: TouchActionsProps) {
   // Edit focuses its textarea and Reply navigates; the sheet must not hand
@@ -671,6 +800,18 @@ function TouchActions({
             <button type="button" className={SHEET_ITEM} onClick={pick(onEdit)}>
               <IconPencil />
               Edit message
+            </button>
+          )}
+          {onReport && (
+            <button type="button" className={SHEET_ITEM} onClick={pick(() => setTimeout(onReport))}>
+              <IconFlag />
+              Report message
+            </button>
+          )}
+          {onBlock && (
+            <button type="button" className={SHEET_ITEM} onClick={pick(() => setTimeout(onBlock))}>
+              <IconBan />
+              {blockLabel}
             </button>
           )}
           {onDelete && (

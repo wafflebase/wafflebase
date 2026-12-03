@@ -95,6 +95,7 @@ vi.mock("@/api/chat", () => ({
 }));
 vi.mock("@/components/comments/use-workspace-members", () => ({
   useWorkspaceMembers: () => [],
+  useWorkspaceMembersQuery: () => ({ members: [], roles: undefined }),
 }));
 vi.mock("@/components/chat/use-mentionable-members", () => ({
   useMentionableMembers: () => [],

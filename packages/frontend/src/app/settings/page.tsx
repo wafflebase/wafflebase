@@ -16,6 +16,7 @@ import {
   useDateFormat,
   type DateDisplayFormat,
 } from "@/lib/date-format-preference";
+import { BlockedUsersSection } from "./blocked-users-section";
 import { ColorThemePicker } from "./color-theme-picker";
 import { DeleteAccountSection } from "./delete-account-section";
 import { ModePicker } from "./mode-picker";
@@ -102,6 +103,8 @@ export default function Settings() {
           </Select>
         </div>
       </section>
+
+      <BlockedUsersSection />
 
       <DeleteAccountSection />
     </div>
