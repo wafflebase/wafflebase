@@ -134,7 +134,7 @@ Hot files: `packages/backend/prisma/schema.prisma`, `packages/backend/src/chat/c
 - [x] Browser check desktop + phone; phone Before→After pairs
 - [x] /self-review, 3 rounds (bound); fixes logged in the lessons file
 - [x] verify:self: chunk cap 277 → 287 with a measured reason
-- [ ] PR
+- [x] PR #1235 — verify-self green; browser and integration lanes on CI
 
 ## Review
 
