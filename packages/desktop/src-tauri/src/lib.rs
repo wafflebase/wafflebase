@@ -1079,7 +1079,10 @@ mod tests {
             !build.is_empty() && build.bytes().all(|b| b.is_ascii_digit()),
             "{build:?} is not a plain integer"
         );
-        assert!(build.parse::<u32>().unwrap() >= 2, "0.6.21 was already uploaded");
+        assert!(
+            build.parse::<u32>().unwrap() >= 2,
+            "0.6.21 was already uploaded"
+        );
         let plist: String = include_str!("../gen/apple/wafflebase-desktop_iOS/Info.plist")
             .split_whitespace()
             .collect();
@@ -1099,7 +1102,9 @@ mod tests {
         assert_eq!(conf["bundle"]["iOS"]["developmentTeam"], "WRGGVTC2RN");
         let pbxproj = include_str!("../gen/apple/wafflebase-desktop.xcodeproj/project.pbxproj");
         assert_eq!(
-            pbxproj.matches("DEVELOPMENT_TEAM = \"WRGGVTC2RN\";").count(),
+            pbxproj
+                .matches("DEVELOPMENT_TEAM = \"WRGGVTC2RN\";")
+                .count(),
             2,
             "debug and release"
         );
