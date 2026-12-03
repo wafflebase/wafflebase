@@ -6,14 +6,15 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 692
+Total archived tasks: 693
 
-## 2026/12 (5 tasks)
+## 2026/12 (6 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
 | chat slack polish (2026-12-03) | [20261203-chat-slack-polish-todo.md](./2026/12/20261203-chat-slack-polish-todo.md) | [20261203-chat-slack-polish-lessons.md](./2026/12/20261203-chat-slack-polish-lessons.md) |
 | color themes (2026-12-03) | [20261203-color-themes-todo.md](./2026/12/20261203-color-themes-todo.md) | [20261203-color-themes-lessons.md](./2026/12/20261203-color-themes-lessons.md) |
+| release v0.6.21 (2026-12-03) | [20261203-release-v0.6.21-todo.md](./2026/12/20261203-release-v0.6.21-todo.md) | [20261203-release-v0.6.21-lessons.md](./2026/12/20261203-release-v0.6.21-lessons.md) |
 | account deletion (2026-12-02) | [20261202-account-deletion-todo.md](./2026/12/20261202-account-deletion-todo.md) | [20261202-account-deletion-lessons.md](./2026/12/20261202-account-deletion-lessons.md) |
 | app store readiness (2026-12-02) | [20261202-app-store-readiness-todo.md](./2026/12/20261202-app-store-readiness-todo.md) | [20261202-app-store-readiness-lessons.md](./2026/12/20261202-app-store-readiness-lessons.md) |
 | chat gap designs (2026-12-02) | [20261202-chat-gap-designs-todo.md](./2026/12/20261202-chat-gap-designs-todo.md) | [20261202-chat-gap-designs-lessons.md](./2026/12/20261202-chat-gap-designs-lessons.md) |
