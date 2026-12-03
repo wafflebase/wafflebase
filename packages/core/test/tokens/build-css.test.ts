@@ -3,6 +3,7 @@ import { palette } from '../../src/tokens/palette';
 import { radius } from '../../src/tokens/radius';
 import { semantic } from '../../src/tokens/semantic';
 import { typography } from '../../src/tokens/typography';
+import { colorThemes } from '../../src/tokens/themes';
 import {
   renderTokensCss,
   renderTokensCssFrom,
@@ -41,6 +42,37 @@ describe('renderTokensCss', () => {
     expect(css).toMatch(/\.dark\s*\{[^}]*--background:\s*oklch\(0\.141/s);
     expect(css).toMatch(/\.dark\s*\{[^}]*--wb-bg:\s*#161615;/s);
     expect(css).toMatch(/\.dark\s*\{[^}]*--wb-syrup-deep:\s*#E08A3A;/s);
+  });
+
+  it('emits the new sidebar variables in :root and .dark', () => {
+    for (const name of ['--sidebar-hover', '--sidebar-muted-foreground', '--sidebar-mark']) {
+      expect(css.match(new RegExp(`^  ${name}:`, 'gm'))?.length).toBeGreaterThanOrEqual(2);
+    }
+    expect(css).toMatch(/:root\s*\{[^}]*--sidebar-mark:\s*#B8651A;/s);
+    expect(css).toMatch(/\.dark\s*\{[^}]*--sidebar-mark:\s*#E08A3A;/s);
+  });
+
+  it('emits a light and a dark block for every non-Maple color theme', () => {
+    for (const t of colorThemes) {
+      const light = css.match(
+        new RegExp(`^\\[data-color-theme="${t.id}"\\] \\{([^}]*)\\}`, 'm'),
+      );
+      const dark = css.match(
+        new RegExp(`^\\.dark\\[data-color-theme="${t.id}"\\] \\{([^}]*)\\}`, 'm'),
+      );
+      if (t.id === 'maple') {
+        expect(light).toBeNull();
+        expect(dark).toBeNull();
+        continue;
+      }
+      expect(light?.[1]).toContain(`--sidebar: ${t.light.sidebar};`);
+      expect(dark?.[1]).toContain(`--sidebar: ${t.dark.sidebar};`);
+      // All eleven sidebar variables, nothing else.
+      expect(light?.[1].match(/^  --/gm)?.length).toBe(11);
+      expect(dark?.[1].match(/^  --/gm)?.length).toBe(11);
+    }
+    // Theme blocks follow `.dark`, so equal-specificity `:root` loses to them.
+    expect(css.indexOf('[data-color-theme=')).toBeGreaterThan(css.indexOf('.dark {'));
   });
 
   it('preserves the terminal palette as a constant across both modes', () => {
