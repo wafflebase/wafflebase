@@ -26,8 +26,8 @@ export interface LineReactions {
   setReactorsFor: (emoji: string | null) => void;
   /** Spread on the row: the R key, the composer's Mod+Shift+\ route. */
   rowProps: {
-    ref: (el: HTMLDivElement | null) => void;
-    onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => void;
+    ref: (el: HTMLElement | null) => void;
+    onKeyDown: (e: KeyboardEvent<HTMLElement>) => void;
     [CAN_REACT_ATTR]?: '';
   };
 }
@@ -46,7 +46,7 @@ export function useLineReactions(
   const recents = useEmojiRecents(supported).data ?? [];
   const [pickerOpen, setPickerOpen] = useState(false);
   const [reactorsFor, setReactorsFor] = useState<string | null>(null);
-  const [row, setRow] = useState<HTMLDivElement | null>(null);
+  const [row, setRow] = useState<HTMLElement | null>(null);
   // Only a chip that appears while the reader watches animates in; opening
   // a channel does not set every chip on it moving.
   const [initial] = useState(

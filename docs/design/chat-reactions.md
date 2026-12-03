@@ -723,7 +723,8 @@ The reasons to sequence it last:
 
 Out of scope even then: rendering `:shortcode:` text at display time, and
 "jumbomoji" (enlarging an emoji-only message), which belongs to the
-markdown doc's rendering rules if anywhere.
+markdown doc's rendering rules if anywhere — where it landed on
+2026-12-03 (chat-markdown.md § Rendering).
 
 ### Interactions with sibling designs
 

@@ -14,6 +14,7 @@ import {
 import { DOCUMENT_ROUTE_LETTERS } from "@wafflebase/core/document-link";
 import {
   blocksLinks,
+  jumbomojiCount,
   parseChatMarkdown,
   type Block,
   type Inline,
@@ -27,6 +28,7 @@ import { cn } from "@/lib/utils";
 import { useOpenChatLink } from "./chat-link-context";
 import { parseChatMessageLink } from "./message-links";
 import { CodeBlock } from "./code-block";
+import { ProfileCard } from "./profile-card";
 import {
   anchorLabel,
   buildDocumentPath,
@@ -68,17 +70,25 @@ function isSameOrigin(url: string): boolean {
 /**
  * A link to a page of this app: the router navigates to it in place, as a
  * link in the sidebar would, instead of opening a second copy of the app.
- * Modified clicks (a new tab on purpose) are left to the browser.
+ * Modified clicks (a new tab on purpose) are left to the browser. Needs a
+ * router; the log's timestamps use it too, for their message's own link.
  */
-function InAppLink({
+export function InAppLink({
   url,
   tabIndex,
   label,
+  title,
+  className = LINK_CLASS,
+  children,
 }: {
   url: string;
   tabIndex?: number;
   /** A named link's label, shown instead of the URL (then its tooltip). */
   label?: string;
+  title?: string;
+  className?: string;
+  /** Drawn instead of the label or URL. */
+  children?: ReactNode;
 }) {
   const navigate = useNavigate();
   const openChatLink = useOpenChatLink();
@@ -104,10 +114,10 @@ function InAppLink({
       href={url}
       onClick={onClick}
       tabIndex={tabIndex}
-      title={label === undefined ? undefined : url}
-      className={LINK_CLASS}
+      title={title ?? (label === undefined ? undefined : url)}
+      className={className}
     >
-      {label ?? url}
+      {children ?? label ?? url}
     </a>
   );
 }
@@ -216,11 +226,13 @@ function DocumentCard({
     { id: docRef.documentId, type: docRef.type },
     { chat: channelId, at: docRef.anchor },
   );
+  // Exactly the 20px line it sits on — an 18px line inside a 1px border —
+  // so a card mid-paragraph does not push its line apart from the others.
   const className =
-    "my-0.5 inline-flex max-w-full items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 align-middle text-sm text-foreground no-underline outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50";
+    "inline-flex max-w-full items-center gap-1 rounded-sm border border-border bg-background px-1.5 align-bottom text-sm leading-4.5 text-foreground no-underline outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50";
   const content = (
     <>
-      <Icon className={cn("size-4 shrink-0", color)} aria-hidden="true" />
+      <Icon className={cn("size-3.5 shrink-0", color)} aria-hidden="true" />
       <span className="min-w-0 truncate font-medium">{docRef.title}</span>
       {label && (
         <span className="min-w-0 truncate text-muted-foreground">
@@ -259,6 +271,9 @@ interface RenderContext {
   tabbable: boolean;
   refs: ReadonlyMap<string, ChatDocumentRefDto>;
   channelId?: string;
+  /** Set, a person's mention opens their profile card. */
+  workspaceId?: string;
+  me?: number;
   /**
    * Whether a mention token addresses the reader: their own id, or
    * `@channel` / `@here` when they are a member of the channel.
@@ -360,23 +375,48 @@ function renderInlines(
             {node.v}
           </code>
         );
-      case "mention":
+      case "mention": {
+        const props = {
+          "data-mention-user-id": node.userId,
+          "data-mention-self": ctx.isSelf(node.userId) || undefined,
+          title: node.username,
+          className: cn(
+            "rounded-sm px-0.5 font-medium",
+            ctx.isSelf(node.userId)
+              ? "bg-selected text-selected-foreground"
+              : "bg-muted text-foreground",
+          ),
+        };
+        const userId = Number(node.userId);
+        // A person's mention opens their card; `@channel` names no one.
+        if (!ctx.workspaceId || isBroadcastId(node.userId) || !userId) {
+          return (
+            <span key={key} {...props}>
+              @{node.username}
+            </span>
+          );
+        }
         return (
-          <span
+          <ProfileCard
             key={key}
-            data-mention-user-id={node.userId}
-            data-mention-self={ctx.isSelf(node.userId) || undefined}
-            title={node.username}
-            className={cn(
-              "rounded-sm px-0.5 font-medium",
-              ctx.isSelf(node.userId)
-                ? "bg-selected text-selected-foreground"
-                : "bg-muted text-foreground",
-            )}
+            workspaceId={ctx.workspaceId}
+            user={{ id: userId, username: node.username, photo: null }}
+            me={ctx.me}
           >
-            @{node.username}
-          </span>
+            <button
+              type="button"
+              tabIndex={ctx.tabIndex}
+              {...props}
+              className={cn(
+                props.className,
+                "outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              )}
+            >
+              @{node.username}
+            </button>
+          </ProfileCard>
         );
+      }
       case "link": {
         const card = cardFor(node.url, key, ctx);
         if (card) return card;
@@ -512,6 +552,8 @@ interface MessageBodyProps {
   refs?: ChatDocumentRefDto[];
   /** The channel a card's document should open its chat panel on. */
   channelId?: string;
+  /** The workspace whose people a mention's profile card shows. */
+  workspaceId?: string;
   /**
    * Trailing text such as "(edited)": inline at the end of the last
    * paragraph, or on its own line after a trailing block.
@@ -540,11 +582,13 @@ export function MessageBody({
   tabbable = true,
   refs,
   channelId,
+  workspaceId,
   suffix,
 }: MessageBodyProps) {
   const tabIndex = tabbable ? undefined : -1;
   const blocks = useMemo(() => parseChatMarkdown(body), [body]);
   const links = useMemo(() => blocksLinks(blocks), [blocks]);
+  const jumbo = useMemo(() => jumbomojiCount(blocks) > 0, [blocks]);
   const refMap = new Map((refs ?? []).map((r) => [r.documentId, r]));
   // Tokens carry the id as text.
   const self = me === undefined ? null : String(me);
@@ -555,6 +599,8 @@ export function MessageBody({
     tabbable,
     refs: refMap,
     channelId,
+    workspaceId,
+    me,
     isSelf: (userId) =>
       userId === self || (addressed && isBroadcastId(userId)),
     cardAt: pickCards(links, refMap),
@@ -602,7 +648,14 @@ export function MessageBody({
         {paragraphOnly ? (
           <p
             ref={ref}
-            className={cn(TEXT_CLASS, clamped && "line-clamp-12")}
+            data-jumbomoji={jumbo || undefined}
+            className={cn(
+              TEXT_CLASS,
+              clamped && "line-clamp-12",
+              // One to three emoji and nothing else are drawn large, as in
+              // Slack; "(edited)" keeps its own size beside them.
+              jumbo && "text-[2rem] leading-10",
+            )}
           >
             {renderInlines((blocks[0] as { c: Inline[] }).c, "0", ctx)}
             {trailing}

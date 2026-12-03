@@ -17,3 +17,8 @@ Paired with [20261203-chat-slack-polish-todo.md](20261203-chat-slack-polish-todo
   re-created after each page fires at once while the top is near; after a
   failed read that is a toast per render. Gate it on "last read failed"
   until the button succeeds.
+- **Hide rows where the log's ids come from, not in the grouping.** The plan
+  said to drop bare tombstones in `groupMessages`, but the roving ids, the
+  unread divider and link landing all read `display`; filtering only the
+  groups leaves ids naming rows that are never drawn (arrow keys stall, the
+  divider vanishes). Filter the list every consumer reads (B).

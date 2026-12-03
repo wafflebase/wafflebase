@@ -6,6 +6,7 @@ import {
   chatLinks,
   chatMentionIds,
   chatPlainText,
+  jumbomojiCount,
   maskChatCode,
   parseChatMarkdown,
   parseMentionBody,
@@ -725,5 +726,42 @@ describe('adversarial input at the 4,000-character cap', () => {
         ),
       );
     expect(depth(inl(body))).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('jumbomojiCount', () => {
+  const count = (body: string) => jumbomojiCount(parseChatMarkdown(body));
+
+  it('counts a body of one to three emoji and nothing else', () => {
+    expect(count('👍')).toBe(1);
+    expect(count(' 🎉 🎉 ')).toBe(2);
+    expect(count('❤️🔥👀')).toBe(3);
+  });
+
+  it('counts a sequence as one emoji', () => {
+    expect(count('👩‍💻')).toBe(1);
+    expect(count('👍🏽')).toBe(1);
+    expect(count('🇰🇷')).toBe(1);
+    expect(count('❤️‍🔥')).toBe(1);
+    expect(count('#️⃣')).toBe(1);
+    expect(count('🏴󠁧󠁢󠁳󠁣󠁴󠁿')).toBe(1);
+  });
+
+  it('is 0 past three emoji or with any other text', () => {
+    expect(count('👍👍👍👍')).toBe(0);
+    expect(count('ok 👍')).toBe(0);
+    expect(count('1')).toBe(0);
+    expect(count('')).toBe(0);
+  });
+
+  it('is 0 for a text-style character written without U+FE0F', () => {
+    expect(count('©')).toBe(0);
+    expect(count('❤')).toBe(0);
+  });
+
+  it('is 0 for emoji in code or formatting', () => {
+    expect(count('`👍`')).toBe(0);
+    expect(count('*👍*')).toBe(0);
+    expect(count('> 👍')).toBe(0);
   });
 });

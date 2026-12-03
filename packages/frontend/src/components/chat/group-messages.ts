@@ -51,6 +51,21 @@ export function groupMessages(
   return groups;
 }
 
+/**
+ * The lines without a deleted message nothing hangs off: a tombstone only
+ * stays where it anchors something — a thread root with replies, or
+ * `keepId`, the message a link landed on (docs/design/chat-message-links.md
+ * lands a link to a deleted message on its tombstone). The same array back
+ * when nothing is dropped, so a memo downstream holds.
+ */
+export function dropBareTombstones<T extends ChatMessageDto>(
+  lines: T[],
+  keepId?: string | null,
+): T[] {
+  const bare = (m: T) => m.deleted && m.replyCount === 0 && m.id !== keepId;
+  return lines.some(bare) ? lines.filter((m) => !bare(m)) : lines;
+}
+
 /** The reader's newest message that can still be edited. */
 export function lastOwnMessage<T extends ChatMessageDto>(
   messages: T[],

@@ -26,6 +26,35 @@ export function formatShortTime(iso: string): string {
 }
 
 /**
+ * The date and the time, e.g. "Wednesday, November 25, 2026 at 4:02 PM":
+ * a timestamp's tooltip, where the clock alone looks like today.
+ */
+export function formatFullTime(iso: string): string {
+  return new Date(iso).toLocaleString([], {
+    dateStyle: "full",
+    timeStyle: "short",
+  });
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * When a thread last moved, for its summary row ("Last reply …"): "today at
+ * 4:02 PM", "yesterday at 4:02 PM", "3 days ago" within the week, then "on"
+ * the divider's day label. A bare clock time read as today even when the
+ * reply was days old.
+ */
+export function lastReplyLabel(iso: string, now: Date = new Date()): string {
+  const day = dayLabel(iso, now);
+  if (day === "Today") return `today at ${formatTime(iso)}`;
+  if (day === "Yesterday") return `yesterday at ${formatTime(iso)}`;
+  const midnight = (d: Date) =>
+    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((midnight(now) - midnight(new Date(iso))) / DAY_MS);
+  return days > 1 && days < 7 ? `${days} days ago` : `on ${day}`;
+}
+
+/**
  * A day divider's label: "Today", "Yesterday", "Wed, Nov 25" within this
  * year, and "November 25, 2025" before it, where the weekday no longer helps
  * and the year has to be there.

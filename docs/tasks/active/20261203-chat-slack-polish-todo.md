@@ -41,15 +41,15 @@ Hot files: `packages/frontend/src/components/chat/composer.tsx`, `packages/front
 
 Hot files: `packages/frontend/src/components/chat/message-item.tsx`, `packages/frontend/src/components/chat/message-body.tsx`, `packages/frontend/src/components/chat/reaction-row.tsx`, `packages/frontend/src/components/chat/use-roving-messages.ts`, `packages/core/src/chat-markdown`, `packages/frontend/src/components/chat/format-time.ts`
 
-- [ ] **P0 doc-card-line-rhythm** (S) — An inline document card makes its line taller (30px in a 20px line)
-- [ ] **P0 mention-row-dark-contrast** (S) — In dark mode, messages that mention you barely stand out
-- [ ] **P0 delete-confirm-focus** (S) — Choosing Delete message drops focus to <body>, and Esc does not cancel
-- [ ] **P0 shortcode-render-jumbo** (S) — Render :shortcode: text in message bodies and enlarge emoji-only messages
-- [ ] **P0 profile-card** (M) — Profile card on the avatar, author name and @mention, with a 'Message' button
-- [ ] **P0 roving-letter-keys** (S) — Focused-message keys: E edit, T thread, Del delete, C copy link, and typing goes to the composer
-- [ ] **P0 thread-summary-row** (S) — Thread summary: Slack-style hover box, 'Last reply 3 days ago', and '# channel' in the thread header
-- [ ] **P1 message-row-polish** (S) — Message row polish: lift the hover toolbar, full-date timestamp that links to the message, and hide deleted messages with no replies
-- [ ] **P1 message-row-a11y** (S) — Message rows get a role and an accessible name, and the list counts messages instead of author runs
+- [x] **P0 doc-card-line-rhythm** (S) — An inline document card makes its line taller (30px in a 20px line)
+- [x] **P0 mention-row-dark-contrast** (S) — In dark mode, messages that mention you barely stand out
+- [x] **P0 delete-confirm-focus** (S) — Choosing Delete message drops focus to <body>, and Esc does not cancel
+- [x] **P0 shortcode-render-jumbo** (S) — Render :shortcode: text in message bodies and enlarge emoji-only messages (jumbomoji only; display-time shortcodes stay a non-goal)
+- [x] **P0 profile-card** (M) — Profile card on the avatar, author name and @mention, with a 'Message' button
+- [x] **P0 roving-letter-keys** (S) — Focused-message keys: E edit, T thread, Del delete, C copy link, and typing goes to the composer
+- [x] **P0 thread-summary-row** (S) — Thread summary: Slack-style hover box, 'Last reply 3 days ago', and '# channel' in the thread header (header part left: desktop omits it on purpose, chat-page.tsx)
+- [x] **P1 message-row-polish** (S) — Message row polish: lift the hover toolbar, full-date timestamp that links to the message, and hide deleted messages with no replies
+- [x] **P1 message-row-a11y** (S) — Message rows get a role and an accessible name, and the list counts messages instead of author runs
 
 ### C: Conversation and layout
 

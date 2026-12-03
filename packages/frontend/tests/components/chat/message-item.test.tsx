@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessageDto } from "@/api/chat";
 import { MessageGroupView } from "@/components/chat/message-item";
@@ -9,6 +10,24 @@ const { editMutate } = vi.hoisted(() => ({ editMutate: vi.fn() }));
 vi.mock("@/components/chat/use-chat", () => ({
   useDeleteMessage: () => ({ mutate: vi.fn(), isPending: false }),
   useEditMessage: () => ({ mutate: editMutate, isPending: false }),
+  useOpenDm: () => ({ mutate: vi.fn(), isPending: false }),
+}));
+vi.mock("@/components/chat/presence-mark", () => ({
+  PresenceMark: () => null,
+  PresenceText: () => null,
+}));
+vi.mock("@/api/workspaces", () => ({
+  fetchWorkspace: () =>
+    Promise.resolve({
+      members: [
+        {
+          id: "wm1",
+          role: "member",
+          joinedAt: "",
+          user: { id: 1, username: "hackerwins", email: "hackerwins@example.test" },
+        },
+      ],
+    }),
 }));
 
 /** Lines read the emoji recents and toggle reactions through React Query. */
@@ -356,5 +375,203 @@ describe("MessageGroupView header", () => {
   it("does not label a person", () => {
     renderLine(msg());
     expect(screen.queryByText("Bot")).toBeNull();
+  });
+
+  it("links the time to the message, with the full date as its tooltip", () => {
+    renderLine(msg());
+    const time = document.querySelector("time")!;
+    const link = time.closest("a")!;
+    expect(link).toHaveAttribute(
+      "href",
+      `${window.location.origin}/w/w1/chat/c1?message=m1`,
+    );
+    expect(link.getAttribute("title")).toContain("2026");
+  });
+});
+
+describe("message rows as list items", () => {
+  beforeEach(() => setPointer(false));
+
+  it("makes each message its own named item", () => {
+    const first = msg();
+    const second = msg({ id: "m2", body: "second line" });
+    render(
+      <ol>
+        <MessageGroupView
+          group={{ author: first.author, first, rest: [second] }}
+          workspaceId="w1"
+          me={1}
+        />
+      </ol>,
+      { wrapper },
+    );
+    const items = screen.getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveAccessibleName(/hackerwins/);
+    expect(items[1]).toHaveAccessibleName(/hackerwins/);
+    expect(items[1]).toHaveAccessibleDescription("second line");
+  });
+});
+
+describe("the mention wash", () => {
+  beforeEach(() => setPointer(false));
+
+  it("is stronger in dark mode and carries a leading bar", () => {
+    const { line } = renderLine(msg({ body: "ping @[me](2)" }), 2);
+    expect(line.className).toMatch(/dark:bg-selected\/80/);
+    expect(line.className).toMatch(/shadow-\[inset_2px/);
+  });
+});
+
+describe("deleting a message from the keyboard", () => {
+  beforeEach(() => setPointer(false));
+
+  it("focuses Cancel, and Esc cancels back to the row", () => {
+    render(
+      <ol>
+        <MessageGroupView
+          group={{ author: msg().author, first: msg(), rest: [] }}
+          workspaceId="w1"
+          me={1}
+          activeId="m1"
+        />
+      </ol>,
+      { wrapper },
+    );
+    const line = document.getElementById("chat-message-m1")!;
+    act(() => line.focus());
+    fireEvent.keyDown(line, { key: "Delete" });
+    const group = screen.getByRole("group", { name: "Confirm delete" });
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole("button", { name: "Cancel" }), {
+      key: "Escape",
+    });
+    expect(group).not.toBeInTheDocument();
+    expect(line).toHaveFocus();
+  });
+
+  it("focuses Cancel when chosen from the menu, whose trigger goes away", async () => {
+    renderLine(msg());
+    const trigger = screen.getByRole("button", { name: "More actions" });
+    for (const type of ["pointerdown", "pointerup", "click"]) {
+      fireEvent(
+        trigger,
+        new PointerEvent(type, { bubbles: true, cancelable: true, button: 0 }),
+      );
+    }
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete message" }));
+    const cancel = await screen.findByRole("button", { name: "Cancel" });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(cancel).toHaveFocus();
+  });
+});
+
+describe("a focused row's letter keys", () => {
+  beforeEach(() => setPointer(false));
+
+  it("E edits my message, and not someone else's", () => {
+    const { line } = renderLine(msg());
+    act(() => line.focus());
+    fireEvent.keyDown(line, { key: "e" });
+    expect(screen.getByRole("textbox", { name: "Edit message" })).toBeInTheDocument();
+  });
+
+  it("E does nothing on someone else's message", () => {
+    const { line } = renderLine(msg(), 2);
+    act(() => line.focus());
+    fireEvent.keyDown(line, { key: "e" });
+    expect(screen.queryByRole("textbox", { name: "Edit message" })).toBeNull();
+    fireEvent.keyDown(line, { key: "Delete" });
+    expect(screen.queryByRole("group", { name: "Confirm delete" })).toBeNull();
+  });
+
+  it("T opens the thread and C copies the link", () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.assign(navigator, { clipboard: { writeText } });
+    const { line, onOpenThread } = renderLine(msg(), 2);
+    act(() => line.focus());
+    fireEvent.keyDown(line, { key: "t" });
+    expect(onOpenThread).toHaveBeenCalledWith("m1");
+    fireEvent.keyDown(line, { key: "c" });
+    expect(writeText).toHaveBeenCalledWith(
+      `${window.location.origin}/w/w1/chat/c1?message=m1`,
+    );
+  });
+
+  it("U marks unread when the log offers it", () => {
+    const onMarkUnread = vi.fn();
+    render(
+      <ol>
+        <MessageGroupView
+          group={{ author: msg().author, first: msg(), rest: [] }}
+          workspaceId="w1"
+          me={2}
+          onMarkUnread={onMarkUnread}
+        />
+      </ol>,
+      { wrapper },
+    );
+    const line = document.getElementById("chat-message-m1")!;
+    act(() => line.focus());
+    fireEvent.keyDown(line, { key: "u" });
+    expect(onMarkUnread).toHaveBeenCalledWith("m1");
+  });
+});
+
+describe("the thread summary", () => {
+  beforeEach(() => setPointer(false));
+
+  it("says when the thread last moved, not just the clock", () => {
+    const lastReplyAt = new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString();
+    renderLine(msg({ replyCount: 2, lastReplyAt }));
+    const link = document.querySelector("[data-thread-link]")!;
+    expect(link).toHaveTextContent("2 replies");
+    expect(link).toHaveTextContent("Last reply 3 days ago");
+  });
+});
+
+describe("the profile card", () => {
+  beforeEach(() => setPointer(false));
+
+  it("opens from the author's name with Message and the email", async () => {
+    render(
+      <MemoryRouter>
+        <ol>
+          <MessageGroupView
+            group={{ author: msg().author, first: msg(), rest: [] }}
+            workspaceId="w1"
+            me={2}
+          />
+        </ol>
+      </MemoryRouter>,
+      { wrapper },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "hackerwins" }));
+    const card = await screen.findByRole("dialog", { name: "hackerwins" });
+    expect(card).toHaveTextContent("hackerwins");
+    expect(screen.getByRole("button", { name: "Message" })).toBeInTheDocument();
+    expect(
+      await screen.findByText("hackerwins@example.test"),
+    ).toBeInTheDocument();
+  });
+
+  it("offers no Message on my own card", async () => {
+    render(
+      <MemoryRouter>
+        <ol>
+          <MessageGroupView
+            group={{ author: msg().author, first: msg(), rest: [] }}
+            workspaceId="w1"
+            me={1}
+          />
+        </ol>
+      </MemoryRouter>,
+      { wrapper },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "hackerwins" }));
+    await screen.findByRole("dialog", { name: "hackerwins" });
+    expect(screen.queryByRole("button", { name: "Message" })).toBeNull();
   });
 });
