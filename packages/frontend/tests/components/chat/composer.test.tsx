@@ -2,11 +2,30 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { startTransition, Suspense, useState } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+const { shareFile, toastError } = vi.hoisted(() => ({
+  shareFile: vi.fn<(workspaceId: string, file: File) => Promise<string>>(),
+  toastError: vi.fn(),
+}));
+vi.mock("@/components/chat/share-file", async (importActual) => ({
+  ...(await importActual<typeof import("@/components/chat/share-file")>()),
+  shareFile,
+}));
+vi.mock("sonner", () => ({ toast: { error: toastError } }));
+
 import { Composer } from "@/components/chat/composer";
 
 afterEach(() => {
+  window.localStorage.clear();
   window.sessionStorage.clear();
+  shareFile.mockReset();
+  toastError.mockReset();
 });
+
+/** Stores a draft as `draft-store.ts` writes it. */
+function seed(key: string, text: string) {
+  window.localStorage.setItem(key, JSON.stringify({ text, at: Date.now() }));
+}
 
 const box = () => screen.getByRole("textbox", { name: /message/i });
 // With members to mention, the box is a combobox over the suggestion list.
@@ -36,7 +55,7 @@ describe("Composer", () => {
     fireEvent.keyDown(box(), { key: "Enter" });
     expect(onSend).toHaveBeenCalledWith("first");
     expect(box()).toHaveValue("");
-    expect(window.sessionStorage.length).toBe(0);
+    expect(window.localStorage.length).toBe(0);
     type("second thought");
     resolve();
     await new Promise((r) => setTimeout(r, 0));
@@ -118,10 +137,7 @@ describe("Composer", () => {
   });
 
   it("keeps text typed before the signed-in user resolves", () => {
-    window.sessionStorage.setItem(
-      "wafflebase:chat-draft:1:c1",
-      "an older draft",
-    );
+    seed("wafflebase:chat-draft:1:c1", "an older draft");
     const view = render(<Composer channelId="c1" onSend={vi.fn()} />);
     type("typed while loading");
     view.rerender(<Composer channelId="c1" userId={1} onSend={vi.fn()} />);
@@ -136,7 +152,7 @@ describe("Composer", () => {
     // A server render runs the render body and no effects: what it wrote
     // is what a discarded render would have written.
     window.sessionStorage.setItem("wafflebase:chat-draft:c1", "legacy");
-    window.sessionStorage.setItem("wafflebase:chat-draft:1:c1", "saved");
+    seed("wafflebase:chat-draft:1:c1", "saved");
     const setItem = vi.spyOn(Storage.prototype, "setItem");
     const removeItem = vi.spyOn(Storage.prototype, "removeItem");
     try {
@@ -197,7 +213,7 @@ describe("Composer", () => {
   });
 
   it("loads the stored draft when the user resolves on an empty box", () => {
-    window.sessionStorage.setItem("wafflebase:chat-draft:1:c1", "saved");
+    seed("wafflebase:chat-draft:1:c1", "saved");
     const view = render(<Composer channelId="c1" onSend={vi.fn()} />);
     view.rerender(<Composer channelId="c1" userId={1} onSend={vi.fn()} />);
     expect(box()).toHaveValue("saved");
@@ -211,7 +227,7 @@ describe("Composer", () => {
     };
 
     it("puts the caret after a restored draft", () => {
-      window.sessionStorage.setItem("wafflebase:chat-draft:1:c1", "half a thought");
+      seed("wafflebase:chat-draft:1:c1", "half a thought");
       render(<Composer channelId="c1" userId={1} onSend={vi.fn()} autoFocus />);
       expect(box()).toHaveFocus();
       expect(box()).toHaveValue("half a thought");
@@ -276,7 +292,7 @@ describe("Composer", () => {
     type("gone");
     fireEvent.keyDown(box(), { key: "Enter" });
     expect(box()).toHaveValue("");
-    expect(window.sessionStorage.length).toBe(0);
+    expect(window.localStorage.length).toBe(0);
     done();
     await vi.waitFor(() => expect(box()).toHaveValue(""));
   });
@@ -488,6 +504,201 @@ describe("Composer", () => {
       } finally {
         document.removeEventListener("keydown", editorBold);
       }
+    });
+  });
+
+  describe("Send button", () => {
+    const send = () => screen.getByRole("button", { name: /send message/i });
+
+    it("keeps focus in the box when clicked or tapped", () => {
+      render(<Composer channelId="c1" onSend={vi.fn()} />);
+      type("hello");
+      // A default-prevented pointerdown never moves focus to the button.
+      expect(fireEvent.pointerDown(send())).toBe(false);
+    });
+
+    it("hands focus back to the box when pressed from the keyboard", async () => {
+      const onSend = vi.fn().mockResolvedValue(undefined);
+      render(<Composer channelId="c1" onSend={onSend} />);
+      type("hello");
+      send().focus();
+      fireEvent.click(send());
+      expect(onSend).toHaveBeenCalledWith("hello");
+      expect(box()).toHaveFocus();
+      await vi.waitFor(() => expect(send()).toBeDisabled());
+    });
+
+    it("is primary only in the box last typed in when both hold drafts", () => {
+      render(
+        <>
+          <Composer channelId="c1" onSend={vi.fn()} placeholder="Message" />
+          <Composer channelId="c1:thread:r" onSend={vi.fn()} placeholder="Reply…" />
+        </>,
+      );
+      const [channelBox, threadBox] = [
+        screen.getByRole("textbox", { name: "Message" }),
+        screen.getByRole("textbox", { name: "Reply…" }),
+      ];
+      fireEvent.change(channelBox, { target: { value: "one" } });
+      fireEvent.change(threadBox, { target: { value: "two" } });
+      const [channelSend, threadSend] = screen.getAllByRole("button", {
+        name: /send message/i,
+      });
+      fireEvent.focus(threadBox);
+      expect(threadSend).toHaveClass("bg-primary");
+      expect(channelSend).not.toHaveClass("bg-primary");
+      expect(channelSend).toBeEnabled();
+      fireEvent.focus(channelBox);
+      expect(channelSend).toHaveClass("bg-primary");
+      expect(threadSend).not.toHaveClass("bg-primary");
+    });
+  });
+
+  describe("height", () => {
+    it("is one row while empty, whatever the placeholder", () => {
+      render(<Composer channelId="c1" onSend={vi.fn()} />);
+      type("a");
+      type("");
+      expect((box() as HTMLTextAreaElement).style.height).toBe("");
+    });
+
+    it("is measured again when the box's width changes", () => {
+      let resized!: () => void;
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(cb: () => void) {
+            resized = cb;
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
+      try {
+        render(<Composer channelId="c1" onSend={vi.fn()} />);
+        type("a long line that wraps once the column narrows");
+        const ta = box() as HTMLTextAreaElement;
+        let width = 400;
+        Object.defineProperty(ta, "clientWidth", { get: () => width });
+        Object.defineProperty(ta, "scrollHeight", {
+          get: () => (width < 300 ? 56 : 36),
+        });
+        // A height-only resize (its own growth) is ignored.
+        act(() => resized());
+        expect(ta.style.height).not.toBe("56px");
+        width = 200;
+        act(() => resized());
+        expect(ta.style.height).toBe("56px");
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+  });
+
+  describe("sharing files", () => {
+    const paste = (data: { files?: File[]; text?: string }) =>
+      fireEvent.paste(box(), {
+        clipboardData: {
+          files: data.files ?? [],
+          getData: (type: string) => (type === "text/plain" ? (data.text ?? "") : ""),
+        },
+      });
+
+    it("uploads a pasted file as a document and puts its URL in the box", async () => {
+      shareFile.mockResolvedValueOnce("http://localhost:3000/f/doc-1");
+      render(<Composer channelId="c1" onSend={vi.fn()} workspaceId="ws" />);
+      type("look");
+      const file = new File(["x"], "shot.png", { type: "image/png" });
+      expect(paste({ files: [file] })).toBe(false);
+      expect(shareFile).toHaveBeenCalledWith("ws", file);
+      expect(screen.getByRole("status")).toHaveTextContent("Uploading shot.png…");
+      await vi.waitFor(() =>
+        expect(box()).toHaveValue("look http://localhost:3000/f/doc-1 "),
+      );
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("says so when an upload fails, and leaves the box alone", async () => {
+      shareFile.mockRejectedValueOnce(new Error("File is larger than the 25 MB limit"));
+      render(<Composer channelId="c1" onSend={vi.fn()} workspaceId="ws" />);
+      paste({ files: [new File(["x"], "big.png")] });
+      await vi.waitFor(() =>
+        expect(toastError).toHaveBeenCalledWith("File is larger than the 25 MB limit"),
+      );
+      expect(box()).toHaveValue("");
+    });
+
+    it("uploads a dropped file", async () => {
+      shareFile.mockResolvedValueOnce("http://localhost:3000/f/doc-2");
+      render(<Composer channelId="c1" onSend={vi.fn()} workspaceId="ws" />);
+      const file = new File(["x"], "notes.txt");
+      const zone = box().parentElement!;
+      const dataTransfer = { types: ["Files"], files: [file], dropEffect: "" };
+      expect(fireEvent.dragOver(zone, { dataTransfer })).toBe(false);
+      fireEvent.drop(zone, { dataTransfer });
+      await vi.waitFor(() =>
+        expect(box()).toHaveValue("http://localhost:3000/f/doc-2 "),
+      );
+    });
+
+    it("uploads from the paperclip", async () => {
+      shareFile.mockResolvedValueOnce("http://localhost:3000/f/doc-3");
+      render(<Composer channelId="c1" onSend={vi.fn()} workspaceId="ws" />);
+      expect(screen.getByRole("button", { name: "Upload a file" })).toBeInTheDocument();
+      const file = new File(["x"], "a.pdf");
+      fireEvent.change(screen.getByTestId("composer-file-input"), {
+        target: { files: [file] },
+      });
+      expect(shareFile).toHaveBeenCalledWith("ws", file);
+      await vi.waitFor(() =>
+        expect(box()).toHaveValue("http://localhost:3000/f/doc-3 "),
+      );
+    });
+
+    it("keeps a URL that lands after the reader moved on with the old draft", async () => {
+      let resolve!: (url: string) => void;
+      shareFile.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+      const view = render(
+        <Composer channelId="c1" userId={1} onSend={vi.fn()} workspaceId="ws" />,
+      );
+      paste({ files: [new File(["x"], "a.png")] });
+      view.rerender(
+        <Composer channelId="c2" userId={1} onSend={vi.fn()} workspaceId="ws" />,
+      );
+      await act(async () => resolve("http://localhost:3000/f/doc-4"));
+      expect(box()).toHaveValue("");
+      view.rerender(
+        <Composer channelId="c1" userId={1} onSend={vi.fn()} workspaceId="ws" />,
+      );
+      expect(box()).toHaveValue("http://localhost:3000/f/doc-4 ");
+    });
+
+    it("offers no upload without a workspace, and pastes files as usual", () => {
+      render(<Composer channelId="c1" onSend={vi.fn()} />);
+      expect(screen.queryByRole("button", { name: "Upload a file" })).toBeNull();
+      expect(paste({ files: [new File(["x"], "a.png")] })).toBe(true);
+      expect(shareFile).not.toHaveBeenCalled();
+    });
+
+    it("turns a URL pasted over a selection into a named link", () => {
+      const onType = vi.fn();
+      render(<Composer channelId="c1" onSend={vi.fn()} onType={onType} />);
+      type("see the plan here");
+      const ta = box() as HTMLTextAreaElement;
+      ta.setSelectionRange(8, 12);
+      expect(paste({ text: "https://example.com/plan" })).toBe(false);
+      expect(ta).toHaveValue("see the [plan](https://example.com/plan) here");
+      expect(onType).toHaveBeenLastCalledWith(ta.value);
+    });
+
+    it("pastes text as usual without a selection or a URL", () => {
+      render(<Composer channelId="c1" onSend={vi.fn()} />);
+      type("see the plan");
+      const ta = box() as HTMLTextAreaElement;
+      ta.setSelectionRange(4, 4);
+      expect(paste({ text: "https://example.com" })).toBe(true);
+      ta.setSelectionRange(0, 3);
+      expect(paste({ text: "not a url" })).toBe(true);
     });
   });
 });

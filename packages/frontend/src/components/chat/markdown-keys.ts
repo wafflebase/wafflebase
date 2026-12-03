@@ -108,6 +108,38 @@ export function applyFormatKey(
   return true;
 }
 
+/** The longest label a named link takes (chat-markdown.md § Syntax). */
+const MAX_LINK_LABEL = 200;
+
+/**
+ * A URL pasted over a selection, as Slack and every editor do it: the
+ * selection becomes `[selection](url)`. Null — paste as usual — unless the
+ * clipboard is one absolute http(s) URL the renderer would accept (no
+ * whitespace, no `)`) and the selection is a label it would too (one line,
+ * no `]`, at most 200 characters) outside code. Returns the new value and
+ * the caret, after the link.
+ */
+export function linkSelection(
+  value: string,
+  start: number,
+  end: number,
+  pasted: string,
+): { value: string; caret: number } | null {
+  const url = pasted.trim();
+  const label = value.slice(start, end);
+  if (!/^https?:\/\/[^\s)]+$/i.test(url)) return null;
+  if (!label.trim() || label.length > MAX_LINK_LABEL || /[\]\n]/.test(label)) {
+    return null;
+  }
+  const code = chatCodeRanges(value);
+  if (code.some(([s, e]) => start < e && end > s)) return null;
+  const link = `[${label}](${url})`;
+  return {
+    value: value.slice(0, start) + link + value.slice(end),
+    caret: start + link.length,
+  };
+}
+
 /**
  * `applySelectedMentions` outside code only: `@kim` typed inside backticks
  * stays the text `@kim`, as the renderer shows it.

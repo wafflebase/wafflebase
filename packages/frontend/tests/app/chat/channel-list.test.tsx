@@ -1,9 +1,10 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChannelSummary } from "@/api/chat";
 import { ChannelList } from "@/app/chat/channel-list";
+import { draftStore } from "@/components/chat/draft-store";
 
 const channel = (id: string, over: Partial<ChannelSummary> = {}) =>
   ({
@@ -285,5 +286,27 @@ describe("ChannelList landmarks and counts", () => {
     expect(screen.getByRole("link", { name: "two, 2 unread mentions" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "quiet, unread messages" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "minji, 1 unread message" })).toBeInTheDocument();
+  });
+});
+
+describe("ChannelList drafts", () => {
+  it("marks a channel holding a draft, except the open one", () => {
+    draftStore.set(1, "plans", "half a thought");
+    draftStore.set(1, "general", "also here");
+    renderList([channel("general"), channel("plans"), channel("random")], {
+      activeChannelId: "general",
+    });
+    expect(screen.getByRole("link", { name: "plans, draft" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "general" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "random" })).toBeInTheDocument();
+  });
+
+  it("follows the draft as it comes and goes", () => {
+    renderList([channel("plans")]);
+    expect(screen.getByRole("link", { name: "plans" })).toBeInTheDocument();
+    act(() => draftStore.set(1, "plans", "x"));
+    expect(screen.getByRole("link", { name: "plans, draft" })).toBeInTheDocument();
+    act(() => draftStore.set(1, "plans", ""));
+    expect(screen.getByRole("link", { name: "plans" })).toBeInTheDocument();
   });
 });

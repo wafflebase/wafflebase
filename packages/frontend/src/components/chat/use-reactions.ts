@@ -22,16 +22,21 @@ import { beginReactionToggle, endReactionToggle } from "./reaction-refresh";
 /** How many recents the server keeps; the cache keeps the same. */
 const MAX_RECENTS = 40;
 
+/** The recents query, for a caller that reads the cache without a hook. */
+export const emojiRecentsQuery = {
+  queryKey: chatKeys.emojiRecent,
+  queryFn: () => fetchEmojiRecents(),
+  staleTime: Infinity,
+};
+
 /**
- * The reader's recently used emoji, newest first: the quick reactions and
- * the picker's Recently used row. Fetched once per session; every add moves
- * its emoji to the front locally.
+ * The reader's recently used emoji, newest first: the quick reactions, the
+ * picker's Recently used row and the `:shortcode:` ranking. Fetched once
+ * per session; every add moves its emoji to the front locally.
  */
 export function useEmojiRecents(enabled = true) {
   return useQuery({
-    queryKey: chatKeys.emojiRecent,
-    queryFn: fetchEmojiRecents,
-    staleTime: Infinity,
+    ...emojiRecentsQuery,
     refetchOnWindowFocus: false,
     enabled,
   });

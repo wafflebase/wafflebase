@@ -58,7 +58,12 @@ The shape follows the prior-art survey below:
   stream; not needed to replace Slack for a day.) *Reversed for 0.7.0 by
   [chat-presence.md](chat-presence.md), which also adds `@channel` / `@here`.*
 - File upload into chat. A file is uploaded as a document (the existing
-  generic-file spine) and shared as a card.
+  generic-file spine) and shared as a card. *Decided 2026-12-03: the
+  composer takes that path itself. A file pasted, dropped or picked with its
+  paperclip goes up as a pdf/image/file document at the workspace root
+  (`share-file.ts`, the same `uploadFile` + document create the documents
+  list uses, never converted) and the box gets its URL, which the server
+  resolves into a card. Messages still hold no blobs.*
 - Rich text / markdown formatting beyond line breaks, links and mentions.
   *Reversed for 0.7.0 by [chat-markdown.md](chat-markdown.md): Slack-style
   typed syntax rendered on display; the body stays plain text and no HTML.*
@@ -187,8 +192,14 @@ The page and the panel are two views of one client-side model:
 
 - Messages per channel in the React Query cache (`['chat', channelId,
   'messages']`), so switching surfaces renders instantly.
-- **Drafts** per channel in a small store persisted to `sessionStorage`, so a
-  half-written message survives opening a document.
+- **Drafts** per channel in a small store persisted to `localStorage`, so a
+  half-written message survives opening a document and closing the tab, and
+  the channel list marks a channel holding one with a pencil (sr: ", draft")
+  unless it is the open one. *Changed 2026-12-03 from `sessionStorage`:
+  closing a tab silently lost the text, and nothing showed where a draft was.
+  Because `localStorage` outlives the tab, drafts are capped: one untouched
+  for 30 days is dropped, and a user keeps at most 50, oldest first. Drafts
+  stay per browser; server-synced drafts are a later step.*
 - **Read position** is server state (`lastReadSeq` per member), advanced
   when the newest message has been visible in either surface.
 
@@ -824,7 +835,9 @@ sections above:
   back from its newest reply and loads older ones on demand ("Show earlier
   replies") instead of dropping what is past ten pages.
 - **Drafts are keyed by user** (`wafflebase:chat-draft:<userId>:<channelId>`),
-  as pending sends are.
+  as pending sends are. Since 2026-12-03 the value is `{ text, at }` in
+  `localStorage`; a bare string under the same key in `sessionStorage` (the
+  format before) is still read, then moved on the next save.
 - **`ChatDocumentRef` carries `channelId`** (no FK; the message cascade
   covers deletes) with an index on `(channelId, createdAt)`, so the Files
   list reads one index range. Links are accepted as root-relative paths or

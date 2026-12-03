@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
 import {
   IconArchive,
@@ -7,12 +7,14 @@ import {
   IconKeyboard,
   IconListSearch,
   IconLock,
+  IconPencil,
   IconPlus,
   IconSearch,
 } from "@tabler/icons-react";
 
 import type { ChannelSummary } from "@/api/chat";
 import { channelCount } from "@/components/chat/chat-cache";
+import { draftStore } from "@/components/chat/draft-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AuthorAvatar } from "@/components/comments/components/AuthorAvatar";
@@ -141,6 +143,7 @@ export function ChannelList({
                 key={c.id}
                 channel={c}
                 label={c.name ?? ""}
+                me={me}
                 active={c.id === activeChannelId}
                 href={hrefFor(c.id)}
                 transient={!c.isMember}
@@ -195,6 +198,7 @@ export function ChannelList({
                 key={c.id}
                 channel={c}
                 label={channelLabel(c, me)}
+                me={me}
                 active={c.id === activeChannelId}
                 href={hrefFor(c.id)}
                 icon={
@@ -434,9 +438,12 @@ function ChannelRow({
   archived = false,
   transient = false,
   suffix,
+  me,
 }: {
   channel: ChannelSummary;
   label: string;
+  /** Whose drafts mark the row; none marks no draft. */
+  me?: number;
   active: boolean;
   href: string;
   icon: React.ReactNode;
@@ -450,6 +457,14 @@ function ChannelRow({
   const unread = !archived && channel.unreadCount > 0;
   const count = archived ? 0 : channelCount(channel);
   const description = archived ? undefined : unreadDescription(channel);
+  // A half-written message waits here, as Slack's pencil says; the open
+  // channel's draft is in plain sight already.
+  const hasDraft = useSyncExternalStore(
+    draftStore.subscribe,
+    () => draftStore.has(me, channel.id),
+    () => false,
+  );
+  const showDraft = hasDraft && !active;
 
   return (
     <li>
@@ -475,6 +490,15 @@ function ChannelRow({
         >
           {label}
         </span>
+        {showDraft && (
+          <>
+            <IconPencil
+              aria-hidden
+              className="size-3.5 shrink-0 text-muted-foreground"
+            />
+            <span className="sr-only">, draft</span>
+          </>
+        )}
         {suffix}
         {transient && <span className="sr-only">, not joined</span>}
         {description && <span className="sr-only">, {description}</span>}

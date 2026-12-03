@@ -110,6 +110,28 @@ describe('searchShortcodes', () => {
     expect(searchShortcodes(shortcodes, 'a', 5)).toHaveLength(5);
   });
 
+  it('ranks preferred emoji first within a group, then by name', () => {
+    const names = (q: string, preferred: string[]) =>
+      searchShortcodes(shortcodes, q, 8, preferred).map((s) => s.name);
+    // Alphabetically 👎 leads; preferred, 👍 does.
+    expect(names('thu', [])[0]).toBe('thumbsdown');
+    expect(names('thu', ['👍'])[0]).toBe('thumbsup');
+    // Earlier in the list wins; a skin-toned recent counts for its base.
+    expect(names('thu', ['👎🏽', '👍'])[0]).toBe('thumbsdown');
+    // The group order still holds: an exact name beats a preferred prefix.
+    expect(names('joy', ['😹'])[0]).toBe('joy');
+    expect(names('joy', ['😹'])[1]).toBe('joy_cat');
+    // Variation selectors do not matter: a bare ❤ is ❤️.
+    // `art` is exact, then `artist`-style prefixes, then the inner matches.
+    expect(names('art', [])).not.toContain('heart');
+    expect(names('art', ['❤']).slice(0, 4)).toEqual([
+      'art',
+      'articulated_lorry',
+      'artist',
+      'heart',
+    ]);
+  });
+
   it('finds nothing for nonsense', () => {
     expect(searchShortcodes(shortcodes, 'zzqx', 8)).toEqual([]);
   });

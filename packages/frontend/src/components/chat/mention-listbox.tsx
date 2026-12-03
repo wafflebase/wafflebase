@@ -15,8 +15,10 @@ interface MentionListboxProps {
   members: MentionMember[];
   activeIndex: number;
   onPick: (member: MentionMember) => void;
-  /** `@channel` / `@here` rows, listed before the members. */
+  /** `@channel` / `@here` rows, listed before the members by default. */
   broadcasts?: BroadcastOption[];
+  /** List the broadcast rows after the members instead (a bare `@`). */
+  broadcastsLast?: boolean;
   onPickBroadcast?: (option: BroadcastOption) => void;
   /** Marks people's avatars with their presence (chat-presence.md). */
   workspaceId?: string;
@@ -38,11 +40,14 @@ export function MentionListbox({
   activeIndex,
   onPick,
   broadcasts = [],
+  broadcastsLast = false,
   onPickBroadcast,
   workspaceId,
 }: MentionListboxProps) {
-  const offset = broadcasts.length;
-  const count = open ? offset + members.length : 0;
+  // Where each block's option indices start.
+  const memberStart = broadcastsLast ? 0 : broadcasts.length;
+  const broadcastStart = broadcastsLast ? members.length : 0;
+  const count = open ? broadcasts.length + members.length : 0;
   // Eight rows overflow the list's height; keep the active one in view.
   useEffect(() => {
     if (!open) return;
@@ -50,6 +55,55 @@ export function MentionListbox({
       block: "nearest",
     });
   }, [open, activeIndex, optionId]);
+  const memberRows = members.map((m, j) => {
+    const i = j + memberStart;
+    return (
+      <li
+        key={m.userId}
+        id={optionId(i)}
+        role="option"
+        aria-selected={i === activeIndex}
+        onMouseDown={(e) => {
+          e.preventDefault();
+          onPick(m);
+        }}
+        className={cn(
+          "flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm pointer-coarse:min-h-11",
+          i === activeIndex ? "bg-accent" : "hover:bg-accent",
+        )}
+      >
+        {/* The avatar's initial would prefix the option's name. */}
+        <span aria-hidden="true" className="relative flex shrink-0">
+          <AuthorAvatar author={m} size="md" />
+          <PresenceMark
+            workspaceId={workspaceId}
+            userId={Number(m.userId)}
+            kind={m.kind}
+          />
+        </span>
+        <span className="truncate">{m.username}</span>
+        <PresenceText
+          workspaceId={workspaceId}
+          userId={Number(m.userId)}
+          kind={m.kind}
+        />
+        {m.kind === "bot" && <Badge variant="outline">Bot</Badge>}
+        {/* Whether the bot will answer the reader, before they ask. */}
+        {m.reach && (
+          <span
+            className={cn(
+              "ml-auto shrink-0 text-xs",
+              m.reach.tone === "success"
+                ? "text-success"
+                : "text-muted-foreground",
+            )}
+          >
+            {m.reach.label}
+          </span>
+        )}
+      </li>
+    );
+  });
   return (
     <>
       <span aria-live="polite" className="sr-only">
@@ -64,7 +118,10 @@ export function MentionListbox({
           aria-label="Mention suggestions"
           className="absolute bottom-full left-0 z-50 mb-1 max-h-48 w-64 overflow-auto rounded-md border bg-popover p-1 shadow-md"
         >
-          {broadcasts.map((b, i) => (
+          {broadcastsLast && memberRows}
+          {broadcasts.map((b, j) => {
+            const i = j + broadcastStart;
+            return (
             <li
               key={b.kind}
               id={optionId(i)}
@@ -89,56 +146,9 @@ export function MentionListbox({
                 {b.description}
               </span>
             </li>
-          ))}
-          {members.map((m, j) => {
-            const i = j + offset;
-            return (
-            <li
-              key={m.userId}
-              id={optionId(i)}
-              role="option"
-              aria-selected={i === activeIndex}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                onPick(m);
-              }}
-              className={cn(
-                "flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm pointer-coarse:min-h-11",
-                i === activeIndex ? "bg-accent" : "hover:bg-accent",
-              )}
-            >
-              {/* The avatar's initial would prefix the option's name. */}
-              <span aria-hidden="true" className="relative flex shrink-0">
-                <AuthorAvatar author={m} size="md" />
-                <PresenceMark
-                  workspaceId={workspaceId}
-                  userId={Number(m.userId)}
-                  kind={m.kind}
-                />
-              </span>
-              <span className="truncate">{m.username}</span>
-              <PresenceText
-                workspaceId={workspaceId}
-                userId={Number(m.userId)}
-                kind={m.kind}
-              />
-              {m.kind === "bot" && <Badge variant="outline">Bot</Badge>}
-              {/* Whether the bot will answer the reader, before they ask. */}
-              {m.reach && (
-                <span
-                  className={cn(
-                    "ml-auto shrink-0 text-xs",
-                    m.reach.tone === "success"
-                      ? "text-success"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {m.reach.label}
-                </span>
-              )}
-            </li>
             );
           })}
+          {!broadcastsLast && memberRows}
         </ul>
       )}
     </>

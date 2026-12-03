@@ -290,7 +290,11 @@ them, so `useMentionAutocomplete` (`use-mention-autocomplete.ts:95`) gains a
 tokenizes a literal, word-bounded `@channel` or `@here`, as though it had
 been picked. The confirmation catches accidents. The `@` list puts the
 broadcast rows first when the query matches (`channel`, `everyone`, `all`,
-`here`). They have their own icon instead of an avatar, plus a secondary
+`here`). *Amended 2026-12-03: a bare `@` matches every row, and listing the
+broadcasts first there made Enter right after `@` reach for `@channel` when
+the person nearly always meant someone. With an empty query the people come
+first and the broadcasts last; once a letter is typed (`@ch`, `@he`), a
+matching broadcast still leads.* They have their own icon instead of an avatar, plus a secondary
 line: "Notify everyone in this channel" / "Notify active members". They are
 offered only where the server would accept them: never in a DM, and in a
 thread only while "Also send to channel" is checked. Unchecking that box
