@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { offerDesktopDownload } from "./desktop-download";
 import { scrollToHashTarget } from "./hash-scroll";
+import { SITE_PAGES } from "./site-pages";
 import { WaffleLogo } from "./primitives/waffle-logo";
 
 const GITHUB_URL = "https://github.com/wafflebase/wafflebase";
@@ -122,9 +123,20 @@ export function Footer() {
 
         {/* Bottom bar */}
         <div className="border-t border-[color:var(--wb-rule)] pt-6 flex flex-col sm:flex-row gap-2 justify-between items-start sm:items-center">
-          <span className="font-code text-[12px] text-[color:var(--wb-sub)]">
-            © {new Date().getFullYear()} Wafflebase
-          </span>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="font-code text-[12px] text-[color:var(--wb-sub)]">
+              © {new Date().getFullYear()} Wafflebase
+            </span>
+            {SITE_PAGES.map((page) => (
+              <a
+                key={page.href}
+                href={page.href}
+                className="font-code text-[12px] text-[color:var(--wb-sub)] hover:text-[color:var(--wb-ink)] no-underline transition-colors"
+              >
+                {page.label}
+              </a>
+            ))}
+          </div>
           <a
             href={GITHUB_URL}
             target="_blank"
