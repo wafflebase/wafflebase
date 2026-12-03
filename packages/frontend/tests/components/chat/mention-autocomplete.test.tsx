@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { KeyboardEvent } from "react";
 import { useMentionAutocomplete } from "@/components/chat/use-mention-autocomplete";
+import { broadcastOptions, type BroadcastOption } from "@/components/chat/broadcast";
 
 const MEMBERS = [
   { userId: "1", username: "alice" },
@@ -14,10 +15,12 @@ function Harness({
   onKeyDown,
   onApply,
   members = MEMBERS,
+  broadcasts,
 }: {
   onKeyDown?: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
   onApply?: (body: string) => void;
   members?: typeof MEMBERS;
+  broadcasts?: BroadcastOption[];
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState("");
@@ -26,6 +29,7 @@ function Harness({
     onChange: setText,
     members,
     onKeyDown,
+    broadcasts,
   });
   return (
     <div className="relative">
@@ -159,6 +163,45 @@ describe("useMentionAutocomplete", () => {
     fireEvent.compositionEnd(input());
     fireEvent.keyDown(input(), { key: "Enter" });
     expect(onKeyDown).toHaveBeenCalledTimes(1);
+  });
+
+  describe("with @channel / @here", () => {
+    const names = () =>
+      screen.getAllByRole("option").map((o) => o.textContent ?? "");
+
+    it("lists people first after a bare @, so Enter picks a person", () => {
+      render(<Harness broadcasts={broadcastOptions(false)} />);
+      typeAt("@");
+      expect(names()).toEqual([
+        expect.stringMatching(/alice$/),
+        expect.stringMatching(/alex$/),
+        expect.stringMatching(/bora$/),
+        expect.stringMatching(/^channel/),
+        expect.stringMatching(/^here/),
+      ]);
+      fireEvent.keyDown(input(), { key: "ArrowUp" });
+      fireEvent.keyDown(input(), { key: "Enter" });
+      expect(input()).toHaveValue("@here ");
+      typeAt("@");
+      fireEvent.keyDown(input(), { key: "Enter" });
+      expect(input()).toHaveValue("@alice ");
+    });
+
+    it("lists a broadcast first once the query names it", () => {
+      render(
+        <Harness
+          broadcasts={broadcastOptions(false)}
+          members={[{ userId: "4", username: "charlie" }]}
+        />,
+      );
+      typeAt("@ch");
+      expect(names()).toEqual([
+        expect.stringMatching(/^channel/),
+        expect.stringMatching(/charlie$/),
+      ]);
+      fireEvent.keyDown(input(), { key: "Enter" });
+      expect(input()).toHaveValue("@channel ");
+    });
   });
 
   it("does not open the list mid-composition", () => {

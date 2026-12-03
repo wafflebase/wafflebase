@@ -1,12 +1,18 @@
 import {
+  useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
+  type ClipboardEvent,
+  type DragEvent,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { IconSend } from "@tabler/icons-react";
+import { IconLoader2, IconPaperclip, IconSend } from "@tabler/icons-react";
+import { toast } from "sonner";
 import { caretInOpenFence } from "@wafflebase/core/chat-markdown";
 
 import { CHAT_BODY_MAX } from "@/api/chat";
@@ -19,7 +25,8 @@ import { cn } from "@/lib/utils";
 import { isMac } from "@/components/text-formatting/platform";
 import { BroadcastConfirmDialog } from "./broadcast-confirm-dialog";
 import { draftStore } from "./draft-store";
-import { applyFormatKey, enterSends } from "./markdown-keys";
+import { applyFormatKey, enterSends, linkSelection } from "./markdown-keys";
+import { insertUrl, shareFailureMessage, shareFile } from "./share-file";
 import type { ComposerBroadcast } from "./use-broadcast";
 import { useMentionAutocomplete } from "./use-mention-autocomplete";
 import { EmojiInsertButton } from "./emoji-insert-button";
@@ -27,6 +34,38 @@ import { useShortcodeAutocomplete } from "./use-shortcode-autocomplete";
 import { useBroadcastConfirm } from "./use-broadcast-confirm";
 
 const MAX_TEXTAREA_HEIGHT_PX = 200;
+
+/*
+ * Which composer the person last typed in. A channel and its open thread each
+ * mount one, and with drafts in both, two syrup Send buttons side by side
+ * would break the One Accent Rule: only this one's Send is primary.
+ */
+let lastFocused: string | null = null;
+const focusListeners = new Set<() => void>();
+const focusStore = {
+  set(id: string | null) {
+    if (lastFocused === id) return;
+    lastFocused = id;
+    for (const listener of focusListeners) listener();
+  },
+  subscribe(listener: () => void) {
+    focusListeners.add(listener);
+    return () => {
+      focusListeners.delete(listener);
+    };
+  },
+  get: () => lastFocused,
+};
+
+/*
+ * The box that holds each draft now, by `user:channel`. A shared file's URL
+ * goes to whichever box holds its draft when the upload lands — the one it
+ * started in may have unmounted (the conversation remounted) — else into the
+ * stored draft.
+ */
+const liveDrafts = new Map<string, (url: string) => void>();
+const draftId = (userId: number | undefined, channelId: string) =>
+  `${userId ?? ""}:${channelId}`;
 
 interface ComposerProps {
   /** Keys the draft; a thread passes its own key so drafts stay apart. */
@@ -75,7 +114,11 @@ interface ComposerProps {
  * Chinese input) is the IME's and never sends. Mod+B / I / Shift+X / E wrap
  * the selection in markdown markers. `@` opens the member
  * autocomplete, and picked mentions are tokenized on send exactly as the
- * comment composer does. The draft is kept per channel in `sessionStorage`.
+ * comment composer does. The draft is kept per channel (`draft-store.ts`).
+ *
+ * A file pasted, dropped or picked with the paperclip is uploaded as a
+ * document and its URL lands in the box (`share-file.ts`); a URL pasted over
+ * a selection makes it a named link.
  *
  * Sending is optimistic: the box clears at once and the caller shows the
  * message as pending. `onSend` must not reject — a failed send is the
@@ -103,6 +146,13 @@ export function Composer({
   // Where the caret is, for the hint: Enter means a newline in a code fence.
   const [caret, setCaret] = useState<number | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const sendRef = useRef<HTMLButtonElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const composerId = useId();
+  const last = useSyncExternalStore(focusStore.subscribe, focusStore.get, focusStore.get);
+  // Names of the files on their way up, for the pending chip.
+  const [uploading, setUploading] = useState<{ key: number; name: string }[]>([]);
+  const uploadSeq = useRef(0);
 
   const update = (value: string) => setBody(value);
 
@@ -197,14 +247,45 @@ export function Composer({
   }, [userId, channelId, body]);
   useEffect(() => draftStore.dropLegacy(channelId), [channelId]);
 
-  useLayoutEffect(() => {
+  // Grows with the text up to a cap. Measured from the value alone: an empty
+  // box is one row however long its placeholder (which a narrow column would
+  // otherwise wrap and grow the box for).
+  const fit = useCallback(() => {
     const ta = textareaRef.current;
     if (!ta) return;
+    if (!ta.value) {
+      ta.style.height = "";
+      ta.style.overflowY = "hidden";
+      return;
+    }
     ta.style.height = "auto";
     ta.style.height = `${Math.min(ta.scrollHeight, MAX_TEXTAREA_HEIGHT_PX)}px`;
     ta.style.overflowY =
       ta.scrollHeight > MAX_TEXTAREA_HEIGHT_PX ? "auto" : "hidden";
-  }, [body]);
+  }, []);
+  useLayoutEffect(fit, [body, fit]);
+  // A width change (a thread opening beside the channel, a resized panel)
+  // rewraps the text, so the height is measured again.
+  useEffect(() => {
+    const ta = textareaRef.current;
+    if (!ta || typeof ResizeObserver === "undefined") return;
+    let width = ta.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (ta.clientWidth === width) return;
+      width = ta.clientWidth;
+      fit();
+    });
+    observer.observe(ta);
+    return () => observer.disconnect();
+  }, [fit]);
+
+  // Leaving, this box stops being the one whose Send is primary.
+  useEffect(
+    () => () => {
+      if (focusStore.get() === composerId) focusStore.set(null);
+    },
+    [composerId],
+  );
 
   // Not on a touch device, where focusing would throw up the keyboard over
   // the conversation the reader just opened.
@@ -221,6 +302,7 @@ export function Composer({
   }, [autoFocus, disabled, channelId]);
 
   const canSend = !disabled && !sending && !!trimmed && !tooLong;
+  const primary = canSend && (last === null || last === composerId);
 
   // The box clears at once: the caller shows the message as pending and
   // owns failure (the row offers Retry), so `onSend` never hands the text
@@ -228,12 +310,17 @@ export function Composer({
   // (`useSendMessage` queues them per channel), not here.
   const send = async () => {
     if (!trimmed || sending || disabled || tooLong) return;
+    // Send reached from the keyboard is about to disable itself, which would
+    // drop focus to the page; typing goes on in the box instead. (A click
+    // never takes focus from the box: see the button's pointerdown.)
+    const fromButton = document.activeElement === sendRef.current;
     // Asked before anything is queued: Cancel leaves the draft as it was.
     const asked = confirm.ask(finalBody);
     if (asked !== true && !(await asked)) return;
     setSending(true);
     update("");
     mention.reset();
+    if (fromButton) textareaRef.current?.focus();
     try {
       await onSend(finalBody);
     } finally {
@@ -245,7 +332,93 @@ export function Composer({
   // return key, so the hint is for fine pointers only.
   const showHint = focused && !!trimmed && !disabled && !tooLong;
   const inFence = caretInOpenFence(body, Math.min(caret ?? body.length, body.length));
-  const hasFooterContent = !!disabledReason || tooLong || !!footer;
+  const hasFooterContent =
+    !!disabledReason || tooLong || !!footer || uploading.length > 0;
+
+  // A landed URL goes in at the caret while the box has focus, else at the
+  // end. Built on the latest body, so uploads landing together all keep
+  // theirs.
+  const insertShared = useCallback((url: string) => {
+    const ta = textareaRef.current;
+    const caret =
+      ta && ta === document.activeElement ? ta.selectionStart : null;
+    let placed: number | null = null;
+    setBody((prev) => {
+      const next = insertUrl(prev, Math.min(caret ?? prev.length, prev.length), url);
+      placed = next.caret;
+      return next.value;
+    });
+    if (caret !== null) {
+      requestAnimationFrame(() => {
+        if (placed !== null) ta?.setSelectionRange(placed, placed);
+      });
+    }
+  }, []);
+  useEffect(() => {
+    const id = draftId(userId, channelId);
+    liveDrafts.set(id, insertShared);
+    return () => {
+      if (liveDrafts.get(id) === insertShared) liveDrafts.delete(id);
+    };
+  }, [userId, channelId, insertShared]);
+  const canShare = !!workspaceId && !disabled;
+  const share = (files: File[]) => {
+    if (!workspaceId) return;
+    const target = { userId, channelId };
+    for (const file of files) {
+      const key = ++uploadSeq.current;
+      setUploading((list) => [...list, { key, name: file.name }]);
+      shareFile(workspaceId, file)
+        .then((url) => {
+          const live = liveDrafts.get(draftId(target.userId, target.channelId));
+          if (live) {
+            live(url);
+          } else {
+            const text = draftStore.get(target.userId, target.channelId);
+            draftStore.set(target.userId, target.channelId, insertUrl(text, text.length, url).value);
+          }
+        })
+        .catch((err: unknown) => toast.error(shareFailureMessage(file, err)))
+        .finally(() => setUploading((list) => list.filter((u) => u.key !== key)));
+    }
+  };
+
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(e.clipboardData.files);
+    if (files.length > 0) {
+      if (!canShare) return;
+      e.preventDefault();
+      share(files);
+      return;
+    }
+    // A URL over a selection names it: `[selection](url)`.
+    const ta = e.currentTarget;
+    const linked = linkSelection(
+      ta.value,
+      ta.selectionStart,
+      ta.selectionEnd,
+      e.clipboardData.getData("text/plain"),
+    );
+    if (!linked) return;
+    e.preventDefault();
+    edited(linked.value);
+    requestAnimationFrame(() => ta.setSelectionRange(linked.caret, linked.caret));
+  };
+  const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes("Files");
+  const onDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!canShare || !hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  };
+  const onDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (!canShare || !hasFiles(e)) return;
+    // Ours alone: the documents list or an editor under the panel would
+    // otherwise import the same file again.
+    e.preventDefault();
+    e.stopPropagation();
+    share(Array.from(e.dataTransfer.files));
+    textareaRef.current?.focus();
+  };
 
   return (
     <div className="@container/composer flex flex-col gap-1.5">
@@ -256,10 +429,15 @@ export function Composer({
           <p key={notice}>{notice}</p>
         ))}
       </div>
+      {/* A quieter focus than other inputs (DESIGN.md § Inputs): the box is
+          focused for as long as a conversation is open, so a 3px halo would
+          sit at the bottom of every screen, twice with a thread open. */}
       <div
+        onDragOver={onDragOver}
+        onDrop={onDrop}
         className={cn(
           "relative flex items-end gap-1 rounded-md border border-input-border bg-background p-1 transition-[color,box-shadow]",
-          "focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50",
+          "focus-within:border-ring focus-within:ring-1 focus-within:ring-ring/30",
           disabledReason && "opacity-60",
         )}
       >
@@ -267,7 +445,11 @@ export function Composer({
           ref={textareaRef}
           value={body}
           {...shortcode.inputProps}
-          onFocus={() => setFocused(true)}
+          onPaste={onPaste}
+          onFocus={() => {
+            setFocused(true);
+            focusStore.set(composerId);
+          }}
           onBlur={() => setFocused(false)}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           disabled={disabled}
@@ -279,21 +461,58 @@ export function Composer({
             disabledReason ? `${channelId}-composer-reason` : undefined
           }
           // 16px below `md` so iOS does not zoom the page on focus.
-          className="caret-primary placeholder:text-muted-foreground min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-base outline-none disabled:cursor-not-allowed md:text-sm"
+          // The placeholder keeps to one line, cut with an ellipsis, so a
+          // narrow column never clips a wrapped second line.
+          className="caret-primary placeholder:text-muted-foreground placeholder:truncate min-h-9 min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-base outline-none disabled:cursor-not-allowed md:text-sm"
         />
+        {workspaceId && (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Upload a file"
+              title="Upload a file"
+              disabled={disabled}
+              onClick={() => fileInputRef.current?.click()}
+              className="size-8 shrink-0 pointer-coarse:size-11"
+            >
+              <IconPaperclip />
+            </Button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              hidden
+              tabIndex={-1}
+              aria-hidden
+              data-testid="composer-file-input"
+              onChange={(e) => {
+                const files = Array.from(e.currentTarget.files ?? []);
+                e.currentTarget.value = "";
+                if (files.length > 0) share(files);
+                textareaRef.current?.focus();
+              }}
+            />
+          </>
+        )}
         <EmojiInsertButton
           textareaRef={textareaRef}
           onChange={edited}
           disabled={disabled}
         />
-        {/* Syrup only once there is something to send: a channel and its
-            open thread each mount a composer, and two idle primary buttons
-            side by side break the One Accent Rule. */}
+        {/* Syrup only once there is something to send, and only in the box
+            last typed in: a channel and its open thread each mount a
+            composer, and two primary buttons side by side break the One
+            Accent Rule. Pressing it never takes focus from the box, so the
+            phone keyboard stays up and typing goes on. */}
         <Button
+          ref={sendRef}
           type="button"
           size="icon"
-          variant={canSend ? "default" : "ghost"}
+          variant={primary ? "default" : canSend ? "secondary" : "ghost"}
           aria-label="Send message"
+          onPointerDown={(e) => e.preventDefault()}
           onClick={() => void send()}
           disabled={!canSend}
           className="size-8 shrink-0 pointer-coarse:size-11"
@@ -338,6 +557,17 @@ export function Composer({
             {inFence
               ? `Enter for new line in code · ${isMac ? "⌘" : "Ctrl+"}Enter to send`
               : "Enter to send · Shift+Enter for new line"}
+          </span>
+        )}
+        {uploading.length > 0 && (
+          <span
+            role="status"
+            className="inline-flex min-w-0 items-center gap-1 rounded-sm bg-muted px-1.5 py-0.5"
+          >
+            <IconLoader2 aria-hidden className="size-3 shrink-0 animate-spin" />
+            <span className="truncate">
+              Uploading {uploading.length === 1 ? uploading[0].name : `${uploading.length} files`}…
+            </span>
           </span>
         )}
         {footer}

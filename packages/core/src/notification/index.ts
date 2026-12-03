@@ -79,6 +79,10 @@ export function notificationSentence(n: NotificationTextInput): string {
       return `${actor} mentioned you in chat`;
     case 'chat_thread_reply':
       return `${actor} replied to a thread you're in`;
+    // One row per DM, quoting its newest message; a group DM is a direct
+    // message too.
+    case 'chat_dm':
+      return `${actor} sent you a direct message`;
     // Owner-facing, from the delivery worker: no actor. The preview line
     // carries "<name>: <reason>", so the sentence only says what state it is.
     case 'webhook_failing':
@@ -147,6 +151,7 @@ export function notificationHref(n: NotificationTextInput): string | null {
       return chatHref(n);
     case 'chat_mention':
     case 'chat_thread_reply':
+    case 'chat_dm':
       return chatHref(n);
     default:
       // Null when a document was deleted since — the row cascades away, but a

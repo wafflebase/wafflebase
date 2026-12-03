@@ -62,9 +62,9 @@ mention source.
   own on the same table and stream — `template_approved`,
   `template_rejected`, `template_removed`, `template_needs_review`,
   `template_review_queued` ([template-gallery.md](template-gallery.md)),
-  `chat_mention`, `chat_thread_reply` ([chat.md](chat.md)), and
+  `chat_mention`, `chat_thread_reply`, `chat_dm` ([chat.md](chat.md)), and
   `webhook_failing`, `webhook_disabled` ([webhooks.md](webhooks.md)) —
-  thirteen in all.
+  fourteen in all.
 - Clicking a notification opens the referenced document, routed by document
   type through the existing URL prefixes.
 - Near-real-time delivery over SSE that stays correct under multiple backend
@@ -90,7 +90,7 @@ mention source.
   cascade — with their document, workspace, or recipient — and when a member
   is removed from a workspace: their rows there that quote content
   (`comment_mention`, `comment_reply`, `thread_resolved`, `chat_mention`,
-  `chat_thread_reply`) go in the removal's transaction, since the person can
+  `chat_thread_reply`, `chat_dm`) go in the removal's transaction, since the person can
   no longer read what the preview quotes. Rows that quote nothing (a join,
   their own template decisions, webhook notices) stay. Edits and channel
   access trim chat rows too; see [chat.md](chat.md) § P2 as built.

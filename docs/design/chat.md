@@ -58,7 +58,12 @@ The shape follows the prior-art survey below:
   stream; not needed to replace Slack for a day.) *Reversed for 0.7.0 by
   [chat-presence.md](chat-presence.md), which also adds `@channel` / `@here`.*
 - File upload into chat. A file is uploaded as a document (the existing
-  generic-file spine) and shared as a card.
+  generic-file spine) and shared as a card. *Decided 2026-12-03: the
+  composer takes that path itself. A file pasted, dropped or picked with its
+  paperclip goes up as a pdf/image/file document at the workspace root
+  (`share-file.ts`, the same `uploadFile` + document create the documents
+  list uses, never converted) and the box gets its URL, which the server
+  resolves into a card. Messages still hold no blobs.*
 - Rich text / markdown formatting beyond line breaks, links and mentions.
   *Reversed for 0.7.0 by [chat-markdown.md](chat-markdown.md): Slack-style
   typed syntax rendered on display; the body stays plain text and no HTML.*
@@ -73,7 +78,9 @@ The shape follows the prior-art survey below:
   outbound SSE stream of agent tasks.
 - Bots in more than one workspace. A bot belongs to exactly one.
 - Email / push notifications, notification preferences, retention policies,
-  Slack import.
+  Slack import. *Push amended 2026-12-03:* APNs push to the iOS app exists
+  ([ios-app-store.md](ios-app-store.md)) and carries every bell row, chat
+  ones included; email and preferences stay out.
 
 ### Anti-goals
 
@@ -155,6 +162,13 @@ second column:
   or an unread DM show the count in the badge style, others a dot.
 - **Threads** open in a right column of the Chat page (and as a full view on
   mobile). A thread reply can optionally be "also sent to channel".
+  *Amended 2026-12-03:* the page is the window less the app sidebar
+  (~264px), so at a 1100px window the three columns left the conversation
+  ~216px. While a thread is open on a page under 1100px (260 + 360 + a
+  480px conversation, a container query) the channel list yields, and the
+  thread column never takes more than 45% of the page; Alt+↑/↓ and Mod+K
+  still switch channels. A pane that later shares the thread's column
+  (search results) uses the same frame.
 - **Files** in the channel header lists every document card posted in the
   channel, newest first (the part taken from Lark's chat tabs).
 - **Search** is scoped to channels the user is a member of.
@@ -187,8 +201,14 @@ The page and the panel are two views of one client-side model:
 
 - Messages per channel in the React Query cache (`['chat', channelId,
   'messages']`), so switching surfaces renders instantly.
-- **Drafts** per channel in a small store persisted to `sessionStorage`, so a
-  half-written message survives opening a document.
+- **Drafts** per channel in a small store persisted to `localStorage`, so a
+  half-written message survives opening a document and closing the tab, and
+  the channel list marks a channel holding one with a pencil (sr: ", draft")
+  unless it is the open one. *Changed 2026-12-03 from `sessionStorage`:
+  closing a tab silently lost the text, and nothing showed where a draft was.
+  Because `localStorage` outlives the tab, drafts are capped: one untouched
+  for 30 days is dropped, and a user keeps at most 50, oldest first. Drafts
+  stay per browser; server-synced drafts are a later step.*
 - **Read position** is server state (`lastReadSeq` per member), advanced
   when the newest message has been visible in either surface.
 
@@ -439,10 +459,25 @@ The bell stays the single inbox (anti-goal: no second inbox):
   notify. `dedupeKey` = message id.
 - New `chat_thread_reply` for replies in a thread the user started or replied
   to, deduped per thread per hour so a busy thread is one row.
-- A DM message *without* a mention creates no notification; it drives the
-  sidebar badge, which is what Slack users expect.
-- `notificationHref` routes both types to `/w/:workspaceId/chat/:channelId`
-  with the message (and thread) focused.
+- New `chat_dm` (*reversed 2026-12-03*; this used to read "a DM message
+  without a mention creates no notification; it drives the sidebar badge").
+  A message in a DM's or group DM's own flow — top-level, or a reply also
+  sent to it — raises **one row per DM per recipient**, `dedupeKey` = channel
+  id. A later message folds into it: the row quotes the newest message, turns
+  unread again and moves to the top of the bell, so a chatty DM is one line,
+  never one per message. Reading the DM as far as the quoted message (`POST
+  …/read`) marks the row read. People this message already reached by
+  mention get no `chat_dm` row for it, and a reply also sent to a DM raises
+  the DM row instead of `chat_thread_reply` (one message, one row); a
+  thread-only reply is the thread's business, as anywhere. The row is pushed
+  through APNs like every bell row, the pushes of one DM collapsing into one
+  on the lock screen (`apns-collapse-id` `chat-dm:<channelId>`).
+  Why: a DM without a mention reached neither the bell nor the phone, so
+  someone working in a document, or away from the desk, never learned they
+  had been written to — the sidebar badge shows only on the list pages. The
+  bell stays the single inbox: this puts DMs *in* it rather than beside it.
+- `notificationHref` routes all three types to
+  `/w/:workspaceId/chat/:channelId` with the message (and thread) focused.
 
 ### Document Cards and Anchors
 
@@ -491,7 +526,8 @@ Web routes (JWT) under `/workspaces/:wid/chat/…`, mirrored on `/api/v1`
 | `GET` | `…/chat/messages/:mid` | One message, for a bell deep link that must learn whether it is a thread reply; 404 unless its channel is readable |
 | `PATCH` / `DELETE` | `…/chat/messages/:mid` | Edit / delete own |
 | `POST` | `…/chat/channels/:cid/read` | `{ seq }` advance read position (never moves backwards) |
-| `GET` | `…/chat/search` | `?q=` over the caller's channels |
+| `POST` | `…/chat/channels/:cid/unread` | `{ seq }` Mark unread: read position to `seq - 1`, backwards too; answers the recounted channel summary |
+| `GET` | `…/chat/search` | `?q=` (2+ characters) over the caller's member channels, newest first; `?limit=` (≤50), `?before=<cursor>` |
 | `GET` | `/chat/stream` | SSE (web only) |
 
 CLI: `wafflebase chat channels`, `chat read <channel> [--thread <id>]
@@ -572,6 +608,35 @@ is designed in [chat-markdown.md](chat-markdown.md).
 channel ids the caller belongs to. Full-text search (`tsvector`) is not used
 because the stock configurations do not segment Korean.
 
+**Built (2026-12-03).** Where the build settles what the paragraph above
+leaves open:
+
+- **Scope.** Live messages in channels the caller is a *member* of, in the
+  workspace of the path: public channels they have not joined are left out,
+  as *Surfaces* says. `%`, `_` and `\` in the query are literal. A query
+  under 2 characters (after trimming) is a `400`; the index needs 3 to help,
+  but 2-syllable Korean words are common, so 2 runs as a scan over the
+  caller's channels.
+- **No marker-stripped column.** The raw body is searched. A mention's
+  markup holds the username, so searching a name finds its mentions; the
+  user id and link URLs can also match, which costs a stray hit, not a
+  second column kept in step with every edit.
+- **Result.** `{ messageId, channelId, seq, threadRootId, author, createdAt,
+  snippet }`, newest first, with a `cursor` (the last result's id, looked up
+  inside the same scope). `snippet` is `chatPlainText` of the body on one
+  line, cut to 160 characters starting a little before the first match.
+  The result list uses this snippet rather than a `context?limit=3`
+  preview per row (chat-message-links.md *Rollout*): one request per page,
+  not one per result.
+- **UI.** The switcher (Mod+K) ends its list with *Search messages for
+  "q"*; the results open in the Chat page's thread column (an open thread
+  takes the column back; on a phone they cover the page), name the channel,
+  author and time over the snippet with matches marked, and open a message
+  through `?message=`. A `404` from an older backend shows the error, not an
+  empty list, since "no messages match" would be false.
+- **Not built.** `in:` / `from:` / date filters, and the `/api/v1` mirror
+  and CLI verb, which wait for the rest of P3's API work.
+
 ### Frontend Structure
 
 ```
@@ -600,7 +665,8 @@ and the panel; only the chrome around them differs.
    are listed under *P2 as built* below.
 3. **P3 — Agents and search.** Bot members (model, settings UI, login
    refusal, lifecycle), `/api/v1` mirror, CLI verbs incl. `chat inbox`, Bot /
-   via API labels, plugin guard table, `pg_trgm` search.
+   via API labels, plugin guard table, `pg_trgm` search. Search shipped
+   ahead of the rest (2026-12-03; see *Search*).
 
 #### P1 as built
 
@@ -623,6 +689,28 @@ say:
   top-level message, or a reply also sent to the channel, reads up to it; a
   thread-only reply leaves an existing read position alone, since replying
   in a thread is not reading the channel.
+- **Mark unread** (*added 2026-12-03*). `POST …/unread { seq }` moves the
+  caller's `lastReadSeq` to `GREATEST(0, LEAST(seq - 1, channel.lastSeq))`
+  — the one route that moves it backwards — and answers the channel's
+  recounted summary (unread and mention counts). `/read` keeps its
+  `GREATEST`: that guards two tabs reporting out of order, while Mark unread
+  is one deliberate act. The client offers it from the message menu and
+  touch sheet, Alt+click and the roving U key, moves the "New messages"
+  divider to that message, and stops auto-reading the open channel until the
+  reader leaves it or presses Esc in the composer. It is the anti-goal-safe
+  stand-in for Slack's "Save for later": a reminder kept in the channel's
+  own unread state, not a second list to check.
+- **Reading without opening** (*added 2026-12-03*). A channel row's menu
+  (right-click, or a long press) offers Mark as read, Copy link and Leave
+  (no Mute: a non-goal); Shift+Esc on the Chat page reads every unread
+  channel after a confirmation; Esc in the composer reads the open one. All
+  of them are `/read` with the channel's `lastSeq`.
+- **Unread outside Chat** (*added 2026-12-03*). The editor header's Chat
+  toggle (the More menu's Chat row on a phone) carries its document's
+  workspace's Chat badge, and every signed-in route's tab title starts with
+  "(n)", the badge summed over the reader's workspaces. Pages own the rest
+  of the title (`packages/frontend/src/lib/page-title.ts`), so an editor
+  naming itself never drops the count.
 - **DM membership is fixed.** A DM cannot be joined, left, renamed or
   archived. Leaving is `DELETE …/members/me` (only the caller).
   Re-opening a DM restores member rows a workspace removal deleted.
@@ -748,11 +836,21 @@ say:
   "Load older" read whole pages aloud. A separate polite region announces
   only others' messages arriving at the tail. Messages are one roving tab
   stop (↑/↓/Home/End, Enter opens the thread, Esc returns to the composer),
-  so each row's hover toolbar no longer sits in the tab order. ↑ in an empty
+  so each row's hover toolbar no longer sits in the tab order. Each message
+  is its own list item, named by its author and time and described by its
+  text. A focused row takes Slack's letter keys — R react, E edit, T
+  thread, Delete delete (the inline confirm opens on Cancel, and Esc goes
+  back to the row), C copy link — and any other character focuses the
+  composer and lands there (2026-12-03). ↑ in an empty
   composer edits the caller's last message; Esc closes an open thread and
   returns focus to its replies link; Alt+↑/↓ moves between channels
   (Alt+Shift for unread ones); Mod+K opens a channel switcher, owned by the
-  Chat page because nothing else binds it outside the editors. The mention
+  Chat page because nothing else binds it outside the editors. Since
+  2026-12-03 it lists unread conversations first and then recently opened
+  ones (a per-workspace list in `localStorage`) before anything is typed,
+  finds workspace members with no 1:1 DM by name (picking one opens it),
+  shows unread and presence like a channel row, and after a pick leaves
+  focus where the reader went rather than on what opened it. The mention
   list is a combobox (`useMentionAutocomplete`), shared by the composer and
   the edit box.
 - **Finding and leaving channels.** Public channels the caller has not
@@ -822,9 +920,15 @@ sections above:
 - **Thread bookkeeping.** Deleting a reply recounts the root's `replyCount`
   and `lastReplyAt`; replying to a deleted root is `409`. A thread reads
   back from its newest reply and loads older ones on demand ("Show earlier
-  replies") instead of dropping what is past ten pages.
+  replies") instead of dropping what is past ten pages. The log draws a
+  deleted message's "This message was deleted" only where it anchors
+  something — a root with replies, or the message a link landed on — and
+  drops the rest (`dropBareTombstones`, 2026-12-03); the row in its place
+  takes focus when the deleted one held it.
 - **Drafts are keyed by user** (`wafflebase:chat-draft:<userId>:<channelId>`),
-  as pending sends are.
+  as pending sends are. Since 2026-12-03 the value is `{ text, at }` in
+  `localStorage`; a bare string under the same key in `sessionStorage` (the
+  format before) is still read, then moved on the next save.
 - **`ChatDocumentRef` carries `channelId`** (no FK; the message cascade
   covers deletes) with an index on `(channelId, createdAt)`, so the Files
   list reads one index range. Links are accepted as root-relative paths or
@@ -889,6 +993,11 @@ sections above:
   long-press; "Jump to… ⌘K" heads the channel list and Mod+/ opens a
   shortcut sheet (the board's `ShortcutsHelpDialog`). The site header's
   "Chat" is the page's one `h1`; day and unread dividers are not headings.
+  *Amended 2026-12-03:* on a phone an open channel or thread shows one
+  header, its own (with Back), instead of the site header stacked over it
+  (~104px of a 659px screen); the route says so (`mobileOwnsHeader` in
+  `route-titles.ts`) and that header's channel name, or "Thread", is then
+  the page's `h1`. The channel list keeps the site header, menu and bell.
 
 ### Testing
 

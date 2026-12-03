@@ -34,6 +34,7 @@ import {
   PreviewSurface,
 } from "@/components/history/preview-surface";
 import { CollabDocumentProvider } from "@/components/collab-document-provider";
+import { setPageTitle } from "@/lib/page-title";
 
 // Lazy for the same reason as the other four editors: `revision-preview.tsx`
 // statically imports every engine it might have to mount (sheets, slides,
@@ -147,9 +148,11 @@ function DocsLayout({ documentId }: { documentId: string }) {
   const previewing = Boolean(previewRevisionId && currentUser);
 
   useEffect(() => {
-    document.title = documentData?.title
-      ? `${documentData.title} — Wafflebase`
-      : "Wafflebase";
+    setPageTitle(
+      documentData?.title
+        ? `${documentData.title} — Wafflebase`
+        : "Wafflebase",
+    );
   }, [documentData?.title]);
 
   const { data: workspaces = [] } = useQuery<Workspace[]>({
@@ -233,7 +236,7 @@ function DocsLayout({ documentId }: { documentId: string }) {
             // the live selection the preview is covering.
             chat: (
               <EditingChrome previewing={previewing}>
-                <ChatPanelToggle />
+                <ChatPanelToggle workspaceId={documentData?.workspaceId} />
               </EditingChrome>
             ),
             export: (

@@ -91,6 +91,10 @@ const MENU_SLOTS = [
   "export",
 ] as const satisfies readonly (keyof HeaderActions)[];
 
+/** A panel toggle's count, styled as the bell's corner count. */
+const BADGE_PILL =
+  "flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-2xs font-medium leading-none text-primary-foreground";
+
 /**
  * The header's panel toggle (comments, version history): one size, one
  * pressed treatment and one "Show … / Hide …" naming rule for every editor,
@@ -104,14 +108,18 @@ export function HeaderPanelToggle({
   label,
   pressed,
   onPressedChange,
+  badge = 0,
 }: {
   icon: ComponentType<{ size?: number; className?: string }>;
   /** What the panel holds, lower case: "comments", "version history". */
   label: string;
   pressed: boolean;
   onPressedChange: (pressed: boolean) => void;
+  /** How much in the panel needs the reader (chat's unread); 0 shows none. */
+  badge?: number;
 }) {
   const placement = useHeaderPlacement();
+  const count = badge > 0 ? (badge > 99 ? "99+" : String(badge)) : null;
   if (placement === "menu") {
     // A checked row rather than "Show … / Hide …": the check mark carries
     // the state, the way a menu says it.
@@ -122,6 +130,14 @@ export function HeaderPanelToggle({
       >
         <Icon size={16} className="text-muted-foreground" />
         {label.charAt(0).toUpperCase() + label.slice(1)}
+        {count && (
+          <>
+            <span className="sr-only">, {badge} unread</span>
+            <span aria-hidden className={`ml-auto ${BADGE_PILL}`}>
+              {count}
+            </span>
+          </>
+        )}
       </DropdownMenuCheckboxItem>
     );
   }
@@ -131,12 +147,20 @@ export function HeaderPanelToggle({
       <TooltipTrigger asChild>
         <Toggle
           size="sm"
-          className={`${HEADER_CONTROL_SIZE} min-w-8 cursor-pointer border p-0`}
-          aria-label={name}
+          className={`relative ${HEADER_CONTROL_SIZE} min-w-8 cursor-pointer border p-0`}
+          aria-label={count ? `${name} (${badge} unread)` : name}
           pressed={pressed}
           onPressedChange={onPressedChange}
         >
           <Icon size={16} />
+          {count && (
+            <span
+              aria-hidden
+              className={`absolute -top-0.5 -right-0.5 ${BADGE_PILL}`}
+            >
+              {count}
+            </span>
+          )}
         </Toggle>
       </TooltipTrigger>
       <TooltipContent>{name}</TooltipContent>

@@ -1,6 +1,7 @@
 import {
   createElement,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -11,6 +12,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import { caretInCode } from "@wafflebase/core/chat-markdown";
 import {
   detectShortcodeClose,
@@ -27,8 +29,15 @@ import {
 import { ShortcodeListbox } from "./shortcode-listbox";
 import { loadSkinTone } from "./skin-tone";
 import type { MentionAutocomplete } from "./use-mention-autocomplete";
+import { emojiRecentsQuery } from "./use-reactions";
 
 const MAX_RESULTS = 8;
+
+/**
+ * What most people mean, after the reader's own recents: Slack's most used
+ * reactions, so `:thu` offers 👍 before 👎 to someone with no history.
+ */
+export const POPULAR_EMOJI = ["👍", "❤️", "😂", "🎉", "👀", "✅", "🙏", "🔥"];
 
 type InputProps = MentionAutocomplete["inputProps"];
 
@@ -63,7 +72,8 @@ export interface ShortcodeAutocomplete {
  * — replaces the shortcode with the Unicode emoji, so the body stays plain
  * text and nothing downstream knows shortcodes exist. Quiet inside code and
  * during an IME composition. The names are fetched the first time one is
- * typed, never bundled.
+ * typed, never bundled. Within each match group the reader's recent emoji
+ * lead, then `POPULAR_EMOJI`, then name order.
  */
 export function useShortcodeAutocomplete({
   textareaRef,
@@ -80,6 +90,16 @@ export function useShortcodeAutocomplete({
   );
   const [activeIndex, setActiveIndex] = useState(0);
   const wanted = query !== null && names === null;
+  // Read from the cache, not subscribed to: the list re-ranks on the next
+  // keystroke anyway. Absent outside the app's provider (a bare test).
+  const client = useContext(QueryClientContext);
+  const recents = client?.getQueryData<string[]>(emojiRecentsQuery.queryKey);
+
+  const typing = query !== null;
+  useEffect(() => {
+    // Usually cached already by the hover bar's quick reactions.
+    if (typing && client) void client.prefetchQuery(emojiRecentsQuery);
+  }, [typing, client]);
 
   useEffect(() => {
     if (!wanted) return;
@@ -96,7 +116,12 @@ export function useShortcodeAutocomplete({
   }, [wanted]);
 
   const results =
-    query && names ? searchShortcodes(names, query.query, MAX_RESULTS) : [];
+    query && names
+      ? searchShortcodes(names, query.query, MAX_RESULTS, [
+          ...(recents ?? []),
+          ...POPULAR_EMOJI,
+        ])
+      : [];
   const isOpen = results.length > 0;
   const safeIndex = Math.min(activeIndex, results.length - 1);
   // The picker's default skin tone, read once a render (it is localStorage).

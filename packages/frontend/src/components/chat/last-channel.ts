@@ -20,9 +20,39 @@ export function readLastChannel(workspaceId: string): string | null {
   }
 }
 
+const RECENT_CHANNELS_KEY = (workspaceId: string) =>
+  `wafflebase:chat-recent:${workspaceId}`;
+/** How many recently opened channels the switcher remembers. */
+const RECENT_MAX = 20;
+
+/**
+ * The channels a user opened in a workspace, most recent first: the order
+ * the switcher (Mod+K) offers them in before anything is typed.
+ */
+export function readRecentChannels(workspaceId: string): string[] {
+  try {
+    const raw = window.localStorage.getItem(RECENT_CHANNELS_KEY(workspaceId));
+    const list: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list)
+      ? list.filter((id): id is string => typeof id === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Remembers `channelId` as the last channel and at the front of recents. */
 export function writeLastChannel(workspaceId: string, channelId: string): void {
   try {
     window.localStorage.setItem(LAST_CHANNEL_KEY(workspaceId), channelId);
+    const recent = [
+      channelId,
+      ...readRecentChannels(workspaceId).filter((id) => id !== channelId),
+    ].slice(0, RECENT_MAX);
+    window.localStorage.setItem(
+      RECENT_CHANNELS_KEY(workspaceId),
+      JSON.stringify(recent),
+    );
   } catch {
     // A convenience only.
   }

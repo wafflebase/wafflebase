@@ -1628,6 +1628,43 @@ describeDb('Chat integration', () => {
       await as(peer).post(url).send({ seq: -1 }).expect(400);
     });
 
+    it('mark unread moves the read position back and recounts', async () => {
+      const { owner, members, workspace, channel } = await publicChannel();
+      const [peer] = members;
+      await channels.join(peer.id, channel.id);
+      await seed(channel.id, owner.id, 10);
+      const read = `${base(workspace.id)}/channels/${channel.id}/read`;
+      const unread = `${base(workspace.id)}/channels/${channel.id}/unread`;
+
+      await as(peer).post(read).send({ seq: 10 }).expect(204);
+      const res = await as(peer).post(unread).send({ seq: 4 }).expect(200);
+      expect(res.body).toMatchObject({
+        id: channel.id,
+        lastReadSeq: 3,
+        unreadCount: 7,
+      });
+      // `/read` still never moves backwards past it, and reads forward again.
+      await as(peer).post(read).send({ seq: 2 }).expect(204);
+      await as(peer).post(read).send({ seq: 10 }).expect(204);
+      const after = await channels.list(peer.id, workspace.id);
+      expect(after.find((c) => c.id === channel.id)?.unreadCount).toBe(0);
+
+      await as(peer).post(unread).send({ seq: -1 }).expect(400);
+    });
+
+    it('mark unread is a 404 for a channel the caller cannot read', async () => {
+      const { owner, members, workspace } = await team(1);
+      const [outsider] = members;
+      const secret = await channels.create(owner.id, workspace.id, {
+        kind: 'private',
+        name: 'secret',
+      });
+      await as(outsider)
+        .post(`${base(workspace.id)}/channels/${secret.id}/unread`)
+        .send({ seq: 1 })
+        .expect(404);
+    });
+
     it('posting in a public channel joins it', async () => {
       const { members, workspace, channel } = await publicChannel();
       const [peer] = members;
@@ -1819,7 +1856,7 @@ describeDb('Chat integration', () => {
       ]);
     });
 
-    it('a group-DM mention notifies; a DM without one does not', async () => {
+    it('a group-DM mention notifies; everyone else in it gets the DM row', async () => {
       const { owner, members, workspace } = await team(2);
       const [a, b] = members;
       const group = await channels.openDm(owner.id, workspace.id, [a.id, b.id]);
@@ -1830,6 +1867,41 @@ describeDb('Chat integration', () => {
 
       expect(await rowsFor(a.id, 'chat_mention')).toHaveLength(1);
       expect(await rowsFor(b.id, 'chat_mention')).toHaveLength(0);
+      // One message, one row: the mention stands for the group message.
+      expect((await rowsFor(a.id, 'chat_dm')).map((r) => r.threadId)).toEqual([
+        dm.id,
+      ]);
+      expect((await rowsFor(b.id, 'chat_dm')).map((r) => r.threadId)).toEqual([
+        group.id,
+      ]);
+      expect(await rowsFor(owner.id, 'chat_dm')).toHaveLength(0);
+    });
+
+    it('folds a DM into one row that reading clears and the next message raises', async () => {
+      const { owner, members, workspace } = await team(1);
+      const [peer] = members;
+      const dm = await channels.openDm(owner.id, workspace.id, [peer.id]);
+
+      await messages.post(owner.id, dm.id, { body: 'first' });
+      const second = await messages.post(owner.id, dm.id, { body: 'second' });
+      let rows = await rowsFor(peer.id, 'chat_dm');
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        commentId: second.id,
+        preview: 'second',
+        readAt: null,
+      });
+
+      // Reading short of the newest message leaves it unread.
+      await messages.markRead(peer.id, dm.id, second.seq - 1);
+      expect((await rowsFor(peer.id, 'chat_dm'))[0].readAt).toBeNull();
+      await messages.markRead(peer.id, dm.id, second.seq);
+      expect((await rowsFor(peer.id, 'chat_dm'))[0].readAt).not.toBeNull();
+
+      const third = await messages.post(owner.id, dm.id, { body: 'third' });
+      rows = await rowsFor(peer.id, 'chat_dm');
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ commentId: third.id, readAt: null });
     });
 
     it('thread replies notify participants once per hour', async () => {

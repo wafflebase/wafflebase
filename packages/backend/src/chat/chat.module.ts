@@ -16,6 +16,8 @@ import { ChatReactionService } from './chat-reactions';
 import { ChatStreamController } from './chat-stream.controller';
 import { ChatLiveController } from './chat-live.controller';
 import { ChatPresenceService } from './chat-presence.service';
+import { ChatSearchController } from './chat-search.controller';
+import { ChatSearchService } from './chat-search';
 import { ChatTypingService } from './chat-typing';
 
 /**
@@ -38,6 +40,7 @@ import { ChatTypingService } from './chat-typing';
     ChatLiveController,
     ChatReactionController,
     ChatEmojiController,
+    ChatSearchController,
   ],
   providers: [
     ChatAgentTaskTrigger,
@@ -49,6 +52,7 @@ import { ChatTypingService } from './chat-typing';
     ChatPresenceService,
     ChatTypingService,
     ChatReactionService,
+    ChatSearchService,
     PrismaService,
   ],
   exports: [ChatChannelService, ChatMessageService],

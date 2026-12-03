@@ -5,12 +5,15 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
+import { useInRouterContext } from "react-router-dom";
 import {
+  IconChevronRight,
   IconBan,
   IconCopy,
   IconDots,
   IconFlag,
   IconLink,
+  IconMail,
   IconMessageReply,
   IconMoodSmile,
   IconPencil,
@@ -49,10 +52,16 @@ import {
 import { useCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { cn } from "@/lib/utils";
 import type { ChatLine } from "./chat-cache";
-import { formatShortTime, formatTime } from "./format-time";
+import {
+  formatFullTime,
+  formatShortTime,
+  formatTime,
+  lastReplyLabel,
+} from "./format-time";
 import type { MessageGroup } from "./group-messages";
 import { applyFormatKey, enterSends } from "./markdown-keys";
-import { MessageBody } from "./message-body";
+import { InAppLink, MessageBody } from "./message-body";
+import { ProfileCard } from "./profile-card";
 import {
   HoverReactionButtons,
   LineReactionChips,
@@ -115,6 +124,11 @@ export interface LineHost {
   onOpenThread?: (rootId: string) => void;
   onRetry?: (clientId: string) => void;
   onDiscard?: (clientId: string) => void;
+  /**
+   * Mark unread from this message (menu, Alt+click). Omitted where the log
+   * has no read position to move: a thread, a channel previewed unjoined.
+   */
+  onMarkUnread?: (message: ChatLine) => void;
   /** The channel is archived: chips show, nothing new can be reacted. */
   readOnly?: boolean;
   /**
@@ -128,11 +142,14 @@ interface GroupProps extends LineHost {
   group: MessageGroup;
 }
 
-/** One author's run of messages: avatar and name once, then each line. */
+/**
+ * One author's run of messages: avatar and name once, then each line. Each
+ * line is its own list item, so the list counts messages, not runs.
+ */
 export function MessageGroupView({ group, ...host }: GroupProps) {
   const lines = [group.first, ...group.rest];
   return (
-    <li className="flex flex-col">
+    <>
       {lines.map((m, i) => (
         <MessageLine
           key={m.id}
@@ -142,8 +159,15 @@ export function MessageGroupView({ group, ...host }: GroupProps) {
           host={host}
         />
       ))}
-    </li>
+    </>
   );
+}
+
+/** Focus a message's row by its element id: after a confirm closes, say. */
+function focusRowOf(id: string) {
+  document
+    .getElementById(`chat-message-${id}`)
+    ?.focus({ preventScroll: true });
 }
 
 interface LineProps {
@@ -199,6 +223,10 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
     !local &&
     !collapsed;
   const hasActions = !message.deleted && !local && !collapsed;
+  const markUnread =
+    host.onMarkUnread && hasActions
+      ? () => host.onMarkUnread!(message)
+      : undefined;
   const mentionsMe = !message.deleted && mentionsUser(message.body, me);
   // The roving tab stop: only the active row, and the controls inside it,
   // are in the tab order. A host without one (a lone line) keeps them all.
@@ -252,19 +280,65 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
   const reactions = useLineReactions(message, workspaceId, !!host.readOnly);
   // A tap on the message itself, not on a link or button in it, selects the
   // row: focus lands on it and its "⋯" shows (`focus-within`).
-  const selectOnTap = (e: MouseEvent<HTMLDivElement>) => {
+  const selectOnTap = (e: MouseEvent<HTMLElement>) => {
     const hit = (e.target as Element).closest(
       "a, button, input, textarea, label, [role='button']",
     );
     if (hit && e.currentTarget.contains(hit)) return;
     e.currentTarget.focus({ preventScroll: true });
   };
+  const link = messageLink(workspaceId, message);
+  const copyLink = () =>
+    void copyToClipboard(link, "Link copied", "Couldn't copy the link.");
+  // T, like Enter: a message's thread, or the thread a reply also sent to
+  // the channel belongs to.
+  const openThread = canReply
+    ? () => onOpenThread!(message.id)
+    : message.threadRootId && message.alsoInChannel && onOpenThread
+      ? () => onOpenThread(message.threadRootId!)
+      : undefined;
+  // A focused row's letter keys, Slack's: E edit, T thread, Delete delete,
+  // C copy link, U mark unread (R reacts, in `useLineReactions`). On the
+  // row itself only — in its edit box they are letters.
+  const onRowKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    reactions.rowProps.onKeyDown(e);
+    if (e.defaultPrevented || e.target !== e.currentTarget) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.nativeEvent.isComposing || mode !== "view") return;
+    // Folded (reported, or by somebody blocked): no actions until revealed.
+    if (collapsed) return;
+    const key = e.key.toLowerCase();
+    const action =
+      key === "e" && canAct
+        ? () => setMode("edit")
+        : key === "t"
+          ? openThread
+          : (e.key === "Delete" || e.key === "Backspace") && canDelete
+            ? () => setMode("confirm-delete")
+            : key === "c" && hasActions
+              ? copyLink
+              : key === "u"
+                ? markUnread
+                : undefined;
+    if (!action) return;
+    e.preventDefault();
+    action();
+  };
+  const cancelDelete = () => {
+    setMode("view");
+    focusRowOf(message.id);
+  };
+  // Read as one item: who and when as its name, the text as its
+  // description, so the row is not the whole subtree read out.
+  const rowId = `chat-message-${message.id}`;
 
   return (
-    <div
-      id={`chat-message-${message.id}`}
+    <li
+      id={rowId}
       data-message-id={message.id}
       {...{ [ROW_ATTR]: message.id }}
+      aria-labelledby={`${rowId}-meta`}
+      aria-describedby={`${rowId}-body`}
       tabIndex={
         host.activeId === undefined
           ? touchActions
@@ -279,13 +353,26 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
         host.currentId && host.currentId === message.id ? "location" : undefined
       }
       {...reactions.rowProps}
+      onKeyDown={onRowKeyDown}
       {...longPress}
-      onClick={touchActions ? selectOnTap : undefined}
+      onClick={(e) => {
+        // Alt+click marks unread from here, as in Slack.
+        if (e.altKey && markUnread) {
+          e.preventDefault();
+          markUnread();
+        } else if (touchActions) selectOnTap(e);
+      }}
       className={cn(
         "group/message relative flex gap-3 px-4 py-1 outline-none hover:bg-muted/60",
         "focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50",
         "motion-safe:transition-colors motion-safe:duration-700",
-        mentionsMe && "bg-selected/40 hover:bg-selected/50",
+        // A message that mentions the reader: the butter wash, stronger in
+        // dark mode where 18% butter on charcoal barely shows, and a 2px
+        // leading bar drawn as an inset shadow so nothing shifts.
+        (mentionsMe || highlighted(host, message)) &&
+          "shadow-[inset_2px_0_0_var(--color-selected-foreground)]",
+        mentionsMe &&
+          "bg-selected/40 hover:bg-selected/50 dark:bg-selected/80 dark:hover:bg-selected/90",
         highlighted(host, message) && "bg-selected hover:bg-selected",
         showHeader && "mt-2 pt-2",
         // The hold is ours, not the browser's text-selection callout.
@@ -296,7 +383,21 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
     >
       <div className="w-8 shrink-0">
         {showHeader ? (
-          <ChatAvatar author={author} />
+          author ? (
+            <ProfileCard workspaceId={workspaceId} user={author} me={me}>
+              {/* The name beside it opens the same card from the keyboard. */}
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label={`${authorName}'s profile`}
+                className="rounded-full outline-none"
+              >
+                <ChatAvatar author={author} />
+              </button>
+            </ProfileCard>
+          ) : (
+            <ChatAvatar author={author} />
+          )
         ) : (
           // Read to a screen reader from the prefix below, not from here:
           // this one is only there on hover. Always laid out, only hidden, and
@@ -306,7 +407,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
           <time
             aria-hidden
             dateTime={message.createdAt}
-            title={formatTime(message.createdAt)}
+            title={formatFullTime(message.createdAt)}
             className="invisible block whitespace-nowrap text-xs leading-5 text-muted-foreground tabular-nums group-hover/message:visible group-focus-within/message:visible"
           >
             {formatShortTime(message.createdAt)}
@@ -315,26 +416,37 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
       </div>
       <div className="min-w-0 flex-1">
         {showHeader ? (
-          <div className="flex items-baseline gap-2">
-            <span className="truncate text-sm font-semibold text-foreground">
-              {authorName}
-            </span>
+          <div id={`${rowId}-meta`} className="flex items-baseline gap-2">
+            {author ? (
+              <ProfileCard workspaceId={workspaceId} user={author} me={me}>
+                <button
+                  type="button"
+                  tabIndex={tabIndex}
+                  className="truncate rounded-sm text-sm font-semibold text-foreground outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                  {authorName}
+                </button>
+              </ProfileCard>
+            ) : (
+              <span className="truncate text-sm font-semibold text-foreground">
+                {authorName}
+              </span>
+            )}
             {author?.kind === "bot" && (
               <Badge variant="outline" className="self-center">
                 Bot
               </Badge>
             )}
-            <time
-              dateTime={message.createdAt}
-              className="text-xs text-muted-foreground tabular-nums"
-            >
-              {formatTime(message.createdAt)}
-            </time>
+            <MessageTime
+              link={link}
+              createdAt={message.createdAt}
+              tabIndex={tabIndex}
+            />
           </div>
         ) : (
           // A continuation line shows neither name nor (until hover) time;
           // a screen reader landing on it still hears whose and when.
-          <span className="sr-only">
+          <span id={`${rowId}-meta`} className="sr-only">
             {`${authorName}, ${formatTime(message.createdAt)}: `}
           </span>
         )}
@@ -356,7 +468,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
             onDone={() => setMode("view")}
           />
         ) : message.deleted ? (
-          <p className="text-sm italic text-muted-foreground">
+          <p id={`${rowId}-body`} className="text-sm italic text-muted-foreground">
             This message was deleted
           </p>
         ) : collapsed ? (
@@ -378,6 +490,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
           </p>
         ) : (
           <div
+            id={`${rowId}-body`}
             className={cn(
               "flex flex-wrap items-baseline gap-x-1",
               local === "pending" && "opacity-60",
@@ -389,6 +502,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
               tabbable={active}
               refs={message.refs}
               channelId={message.channelId}
+              workspaceId={workspaceId}
               suffix={
                 message.editedAt && (
                   <span className="text-xs text-muted-foreground">(edited)</span>
@@ -440,35 +554,27 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
           </div>
         )}
         {mode === "confirm-delete" && (
-          <div
-            role="group"
-            aria-label="Confirm delete"
-            className="mt-1 flex flex-wrap items-center gap-2 text-sm"
-          >
-            <span className="text-muted-foreground">Delete this message?</span>
-            <Button
-              size="sm"
-              variant="destructive"
-              disabled={remove.isPending}
-              onClick={() =>
-                remove.mutate(message, {
-                  onSuccess: () => setMode("view"),
-                  onError: (err) =>
-                    toast.error(
-                      userFacingError(
-                        err,
-                        "Couldn't delete the message. Try again.",
-                      ),
+          <ConfirmDelete
+            pending={remove.isPending}
+            onCancel={cancelDelete}
+            onConfirm={() =>
+              remove.mutate(message, {
+                // The row stays a tombstone, or goes (nothing hangs off
+                // it) and the log hands focus to the row in its place.
+                onSuccess: () => {
+                  setMode("view");
+                  focusRowOf(message.id);
+                },
+                onError: (err) =>
+                  toast.error(
+                    userFacingError(
+                      err,
+                      "Couldn't delete the message. Try again.",
                     ),
-                })
-              }
-            >
-              Delete
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setMode("view")}>
-              Cancel
-            </Button>
-          </div>
+                  ),
+              })
+            }
+          />
         )}
         {mode === "view" && !collapsed && (
           <LineReactionChips
@@ -482,25 +588,12 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
           />
         )}
         {message.replyCount > 0 && onOpenThread && !message.threadRootId && (
-          <button
-            type="button"
+          <ThreadSummary
+            replyCount={message.replyCount}
+            lastReplyAt={message.lastReplyAt}
             tabIndex={tabIndex}
-            // Where closing the thread hands focus back to.
-            data-thread-link
-            onClick={() => onOpenThread(message.id)}
-            className="mt-1 inline-flex items-center gap-1 rounded-sm text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
-          >
-            <span className="font-medium text-foreground underline-offset-2 hover:underline">
-              {message.replyCount === 1
-                ? "1 reply"
-                : `${message.replyCount} replies`}
-            </span>
-            {message.lastReplyAt && (
-              <span className="text-muted-foreground">
-                · last {formatTime(message.lastReplyAt)}
-              </span>
-            )}
-          </button>
+            onOpen={() => onOpenThread(message.id)}
+          />
         )}
       </div>
       {touchActions && (
@@ -517,6 +610,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
           onReply={canReply ? () => onOpenThread!(message.id) : undefined}
           onEdit={canAct ? () => setMode("edit") : undefined}
           onDelete={canDelete ? () => setMode("confirm-delete") : undefined}
+          onMarkUnread={markUnread}
           {...moderationProps}
           reactions={reactions}
         />
@@ -541,7 +635,8 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
       {!coarse && mode === "view" && hasActions && (
         <div
           className={cn(
-            "absolute top-0 right-3 -translate-y-1/3 flex items-center rounded-md border bg-background",
+            // Lifted clear of the row's first line and off the hover wash.
+            "absolute -top-4 right-3 flex items-center rounded-md border bg-background p-0.5 shadow-sm",
             "opacity-0 group-hover/message:opacity-100 group-focus-visible/message:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100",
           )}
         >
@@ -585,18 +680,16 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
                 <IconCopy />
                 Copy text
               </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() =>
-                  void copyToClipboard(
-                    messageLink(workspaceId, message),
-                    "Link copied",
-                    "Couldn't copy the link.",
-                  )
-                }
-              >
+              <DropdownMenuItem onSelect={copyLink}>
                 <IconLink />
                 Copy link to message
               </DropdownMenuItem>
+              {markUnread && (
+                <DropdownMenuItem onSelect={markUnread}>
+                  <IconMail />
+                  Mark unread
+                </DropdownMenuItem>
+              )}
               {reactions.hasReactions && (
                 <DropdownMenuItem
                   // After the menu has closed and handed focus back, or
@@ -654,7 +747,129 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
           </DropdownMenu>
         </div>
       )}
+    </li>
+  );
+}
+
+/**
+ * The header's time: the clock, the full date as its tooltip, and the
+ * message's own link — opened in place, or copied from the browser's menu.
+ */
+function MessageTime({
+  link,
+  createdAt,
+  tabIndex,
+}: {
+  link: string;
+  createdAt: string;
+  tabIndex?: number;
+}) {
+  const routed = useInRouterContext();
+  const className =
+    "rounded-sm text-xs text-muted-foreground tabular-nums outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50";
+  const time = <time dateTime={createdAt}>{formatTime(createdAt)}</time>;
+  const title = formatFullTime(createdAt);
+  return routed ? (
+    <InAppLink url={link} tabIndex={tabIndex} title={title} className={className}>
+      {time}
+    </InAppLink>
+  ) : (
+    <a href={link} tabIndex={tabIndex} title={title} className={className}>
+      {time}
+    </a>
+  );
+}
+
+/**
+ * "Delete this message?" under the row. Focus moves to Cancel as it opens
+ * — the menu or key that opened it is gone — and Esc cancels, handing focus
+ * back to the row.
+ */
+function ConfirmDelete({
+  pending,
+  onConfirm,
+  onCancel,
+}: {
+  pending: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    cancel.current?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <div
+      role="group"
+      aria-label="Confirm delete"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        onCancel();
+      }}
+      className="mt-1 flex flex-wrap items-center gap-2 text-sm"
+    >
+      <span className="text-muted-foreground">Delete this message?</span>
+      <Button
+        size="sm"
+        variant="destructive"
+        disabled={pending}
+        onClick={onConfirm}
+      >
+        Delete
+      </Button>
+      <Button ref={cancel} size="sm" variant="ghost" onClick={onCancel}>
+        Cancel
+      </Button>
     </div>
+  );
+}
+
+/**
+ * The reply count under a thread's root, Slack's way: the count in the
+ * action color, when the thread last moved, and on hover a box with "View
+ * thread" in place of the time.
+ */
+function ThreadSummary({
+  replyCount,
+  lastReplyAt,
+  tabIndex,
+  onOpen,
+}: {
+  replyCount: number;
+  lastReplyAt: string | null;
+  tabIndex?: number;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      tabIndex={tabIndex}
+      // Where closing the thread hands focus back to.
+      data-thread-link
+      onClick={onOpen}
+      className="group/thread -mx-1.5 mt-1 flex h-7 w-full max-w-md items-center gap-2 rounded-md border border-transparent px-1.5 text-xs outline-none hover:border-border hover:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
+    >
+      <span className="font-semibold text-primary">
+        {replyCount === 1 ? "1 reply" : `${replyCount} replies`}
+      </span>
+      {lastReplyAt && (
+        <span className="truncate text-muted-foreground group-hover/thread:hidden">
+          Last reply {lastReplyLabel(lastReplyAt)}
+        </span>
+      )}
+      <span
+        aria-hidden
+        className="hidden text-muted-foreground group-hover/thread:inline"
+      >
+        View thread
+      </span>
+      <IconChevronRight
+        aria-hidden
+        className="ml-auto hidden size-3.5 text-muted-foreground group-hover/thread:block"
+      />
+    </button>
   );
 }
 
@@ -674,6 +889,7 @@ interface TouchActionsProps {
   onReply?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
+  onMarkUnread?: () => void;
   /** Somebody else's message: report it, and block or unblock its author. */
   onReport?: () => void;
   onBlock?: () => void;
@@ -700,6 +916,7 @@ function TouchActions({
   onReply,
   onEdit,
   onDelete,
+  onMarkUnread,
   onReport,
   onBlock,
   blockLabel,
@@ -782,6 +999,16 @@ function TouchActions({
             <IconLink />
             Copy link to message
           </button>
+          {onMarkUnread && (
+            <button
+              type="button"
+              className={SHEET_ITEM}
+              onClick={pick(onMarkUnread)}
+            >
+              <IconMail />
+              Mark unread
+            </button>
+          )}
           {reactions?.hasReactions && message.reactions && (
             <button
               type="button"

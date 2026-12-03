@@ -504,6 +504,24 @@ export async function markRead(
 }
 
 /**
+ * Mark unread from message `seq`: the read position moves to just before it,
+ * backwards too — the one route that may. Answers the channel's recounted
+ * summary.
+ */
+export async function markUnread(
+  workspaceId: string,
+  channelId: string,
+  seq: number,
+): Promise<ChannelSummary> {
+  const res = await fetchWithAuth(
+    `${channelBase(workspaceId, channelId)}/unread`,
+    json("POST", { seq }),
+  );
+  await assertOk(res, "Couldn't mark the message unread");
+  return res.json();
+}
+
+/**
  * One message by id, or null when the caller cannot see it. A deep link from
  * the bell names a message, and only this tells whether it is a thread reply
  * whose thread has to be opened.
@@ -559,5 +577,42 @@ export async function fetchChannelFiles(
   // so it reads as empty rather than as an error on every open.
   if (res.status === 404) return { files: [], cursor: null };
   await assertOk(res, "Couldn't load the channel's files");
+  return res.json();
+}
+
+/**
+ * One message search hit. Opening it navigates to `?message=<messageId>`,
+ * where the context read lands on it, thread replies included
+ * (docs/design/chat-message-links.md). `snippet` is plain text.
+ */
+export interface ChatSearchResult {
+  messageId: string;
+  channelId: string;
+  seq: number;
+  threadRootId: string | null;
+  /** Null once the author's account is deleted. */
+  author: ChatUserSummary | null;
+  createdAt: string;
+  snippet: string;
+}
+
+/** The shortest query the server searches for. */
+export const CHAT_SEARCH_MIN = 2;
+
+/**
+ * Messages matching `q` in the channels the caller is a member of, newest
+ * first. `cursor` is the `before` of the next page, null on the last.
+ */
+export async function searchMessages(
+  workspaceId: string,
+  q: string,
+  opts: { limit?: number; before?: string } = {},
+): Promise<{ results: ChatSearchResult[]; cursor: string | null }> {
+  const url = new URL(`${chatBase(workspaceId)}/search`);
+  url.searchParams.set("q", q);
+  if (opts.limit !== undefined) url.searchParams.set("limit", String(opts.limit));
+  if (opts.before) url.searchParams.set("before", opts.before);
+  const res = await fetchWithAuth(url.toString());
+  await assertOk(res, "Couldn't search messages");
   return res.json();
 }

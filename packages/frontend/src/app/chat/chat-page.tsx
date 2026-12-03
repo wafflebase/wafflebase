@@ -49,7 +49,7 @@ import {
 } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ShortcutsHelpDialog } from "@/components/shortcuts-help-dialog";
-import { chatBadgeCount } from "@/components/chat/chat-cache";
+import { setPageTitle } from "@/lib/page-title";
 import {
   forgetLastChannel,
   landingChannelId,
@@ -64,6 +64,9 @@ import {
   useLeaveChannel,
   useUpdateChannel,
 } from "@/components/chat/use-chat";
+import { isCoarsePointer } from "@/hooks/use-coarse-pointer";
+import { useMarkChannelsRead } from "@/components/chat/use-read-controls";
+import { unreadChannels } from "@/components/chat/chat-cache";
 import { MOBILE_BREAKPOINT, useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { ChannelList } from "./channel-list";
@@ -87,6 +90,7 @@ import {
 import { adjacentChannelId, channelLabel } from "./group-channels";
 import { DmPresenceLabel } from "@/components/chat/presence-mark";
 import { LeaveChannelDialog } from "./leave-channel-dialog";
+import { MarkAllReadDialog } from "./mark-all-read-dialog";
 import { NewChannelDialog, type ChannelDialogTab } from "./new-channel-dialog";
 import { ChannelFilesButton } from "./channel-files";
 import {
@@ -94,6 +98,7 @@ import {
   ChannelMembersDialog,
 } from "./channel-members-dialog";
 import { AddPeopleDialog, NewDmDialog } from "./new-dm-dialog";
+import { MessageSearchResults } from "./message-search-results";
 
 /**
  * `/w/:workspaceId/chat/:channelId?` — channel list, conversation and, with
@@ -252,6 +257,7 @@ export default function ChatPage() {
   };
 
   const leave = useLeaveChannel(workspaceId ?? "");
+  const readChannels = useMarkChannelsRead(workspaceId ?? "");
   const join = useJoinChannel(workspaceId ?? "");
   // The private channel whose leaving waits on a confirmation.
   const [confirmLeave, setConfirmLeave] = useState<ChannelSummary | null>(
@@ -287,10 +293,27 @@ export default function ChatPage() {
     c.kind === "private" ? setConfirmLeave(c) : leaveChannel(c);
 
   // Alt+↑/↓ walk the list, Alt+Shift+↑/↓ the unread part of it, Mod+K opens
-  // the switcher, Mod+/ the shortcut sheet. Read through a ref so the
-  // listener is bound once.
+  // the switcher, Mod+/ the shortcut sheet, Shift+Esc marks everything read
+  // once confirmed. Read through a ref so the listener is bound once.
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  // Message search: the switcher's "Search messages" row opens
+  // the results in the thread column; a thread, when open, takes it.
+  const [searchQuery, setSearchQuery] = useState<string | null>(null);
+  // After a switcher pick that left nothing focused: the composer, else
+  // the conversation's current message (a preview has no composer).
+  const focusConversation = () => {
+    const pane = conversationRef.current;
+    const composer = isCoarsePointer()
+      ? null
+      : pane?.querySelector<HTMLElement>("textarea");
+    (
+      composer ??
+      pane?.querySelector<HTMLElement>('[role="region"] [tabindex="0"]')
+    )?.focus();
+  };
+  // What Shift+Esc found unread, while its confirmation is open.
+  const [readAll, setReadAll] = useState<ChannelSummary[] | null>(null);
   const keysRef = useRef({ channels, channelId, hrefFor, navigate });
   keysRef.current = { channels, channelId, hrefFor, navigate };
   useEffect(() => {
@@ -312,6 +335,13 @@ export default function ChatPage() {
         return;
       }
       if (modalSurfaceOpen()) return;
+      if (action === "mark-all-read") {
+        const unread = unreadChannels(channels);
+        if (unread.length === 0) return;
+        e.preventDefault();
+        setReadAll(unread);
+        return;
+      }
       const unreadOnly = action === "prev-unread" || action === "next-unread";
       const step = action === "prev" || action === "prev-unread" ? -1 : 1;
       e.preventDefault();
@@ -343,13 +373,12 @@ export default function ChatPage() {
     !!channelId && channelsQuery.isError && !channelsQuery.data;
   const label = channel ? channelLabel(channel, meId) : "";
 
-  // The tab says where you are and how much needs you. The page owns the
-  // title on its routes (Layout's ROUTE_TITLES leaves them alone), and the
-  // next route's title replaces it on the way out.
-  const badge = chatBadgeCount(channels);
+  // The tab says where you are. The page owns the title on its routes
+  // (Layout's ROUTE_TITLES leaves them alone), and the next route's title
+  // replaces it on the way out; the "(n)" before it is `ChatStreamHost`'s.
   useEffect(() => {
-    document.title = chatTitle(channel, label, badge);
-  }, [channel, label, badge]);
+    setPageTitle(chatTitle(channel, label));
+  }, [channel, label]);
 
   if (!workspaceId) {
     return (
@@ -369,13 +398,32 @@ export default function ChatPage() {
       : null
     : messageId;
 
+  // The side column (a thread today) sits right of the conversation. The
+  // page is the window less the 16rem app sidebar and its inset (~264px), so
+  // a 1100px window left list + conversation + side at 260 + ~216 + 360. The
+  // list yields while a side column is open on a page under 1100px (260 +
+  // 360 + a 480px conversation); Alt+↑/↓ and Mod+K still switch channels.
+  // Message search takes the thread's column when no thread is open.
+  const searchOpen = searchQuery !== null && !(channelId && threadId);
+  const sideOpen = show.includes("thread") || searchOpen;
+  // The channel header names the page on a phone, where the site header
+  // steps aside for it (`mobileOwnsHeader`); beside it, "Chat" is the h1.
+  const Title = isMobile ? "h1" : "h2";
+
   return (
-    <div className="flex min-h-0 flex-1 overflow-hidden border-t">
+    <div
+      className={cn(
+        "@container/chat flex min-h-0 flex-1 overflow-hidden border-t",
+        // No site header above it on a phone, so no rule either.
+        channelId && "max-md:border-t-0",
+      )}
+    >
       {show.includes("list") && (
         <aside
           className={cn(
             "flex min-h-0 flex-col",
-            isMobile ? "flex-1" : "w-[260px] shrink-0 border-r",
+            isMobile ? "min-w-0 flex-1" : "w-[260px] shrink-0 border-r",
+            !isMobile && sideOpen && "@max-[1100px]/chat:hidden",
           )}
         >
           <ChannelList
@@ -392,6 +440,12 @@ export default function ChatPage() {
             onNewMessage={() => setNewDmOpen(true)}
             onJumpTo={() => setSwitcherOpen(true)}
             onShowShortcuts={() => setHelpOpen(true)}
+            onMarkRead={(c) =>
+              readChannels([c]).catch((err: unknown) =>
+                toast.error(userFacingError(err, "Couldn't mark it read.")),
+              )
+            }
+            onLeave={requestLeave}
           />
         </aside>
       )}
@@ -461,16 +515,21 @@ export default function ChatPage() {
                     <span className="sr-only">Loading channel…</span>
                   </>
                 ) : channel.kind === "private" ? (
-                  <IconLock className="size-4 shrink-0 text-muted-foreground" />
+                  <IconLock className="size-[18px] shrink-0 text-muted-foreground" />
                 ) : channel.kind === "public" ? (
-                  <IconHash className="size-4 shrink-0 text-muted-foreground" />
+                  <IconHash className="size-[18px] shrink-0 text-muted-foreground" />
                 ) : null}
-                {/* An h2: the site header's "Chat" is the page's one h1. */}
                 {channel?.topic ? (
-                  // Name over topic on a phone, side by side on desktop. The
-                  // topic truncates either way, so it opens in full on a tap.
+                  // Name over topic on a phone, side by side on desktop,
+                  // where the topic gives way first. It truncates either way,
+                  // so it opens in full on a tap.
                   <div className="flex min-w-0 flex-col md:flex-row md:items-center md:gap-2">
-                    <h2 className="truncate text-sm font-semibold">{label}</h2>
+                    <Title
+                      title={label}
+                      className="max-w-full truncate text-base font-semibold md:shrink-0"
+                    >
+                      {label}
+                    </Title>
                     <Popover>
                       <PopoverTrigger asChild>
                         <button
@@ -493,7 +552,9 @@ export default function ChatPage() {
                     </Popover>
                   </div>
                 ) : channel ? (
-                  <h2 className="truncate text-sm font-semibold">{label}</h2>
+                  <Title title={label} className="truncate text-base font-semibold">
+                    {label}
+                  </Title>
                 ) : null}
                 <DmPresenceLabel
                   workspaceId={workspaceId}
@@ -610,6 +671,14 @@ export default function ChatPage() {
                 onOpenThreadAt={openThreadAt}
                 onLeaveTarget={leaveTarget}
                 datePickerSignal={datePickerSignal}
+                // The intro at the start of history offers what the ⋯ menu
+                // would, to whoever the menu offers it.
+                onAddPeople={
+                  menu.addPeople ? () => setAddPeopleOpen(true) : undefined
+                }
+                onEditTopic={
+                  menu.edit ? () => setSettingsMode("topic") : undefined
+                }
                 // Until the channel is known the composer says only
                 // "Message", never "Message #" with no name after it.
                 placeholder={
@@ -625,14 +694,38 @@ export default function ChatPage() {
         </section>
       )}
 
+      {searchOpen && (
+        <section
+          aria-label="Message search"
+          className={cn(
+            "flex min-h-0 flex-col",
+            isMobile
+              ? "fixed inset-0 z-40 bg-background pt-[var(--safe-top)] pb-[var(--safe-bottom)]"
+              : sidePaneClass(false),
+          )}
+        >
+          <MessageSearchResults
+            workspaceId={workspaceId}
+            query={searchQuery}
+            channels={channels}
+            me={meId}
+            hrefFor={(r) =>
+              `${hrefFor(r.channelId)}?message=${encodeURIComponent(r.messageId)}`
+            }
+            // On a phone the results cover the page; following one closes
+            // them. Beside the conversation they stay, to try the next.
+            onOpen={isMobile ? () => setSearchQuery(null) : undefined}
+            onClose={() => setSearchQuery(null)}
+            isMobile={isMobile}
+          />
+        </section>
+      )}
+
       {show.includes("thread") && channelId && threadId && (
         <section
           aria-label="Thread"
           onKeyDown={onThreadKeyDown}
-          className={cn(
-            "flex min-h-0 flex-col",
-            isMobile ? "min-w-0 flex-1" : "w-[360px] shrink-0 border-l",
-          )}
+          className={cn("flex min-h-0 flex-col", sidePaneClass(isMobile))}
         >
           <header className="flex h-12 shrink-0 items-center gap-2 border-b px-2 md:px-4">
             {isMobile && (
@@ -645,7 +738,7 @@ export default function ChatPage() {
                 <IconChevronLeft />
               </Button>
             )}
-            <h2 className="text-sm font-semibold">Thread</h2>
+            <Title className="text-sm font-semibold">Thread</Title>
             {/* On a phone the thread replaces the conversation, so it says
                 where it is; beside the conversation that is already shown. */}
             {isMobile && label && (
@@ -693,9 +786,13 @@ export default function ChatPage() {
       <ChannelSwitcher
         open={switcherOpen}
         onOpenChange={setSwitcherOpen}
+        workspaceId={workspaceId}
         channels={channels}
         me={meId}
+        activeId={channelId}
         onPick={(id) => navigate(hrefFor(id))}
+        onSearch={setSearchQuery}
+        restoreFocus={focusConversation}
       />
       <ShortcutsHelpDialog
         open={helpOpen}
@@ -704,6 +801,11 @@ export default function ChatPage() {
         shortcuts={CHAT_SHORTCUTS}
         categoryOrder={CHAT_SHORTCUT_CATEGORIES}
         formatCombo={formatChatCombo}
+      />
+      <MarkAllReadDialog
+        workspaceId={workspaceId}
+        channels={readAll}
+        onClose={() => setReadAll(null)}
       />
       <LeaveChannelDialog
         channel={confirmLeave}
@@ -746,4 +848,15 @@ export default function ChatPage() {
       )}
     </div>
   );
+}
+
+/**
+ * The side column's frame: alone on a phone, else 360px right of the
+ * conversation, never more than 45% of the page so a narrow window keeps a
+ * readable conversation. Any pane that takes the thread's place shares it.
+ */
+function sidePaneClass(isMobile: boolean): string {
+  return isMobile
+    ? "min-w-0 flex-1"
+    : "w-[360px] max-w-[45%] shrink-0 border-l";
 }

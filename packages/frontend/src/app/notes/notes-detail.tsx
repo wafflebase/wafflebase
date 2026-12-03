@@ -49,6 +49,7 @@ import {
   PreviewSurface,
 } from "@/components/history/preview-surface";
 import { CollabDocumentProvider } from "@/components/collab-document-provider";
+import { setPageTitle } from "@/lib/page-title";
 
 // Lazy: `revision-preview.tsx` statically imports all three of
 // @wafflebase/sheets, @wafflebase/slides and @wafflebase/notes (it mounts
@@ -162,9 +163,11 @@ function NotesLayout({ documentId }: { documentId: string }) {
   });
 
   useEffect(() => {
-    document.title = documentData?.title
-      ? `${documentData.title} — Wafflebase`
-      : "Wafflebase";
+    setPageTitle(
+      documentData?.title
+        ? `${documentData.title} — Wafflebase`
+        : "Wafflebase",
+    );
   }, [documentData?.title]);
 
   const { data: workspaces = [] } = useQuery<Workspace[]>({
@@ -275,7 +278,7 @@ function NotesLayout({ documentId }: { documentId: string }) {
             ),
             // Withheld during a preview, as the panel is: "Send to chat"
             // reads the live selection the preview is covering.
-            chat: previewing ? null : <ChatPanelToggle />,
+            chat: previewing ? null : <ChatPanelToggle workspaceId={documentData?.workspaceId} />,
             share: <ShareDialog documentId={documentId} />,
             presence: <UserPresence />,
           }}

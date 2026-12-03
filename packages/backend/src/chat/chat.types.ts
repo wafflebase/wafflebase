@@ -176,6 +176,22 @@ export interface ChatSharedInDto {
 }
 
 /**
+ * One message search hit (`GET …/chat/search`). The ids are what opening it
+ * needs: the client navigates to `?message=` and the context read lands on
+ * it (docs/design/chat-message-links.md). `snippet` is plain text.
+ */
+export interface ChatSearchResultDto {
+  messageId: string;
+  channelId: string;
+  seq: number;
+  threadRootId: string | null;
+  /** Null once the author's account is deleted. */
+  author: ChatUserSummary | null;
+  createdAt: string;
+  snippet: string;
+}
+
+/**
  * What crosses replicas on the `chat` NOTIFY channel. Ids only — never
  * message content — and short keys, since a NOTIFY payload is capped at 8 kB.
  * `msg`: channel, workspace, seq, thread root, author, and whether a reply

@@ -1,9 +1,10 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChannelSummary } from "@/api/chat";
 import { ChannelList } from "@/app/chat/channel-list";
+import { draftStore } from "@/components/chat/draft-store";
 
 const channel = (id: string, over: Partial<ChannelSummary> = {}) =>
   ({
@@ -30,10 +31,14 @@ function renderList(
     workspaceId = "w1",
     activeChannelId = null,
     onBrowse = () => {},
+    onMarkRead,
+    onLeave,
   }: {
     workspaceId?: string;
     activeChannelId?: string | null;
     onBrowse?: () => void;
+    onMarkRead?: (c: ChannelSummary) => void;
+    onLeave?: (c: ChannelSummary) => void;
   } = {},
 ) {
   return render(
@@ -48,6 +53,8 @@ function renderList(
         onNewChannel={() => {}}
         onBrowse={onBrowse}
         onNewMessage={() => {}}
+        onMarkRead={onMarkRead}
+        onLeave={onLeave}
       />
     </MemoryRouter>,
   );
@@ -285,5 +292,92 @@ describe("ChannelList landmarks and counts", () => {
     expect(screen.getByRole("link", { name: "two, 2 unread mentions" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "quiet, unread messages" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "minji, 1 unread message" })).toBeInTheDocument();
+  });
+});
+
+describe("ChannelList drafts", () => {
+  it("marks a channel holding a draft, except the open one", () => {
+    draftStore.set(1, "plans", "half a thought");
+    draftStore.set(1, "general", "also here");
+    renderList([channel("general"), channel("plans"), channel("random")], {
+      activeChannelId: "general",
+    });
+    expect(screen.getByRole("link", { name: "plans, draft" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "general" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "random" })).toBeInTheDocument();
+  });
+
+  it("follows the draft as it comes and goes", () => {
+    renderList([channel("plans")]);
+    expect(screen.getByRole("link", { name: "plans" })).toBeInTheDocument();
+    act(() => draftStore.set(1, "plans", "x"));
+    expect(screen.getByRole("link", { name: "plans, draft" })).toBeInTheDocument();
+    act(() => draftStore.set(1, "plans", ""));
+    expect(screen.getByRole("link", { name: "plans" })).toBeInTheDocument();
+  });
+});
+
+describe("ChannelList row menu", () => {
+  const openMenu = (name: RegExp) =>
+    fireEvent.contextMenu(screen.getByRole("link", { name }));
+
+  it("marks an unread channel read without opening it", async () => {
+    const onMarkRead = vi.fn();
+    const busy = channel("busy", { unreadCount: 3 });
+    renderList([busy], { onMarkRead, onLeave: vi.fn() });
+    openMenu(/busy/);
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Mark as read" }),
+    );
+    expect(onMarkRead).toHaveBeenCalledWith(busy);
+  });
+
+  it("offers Mark as read only with something unread", async () => {
+    renderList([channel("quiet")], { onMarkRead: vi.fn(), onLeave: vi.fn() });
+    openMenu(/quiet/);
+    expect(
+      await screen.findByRole("menuitem", { name: "Mark as read" }),
+    ).toHaveAttribute("data-disabled");
+  });
+
+  it("copies the channel's link", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    renderList([channel("general")], { onMarkRead: vi.fn() });
+    openMenu(/general/);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Copy link" }));
+    expect(writeText).toHaveBeenCalledWith(
+      `${window.location.origin}/w/w1/chat/general`,
+    );
+  });
+
+  it("offers Leave where the header would, never for a DM", async () => {
+    const onLeave = vi.fn();
+    const room = channel("room");
+    renderList(
+      [
+        room,
+        channel("d1", {
+          kind: "dm",
+          name: null,
+          members: [{ id: 2, username: "bob", photo: null }],
+        }),
+      ],
+      { onMarkRead: vi.fn(), onLeave },
+    );
+    openMenu(/room/);
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Leave channel" }),
+    );
+    expect(onLeave).toHaveBeenCalledWith(room);
+
+    openMenu(/bob/);
+    await screen.findByRole("menuitem", { name: "Copy link" });
+    expect(
+      screen.queryByRole("menuitem", { name: "Leave channel" }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -9,6 +9,7 @@ import type { WebhookEventService } from '../webhook/webhook-event.service';
 export const WORKSPACE_CONTENT_NOTIFICATION_TYPES = [
   'chat_mention',
   'chat_thread_reply',
+  'chat_dm',
   'comment_mention',
   'comment_reply',
   'thread_resolved',

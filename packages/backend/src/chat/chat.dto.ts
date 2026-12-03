@@ -12,6 +12,7 @@ import {
   Max,
   MaxLength,
   Min,
+  MinLength,
   ValidateIf,
 } from 'class-validator';
 
@@ -199,6 +200,29 @@ export class ListFilesQueryDto {
   @IsInt()
   @Min(1)
   @Max(100)
+  limit?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  before?: string;
+}
+
+/**
+ * `GET …/chat/search`. `q` is trimmed and length-checked again by the
+ * service; `before` is the previous page's `cursor`.
+ */
+export class SearchQueryDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  q!: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
   limit?: number;
 
   @IsOptional()

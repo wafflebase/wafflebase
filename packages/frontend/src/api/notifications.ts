@@ -30,6 +30,9 @@ export type NotificationType =
   // id in `threadId` and the message id in `commentId`, and no document.
   | "chat_mention"
   | "chat_thread_reply"
+  // One row per DM or group DM, folded: it quotes the DM's newest message
+  // and is read once the reader has read that far (docs/design/chat.md).
+  | "chat_dm"
   // Created server-side for every workspace owner when a webhook keeps
   // failing (sent once per failure streak) or is turned off. No document;
   // `threadId` carries the webhook id, `preview` its name and the reason.

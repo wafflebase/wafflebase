@@ -151,7 +151,10 @@ describe("Composer broadcasts", () => {
     audience: vi.fn().mockResolvedValue(count),
   });
 
-  afterEach(() => window.sessionStorage.clear());
+  afterEach(() => {
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+  });
 
   it("tokenizes a typed @channel and sends below six people without asking", async () => {
     const onSend = vi.fn();

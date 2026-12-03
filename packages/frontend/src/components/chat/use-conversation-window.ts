@@ -25,19 +25,21 @@ export const MESSAGE_NOT_FOUND =
   "That message couldn't be found. It may have been deleted, or the link is incomplete.";
 
 /**
- * Where a conversation is asked to land: a message (a link) or a day (jump
- * to date). `key` names one navigation, so following the same link twice
- * lands twice.
+ * Where a conversation is asked to land: a message (a link), a day (jump to
+ * date), or the first unread `seq` of a channel opened with more unread than
+ * one page holds. `key` names one navigation, so following the same link
+ * twice lands twice.
  */
 export type LandingRequest =
   | { kind: "message"; key: string; messageId: string; focus: boolean }
-  | { kind: "date"; key: string; at: Date; beginning: boolean };
+  | { kind: "date"; key: string; at: Date; beginning: boolean }
+  | { kind: "unread"; key: string; seq: number };
 
 /** Where a request landed, once both its read and the tail are in. */
 export interface Landing {
   key: string;
-  kind: "message" | "date";
-  /** The row to show: the linked message, or the first of the day. */
+  kind: LandingRequest["kind"];
+  /** The row to show: the linked message, the first of the day, or of the unread. */
   targetId: string | null;
   /** Take focus there (an in-app activation, never a cold load). */
   focus: boolean;
@@ -169,7 +171,11 @@ export function useConversationWindow({
     fetchContext(
       workspaceId,
       channelId,
-      req.kind === "message" ? { message: req.messageId } : { at: req.at },
+      req.kind === "message"
+        ? { message: req.messageId }
+        : req.kind === "unread"
+          ? { around: req.seq }
+          : { at: req.at },
     ).then(
       (ctx) => {
         if (current.current === req.key) setAnswer({ key: req.key, ctx });
@@ -195,7 +201,8 @@ export function useConversationWindow({
     const base = {
       key: req.key,
       kind: req.kind,
-      focus: req.kind === "message" ? req.focus : true,
+      // Opening a channel is not an activation: the composer keeps focus.
+      focus: req.kind === "message" ? req.focus : req.kind === "date",
       ...(req.kind === "date" ? { at: req.at, beginning: req.beginning } : {}),
     };
     if (!ctx || !ctx.anchor) {

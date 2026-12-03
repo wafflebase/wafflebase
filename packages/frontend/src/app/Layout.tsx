@@ -8,6 +8,7 @@ import { useEffect } from "react";
 import { useWorkspaceNavItems } from "@/hooks/use-workspace-nav-items";
 import { routeTitle } from "@/app/route-titles";
 import { UploadPanel } from "@/app/documents/upload-panel";
+import { setPageTitle } from "@/lib/page-title";
 
 /**
  * Renders the root app layout and providers.
@@ -30,11 +31,13 @@ export default function Layout() {
 
   const items = useWorkspaceNavItems(workspaceSlug);
 
-  const { title, pageOwnsTab } = routeTitle(location.pathname);
+  const { title, pageOwnsTab, mobileOwnsHeader } = routeTitle(
+    location.pathname,
+  );
 
   useEffect(() => {
     if (pageOwnsTab) return;
-    document.title = title ? `${title} — Wafflebase` : "Wafflebase";
+    setPageTitle(title ? `${title} — Wafflebase` : "Wafflebase");
   }, [title, pageOwnsTab]);
 
   // Clean up stale pointer-events style on body when Layout unmounts.
@@ -62,7 +65,15 @@ export default function Layout() {
         onWorkspaceChange={handleWorkspaceChange}
       />
       <SidebarInset>
-        <SiteHeader title={title} />
+        {mobileOwnsHeader ? (
+          // CSS rather than `useIsMobile`, which reads false on the first
+          // render and would flash a header the phone then drops.
+          <div className="contents max-md:hidden">
+            <SiteHeader title={title} />
+          </div>
+        ) : (
+          <SiteHeader title={title} />
+        )}
         <div className="flex flex-1 flex-col min-h-0 overflow-y-auto">
           <Outlet />
         </div>

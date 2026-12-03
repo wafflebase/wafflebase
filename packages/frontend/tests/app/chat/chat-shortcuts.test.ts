@@ -35,6 +35,16 @@ describe("chatShortcut", () => {
     ).toBe("switcher");
   });
 
+  it("maps Shift+Esc to mark everything read, and only that combination", () => {
+    expect(chatShortcut(key({ key: "Escape", shiftKey: true }))).toBe(
+      "mark-all-read",
+    );
+    expect(chatShortcut(key({ key: "Escape" }))).toBeNull();
+    expect(
+      chatShortcut(key({ key: "Escape", shiftKey: true, metaKey: true })),
+    ).toBeNull();
+  });
+
   it("ignores near misses", () => {
     expect(chatShortcut(key({ key: "ArrowUp" }))).toBeNull();
     expect(

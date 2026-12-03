@@ -234,12 +234,53 @@ describe("switcherItems", () => {
   ];
 
   it("lists joined channels and DMs, then the joinable ones, never archived", () => {
-    expect(switcherItems(list, 1, "").map((i) => [i.label, i.joinable])).toEqual([
+    expect(
+      switcherItems(list, 1, "").map((i) => [
+        i.label,
+        i.kind === "channel" && i.joinable,
+      ]),
+    ).toEqual([
       ["general", false],
       ["planning", false],
       ["minji", false],
       ["plan-b", true],
     ]);
+  });
+
+  it("puts unread first, then recent ones newest first, before anything is typed", () => {
+    const channels = [
+      channel("alpha"),
+      channel("beta"),
+      channel("gamma", { unreadCount: 2 }),
+      channel("delta"),
+      channel("zeta", { mentionCount: 1, unreadCount: 1 }),
+      channel("plan-b", { isMember: false }),
+    ];
+    const labels = switcherItems(channels, 1, "", {
+      recent: ["alpha", "delta", "gone", "gamma"],
+      activeId: "alpha",
+    }).map((i) => i.label);
+    // The open channel (alpha) is recent but not somewhere to go.
+    expect(labels).toEqual(["gamma", "zeta", "delta", "alpha", "beta", "plan-b"]);
+  });
+
+  it("offers people without a 1:1 DM once something is typed", () => {
+    const people = [user(1, "me"), user(2, "minji"), user(3, "mina")];
+    const group = channel("g1", {
+      kind: "dm",
+      name: null,
+      members: [user(1, "me"), user(2, "minji"), user(3, "mina")],
+    });
+    const items = switcherItems([...list, group], 1, "min", { people });
+    expect(items.map((i) => [i.kind, i.label])).toEqual([
+      ["channel", "minji"],
+      ["channel", "minji, mina"],
+      // A group DM with her is not a 1:1 one.
+      ["person", "mina"],
+    ]);
+    expect(switcherItems(list, 1, "", { people }).some((i) => i.kind === "person")).toBe(
+      false,
+    );
   });
 
   it("filters by substring, prefix matches first, ignoring a leading #", () => {

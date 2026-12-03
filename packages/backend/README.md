@@ -1051,9 +1051,11 @@ one they are not in, any channel once they leave the workspace — answers
 | `GET` | `/workspaces/:wid/chat/documents/:documentId/channels` | Channels the caller is in where the document was most recently shared (≤20), for the editor chat panel |
 | `GET` | `/workspaces/:wid/chat/channels/:cid/files` | Documents linked in the channel, newest share first, one row per document (`?limit=` 1–100, `?before=<cursor>`); 120 per minute per user, as is the shared-in read |
 | `POST` | `/workspaces/:wid/chat/channels/:cid/read` | `{ seq }` — never moves backwards, capped at the channel's last `seq` |
+| `POST` | `/workspaces/:wid/chat/channels/:cid/unread` | `{ seq }` — Mark unread: read position to `seq - 1`, backwards too; returns the channel summary |
 | `GET` | `/workspaces/:wid/chat/messages/:mid` | One message (a bell deep link learns whether it is a thread reply) |
 | `PATCH` | `/workspaces/:wid/chat/messages/:mid` | Edit one's own message (`{ body }`) |
 | `DELETE` | `/workspaces/:wid/chat/messages/:mid` | Soft-delete one's own message, or (a workspace owner) anyone's in a channel the owner can read: the row and its `seq` stay, the body is cleared |
+| `GET` | `/workspaces/:wid/chat/search` | `?q=` (2+ characters): live messages in the caller's member channels, newest first, as `{ results: [{ messageId, channelId, seq, threadRootId, author, createdAt, snippet }], cursor }` (`?limit=` 1–50, `?before=<cursor>`); 120 per minute per user. `pg_trgm` index (migration `20261204000000_chat_message_search`) |
 | `GET` | `/chat/stream` | Per-user SSE across every workspace: `ready`, `message`, `update`, `ping` |
 
 A post allocates the channel's next `seq` under its row lock inside the
@@ -1064,7 +1066,9 @@ posting, editing and deleting answer `409`. Mention tokens
 and edit, and a token naming somebody outside the workspace is flattened to
 plain `@name`. Mentions and thread replies reach the bell through the
 `Notification` table (`chat_mention`, `chat_thread_reply`), each recipient
-checked against their own access to the channel.
+checked against their own access to the channel; a message in a DM raises
+one folded `chat_dm` row per DM per recipient, read once they have read
+that far.
 
 A message body's links to this deployment's documents become
 `ChatDocumentRef` rows, each stored only for a live document in the
@@ -1468,7 +1472,7 @@ blob with none (see
 | Column | Type | Notes |
 |--------|------|-------|
 | `id` | String (PK) | UUID |
-| `type` | String | `comment_mention` / `comment_reply` / `thread_resolved` / `workspace_member_joined` / `template_approved` / `template_rejected` / `template_removed` / `template_needs_review` / `template_review_queued` / `chat_mention` / `chat_thread_reply` (channel id in `threadId`, message id in `commentId`) / `webhook_failing` / `webhook_disabled` (webhook id in `threadId`, no `documentId`) |
+| `type` | String | `comment_mention` / `comment_reply` / `thread_resolved` / `workspace_member_joined` / `template_approved` / `template_rejected` / `template_removed` / `template_needs_review` / `template_review_queued` / `chat_mention` / `chat_thread_reply` / `chat_dm` (channel id in `threadId`, message id in `commentId`) / `webhook_failing` / `webhook_disabled` (webhook id in `threadId`, no `documentId`) |
 | `recipientId` | Int | FK to User (`Cascade`) |
 | `actorId` | Int? | FK to User (`SetNull`) — the notification outlives a deleted actor |
 | `workspaceId` | String | FK to Workspace (`Cascade`) |

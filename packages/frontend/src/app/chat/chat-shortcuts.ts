@@ -6,7 +6,8 @@ export type ChatShortcut =
   | "prev-unread"
   | "next-unread"
   | "switcher"
-  | "help";
+  | "help"
+  | "mark-all-read";
 
 /**
  * The Chat page's own keys, Slack's bindings:
@@ -15,6 +16,7 @@ export type ChatShortcut =
  * - Alt+Shift+↑ / Alt+Shift+↓ — previous / next channel with unread
  * - Mod+K — the channel switcher
  * - Mod+/ — the shortcut sheet
+ * - Shift+Esc — mark every channel read (after a confirmation)
  *
  * Alt+arrows are taken even from the composer: there they would only jump
  * the caret to a paragraph edge, which Home/End and Mod+arrows also do.
@@ -47,6 +49,15 @@ export function chatShortcut(e: KeyboardEvent): ChatShortcut | null {
   ) {
     return "help";
   }
+  if (
+    e.key === "Escape" &&
+    e.shiftKey &&
+    !e.altKey &&
+    !e.ctrlKey &&
+    !e.metaKey
+  ) {
+    return "mark-all-read";
+  }
   return null;
 }
 
@@ -68,6 +79,7 @@ export const CHAT_SHORTCUTS: ReadonlyArray<ShortcutItem> = [
   { category: "Channels", keys: ["Mod+K"], description: "Jump to a channel or person" },
   { category: "Channels", keys: ["Alt+↑", "Alt+↓"], description: "Previous / next channel" },
   { category: "Channels", keys: ["Alt+Shift+↑", "Alt+Shift+↓"], description: "Previous / next unread channel" },
+  { category: "Channels", keys: ["Shift+Esc"], description: "Mark every channel read" },
 
   { category: "Composer", keys: ["Enter"], description: "Send" },
   { category: "Composer", keys: ["Shift+Enter"], description: "New line" },
@@ -75,6 +87,7 @@ export const CHAT_SHORTCUTS: ReadonlyArray<ShortcutItem> = [
   { category: "Composer", keys: ["@"], description: "Mention someone" },
   { category: "Composer", keys: ["↑"], description: "Edit your last message (in an empty box)" },
   { category: "Composer", keys: ["Mod+Shift+\\"], description: "React to the last message" },
+  { category: "Composer", keys: ["Esc"], description: "Mark the channel read" },
 
   { category: "Formatting", keys: ["Mod+B", "*bold*"], description: "Bold" },
   { category: "Formatting", keys: ["Mod+I", "_italic_"], description: "Italic" },
@@ -90,6 +103,12 @@ export const CHAT_SHORTCUTS: ReadonlyArray<ShortcutItem> = [
   { category: "Messages", keys: ["Enter"], description: "Open the message's thread" },
   { category: "Messages", keys: ["R"], description: "React to the message" },
   { category: "Messages", keys: ["Esc"], description: "Back to the composer; close a thread" },
+  { category: "Messages", keys: ["↑", "Home"], description: "Load older messages (from the oldest loaded)" },
+  { category: "Messages", keys: ["E"], description: "Edit your message" },
+  { category: "Messages", keys: ["T"], description: "Open the message's thread" },
+  { category: "Messages", keys: ["Delete"], description: "Delete your message" },
+  { category: "Messages", keys: ["C"], description: "Copy a link to the message" },
+  { category: "Messages", keys: ["U", "Alt+click"], description: "Mark unread from the message" },
 
   { category: "Help", keys: ["Mod+/"], description: "Show keyboard shortcuts" },
 ];

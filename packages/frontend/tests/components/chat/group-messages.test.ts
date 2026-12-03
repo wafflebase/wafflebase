@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ChatMessageDto } from "@/api/chat";
-import { groupMessages } from "@/components/chat/group-messages";
+import {
+  dropBareTombstones,
+  groupMessages,
+} from "@/components/chat/group-messages";
 
 const minji = { id: 2, username: "minji", photo: null };
 const jun = { id: 3, username: "jun", photo: null };
@@ -104,5 +107,27 @@ describe("groupMessages", () => {
 
   it("is empty for no messages", () => {
     expect(groupMessages([])).toEqual([]);
+  });
+});
+
+describe("dropBareTombstones", () => {
+  it("drops a deleted message nothing hangs off", () => {
+    const kept = msg(minji, "10:00");
+    const gone = msg(minji, "10:01", { deleted: true, body: "" });
+    expect(dropBareTombstones([kept, gone])).toEqual([kept]);
+  });
+
+  it("keeps a deleted thread root with replies, and the linked message", () => {
+    const root = msg(minji, "10:00", { deleted: true, replyCount: 2 });
+    const linked = msg(jun, "10:01", { deleted: true });
+    expect(dropBareTombstones([root, linked], linked.id)).toEqual([
+      root,
+      linked,
+    ]);
+  });
+
+  it("returns the same array when nothing is dropped", () => {
+    const lines = [msg(minji, "10:00")];
+    expect(dropBareTombstones(lines)).toBe(lines);
   });
 });

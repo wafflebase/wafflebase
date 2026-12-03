@@ -6,12 +6,13 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 691
+Total archived tasks: 692
 
-## 2026/12 (4 tasks)
+## 2026/12 (5 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| chat slack polish (2026-12-03) | [20261203-chat-slack-polish-todo.md](./2026/12/20261203-chat-slack-polish-todo.md) | [20261203-chat-slack-polish-lessons.md](./2026/12/20261203-chat-slack-polish-lessons.md) |
 | color themes (2026-12-03) | [20261203-color-themes-todo.md](./2026/12/20261203-color-themes-todo.md) | [20261203-color-themes-lessons.md](./2026/12/20261203-color-themes-lessons.md) |
 | account deletion (2026-12-02) | [20261202-account-deletion-todo.md](./2026/12/20261202-account-deletion-todo.md) | [20261202-account-deletion-lessons.md](./2026/12/20261202-account-deletion-lessons.md) |
 | app store readiness (2026-12-02) | [20261202-app-store-readiness-todo.md](./2026/12/20261202-app-store-readiness-todo.md) | [20261202-app-store-readiness-lessons.md](./2026/12/20261202-app-store-readiness-lessons.md) |

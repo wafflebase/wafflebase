@@ -723,7 +723,8 @@ The reasons to sequence it last:
 
 Out of scope even then: rendering `:shortcode:` text at display time, and
 "jumbomoji" (enlarging an emoji-only message), which belongs to the
-markdown doc's rendering rules if anywhere.
+markdown doc's rendering rules if anywhere — where it landed on
+2026-12-03 (chat-markdown.md § Rendering).
 
 ### Interactions with sibling designs
 
@@ -965,7 +966,10 @@ Shipped on branch `chat-impl/reactions-r3`; R4 is still to come.
   `buildShortcodes` joins `data.json` to `shortcodes/iamcal.json` (one row
   per name, aliases included, with the five single-tone skins);
   `detectShortcodeQuery` / `detectShortcodeClose` implement the trigger;
-  `searchShortcodes` ranks exact, then prefix, then substring; and
+  `searchShortcodes` ranks exact, then prefix, then substring, and
+  (since 2026-12-03) within each group the reader's recent emoji, then a
+  short popular list (`POPULAR_EMOJI` in `use-shortcode-autocomplete.ts`:
+  👍 ❤️ 😂 🎉 👀 ✅ 🙏 🔥), before name order, so `:thu` offers 👍 before 👎;
   `emojiInText` finds the canonical emoji in a body by longest match against
   the allowlist index. A text-default character (`©`, `™`, a bare `❤`)
   counts only when written with U+FE0F, so prose records nothing. Names

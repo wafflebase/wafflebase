@@ -70,7 +70,7 @@ async function dropUnreadableChatRows(
       recipientId: userId,
       workspaceId: channel.workspaceId,
       threadId: channel.id,
-      type: { in: ['chat_mention', 'chat_thread_reply'] },
+      type: { in: ['chat_mention', 'chat_thread_reply', 'chat_dm'] },
     },
   });
 }
@@ -656,6 +656,32 @@ export class ChatChannelService {
       select: { role: true },
     });
     return row?.role;
+  }
+
+  /**
+   * Mark unread from message `seq`: the caller's read position moves to just
+   * before it — backwards too, unlike `markRead`, whose `GREATEST` is there
+   * so two tabs reporting out of order cannot undo each other; this is one
+   * deliberate act. Capped at the channel's last `seq` as `markRead` is.
+   * Answers the channel's recounted summary, so the list shows the unread
+   * and mention counts the server will keep. A channel the caller is not in
+   * has no read position, and its summary says so.
+   */
+  async markUnread(
+    userId: number,
+    channelId: string,
+    seq: number,
+    workspaceIdOrSlug?: string,
+  ): Promise<ChannelSummary> {
+    await this.resolve(userId, channelId, workspaceIdOrSlug);
+    await this.prisma.$executeRaw`
+      UPDATE "ChatChannelMember" m
+      SET "lastReadSeq" = GREATEST(0, LEAST(${BigInt(seq - 1)}, c."lastSeq"))
+      FROM "ChatChannel" c
+      WHERE c.id = m."channelId"
+        AND m."channelId" = ${channelId}
+        AND m."userId" = ${userId}`;
+    return this.summaryOf(userId, channelId);
   }
 
   /** One channel's summary as `userId` sees it. */
