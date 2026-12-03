@@ -635,6 +635,8 @@ The backend image is pinned by hand after the frontend ships on merge
    - *Search* (chat.md P3): a result is `{ messageId, channelId, seq,
      threadRootId }`; clicking it navigates to `?message=`; the result list's
      preview is `context?message=<id>&limit=3`.
+     Built 2026-12-03 with a server-side `snippet` per result in place of
+     the `context` preview (chat.md *Search*).
    - *CLI / `/api/v1`*: `chat read --around` / `--date` with the mirror.
 
 ### Interactions with sibling designs

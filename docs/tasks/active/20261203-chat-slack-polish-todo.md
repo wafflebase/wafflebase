@@ -79,9 +79,9 @@ Hot files: `packages/frontend/src/components/chat/chat-cache.ts`, `packages/fron
 
 Hot files: `packages/backend/prisma/schema.prisma`, `packages/backend/src/chat/chat-message.service.ts`, `packages/frontend/src/app/chat/channel-switcher.tsx`, `packages/frontend/src/app/chat/group-channels.ts`, `packages/frontend/src/components/chat/last-channel.ts`
 
-- [ ] **P1 message-search** (L, backend) — Message search (chat.md P3): pg_trgm index, search route, and a 'Search messages for q' entry
-- [ ] **P1 switcher-people-recency** (M) — Cmd+K finds any workspace member and opens unread and recent conversations first
-- [ ] **P1 switcher-focus-restore** (S) — Picking from the switcher can return focus to the 'Jump to…' button instead of the composer
+- [x] **P1 message-search** (L, backend) — Message search (chat.md P3): pg_trgm index, search route, and a 'Search messages for q' entry
+- [x] **P1 switcher-people-recency** (M) — Cmd+K finds any workspace member and opens unread and recent conversations first
+- [x] **P1 switcher-focus-restore** (S) — Picking from the switcher can return focus to the 'Jump to…' button instead of the composer
 
 ## P2 backlog (not in this pass)
 

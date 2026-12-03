@@ -1045,6 +1045,7 @@ one they are not in, any channel once they leave the workspace — answers
 | `GET` | `/workspaces/:wid/chat/messages/:mid` | One message (a bell deep link learns whether it is a thread reply) |
 | `PATCH` | `/workspaces/:wid/chat/messages/:mid` | Edit one's own message (`{ body }`) |
 | `DELETE` | `/workspaces/:wid/chat/messages/:mid` | Soft-delete one's own message: the row and its `seq` stay, the body is cleared |
+| `GET` | `/workspaces/:wid/chat/search` | `?q=` (2+ characters): live messages in the caller's member channels, newest first, as `{ results: [{ messageId, channelId, seq, threadRootId, author, createdAt, snippet }], cursor }` (`?limit=` 1–50, `?before=<cursor>`); 120 per minute per user. `pg_trgm` index (migration `20261204000000_chat_message_search`) |
 | `GET` | `/chat/stream` | Per-user SSE across every workspace: `ready`, `message`, `update`, `ping` |
 
 A post allocates the channel's next `seq` under its row lock inside the

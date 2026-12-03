@@ -491,7 +491,7 @@ Web routes (JWT) under `/workspaces/:wid/chat/…`, mirrored on `/api/v1`
 | `GET` | `…/chat/messages/:mid` | One message, for a bell deep link that must learn whether it is a thread reply; 404 unless its channel is readable |
 | `PATCH` / `DELETE` | `…/chat/messages/:mid` | Edit / delete own |
 | `POST` | `…/chat/channels/:cid/read` | `{ seq }` advance read position (never moves backwards) |
-| `GET` | `…/chat/search` | `?q=` over the caller's channels |
+| `GET` | `…/chat/search` | `?q=` (2+ characters) over the caller's member channels, newest first; `?limit=` (≤50), `?before=<cursor>` |
 | `GET` | `/chat/stream` | SSE (web only) |
 
 CLI: `wafflebase chat channels`, `chat read <channel> [--thread <id>]
@@ -572,6 +572,35 @@ is designed in [chat-markdown.md](chat-markdown.md).
 channel ids the caller belongs to. Full-text search (`tsvector`) is not used
 because the stock configurations do not segment Korean.
 
+**Built (2026-12-03).** Where the build settles what the paragraph above
+leaves open:
+
+- **Scope.** Live messages in channels the caller is a *member* of, in the
+  workspace of the path: public channels they have not joined are left out,
+  as *Surfaces* says. `%`, `_` and `\` in the query are literal. A query
+  under 2 characters (after trimming) is a `400`; the index needs 3 to help,
+  but 2-syllable Korean words are common, so 2 runs as a scan over the
+  caller's channels.
+- **No marker-stripped column.** The raw body is searched. A mention's
+  markup holds the username, so searching a name finds its mentions; the
+  user id and link URLs can also match, which costs a stray hit, not a
+  second column kept in step with every edit.
+- **Result.** `{ messageId, channelId, seq, threadRootId, author, createdAt,
+  snippet }`, newest first, with a `cursor` (the last result's id, looked up
+  inside the same scope). `snippet` is `chatPlainText` of the body on one
+  line, cut to 160 characters starting a little before the first match.
+  The result list uses this snippet rather than a `context?limit=3`
+  preview per row (chat-message-links.md *Rollout*): one request per page,
+  not one per result.
+- **UI.** The switcher (Mod+K) ends its list with *Search messages for
+  "q"*; the results open in the Chat page's thread column (an open thread
+  takes the column back; on a phone they cover the page), name the channel,
+  author and time over the snippet with matches marked, and open a message
+  through `?message=`. A `404` from an older backend shows the error, not an
+  empty list, since "no messages match" would be false.
+- **Not built.** `in:` / `from:` / date filters, and the `/api/v1` mirror
+  and CLI verb, which wait for the rest of P3's API work.
+
 ### Frontend Structure
 
 ```
@@ -600,7 +629,8 @@ and the panel; only the chrome around them differs.
    are listed under *P2 as built* below.
 3. **P3 — Agents and search.** Bot members (model, settings UI, login
    refusal, lifecycle), `/api/v1` mirror, CLI verbs incl. `chat inbox`, Bot /
-   via API labels, plugin guard table, `pg_trgm` search.
+   via API labels, plugin guard table, `pg_trgm` search. Search shipped
+   ahead of the rest (2026-12-03; see *Search*).
 
 #### P1 as built
 
@@ -752,7 +782,12 @@ say:
   composer edits the caller's last message; Esc closes an open thread and
   returns focus to its replies link; Alt+↑/↓ moves between channels
   (Alt+Shift for unread ones); Mod+K opens a channel switcher, owned by the
-  Chat page because nothing else binds it outside the editors. The mention
+  Chat page because nothing else binds it outside the editors. Since
+  2026-12-03 it lists unread conversations first and then recently opened
+  ones (a per-workspace list in `localStorage`) before anything is typed,
+  finds workspace members with no 1:1 DM by name (picking one opens it),
+  shows unread and presence like a channel row, and after a pick leaves
+  focus where the reader went rather than on what opened it. The mention
   list is a combobox (`useMentionAutocomplete`), shared by the composer and
   the edit box.
 - **Finding and leaving channels.** Public channels the caller has not

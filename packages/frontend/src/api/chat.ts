@@ -554,3 +554,40 @@ export async function fetchChannelFiles(
   await assertOk(res, "Couldn't load the channel's files");
   return res.json();
 }
+
+/**
+ * One message search hit. Opening it navigates to `?message=<messageId>`,
+ * where the context read lands on it, thread replies included
+ * (docs/design/chat-message-links.md). `snippet` is plain text.
+ */
+export interface ChatSearchResult {
+  messageId: string;
+  channelId: string;
+  seq: number;
+  threadRootId: string | null;
+  /** Null once the author's account is deleted. */
+  author: ChatUserSummary | null;
+  createdAt: string;
+  snippet: string;
+}
+
+/** The shortest query the server searches for. */
+export const CHAT_SEARCH_MIN = 2;
+
+/**
+ * Messages matching `q` in the channels the caller is a member of, newest
+ * first. `cursor` is the `before` of the next page, null on the last.
+ */
+export async function searchMessages(
+  workspaceId: string,
+  q: string,
+  opts: { limit?: number; before?: string } = {},
+): Promise<{ results: ChatSearchResult[]; cursor: string | null }> {
+  const url = new URL(`${chatBase(workspaceId)}/search`);
+  url.searchParams.set("q", q);
+  if (opts.limit !== undefined) url.searchParams.set("limit", String(opts.limit));
+  if (opts.before) url.searchParams.set("before", opts.before);
+  const res = await fetchWithAuth(url.toString());
+  await assertOk(res, "Couldn't search messages");
+  return res.json();
+}

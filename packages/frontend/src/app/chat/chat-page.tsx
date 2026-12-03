@@ -64,6 +64,7 @@ import {
   useLeaveChannel,
   useUpdateChannel,
 } from "@/components/chat/use-chat";
+import { isCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { MOBILE_BREAKPOINT, useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { ChannelList } from "./channel-list";
@@ -94,6 +95,7 @@ import {
   ChannelMembersDialog,
 } from "./channel-members-dialog";
 import { AddPeopleDialog, NewDmDialog } from "./new-dm-dialog";
+import { MessageSearchResults } from "./message-search-results";
 
 /**
  * `/w/:workspaceId/chat/:channelId?` — channel list, conversation and, with
@@ -291,6 +293,21 @@ export default function ChatPage() {
   // listener is bound once.
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  // Message search: the switcher's "Search messages" row opens
+  // the results in the thread column; a thread, when open, takes it.
+  const [searchQuery, setSearchQuery] = useState<string | null>(null);
+  // After a switcher pick that left nothing focused: the composer, else
+  // the conversation's current message (a preview has no composer).
+  const focusConversation = () => {
+    const pane = conversationRef.current;
+    const composer = isCoarsePointer()
+      ? null
+      : pane?.querySelector<HTMLElement>("textarea");
+    (
+      composer ??
+      pane?.querySelector<HTMLElement>('[role="region"] [tabindex="0"]')
+    )?.focus();
+  };
   const keysRef = useRef({ channels, channelId, hrefFor, navigate });
   keysRef.current = { channels, channelId, hrefFor, navigate };
   useEffect(() => {
@@ -625,6 +642,33 @@ export default function ChatPage() {
         </section>
       )}
 
+      {searchQuery !== null && !(channelId && threadId) && (
+        <section
+          aria-label="Message search"
+          className={cn(
+            "flex min-h-0 flex-col",
+            isMobile
+              ? "fixed inset-0 z-40 bg-background pt-[var(--safe-top)] pb-[var(--safe-bottom)]"
+              : "w-[360px] shrink-0 border-l",
+          )}
+        >
+          <MessageSearchResults
+            workspaceId={workspaceId}
+            query={searchQuery}
+            channels={channels}
+            me={meId}
+            hrefFor={(r) =>
+              `${hrefFor(r.channelId)}?message=${encodeURIComponent(r.messageId)}`
+            }
+            // On a phone the results cover the page; following one closes
+            // them. Beside the conversation they stay, to try the next.
+            onOpen={isMobile ? () => setSearchQuery(null) : undefined}
+            onClose={() => setSearchQuery(null)}
+            isMobile={isMobile}
+          />
+        </section>
+      )}
+
       {show.includes("thread") && channelId && threadId && (
         <section
           aria-label="Thread"
@@ -693,9 +737,13 @@ export default function ChatPage() {
       <ChannelSwitcher
         open={switcherOpen}
         onOpenChange={setSwitcherOpen}
+        workspaceId={workspaceId}
         channels={channels}
         me={meId}
+        activeId={channelId}
         onPick={(id) => navigate(hrefFor(id))}
+        onSearch={setSearchQuery}
+        restoreFocus={focusConversation}
       />
       <ShortcutsHelpDialog
         open={helpOpen}

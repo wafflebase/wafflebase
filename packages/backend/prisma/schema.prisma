@@ -650,6 +650,9 @@ model ChatMessage {
   @@index([agentTaskId])
   /// Jump to date: the first message at or after an instant.
   @@index([channelId, createdAt])
+  /// Message search: `ILIKE '%q%'` over bodies (`pg_trgm`, created by the
+  /// migration that adds this index).
+  @@index([body(ops: raw("gin_trgm_ops"))], type: Gin)
 }
 
 /// One person's reaction to one message with one emoji. See
