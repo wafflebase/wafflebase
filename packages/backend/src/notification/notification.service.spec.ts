@@ -1,4 +1,5 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from 'src/database/prisma.service';
 import { NotificationHub } from './notification-hub';
 import { NotificationService } from './notification.service';
@@ -1066,6 +1067,25 @@ describe('NotificationService', () => {
         },
         select: { userId: true },
       });
+    });
+
+    // Two posts racing to create one DM's row: the loser's insert hits the
+    // unique key; asked again, it finds the row and folds into it.
+    it('retries an upsert that lost the race to create the row', async () => {
+      const race = new Prisma.PrismaClientKnownRequestError('dup', {
+        code: 'P2002',
+        clientVersion: 'test',
+      });
+      prisma.notification.upsert
+        .mockRejectedValueOnce(race)
+        .mockImplementation(({ create }: { create: { recipientId: number } }) =>
+          Promise.resolve({ id: `n-${create.recipientId}` }),
+        );
+
+      const result = await service.createChatDm(dm());
+
+      expect(result).toEqual({ created: 2 });
+      expect(prisma.notification.upsert).toHaveBeenCalledTimes(3);
     });
 
     it('drops a member who has left the workspace', async () => {

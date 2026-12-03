@@ -8,6 +8,7 @@ import {
   OnModuleInit,
   Optional,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { Subscription } from 'rxjs';
 import { PrismaService } from '../database/prisma.service';
 import { NotificationBus } from './notification-bus';
@@ -653,23 +654,35 @@ export class NotificationService implements OnModuleInit, OnModuleDestroy {
     const rows = await Promise.all(
       recipients.map((recipientId) => {
         const row = chatRow(input, 'chat_dm', recipientId, input.channelId);
-        return this.prisma.notification.upsert({
-          where: {
-            recipientId_type_dedupeKey: {
-              recipientId,
-              type: 'chat_dm',
-              dedupeKey: input.channelId,
+        const upsert = () =>
+          this.prisma.notification.upsert({
+            where: {
+              recipientId_type_dedupeKey: {
+                recipientId,
+                type: 'chat_dm',
+                dedupeKey: input.channelId,
+              },
             },
-          },
-          create: row as never,
-          update: {
-            actorId: input.actorId,
-            commentId: input.messageId,
-            preview: row.preview as string | null,
-            readAt: null,
-            createdAt: at,
-          },
-          select: { id: true },
+            create: row as never,
+            update: {
+              actorId: input.actorId,
+              commentId: input.messageId,
+              preview: row.preview as string | null,
+              readAt: null,
+              createdAt: at,
+            },
+            select: { id: true },
+          });
+        // Two posts racing to create this row: the loser's insert hits the
+        // unique key, and asked again it finds the row and folds into it.
+        return upsert().catch((err: unknown) => {
+          if (
+            err instanceof Prisma.PrismaClientKnownRequestError &&
+            err.code === 'P2002'
+          ) {
+            return upsert();
+          }
+          throw err;
         });
       }),
     );

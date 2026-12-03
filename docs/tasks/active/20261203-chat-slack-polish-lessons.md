@@ -59,3 +59,10 @@ Paired with [20261203-chat-slack-polish-todo.md](20261203-chat-slack-polish-todo
   clearing their own DM row, and the delete path's type list was untested.
   Fixed test-first. Rule: a new notification type is a grep for every
   `type: { in: [...] }` list of its siblings, not just the writer and reader.
+- Self-review round 3 (bound): four lenses clean. Correctness blocked on
+  `createChatDm`'s upserts: two posts racing to create one DM row can hit
+  P2002 and fail every recipient's row and push; fixed test-first with one
+  retry on the unique violation. Design-fit re-raised the round-2
+  `dropUnreadableChatRows` finding as carried forward, but f9369b270 already
+  adds `chat_dm` there (chat-channel.service.ts:72) with specs asserting it;
+  disputed as stale, not re-run (no fourth round).
