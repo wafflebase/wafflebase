@@ -1,4 +1,4 @@
-import type { ChannelSummary } from "@/api/chat";
+import type { ChannelSummary, ChatUserSummary } from "@/api/chat";
 
 const byName = (a: ChannelSummary, b: ChannelSummary) =>
   (a.name ?? "").localeCompare(b.name ?? "");
@@ -105,44 +105,100 @@ export function channelLabel(channel: ChannelSummary, me: number): string {
   return shown.map((m) => m.username).join(", ");
 }
 
-export interface SwitcherItem {
-  channel: ChannelSummary;
-  label: string;
-  /** A public channel the caller has not joined; opening it previews it. */
-  joinable: boolean;
+export type SwitcherItem =
+  | {
+      kind: "channel";
+      /** Unique among the items, for the option's id. */
+      key: string;
+      channel: ChannelSummary;
+      label: string;
+      /** A public channel the caller has not joined; opening it previews it. */
+      joinable: boolean;
+    }
+  | {
+      /** A workspace member the caller has no 1:1 DM with yet. */
+      kind: "person";
+      key: string;
+      user: ChatUserSummary;
+      label: string;
+    };
+
+/** Whether `channel` is the caller's 1:1 DM with `userId`. */
+function isDmWith(channel: ChannelSummary, me: number, userId: number) {
+  return (
+    channel.kind === "dm" &&
+    channel.members.length === 2 &&
+    channel.members.some((m) => m.id === me) &&
+    channel.members.some((m) => m.id === userId)
+  );
 }
 
 /**
- * What the switcher offers, in the order it lists them: joined channels and
- * DMs in sidebar order, then the public channels the caller could join.
- * Archived channels are left out — a switcher is for going somewhere to talk.
- * A query keeps the items whose label contains it, those starting with it
- * first, and otherwise in the same order.
+ * What the switcher offers, in the order it lists them. Before anything is
+ * typed: joined channels and DMs with anything unread (in sidebar order),
+ * then the ones opened recently (`recent`, newest first, leaving out the
+ * open one, `activeId`), then the rest in
+ * sidebar order, then the public channels the caller could join. A query
+ * keeps the items whose label contains it, those starting with it first,
+ * and otherwise channels, DMs, then `people` the caller has no 1:1 DM with
+ * (picking one starts it), then joinable channels. Archived channels are
+ * left out — a switcher is for going somewhere to talk.
  */
 export function switcherItems(
   channels: ChannelSummary[],
   me: number,
   query: string,
+  opts: {
+    people?: ChatUserSummary[];
+    recent?: string[];
+    activeId?: string | null;
+  } = {},
 ): SwitcherItem[] {
   const { channels: rooms, directMessages } = groupChannels(channels);
-  const all: SwitcherItem[] = [
-    ...rooms.map((c) => ({ channel: c, label: c.name ?? "", joinable: false })),
-    ...directMessages.map((c) => ({
-      channel: c,
-      label: channelLabel(c, me),
-      joinable: false,
-    })),
-    ...browsableChannels(channels).live.map((c) => ({
-      channel: c,
-      label: c.name ?? "",
-      joinable: true,
-    })),
-  ];
+  const channelItem = (c: ChannelSummary, joinable: boolean): SwitcherItem => ({
+    kind: "channel",
+    key: c.id,
+    channel: c,
+    label: c.kind === "dm" ? channelLabel(c, me) : (c.name ?? ""),
+    joinable,
+  });
+  const sidebar = [...rooms, ...directMessages];
+  const joinable = browsableChannels(channels).live.map((c) =>
+    channelItem(c, true),
+  );
   const q = query.trim().replace(/^#/, "").toLowerCase();
-  if (!q) return all;
-  const hits = all.filter((i) => i.label.toLowerCase().includes(q));
+  if (!q) {
+    const recent = opts.recent ?? [];
+    const rank = new Map(recent.map((id, i) => [id, i]));
+    // Unread first, then by recency, then the rest; Array.prototype.sort is
+    // stable, so ties keep sidebar order.
+    // The open channel is not somewhere to go, so it is not "recent".
+    const score = (c: ChannelSummary) =>
+      c.unreadCount > 0 || c.mentionCount > 0
+        ? -1
+        : c.id === opts.activeId
+          ? recent.length
+          : (rank.get(c.id) ?? recent.length);
+    return [
+      ...sidebar
+        .sort((a, b) => score(a) - score(b))
+        .map((c) => channelItem(c, false)),
+      ...joinable,
+    ];
+  }
+  const joined = sidebar.map((c) => channelItem(c, false));
+  const people: SwitcherItem[] = (opts.people ?? [])
+    .filter((p) => p.id !== me && !channels.some((c) => isDmWith(c, me, p.id)))
+    .map((p) => ({
+      kind: "person",
+      key: `person-${p.id}`,
+      user: p,
+      label: p.username,
+    }));
+  const hits = [...joined, ...people, ...joinable].filter((i) =>
+    i.label.toLowerCase().includes(q),
+  );
   const starts = (i: SwitcherItem) => (i.label.toLowerCase().startsWith(q) ? 0 : 1);
-  // Array.prototype.sort is stable, so ties keep sidebar order.
   return hits.sort((a, b) => starts(a) - starts(b));
 }
 

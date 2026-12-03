@@ -16,11 +16,21 @@ const fetchMessageSpy =
 const fetchChannelsSpy = vi.fn<(w: string) => Promise<ChannelSummary[]>>();
 const leaveSpy = vi.fn<(w: string, c: string) => Promise<void>>();
 const joinSpy = vi.fn<(w: string, c: string) => Promise<void>>();
+const searchSpy = vi.fn<
+  (w: string, q: string) => Promise<{
+    results: Array<Record<string, unknown>>;
+    cursor: string | null;
+  }>
+>();
+const openDmSpy = vi.fn<(w: string, ids: number[]) => Promise<ChannelSummary>>();
 const toastSuccess = vi.fn();
 const mobile = { value: false };
 
 vi.mock("@/api/chat", () => ({
   CHAT_PAGE_SIZE: 50,
+  CHAT_SEARCH_MIN: 2,
+  searchMessages: (w: string, q: string) => searchSpy(w, q),
+  openDm: (w: string, ids: number[]) => openDmSpy(w, ids),
   fetchMessage: (w: string, id: string) => fetchMessageSpy(w, id),
   fetchChannels: (w: string) => fetchChannelsSpy(w),
   leaveChannel: (w: string, c: string) => leaveSpy(w, c),
@@ -43,6 +53,15 @@ vi.mock("@/api/auth", () => ({
 vi.mock("@/api/workspaces", () => ({
   fetchWorkspaces: () =>
     Promise.resolve([{ id: "w1", slug: "team", name: "Team" }]),
+  fetchWorkspace: () =>
+    Promise.resolve({
+      id: "w1",
+      members: [
+        { role: "owner", user: { id: 1, username: "me", photo: null } },
+        { role: "member", user: { id: 2, username: "minji", photo: null } },
+        { role: "member", user: { id: 3, username: "mina", photo: null } },
+      ],
+    }),
 }));
 vi.mock("@/hooks/use-mobile", () => ({
   MOBILE_BREAKPOINT: 768,
@@ -511,12 +530,115 @@ describe("ChatPage keyboard", () => {
       name: "Jump to a channel or person",
     });
     const user = userEvent.setup();
-    await user.type(input, "min");
+    await user.type(input, "minj");
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
       "minji",
+      "Search messages for “minj”",
     ]);
     await user.keyboard("{Enter}");
     await waitFor(() => expect(location.current).toBe("/w/team/chat/d1"));
+  });
+
+  const openSwitcher = async () => {
+    await press("k", { ctrlKey: true, code: "KeyK" } as KeyboardEventInit);
+    return screen.findByRole("combobox", {
+      name: "Jump to a channel or person",
+    });
+  };
+
+  it("opens the unread and recent channels first in the switcher", async () => {
+    window.localStorage.setItem(
+      "wafflebase:chat-recent:w1",
+      JSON.stringify(["alpha", "d1"]),
+    );
+    renderAt("/w/team/chat/alpha");
+    await screen.findByTestId("conversation");
+    await openSwitcher();
+    const names = screen.getAllByRole("option").map((o) => o.textContent);
+    // gamma is unread; alpha is open, so not offered as recent.
+    expect(names[0]).toMatch(/^gamma/);
+    expect(names[1]).toMatch(/^minji/);
+  });
+
+  it("starts a DM with somebody the switcher finds by name", async () => {
+    openDmSpy.mockResolvedValue(
+      channel("d2", {
+        kind: "dm",
+        name: null,
+        members: [
+          { id: 1, username: "me", photo: null },
+          { id: 3, username: "mina", photo: null },
+        ],
+      }),
+    );
+    const location = renderAt("/w/team/chat/alpha");
+    await screen.findByTestId("conversation");
+    const input = await openSwitcher();
+    const user = userEvent.setup();
+    await user.type(input, "mina");
+    await screen.findByRole("option", { name: "mina" });
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(location.current).toBe("/w/team/chat/d2"));
+    expect(openDmSpy).toHaveBeenCalledWith("w1", [3]);
+  });
+
+  it("hands focus to the composer after a pick, not back to what opened it", async () => {
+    renderAt("/w/team/chat/alpha");
+    const conversation = await screen.findByTestId("conversation");
+    const user = userEvent.setup();
+    await user.click(conversation.querySelector("textarea")!);
+    const input = await openSwitcher();
+    await user.type(input, "beta");
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(screen.queryByRole("combobox")).not.toBeInTheDocument(),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("conversation").querySelector("textarea"),
+      ).toHaveFocus(),
+    );
+  });
+
+  it("searches messages from the switcher and opens a result at the message", async () => {
+    searchSpy.mockResolvedValue({
+      results: [
+        {
+          messageId: "m9",
+          channelId: "gamma",
+          seq: 9,
+          threadRootId: null,
+          author: { id: 2, username: "minji", photo: null },
+          createdAt: "2026-12-01T10:00:00.000Z",
+          snippet: "the Q4 plan is ready",
+        },
+      ],
+      cursor: null,
+    });
+    const location = renderAt("/w/team/chat/alpha");
+    await screen.findByTestId("conversation");
+    const input = await openSwitcher();
+    const user = userEvent.setup();
+    await user.type(input, "plan");
+    await user.click(
+      screen.getByRole("option", { name: "Search messages for “plan”" }),
+    );
+    const results = await screen.findByRole("region", {
+      name: "Message search",
+    });
+    expect(searchSpy).toHaveBeenCalledWith("w1", "plan");
+    const link = await screen.findByRole("link", { name: /#gamma/ });
+    expect(link).toHaveTextContent("the Q4 plan is ready");
+    expect(link.querySelector("mark")).toHaveTextContent("plan");
+    expect(screen.getByRole("heading", { name: "Search: “plan”" })).toHaveFocus();
+    await user.click(link);
+    expect(location.current).toBe("/w/team/chat/gamma?message=m9");
+    // Beside the conversation the results stay, to try the next one.
+    expect(results).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close search" }));
+    expect(
+      screen.queryByRole("region", { name: "Message search" }),
+    ).not.toBeInTheDocument();
   });
 
   it("closes the thread on Esc and hands focus back to its replies link", async () => {
@@ -731,7 +853,8 @@ describe("ChatPage shortcut sheet", () => {
     });
     const input = await screen.findByRole("combobox");
     expect(input).toHaveAttribute("aria-controls", "chat-switcher-list");
-    await userEvent.setup().type(input, "zzz");
+    // One letter matches nothing and is too short to offer a search.
+    await userEvent.setup().type(input, "z");
     expect(input).not.toHaveAttribute("aria-controls");
     expect(input).toHaveAttribute("aria-expanded", "false");
   });
