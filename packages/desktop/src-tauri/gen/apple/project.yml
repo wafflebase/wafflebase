@@ -57,7 +57,10 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         CFBundleShortVersionString: 0.6.21
-        CFBundleVersion: "0.6.21"
+        CFBundleVersion: "2"
+        # Only the OS's TLS (Security.framework, WebKit), so exempt from export
+        # compliance documentation; App Store Connect stops asking per build.
+        ITSAppUsesNonExemptEncryption: false
     entitlements:
       path: wafflebase-desktop_iOS/wafflebase-desktop_iOS.entitlements
       # Push (src/push.rs). Development signing keeps this value; exporting

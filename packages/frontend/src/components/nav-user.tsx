@@ -1,4 +1,11 @@
-import { IconDotsVertical, IconLogout, IconSun, IconMoon } from "@tabler/icons-react";
+import {
+  IconDotsVertical,
+  IconLogout,
+  IconSun,
+  IconMoon,
+  IconUserCog,
+} from "@tabler/icons-react";
+import { Link } from "react-router-dom";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -31,7 +38,7 @@ import { User } from "@/types/users";
  * Renders the NavUser component.
  */
 export function NavUser({ user }: { user: User }) {
-  const { isMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebar();
   const { resolvedTheme, setTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   // The same circle and initials rule as the editor presence stack, so the
@@ -102,6 +109,20 @@ export function NavUser({ user }: { user: User }) {
               {isDark ? <IconMoon className="size-4" /> : <IconSun className="size-4" />}
               Dark mode
             </DropdownMenuCheckboxItem>
+            {/* Inside a workspace the sidebar's Settings is the workspace's;
+                the account's own page (profile, Delete account) is only
+                reachable from here, which App Review 5.1.1(v) requires. */}
+            <DropdownMenuItem asChild className="cursor-pointer">
+              <Link
+                to="/settings"
+                onClick={() => {
+                  if (isMobile) setOpenMobile(false);
+                }}
+              >
+                <IconUserCog />
+                Account settings
+              </Link>
+            </DropdownMenuItem>
             <ChangeServerMenuItem />
             <DropdownMenuItem onClick={handleLogout} className="cursor-pointer">
               <IconLogout />
