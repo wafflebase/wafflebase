@@ -377,8 +377,7 @@ packages/frontend/src/app/home/
 ├── developer-section.tsx
 ├── opensource-section.tsx
 ├── footer.tsx
-└── primitives/
-    ├── waffle-logo.tsx                      # 28×28 logo SVG
+└── primitives/                          # the logo is src/components/waffle-logo.tsx
     ├── ruler-backdrop.tsx                   # Hero word-ruler motif
     ├── repo-map.tsx                         # OSS section infographic
     ├── feature-glyph.tsx                    # 5-kind feature icon set

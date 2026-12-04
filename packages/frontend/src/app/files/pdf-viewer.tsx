@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { applyTextLayerBox, textLayerBox } from "./pdf-text-layer.ts";
 import { HttpError, userFacingError } from "@/api/http-error";
+import { WaffleLogo } from "@/components/waffle-logo";
 // Use the legacy build: it ships polyfills (e.g. `Uint8Array.prototype.toHex`,
 // which pdf.js calls when computing document fingerprints during
 // getDocument()). The modern build assumes those TC39 APIs exist and throws
@@ -195,25 +196,20 @@ export function PdfViewer({
 
 /**
  * The one loading indicator that is deliberately not `<Loader />`: pdf.js
- * reports real byte progress, so this shows a determinate bar and a
- * percentage rather than an indeterminate spinner. Everything else about it —
- * the label's size and colour, the `primary` token the bar is filled with —
- * matches `Loader`, so the two read as the same family, not as two designs.
+ * reports real byte progress, so the mark fills pocket by pocket with the
+ * download and the label carries the percentage. When the server sends no
+ * length the progress is unknown (`null`) and the mark pours as `Loader`'s
+ * does. Size, gap and label match `Loader`, so the two read as one family.
  */
 function LoadingOverlay({ progress }: { progress: number | null }) {
   const pct = progress === null ? null : Math.round(progress * 100);
   return (
-    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3">
-      <div className="h-1.5 w-48 overflow-hidden rounded-full bg-muted-foreground/20">
-        <div
-          className={
-            pct === null
-              ? "h-full w-1/3 animate-pulse rounded-full bg-primary"
-              : "h-full rounded-full bg-primary transition-[width] duration-150"
-          }
-          style={pct === null ? undefined : { width: `${pct}%` }}
-        />
-      </div>
+    <div
+      className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4"
+      role="status"
+      aria-live="polite"
+    >
+      <WaffleLogo size={40} motion="pour" progress={progress ?? undefined} />
       <span className="text-sm text-muted-foreground">
         {pct === null ? "Loading PDF…" : `Loading PDF… ${pct}%`}
       </span>

@@ -10,3 +10,11 @@ export const SITE_PAGES = [
   { label: "Terms", href: "/terms" },
   { label: "Support", href: "/support" },
 ] as const;
+
+/**
+ * The documentation site, absolute on purpose: `/docs` is a separate
+ * VitePress site that only wafflebase.io serves beside the app, so a
+ * relative link would 404 on a self-hosted server. (The pages above ship
+ * in this app's own `public/`, so they resolve on any server.)
+ */
+export const DOCUMENTATION_URL = "https://wafflebase.io/docs/";

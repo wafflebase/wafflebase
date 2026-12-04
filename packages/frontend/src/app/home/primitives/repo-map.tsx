@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { WaffleLogo } from "./waffle-logo";
+import { WaffleLogo } from "@/components/waffle-logo";
 
 type Pkg = { name: string; role: string };
 type Group = { label: string; engine: boolean; packages: Pkg[] };
