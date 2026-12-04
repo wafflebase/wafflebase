@@ -34,6 +34,7 @@ import {
   ChannelMember,
   ChannelSummary,
   ChatContextDto,
+  ChatDiscussedDocumentDto,
   ChatFileDto,
   ChatMessageDto,
   ChatSharedInDto,
@@ -52,9 +53,9 @@ const MESSAGE_WRITE_THROTTLE = { default: { ttl: 10_000, limit: 30 } };
 
 /**
  * The per-user pace of the reads that scan a channel's or a document's
- * whole ref set (`files`, `sharedIn`): each page of Files re-sorts every
- * ref in the channel. A person opens the popover, pages it, opens an editor;
- * 120 a minute is far past that. It equals the global per-IP bucket on
+ * whole ref set (`files`, `sharedIn`, `discussed`): each page of Files
+ * re-sorts every ref in the channel. A person opens the popover, pages it,
+ * opens an editor; 120 a minute is far past that. It equals the global per-IP bucket on
  * purpose: `@Throttle` overrides the limit for that bucket too, and a
  * shorter window here (say 60 per 10 s) would *loosen* the per-IP bound to
  * 360 a minute while adding the per-user one.
@@ -240,6 +241,28 @@ export class ChatController {
     return {
       channels: await this.documentRefs.sharedIn(userId, id, documentId),
     };
+  }
+
+  /**
+   * The documents referenced in the caller's channels in the last 14 days,
+   * each at its newest reference: the documents list's "being discussed"
+   * chip (`docs/design/chat-first-workspace.md` § Discussion signal). Two
+   * segments under `documents/`, so `documents/:documentId/channels` (three)
+   * never captures it.
+   */
+  @Get('documents/discussed')
+  @UseGuards(UserThrottlerGuard)
+  @Throttle(REF_READ_THROTTLE)
+  async discussed(
+    @Param('workspaceId') workspaceId: string,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<{ documents: ChatDiscussedDocumentDto[] }> {
+    const userId = Number(req.user.id);
+    const { workspaceId: id } = await this.channels.assertWorkspaceMember(
+      userId,
+      workspaceId,
+    );
+    return { documents: await this.documentRefs.discussed(userId, id) };
   }
 
   /**
