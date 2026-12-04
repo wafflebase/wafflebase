@@ -1,6 +1,6 @@
 ---
 title: Edit together
-description: See who else is in a document, jump to where they are working, and check that your edits are saved.
+description: See who else is in a document, jump to where they are working, see which channel is discussing it, and check that your edits are saved.
 type: how-to
 ---
 
@@ -43,6 +43,18 @@ In sheets, docs, and boards, you can go to where someone is working.
 A sheet or doc scrolls to their position. On a board you start following them: your view moves with theirs, and a banner says *Following &lt;name&gt; — Esc to stop*. Press `Escape` to stop following.
 
 You can't jump to yourself, or to someone whose position isn't known yet.
+
+## See where a document is discussed
+
+When a document was shared in one of your chat channels in the last 14 days, the documents list shows that channel's name next to the document's title, for example **# q4-planning**. A direct message shows the other person's name. Hover it to see when it was shared. A dot on the name means the channel has messages you haven't read.
+
+Click the channel name to open the document with that conversation in the chat panel beside it. Inside a document, a dot on the chat button also means its channel has new messages.
+
+On a desktop, the chat panel reopens the next time you open a document if you left it open. Close it once and it stays closed.
+
+### On a phone
+
+The channel name and its dot show in the documents list. In a document, the chat button is in the **⋮** (**More**) menu, and the chat panel never opens by itself.
 
 ## Rename a document
 

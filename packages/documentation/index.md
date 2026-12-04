@@ -18,7 +18,7 @@ Use it to:
 
 ## Get started in 3 steps
 
-1. **Create a document.** Sign in, click **New** above your documents list, and pick a type. See [Getting started](/start/getting-started).
+1. **Create a document.** Sign in, click **Documents** in the sidebar, click **New** above the list, and pick a type. See [Getting started](/start/getting-started).
 2. **Edit it.** Changes save as you type. The header shows **Saved** once they reach the server.
 3. **Share it.** Click **Share** in the top right of the editor, then **Create link**. See [Share a document](/collaborate/share).
 

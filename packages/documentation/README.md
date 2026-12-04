@@ -24,7 +24,7 @@ Moved pages stay behind as `search: false` stubs that meta-refresh to their new 
 |------|-------------|
 | [Manage workspaces and members](collaborate/workspaces.md) | Create and switch workspaces, invite and remove members, and see what owners and members can do. |
 | [Share a document](collaborate/share.md) | Create a share link so people outside your workspace can view or edit a document, and copy or revoke links later. |
-| [Edit together](collaborate/edit-together.md) | See who else is in a document, jump to where they are working, and check that your edits are saved. |
+| [Edit together](collaborate/edit-together.md) | See who else is in a document, jump to where they are working, see which channel is discussing it, and check that your edits are saved. |
 | [Comment and mention people](collaborate/comments.md) | Comment on cells, text, board items, and PDFs, mention teammates with @, and follow up from the notifications bell. |
 | [Use version history](collaborate/version-history.md) | Look back at earlier versions of a document, name the current one, and restore an older version. |
 | [Use and publish templates](collaborate/templates.md) | Start a new document from a template, publish your own document as a template, and submit it to the public gallery. |

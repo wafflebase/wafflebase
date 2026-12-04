@@ -19,13 +19,14 @@ In this tutorial you sign in, build a contact list in a sheet, share it with a l
 2. Click **Continue with GitHub**, or **Continue with Google** if the page offers it.
 3. Approve the request on the provider's page.
 
-Wafflebase opens your workspace on its documents list. Your first sign-in creates the workspace for you.
+Your first sign-in creates a workspace for you and opens it on **Chat**, the first item in the sidebar.
 
 ## 2. Create a sheet
 
-1. Click **New** in the top right of the documents list.
-2. Select **New sheet**.
-3. Click the title **New Sheet** in the header, type `Team contacts`, and press `Enter`.
+1. In the sidebar, click **Documents** to open the documents list.
+2. Click **New** in the top right of the documents list.
+3. Select **New sheet**.
+4. Click the title **New Sheet** in the header, type `Team contacts`, and press `Enter`.
 
 The sheet opens with one tab, **Sheet1**. The sheet's new name also appears in the documents list.
 
