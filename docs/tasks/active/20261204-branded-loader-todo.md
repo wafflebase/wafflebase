@@ -53,10 +53,12 @@ section is personal, so it should open over wherever you are.
       Blocked users, Account (Delete account)
 - [x] `AccountSettingsDialog`: the panel in a wide dialog (max-w-3xl, fixed
       height, content scrolls); full-screen on a phone
-- [x] Open state in the URL, `?settings=<section>` on the current route:
-      Back closes it, a link can open a section, other params are kept.
-      Opening pushes; closing replaces
-- [x] Host in `PrivateRoute` beside `ChatStreamHost`, so it opens over any
+- [x] ~~Open state in the URL, `?settings=<section>`~~ — replaced after
+      self-review round 1: any router navigation mints a new `location.key`,
+      which re-lands the chat `?at=` anchors (editor cursor, chat focus).
+      Open state is in memory in an `AccountSettingsProvider`; a navigation
+      underneath closes it; `/settings` is the linkable page
+- [x] Provider in `PrivateRoute` around the routes, so it opens over any
       signed-in route, editors included, and never on public routes
 - [x] Account menu "Account settings" opens the modal instead of linking
 - [x] `/settings` stays as a page rendering the same panel: deep links and
@@ -110,8 +112,7 @@ section is personal, so it should open over wherever you are.
   user row and points at https://wafflebase.io/docs in a new tab. A long
   workspace name now truncates a few characters earlier (the mark's width).
 - Settings modal (dev, dark): opens from the account menu over the page
-  (`?settings=appearance`), switches categories in place, closes on ✕,
-  Escape and Back without touching other params; Account and Blocked users
+  switches categories in place and closes on ✕ and Escape; Account and Blocked users
   load their real data. At 393×659 it fills the screen and the four
   categories fit one row. Opening first put a focus ring on the active
   category, then on the dialog frame: focus now goes to the dialog with no

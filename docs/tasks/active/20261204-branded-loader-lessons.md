@@ -15,3 +15,13 @@ Todo: [20261204-branded-loader-todo.md](20261204-branded-loader-todo.md)
 - When the local app hangs on "Loading…" with the API pending, count open
   app tabs before suspecting the change: per-tab streams exhaust Chrome's
   six connections per host.
+
+## Self-review
+
+- Round 1: blocked on correctness + blast-radius (3 findings, one cause):
+  `?settings=` push/replace minted a new `location.key`, which re-lands the
+  chat `?at=` anchors (`useAnchorParam`, chat `targetKey`). Fixed by moving
+  the open state into memory (`AccountSettingsProvider`); user chose this
+  over flagging the navigation for every `location.key` consumer.
+- Lesson: before putting UI state in the URL, grep `location.key` — in this
+  app a search-param change is a navigation, and some effects key on it.

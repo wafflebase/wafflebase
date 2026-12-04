@@ -12,6 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { NavUser } from "@/components/nav-user";
+import { AccountSettingsContext } from "@/app/settings/use-account-settings";
 import type { User } from "@/types/users";
 
 vi.mock("@/api/chat-live", () => ({
@@ -45,23 +46,27 @@ function Here() {
   return <output data-testid="here">{pathname + search}</output>;
 }
 
+const openSettings = vi.fn();
+
 function renderAt(path: string) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={[path]}>
         <TooltipProvider>
           <SidebarProvider>
-            <Routes>
-              <Route
-                path="*"
-                element={
-                  <>
-                    <NavUser user={user} />
-                    <Here />
-                  </>
-                }
-              />
-            </Routes>
+            <AccountSettingsContext.Provider value={openSettings}>
+              <Routes>
+                <Route
+                  path="*"
+                  element={
+                    <>
+                      <NavUser user={user} />
+                      <Here />
+                    </>
+                  }
+                />
+              </Routes>
+            </AccountSettingsContext.Provider>
           </SidebarProvider>
         </TooltipProvider>
       </MemoryRouter>
@@ -78,9 +83,10 @@ describe("NavUser", () => {
     });
     fireEvent.click(screen.getByRole("menuitem", { name: "Account settings" }));
 
-    // Same page, its own params kept, the settings param added.
+    expect(openSettings).toHaveBeenCalledTimes(1);
+    // The page stays where it was: no navigation to an account page.
     expect(screen.getByTestId("here").textContent).toBe(
-      "/w/team/settings?tab=members&settings=appearance",
+      "/w/team/settings?tab=members",
     );
   });
 

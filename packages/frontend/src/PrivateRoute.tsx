@@ -7,7 +7,7 @@ import { OfflineScreen } from "./components/offline-screen";
 import { YorkieProvider } from "@yorkie-js/react";
 import { ChatStreamHost } from "./components/chat/chat-stream-host";
 import { PushDeviceHost } from "./components/push-device-host";
-import { AccountSettingsHost } from "./app/settings/account-settings-host";
+import { AccountSettingsProvider } from "./app/settings/account-settings-host";
 
 /**
  * Guards routes that require authenticated access.
@@ -42,8 +42,9 @@ export const PrivateRoute = (): ReactElement => {
     >
       <ChatStreamHost />
       <PushDeviceHost />
-      <AccountSettingsHost />
-      <Outlet />
+      <AccountSettingsProvider>
+        <Outlet />
+      </AccountSettingsProvider>
     </YorkieProvider>
   ) : (
     // `replace`, not a push: this is the app correcting the URL on its own

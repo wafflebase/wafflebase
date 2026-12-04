@@ -30,7 +30,7 @@ import { AwayMenuItem } from "@/components/chat/away-menu-item";
 import { ChangeServerMenuItem } from "@/components/change-server-menu-item";
 import { logout } from "@/api/auth";
 import { User } from "@/types/users";
-import { useAccountSettings } from "@/app/settings/use-account-settings";
+import { useOpenAccountSettings } from "@/app/settings/use-account-settings";
 import { DOCUMENTATION_URL } from "@/app/home/site-pages";
 
 /**
@@ -38,7 +38,7 @@ import { DOCUMENTATION_URL } from "@/app/home/site-pages";
  */
 export function NavUser({ user }: { user: User }) {
   const { isMobile, setOpenMobile } = useSidebar();
-  const { open: openSettings } = useAccountSettings();
+  const openSettings = useOpenAccountSettings();
   // The same circle and initials rule as the editor presence stack, so the
   // signed-in user reads as one person across the sidebar and the header.
   const initials = avatarInitials(user.username);

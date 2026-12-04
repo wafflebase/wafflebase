@@ -1,18 +1,26 @@
 /**
- * The account settings open over the current page from `?settings=<section>`
- * rather than by navigating to `/settings`, so an open document stays open
- * underneath. These pin the URL contract: the param opens a section, the
- * category list rewrites it, closing removes it, and the page's own params
- * survive throughout.
+ * The account settings open over the current page from the account menu,
+ * held in memory rather than in the URL: a router navigation would mint a
+ * new `location.key` and re-land the chat `?at=` anchors under it. These
+ * pin that opening and closing leave the location alone, and that a
+ * navigation underneath closes the settings.
  */
 
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
 
-import { AccountSettingsHost } from "@/app/settings/account-settings-host";
+import { AccountSettingsProvider } from "@/app/settings/account-settings-host";
 import Settings from "@/app/settings/page";
+import { useOpenAccountSettings } from "@/app/settings/use-account-settings";
+import type { SettingsSectionId } from "@/app/settings/settings-sections";
 
 // These fetch on mount; the panel's wiring is under test, not their content.
 vi.mock("@/app/settings/blocked-users-section", () => ({
@@ -22,68 +30,78 @@ vi.mock("@/app/settings/delete-account-section", () => ({
   DeleteAccountSection: () => <h2>Delete account content</h2>,
 }));
 
-function Here() {
-  const { pathname, search } = useLocation();
-  return <output data-testid="here">{pathname + search}</output>;
+function Page({ section }: { section?: SettingsSectionId }) {
+  const open = useOpenAccountSettings();
+  const navigate = useNavigate();
+  const { pathname, search, key } = useLocation();
+  return (
+    <>
+      <button onClick={() => open(section)}>Open settings</button>
+      <button onClick={() => navigate("/w/other")}>Go elsewhere</button>
+      <output data-testid="here">{`${pathname}${search} ${key}`}</output>
+    </>
+  );
 }
 
-function renderAt(path: string) {
+function renderAt(path: string, section?: SettingsSectionId) {
   render(
     <MemoryRouter initialEntries={[path]}>
-      <Routes>
-        <Route
-          path="*"
-          element={
-            <>
-              <AccountSettingsHost />
-              <Here />
-            </>
-          }
-        />
-      </Routes>
+      <AccountSettingsProvider>
+        <Routes>
+          <Route path="*" element={<Page section={section} />} />
+        </Routes>
+      </AccountSettingsProvider>
     </MemoryRouter>,
   );
 }
 
 const here = () => screen.getByTestId("here").textContent;
 
-describe("AccountSettingsHost", () => {
-  it("stays closed without the param", () => {
-    renderAt("/w/team");
+describe("AccountSettingsProvider", () => {
+  it("stays closed until asked", () => {
+    renderAt("/d/doc-1");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("ignores a section it does not know", () => {
-    renderAt("/w/team?settings=billing");
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("opens the named section over the current page", async () => {
-    renderAt("/d/doc-1?settings=dates");
-    const dialog = await screen.findByRole("dialog", { name: "Settings" });
-    expect(
-      screen.getByRole("tab", { name: "Dates" }).getAttribute("aria-selected"),
-    ).toBe("true");
-    expect(dialog.textContent).toContain("Date display format");
-    expect(here()).toBe("/d/doc-1?settings=dates");
-  });
-
-  it("rewrites the param when another category is chosen", async () => {
-    renderAt("/d/doc-1?page=2&settings=appearance");
+  it("opens on Appearance by default", async () => {
+    renderAt("/d/doc-1");
+    await userEvent.click(screen.getByRole("button", { name: "Open settings" }));
     await screen.findByRole("dialog", { name: "Settings" });
+    expect(
+      screen
+        .getByRole("tab", { name: "Appearance" })
+        .getAttribute("aria-selected"),
+    ).toBe("true");
+  });
+
+  // The regression the in-memory state exists for: a `?at=` anchor keys on
+  // `location.key`, so opening, switching and closing must not touch it.
+  it("never navigates: the location and its key stay put", async () => {
+    renderAt("/d/doc-1?at=abc", "dates");
+    const before = here();
+
+    await userEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    expect(dialog.textContent).toContain("Date display format");
+    expect(here()).toBe(before);
 
     await userEvent.click(screen.getByRole("tab", { name: "Privacy" }));
     expect(await screen.findByText("Blocked users content")).toBeTruthy();
-    expect(here()).toBe("/d/doc-1?page=2&settings=privacy");
-  });
-
-  it("closes by dropping only its own param", async () => {
-    renderAt("/d/doc-1?page=2&settings=account");
-    await screen.findByRole("dialog", { name: "Settings" });
+    expect(here()).toBe(before);
 
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(here()).toBe("/d/doc-1?page=2");
+    expect(here()).toBe(before);
+  });
+
+  it("closes when the page underneath navigates", async () => {
+    renderAt("/d/doc-1");
+    await userEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    await screen.findByRole("dialog", { name: "Settings" });
+
+    // Radix marks the page inert under a modal; drive the router directly.
+    screen.getByRole("button", { name: "Go elsewhere", hidden: true }).click();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
 

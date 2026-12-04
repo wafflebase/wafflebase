@@ -1,29 +1,47 @@
-import { Suspense } from "react";
+import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
+import { useLocation } from "react-router-dom";
 import { lazyWithRetry } from "@/lib/lazy-with-retry";
-import { useAccountSettings } from "./use-account-settings";
+import {
+  DEFAULT_SETTINGS_SECTION,
+  type SettingsSectionId,
+} from "./settings-sections";
+import { AccountSettingsContext } from "./use-account-settings";
 
-// Its own chunk: every signed-in route mounts the host, and only a visit to
-// the settings should pay for the panel and its sections.
+// Its own chunk: every signed-in route mounts the provider, and only
+// opening the settings should pay for the panel and its sections.
 const AccountSettingsDialog = lazyWithRetry(
   () => import("./account-settings-dialog"),
 );
 
 /**
- * Opens the account settings over any signed-in page while the URL carries
- * `?settings=<section>`. Mounted once, in `PrivateRoute`, beside the other
- * app-wide hosts, so the editors (which sit outside `Layout`) get it too
- * and public routes never do.
+ * Holds the account settings' open section and renders the dialog over
+ * whatever page is open. Mounted once, in `PrivateRoute`, around every
+ * signed-in route, so the editors (which sit outside `Layout`) get it too
+ * and public routes never do. A navigation underneath closes it: the
+ * settings belong to the page they were opened over.
  */
-export function AccountSettingsHost() {
-  const { section, show, close } = useAccountSettings();
-  if (!section) return null;
+export function AccountSettingsProvider({ children }: { children: ReactNode }) {
+  const [section, setSection] = useState<SettingsSectionId | null>(null);
+  const open = useCallback(
+    (next: SettingsSectionId = DEFAULT_SETTINGS_SECTION) => setSection(next),
+    [],
+  );
+
+  const { key } = useLocation();
+  useEffect(() => setSection(null), [key]);
+
   return (
-    <Suspense fallback={null}>
-      <AccountSettingsDialog
-        section={section}
-        onSectionChange={show}
-        onClose={close}
-      />
-    </Suspense>
+    <AccountSettingsContext.Provider value={open}>
+      {children}
+      {section && (
+        <Suspense fallback={null}>
+          <AccountSettingsDialog
+            section={section}
+            onSectionChange={setSection}
+            onClose={() => setSection(null)}
+          />
+        </Suspense>
+      )}
+    </AccountSettingsContext.Provider>
   );
 }

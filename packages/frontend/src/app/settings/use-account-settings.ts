@@ -1,57 +1,27 @@
-import { useCallback } from "react";
-import { useSearchParams } from "react-router-dom";
+import { createContext, useContext } from "react";
 
-import {
-  DEFAULT_SETTINGS_SECTION,
-  isSettingsSection,
-  type SettingsSectionId,
-} from "./settings-sections";
+import type { SettingsSectionId } from "./settings-sections";
 
 /**
- * The search param that opens the account settings over the current page:
- * `?settings=<section>`. Keeping it in the URL means Back closes the
- * settings, a link can open a section, and the page under it — an open
- * document included — never unmounts. The navigation guard only weighs
- * pathname changes, so toggling it never prompts about unpushed edits.
+ * Opens the account settings over the current page.
+ *
+ * The open state lives in memory, not in the URL. Every router navigation
+ * mints a new `location.key`, and the chat anchors key on it on purpose
+ * (`useAnchorParam`, the chat page's `targetKey`: following the same card
+ * twice must land twice), so a `?settings=` push or replace would re-land a
+ * `?at=` anchor and pull the user's cursor or focus back each time the
+ * settings opened or closed. `/settings` stays the linkable page.
  */
-export const SETTINGS_PARAM = "settings";
+export const AccountSettingsContext = createContext<
+  ((section?: SettingsSectionId) => void) | null
+>(null);
 
-/**
- * The open section, or `null` while the settings are closed, and the three
- * moves on it. Opening pushes a history entry, so Back closes the settings;
- * switching sections and closing replace it, so Back never steps through
- * every category the user looked at.
- */
-export function useAccountSettings() {
-  const [params, setParams] = useSearchParams();
-  const raw = params.get(SETTINGS_PARAM);
-  const section: SettingsSectionId | null = isSettingsSection(raw)
-    ? raw
-    : null;
-
-  const write = useCallback(
-    (next: SettingsSectionId | null, replace: boolean) =>
-      setParams(
-        (prev) => {
-          const out = new URLSearchParams(prev);
-          if (next) out.set(SETTINGS_PARAM, next);
-          else out.delete(SETTINGS_PARAM);
-          return out;
-        },
-        { replace },
-      ),
-    [setParams],
-  );
-
-  const open = useCallback(
-    (next: SettingsSectionId = DEFAULT_SETTINGS_SECTION) => write(next, false),
-    [write],
-  );
-  const show = useCallback(
-    (next: SettingsSectionId) => write(next, true),
-    [write],
-  );
-  const close = useCallback(() => write(null, true), [write]);
-
-  return { section, open, show, close };
+export function useOpenAccountSettings(): (section?: SettingsSectionId) => void {
+  const open = useContext(AccountSettingsContext);
+  if (!open) {
+    throw new Error(
+      "useOpenAccountSettings needs an AccountSettingsProvider (PrivateRoute mounts one)",
+    );
+  }
+  return open;
 }
