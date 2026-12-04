@@ -13,3 +13,4 @@
 - A failing `verify:fast` in a package you didn't touch is often stale
   `node_modules` after a dependency was added; `pnpm install` first.
 - Round 1: security lens didn't run (usage limit 429); others approved. Fixed the stale docs-site.md outline (minor). Deferred: sidebar link test (minor), homepage feature card (nit), flat sidebar entries (nit).
+- Round 2: clean (all six lenses approved; loop stops). Fixed non-blocking: shared-file-in-private-channel warning, "no REST API" wording, Backspace delete key. Deferred: webhook bot `kind: "user"` (code bug), sidebar link test, Chat top-nav entry / own sidebar section, moderator cross-workspace note.

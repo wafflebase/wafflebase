@@ -20,7 +20,7 @@ events). Bring `packages/documentation` and the package READMEs up to what
       self-hosting configuration
 - [x] Update package READMEs where they list features/routes/env vars
 - [x] `pnpm documentation build` (dead-link check) and `pnpm verify:fast`
-- [ ] /self-review, then PR
+- [x] /self-review (2 rounds, clean), then PR
 
 ## Review
 

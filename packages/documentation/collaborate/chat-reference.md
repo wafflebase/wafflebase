@@ -92,7 +92,7 @@ With a message selected in the conversation:
 | Open the thread | `Enter` or `T` |
 | React | `R` |
 | Edit your message | `E` |
-| Delete your message | `Delete` |
+| Delete your message | `Delete` or `Backspace` |
 | Copy a link to the message | `C` |
 | Mark unread from the message | `U`, or hold `Option` / `Alt` and click |
 | Back to the message box, or close a thread | `Escape` |

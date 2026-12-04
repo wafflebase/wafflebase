@@ -117,6 +117,10 @@ Hover a reaction to see who added it. Reactions don't notify anyone. A message c
 
 The file is saved as a document at the top of your workspace, and the message links to it. Files can be up to 100 MB, or 25 MB for images. To see every document linked in a channel, click **Files** in the channel header.
 
+::: warning A shared file is a workspace document
+Every workspace member can open it, even when you share it in a private channel or a direct message.
+:::
+
 ### On a phone
 
 - The Chat page shows one thing at a time: the channel list, then a conversation, then a thread. Tap the back arrow to go up a level.
@@ -128,7 +132,7 @@ The file is saved as a document at the top of your workspace, and the message li
 - There's no mute or per-channel notification setting.
 - Drafts are kept in the browser where you typed them, for 30 days.
 - Channels and messages can't be exported.
-- Chat has no webhooks and no REST API. To have Claude answer in chat, see [Put a bot to work](/developers/bots).
+- Chat has no webhooks, and the REST API can't read or post messages. To have Claude answer in chat, see [Put a bot to work](/developers/bots).
 
 ## Related
 
