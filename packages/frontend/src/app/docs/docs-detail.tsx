@@ -241,7 +241,7 @@ function DocsLayout({ documentId }: { documentId: string }) {
             // the live selection the preview is covering.
             chat: (
               <EditingChrome previewing={previewing}>
-                <ChatPanelToggle workspaceId={documentData?.workspaceId} />
+                <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />
               </EditingChrome>
             ),
             export: (

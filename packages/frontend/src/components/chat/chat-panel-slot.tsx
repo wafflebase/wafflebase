@@ -6,6 +6,7 @@ import { HeaderPanelToggle } from "@/components/site-header";
 import { lazyWithRetry } from "@/lib/lazy-with-retry";
 import { useChatPanel } from "./chat-panel-context";
 import { useChatBadge } from "./use-chat-badge";
+import { useChatToggleNotice } from "./use-discussion-signal";
 
 const ChatPanelImpl = lazyWithRetry(() =>
   import("./chat-panel").then((module) => ({ default: module.ChatPanel })),
@@ -32,11 +33,20 @@ export function LazyChatPanel(props: ComponentProps<typeof ChatPanelImpl>) {
  *
  * It carries the document's workspace's Chat badge (mentions plus unread
  * DMs), the one the sidebar shows outside an editor: the panel opens that
- * workspace's conversations, so that is the count it can clear.
+ * workspace's conversations, so that is the count it can clear. Without a
+ * badge, a closed panel shows a dot when the channel this document was
+ * shared in has unread messages (docs/design/chat-first-workspace.md).
  */
-export function ChatPanelToggle({ workspaceId }: { workspaceId?: string }) {
+export function ChatPanelToggle({
+  workspaceId,
+  documentId,
+}: {
+  workspaceId?: string;
+  documentId?: string;
+}) {
   const panel = useChatPanel();
   const badge = useChatBadge(workspaceId);
+  const notice = useChatToggleNotice(workspaceId, documentId);
   return (
     <HeaderPanelToggle
       icon={IconMessages}
@@ -44,6 +54,7 @@ export function ChatPanelToggle({ workspaceId }: { workspaceId?: string }) {
       pressed={panel.isOpen}
       onPressedChange={(next) => (next ? panel.open() : panel.close())}
       badge={badge}
+      notice={panel.isOpen ? null : notice}
     />
   );
 }

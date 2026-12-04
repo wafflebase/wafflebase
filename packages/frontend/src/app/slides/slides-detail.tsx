@@ -459,7 +459,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
             ),
             // Withheld during a preview, as the panel is: "Send to chat"
             // reads the live selection the preview is covering.
-            chat: previewing ? null : <ChatPanelToggle workspaceId={documentData?.workspaceId} />,
+            chat: previewing ? null : <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />,
             export: (
               <SlidesExportButton
                 store={store}
@@ -845,7 +845,7 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
                 disabled={!store || slideCount === 0}
               />
             ),
-            chat: <ChatPanelToggle workspaceId={documentData?.workspaceId} />,
+            chat: <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />,
             share: <ShareDialog documentId={documentId} />,
             presence: <UserPresence />,
           }}

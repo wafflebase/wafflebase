@@ -71,12 +71,14 @@ export function pickPanelChannel({
  * not move the conversation the user is looking at.
  */
 export function useDocumentSharedChannelId(
-  workspaceId: string,
-  documentId: string,
+  workspaceId: string | undefined,
+  documentId: string | undefined,
 ): string | null | undefined {
   const { data, isError } = useQuery({
     queryKey: [...chatKeys.all, "shared-in", workspaceId, documentId],
-    queryFn: () => fetchDocumentSharedIn(workspaceId, documentId),
+    queryFn: () => fetchDocumentSharedIn(workspaceId!, documentId!),
+    // The chat toggle asks too, before an editor knows its workspace.
+    enabled: !!workspaceId && !!documentId,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     retry: false,

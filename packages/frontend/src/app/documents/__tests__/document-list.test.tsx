@@ -3,6 +3,9 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { DocumentList } from "@/app/documents/document-list";
+import type { ChannelSummary, ChatDiscussedDocument } from "@/api/chat";
+import { chatKeys } from "@/components/chat/chat-cache";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Document } from "@/types/documents";
 
 function doc(id: number, title: string): Document {
@@ -17,15 +20,61 @@ function doc(id: number, title: string): Document {
   } as unknown as Document;
 }
 
-function renderList(props: Parameters<typeof DocumentList>[0]) {
+function renderList(
+  props: Parameters<typeof DocumentList>[0],
+  client = new QueryClient(),
+) {
   return render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter>
-        <DocumentList {...props} />
+        <TooltipProvider>
+          <DocumentList {...props} />
+        </TooltipProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
+
+function channel(over: Partial<ChannelSummary> & { id: string }): ChannelSummary {
+  return {
+    kind: "public",
+    name: over.id,
+    topic: null,
+    archived: false,
+    isDefault: false,
+    isMember: true,
+    canManage: false,
+    members: [],
+    lastSeq: 10,
+    lastReadSeq: 10,
+    unreadCount: 0,
+    mentionCount: 0,
+    lastMessageAt: null,
+    ...over,
+  } as ChannelSummary;
+}
+
+/**
+ * A client already holding what the workspace shell has fetched: the
+ * signed-in user, the channel list, and the discussed documents.
+ */
+function chatClient(
+  channels: ChannelSummary[],
+  discussed: ChatDiscussedDocument[],
+): QueryClient {
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity } },
+  });
+  client.setQueryData(["me"], { id: 1 });
+  client.setQueryData(["workspaces"], [
+    { id: "ws-1", name: "Team", slug: "team", createdAt: "" },
+  ]);
+  client.setQueryData(chatKeys.channels("ws-1"), channels);
+  client.setQueryData(chatKeys.discussed("ws-1"), discussed);
+  return client;
+}
+
+const TWO_HOURS_AGO = () => new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
 
 describe("DocumentList", () => {
   it("shows a title exactly as typed, not re-cased", () => {
@@ -80,6 +129,95 @@ describe("DocumentList", () => {
     expect(
       screen.getByRole("button", { name: "Actions for Q3 plan" }),
     ).toBeTruthy();
+  });
+
+  describe("discussion chip", () => {
+    const planning = channel({ id: "c-1", name: "q4-planning" });
+    const shared = (over: Partial<ChatDiscussedDocument> = {}) => ({
+      documentId: "1",
+      channelId: "c-1",
+      sharedAt: TWO_HOURS_AGO(),
+      seq: "9",
+      ...over,
+    });
+
+    it("names the channel and opens the document beside it", async () => {
+      renderList(
+        { data: [doc(1, "Q4 plan")], workspaceId: "ws-1" },
+        chatClient([planning], [shared()]),
+      );
+      const chip = await screen.findByRole("link", {
+        name: "Shared in #q4-planning · 2h ago",
+      });
+      expect(chip.textContent).toBe("# q4-planning");
+      expect(chip.getAttribute("href")).toBe("/d/1?chat=c-1");
+      expect(chip.querySelector("[data-unread-dot]")).toBeNull();
+    });
+
+    it("carries the unread dot when the share is past the read position", async () => {
+      renderList(
+        { data: [doc(1, "Q4 plan")], workspaceId: "ws-1" },
+        chatClient(
+          [{ ...planning, lastReadSeq: 5, unreadCount: 4 }],
+          [shared({ seq: "9" })],
+        ),
+      );
+      const chip = await screen.findByRole("link", {
+        name: "Shared in #q4-planning · 2h ago, new messages",
+      });
+      expect(chip.querySelector("[data-unread-dot]")).not.toBeNull();
+      // A dot, never a number.
+      expect(chip.textContent).toBe("# q4-planning");
+    });
+
+    it("names a DM by the other person", async () => {
+      const dm = channel({
+        id: "c-1",
+        kind: "dm",
+        name: null,
+        members: [
+          { id: 1, username: "me" },
+          { id: 2, username: "alice" },
+        ] as ChannelSummary["members"],
+      });
+      renderList(
+        { data: [doc(1, "Q4 plan")], workspaceId: "ws-1" },
+        chatClient([dm], [shared()]),
+      );
+      const chip = await screen.findByRole("link", {
+        name: "Shared with alice · 2h ago",
+      });
+      expect(chip.textContent).toBe("alice");
+    });
+
+    it("reads the chat cache by the workspace id when the URL has its slug", async () => {
+      // The route usually carries the slug, but the stream, the read
+      // controls and the send invalidation all key chat by the id.
+      renderList(
+        { data: [doc(1, "Q4 plan")], workspaceId: "team" },
+        chatClient([planning], [shared()]),
+      );
+      const chip = await screen.findByRole("link", {
+        name: "Shared in #q4-planning · 2h ago",
+      });
+      expect(chip.getAttribute("href")).toBe("/d/1?chat=c-1");
+    });
+
+    it("shows nothing for a channel missing from the list", () => {
+      renderList(
+        { data: [doc(1, "Q4 plan")], workspaceId: "ws-1" },
+        chatClient([], [shared()]),
+      );
+      expect(screen.queryByRole("link", { name: /^Shared / })).toBeNull();
+    });
+
+    it("shows nothing on the cross-workspace list", () => {
+      renderList(
+        { data: [doc(1, "Q4 plan")] },
+        chatClient([planning], [shared()]),
+      );
+      expect(screen.queryByRole("link", { name: /^Shared / })).toBeNull();
+    });
   });
 
   it("opens a folder from a keyboard-reachable button", () => {
