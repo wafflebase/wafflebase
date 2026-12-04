@@ -44,7 +44,8 @@ They aren't notified. In shared channels they can still post, and other people s
 ## Unblock someone
 
 1. Open your account menu at the bottom of the sidebar and select **Account settings**.
-2. Under **Blocked users**, click **Unblock** next to the person.
+2. Click **Privacy**.
+3. Under **Blocked users**, click **Unblock** next to the person.
 
 Or click **Show** on one of their chat messages, then select **⋯ > Unblock** and their name.
 

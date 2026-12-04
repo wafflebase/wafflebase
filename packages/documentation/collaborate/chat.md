@@ -8,7 +8,7 @@ type: how-to
 
 Talk with your workspace in channels, direct messages, and threads, mention people, react to messages, and share files.
 
-Every workspace has chat. Click **Chat** in the sidebar to open it. Every workspace starts with a **#general** channel that every member is in.
+Every workspace has chat. **Chat** is the first item in the sidebar, and a workspace opens on it unless you last worked in **Documents**. Every workspace starts with a **#general** channel that every member is in.
 
 ::: info Before you start
 - Chat is for workspace members. People on a [share link](/collaborate/share) can't see it.

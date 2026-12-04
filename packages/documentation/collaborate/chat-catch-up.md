@@ -11,7 +11,7 @@ Find unread messages, mark messages read or unread, search messages, jump to a d
 ## See what's unread
 
 - In the channel list, a channel with unread messages is **bold**. A number counts messages that mention you, or unread messages in a direct message.
-- The **Chat** item in the sidebar and the chat icon in each editor count your mentions and unread direct messages across the workspace. The browser tab shows the same count.
+- The **Chat** item in the sidebar and the chat icon in each editor count your mentions and unread direct messages across the workspace. The browser tab shows the same count. In an editor, a dot without a number means the channel the document was shared in has new messages.
 - Opening a channel shows a **New messages** line above the first message you haven't read.
 
 A channel is marked read while its newest message is on screen.

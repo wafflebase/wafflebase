@@ -389,7 +389,7 @@ You or the other person has blocked the other, so neither can send a direct mess
 
 ### Try this
 
-1. If you blocked them, unblock them in **Account settings** under **Blocked users**. See [Unblock someone](/collaborate/report-and-block#unblock-someone).
+1. If you blocked them, unblock them in **Account settings > Privacy** under **Blocked users**. See [Unblock someone](/collaborate/report-and-block#unblock-someone).
 2. Otherwise, reach them in a shared channel.
 
 ## `That channel name is taken`

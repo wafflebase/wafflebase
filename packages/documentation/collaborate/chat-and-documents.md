@@ -17,11 +17,11 @@ Open chat beside a document, send a link to a cell range, text, or slide to a ch
 ## Open chat beside a document
 
 1. Open the document.
-2. Click the chat icon (**Show chat**) in the header. A number on it counts your mentions and unread direct messages.
+2. Click the chat icon (**Show chat**) in the header. A number on it counts your mentions and unread direct messages. Without a number, a dot means the channel this document was shared in has new messages.
 
 The panel opens on the channel where this document was most recently shared. If it was never shared, it opens on the channel you used last, or **#general**. To switch, click the channel name at the top of the panel and pick another channel.
 
-Opening the chat panel closes comments and version history, and opening either of those closes chat. Click **Open in Chat** to continue on the full Chat page, or the **X** (**Close chat panel**) to close it.
+Opening the chat panel closes comments and version history, and opening either of those closes chat. Click **Open in Chat** to continue on the full Chat page, or the **X** (**Close chat panel**) to close it. On a desktop, the panel reopens the next time you open a document if you left it open.
 
 ### On a phone
 
@@ -34,6 +34,10 @@ Tap **⋮** (**More**), then **Chat**. The panel opens as a sheet over the botto
 3. In the chat panel, pick the channel, add a message, and press `Enter`.
 
 The message shows a card with the document's title and where it points, such as *Budget!B2:D10* or *Slide 3*. Nothing is sent until you press `Enter`.
+
+## Open a document from the channel discussing it
+
+When a document was shared in one of your channels in the last 14 days, the documents list shows that channel's name next to the document's title, such as **# q4-planning**. Click it to open the document with that conversation beside it. See [See where a document is discussed](/collaborate/edit-together#see-where-a-document-is-discussed).
 
 ## Link a document in a message
 
