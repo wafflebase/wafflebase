@@ -25,8 +25,9 @@ Studies: https://claude.ai/artifact/PNSZWyR9FrFgXqkbd3bxCU
 - [x] DESIGN.md Mark section: loading is the one animated use of the mark
 - [x] Verify: `pnpm verify:fast`, browser check (dark), splash handoff
 - [x] Verify: light mode in the browser (settings, sidebar)
-- [ ] Verify: a real PDF load in the browser (unit-tested only); browser
-      visual baselines (`verify:browser:docker`) not run locally
+- [x] Deferred (PR #1241 known limitations): a real PDF load in the
+      browser (unit-tested only); browser visual baselines are left to CI's
+      `verify-browser`
 
 ### Sidebar (added mid-task, same branch by request)
 

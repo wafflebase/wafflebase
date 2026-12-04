@@ -6,12 +6,13 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 693
+Total archived tasks: 694
 
-## 2026/12 (6 tasks)
+## 2026/12 (7 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| branded loader (2026-12-04) | [20261204-branded-loader-todo.md](./2026/12/20261204-branded-loader-todo.md) | [20261204-branded-loader-lessons.md](./2026/12/20261204-branded-loader-lessons.md) |
 | chat slack polish (2026-12-03) | [20261203-chat-slack-polish-todo.md](./2026/12/20261203-chat-slack-polish-todo.md) | [20261203-chat-slack-polish-lessons.md](./2026/12/20261203-chat-slack-polish-lessons.md) |
 | color themes (2026-12-03) | [20261203-color-themes-todo.md](./2026/12/20261203-color-themes-todo.md) | [20261203-color-themes-lessons.md](./2026/12/20261203-color-themes-lessons.md) |
 | release v0.6.21 (2026-12-03) | [20261203-release-v0.6.21-todo.md](./2026/12/20261203-release-v0.6.21-todo.md) | [20261203-release-v0.6.21-lessons.md](./2026/12/20261203-release-v0.6.21-lessons.md) |
