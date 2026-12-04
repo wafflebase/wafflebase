@@ -144,7 +144,8 @@ function MessageButton({
   const start = () =>
     openDm.mutate([userId], {
       onSuccess: (channel) => {
-        if (panel) panel.selectChannel(channel.id);
+        // Open, not only select: from the sidebar the panel may be closed.
+        if (panel?.available) panel.api.open({ channelId: channel.id });
         else navigate(`/w/${workspaceId}/chat/${channel.id}`);
       },
       onError: (err) =>

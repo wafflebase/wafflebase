@@ -10,7 +10,8 @@ active or away, with offline collapsed, on every route.
 - [x] `WorkspaceOnline` sidebar section, wired into `AppSidebar`
 - [x] Component tests: groups, overflow, freeze, loading/unsupported/alone
 - [x] `pnpm verify:fast` green
-- [ ] Browser smoke: two users, active/away/offline transitions, ProfileCard → DM
+- [x] Browser smoke: test users driven active/away/offline, freeze, overflow,
+  Offline disclosure, ProfileCard → DM on Documents and in the docs editor
 - [ ] Phone Before → After (sidebar sheet)
 - [x] Review pass (correctness + design/a11y lenses), findings fixed
 
@@ -22,5 +23,7 @@ Main-loop review added one more change: the section stays mounted with its
 order frozen while a stream reconnect reloads the snapshot, instead of
 vanishing and reappearing on every reconnect.
 
-Browser smoke is pending: this checkout had no backend of its own, and the
-running one only allows CORS from another checkout's frontend.
+Browser smoke ran against this checkout's backend on :3001 and frontend on
+:5180, with test users' streams held open by a script. It found one bug:
+Message in the card did nothing inside an editor, because it selected the
+chat panel's channel without opening the panel. Fixed with a test.
