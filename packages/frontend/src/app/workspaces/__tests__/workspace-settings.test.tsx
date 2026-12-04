@@ -525,7 +525,11 @@ describe("WorkspaceSettings API keys", () => {
   // One form, one Save that is always there: it used to appear only after
   // an edit, shrinking the field beside it.
   it("saves the name and URL together from one General form", async () => {
-    vi.mocked(updateWorkspace).mockResolvedValue({ ...WORKSPACE, name: "Acme 2" });
+    vi.mocked(updateWorkspace).mockResolvedValue({
+      ...WORKSPACE,
+      name: "Acme 2",
+      slug: "acme-2",
+    });
     renderAs(OWNER.user.id);
 
     const save = await screen.findByRole("button", { name: "Save changes" });
@@ -536,10 +540,31 @@ describe("WorkspaceSettings API keys", () => {
     await userEvent.type(nameInput, "Acme 2");
     expect((save as HTMLButtonElement).disabled).toBe(false);
 
+    const slugInput = screen.getByLabelText("Workspace URL");
+    await userEvent.clear(slugInput);
+    await userEvent.type(slugInput, "acme-2");
+
     await userEvent.click(save);
     await waitFor(() =>
       expect(vi.mocked(updateWorkspace)).toHaveBeenCalledWith("acme", {
         name: "Acme 2",
+        slug: "acme-2",
+      }),
+    );
+    expect(vi.mocked(updateWorkspace)).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves only what changed", async () => {
+    vi.mocked(updateWorkspace).mockResolvedValue({ ...WORKSPACE, slug: "acme-2" });
+    renderAs(OWNER.user.id);
+
+    const slugInput = await screen.findByLabelText("Workspace URL");
+    await userEvent.clear(slugInput);
+    await userEvent.type(slugInput, "acme-2");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() =>
+      expect(vi.mocked(updateWorkspace)).toHaveBeenCalledWith("acme", {
+        slug: "acme-2",
       }),
     );
   });

@@ -8,7 +8,6 @@ import {
   type Slide,
   type SlidesDocument,
   type SlidesEditor,
-  type SlidesStore,
 } from "@wafflebase/slides";
 import {
   DEFAULT_VIEWPORT,
@@ -138,6 +137,10 @@ import { createViewportSignal, type BoardNav } from "./board-nav";
 import { handleBoardUtilityKey } from "./board-utility-keys";
 import { BoardFindBox } from "./board-find-box";
 import { BoardExportMenu } from "./board-export-menu";
+import {
+  useBoardExportHandoff,
+  type BoardExportTarget,
+} from "./board-export-handoff";
 
 interface BoardViewProps {
   /**
@@ -176,9 +179,7 @@ interface BoardViewProps {
    * share-link layout, which has no `SiteHeader`) the button floats over
    * the canvas.
    */
-  onExportTargetChange?: (
-    target: { store: SlidesStore; editor: SlidesEditor | null } | null,
-  ) => void;
+  onExportTargetChange?: (target: BoardExportTarget) => void;
 }
 
 /**
@@ -1368,11 +1369,7 @@ export function BoardView({
   }, [planeBackground]);
 
   // The header's export menu reads the same store and editor as the view.
-  useEffect(() => {
-    if (!onExportTargetChange) return;
-    onExportTargetChange(store ? { store, editor } : null);
-    return () => onExportTargetChange(null);
-  }, [onExportTargetChange, store, editor]);
+  const exportInHeader = useBoardExportHandoff(onExportTargetChange, store, editor);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -1486,7 +1483,7 @@ export function BoardView({
             disarmExtraTools={() => collab?.tool.setMode("none")}
           />
         )}
-        {!onExportTargetChange && (
+        {!exportInHeader && (
           <BoardExportMenu store={store} editor={editor} title={title || "Board"} />
         )}
         {findOpen && nav && store && (

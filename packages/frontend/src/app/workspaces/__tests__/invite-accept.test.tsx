@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
@@ -39,10 +40,27 @@ afterEach(() => {
 });
 
 describe("InviteAccept", () => {
+  // Opening the link alone must not enrol anyone: a link is something a
+  // stranger can get a signed-in person to open.
+  it("joins nothing until the person confirms", async () => {
+    renderAt("tok");
+    expect(
+      await screen.findByRole("heading", { name: "Join this workspace?" }),
+    ).toBeTruthy();
+    expect(acceptInvite).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "Not now" })).toHaveAttribute(
+      "href",
+      "/",
+    );
+  });
+
   it("opens the workspace once the invite is accepted", async () => {
     vi.mocked(acceptInvite).mockResolvedValue({ workspaceId: "acme" });
     renderAt("tok");
-    expect(screen.getByRole("status")).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Join workspace" }),
+    );
+    expect(acceptInvite).toHaveBeenCalledWith("tok");
     expect(await screen.findByText("workspace home")).toBeTruthy();
   });
 
@@ -51,6 +69,9 @@ describe("InviteAccept", () => {
       new HttpError("Invite has expired", 410),
     );
     renderAt("tok");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Join workspace" }),
+    );
     expect(
       await screen.findByRole("heading", { name: "This invite can't be used" }),
     ).toBeTruthy();
@@ -69,6 +90,9 @@ describe("InviteAccept", () => {
       new TypeError("Failed to fetch"),
     );
     renderAt("tok");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Join workspace" }),
+    );
     expect(
       await screen.findByText(/couldn't be reached/),
     ).toBeTruthy();

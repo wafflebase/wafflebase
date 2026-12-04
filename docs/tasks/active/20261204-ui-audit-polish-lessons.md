@@ -20,3 +20,14 @@
 - Window `popstate` listener order is not portable: WebKit runs a capture
   listener first, Chromium runs listeners in registration order. Never
   rely on beating react-router's listener.
+- Round 2 did not run (account usage limit, HTTP 429); its rerun counted as
+  round 3, the bound.
+- Round 3 blocked on 6: invite links auto-accepted on landing, now a
+  one-click forced join through `returnTo` (fixed: the page asks before
+  joining); the primitives' 44px `::after` overlapped options in dense
+  lists (fixed: only the documents row widens its box); the General-form
+  test never touched the slug (fixed); BoardView's export handoff untested
+  (fixed: extracted `useBoardExportHandoff` and tested it); the settings
+  history-state finding was upheld twice and goes to a human in the PR.
+- A widened hit area belongs to the caller that knows its neighbours, not
+  to a primitive used in dense lists.

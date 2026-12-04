@@ -932,11 +932,11 @@ export function DocumentList({
       ),
       cell: ({ row, table }) => (
         // A miss on the 16x16 box would open the document instead of
-        // selecting it. The `Checkbox` primitive widens its own hit area to
-        // 44px on touch; a mouse gets 32px here, since the row around it is
-        // itself a target.
+        // selecting it, so the box takes a widened hit area: 32px for a
+        // mouse, 44px for a finger. Rows are taller than either, so it
+        // never reaches the next row's box.
         <Checkbox
-          className="pointer-fine:after:absolute pointer-fine:after:-inset-2"
+          className="after:absolute after:-inset-2 pointer-coarse:after:-inset-3.5"
           checked={row.getIsSelected()}
           onCheckedChange={(v) => row.toggleSelected(!!v)}
           onClick={(e) => {

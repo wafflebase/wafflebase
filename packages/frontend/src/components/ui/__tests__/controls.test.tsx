@@ -27,7 +27,9 @@ describe("Checkbox", () => {
     const box = screen.getByRole("checkbox", { name: "Pick" });
     expect(box.className).toContain("align-text-bottom");
     expect(box.className).toContain("border-input-border");
-    expect(box.className).toContain("pointer-coarse:after:-inset-3.5");
+    // A widened hit area would overlap neighbours in dense lists; callers
+    // with room add their own.
+    expect(box.className).not.toContain("after:");
   });
 });
 

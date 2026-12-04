@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { acceptInvite } from "@/api/workspaces";
 import { isAuthExpiredError } from "@/api/auth";
@@ -27,46 +27,74 @@ function inviteErrorMessage(error: unknown): string {
 }
 
 /**
- * Accepts a workspace invite via token and redirects to the workspace.
+ * Joins a workspace through an invite link, once the person says so.
  *
- * The person has just followed a link from outside the app, often straight
- * out of sign-in, so a refusal is a brand page with a way on (`/`, their own
- * workspace) rather than a line of red text on a blank screen. The wait is
- * the app's ordinary `Loader`: it is usually one round trip, and the
- * workspace it lands on draws in the app's chrome, not the brand's.
+ * The link is opened from outside the app, often straight out of sign-in
+ * (`/login?returnTo=/invite/<token>`), so accepting on load would let anyone
+ * who can get a signed-in person to open a link enrol them in a workspace
+ * of the sender's choosing, and learn who they are from the member list.
+ * One deliberate click closes that. A refusal is a brand page with a way on
+ * (`/`, their own workspace) rather than a line of red text on a blank
+ * screen; the wait after the click is the app's ordinary `Loader`.
  */
 export default function InviteAccept() {
   const { token } = useParams<{ token: string }>();
   const navigate = useNavigate();
+  const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const join = () => {
     if (!token) return;
+    setJoining(true);
     acceptInvite(token)
       .then(({ workspaceId }) =>
         navigate(workspaceHomePath(workspaceId), { replace: true }),
       )
       .catch((err) => {
+        setJoining(false);
         // `fetchWithAuth` has already sent an expired session to sign in;
         // an error page painted under that redirect is stale noise.
         if (isAuthExpiredError(err)) return;
         setError(inviteErrorMessage(err));
       });
-  }, [token, navigate]);
+  };
 
-  if (!error) return <Loader />;
+  if (joining) return <Loader />;
+
+  if (error) {
+    return (
+      <MarketingPage>
+        <BrandNotice
+          title="This invite can't be used"
+          actions={
+            <WbButton asChild variant="primary">
+              <Link to="/">Go to Wafflebase</Link>
+            </WbButton>
+          }
+        >
+          {error}
+        </BrandNotice>
+      </MarketingPage>
+    );
+  }
 
   return (
     <MarketingPage>
       <BrandNotice
-        title="This invite can't be used"
+        title="Join this workspace?"
         actions={
-          <WbButton asChild variant="primary">
-            <Link to="/">Go to Wafflebase</Link>
-          </WbButton>
+          <>
+            <WbButton variant="primary" onClick={join}>
+              Join workspace
+            </WbButton>
+            <WbButton asChild variant="ghost">
+              <Link to="/">Not now</Link>
+            </WbButton>
+          </>
         }
       >
-        {error}
+        This link invites you to a workspace. Its members will see your name
+        and email once you join.
       </BrandNotice>
     </MarketingPage>
   );
