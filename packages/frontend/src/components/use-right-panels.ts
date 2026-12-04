@@ -45,13 +45,33 @@ function writeChatOpen(open: boolean): void {
 export const DESKTOP_MIN_WIDTH = 768;
 
 /**
- * The slot an editor opens with: chat when it was open last time, but only
+ * Whether an editor opens with chat: when it was open last time, but only
  * on a desktop. The width is read directly because `useIsMobile` starts
  * `false`; on a phone the panel is a bottom sheet and never opens by itself.
  */
-function initialPanels(isMobile: boolean): PanelState {
+export function restoreChatPanel(isMobile: boolean): boolean {
   const desktop = !isMobile && window.innerWidth >= DESKTOP_MIN_WIDTH;
-  return desktop && readChatOpen() ? { ...CLOSED, chat: true } : CLOSED;
+  return desktop && readChatOpen();
+}
+
+function initialPanels(isMobile: boolean): PanelState {
+  return restoreChatPanel(isMobile) ? { ...CLOSED, chat: true } : CLOSED;
+}
+
+/**
+ * Records every change to whether chat holds the right-hand slot. Only a
+ * change is written: an editor that opens without restoring (on a phone)
+ * must not erase what a desktop remembered. Slides keeps its own panel
+ * union, so it calls this directly instead of going through
+ * `useRightPanels`.
+ */
+export function useRememberChatPanel(chatOpen: boolean): void {
+  const written = useRef(chatOpen);
+  useEffect(() => {
+    if (written.current === chatOpen) return;
+    written.current = chatOpen;
+    writeChatOpen(chatOpen);
+  }, [chatOpen]);
 }
 
 export interface RightPanels {
@@ -91,14 +111,7 @@ function withPanel(state: PanelState, panel: Panel, open: boolean): PanelState {
 export function useRightPanels(isMobile: boolean): RightPanels {
   const [state, setState] = useState(() => initialPanels(isMobile));
 
-  // Only a change is written: an editor that opens without restoring (on a
-  // phone) must not erase what a desktop remembered.
-  const writtenChat = useRef(state.chat);
-  useEffect(() => {
-    if (writtenChat.current === state.chat) return;
-    writtenChat.current = state.chat;
-    writeChatOpen(state.chat);
-  }, [state.chat]);
+  useRememberChatPanel(state.chat);
 
   const [setters] = useState(() => {
     const setter =

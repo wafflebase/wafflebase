@@ -12,6 +12,10 @@ import { Loader } from "@/components/loader";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { HeaderPanelToggle, SiteHeader } from "@/components/site-header";
+import {
+  restoreChatPanel,
+  useRememberChatPanel,
+} from "@/components/use-right-panels";
 import { ShareDialog } from "@/components/share-dialog";
 import { UserPresence } from "@/components/user-presence";
 import { usePresenceUpdater } from "@/hooks/use-presence-updater";
@@ -212,7 +216,10 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
     | "history"
     | "chat"
     | null;
-  const [rightPanel, setRightPanel] = useState<RightPanel>(null);
+  const [rightPanel, setRightPanel] = useState<RightPanel>(() =>
+    restoreChatPanel(false) ? "chat" : null,
+  );
+  useRememberChatPanel(rightPanel === "chat");
   const setChatOpen = useCallback(
     (open: boolean) =>
       setRightPanel((p) => (open ? "chat" : p === "chat" ? null : p)),
@@ -680,6 +687,8 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
   // design sheets one at a time; it draws its own sheet (`ChatPanel`).
   type RightPanel = "theme" | "format" | "motion" | "background" | "chat" | null;
   const [rightPanel, setRightPanel] = useState<RightPanel>(null);
+  // Recorded but never restored: on a phone chat is a sheet over the deck.
+  useRememberChatPanel(rightPanel === "chat");
   const setChatOpen = useCallback(
     (open: boolean) =>
       setRightPanel((p) => (open ? "chat" : p === "chat" ? null : p)),
