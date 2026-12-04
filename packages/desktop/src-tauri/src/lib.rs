@@ -265,7 +265,7 @@ fn build_window<R: Runtime>(
     let builder = builder
         .inner_size(1280.0, 800.0)
         .min_inner_size(480.0, 360.0);
-    builder
+    let window = builder
         .on_navigation(move |url| {
             if navigation::web_sign_in_provider(url).is_some() {
                 decide_sign_in_link(&nav_app, &nav_label, url.clone());
@@ -404,8 +404,157 @@ fn build_window<R: Runtime>(
             #[cfg(debug_assertions)]
             smoke_signin(&window, payload.url());
         })
-        .build()
-        .inspect(allow_swipe_navigation)
+        .build()?;
+    allow_swipe_navigation(&window);
+    #[cfg(target_os = "ios")]
+    configure_ios_webview(&window);
+    Ok(window)
+}
+
+/// The asset-catalog colour set the native launch screen is drawn on
+/// (`gen/apple/Assets.xcassets`, written by `scripts/launch-assets.mjs`):
+/// `#FFFFFF`, and `#09090B` in dark mode, the frontend's own background.
+#[cfg(any(target_os = "ios", test))]
+const LAUNCH_BACKGROUND: &str = "LaunchBackground";
+
+/// The launch screen's storyboard, by the name the app's `Info.plist` gives
+/// it (`UILaunchStoryboardName`, from `gen/apple/project.yml`) when it gives
+/// one.
+#[cfg(any(target_os = "ios", test))]
+const LAUNCH_STORYBOARD: &str = "LaunchScreen";
+
+/// Set up the iOS webview for a seamless launch, as soon as it is built.
+///
+/// - **The launch screen behind the webview.** The launch storyboard's
+///   view is loaded and put below the webview in tao's root view, which the
+///   webview fills, pinned to its four edges, so its safe area is the
+///   screen's and its constraints lay it out exactly as on the launch screen.
+///   The webview and its scroll view are clear (wry already makes the
+///   webview non-opaque), so whenever WebKit shows nothing, the launch screen
+///   shows through, identical to the real one whatever it is designed to
+///   show: the storyboard is the one source of the design. That is the case
+///   after a cross-origin navigation (the launch page to the server,
+///   `tauri://` to `https://`): WebKit swaps processes, drops the old page's
+///   layers and shows only the webview's own background until the new
+///   page's first paint, about 0.7 s on the simulator, which no ordering on
+///   the shell's side avoids. The logo is drawn here only: the pages over it
+///   while the app starts (the launch page, the frontend while it loads)
+///   are transparent and draw none, so no web frame can misplace it, and
+///   every page after them paints an opaque background over it (the bundled
+///   pages' `--bg`, the frontend's `bg-background`).
+///
+///   Only the view is kept, not its view controller: the superview retains
+///   it, and a launch screen's controller has no behaviour of its own (iOS
+///   allows it none). Layout, the safe area and trait changes (dark mode,
+///   for the catalog's colours) reach a view through the view hierarchy, so
+///   adding the controller as tao's child would add nothing.
+///
+///   The root view and the UIWindow, which shows only at the corners of a
+///   rotation, get the storyboard view's background, or the
+///   `LaunchBackground` colour until it is loaded. A storyboard that is not
+///   in the bundle is skipped (asking UIKit for it would raise an
+///   Objective-C exception), leaving that colour alone behind the webview.
+/// - **Safe area.** The scroll view's `contentInsetAdjustmentBehavior` is
+///   `Never` (wry leaves UIKit's `automatic`). With `automatic`, UIKit insets
+///   the scroll view by the safe area and WebKit lays a new page out in the
+///   smaller viewport first (778pt of an 874pt screen, measured on an
+///   iPhone 16 Pro simulator) while `env(safe-area-inset-*)` already reports
+///   the insets, then corrects it about half a second later: anything
+///   placed from the safe area, the launch page's status and the
+///   frontend's first screen included, jumps by the insets' difference. The pages declare
+///   `viewport-fit=cover` and place themselves from `env()`, as Capacitor's
+///   default assumes too.
+#[cfg(target_os = "ios")]
+fn configure_ios_webview<R: Runtime>(window: &WebviewWindow<R>) {
+    let configured = window.with_webview(|webview| {
+        use objc2::rc::Retained;
+        use objc2::{msg_send, MainThreadOnly};
+        use objc2_foundation::{ns_string, NSBundle, NSString};
+        use objc2_ui_kit::{
+            UIColor, UIScrollView, UIScrollViewContentInsetAdjustmentBehavior, UIView,
+        };
+        // Deprecated for visionOS only, which this app is not built for.
+        #[allow(deprecated)]
+        use objc2_ui_kit::UIStoryboard;
+
+        // SAFETY: on iOS `inner` is the window's WKWebView, a UIView that
+        // lives as long as the window, and this runs on the main thread.
+        let Some(view) = (unsafe { webview.inner().cast::<UIView>().as_ref() }) else {
+            return;
+        };
+        // SAFETY: `scrollView` is WKWebView's, a UIScrollView.
+        let scroll: Retained<UIScrollView> = unsafe { msg_send![view, scrollView] };
+        scroll.setContentInsetAdjustmentBehavior(UIScrollViewContentInsetAdjustmentBehavior::Never);
+
+        let clear = UIColor::clearColor();
+        view.setBackgroundColor(Some(&clear));
+        scroll.setBackgroundColor(Some(&clear));
+
+        // tao's root view, which the webview fills.
+        let Some(root) = view.superview() else {
+            dlog!("the webview has no superview; no launch screen behind it");
+            return;
+        };
+        let background = UIColor::colorNamed(&NSString::from_str(LAUNCH_BACKGROUND))
+            .unwrap_or_else(|| {
+                dlog!("no {LAUNCH_BACKGROUND} colour in the asset catalog");
+                UIColor::systemBackgroundColor()
+            });
+        root.setBackgroundColor(Some(&background));
+        if let Some(window) = root.superview() {
+            window.setBackgroundColor(Some(&background));
+        }
+
+        let bundle = NSBundle::mainBundle();
+        let name = bundle
+            .objectForInfoDictionaryKey(ns_string!("UILaunchStoryboardName"))
+            .and_then(|name| name.downcast::<NSString>().ok())
+            .unwrap_or_else(|| NSString::from_str(LAUNCH_STORYBOARD));
+        if bundle
+            .pathForResource_ofType(Some(&name), Some(ns_string!("storyboardc")))
+            .is_none()
+        {
+            dlog!("no launch storyboard {name} in the bundle; none behind the webview");
+            return;
+        }
+        // Deprecated for visionOS only, which this app is not built for.
+        #[allow(deprecated)]
+        let launch = UIStoryboard::storyboardWithName_bundle(&name, Some(&bundle), view.mtm())
+            .instantiateInitialViewController()
+            .and_then(|controller| controller.view());
+        let Some(launch) = launch else {
+            dlog!("the launch storyboard {name} has no initial view");
+            return;
+        };
+        // The rotation corners follow the design too.
+        if let Some(color) = launch.backgroundColor() {
+            root.setBackgroundColor(Some(&color));
+            if let Some(window) = root.superview() {
+                window.setBackgroundColor(Some(&color));
+            }
+        }
+        launch.setTranslatesAutoresizingMaskIntoConstraints(false);
+        root.insertSubview_belowSubview(&launch, view);
+        for constraint in [
+            launch
+                .leadingAnchor()
+                .constraintEqualToAnchor(&root.leadingAnchor()),
+            launch
+                .trailingAnchor()
+                .constraintEqualToAnchor(&root.trailingAnchor()),
+            launch
+                .topAnchor()
+                .constraintEqualToAnchor(&root.topAnchor()),
+            launch
+                .bottomAnchor()
+                .constraintEqualToAnchor(&root.bottomAnchor()),
+        ] {
+            constraint.setActive(true);
+        }
+    });
+    if let Err(e) = configured {
+        dlog!("could not configure the webview: {e}");
+    }
 }
 
 /// A new app window, `window-<n>`, at `url`: a `window.open` the policy
@@ -1025,8 +1174,9 @@ pub fn run() {
             #[cfg(target_os = "ios")]
             push::install(app.handle());
             // Builds the main window once the server answers (or with the
-            // unreachable-server page if it does not).
-            connection::open(app.handle(), MAIN_WINDOW, initial);
+            // unreachable-server page if it does not); on iOS at once, on
+            // the launch page (`connection::launch`).
+            connection::launch(app.handle(), MAIN_WINDOW, initial);
             #[cfg(desktop)]
             {
                 app.manage(update::Updates::default());
@@ -1301,6 +1451,71 @@ mod tests {
         let pbxproj = include_str!("../gen/apple/wafflebase-desktop.xcodeproj/project.pbxproj");
         assert!(!pbxproj.contains("IPHONEOS_DEPLOYMENT_TARGET = 15"));
         assert!(pbxproj.contains("IPHONEOS_DEPLOYMENT_TARGET = 16.4;"));
+    }
+
+    /// The webview is painted in the colour set the launch screen is drawn
+    /// on, looked up by name at run time, so a renamed or recoloured set
+    /// would only show as a seam on a cold start.
+    #[test]
+    fn the_webview_background_is_the_launch_screens() {
+        assert_eq!(super::LAUNCH_BACKGROUND, "LaunchBackground");
+        let set: serde_json::Value = serde_json::from_str(include_str!(
+            "../gen/apple/Assets.xcassets/LaunchBackground.colorset/Contents.json"
+        ))
+        .unwrap();
+        let mut colors: Vec<(String, String)> = set["colors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| {
+                let appearance = entry["appearances"][0]["value"]
+                    .as_str()
+                    .unwrap_or("any")
+                    .to_string();
+                let c = &entry["color"]["components"];
+                let hex: String = ["red", "green", "blue"]
+                    .iter()
+                    .map(|k| c[k].as_str().unwrap().trim_start_matches("0x").to_string())
+                    .collect();
+                (appearance, hex.to_uppercase())
+            })
+            .collect();
+        colors.sort();
+        assert_eq!(
+            colors,
+            [
+                ("any".to_string(), "FFFFFF".to_string()),
+                ("dark".to_string(), "09090B".to_string())
+            ]
+        );
+        // `launch` opens the window on this page, which must stay bundled
+        // (and so allowed by the navigation policy).
+        assert!(super::navigation::is_bundled(&super::bundled_url(
+            super::connection::OFFLINE_PAGE
+        )));
+    }
+
+    /// The view behind the webview is the launch storyboard itself, loaded
+    /// by the name `Info.plist` gives it (the constant is the fallback), so
+    /// it is the launch screen whatever that is designed to show.
+    #[test]
+    fn the_view_behind_the_webview_is_the_launch_storyboard() {
+        assert_eq!(super::LAUNCH_STORYBOARD, "LaunchScreen");
+        let plist: String = include_str!("../gen/apple/wafflebase-desktop_iOS/Info.plist")
+            .split_whitespace()
+            .collect();
+        assert!(plist.contains(&format!(
+            "<key>UILaunchStoryboardName</key><string>{}</string>",
+            super::LAUNCH_STORYBOARD
+        )));
+        let project = include_str!("../gen/apple/project.yml").replace("\r\n", "\n");
+        assert!(project.contains(&format!(
+            "UILaunchStoryboardName: {}\n",
+            super::LAUNCH_STORYBOARD
+        )));
+        // Its view is what is loaded.
+        let storyboard = include_str!("../gen/apple/LaunchScreen.storyboard");
+        assert!(storyboard.contains("initialViewController="));
     }
 
     /// The deployment's origin gets no capability.

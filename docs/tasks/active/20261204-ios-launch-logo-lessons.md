@@ -1,0 +1,46 @@
+# iOS Launch Logo — Lessons
+
+- **Measure the seam on video, not in a browser.** Each agent verified its
+  piece in Chromium/WebKit at 393×852, where every piece looked right. Only a
+  simulator recording (`simctl io recordVideo`, frames extracted with
+  AVAssetImageGenerator, the mark's bounding box measured per frame) showed
+  the black frame, the white gap and the 48pt jump. A handoff spans three
+  owners, so only the integrated run can prove it.
+- **WKWebView's first viewport excludes the safe area.** With the default
+  `contentInsetAdjustmentBehavior = automatic`, `innerHeight` was 778pt (874
+  minus the 62+34pt safe areas) for the first ~470ms, while
+  `env(safe-area-inset-*)` already reported 62/34. So anything centred with
+  `env()` padding sat 48pt high, then jumped. wry/tao do not set the
+  behaviour; the shell sets it to `never` (as Capacitor does), and the pages
+  place themselves with `env()`.
+- **A cross-origin navigation blanks the webview until the new page
+  paints.** Moving `tauri://` → `http(s)://` swaps the web process, so
+  WebKit drops the old page's layers and shows only the webview background
+  for ~0.7s, even against a production build. Waiting for the launch page to
+  load does not help. Instead, draw the mark natively behind a transparent
+  webview, so whatever WebKit leaves blank still shows the mark.
+- **Probe the viewport from the page with a beacon.** No Web Inspector was
+  needed: a temporary inline script `fetch`ed `innerHeight` and the insets to
+  a local proxy every frame, and the proxy logged them.
+- **Check who owns a port before trusting `localhost`.** Another checkout's
+  backend was on `*:3001` over IPv6 while my proxy was on `127.0.0.1:3001`,
+  and WebKit resolved `localhost` to `::1`. The frontend then showed
+  "You're offline", which looked like a regression and was not.
+- **`cmd; echo exit=$?; tail` reports tail's status.** A background wrapper
+  printed exit 0 for a failed `verify:fast`. Read the logged `exit=` line,
+  not the task's status.
+- **Draw shared brand art in one place.** Three layers each drew the mark
+  (storyboard, bundled page, web overlay), so every WebKit timing quirk
+  became a seam to chase. Drawing it once natively, with transparent pages
+  over it, removed the class of bug instead of the instances. Rendering
+  `LaunchScreen.storyboard` itself behind the webview keeps that one place
+  the storyboard.
+- **Test a detector on a known positive before trusting a clean result.**
+  An automated check for "header under the status bar" reported clean on
+  the final runs. On a recording with a known glitch it also reported
+  clean (the header is faint mid-fade), so it proved nothing. The frames
+  had to be read by eye.
+- **Let the maintainer compare real builds, not descriptions.** Three
+  launch designs were swapped into one built `.app` (compiled storyboard +
+  `Assets.car`, ad-hoc re-signed). The choice took one look, where a
+  written option list had not settled it.

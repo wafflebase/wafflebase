@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Loader } from '../loader';
 
@@ -136,5 +136,62 @@ describe('the loading label', () => {
     expect(ASCII_ELLIPSIS_LABEL.test('<LoadingOverlay {...props} />')).toBe(
       false,
     );
+  });
+});
+
+/**
+ * In the iOS app the page stays see-through over the native launch screen
+ * while it loads (index.html), and each mounted `Loader` holds it so: the
+ * route loaders behind it are never seen, and the first real screen
+ * crossfades in. A fresh module per test: the launch's state is per page
+ * load.
+ */
+describe('Loader and the iOS launch', () => {
+  const html = document.documentElement;
+  const leaving = () => html.classList.contains('launch-leaving');
+  const nextFrame = () =>
+    new Promise<void>((done) => requestAnimationFrame(() => done()));
+
+  async function setUp() {
+    vi.resetModules();
+    document.body.innerHTML =
+      '<div id="launch-backdrop" style="padding-top: 62px"></div>';
+    html.classList.add('launch-ios');
+    const { Loader: FreshLoader } = await import('../loader');
+    const lib = await import('@/lib/launch-overlay');
+    // Insets resolve after two frames that read one.
+    lib.startLaunchOverlay();
+    await nextFrame();
+    await nextFrame();
+    return { FreshLoader, lib };
+  }
+
+  afterEach(() => {
+    html.classList.remove('launch-ios', 'launch-leaving');
+    document.getElementById('launch-backdrop')?.remove();
+  });
+
+  it('holds the launch while mounted and releases it on unmount', async () => {
+    const { FreshLoader, lib } = await setUp();
+    const { unmount } = render(<FreshLoader />);
+    lib.launchOverlayRendered('default');
+    await nextFrame();
+    await nextFrame();
+    expect(leaving()).toBe(false);
+
+    unmount();
+    await nextFrame();
+    expect(leaving()).toBe(true);
+  });
+
+  it('keeps holding while a second loader is still mounted', async () => {
+    const { FreshLoader, lib } = await setUp();
+    const first = render(<FreshLoader />);
+    render(<FreshLoader />);
+    lib.launchOverlayRendered('default');
+    first.unmount();
+    await nextFrame();
+    await nextFrame();
+    expect(leaving()).toBe(false);
   });
 });

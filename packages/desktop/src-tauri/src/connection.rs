@@ -14,6 +14,13 @@
 //!
 //! Only one probe runs at a time. Opening a server again, leaving the page,
 //! changing server or closing the window cancels the running one at once.
+//!
+//! On iOS the window does not wait for the probe: `launch` opens it at once on
+//! the offline page, which there doubles as the launch page: transparent,
+//! over the copy of the launch screen the shell keeps behind the webview
+//! (`configure_ios_webview`), and empty until "Connecting…" is due. So the
+//! launch screen hands over to a window that looks the same rather than to
+//! no window at all, then a blank webview.
 
 use std::future::{poll_fn, Future};
 use std::pin::pin;
@@ -182,6 +189,10 @@ const CACHED_UI_COMMIT_WAIT: Duration = Duration::from_secs(3);
 /// asked about its worker anyway.
 const CACHED_UI_FINISH_WAIT: Duration = Duration::from_secs(10);
 
+/// How long the launch page may take to finish loading before the server is
+/// sent to the window anyway.
+const LAUNCH_PAGE_WAIT: Duration = Duration::from_secs(2);
+
 /// How long the controller check may take to answer.
 const CONTROLLER_CHECK_WAIT: Duration = Duration::from_secs(2);
 
@@ -233,6 +244,17 @@ struct Inner {
     /// The window shows a fully loaded offline page, so the server can be
     /// opened by `location.replace` and leave no history entry behind.
     page_ready: bool,
+    /// The attempt began with the window on a loaded offline page (Try
+    /// again, `online`): the cached app already had its chance. Not set by
+    /// the launch page, which counts as shown but is no retry.
+    began_on_offline_page: bool,
+    /// The launch page was sent and has not finished loading. Sending the
+    /// server meanwhile would replace it before it ever painted: the launch
+    /// screen would fade to a blank webview, which stays blank until the
+    /// server's page paints. Once it has loaded, WebKit keeps it on screen
+    /// until the server's page has something to show, and `location.replace`
+    /// leaves it out of the history.
+    launch_page_loading: bool,
     /// While trying the cached app: the frontend committed, and finished.
     cached_committed: bool,
     cached_finished: bool,
@@ -270,6 +292,8 @@ impl Default for Connection {
                 phase: Phase::Idle,
                 shown: false,
                 page_ready: false,
+                began_on_offline_page: false,
+                launch_page_loading: false,
                 cached_committed: false,
                 cached_finished: false,
             }),
@@ -297,6 +321,7 @@ impl Connection {
         inner.phase = Phase::Checking;
         // A window already on the offline page (Try again) keeps it.
         inner.shown = inner.page_ready;
+        inner.began_on_offline_page = inner.page_ready;
         // Woken with the lock still held, like in `stop`.
         self.cancel.notify_waiters();
         inner.generation
@@ -332,12 +357,13 @@ impl Connection {
     /// page, after this attempt sent the window there, means the person went
     /// elsewhere (Change server…, Back): stop probing for them.
     pub fn page_loaded(&self, label: &str, offline_page: bool, on_frontend: bool) {
-        let (leave, cached) = {
+        let (leave, cached, launched) = {
             let mut inner = self.lock();
             if inner.window.as_deref() != Some(label) {
                 return;
             }
             inner.page_ready = offline_page;
+            let launched = std::mem::take(&mut inner.launch_page_loading);
             if !offline_page && inner.phase == Phase::Opening {
                 // Arrived. An offline page reached later (Back) starts over.
                 inner.phase = Phase::Idle;
@@ -348,9 +374,9 @@ impl Connection {
                 inner.cached_committed = true;
                 inner.cached_finished = true;
             }
-            (!offline_page && inner.shown, cached)
+            (!offline_page && inner.shown, cached, launched)
         };
-        if cached {
+        if cached || launched {
             self.loaded.notify_waiters();
         }
         if leave {
@@ -384,6 +410,51 @@ impl Connection {
         }
         inner.phase = phase;
         true
+    }
+
+    /// The window was sent to the offline page just before this attempt
+    /// began (the launch page on iOS), and has not loaded it yet: count it as
+    /// shown, so the attempt does not load it a second time, and so loading
+    /// any other page later reads as the person leaving it. It is not a
+    /// retry: the cached app still gets its chance.
+    fn launch_page_sent(&self, generation: u64) {
+        let mut inner = self.lock();
+        if inner.generation == generation {
+            inner.shown = true;
+            inner.launch_page_loading = true;
+        }
+    }
+
+    /// Wait, for at most `LAUNCH_PAGE_WAIT`, until the launch page this
+    /// attempt began on has finished loading; at once when there is none.
+    /// `None` when the attempt was superseded or stopped meanwhile. Called
+    /// before the window is sent to the server, so the server's page takes
+    /// over from a painted launch page rather than from a blank webview.
+    async fn launch_page_loaded(&self, generation: u64) -> Option<()> {
+        {
+            let inner = self.lock();
+            if inner.generation != generation {
+                return None;
+            }
+            if !inner.launch_page_loading {
+                return Some(());
+            }
+        }
+        let loaded = self
+            .wait_until(generation, LAUNCH_PAGE_WAIT, |i| !i.launch_page_loading)
+            .await?;
+        if !loaded {
+            dlog!(
+                "launch page still loading after {LAUNCH_PAGE_WAIT:?}; opening the server anyway"
+            );
+        }
+        // Waited once: a page that never loads does not hold up later sends.
+        let mut inner = self.lock();
+        if inner.generation != generation {
+            return None;
+        }
+        inner.launch_page_loading = false;
+        Some(())
     }
 
     /// Record that this attempt is sending the window to the offline page.
@@ -422,7 +493,7 @@ impl Connection {
     /// Whether this attempt began with the window on the offline page.
     fn began_on_offline_page(&self, generation: u64) -> bool {
         let inner = self.lock();
-        inner.generation == generation && inner.shown
+        inner.generation == generation && inner.began_on_offline_page
     }
 
     /// Start loading the start page to try the cached app. Like `finish`,
@@ -441,10 +512,11 @@ impl Connection {
         Some(inner.page_ready)
     }
 
-    /// Wait until `reached` holds for the cached-app flags, for at most
-    /// `limit`. `Some(true)` when it does, `Some(false)` on timeout, `None`
-    /// when the attempt was superseded or stopped.
-    async fn wait_cached(
+    /// Wait until `reached` holds for the page-load flags (the cached app's,
+    /// the launch page's), for at most `limit`. `Some(true)` when it does,
+    /// `Some(false)` on timeout, `None` when the attempt was superseded or
+    /// stopped.
+    async fn wait_until(
         &self,
         generation: u64,
         limit: Duration,
@@ -536,11 +608,51 @@ async fn unless_cancelled<F: Future>(
 
 /// Open `origin` in window `label` once it answers, showing the offline
 /// page while it does not. Creates the window when there is none yet (at
-/// launch), so a reachable server is its first page and no blank or bundled
-/// page sits under it in the history. Every path that sends a window to a
-/// server's start page goes through here. Never blocks.
+/// launch on the desktop), so a reachable server is its first page and no
+/// blank or bundled page sits under it in the history. Every path that sends
+/// a window to a server's start page goes through here. Never blocks.
 pub fn open<R: Runtime>(app: &AppHandle<R>, label: &str, origin: Url) {
     let generation = app.state::<AppState>().connection.begin(label, &origin);
+    spawn(app, label, origin, generation);
+}
+
+/// Whether the window opens at launch on the offline page rather than once
+/// the first probe answers. On iOS nothing may sit between the native launch
+/// screen and a page: a window built after `didFinishLaunching` leaves the
+/// screen black until it is (a frame on the simulator), and a webview with
+/// no page yet is blank for as long as the server's page takes. The desktop
+/// keeps the server as the window's first page.
+pub const fn opens_on_launch_page() -> bool {
+    cfg!(mobile)
+}
+
+/// Build window `label` and open `origin` in it: at once on the launch page
+/// where `opens_on_launch_page`, otherwise as `open` does. Called from
+/// `setup`, on the main thread inside `didFinishLaunching` on iOS, so the
+/// window exists before the launch screen goes. The server is sent only once
+/// the launch page has finished loading (`launch_page_loaded`, at most
+/// `LAUNCH_PAGE_WAIT`), so its page takes over from a painted launch page,
+/// and it replaces it by `location.replace`, so the launch page is no entry
+/// for Back. A server that does not answer is reported on the same page,
+/// below the launch screen's logo, which stays where it is.
+pub fn launch<R: Runtime>(app: &AppHandle<R>, label: &str, origin: Url) {
+    if opens_on_launch_page() {
+        match crate::build_window(app, label, WebviewUrl::App(OFFLINE_PAGE.into())) {
+            Ok(_) => {
+                let connection = &app.state::<AppState>().connection;
+                let generation = connection.begin(label, &origin);
+                connection.launch_page_sent(generation);
+                spawn(app, label, origin, generation);
+                return;
+            }
+            // Without it, as on the desktop: the probe builds the window.
+            Err(e) => eprintln!("[wafflebase-desktop] could not open the launch page: {e}"),
+        }
+    }
+    open(app, label, origin);
+}
+
+fn spawn<R: Runtime>(app: &AppHandle<R>, label: &str, origin: Url, generation: u64) {
     dlog!("opening {} once it answers", server::origin_string(&origin));
     let app = app.clone();
     let label = label.to_string();
@@ -561,6 +673,9 @@ async fn run<R: Runtime>(app: &AppHandle<R>, label: &str, origin: &Url, generati
         Err(e) => {
             // Without a client there is no way to ask; load it as before.
             dlog!("no HTTP client for the reachability probe ({e}); loading directly");
+            if connection.launch_page_loaded(generation).await.is_none() {
+                return;
+            }
             if connection.finish(generation).is_some() {
                 let shown = show(
                     app,
@@ -601,6 +716,8 @@ async fn run<R: Runtime>(app: &AppHandle<R>, label: &str, origin: &Url, generati
         let verdict = if attempt == 0 {
             // A slow first probe gets the page in its "Connecting…" state,
             // so the window does not sit blank (or on the picker) meanwhile.
+            // At launch on iOS the page is already there (`launch`), and
+            // shows "Connecting…" from this same moment on its own.
             match unless_cancelled(
                 tokio::time::timeout(SHOW_CHECKING_AFTER, &mut pending),
                 cancelled_early,
@@ -626,6 +743,10 @@ async fn run<R: Runtime>(app: &AppHandle<R>, label: &str, origin: &Url, generati
             }
         };
         dlog!("probe of {} -> {verdict:?}", log_url(&start));
+        // Both outcomes may send the window to the server's start page next.
+        if connection.launch_page_loaded(generation).await.is_none() {
+            return;
+        }
 
         let next = after_probe(verdict, attempt, began_on_offline_page);
         let cause = match verdict {
@@ -748,13 +869,13 @@ async fn try_cached_ui<R: Runtime>(
         }
     }
     let committed = connection
-        .wait_cached(generation, CACHED_UI_COMMIT_WAIT, |i| i.cached_committed)
+        .wait_until(generation, CACHED_UI_COMMIT_WAIT, |i| i.cached_committed)
         .await?;
     let cached = if committed {
         // Asked once it has finished, or after the wait regardless: a
         // controlled document knows its worker from the moment it commits.
         connection
-            .wait_cached(generation, CACHED_UI_FINISH_WAIT, |i| i.cached_finished)
+            .wait_until(generation, CACHED_UI_FINISH_WAIT, |i| i.cached_finished)
             .await?;
         let window = app.get_webview_window(label)?;
         CachedUi::Committed {
@@ -991,7 +1112,7 @@ mod tests {
         c.try_cached_ui(generation);
         let committed = |i: &Inner| i.cached_committed;
         let wait =
-            |limit| tauri::async_runtime::block_on(c.wait_cached(generation, limit, committed));
+            |limit| tauri::async_runtime::block_on(c.wait_until(generation, limit, committed));
         assert_eq!(wait(Duration::from_millis(50)), Some(false));
         std::thread::scope(|s| {
             s.spawn(|| {
@@ -1061,6 +1182,7 @@ mod tests {
             Some(true),
             "already on the offline page"
         );
+        assert!(c.began_on_offline_page(second));
         assert_eq!(c.finish(second), Some(true));
         // A new attempt in another window does not inherit the page.
         let third = c.begin("window-1", &origin());
@@ -1101,6 +1223,119 @@ mod tests {
         c.stop();
         c.not_shown(generation);
         assert!(!c.lock().shown);
+    }
+
+    /// On iOS the window opens on the offline page before the first probe
+    /// (`launch`). That page counts as shown, so the attempt does not load it
+    /// again, but not as Try again, so the cached app still gets its chance;
+    /// once it has loaded, the server replaces it in the history.
+    #[test]
+    fn the_launch_page_is_shown_but_is_no_retry() {
+        let c = Connection::default();
+        let generation = c.begin("main", &origin());
+        c.launch_page_sent(generation);
+        assert!(!c.began_on_offline_page(generation));
+        assert_eq!(
+            after_probe(
+                Verdict::Unreachable(Cause::Dns),
+                0,
+                c.began_on_offline_page(generation)
+            ),
+            Next::TryCachedUi
+        );
+        assert_eq!(c.mark_shown(generation), Some(true), "not loaded twice");
+        // Not loaded yet: the server would be sent by `navigate`.
+        assert_eq!(c.try_cached_ui(generation), Some(false));
+        let generation = c.begin("main", &origin());
+        c.launch_page_sent(generation);
+        c.page_loaded("main", true, false);
+        assert_eq!(c.finish(generation), Some(true), "by location.replace");
+        // A Try again from the loaded page is a retry.
+        let again = c.begin("main", &origin());
+        assert!(c.began_on_offline_page(again));
+        // A stale attempt marks nothing.
+        c.stop();
+        c.launch_page_sent(again);
+        assert!(!c.lock().shown);
+    }
+
+    /// A server that answers before the launch page has loaded waits for it:
+    /// sent at once, it would replace a page that never painted, and the
+    /// launch screen would fade to a blank webview (seen on the simulator,
+    /// where a local server answered in 20 ms). Once loaded, the page is
+    /// replaced rather than left in the history.
+    #[test]
+    fn the_server_waits_for_the_launch_page_to_load() {
+        let c = Connection::default();
+        let generation = c.begin("main", &origin());
+        c.launch_page_sent(generation);
+        let wait = || tauri::async_runtime::block_on(c.launch_page_loaded(generation));
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_millis(100));
+                // Another window's load does not count.
+                c.page_loaded("window-1", true, false);
+                std::thread::sleep(Duration::from_millis(100));
+                c.page_loaded("main", true, false);
+            });
+            let started = Instant::now();
+            assert_eq!(wait(), Some(()));
+            let waited = started.elapsed();
+            assert!(waited >= Duration::from_millis(150), "{waited:?}");
+            assert!(waited < LAUNCH_PAGE_WAIT, "{waited:?}");
+        });
+        assert_eq!(c.finish(generation), Some(true), "by location.replace");
+        // Loaded already, or never a launch page: no wait at all.
+        let started = Instant::now();
+        assert_eq!(wait(), Some(()));
+        let again = c.begin("main", &origin());
+        assert_eq!(
+            tauri::async_runtime::block_on(c.launch_page_loaded(again)),
+            Some(())
+        );
+        assert!(started.elapsed() < Duration::from_millis(500));
+    }
+
+    /// Change server… on the launch page while the server is waiting for it
+    /// ends the wait at once, and the stale attempt sends nothing.
+    #[test]
+    fn stopping_ends_the_wait_for_the_launch_page() {
+        let c = Connection::default();
+        let generation = c.begin("main", &origin());
+        c.launch_page_sent(generation);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_millis(100));
+                c.stop();
+            });
+            let started = Instant::now();
+            assert_eq!(
+                tauri::async_runtime::block_on(c.launch_page_loaded(generation)),
+                None
+            );
+            assert!(started.elapsed() < LAUNCH_PAGE_WAIT);
+        });
+    }
+
+    /// The picker reached from the launch page (Change server…) stops the
+    /// probe that page was waiting on.
+    #[test]
+    fn leaving_the_launch_page_stops_probing() {
+        let c = Connection::default();
+        let generation = c.begin("main", &origin());
+        c.launch_page_sent(generation);
+        c.page_loaded("main", true, false);
+        assert!(c.is_current(generation));
+        c.page_loaded("main", false, false);
+        assert!(!c.is_current(generation));
+    }
+
+    #[test]
+    fn only_mobile_opens_on_the_launch_page() {
+        assert_eq!(
+            opens_on_launch_page(),
+            cfg!(any(target_os = "ios", target_os = "android"))
+        );
     }
 
     #[test]

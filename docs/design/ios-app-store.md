@@ -99,6 +99,20 @@ full-bleed, because iOS applies its own mask. App Store Connect rejects a
 (run by the desktop `check` script) fails if an alpha colour type or a
 `tRNS` chunk comes back in any of the 18 PNGs.
 
+The launch screen (`LaunchScreen.storyboard`) draws the lockup: the Facet
+mark, 72pt, with the "Wafflebase" wordmark 16pt below it, the pair centred
+on the safe area, on `LaunchBackground` (`#FFFFFF`, dark `#09090B`). Its
+assets are written by `pnpm launch-assets` (`scripts/launch-assets.mjs`):
+the colour set and two vector PDFs per appearance, `LaunchMark` (light
+`#B8651A`, dark `#E08A3A`) from `src/mark.svg` and `LaunchWordmark` (light
+`#2A1E12`, dark `#FBF6EC`) from `scripts/wordmark.svg`. No font exists at
+launch, so the wordmark is outlines: Fraunces 500, `opsz` 144, 30pt,
+extracted once by `scripts/wordmark-outlines.swift` (CoreText, macOS). The
+PDFs carry no timestamp, so reruns are byte-identical, and
+`ios-launch-screen.test.mjs` fails when the assets or the storyboard drift.
+How the shell keeps this screen behind the webview until the first screen
+is in [desktop-app.md](desktop-app.md) §11.
+
 ### 3. Privacy manifest
 
 `PrivacyInfo.xcprivacy` is a Resource of the app target.

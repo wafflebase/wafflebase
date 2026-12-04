@@ -20,6 +20,7 @@ import { HomeOrRedirect } from "./app/home-or-redirect";
 import { AnalyticsTracker } from "./analytics";
 import { NavigationGuardProvider } from "./components/navigation-guard/navigation-guard-provider";
 import { DesktopNavigation } from "./components/desktop-navigation";
+import { LaunchOverlayRelease } from "./components/launch-overlay-release";
 
 // Lazy because it mounts the YorkieProvider: a static import would put the
 // Yorkie SDK on the critical path of the public pages (`/`, `/login`,
@@ -147,6 +148,7 @@ function App() {
             <NavigationGuardProvider>
               <AnalyticsTracker />
               <DesktopNavigation />
+              <LaunchOverlayRelease />
               <Suspense fallback={<Loader />}>
                 <Routes>
                   <Route element={<PublicRoute />}>

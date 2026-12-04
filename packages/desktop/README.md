@@ -31,8 +31,10 @@ open.
 | `src-tauri/capabilities/local.json` | IPC for the bundled pages only |
 | `src-tauri/src/push.rs`, `src-tauri/src/push/ios.rs` | iOS only: notification permission, APNs token hand-off to the frontend, notification taps (pure rules tested on the host) |
 | `src-tauri/src/mobile_new_window.js` | iOS only: turns `window.open` and `target=_blank` links into navigations of the one window |
-| `test/` | Node tests for the iOS new-window script and the iOS icon set (`node --test`, run by `check`) |
+| `test/` | Node tests for the iOS new-window script, the iOS icon set and the iOS launch screen (`node --test`, run by `check`) |
 | `scripts/flatten-ios-icons.swift` | Drops the alpha channel from the iOS icon set (`pnpm icon`, macOS only) |
+| `scripts/launch-assets.mjs` | Writes the iOS launch screen colour, mark and wordmark into the asset catalog (`pnpm launch-assets`) |
+| `scripts/wordmark-outlines.swift`, `scripts/wordmark.svg` | The launch wordmark as Fraunces glyph outlines, and the one-off script that extracts them (macOS) |
 | `app-icon.svg` | Icon source; `pnpm icon` regenerates `src-tauri/icons/` |
 
 ## Prerequisites
@@ -356,6 +358,21 @@ which App Store Connect requires of the 1024px marketing icon even when it is
 opaque (`test/ios-app-icon.test.mjs` checks). `pnpm icon` also rewrites
 `icons/icon.icns` with new bytes; leave it out of a commit that changes no
 icon.
+
+`LaunchScreen.storyboard` draws the logo lockup on `#FFFFFF` (dark
+`#09090B`): the Facet mark, 72pt, with the "Wafflebase" wordmark 16pt below
+it, the pair centred on the safe area (the mark 26pt above its centre). Its
+`LaunchBackground` colour set and the `LaunchMark` (light `#B8651A`, dark
+`#E08A3A`) and `LaunchWordmark` (light `#2A1E12`, dark `#FBF6EC`) vector
+PDFs come from `src/mark.svg` and `scripts/wordmark.svg` through
+`pnpm launch-assets`, which writes byte-identical files on every run;
+`test/ios-launch-screen.test.mjs` fails when they or the storyboard drift.
+No font exists at launch, so the wordmark is outlines: Fraunces 500, `opsz`
+144, 30pt, -0.025em, set by `scripts/wordmark-outlines.swift` from the
+Fraunces file under `packages/frontend/tests/visual/fonts/` in its CSS line
+box (36pt tall), with the font's kerning and the baseline where Chromium puts
+it. iOS caches launch screens: after changing one, delete the
+app from the device or simulator before checking it.
 
 `gen/apple/wafflebase-desktop_iOS/PrivacyInfo.xcprivacy` is the privacy
 manifest, a resource of the app target:

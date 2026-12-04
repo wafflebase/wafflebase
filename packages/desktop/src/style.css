@@ -53,6 +53,8 @@ main {
   height: 40px;
   display: block;
   margin-bottom: 1rem;
+  /* The inline mark (offline.html); mark.svg's own fill. */
+  color: #b8651a;
 }
 
 h1 {
@@ -141,4 +143,72 @@ button:disabled {
 
 [hidden] {
   display: none !important;
+}
+
+/* iOS (launch.js sets `data-platform`): the unreachable-server page is also
+   the launch page, and draws no logo. The shell keeps the launch screen
+   itself (gen/apple/LaunchScreen.storyboard: the mark with the wordmark
+   below it, centred on the safe area) behind a clear webview, so the page is
+   transparent and the lockup shows through it, the same in the launch state
+   as in "Connecting…" and "Can't reach". The status sits below the lockup:
+   its top `--status-gap` below the lockup's bottom, which is
+   `--lockup-bottom` below the safe area's centre (pinned against the
+   storyboard by test/ios-launch-page.test.mjs). The text keeps the page's
+   colours, which follow prefers-color-scheme as the launch screen's
+   background does. */
+:root[data-platform="ios"] {
+  --bg: transparent;
+  --lockup-bottom: 62px;
+  --status-gap: 32px;
+}
+
+:root[data-platform="ios"] body {
+  display: block;
+  min-height: 0;
+  padding: 0;
+}
+
+/* The safe area, which needs viewport-fit=cover to be the screen's. */
+:root[data-platform="ios"] main {
+  position: fixed;
+  top: env(safe-area-inset-top);
+  right: env(safe-area-inset-right);
+  bottom: env(safe-area-inset-bottom);
+  left: env(safe-area-inset-left);
+  width: auto;
+  max-width: none;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  overflow-y: auto;
+}
+
+:root[data-platform="ios"] .mark {
+  display: none;
+}
+
+:root[data-platform="ios"] .status {
+  position: absolute;
+  top: calc(50% + var(--lockup-bottom) + var(--status-gap));
+  left: 16px;
+  right: 16px;
+  max-width: 28rem;
+  margin: 0 auto;
+  padding-bottom: 16px;
+  text-align: center;
+}
+
+:root[data-platform="ios"] .actions {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+:root[data-platform="ios"] #change {
+  margin-right: 0;
+}
+
+/* The launch page: the lockup alone until offline.js shows the status. */
+:root.launch .status {
+  visibility: hidden;
 }
