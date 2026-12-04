@@ -55,10 +55,10 @@ const MESSAGE_WRITE_THROTTLE = { default: { ttl: 10_000, limit: 30 } };
  * The per-user pace of the reads that scan a channel's or a document's
  * whole ref set (`files`, `sharedIn`, `discussed`): each page of Files
  * re-sorts every ref in the channel. A person opens the popover, pages it,
- * opens an editor; 120 a minute is far past that. It equals the global per-IP bucket on
- * purpose: `@Throttle` overrides the limit for that bucket too, and a
- * shorter window here (say 60 per 10 s) would *loosen* the per-IP bound to
- * 360 a minute while adding the per-user one.
+ * opens an editor; 120 a minute is far past that. It equals the global
+ * per-IP bucket on purpose: `@Throttle` overrides the limit for that bucket
+ * too, and a shorter window here (say 60 per 10 s) would *loosen* the
+ * per-IP bound to 360 a minute while adding the per-user one.
  */
 const REF_READ_THROTTLE = { default: { ttl: 60_000, limit: 120 } };
 

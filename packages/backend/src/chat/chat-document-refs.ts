@@ -162,9 +162,14 @@ const FILES_MAX_LIMIT = 100;
 /** More channels than a switcher would ever weigh. */
 const SHARED_IN_LIMIT = 20;
 /** How far back a reference still marks a document as being discussed. */
-export const DISCUSSED_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
+export const DISCUSSED_WINDOW_DAYS = 14;
 /** More documents than a list marks at once; the newest references win. */
 export const DISCUSSED_LIMIT = 500;
+/**
+ * The window's start as the zone-less UTC `timestamp(3)` Prisma stores. A
+ * bound `Date` would be compared through the session time zone instead.
+ */
+const DISCUSSED_SINCE = Prisma.sql`(now() AT TIME ZONE 'UTC') - make_interval(days => ${DISCUSSED_WINDOW_DAYS}::int)`;
 
 /**
  * The refs `userId` may see in `workspaceId`, as a `FROM … WHERE` fragment
@@ -396,30 +401,40 @@ export class ChatDocumentRefService {
   }
 
   /**
-   * Every document referenced in the last `DISCUSSED_WINDOW_MS` in a channel
-   * `userId` can see (`visibleRefs`, the same gate as `sharedIn`), once, at
-   * its newest reference, newest first, at most `DISCUSSED_LIMIT`. The scan
-   * rides the `(channelId, createdAt)` index over the caller's channels.
-   * Workspace-wide on purpose: one cached answer serves every folder the
-   * documents list shows.
+   * Every document referenced in the last `DISCUSSED_WINDOW_DAYS` in a
+   * channel `userId` can see (`visibleRefs`, the same gate as `sharedIn`),
+   * once, at its newest reference, newest first, at most `DISCUSSED_LIMIT`.
+   * The scan rides the `(channelId, createdAt)` index over the caller's
+   * channels. Workspace-wide on purpose: one cached answer serves every
+   * folder the documents list shows.
+   *
+   * `seq` is the reference's place in the channel's flow, for the client to
+   * compare with `lastReadSeq`: the message's own, or for a thread-only
+   * reply its root's. `lastReadSeq` only moves with the flow (and a
+   * thread-only reply does not move its author's), so a reply's own seq
+   * would stay "unread" after the channel is read.
    */
   async discussed(
     userId: number,
     workspaceId: string,
   ): Promise<ChatDiscussedDocumentDto[]> {
-    const since = new Date(Date.now() - DISCUSSED_WINDOW_MS);
     // DISTINCT ON keeps one row per document but orders by its id; the outer
     // sort makes the limit drop the oldest references, not arbitrary ids.
     const rows = await this.prisma.$queryRaw<
       { documentId: string; channelId: string; sharedAt: Date; seq: bigint }[]
     >`
-      SELECT * FROM (
+      SELECT x."documentId", x."channelId", x."sharedAt",
+             COALESCE(root.seq, x.seq) AS seq
+      FROM (
         SELECT DISTINCT ON (r."documentId")
-          r."documentId", r."channelId", r."createdAt" AS "sharedAt", m.seq
+          r."documentId", r."channelId", r."createdAt" AS "sharedAt",
+          m.seq, m."threadRootId", m."alsoInChannel"
         ${visibleRefs(userId, workspaceId)}
-          AND r."createdAt" >= ${since}
+          AND r."createdAt" >= ${DISCUSSED_SINCE}
         ORDER BY r."documentId", r."createdAt" DESC, r."channelId"
       ) x
+      LEFT JOIN "ChatMessage" root
+        ON root.id = x."threadRootId" AND NOT x."alsoInChannel"
       ORDER BY x."sharedAt" DESC, x."documentId"
       LIMIT ${DISCUSSED_LIMIT}`;
     return rows.map((r) => ({

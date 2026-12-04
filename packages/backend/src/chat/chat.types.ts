@@ -179,8 +179,9 @@ export interface ChatSharedInDto {
  * A document recently referenced in one of the caller's channels, at its
  * newest reference: what the documents list marks as being discussed
  * (`docs/design/chat-first-workspace.md` § Discussion signal). `seq` is the
- * referencing message's, compared with the channel's `lastReadSeq` for the
- * unread dot. It travels as a decimal string, unlike the message DTOs.
+ * reference's place in the channel's flow (the referencing message's, or a
+ * thread-only reply's root's), compared with the channel's `lastReadSeq` for
+ * the unread dot. It travels as a decimal string, unlike the message DTOs.
  */
 export interface ChatDiscussedDocumentDto {
   documentId: string;

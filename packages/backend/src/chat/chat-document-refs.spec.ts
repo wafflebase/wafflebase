@@ -5,7 +5,7 @@ import { PrismaService } from '../database/prisma.service';
 import {
   ChatDocumentRefService,
   DISCUSSED_LIMIT,
-  DISCUSSED_WINDOW_MS,
+  DISCUSSED_WINDOW_DAYS,
   extractDocumentLinks,
   frontendOrigin,
   MAX_REFS_PER_MESSAGE,
@@ -238,8 +238,6 @@ describe('ChatDocumentRefService.discussed', () => {
     return { svc: new ChatDocumentRefService(prisma, config), queryRaw };
   }
 
-  afterEach(() => jest.useRealTimers());
-
   // One fragment carries the gate for both reads, so the two cannot drift:
   // a document hidden from the editor's panel is hidden from the list too.
   it('applies the same visibility filters as sharedIn', async () => {
@@ -270,20 +268,40 @@ describe('ChatDocumentRefService.discussed', () => {
     const { sql } = renderedQuery(queryRaw);
     expect(sql).toContain('DISTINCT ON (r."documentId")');
     expect(sql).toContain('ORDER BY r."documentId", r."createdAt" DESC');
-    expect(sql).toContain('m.seq');
   });
 
+  // `createdAt` is a zone-less `timestamp(3)` in UTC. A bound JS `Date` is
+  // compared through the session time zone, which shifts the window by its
+  // offset on a server not set to UTC, so the cutoff is computed in SQL.
   it('bounds the scan to the last 14 days and 500 documents', async () => {
-    jest.useFakeTimers({ now: new Date('2026-12-04T12:00:00Z') });
     const { svc, queryRaw } = service([]);
     await svc.discussed(7, 'ws-1');
     const { sql, values } = renderedQuery(queryRaw);
-    expect(DISCUSSED_WINDOW_MS).toBe(14 * 24 * 60 * 60 * 1000);
+    expect(DISCUSSED_WINDOW_DAYS).toBe(14);
     expect(DISCUSSED_LIMIT).toBe(500);
-    expect(sql).toContain('r."createdAt" >= ?');
-    expect(values).toContainEqual(new Date('2026-11-20T12:00:00Z'));
+    expect(sql).toContain(
+      `r."createdAt" >= (now() AT TIME ZONE 'UTC')` +
+        ' - make_interval(days => ?::int)',
+    );
+    expect(values).toContain(DISCUSSED_WINDOW_DAYS);
+    expect(values.some((v) => v instanceof Date)).toBe(false);
     expect(sql.trimEnd()).toMatch(/LIMIT \?$/);
     expect(values[values.length - 1]).toBe(DISCUSSED_LIMIT);
+  });
+
+  // The client marks a reference unread when its seq is past the channel's
+  // `lastReadSeq`, which only moves with the channel's own flow. A
+  // thread-only reply would stay past it after the channel is read (and
+  // past its own author's), so it reports its root's place in the flow.
+  it('places a thread-only reply at its root in the channel flow', async () => {
+    const { svc, queryRaw } = service([]);
+    await svc.discussed(7, 'ws-1');
+    const { sql } = renderedQuery(queryRaw);
+    expect(sql).toContain('LEFT JOIN "ChatMessage" root');
+    expect(sql).toContain(
+      'root.id = x."threadRootId" AND NOT x."alsoInChannel"',
+    );
+    expect(sql).toContain('COALESCE(root.seq, x.seq) AS seq');
   });
 
   it('answers ISO times and string seqs in the order the query gives', async () => {
