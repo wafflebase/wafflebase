@@ -6,14 +6,15 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 715
+Total archived tasks: 716
 
-## 2026/12 (16 tasks)
+## 2026/12 (17 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
 | branded loader (2026-12-04) | [20261204-branded-loader-todo.md](./2026/12/20261204-branded-loader-todo.md) | [20261204-branded-loader-lessons.md](./2026/12/20261204-branded-loader-lessons.md) |
 | release v0.6.22 (2026-12-04) | [20261204-release-v0.6.22-todo.md](./2026/12/20261204-release-v0.6.22-todo.md) | [20261204-release-v0.6.22-lessons.md](./2026/12/20261204-release-v0.6.22-lessons.md) |
+| ui audit polish (2026-12-04) | [20261204-ui-audit-polish-todo.md](./2026/12/20261204-ui-audit-polish-todo.md) | [20261204-ui-audit-polish-lessons.md](./2026/12/20261204-ui-audit-polish-lessons.md) |
 | ui release checks (2026-12-04) | [20261204-ui-release-checks-todo.md](./2026/12/20261204-ui-release-checks-todo.md) | [20261204-ui-release-checks-lessons.md](./2026/12/20261204-ui-release-checks-lessons.md) |
 | workspace online list (2026-12-04) | [20261204-workspace-online-list-todo.md](./2026/12/20261204-workspace-online-list-todo.md) | [20261204-workspace-online-list-lessons.md](./2026/12/20261204-workspace-online-list-lessons.md) |
 | app store review fixes (2026-12-03) | [20261203-app-store-review-fixes-todo.md](./2026/12/20261203-app-store-review-fixes-todo.md) | [20261203-app-store-review-fixes-lessons.md](./2026/12/20261203-app-store-review-fixes-lessons.md) |
