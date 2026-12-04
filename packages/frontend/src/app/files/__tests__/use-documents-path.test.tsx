@@ -28,7 +28,7 @@ describe("useDocumentsPath", () => {
   it("returns the document's own workspace list", async () => {
     vi.mocked(fetchWorkspaces).mockResolvedValue(workspaces);
     const { result } = renderHook(() => useDocumentsPath("w2"), { wrapper });
-    await waitFor(() => expect(result.current).toBe("/w/second"));
+    await waitFor(() => expect(result.current).toBe("/w/second/documents"));
   });
 
   it("falls back to the first workspace for an unknown workspace", async () => {
@@ -36,7 +36,7 @@ describe("useDocumentsPath", () => {
     const { result } = renderHook(() => useDocumentsPath(undefined), {
       wrapper,
     });
-    await waitFor(() => expect(result.current).toBe("/w/first"));
+    await waitFor(() => expect(result.current).toBe("/w/first/documents"));
   });
 
   it("falls back to the workspace-less list when there are none", async () => {
@@ -54,7 +54,7 @@ describe("useDocumentsPath", () => {
     const { result } = renderHook(() => useDocumentsPath("w2", "f1"), {
       wrapper,
     });
-    await waitFor(() => expect(result.current).toBe("/w/second?folder=f1"));
+    await waitFor(() => expect(result.current).toBe("/w/second/documents?folder=f1"));
   });
 
   it("treats a null folder as the workspace root", async () => {
@@ -62,7 +62,7 @@ describe("useDocumentsPath", () => {
     const { result } = renderHook(() => useDocumentsPath("w2", null), {
       wrapper,
     });
-    await waitFor(() => expect(result.current).toBe("/w/second"));
+    await waitFor(() => expect(result.current).toBe("/w/second/documents"));
   });
 
   // Folder ids are scoped to one workspace's tree, so carrying one into the
@@ -73,7 +73,7 @@ describe("useDocumentsPath", () => {
     const { result } = renderHook(() => useDocumentsPath("gone", "f1"), {
       wrapper,
     });
-    await waitFor(() => expect(result.current).toBe("/w/first"));
+    await waitFor(() => expect(result.current).toBe("/w/first/documents"));
   });
 
   // An empty list and a list that has not arrived are otherwise the same
@@ -96,7 +96,7 @@ describe("useDocumentsPath", () => {
       wrapper,
     });
     await waitFor(() =>
-      expect(result.current).toBe("/w/second?folder=a%26b%3Dc"),
+      expect(result.current).toBe("/w/second/documents?folder=a%26b%3Dc"),
     );
   });
 });

@@ -51,23 +51,27 @@ export function useWorkspaceNavItems(workspaceSlug?: string): NavItems {
       };
     }
 
-    const root = `/w/${workspaceSlug}`;
+    // Chat first: it is the workspace's front door. Documents is the list
+    // itself (`workspaceDocumentsPath`, which `hooks/` may not import), not
+    // the bare `/w/:ws` home that forwards to one or the other.
+    // See docs/design/chat-first-workspace.md.
+    const at = (section: string) => `/w/${workspaceSlug}/${section}`;
     return {
       main: [
-        { title: "Documents", url: root, icon: IconFolder },
-        { title: "Chat", url: `${root}/chat`, icon: IconMessages },
-        { title: "Templates", url: `${root}/templates`, icon: IconLayoutGrid },
+        { title: "Chat", url: at("chat"), icon: IconMessages },
+        { title: "Documents", url: at("documents"), icon: IconFolder },
+        { title: "Templates", url: at("templates"), icon: IconLayoutGrid },
         ...(analyticsEnabled
           ? [
               {
                 title: "Analytics",
-                url: `${root}/analytics`,
+                url: at("analytics"),
                 icon: IconChartBar,
               },
             ]
           : []),
-        { title: "Trash", url: `${root}/trash`, icon: IconTrash },
-        { title: "Settings", url: `${root}/settings`, icon: IconSettings },
+        { title: "Trash", url: at("trash"), icon: IconTrash },
+        { title: "Settings", url: at("settings"), icon: IconSettings },
       ],
       secondary: [],
     };

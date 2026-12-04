@@ -55,15 +55,15 @@ describe("useWorkspaceNavItems", () => {
     await settled(false);
 
     expect(titles(result.current)).toEqual([
-      "Documents",
       "Chat",
+      "Documents",
       "Templates",
       "Trash",
       "Settings",
     ]);
     expect(result.current.main.map((i) => i.url)).toEqual([
-      "/w/acme",
       "/w/acme/chat",
+      "/w/acme/documents",
       "/w/acme/templates",
       "/w/acme/trash",
       "/w/acme/settings",
@@ -82,8 +82,8 @@ describe("useWorkspaceNavItems", () => {
     await settled(true);
 
     expect(titles(result.current)).toEqual([
-      "Documents",
       "Chat",
+      "Documents",
       "Templates",
       "Analytics",
       "Trash",

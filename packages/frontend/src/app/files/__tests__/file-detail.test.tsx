@@ -154,7 +154,7 @@ describe("FileDetail image layout back navigation", () => {
     await userEvent.click(back);
     // w2 is the document's own workspace, not merely the first one.
     await waitFor(() =>
-      expect(screen.getByTestId("location").textContent).toBe("/w/second"),
+      expect(screen.getByTestId("location").textContent).toBe("/w/second/documents"),
     );
   });
 
@@ -162,7 +162,7 @@ describe("FileDetail image layout back navigation", () => {
     renderDetail();
     await userEvent.click(await screen.findByText("viewer-esc"));
     await waitFor(() =>
-      expect(screen.getByTestId("location").textContent).toBe("/w/second"),
+      expect(screen.getByTestId("location").textContent).toBe("/w/second/documents"),
     );
   });
 
@@ -177,7 +177,7 @@ describe("FileDetail image layout back navigation", () => {
     );
     await waitFor(() =>
       expect(screen.getByTestId("location").textContent).toBe(
-        "/w/second?folder=f1",
+        "/w/second/documents?folder=f1",
       ),
     );
   });
@@ -208,7 +208,7 @@ describe("FileDetail image layout back navigation", () => {
     await userEvent.click(await screen.findByText("viewer-esc"));
     await waitFor(() =>
       expect(screen.getByTestId("location").textContent).toBe(
-        "/w/second?folder=f1",
+        "/w/second/documents?folder=f1",
       ),
     );
   });

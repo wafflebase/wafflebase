@@ -62,7 +62,7 @@ const workspaces = [
 ];
 
 // The folder rides in the query string, so the probe has to show it — a
-// pathname-only probe reads `/w/second` whether the folder survived or not.
+// pathname-only probe reads `/w/second/documents` whether the folder survived or not.
 function LocationProbe() {
   const { pathname, search } = useLocation();
   return <div data-testid="location">{pathname + search}</div>;
@@ -126,7 +126,7 @@ describe("FileShell", () => {
 
     renderShell();
     await waitFor(() =>
-      expect(screen.getByTestId("location").textContent).toBe("/w/first"),
+      expect(screen.getByTestId("location").textContent).toBe("/w/first/documents"),
     );
     expect(toastError).toHaveBeenCalledWith("Document not found");
   });
@@ -165,7 +165,7 @@ describe("FileShell", () => {
     await client.refetchQueries({ queryKey: ["document", "d1"] });
     await waitFor(() =>
       expect(screen.getByTestId("location").textContent).toBe(
-        "/w/second?folder=f1",
+        "/w/second/documents?folder=f1",
       ),
     );
   });
