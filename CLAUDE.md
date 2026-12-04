@@ -1,9 +1,10 @@
 # CLAUDE.md — Wafflebase
 
 Wafflebase is a web-based collaborative office suite: spreadsheets, word
-documents, presentations, markdown notes, an infinite-canvas board, and
-PDF/image/file viewers. Real-time collaboration runs on Yorkie CRDTs,
-editors render to Canvas, and spreadsheets use an ANTLR4 formula engine.
+documents, presentations, markdown notes, an infinite-canvas board,
+PDF/image/file viewers, and workspace chat. Real-time collaboration runs
+on Yorkie CRDTs (chat on Postgres), editors render to Canvas, and
+spreadsheets use an ANTLR4 formula engine.
 
 Packages: `sheets` (formulas, grid), `docs` (rich text, pagination),
 `slides` (reuses the docs text engine), `notes` (CodeMirror, one Yorkie

@@ -78,6 +78,17 @@ Claude replies with a link to the new document. The file type decides what it be
 
 Publishing always creates a new document. To update an existing one, ask Claude to replace it by name.
 
+## Answer chat mentions as a bot
+
+1. Create a bot in **Settings → Bots** and copy its pairing code.
+2. Run `/wafflebase:listen` with the code, or with the bot's name once this computer is connected:
+
+   ```text
+   /wafflebase:listen deck-bot
+   ```
+
+While the session listens, Claude picks up each message that mentions the bot in [chat](/collaborate/chat), or is sent to it in a direct message, does the work, and answers in the thread. To stop, press Esc and send a message. See [Put a bot to work](/developers/bots).
+
 ## Ask Claude to work on your documents
 
 Ask in plain language. For example:

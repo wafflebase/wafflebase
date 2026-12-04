@@ -137,6 +137,18 @@ Webhooks stay off until `WAFFLEBASE_WEBHOOKS_ENABLED` is `true`. See [Webhooks](
 | `WAFFLEBASE_TEMPLATE_REVIEWER_IDS` | For the public gallery | empty | Comma-separated user IDs allowed to approve public templates. Empty means nobody, which keeps the public gallery closed. Entries that are not positive integers are ignored |
 | `WAFFLEBASE_MODERATOR_IDS` | For the App Store | template reviewers | Comma-separated user IDs who review reported chat messages and comments at `/admin/reports` and are notified of each report. Unset falls back to `WAFFLEBASE_TEMPLATE_REVIEWER_IDS`; empty in both means nobody, and every report logs an error |
 
+## Backend: chat and push notifications
+
+| Variable | Required | Default | What it does |
+|----------|----------|---------|--------------|
+| `CHAT_LISTEN_DATABASE_URL` | Behind a transaction-mode pooler | `DATABASE_URL` | PostgreSQL connection that carries live chat messages, reactions, presence, and bell updates between backend replicas. Point it at PostgreSQL directly when `DATABASE_URL` goes through a transaction-mode pooler such as PgBouncer, which silently drops these updates |
+| `APNS_KEY_ID` | For iOS push | none | Key ID of your Apple Push Notification service auth key |
+| `APNS_TEAM_ID` | For iOS push | none | Your Apple developer team ID |
+| `APNS_PRIVATE_KEY` | For iOS push | none | PEM text of the `.p8` key. Literal `\n`s are accepted for one-line env files |
+| `APNS_TOPIC` | No | `io.wafflebase.app` | Bundle ID of the iOS app that pushes are addressed to |
+
+Set all three of `APNS_KEY_ID`, `APNS_TEAM_ID`, and `APNS_PRIVATE_KEY` to send push notifications to the iOS app. With any of them unset, nothing is pushed and the boot log says so once. The in-app bell works either way.
+
 ## Backend: share-link analytics
 
 Set all three to turn analytics on. The Kafka brokers turn on recording views; the StarRocks DSN turns on the dashboards and the **Analytics** sidebar entry. Without the DSN, the dashboard says analytics is not enabled.

@@ -106,6 +106,7 @@ These limits are fixed. An upload over the limit is refused with `413`, or with 
 2. Set `GITHUB_CALLBACK_URL` to the `https://` URL users reach. If you cannot, set `COOKIE_SECURE=true`.
 3. Set `FRONTEND_URL` to the frontend's public origin.
 4. Set `WAFFLEBASE_API_ORIGIN` to the backend's public origin, the same value as `VITE_BACKEND_API_URL`.
+5. Let long-lived streams through. Chat and the notifications bell hold a server-sent events connection open (`/chat/stream`, `/notifications/stream`). Turn off response buffering for them and raise the proxy's read timeout well above a minute. The backend already sends `X-Accel-Buffering: no` for nginx.
 
 ## Turn on per-document access control
 
@@ -173,6 +174,7 @@ Use `/health` as the liveness probe and `/health/ready` as the readiness probe.
 - The image does not include the frontend, PostgreSQL, Yorkie, or object storage.
 - Upload limits cannot be changed by configuration.
 - Back up PostgreSQL, Yorkie's data store, and both buckets together; each holds part of every document.
+- With more than one backend replica, live chat and bell updates travel through PostgreSQL `LISTEN/NOTIFY`. A transaction-mode pooler drops them; set `CHAT_LISTEN_DATABASE_URL` to a direct connection. See [Configuration](/developers/self-hosting/configuration#backend-chat-and-push-notifications).
 
 ## Related
 

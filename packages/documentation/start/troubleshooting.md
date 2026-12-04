@@ -15,6 +15,7 @@ Find the message or symptom you see, then work through the fixes in order.
 - Sheets: [chart needs 2 rows and 2 columns](#select-at-least-2-rows-and-2-columns), [query refused](#only-select-queries-are-allowed), [local lakehouse paths disabled](#local-lakehouse-paths-are-disabled-on-this-server)
 - Docs: [image upload failed](#couldn-t-upload-the-image), [image URL refused](#image-url-must-start-with-http-or-https), [margins refused](#margins-must-be-zero-or-a-positive-number-of-inches), [link edit refused](#the-cursor-left-this-link-click-it-again-to-edit-it)
 - Desktop app: [server too old](#this-server-is-too-old-for-desktop-sign-in), [sign-in turned off](#this-server-has-desktop-sign-in-turned-off), [sign-in timed out](#sign-in-timed-out-try-again), [can't reach the server](#can-t-reach-appears-in-the-desktop-app), [Mac warning](#a-mac-says-wafflebase-is-damaged-or-can-t-be-opened)
+- Chat: [channel not found](#this-channel-doesn-t-exist-or-you-don-t-have-access-to-it), [can't message someone](#you-can-t-message-this-person), [channel name taken](#that-channel-name-is-taken), [notified twice](#you-ve-notified-a-channel-twice-in-10-minutes), [new messages don't appear](#chat-says-reconnecting)
 - Other: [Template not found](#template-not-found), [no version history](#version-history-is-missing), [restore in progress](#a-restore-is-already-in-progress), [workspace settings](#couldn-t-update-the-workspace)
 
 ## `That sign-in link expired or was started in another tab`
@@ -368,6 +369,59 @@ The Mac app is signed and notarized by Apple, so a copy downloaded from the offi
 
 1. Move the Wafflebase app you installed to the Trash.
 2. Download it again from the link in [Install on a Mac](/start/desktop#install-on-a-mac), and install it.
+
+## **This channel doesn't exist, or you don't have access to it.**
+
+### What it means
+
+The chat link points to a channel you can't read. It's private and you aren't in it, it's in another workspace, or it no longer exists.
+
+### Try this
+
+1. Check that you're signed in with the account that's in the workspace.
+2. Ask a member of the channel to add you. See [Add people to a channel](/collaborate/chat#add-people-to-a-channel).
+
+## `You can't message this person.`
+
+### What it means
+
+You or the other person has blocked the other, so neither can send a direct message.
+
+### Try this
+
+1. If you blocked them, unblock them in **Account settings > Privacy** under **Blocked users**. See [Unblock someone](/collaborate/report-and-block#unblock-someone).
+2. Otherwise, reach them in a shared channel.
+
+## `That channel name is taken`
+
+### What it means
+
+Another channel in the workspace already has that name. Private channels you can't see count too.
+
+### Try this
+
+1. Choose a different name, such as adding the team or year: `q4-planning-sales`.
+
+## `You've notified` a channel `twice in 10 minutes` {#you-ve-notified-a-channel-twice-in-10-minutes}
+
+### What it means
+
+You can use `@channel` or `@here` at most twice in 10 minutes in one channel.
+
+### Try this
+
+1. Remove `@channel` or `@here` and send the message, or wait and try again.
+
+## Chat says **Reconnecting…** {#chat-says-reconnecting}
+
+### What it means
+
+The connection that brings new messages in was lost. If only that connection dropped, messages you send still go through. If you're offline, they show **Not sent**; click **Retry** once you're back.
+
+### Try this
+
+1. Check your internet connection. New messages appear on their own when it returns.
+2. If chat says **Your session ended**, click **Reload** and sign in again.
 
 ## Still stuck
 

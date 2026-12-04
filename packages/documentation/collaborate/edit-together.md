@@ -107,5 +107,6 @@ You never see a conflict dialog. Watch for other people's cursors to avoid editi
 
 - [Share a document](/collaborate/share) to invite someone to edit.
 - [Comments and mentions](/collaborate/comments) to discuss changes.
+- [Discuss a document in chat](/collaborate/chat-and-documents) to talk it over beside the document.
 - [Version history](/collaborate/version-history) to undo a collaborator's change.
 - [Facilitate a session](/board/facilitate-a-session) for spotlight, cursor chat, and timers on a board.

@@ -73,6 +73,8 @@ The mention appears as a blue chip, and that person gets a notification when you
 
 You can edit or delete only your own comments. Deleting the first comment in a thread deletes the whole thread.
 
+To report someone else's comment to moderators, select **⋯ > Report**. See [Report a message and block someone](/collaborate/report-and-block).
+
 ## Browse all comments
 
 1. Click the comments icon (**Show comments**) in the header. In sheets and docs you can also press `⌘+Option+Shift+M` / `Ctrl+Alt+Shift+M`.
@@ -95,7 +97,7 @@ The bell in the header shows how many unread notifications you have, up to **99+
 
 You're notified when:
 
-- someone mentions you in a comment
+- someone mentions you in a comment or a [chat](/collaborate/chat-catch-up#get-notified-about-chat) message, sends you a direct message, or replies to a chat thread you're in
 - someone replies to or resolves a thread you commented in
 - someone joins a workspace you own, or accepts an invite you created
 - a template you published is approved, rejected, removed from the public gallery, or sent back for review
@@ -113,6 +115,7 @@ Starting a thread notifies nobody unless it mentions someone. You're never notif
 ## Related
 
 - [Edit together](/collaborate/edit-together) to see who is working where.
+- [Discuss a document in chat](/collaborate/chat-and-documents) for a conversation beside the document.
 - [Share a document](/collaborate/share) to invite reviewers.
 - [Facilitate a session](/board/facilitate-a-session) for board comments, voting, and stamps.
 - Keyboard shortcuts for [Sheets](/sheets/keyboard-shortcuts) and [Docs](/docs-editor/keyboard-shortcuts).

@@ -38,6 +38,10 @@ Everything in a workspace is a document. The type decides which editor opens it:
 
 Sheets, documents, presentations, notes, and boards save automatically as you type, and several people can edit one at the same time. They also keep a [version history](/collaborate/version-history) you can restore from.
 
+## Chat
+
+Every workspace has chat: channels for topics, direct messages for up to 8 people, and threads for side conversations. Every member is in **#general**. Anyone in the workspace can read and join a public channel; only the people in a private channel or direct message can read it. People on a share link don't see chat. See [Chat with your team](/collaborate/chat).
+
 ## Folders
 
 Folders organize documents inside a workspace and can nest to any depth. They don't change who can open a document: a member sees every folder. Deleting a folder moves the documents inside it back to the workspace root. See [Folders](/collaborate/folders).
@@ -73,4 +77,5 @@ Moving a document to the Trash hides it everywhere, including its share links. A
 - [Workspaces and roles](/collaborate/workspaces): invite people and change workspace settings
 - [Share a document](/collaborate/share): create, copy, and revoke links
 - [Edit together](/collaborate/edit-together): see who else is working and where
+- [Chat with your team](/collaborate/chat): channels, direct messages, and threads
 - [Trash](/collaborate/trash): restore or permanently delete documents

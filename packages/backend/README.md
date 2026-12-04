@@ -1056,7 +1056,16 @@ one they are not in, any channel once they leave the workspace — answers
 | `PATCH` | `/workspaces/:wid/chat/messages/:mid` | Edit one's own message (`{ body }`) |
 | `DELETE` | `/workspaces/:wid/chat/messages/:mid` | Soft-delete one's own message, or (a workspace owner) anyone's in a channel the owner can read: the row and its `seq` stay, the body is cleared |
 | `GET` | `/workspaces/:wid/chat/search` | `?q=` (2+ characters): live messages in the caller's member channels, newest first, as `{ results: [{ messageId, channelId, seq, threadRootId, author, createdAt, snippet }], cursor }` (`?limit=` 1–50, `?before=<cursor>`); 120 per minute per user. `pg_trgm` index (migration `20261204000000_chat_message_search`) |
-| `GET` | `/chat/stream` | Per-user SSE across every workspace: `ready`, `message`, `update`, `ping` |
+| `GET` | `/workspaces/:wid/chat/channels/:cid/context` | A two-way window around `?message=<id>`, `?around=<seq>` or `?at=<date>` (`?thread=`, `?limit=` 1–100) so a message link or **Jump to…** reaches its target without marking anything read ([`chat-message-links.md`](../../docs/design/chat-message-links.md)) |
+| `GET` | `/workspaces/:wid/chat/messages/:mid/reactions` | Reactions on a message, counted per emoji ([`chat-reactions.md`](../../docs/design/chat-reactions.md)) |
+| `GET` | `/workspaces/:wid/chat/messages/:mid/reactions/:code` | Who reacted with one emoji |
+| `PUT` / `DELETE` | `/workspaces/:wid/chat/messages/:mid/reactions/:code` | Add or remove the caller's reaction; idempotent, throttled |
+| `GET` | `/chat/emoji/recent` | The caller's recently used emoji for the picker |
+| `POST` | `/workspaces/:wid/chat/channels/:cid/typing` | Relay a typing signal to the channel's connected members; stored nowhere ([`chat-presence.md`](../../docs/design/chat-presence.md)) |
+| `GET` | `/workspaces/:wid/chat/presence` | Active/away state of the workspace's members |
+| `PUT` | `/chat/presence` | Heartbeat for this connection's `ChatPresence` row |
+| `GET` / `PUT` | `/chat/presence/away` | Read or set **Set yourself away** |
+| `GET` | `/chat/stream` | Per-user SSE across every workspace: `ready`, `message`, `update`, `channel`, `reaction`, `typing`, `presence`, `ping` |
 
 A post allocates the channel's next `seq` under its row lock inside the
 insert transaction, so a channel's order is total and gap-free, and
@@ -1081,7 +1090,8 @@ client's cue to re-read unread counts and catch the open channel up;
 `update` (an edit or delete) is `{ workspaceId, channelId, messageId,
 threadRootId }` and the client refetches that message; `channel` (a rename,
 topic, archive or unarchive) is `{ workspaceId, channelId }` and the client
-refetches its channel list; `ping` is a 25 s keep-alive. A public channel's
+refetches its channel list; `reaction`, `typing` and `presence` carry ids
+and state for those features; `ping` is a 25 s keep-alive. A public channel's
 events go to every connected member of its workspace — any of them may read
 it — and a private channel's or DM's to its members. Delivery across replicas is Postgres `LISTEN/NOTIFY` on the
 `chat` channel (`ChatBus`), fanned out per replica by `ChatHub` to the
@@ -1095,6 +1105,27 @@ threads and other cached channels. A missed event costs latency, never
 messages. The listener's connect and `LISTEN` are bounded at 10 s, so a
 database that accepts TCP and then stalls reaches the retry path instead of
 holding boot open.
+
+### Bots (`/workspaces/:workspaceId/bots`)
+
+Chat **bot members** that a member's own host answers for (design:
+[`docs/design/agent-runner.md`](../../docs/design/agent-runner.md); user
+guide: `packages/documentation/developers/bots.md`). JWT authentication
+except `/auth/pair`.
+
+| Method | Route | Description |
+|--------|-------|-------------|
+| `GET` | `/workspaces/:wid/bots` | The workspace's bots, owners and connected hosts |
+| `POST` | `/workspaces/:wid/bots` | Create a bot |
+| `DELETE` | `/workspaces/:wid/bots/:botId` | Delete a bot and revoke its keys — its creator or a workspace owner |
+| `DELETE` | `/workspaces/:wid/bots/:botId/hosts/:apiKeyId` | Disconnect one host |
+| `POST` | `/workspaces/:wid/bots/:botId/pairing-codes` | A one-time pairing code, valid 10 minutes |
+| `POST` | `/auth/pair` | Exchange a pairing code for the bot's key (unauthenticated; 10 per minute) |
+
+A host then works the bot's tasks over
+`/api/v1/workspaces/:wid/agent/tasks` (`next?wait=0..240`, `:taskId/thread`,
+`:taskId/reply`, `:taskId/complete`) with a key whose only scope is `agent`;
+that key gets `403` on every other route.
 
 ### Reports and blocks
 

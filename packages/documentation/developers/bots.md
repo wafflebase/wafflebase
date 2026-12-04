@@ -105,5 +105,6 @@ The `bots` commands need a browser session. The `agent` commands use only the bo
 ## Related
 
 - [Claude Code plugin](/developers/claude-code-plugin) to install the plugin and control what asks for confirmation.
+- [Chat with your team](/collaborate/chat) for channels, direct messages, and mentions.
 - [Automation and agents](/developers/cli/automation) for output formats and error codes.
 - [Install and sign in](/developers/cli/) for the browser session the `bots` commands need.

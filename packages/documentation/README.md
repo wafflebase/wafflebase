@@ -26,6 +26,11 @@ Moved pages stay behind as `search: false` stubs that meta-refresh to their new 
 | [Share a document](collaborate/share.md) | Create a share link so people outside your workspace can view or edit a document, and copy or revoke links later. |
 | [Edit together](collaborate/edit-together.md) | See who else is in a document, jump to where they are working, see which channel is discussing it, and check that your edits are saved. |
 | [Comment and mention people](collaborate/comments.md) | Comment on cells, text, board items, and PDFs, mention teammates with @, and follow up from the notifications bell. |
+| [Chat with your team](collaborate/chat.md) | Talk with your workspace in channels, direct messages, and threads, mention people, react to messages, and share files. |
+| [Discuss a document in chat](collaborate/chat-and-documents.md) | Open chat beside a document, send a link to a cell range, text, or slide to a channel, and open shared documents from chat. |
+| [Catch up on chat](collaborate/chat-catch-up.md) | Find unread messages, mark messages read or unread, search messages, jump to a date, share a link to a message, and see who is active. |
+| [Chat formatting and shortcuts](collaborate/chat-reference.md) | The formatting you can type in a chat message, the limits that apply, and every keyboard shortcut on the Chat page. |
+| [Report a message and block someone](collaborate/report-and-block.md) | Report a chat message or comment to moderators, block someone so their messages are hidden and they can't message you, and unblock them later. |
 | [Use version history](collaborate/version-history.md) | Look back at earlier versions of a document, name the current one, and restore an older version. |
 | [Use and publish templates](collaborate/templates.md) | Start a new document from a template, publish your own document as a template, and submit it to the public gallery. |
 | [Organize documents in folders](collaborate/folders.md) | Organize a workspace's documents into folders, find documents in the list, and move, rename, copy, or delete them. |

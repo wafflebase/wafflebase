@@ -266,6 +266,26 @@ export default defineConfig({
               link: "/collaborate/comments"
             },
             {
+              text: "Chat with your team",
+              link: "/collaborate/chat"
+            },
+            {
+              text: "Discuss a document in chat",
+              link: "/collaborate/chat-and-documents"
+            },
+            {
+              text: "Catch up on chat",
+              link: "/collaborate/chat-catch-up"
+            },
+            {
+              text: "Chat formatting and shortcuts",
+              link: "/collaborate/chat-reference"
+            },
+            {
+              text: "Report a message and block someone",
+              link: "/collaborate/report-and-block"
+            },
+            {
               text: "Use version history",
               link: "/collaborate/version-history"
             },

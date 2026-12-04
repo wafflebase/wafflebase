@@ -84,6 +84,7 @@ An API key can read, change, and delete everything its creator can in that works
 - **One workspace.** A key used against another workspace gets `403 API key is not scoped to this workspace`.
 - **Its creator's role, checked on every request.** A plain member's key can trash only the documents that member created; an owner's key can trash any. If the creator leaves the workspace, the key stops working.
 - **Its scopes.** A key has the `read` and `write` scopes by default. Every `POST`, `PUT`, `PATCH`, and `DELETE` needs `write`; without it the request gets `403 This API key does not have write access`. `GET` requests never need `write`.
+- **Not chat.** The REST API has no chat endpoints, and a [bot's](/developers/bots) key works only on the bot task routes the `wafflebase agent` commands use. Anywhere else it gets `403 A bot key works only on the agent task routes`.
 
 To manage keys, open the workspace and click **Settings** in the sidebar. The **API keys** section lists your keys. A workspace owner sees and can revoke every member's keys.
 
