@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useSyncExternalStore } from "react";
+import { MemoryRouter } from "react-router-dom";
 import {
   afterAll,
   beforeAll,
@@ -1168,6 +1169,41 @@ describe("Conversation", () => {
       fireEvent.click(screen.getByRole("button", { name: "Edit topic" }));
       expect(onAddPeople).toHaveBeenCalled();
       expect(onEditTopic).toHaveBeenCalled();
+    });
+
+    // A first visit to a new workspace's #general: the ways forward, until
+    // someone says something.
+    it("offers the ways forward in an empty default channel only", () => {
+      const ui = (
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter>
+            <Conversation
+              workspaceId="w1"
+              channelId="c1"
+              onOpenThread={openThread}
+              inviteHref="/w/team/settings#members"
+              documentsHref="/w/team/documents"
+            />
+          </MemoryRouter>
+        </QueryClientProvider>
+      );
+      state = { messages: [], hasOlder: false, loadingOlder: false };
+      channels = [channel({ isDefault: true })];
+      const view = render(ui);
+      expect(
+        screen.getByRole("link", { name: "Go to Documents" }),
+      ).toHaveAttribute("href", "/w/team/documents");
+      expect(
+        screen.getByRole("link", { name: "Invite people" }),
+      ).toHaveAttribute("href", "/w/team/settings#members");
+      view.unmount();
+
+      // The intro still heads a short log, in its ordinary form.
+      state = { messages: [msg(1)], hasOlder: false, loadingOlder: false };
+      render(ui);
+      expect(document.querySelector("[data-channel-intro]")).not.toBeNull();
+      expect(screen.queryByRole("link", { name: "Go to Documents" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "Invite people" })).toBeNull();
     });
 
     it("sits above the oldest message once nothing older is left", () => {

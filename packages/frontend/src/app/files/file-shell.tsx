@@ -22,6 +22,7 @@ import {
 } from "@/components/chat/chat-panel-slot";
 import { useDocumentsPath } from "./use-documents-path";
 import { setPageTitle } from "@/lib/page-title";
+import { workspaceHomePath } from "@/app/workspaces/workspace-paths";
 
 /**
  * Shared app shell for the `/f/:id` file routes (pdf + image). Owns the
@@ -102,7 +103,7 @@ export function FileShell({
   const items = useWorkspaceNavItems(workspaceSlug);
 
   const handleWorkspaceChange = useCallback(
-    (slug: string) => navigate(`/w/${slug}`),
+    (slug: string) => navigate(workspaceHomePath(slug)),
     [navigate],
   );
 
@@ -136,7 +137,7 @@ export function FileShell({
           editable
           onRename={handleRenameDocument}
           leading={headerLeading}
-          actions={{ ...headerActions, chat: <ChatPanelToggle workspaceId={documentData?.workspaceId} /> }}
+          actions={{ ...headerActions, chat: <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} /> }}
         />
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <div className="flex min-w-0 flex-1 flex-col min-h-0 overflow-hidden">

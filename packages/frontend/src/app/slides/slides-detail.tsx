@@ -12,6 +12,10 @@ import { Loader } from "@/components/loader";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { HeaderPanelToggle, SiteHeader } from "@/components/site-header";
+import {
+  restoreChatPanel,
+  useRememberChatPanel,
+} from "@/components/use-right-panels";
 import { ShareDialog } from "@/components/share-dialog";
 import { UserPresence } from "@/components/user-presence";
 import { usePresenceUpdater } from "@/hooks/use-presence-updater";
@@ -57,6 +61,10 @@ import {
 } from "./zoom-controller";
 import { CollabDocumentProvider } from "@/components/collab-document-provider";
 import { setPageTitle } from "@/lib/page-title";
+import {
+  workspaceDocumentsPath,
+  workspaceHomePath,
+} from "@/app/workspaces/workspace-paths";
 
 // Lazy: `revision-preview.tsx` statically imports all three of
 // @wafflebase/sheets, @wafflebase/slides and @wafflebase/notes (it mounts
@@ -159,9 +167,10 @@ function SlidesLayout({ documentId }: { documentId: string }) {
   useEffect(() => {
     if (isDocumentError) {
       toast.error("Document not found");
-      navigate(fallbackSlug ? `/w/${fallbackSlug}` : "/documents", {
-        replace: true,
-      });
+      navigate(
+        fallbackSlug ? workspaceDocumentsPath(fallbackSlug) : "/documents",
+        { replace: true },
+      );
     }
   }, [isDocumentError, navigate, fallbackSlug]);
 
@@ -207,7 +216,10 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
     | "history"
     | "chat"
     | null;
-  const [rightPanel, setRightPanel] = useState<RightPanel>(null);
+  const [rightPanel, setRightPanel] = useState<RightPanel>(() =>
+    restoreChatPanel(false) ? "chat" : null,
+  );
+  useRememberChatPanel(rightPanel === "chat");
   const setChatOpen = useCallback(
     (open: boolean) =>
       setRightPanel((p) => (open ? "chat" : p === "chat" ? null : p)),
@@ -362,7 +374,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
   const items = useWorkspaceNavItems(workspaceSlug);
 
   const handleWorkspaceChange = useCallback(
-    (slug: string) => navigate(`/w/${slug}`),
+    (slug: string) => navigate(workspaceHomePath(slug)),
     [navigate],
   );
 
@@ -454,7 +466,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
             ),
             // Withheld during a preview, as the panel is: "Send to chat"
             // reads the live selection the preview is covering.
-            chat: previewing ? null : <ChatPanelToggle workspaceId={documentData?.workspaceId} />,
+            chat: previewing ? null : <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />,
             export: (
               <SlidesExportButton
                 store={store}
@@ -675,6 +687,8 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
   // design sheets one at a time; it draws its own sheet (`ChatPanel`).
   type RightPanel = "theme" | "format" | "motion" | "background" | "chat" | null;
   const [rightPanel, setRightPanel] = useState<RightPanel>(null);
+  // Recorded but never restored: on a phone chat is a sheet over the deck.
+  useRememberChatPanel(rightPanel === "chat");
   const setChatOpen = useCallback(
     (open: boolean) =>
       setRightPanel((p) => (open ? "chat" : p === "chat" ? null : p)),
@@ -763,7 +777,7 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
   const items = useWorkspaceNavItems(workspaceSlug);
 
   const handleWorkspaceChange = useCallback(
-    (slug: string) => navigate(`/w/${slug}`),
+    (slug: string) => navigate(workspaceHomePath(slug)),
     [navigate],
   );
 
@@ -840,7 +854,7 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
                 disabled={!store || slideCount === 0}
               />
             ),
-            chat: <ChatPanelToggle workspaceId={documentData?.workspaceId} />,
+            chat: <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />,
             share: <ShareDialog documentId={documentId} />,
             presence: <UserPresence />,
           }}

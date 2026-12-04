@@ -90,6 +90,9 @@ const DocumentAnalyticsPage = lazyWithRetry(
 );
 const Layout = lazyWithRetry(() => import("./app/Layout"));
 
+const WorkspaceHome = lazyWithRetry(
+  () => import("@/app/workspaces/workspace-home"),
+);
 const WorkspaceDocuments = lazyWithRetry(
   () => import("@/app/workspaces/workspace-documents"),
 );
@@ -165,8 +168,14 @@ function App() {
                   <Route path="/" element={<HomeOrRedirect />} />
                   <Route element={<PrivateRoute />}>
                     <Route element={<Layout />}>
+                      {/* The home: redirects to Chat or Documents, wherever
+                          the person last worked (chat-first-workspace.md). */}
                       <Route
                         path="/w/:workspaceId"
+                        element={<WorkspaceHome />}
+                      />
+                      <Route
+                        path="/w/:workspaceId/documents"
                         element={<WorkspaceDocuments />}
                       />
                       <Route

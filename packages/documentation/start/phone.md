@@ -28,7 +28,7 @@ PDFs, images, and other uploaded files open in the same viewer as on a desktop, 
 
 ## Find controls on a phone
 
-- **Sidebar:** tap the sidebar button at the top left to open Documents, Templates, Trash, Settings, and the workspace menu.
+- **Sidebar:** tap the sidebar button at the top left to open Chat, Documents, Templates, Trash, Settings, and the workspace menu.
 - **Header:** the document's own action (the play button, **Slideshow**, in a presentation) and **Share** stay in the header. Tap **⋮** (**More**) for **Comments**, **Version history**, and export. A check mark next to **Comments** or **Version history** shows the panel is open.
 - **Collaborators:** the avatars of other people in the document are hidden on a phone. Their cursors and selections still appear in the document.
 - **Toolbar:** each editor shows a shorter toolbar. Swipe it sideways, or open its overflow menu for the rest.

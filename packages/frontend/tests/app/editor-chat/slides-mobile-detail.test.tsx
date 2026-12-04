@@ -99,6 +99,7 @@ describeEditorChatPanel("slides (mobile)", {
   documentId: "deck-1",
   element: () => <SlidesDetail />,
   preview: false,
+  mobile: true,
 });
 
 describe("slides (mobile) chat panel sheet", () => {

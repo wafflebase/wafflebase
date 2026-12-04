@@ -50,6 +50,10 @@ import {
 } from "@/components/history/preview-surface";
 import { CollabDocumentProvider } from "@/components/collab-document-provider";
 import { setPageTitle } from "@/lib/page-title";
+import {
+  workspaceDocumentsPath,
+  workspaceHomePath,
+} from "@/app/workspaces/workspace-paths";
 
 // Lazy: `revision-preview.tsx` statically imports all three of
 // @wafflebase/sheets, @wafflebase/slides and @wafflebase/notes (it mounts
@@ -184,9 +188,10 @@ function NotesLayout({ documentId }: { documentId: string }) {
   useEffect(() => {
     if (isDocumentError) {
       toast.error("Document not found");
-      navigate(fallbackSlug ? `/w/${fallbackSlug}` : "/documents", {
-        replace: true,
-      });
+      navigate(
+        fallbackSlug ? workspaceDocumentsPath(fallbackSlug) : "/documents",
+        { replace: true },
+      );
     }
   }, [isDocumentError, navigate, fallbackSlug]);
 
@@ -194,7 +199,7 @@ function NotesLayout({ documentId }: { documentId: string }) {
 
   const handleWorkspaceChange = useCallback(
     (slug: string) => {
-      navigate(`/w/${slug}`);
+      navigate(workspaceHomePath(slug));
     },
     [navigate],
   );
@@ -278,7 +283,7 @@ function NotesLayout({ documentId }: { documentId: string }) {
             ),
             // Withheld during a preview, as the panel is: "Send to chat"
             // reads the live selection the preview is covering.
-            chat: previewing ? null : <ChatPanelToggle workspaceId={documentData?.workspaceId} />,
+            chat: previewing ? null : <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />,
             share: <ShareDialog documentId={documentId} />,
             presence: <UserPresence />,
           }}

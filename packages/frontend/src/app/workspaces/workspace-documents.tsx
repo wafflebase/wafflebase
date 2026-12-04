@@ -1,6 +1,12 @@
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "react-router-dom";
-import { fetchWorkspaceDocuments } from "@/api/workspaces";
+import {
+  fetchWorkspaceDocuments,
+  fetchWorkspaces,
+  type Workspace,
+} from "@/api/workspaces";
+import { writeLastSection } from "@/app/workspaces/last-section";
 import { fetchFolders } from "@/api/folders";
 import { isAuthExpiredError } from "@/api/auth";
 import { Document, Folder } from "@/types/documents";
@@ -15,6 +21,19 @@ export default function WorkspaceDocuments() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const folderId = searchParams.get("folder");
+
+  // The workspace home sends the person back here next time. The memory is
+  // keyed by id, and the URL may carry the slug.
+  const { data: workspaces } = useQuery<Workspace[]>({
+    queryKey: ["workspaces"],
+    queryFn: fetchWorkspaces,
+  });
+  const resolvedId = workspaces?.find(
+    (w) => w.slug === workspaceId || w.id === workspaceId,
+  )?.id;
+  useEffect(() => {
+    if (resolvedId) writeLastSection(resolvedId, "documents");
+  }, [resolvedId]);
 
   const { data: folders = [] } = useQuery<Array<Folder>>({
     queryKey: ["workspaces", workspaceId, "folders"],

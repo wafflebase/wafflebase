@@ -23,6 +23,11 @@ The shape follows the prior-art survey below:
   message keeps the conversation beside it instead of replacing it.
 - **Documents stay the centre.** Chat is a workspace feature added to the
   existing shell, not a new shell that documents live inside.
+  *Amended 2026-12-04:* the workspace's front door is now Chat — Chat leads
+  the sidebar and `/w/:workspaceId` opens it (or Documents, where the person
+  last worked), with the list at `/w/:workspaceId/documents`. The shell is
+  unchanged and layout B stays rejected; see
+  [chat-first-workspace.md](chat-first-workspace.md).
 - **Postgres, not Yorkie, holds messages.** Chat is an append-mostly log that
   needs pagination, search and server-side authority; a CRDT document is the
   wrong store for it (see [Storage](#storage-postgres-not-yorkie)).

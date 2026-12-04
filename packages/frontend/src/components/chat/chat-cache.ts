@@ -31,6 +31,12 @@ export const chatKeys = {
    * that invalidates or re-reads the tail touches it.
    */
   window: (channelId: string) => ['chat', 'window', channelId] as const,
+  /**
+   * The documents recently shared in the reader's channels, for the
+   * documents list's chip (docs/design/chat-first-workspace.md).
+   */
+  discussed: (workspaceId: string) =>
+    ['chat', 'discussed', workspaceId] as const,
   /** The reader's recently used emoji (docs/design/chat-reactions.md). */
   emojiRecent: ['chat', 'emoji-recent'] as const,
 };

@@ -35,6 +35,10 @@ import {
 } from "@/components/history/preview-surface";
 import { CollabDocumentProvider } from "@/components/collab-document-provider";
 import { setPageTitle } from "@/lib/page-title";
+import {
+  workspaceDocumentsPath,
+  workspaceHomePath,
+} from "@/app/workspaces/workspace-paths";
 
 // Lazy for the same reason as the other four editors: `revision-preview.tsx`
 // statically imports every engine it might have to mount (sheets, slides,
@@ -170,9 +174,10 @@ function DocsLayout({ documentId }: { documentId: string }) {
   useEffect(() => {
     if (isDocumentError) {
       toast.error("Document not found");
-      navigate(fallbackSlug ? `/w/${fallbackSlug}` : "/documents", {
-        replace: true,
-      });
+      navigate(
+        fallbackSlug ? workspaceDocumentsPath(fallbackSlug) : "/documents",
+        { replace: true },
+      );
     }
   }, [isDocumentError, navigate, fallbackSlug]);
 
@@ -180,7 +185,7 @@ function DocsLayout({ documentId }: { documentId: string }) {
 
   const handleWorkspaceChange = useCallback(
     (slug: string) => {
-      navigate(`/w/${slug}`);
+      navigate(workspaceHomePath(slug));
     },
     [navigate],
   );
@@ -236,7 +241,7 @@ function DocsLayout({ documentId }: { documentId: string }) {
             // the live selection the preview is covering.
             chat: (
               <EditingChrome previewing={previewing}>
-                <ChatPanelToggle workspaceId={documentData?.workspaceId} />
+                <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />
               </EditingChrome>
             ),
             export: (

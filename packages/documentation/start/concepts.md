@@ -12,7 +12,7 @@ Wafflebase keeps every document in a workspace, and workspace membership decides
 
 ## Workspaces
 
-A workspace is a shared space for a team's documents. Your first sign-in creates one for you, and you can belong to several. Switch between them with the workspace menu at the top of the sidebar, which also has **New workspace**.
+A workspace is a shared space for a team's documents. Your first sign-in creates one for you, and you can belong to several. Switch between them with the workspace menu at the top of the sidebar, which also has **New workspace**. A workspace opens on **Chat** the first time, and afterward on **Chat** or **Documents**, whichever you last used.
 
 Each member has one of two roles:
 

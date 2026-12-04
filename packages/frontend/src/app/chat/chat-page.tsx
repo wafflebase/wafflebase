@@ -64,6 +64,9 @@ import {
   useLeaveChannel,
   useUpdateChannel,
 } from "@/components/chat/use-chat";
+import { useWorkspaceMembersQuery } from "@/components/comments/use-workspace-members";
+import { writeLastSection } from "@/app/workspaces/last-section";
+import { workspaceDocumentsPath } from "@/app/workspaces/workspace-paths";
 import { isCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { useMarkChannelsRead } from "@/components/chat/use-read-controls";
 import { unreadChannels } from "@/components/chat/chat-cache";
@@ -147,6 +150,23 @@ export default function ChatPage() {
   const [settingsMode, setSettingsMode] = useState<ChannelSettingsMode | null>(
     null,
   );
+
+  // The workspace home sends the person back here next time.
+  useEffect(() => {
+    if (workspaceId) writeLastSection(workspaceId, "chat");
+  }, [workspaceId]);
+
+  // The intro of an empty default channel offers the ways forward: the
+  // documents list, and Settings to an owner, the only role that can create
+  // an invite link.
+  const { roles } = useWorkspaceMembersQuery(workspaceId);
+  const isOwner = !!roles?.some(
+    (m) => m.user.id === me?.id && m.role === "owner",
+  );
+  const inviteHref = isOwner
+    ? `/w/${workspaceParam}/settings#members`
+    : undefined;
+  const documentsHref = workspaceDocumentsPath(workspaceParam);
 
   // Remember the open channel, and on desktop return to it when the page is
   // opened bare — a phone opens on the list, which is its top level.
@@ -679,6 +699,8 @@ export default function ChatPage() {
                 onEditTopic={
                   menu.edit ? () => setSettingsMode("topic") : undefined
                 }
+                inviteHref={inviteHref}
+                documentsHref={documentsHref}
                 // Until the channel is known the composer says only
                 // "Message", never "Message #" with no name after it.
                 placeholder={

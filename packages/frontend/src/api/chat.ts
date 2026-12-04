@@ -561,6 +561,32 @@ export async function fetchDocumentSharedIn(
 }
 
 /**
+ * A document's most recent share in the last 14 days, among the channels
+ * the caller belongs to (docs/design/chat-first-workspace.md § Discussion
+ * signal). `seq` is the sharing message's, as a string; whether it is
+ * unread is the channel list's to say.
+ */
+export interface ChatDiscussedDocument {
+  documentId: string;
+  channelId: string;
+  sharedAt: string;
+  seq: string;
+}
+
+/** Every document recently shared in one of the caller's channels. */
+export async function fetchDocumentsDiscussed(
+  workspaceId: string,
+): Promise<ChatDiscussedDocument[]> {
+  const res = await fetchWithAuth(`${chatBase(workspaceId)}/documents/discussed`);
+  // A backend from before the signal has no such route. The chip is a
+  // hint, so it reads as nothing discussed rather than as an error.
+  if (res.status === 404) return [];
+  await assertOk(res, "Couldn't load the documents being discussed");
+  const body: { documents: ChatDiscussedDocument[] } = await res.json();
+  return body.documents;
+}
+
+/**
  * A channel's Files: each document its messages link to, once, newest share
  * first. `cursor` is the `before` of the next page, null on the last.
  */
