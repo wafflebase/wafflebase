@@ -209,7 +209,7 @@ function BoardLayout({ documentId }: { documentId: string }) {
               />
             ),
             // Withheld during a preview, like comments.
-            chat: previewing ? null : <ChatPanelToggle workspaceId={documentData?.workspaceId} />,
+            chat: previewing ? null : <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />,
             share: <ShareDialog documentId={documentId} />,
             presence: (
               <UserPresence

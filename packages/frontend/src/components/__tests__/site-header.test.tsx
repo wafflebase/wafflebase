@@ -304,6 +304,48 @@ describe('HeaderPanelToggle', () => {
       'true',
     );
   });
+
+  // The chat toggle's discussion dot (docs/design/chat-first-workspace.md):
+  // never a number, and the count badge wins when both apply.
+  const Icon = () => <svg />;
+  const renderToggle = (props: { badge?: number; notice?: string | null }) =>
+    render(
+      <TooltipProvider>
+        <HeaderPanelToggle
+          icon={Icon}
+          label="chat"
+          pressed={false}
+          onPressedChange={vi.fn()}
+          {...props}
+        />
+      </TooltipProvider>,
+    );
+
+  it('shows a notice as a dot, named in its label and tooltip', async () => {
+    const { container } = renderToggle({ notice: 'New messages in #q4-planning' });
+
+    const toggle = screen.getByRole('button', {
+      name: 'Show chat (New messages in #q4-planning)',
+    });
+    expect(container.querySelector('[data-unread-dot]')).not.toBeNull();
+    expect(toggle.textContent).toBe('');
+    await userEvent.hover(toggle);
+    expect(
+      (await screen.findAllByText('New messages in #q4-planning')).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('lets the badge win over the notice dot', () => {
+    const { container } = renderToggle({
+      badge: 3,
+      notice: 'New messages in #q4-planning',
+    });
+
+    expect(
+      screen.getByRole('button', { name: 'Show chat (3 unread)' }),
+    ).toHaveTextContent('3');
+    expect(container.querySelector('[data-unread-dot]')).toBeNull();
+  });
 });
 
 // On a phone the header row used to carry five controls of four different
@@ -376,6 +418,36 @@ describe('SiteHeader on a phone', () => {
 
     await userEvent.click(comments);
     expect(onPressedChange).toHaveBeenCalledWith(true);
+  });
+
+  it('carries the chat notice dot onto its More menu row', async () => {
+    viewport.mobile = true;
+    render(
+      <TooltipProvider>
+        <SiteHeader
+          title="Plan"
+          actions={{
+            chat: (
+              <HeaderPanelToggle
+                icon={Icon}
+                label="chat"
+                pressed={false}
+                onPressedChange={vi.fn()}
+                notice="New messages in #q4-planning"
+              />
+            ),
+          }}
+        />
+      </TooltipProvider>,
+    );
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'More document actions' }),
+    );
+    const row = await screen.findByRole('menuitemcheckbox', {
+      name: 'Chat, New messages in #q4-planning',
+    });
+    expect(row.querySelector('[data-unread-dot]')).not.toBeNull();
   });
 
   it('has no More menu on a wide viewport', () => {

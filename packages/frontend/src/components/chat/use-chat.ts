@@ -369,6 +369,13 @@ export function useSendMessage(workspaceId: string, channelId: string) {
           updatePending(queryClient, channelId, (sends) =>
             sends.filter((p) => p.clientId !== clientId),
           );
+          // A document card: the documents list's chip should name this
+          // channel now, not after its minute of staleness.
+          if (message.refs?.length) {
+            void queryClient.invalidateQueries({
+              queryKey: chatKeys.discussed(workspaceId),
+            });
+          }
           return message;
         } catch (err) {
           const failure = classifySendFailure(err);

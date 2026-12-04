@@ -99,6 +99,7 @@ import {
   isDocDrag,
 } from "./document-bulk";
 import { DateCell } from "./date-cell";
+import { DiscussionChip } from "./discussion-chip";
 import { DocumentPresenceAvatars } from "./document-presence-avatars";
 import { FolderBreadcrumb } from "./folder-breadcrumb";
 import { folderPath } from "./folder-path";
@@ -120,6 +121,7 @@ import {
   restoreDocuments,
 } from "@/api/documents";
 import { userFacingError } from "@/api/http-error";
+import { useDiscussedDocuments } from "@/components/chat/use-discussion-signal";
 import {
   createFolder,
   deleteFolder,
@@ -419,6 +421,10 @@ export function DocumentList({
   } | null>(null);
   const [miroImportOpen, setMiroImportOpen] = useState(false);
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
+
+  // Where each document is being discussed (docs/design/chat-first-workspace.md).
+  // Empty on the cross-workspace list, which has no chat to point at.
+  const discussed = useDiscussedDocuments(workspaceId);
 
   // The current workspace's real UUID. Every document in a workspace-scoped
   // list shares it — used to gate folder moves (moveFolder has no workspace
@@ -1014,6 +1020,9 @@ export function DocumentList({
                 than in their own column. Presentational only — Title still
                 sorts by its own value. */}
             <DocumentPresenceAvatars editors={doc.editors} />
+            {/* Where it is being discussed: the one signal a phone shows,
+                since the title is the column that survives there. */}
+            <DiscussionChip doc={doc} signal={discussed.get(String(doc.id))} />
           </div>
         );
       },

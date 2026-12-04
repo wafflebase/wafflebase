@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/tooltip";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { SyncStatusChip } from "@/components/sync-status/sync-status-chip";
+import { UnreadDot } from "@/components/unread-dot";
 import { userFacingError } from "@/api/http-error";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
@@ -109,6 +110,7 @@ export function HeaderPanelToggle({
   pressed,
   onPressedChange,
   badge = 0,
+  notice = null,
 }: {
   icon: ComponentType<{ size?: number; className?: string }>;
   /** What the panel holds, lower case: "comments", "version history". */
@@ -117,9 +119,16 @@ export function HeaderPanelToggle({
   onPressedChange: (pressed: boolean) => void;
   /** How much in the panel needs the reader (chat's unread); 0 shows none. */
   badge?: number;
+  /**
+   * Something new in the panel that is not counted — chat's "New messages
+   * in #q4-planning" — shown as a dot and named in the tooltip. A `badge`
+   * wins over it: one mark per toggle.
+   */
+  notice?: string | null;
 }) {
   const placement = useHeaderPlacement();
   const count = badge > 0 ? (badge > 99 ? "99+" : String(badge)) : null;
+  const dot = count ? null : notice || null;
   if (placement === "menu") {
     // A checked row rather than "Show … / Hide …": the check mark carries
     // the state, the way a menu says it.
@@ -138,6 +147,12 @@ export function HeaderPanelToggle({
             </span>
           </>
         )}
+        {dot && (
+          <>
+            <span className="sr-only">, {dot}</span>
+            <UnreadDot className="ml-auto" />
+          </>
+        )}
       </DropdownMenuCheckboxItem>
     );
   }
@@ -148,7 +163,13 @@ export function HeaderPanelToggle({
         <Toggle
           size="sm"
           className={`relative ${HEADER_CONTROL_SIZE} min-w-8 cursor-pointer border p-0`}
-          aria-label={count ? `${name} (${badge} unread)` : name}
+          aria-label={
+            count
+              ? `${name} (${badge} unread)`
+              : dot
+                ? `${name} (${dot})`
+                : name
+          }
           pressed={pressed}
           onPressedChange={onPressedChange}
         >
@@ -161,9 +182,12 @@ export function HeaderPanelToggle({
               {count}
             </span>
           )}
+          {dot && (
+            <UnreadDot className="absolute -top-0.5 -right-0.5 ring-2 ring-background" />
+          )}
         </Toggle>
       </TooltipTrigger>
-      <TooltipContent>{name}</TooltipContent>
+      <TooltipContent>{dot ?? name}</TooltipContent>
     </Tooltip>
   );
 }
