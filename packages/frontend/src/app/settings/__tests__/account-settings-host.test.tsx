@@ -42,6 +42,11 @@ function Page({ section }: { section?: SettingsSectionId }) {
     <>
       <button onClick={() => open(section)}>Open settings</button>
       <button onClick={() => navigate("/w/other")}>Go elsewhere</button>
+      <button
+        onClick={() => navigate(`${pathname}?message=m1`, { replace: true })}
+      >
+        Rewrite query
+      </button>
       <output data-testid="here">{`${pathname}${search} ${key}`}</output>
     </>
   );
@@ -142,6 +147,26 @@ describe("AccountSettingsProvider", () => {
     renderAt("/d/doc-1", undefined, { accountSettings: "dates" });
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
     expect(dialog.textContent).toContain("Date display format");
+  });
+
+  // The chat page rewrites its own `?message=` with a replace navigation
+  // while it is read, and that replace lands on the settings' entry. The
+  // settings stay open over the same page, and closing leaves the page where
+  // it is: stepping back would restore the `?message=` the page had just
+  // dropped and land the reader on that message again. Back from here then
+  // reaches the page's own previous URL, not a duplicate of this one.
+  it("stays open through a replace underneath, and closing keeps the page put", async () => {
+    renderAt("/d/doc-1");
+    await userEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    await screen.findByRole("dialog", { name: "Settings" });
+
+    screen.getByRole("button", { name: "Rewrite query", hidden: true }).click();
+    await waitFor(() => expect(window.location.search).toBe("?message=m1"));
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("button", { name: "Close settings" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(window.location.search).toBe("?message=m1");
   });
 
   it("closes when the page underneath navigates", async () => {

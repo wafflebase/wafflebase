@@ -1,4 +1,6 @@
-import { vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 const doc = vi.hoisted(() => ({ current: null as unknown }));
 
@@ -27,9 +29,32 @@ vi.mock("@/hooks/use-presence-updater", () => ({ usePresenceUpdater: () => undef
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/components/app-sidebar", () => ({ AppSidebar: () => null }));
 vi.mock("@/components/share-dialog", () => ({ ShareDialog: () => null }));
-vi.mock("@/app/board/board-export-menu", () => ({ BoardExportMenu: () => null }));
+// The export menu records what it was handed: whether the view's store
+// reached it through the header's export slot.
+vi.mock("@/app/board/board-export-menu", () => ({
+  BoardExportMenu: ({ store, inHeader }: { store: unknown; inHeader?: boolean }) => (
+    <div data-testid="export-menu">{`${store ? "store" : "no store"} ${inHeader ? "header" : "canvas"}`}</div>
+  ),
+}));
 vi.mock("@/components/user-presence", () => ({ UserPresence: () => null }));
-vi.mock("@/app/board/board-view", () => ({ BoardView: () => null }));
+// The view hands its store up once mounted, as the real one does when the
+// board document loads.
+vi.mock("@/app/board/board-view", async () => {
+  const { useEffect } = await import("react");
+  return {
+    BoardView: ({
+      onExportTargetChange,
+    }: {
+      onExportTargetChange?: (t: { store: object; editor: null } | null) => void;
+    }) => {
+      useEffect(() => {
+        onExportTargetChange?.({ store: {}, editor: null });
+        return () => onExportTargetChange?.(null);
+      }, [onExportTargetChange]);
+      return null;
+    },
+  };
+});
 // The board's comments are drawn by its collab provider from the
 // `panel={[open, setOpen]}` pair the page hands it.
 vi.mock("@/app/board/rituals/board-collab-context", async () => ({
@@ -44,7 +69,7 @@ vi.mock("@/app/board/rituals/board-comments-panel", async () => {
 });
 
 import { BoardDetail } from "@/app/board/board-detail";
-import { describeEditorChatPanel, fakeDoc } from "./harness";
+import { describeEditorChatPanel, fakeDoc, renderEditor } from "./harness";
 
 doc.current = fakeDoc();
 
@@ -54,4 +79,31 @@ describeEditorChatPanel("board", {
   element: () => <BoardDetail />,
   other: { label: "comments", testId: "comments-panel" },
   preview: true,
+});
+
+// Export sits in the header's export slot, as in Docs and Slides, so a
+// phone finds it in the More menu rather than floating on the canvas.
+describe("board export", () => {
+  const mount = () =>
+    renderEditor({ route: "/b/:id", url: "/b/board-1", element: <BoardDetail /> });
+
+  it("puts the menu in the header's export slot with the view's store", async () => {
+    mount();
+    const slot = await screen.findByTestId("slot-export");
+    await waitFor(() =>
+      expect(within(slot).getByTestId("export-menu").textContent).toBe("store header"),
+    );
+  });
+
+  // It would export the live board, not the revision on screen.
+  it("withholds the menu while a revision preview is open", async () => {
+    mount();
+    await screen.findByTestId("slot-export");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Show version history" }),
+    );
+    await userEvent.click(await screen.findByText("Preview revision"));
+    await screen.findByTestId("revision-preview");
+    await waitFor(() => expect(screen.queryByTestId("export-menu")).toBeNull());
+  });
 });

@@ -27,6 +27,26 @@ describe("redactCapabilityTokens", () => {
     expect(redactCapabilityTokens(input)).toBe(expected);
   });
 
+  it("redacts a capability path carried in returnTo", () => {
+    const out = redactCapabilityTokens(
+      `https://wafflebase.io/login?returnTo=${encodeURIComponent("/invite/abc123?x=1")}`,
+    );
+    expect(out).not.toContain("abc123");
+    expect(new URL(out).searchParams.get("returnTo")).toBe(
+      "/invite/__redacted__?x=1",
+    );
+  });
+
+  it("leaves an ordinary returnTo alone", () => {
+    const url = `https://wafflebase.io/login?returnTo=${encodeURIComponent("/w/jiyu")}`;
+    expect(redactCapabilityTokens(url)).toBe(url);
+  });
+
+  it("redacts a returnTo inside free text", () => {
+    const text = `failed at /login?returnTo=${encodeURIComponent("/invite/abc123")}`;
+    expect(redactUrlsInText(text)).not.toContain("abc123");
+  });
+
   it("leaves an ordinary workspace URL alone", () => {
     // The URL from Sentry WAFFLEBASE-2. A workspace id is not a capability,
     // and over-redacting would cost the one field that says where the failure

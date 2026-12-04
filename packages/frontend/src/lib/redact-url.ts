@@ -70,9 +70,16 @@ export function redactCapabilityTokens(url: string): string {
   }
   parsed.pathname = segments.join("/");
 
-  for (const [name] of [...parsed.searchParams]) {
+  for (const [name, value] of [...parsed.searchParams]) {
     if (CAPABILITY_PARAMS.includes(name.toLowerCase())) {
       parsed.searchParams.set(name, PLACEHOLDER);
+    } else if (value.startsWith("/") && !value.startsWith("//")) {
+      // A path carried as a value holds the same capability as the path
+      // itself: sign-in lands an invite or template link through
+      // `/login?returnTo=/invite/<token>`. Each nesting level is a strictly
+      // shorter string, so the recursion ends.
+      const nested = redactCapabilityTokens(value);
+      if (nested !== value) parsed.searchParams.set(name, nested);
     }
   }
 
