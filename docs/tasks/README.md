@@ -18,6 +18,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
+| chat first workspace (2026-12-04) | [20261204-chat-first-workspace-todo.md](./active/20261204-chat-first-workspace-todo.md) | [20261204-chat-first-workspace-lessons.md](./active/20261204-chat-first-workspace-lessons.md) |
 | release v0.6.22 (2026-12-04) | [20261204-release-v0.6.22-todo.md](./active/20261204-release-v0.6.22-todo.md) | [20261204-release-v0.6.22-lessons.md](./active/20261204-release-v0.6.22-lessons.md) |
 | app store review fixes (2026-12-03) | [20261203-app-store-review-fixes-todo.md](./active/20261203-app-store-review-fixes-todo.md) | [20261203-app-store-review-fixes-lessons.md](./active/20261203-app-store-review-fixes-lessons.md) |
 | chat presence impl (2026-12-03) | [20261203-chat-presence-impl-todo.md](./active/20261203-chat-presence-impl-todo.md) | [20261203-chat-presence-impl-lessons.md](./active/20261203-chat-presence-impl-lessons.md) |
@@ -72,4 +73,4 @@ Track task-specific plan/review and lessons files using the active/archive layou
 - Archived task count: 693
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: release v0.6.22 (2026-12-04)
+Latest active task: chat first workspace (2026-12-04)
