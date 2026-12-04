@@ -9,6 +9,8 @@
  * so a forgotten bubble never sticks to a cursor.
  */
 
+import { BUBBLE_RADIUS, OVERLAY_SHADOW } from "./board-overlay-style";
+
 export const CHAT_FADE_MS = 4000;
 export const CHAT_MAX_LENGTH = 140;
 
@@ -38,21 +40,32 @@ export function createCursorChat(deps: CursorChatDeps): CursorChat {
     deps.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
   const fadeMs = deps.fadeMs ?? CHAT_FADE_MS;
 
+  // Chrome, not plane content: the inverted ink of a tooltip (foreground
+  // fill, background text), so it follows the app theme like the rest of
+  // the overlays. Peers see the message in the sender's own colour
+  // (`board-peer-layer.ts`).
   const bubble = document.createElement("div");
   bubble.dataset.boardCursorChat = "";
   bubble.style.cssText = [
     "position:absolute", "left:0", "top:0", "z-index:6", "display:none",
-    "padding:4px 8px", "border-radius:4px 12px 12px 12px",
-    "background:#1f2937", "box-shadow:0 2px 8px rgb(0 0 0 / 0.25)",
+    "padding:4px 8px", `border-radius:${BUBBLE_RADIUS}`,
+    "background:var(--foreground, oklch(0.141 0.005 285.823))",
+    `box-shadow:${OVERLAY_SHADOW}`,
   ].join(";");
   const input = document.createElement("input");
   input.type = "text";
   input.maxLength = CHAT_MAX_LENGTH;
   input.placeholder = "Say something";
   input.setAttribute("aria-label", "Cursor chat");
+  // 16px on a coarse pointer: iOS zooms the page into any focused input
+  // set smaller. Inline styles cannot carry the media query, so ask once.
+  const coarse =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches;
   input.style.cssText = [
-    "background:transparent", "border:0", "outline:none", "color:#fff",
-    "font:13px/1.35 system-ui,-apple-system,sans-serif", "width:200px",
+    "background:transparent", "border:0", "outline:none",
+    "color:var(--background, oklch(1 0 0))",
+    `font:${coarse ? 16 : 13}px/1.35 system-ui,-apple-system,sans-serif`, "width:200px",
   ].join(";");
   bubble.appendChild(input);
   deps.container.appendChild(bubble);

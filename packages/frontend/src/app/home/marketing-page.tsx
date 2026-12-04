@@ -4,6 +4,7 @@ import { fetchWorkspaces } from "@/api/workspaces";
 import { NavBar } from "./nav-bar";
 import { Footer } from "./footer";
 import { useBrandFonts } from "@/lib/brand-fonts";
+import { useBrandGround } from "./brand-ground";
 import { workspaceHomePath } from "@/app/workspaces/workspace-paths";
 
 /**
@@ -33,6 +34,7 @@ export function MarketingPage({
   signInTo?: string;
 }) {
   useBrandFonts();
+  useBrandGround();
   const me = useQuery({
     queryKey: ["me-optional"],
     queryFn: fetchMeOptional,

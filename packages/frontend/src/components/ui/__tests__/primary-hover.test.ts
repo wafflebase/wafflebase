@@ -17,4 +17,15 @@ describe("primary hover", () => {
     expect(classes).toContain("hover:bg-primary-hover");
     expect(classes).not.toMatch(/hover:bg-primary\/\d+/);
   });
+
+  // The same press-darker rule holds for the destructive fill in light mode.
+  it.each([
+    ["Button", buttonVariants({ variant: "destructive" })],
+    ["Badge", badgeVariants({ variant: "destructive" })],
+  ])("darkens the destructive %s instead of fading it", (_, classes) => {
+    expect(classes).toContain(
+      "hover:bg-[color-mix(in_oklab,var(--destructive),black_12%)]",
+    );
+    expect(classes).not.toMatch(/(^|\s)(\[a&\]:)?hover:bg-destructive\/\d+/);
+  });
 });

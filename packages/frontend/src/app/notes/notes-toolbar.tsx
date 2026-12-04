@@ -379,7 +379,7 @@ function MobileOverflowMenu({
         </ToolbarButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        align="start"
+        align="end"
         // Radix returns focus to the trigger when the menu closes, which on a
         // phone means the caret leaves the document and the soft keyboard
         // drops — right after the user asked for a formatting change they
@@ -402,7 +402,7 @@ function MobileOverflowMenu({
           Strikethrough
         </DropdownMenuCheckboxItem>
         <DropdownMenuSeparator />
-        <DropdownMenuLabel>Lists</DropdownMenuLabel>
+        <DropdownMenuLabel inset>Lists</DropdownMenuLabel>
         <DropdownMenuCheckboxItem
           checked={formats.list === "bullet"}
           onCheckedChange={() => editor.toggleBulletList()}
@@ -428,6 +428,7 @@ function MobileOverflowMenu({
           Checkbox
         </DropdownMenuCheckboxItem>
         <DropdownMenuItem
+          inset
           disabled={!formats.canIndent}
           onClick={() => editor.indentList()}
           className="gap-2"
@@ -436,6 +437,7 @@ function MobileOverflowMenu({
           Indent
         </DropdownMenuItem>
         <DropdownMenuItem
+          inset
           disabled={!formats.canOutdent}
           onClick={() => editor.outdentList()}
           className="gap-2"
@@ -445,7 +447,7 @@ function MobileOverflowMenu({
         </DropdownMenuItem>
 
         <DropdownMenuSeparator />
-        <DropdownMenuLabel>Insert</DropdownMenuLabel>
+        <DropdownMenuLabel inset>Insert</DropdownMenuLabel>
         <DropdownMenuCheckboxItem
           checked={formats.link}
           onCheckedChange={() => editor.toggleLink()}
@@ -455,6 +457,7 @@ function MobileOverflowMenu({
           Link
         </DropdownMenuCheckboxItem>
         <DropdownMenuItem
+          inset
           onClick={() => editor.toggleQuote()}
           className="gap-2"
         >
@@ -462,6 +465,7 @@ function MobileOverflowMenu({
           Quote
         </DropdownMenuItem>
         <DropdownMenuItem
+          inset
           onClick={() => editor.insertCodeBlock()}
           className="gap-2"
         >
@@ -469,6 +473,7 @@ function MobileOverflowMenu({
           Code block
         </DropdownMenuItem>
         <DropdownMenuItem
+          inset
           onClick={() => editor.insertFoldout()}
           className="gap-2"
         >
@@ -476,6 +481,7 @@ function MobileOverflowMenu({
           Foldout
         </DropdownMenuItem>
         <DropdownMenuItem
+          inset
           onClick={() => editor.insertTable(3, 3)}
           className="gap-2"
         >
@@ -483,7 +489,7 @@ function MobileOverflowMenu({
           Table (3×3)
         </DropdownMenuItem>
         {editor.canInsertImage() && (
-          <DropdownMenuItem onClick={onPickImage} className="gap-2">
+          <DropdownMenuItem inset onClick={onPickImage} className="gap-2">
             <IconPhoto size={16} />
             Image
           </DropdownMenuItem>
@@ -633,8 +639,8 @@ export function NotesToolbar({
 
           {/* Eighteen controls do not fit a phone: there only undo/redo,
               the heading menu and the inline formats stay in the strip, and
-              the rest moves into the overflow menu pinned beside the view
-              toggle below. */}
+              the rest moves into the overflow menu pinned at the far right
+              below. */}
           {!isMobile && (
             <>
               {/* List group: the three kinds are toggles (pressed when every
@@ -719,15 +725,6 @@ export function NotesToolbar({
       )}
 
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
-        {isMobile && canFormat && editor && (
-          <>
-            <MobileOverflowMenu
-              editor={editor}
-              formats={formats}
-              onPickImage={() => imageInputRef.current?.click()}
-            />
-          </>
-        )}
         {isMobile ? (
           // Split is not offered on a phone (a fixed two-pane split is ~187px
           // a pane at 375px; both mounting routes demote a stored `both` to
@@ -815,6 +812,16 @@ export function NotesToolbar({
             </DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        {/* Last, at the far right edge, where the Docs, Sheets and Slides
+            phone toolbars pin their ⋮ too: mid-strip, ahead of Preview and
+            Editor settings, it was the one editor whose ⋮ moved. */}
+        {isMobile && canFormat && editor && (
+          <MobileOverflowMenu
+            editor={editor}
+            formats={formats}
+            onPickImage={() => imageInputRef.current?.click()}
+          />
+        )}
       </div>
     </Toolbar>
   );

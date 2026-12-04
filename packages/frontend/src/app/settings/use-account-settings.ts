@@ -5,8 +5,9 @@ import type { SettingsSectionId } from "./settings-sections";
 /**
  * Opens the account settings over the current page.
  *
- * The open state lives in memory, not in the URL. Every router navigation
- * mints a new `location.key`, and the chat anchors key on it on purpose
+ * The open state lives in a history entry's state (so Back closes it), not
+ * in the URL. Every router navigation mints a new `location.key`, and the
+ * chat anchors key on it on purpose
  * (`useAnchorParam`, the chat page's `targetKey`: following the same card
  * twice must land twice), so a `?settings=` push or replace would re-land a
  * `?at=` anchor and pull the user's cursor or focus back each time the

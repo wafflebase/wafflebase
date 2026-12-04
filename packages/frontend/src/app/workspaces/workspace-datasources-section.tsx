@@ -29,6 +29,7 @@ import { deleteDataSource, testDataSourceConnection } from "@/api/datasources";
 import { DataSourceDialog } from "@/components/datasource-dialog";
 import { DataSourceEditDialog } from "@/components/datasource-edit-dialog";
 import type { DataSource } from "@/types/datasource";
+import { SettingsEmptyState, SettingsSectionHeader } from "./settings-section";
 
 /** The `id` the settings page scrolls to for `#datasources`. */
 export const DATASOURCES_SECTION_ID = "datasources";
@@ -111,28 +112,25 @@ export function WorkspaceDataSourcesSection({
   };
 
   return (
-    <section id={DATASOURCES_SECTION_ID} className="scroll-mt-4 space-y-2">
-      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold">Data sources</h2>
-          <p className="text-sm text-muted-foreground">
-            Database connections that SQL tabs in this workspace read from.
-            Any member can use them; passwords are never shown again.
-          </p>
-        </div>
-        {/* Outline, never primary: the page's main action is "Create invite
-            link" for an owner and "Create API key" for a member (DESIGN.md,
-            the One Accent Rule). */}
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setShowCreate(true)}
-          className="flex shrink-0 items-center gap-2"
-        >
-          <Plus className="h-4 w-4" />
-          New data source
-        </Button>
-      </div>
+    <section id={DATASOURCES_SECTION_ID} className="scroll-mt-16 space-y-3">
+      <SettingsSectionHeader
+        title="Data sources"
+        description="Database connections that SQL tabs in this workspace read from. Any member can use them; passwords are never shown again."
+        action={
+          // Outline, never primary: the page's main action is "Create
+          // invite link" for an owner and "Create API key" for a member
+          // (DESIGN.md, the One Accent Rule).
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setShowCreate(true)}
+            className="flex shrink-0 items-center gap-2"
+          >
+            <Plus className="h-4 w-4" />
+            New data source
+          </Button>
+        }
+      />
 
       {/* A failed background refetch keeps the rows already on screen; the
           error state is only for a list that never loaded. */}
@@ -214,7 +212,9 @@ export function WorkspaceDataSourcesSection({
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-muted-foreground">No data sources.</p>
+        <SettingsEmptyState>
+          No data sources yet. Add one to query it from a SQL tab.
+        </SettingsEmptyState>
       )}
 
       <DataSourceDialog

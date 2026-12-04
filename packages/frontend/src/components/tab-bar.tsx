@@ -102,6 +102,8 @@ function SortableTab({
       style={style}
       className={cn(
         "shrink-0 flex items-center gap-1.5 px-3 py-1 text-sm whitespace-nowrap rounded-t border-b-2 cursor-pointer select-none",
+        // A fingertip gets the full 44px strip (see the bar below).
+        "pointer-coarse:h-full",
         "hover:bg-muted/50 transition-colors",
         isActive
           ? "border-primary bg-background text-foreground font-medium"
@@ -263,7 +265,10 @@ export function TabBar({
   );
 
   return (
-    <div className="overflow-x-auto border-t bg-muted/30 px-1 h-9 shrink-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    // 36px for a cursor; on a coarse pointer 44px inside the 1px top rule,
+    // so the tabs, "+" and the tab-type chevron are all fingertip targets
+    // (DESIGN.md: 44px floor).
+    <div className="overflow-x-auto border-t bg-muted/30 px-1 h-9 pointer-coarse:h-[45px] shrink-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <div className="flex h-full items-center w-max">
         <div
           role="tablist"
@@ -283,7 +288,7 @@ export function TabBar({
               {tabs.map((tab, index) => (
                 <ContextMenu key={tab.id}>
                   <ContextMenuTrigger asChild>
-                    <div role="presentation">
+                    <div role="presentation" className="flex h-full items-center">
                       <SortableTab
                         tab={tab}
                         isActive={tab.id === activeTabId}
@@ -359,7 +364,7 @@ export function TabBar({
           type="button"
           aria-label="Add sheet"
           title="Add sheet"
-          className="shrink-0 flex items-center justify-center size-7 ml-1 rounded hover:bg-muted/50 text-muted-foreground cursor-pointer"
+          className="shrink-0 flex items-center justify-center size-7 pointer-coarse:size-11 ml-1 rounded hover:bg-muted/50 text-muted-foreground cursor-pointer"
           onClick={() => onAddTab("sheet")}
         >
           <IconPlus className="size-4" />
@@ -370,7 +375,7 @@ export function TabBar({
               type="button"
               aria-label="More tab types"
               title="More tab types"
-              className="shrink-0 flex items-center justify-center w-5 h-7 rounded hover:bg-muted/50 text-muted-foreground cursor-pointer"
+              className="shrink-0 flex items-center justify-center w-5 h-7 pointer-coarse:size-11 rounded hover:bg-muted/50 text-muted-foreground cursor-pointer"
             >
               <IconChevronDown className="size-3.5" />
             </button>

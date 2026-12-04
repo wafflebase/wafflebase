@@ -117,4 +117,15 @@ describe("NavUser", () => {
     expect(screen.queryByRole("menuitemcheckbox", { name: /Dark mode/ })).toBeNull();
     expect(screen.queryByText("Dark mode")).toBeNull();
   });
+
+  // Butter (`sidebar-accent`) marks the chosen page; an open menu showing it
+  // too read as a second chosen row. Open is the hover wash.
+  it("washes the open trigger as hover, not as selected", () => {
+    renderAt("/w/team");
+    const trigger = screen.getByRole("button", { name: /Ada/ });
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+    expect(trigger.getAttribute("data-state")).toBe("open");
+    expect(trigger.className).toContain("data-[state=open]:bg-sidebar-hover");
+    expect(trigger.className).not.toContain("data-[state=open]:bg-sidebar-accent");
+  });
 });

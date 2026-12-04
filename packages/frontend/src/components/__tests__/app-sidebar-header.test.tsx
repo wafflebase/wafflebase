@@ -7,6 +7,7 @@
 
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SidebarProvider } from "@/components/ui/sidebar";
@@ -78,6 +79,19 @@ describe("AppSidebar header", () => {
     expect(header.querySelector("svg.fill-sidebar-mark")).toBeNull();
     expect(header.querySelector('a[href="/"]')).toBeNull();
     expect(header.textContent).not.toContain("Wafflebase");
+  });
+
+  // A `bg-accent` wash marked the current workspace, the same wash the
+  // menu paints on the focused row; a check in a shared leading slot says
+  // "current" and keeps every name in one column.
+  it("checks the current workspace in the switcher", async () => {
+    await renderSidebar([solo, team], team);
+    await userEvent.click(screen.getByRole("button", { name: /Team/ }));
+    const current = await screen.findByRole("menuitem", { name: /Team/ });
+    expect(current.querySelector('[aria-label="Current workspace"]')).not.toBeNull();
+    const other = screen.getByRole("menuitem", { name: "Solo" });
+    expect(other.querySelector('[aria-label="Current workspace"]')).toBeNull();
+    expect(current.className.split(" ")).not.toContain("bg-accent");
   });
 
   it("shows the brand row while there is no switcher", async () => {

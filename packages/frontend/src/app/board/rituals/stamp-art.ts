@@ -1,3 +1,4 @@
+import { palette } from "@wafflebase/core/tokens";
 import { getPeerCursorColor } from "@wafflebase/sheets";
 import type { BoardStampKind } from "./types";
 
@@ -7,7 +8,8 @@ import type { BoardStampKind } from "./types";
  * platform and blended into whatever it sat on.
  *
  * Icons are lucide's (ISC; already a dependency through `lucide-react`),
- * on its 24×24 grid. `fill` paths are filled as well as stroked.
+ * on its 24×24 grid. `fill` paths are filled as well as stroked. Disc
+ * colours come from `palette.stamps` (`@wafflebase/core/tokens`).
  */
 export interface StampArt {
   color: string;
@@ -30,7 +32,7 @@ export function stampIconRatio(kind: BoardStampKind): number {
 
 export const STAMP_ART: Readonly<Record<BoardStampKind, StampArt>> = {
   plus1: {
-    color: "#2F80ED",
+    color: palette.stamps.plus1,
     scale: 0.84,
     paths: [
       { d: "M7 10v12" },
@@ -40,7 +42,7 @@ export const STAMP_ART: Readonly<Record<BoardStampKind, StampArt>> = {
     ],
   },
   heart: {
-    color: "#E8457C",
+    color: palette.stamps.heart,
     scale: 0.9,
     paths: [
       {
@@ -50,7 +52,7 @@ export const STAMP_ART: Readonly<Record<BoardStampKind, StampArt>> = {
     ],
   },
   star: {
-    color: "#F2A516",
+    color: palette.stamps.star,
     scale: 0.92,
     paths: [
       {
@@ -60,15 +62,15 @@ export const STAMP_ART: Readonly<Record<BoardStampKind, StampArt>> = {
     ],
   },
   question: {
-    color: "#8B5CF6",
+    color: palette.stamps.question,
     paths: [{ d: "M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" }, { d: "M12 17h.01" }],
   },
   check: {
-    color: "#1F9D61",
+    color: palette.stamps.check,
     paths: [{ d: "M20 6 9 17l-5-5" }],
   },
   cross: {
-    color: "#E5484D",
+    color: palette.stamps.cross,
     paths: [{ d: "M18 6 6 18" }, { d: "m6 6 12 12" }],
   },
 };

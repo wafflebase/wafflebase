@@ -2,6 +2,8 @@ import { User } from "@/types/users";
 import { toast } from "sonner";
 import { createSingleFlightRunner } from "./single-flight";
 import { unregisterCurrentPushDevice } from "@/lib/apns-token";
+import { isPrivatePath } from "@/lib/private-path";
+import { loginPathFor } from "@/app/login/login-path";
 
 export class AuthExpiredError extends Error {
   constructor() {
@@ -95,6 +97,22 @@ function redirectTo(path: string) {
     isRedirecting = false;
   }, REDIRECT_LATCH_MS);
   window.location.href = path;
+}
+
+/**
+ * Where a lapsed session sends the visitor. A cold load of a signed-in route
+ * (an invite link, a document) reaches this 401 before `PrivateRoute` can
+ * redirect, and this full navigation wins, so it carries the route along as
+ * `returnTo` or the invite token is lost at sign-in. The router basename is
+ * stripped: `returnTo` is a router path.
+ */
+function expiredLoginPath(): string {
+  const { pathname, search, hash } = window.location;
+  if (!isPrivatePath(pathname)) return "/login";
+  const base = (import.meta.env.VITE_FRONTEND_BASENAME ?? "").replace(/\/+$/, "");
+  const path =
+    base && pathname.startsWith(base) ? pathname.slice(base.length) : pathname;
+  return loginPathFor({ pathname: path || "/", search, hash });
 }
 
 const refreshSession = createSingleFlightRunner(async (): Promise<boolean> => {
@@ -270,7 +288,7 @@ export async function fetchWithAuth(
       showSuccessToast: false,
       suppressFailure: true,
     });
-    redirectTo("/login");
+    redirectTo(expiredLoginPath());
     throw new AuthExpiredError();
   }
 

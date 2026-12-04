@@ -10,6 +10,7 @@ import {
   IconLink,
   IconListSearch,
   IconLock,
+  IconMessagePlus,
   IconPencil,
   IconPlus,
   IconSearch,
@@ -210,15 +211,20 @@ export function ChannelList({
           className="mt-4"
         >
           {!isLoading && !isError && directMessages.length === 0 ? (
-            <Placeholder>
+            // A row like "Browse channels", not placeholder text: an
+            // underline-on-hover link in muted grey read as dead copy.
+            <li>
               <button
                 type="button"
                 onClick={onNewMessage}
-                className="rounded-sm text-left underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
               >
-                Message someone
+                <IconMessagePlus aria-hidden className="size-4 shrink-0" />
+                <span className="min-w-0 flex-1 truncate text-left">
+                  Message someone
+                </span>
               </button>
-            </Placeholder>
+            </li>
           ) : (
             directMessages.map((c) => (
               <ChannelRow
@@ -276,7 +282,7 @@ function JumpTo({
         type="button"
         onClick={onJumpTo}
         aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
-        className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md border border-input-border px-2 text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
+        className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md border border-input-border px-2 text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
       >
         <IconSearch aria-hidden className="size-4 shrink-0" />
         <span className="min-w-0 flex-1 truncate text-left">Jump to…</span>
@@ -291,7 +297,7 @@ function JumpTo({
         <Button
           variant="ghost"
           size="icon"
-          className="size-8 shrink-0 text-muted-foreground pointer-coarse:hidden"
+          className="size-9 shrink-0 text-muted-foreground pointer-coarse:hidden"
           aria-label="Keyboard shortcuts"
           title={`Keyboard shortcuts (${formatChatCombo("Mod+/", isMac)})`}
           onClick={onShowShortcuts}

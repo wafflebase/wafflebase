@@ -38,13 +38,19 @@ export function AwayMenuItem() {
       disabled={toggle.isPending}
       className="cursor-pointer items-start"
     >
+      {/* The dot sits in the 16px icon slot the other items' icons use,
+          one line tall, so its label lines up with theirs. */}
       <span
         aria-hidden
-        className={cn(
-          "mt-1 size-2 shrink-0 rounded-full",
-          away ? "border-2 border-muted-foreground" : "bg-success",
-        )}
-      />
+        className="flex h-5 w-4 shrink-0 items-center justify-center"
+      >
+        <span
+          className={cn(
+            "size-2 rounded-full",
+            away ? "border-2 border-muted-foreground" : "bg-success",
+          )}
+        />
+      </span>
       <span className="grid gap-0.5">
         <span>
           {away ? "Away" : "Active"}

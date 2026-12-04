@@ -1,15 +1,19 @@
 /**
  * The account settings open over the current page from the account menu,
- * held in memory rather than in the URL: a router navigation would mint a
- * new `location.key` and re-land the chat `?at=` anchors under it. These
- * pin that opening and closing leave the location alone, and that a
- * navigation underneath closes the settings.
+ * held in a history entry's state rather than in the URL: a router
+ * navigation would mint a new `location.key` and re-land the chat `?at=`
+ * anchors under it. These pin that opening and closing leave the location
+ * alone, that Back closes the settings and closing consumes their entry,
+ * and that a navigation underneath closes them.
+ *
+ * `BrowserRouter`, not `MemoryRouter`: the entry lives in `window.history`.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
+  BrowserRouter,
   MemoryRouter,
   Route,
   Routes,
@@ -38,24 +42,35 @@ function Page({ section }: { section?: SettingsSectionId }) {
     <>
       <button onClick={() => open(section)}>Open settings</button>
       <button onClick={() => navigate("/w/other")}>Go elsewhere</button>
+      <button
+        onClick={() => navigate(`${pathname}?message=m1`, { replace: true })}
+      >
+        Rewrite query
+      </button>
       <output data-testid="here">{`${pathname}${search} ${key}`}</output>
     </>
   );
 }
 
-function renderAt(path: string, section?: SettingsSectionId) {
+function renderAt(path: string, section?: SettingsSectionId, state?: object) {
+  window.history.replaceState(state ?? null, "", path);
   render(
-    <MemoryRouter initialEntries={[path]}>
+    <BrowserRouter>
       <AccountSettingsProvider>
         <Routes>
           <Route path="*" element={<Page section={section} />} />
         </Routes>
       </AccountSettingsProvider>
-    </MemoryRouter>,
+    </BrowserRouter>,
   );
 }
 
 const here = () => screen.getByTestId("here").textContent;
+const marked = () =>
+  (window.history.state as Record<string, unknown> | null)?.accountSettings;
+
+// jsdom shares one history across the file; start each test on a clean entry.
+beforeEach(() => window.history.replaceState(null, "", "/"));
 
 describe("AccountSettingsProvider", () => {
   it("stays closed until asked", () => {
@@ -92,6 +107,66 @@ describe("AccountSettingsProvider", () => {
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(here()).toBe(before);
+  });
+
+  // A phone's dialog fills the screen; the system Back is the way out.
+  it("closes on Back and stays on the page", async () => {
+    renderAt("/d/doc-1?at=abc");
+    const before = here();
+
+    await userEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    await screen.findByRole("dialog", { name: "Settings" });
+    expect(marked()).toBe("default");
+    expect(window.location.pathname + window.location.search).toBe(
+      "/d/doc-1?at=abc",
+    );
+
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(here()).toBe(before);
+  });
+
+  // Otherwise the next Back would land on the settings' entry and appear
+  // to do nothing.
+  it("consumes its history entry when closed with the close button", async () => {
+    renderAt("/d/doc-1");
+    await userEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    await screen.findByRole("dialog", { name: "Settings" });
+    expect(marked()).toBe("default");
+
+    await userEvent.click(screen.getByRole("tab", { name: "Privacy" }));
+    expect(marked()).toBe("privacy");
+
+    await userEvent.click(screen.getByRole("button", { name: "Close settings" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(marked()).toBeUndefined());
+  });
+
+  // A reload keeps the history entry, and with it the open category.
+  it("reopens from its history entry", async () => {
+    renderAt("/d/doc-1", undefined, { accountSettings: "dates" });
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    expect(dialog.textContent).toContain("Date display format");
+  });
+
+  // The chat page rewrites its own `?message=` with a replace navigation
+  // while it is read, and that replace lands on the settings' entry. The
+  // settings stay open over the same page, and closing leaves the page where
+  // it is: stepping back would restore the `?message=` the page had just
+  // dropped and land the reader on that message again. Back from here then
+  // reaches the page's own previous URL, not a duplicate of this one.
+  it("stays open through a replace underneath, and closing keeps the page put", async () => {
+    renderAt("/d/doc-1");
+    await userEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    await screen.findByRole("dialog", { name: "Settings" });
+
+    screen.getByRole("button", { name: "Rewrite query", hidden: true }).click();
+    await waitFor(() => expect(window.location.search).toBe("?message=m1"));
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("button", { name: "Close settings" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(window.location.search).toBe("?message=m1");
   });
 
   it("closes when the page underneath navigates", async () => {

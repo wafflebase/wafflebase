@@ -52,10 +52,11 @@ export function NotificationList({ onNavigate }: Props) {
   }
 
   return (
-    <div className="flex max-h-[26rem] w-80 flex-col">
+    <div className="flex max-h-[26rem] w-full flex-col">
       {/* A fixed height, so the row does not shrink when the action leaves —
-          and `shrink-0`, or an overflowing list squeezes it below `h-11`. */}
-      <div className="flex h-11 shrink-0 items-center justify-between border-b px-3">
+          and `shrink-0`, or an overflowing list squeezes it below `h-11`.
+          A touch screen grows it to hold the 44px action and its rule. */}
+      <div className="flex h-11 shrink-0 items-center justify-between border-b px-3 pointer-coarse:h-12">
         <span className="text-sm font-medium">Notifications</span>
         {/* Absent rather than disabled when there is nothing to mark: a
             greyed-out action in an empty inbox reads as broken, and an
@@ -64,7 +65,7 @@ export function NotificationList({ onNavigate }: Props) {
           <Button
             variant="ghost"
             size="sm"
-            className="h-7 px-2 text-xs"
+            className="h-7 px-2"
             disabled={markRead.isPending}
             onClick={() => markRead.mutate(undefined)}
           >

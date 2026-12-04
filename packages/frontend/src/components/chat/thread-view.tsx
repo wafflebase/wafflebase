@@ -352,7 +352,9 @@ export function ThreadView({
         {arrival}
       </span>
       {joinToReply && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        // Plain padding: the host already clears the home indicator (see
+        // the composer note in `Conversation`).
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3">
           <p className="text-sm text-muted-foreground">
             Join #{channel.name} to reply.
           </p>
@@ -378,7 +380,7 @@ export function ThreadView({
         // No rule above: the composer draws its own box.
         <div
           ref={composerRef}
-          className="px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+          className="px-4 py-3"
         >
           <TypingIndicator
             workspaceId={workspaceId}

@@ -55,7 +55,7 @@ export function ChannelMembersButton({
         <Button
           variant="ghost"
           size="sm"
-          className="shrink-0 gap-1 px-2 text-muted-foreground tabular-nums pointer-coarse:min-h-11"
+          className="shrink-0 gap-1 px-2 tabular-nums pointer-coarse:min-h-11 pointer-coarse:min-w-11"
           aria-label={label}
           onClick={onClick}
         >

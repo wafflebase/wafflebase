@@ -22,6 +22,13 @@ export const BOARD_PLANE_THEME = "light" as const;
 export const BOARD_PLANE_BACKGROUND = defaultLight.colors.background;
 
 /**
+ * Default text on the plane: the deck theme's text colour. DOM editors laid
+ * over the plane (a section title being renamed) take it, not the app's
+ * `--foreground`, which goes near-white in dark mode.
+ */
+export const BOARD_PLANE_INK = defaultLight.colors.text;
+
+/**
  * The plane's fill while the APP is in dark mode: the same light plane,
  * dimmed. A full-white plane inside dark chrome glared; a dark plane would
  * break the rule above. A neutral grey takes half the light out and keeps

@@ -224,7 +224,7 @@ export function GradientEditor({ value, theme, recentColors, onChange }: Gradien
           <input
             type="number"
             aria-label="Angle"
-            className="w-12 rounded border border-border px-1 text-right"
+            className="w-12 rounded border border-input-border px-1 text-right text-base md:text-xs"
             value={angleDraft ?? String(angleDeg)}
             onChange={(e) => setAngleDraft(e.target.value)}
             onBlur={(e) => {
@@ -245,7 +245,7 @@ export function GradientEditor({ value, theme, recentColors, onChange }: Gradien
           aria-label="Stop position"
           min={0}
           max={100}
-          className="w-12 rounded border border-border px-1 text-right"
+          className="w-12 rounded border border-input-border px-1 text-right text-base md:text-xs"
           value={cur ? Math.round(cur.pos * 100) : 0}
           onChange={(e) => {
             const pos = Math.max(0, Math.min(1, parseFloat(e.target.value) / 100));

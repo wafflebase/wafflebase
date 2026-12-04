@@ -82,6 +82,8 @@ describe("TrashPage", () => {
     expect(await screen.findByText("Trash is empty")).toBeTruthy();
     expect(fetchTrash).toHaveBeenCalledWith("team");
     expect(document.body.textContent).not.toMatch(/\d+\s*days|automatically/i);
+    // Nothing to label: no lone Title / Deleted header row over the state.
+    expect(screen.queryByRole("table")).toBeNull();
   });
 
   it("restores a document", async () => {

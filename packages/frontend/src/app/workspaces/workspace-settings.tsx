@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useId, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -56,27 +56,32 @@ import { BotsSection } from "./bots/bots-section";
 import { BOTS_SECTION_ID } from "./bots/bot-status";
 import { CLI_DEFAULT_SERVER, apiServer } from "./cli-server";
 import { workspaceHomePath } from "@/app/workspaces/workspace-paths";
+import { SectionIndex, type IndexedSection } from "./section-index";
+import { SettingsEmptyState, SettingsSectionHeader } from "./settings-section";
 
+const GENERAL_SECTION_ID = "general";
 const MEMBERS_SECTION_ID = "members";
 const API_KEYS_SECTION_ID = "api-keys";
+const DANGER_SECTION_ID = "danger-zone";
 
-/** Sections the page scrolls to when the URL's hash names one. */
-const ANCHORED_SECTIONS = [
-  MEMBERS_SECTION_ID,
-  API_KEYS_SECTION_ID,
-  BOTS_SECTION_ID,
-  DATASOURCES_SECTION_ID,
-  WEBHOOKS_SECTION_ID,
-];
-
-/** The index at the top of the page: the long, list-shaped sections. */
-const SECTION_INDEX = [
+/**
+ * The index pinned at the top of the page, in page order. Every section a
+ * member sees, so the strip can always mark where they are; Invites rides
+ * under Members, and the danger zone is listed only for an owner, who is
+ * the only one shown it.
+ */
+const SECTION_INDEX: IndexedSection[] = [
+  { id: GENERAL_SECTION_ID, label: "General" },
   { id: MEMBERS_SECTION_ID, label: "Members" },
   { id: API_KEYS_SECTION_ID, label: "API keys" },
   { id: BOTS_SECTION_ID, label: "Bots" },
   { id: DATASOURCES_SECTION_ID, label: "Data sources" },
   { id: WEBHOOKS_SECTION_ID, label: "Webhooks" },
 ];
+const DANGER_INDEX: IndexedSection = { id: DANGER_SECTION_ID, label: "Danger zone" };
+
+/** Sections the page scrolls to when the URL's hash names one. */
+const ANCHORED_SECTIONS = [...SECTION_INDEX, DANGER_INDEX].map((s) => s.id);
 
 /**
  * The shell lines that put a freshly minted key to work with the CLI and
@@ -103,6 +108,7 @@ export default function WorkspaceSettings() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
   const navigate = useNavigate();
   const { hash } = useLocation();
+  const fieldId = useId();
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
@@ -325,126 +331,132 @@ export default function WorkspaceSettings() {
     toast.success("Invite link copied");
   };
 
+  // What Save would send: only the fields that changed, and never a blank.
+  const trimmedName = name.trim();
+  const trimmedSlug = slug.trim();
+  const changes: { name?: string; slug?: string } = {};
+  if (trimmedName && trimmedName !== workspace.name) changes.name = trimmedName;
+  if (trimmedSlug && trimmedSlug !== workspace.slug) changes.slug = trimmedSlug;
+  const hasChanges = Object.keys(changes).length > 0;
+
   return (
-    <div className="p-4 lg:p-6 max-w-2xl space-y-8">
-      <nav
-        aria-label="Settings sections"
-        className="flex flex-wrap gap-x-4 gap-y-1 text-sm"
-      >
-        {SECTION_INDEX.map((section) => (
-          <a
-            key={section.id}
-            href={`#${section.id}`}
-            className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:text-foreground"
+    // The bottom padding lets the last sections scroll up under the index,
+    // so following its last links lands on them and marks them current.
+    <div className="p-4 lg:p-6 pb-[60dvh] lg:pb-[60dvh] max-w-2xl space-y-8">
+      <SectionIndex
+        sections={isOwner ? [...SECTION_INDEX, DANGER_INDEX] : SECTION_INDEX}
+      />
+
+      {/* One form for the name and the URL, with a Save that is always
+          there (disabled until something changes): a Save that appeared on
+          the first keystroke shrank the field beside it, and as a second
+          filled button it competed with "Create invite link". Outline keeps
+          that the page's one primary (DESIGN.md, the One Accent Rule). */}
+      <section id={GENERAL_SECTION_ID} className="scroll-mt-16 space-y-3">
+        <SettingsSectionHeader title="General" />
+        <form
+          className="space-y-4"
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            if (hasChanges) updateMutation.mutate(changes);
+          }}
+        >
+          <div className="space-y-1.5">
+            <label htmlFor={`${fieldId}-name`} className="text-sm font-medium">
+              Workspace name
+            </label>
+            <Input
+              id={`${fieldId}-name`}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="sm:max-w-sm"
+              aria-describedby={`${fieldId}-name-help`}
+            />
+            <p id={`${fieldId}-name-help`} className="text-sm text-muted-foreground">
+              The display name of your workspace, visible to all members.
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor={`${fieldId}-slug`} className="text-sm font-medium">
+              Workspace URL
+            </label>
+            <div className="flex items-center gap-2 sm:max-w-sm">
+              <span className="text-sm text-muted-foreground">/w/</span>
+              <Input
+                id={`${fieldId}-slug`}
+                value={slug}
+                onChange={(e) => setSlug(e.target.value)}
+                aria-describedby={`${fieldId}-slug-help`}
+              />
+            </div>
+            <p id={`${fieldId}-slug-help`} className="text-sm text-muted-foreground">
+              A unique URL slug used to access this workspace. Changing it
+              updates all links.
+            </p>
+          </div>
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={!hasChanges || updateMutation.isPending}
           >
-            {section.label}
-          </a>
-        ))}
-      </nav>
-
-      {/* Workspace name */}
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold">Workspace name</h2>
-        <p className="text-sm text-muted-foreground">
-          The display name of your workspace, visible to all members.
-        </p>
-        <form
-          className="flex items-center gap-2"
-          onSubmit={(e: FormEvent) => {
-            e.preventDefault();
-            const trimmed = name.trim();
-            if (trimmed && trimmed !== workspace.name) {
-              updateMutation.mutate({ name: trimmed });
-            }
-          }}
-        >
-          <Input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="max-w-sm"
-            aria-label="Workspace name"
-          />
-          {name.trim() !== workspace.name && name.trim() !== "" && (
-            <Button type="submit" disabled={updateMutation.isPending}>
-              Save
-            </Button>
-          )}
-        </form>
-      </section>
-
-      <Separator />
-
-      {/* Workspace URL */}
-      <section className="space-y-2">
-        <h2 className="text-lg font-semibold">Workspace URL</h2>
-        <p className="text-sm text-muted-foreground">
-          A unique URL slug used to access this workspace. Changing this will
-          update all links.
-        </p>
-        <form
-          className="flex items-center gap-2"
-          onSubmit={(e: FormEvent) => {
-            e.preventDefault();
-            const trimmed = slug.trim();
-            if (trimmed && trimmed !== workspace.slug) {
-              updateMutation.mutate({ slug: trimmed });
-            }
-          }}
-        >
-          <span className="text-sm text-muted-foreground">/w/</span>
-          <Input
-            value={slug}
-            onChange={(e) => setSlug(e.target.value)}
-            className="max-w-sm"
-            aria-label="Workspace URL slug"
-          />
-          {slug.trim() !== workspace.slug && slug.trim() !== "" && (
-            <Button type="submit" disabled={updateMutation.isPending}>
-              Save
-            </Button>
-          )}
+            Save changes
+          </Button>
         </form>
       </section>
 
       <Separator />
 
       {/* Members */}
-      <section id={MEMBERS_SECTION_ID} className="scroll-mt-4 space-y-2">
-        <h2 className="text-lg font-semibold">Members</h2>
-        <p className="text-sm text-muted-foreground">
-          People who have access to this workspace.
-          {botCount > 0 && (
+      <section id={MEMBERS_SECTION_ID} className="scroll-mt-16 space-y-3">
+        <SettingsSectionHeader
+          title="Members"
+          description={
             <>
-              {" "}
-              {botCount === 1 ? "Its bot is" : `Its ${botCount} bots are`}{" "}
-              listed under{" "}
-              <a
-                href={`#${BOTS_SECTION_ID}`}
-                className="underline underline-offset-4"
-              >
-                Bots
-              </a>
-              .
+              People who have access to this workspace.
+              {botCount > 0 && (
+                <>
+                  {" "}
+                  {botCount === 1 ? "Its bot is" : `Its ${botCount} bots are`}{" "}
+                  listed under{" "}
+                  <a
+                    href={`#${BOTS_SECTION_ID}`}
+                    className="underline underline-offset-4"
+                  >
+                    Bots
+                  </a>
+                  .
+                </>
+              )}
             </>
-          )}
-        </p>
+          }
+        />
         <div className="rounded-md border">
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Username</TableHead>
-                <TableHead>Email</TableHead>
+                <TableHead className="max-sm:hidden">Email</TableHead>
                 <TableHead>Role</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="text-right">
+                  <span className="max-sm:sr-only">Actions</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {people.map((member) => (
                 <TableRow key={member.id}>
-                  <TableCell>{member.user.username}</TableCell>
-                  {/* Wraps instead of nowrap so a long address cannot push
-                      the Actions column off a phone-width screen. */}
-                  <TableCell className="text-muted-foreground whitespace-normal [overflow-wrap:anywhere]">
+                  {/* Below sm the email moves under the name as one
+                      truncated line: four columns at phone width broke
+                      addresses mid-word. `max-w-0 w-full` lets the cell
+                      take the leftover width and no more, which is what
+                      gives `truncate` an edge to cut at. */}
+                  <TableCell className="max-sm:w-full max-sm:max-w-0">
+                    <div className="truncate">{member.user.username}</div>
+                    <div className="truncate text-xs text-muted-foreground sm:hidden">
+                      {member.user.email}
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground max-sm:hidden">
                     {member.user.email}
                   </TableCell>
                   <TableCell>
@@ -481,24 +493,22 @@ export default function WorkspaceSettings() {
         <>
           <Separator />
 
-          <section className="space-y-2">
-            <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-lg font-semibold">Invites</h2>
-                <p className="text-sm text-muted-foreground">
-                  Manage pending invitations to this workspace.
-                </p>
-              </div>
-              <Button
-                size="sm"
-                onClick={() => createInviteMutation.mutate()}
-                disabled={createInviteMutation.isPending}
-                className="flex items-center gap-2"
-              >
-                <Plus className="w-4 h-4" />
-                Create invite link
-              </Button>
-            </div>
+          <section className="space-y-3">
+            <SettingsSectionHeader
+              title="Invites"
+              description="Manage pending invitations to this workspace."
+              action={
+                <Button
+                  size="sm"
+                  onClick={() => createInviteMutation.mutate()}
+                  disabled={createInviteMutation.isPending}
+                  className="flex shrink-0 items-center gap-2"
+                >
+                  <Plus className="w-4 h-4" />
+                  Create invite link
+                </Button>
+              }
+            />
             {invites.length > 0 ? (
               <div className="rounded-md border">
                 <Table>
@@ -547,7 +557,7 @@ export default function WorkspaceSettings() {
                 </Table>
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">No active invites.</p>
+              <SettingsEmptyState>No active invites.</SettingsEmptyState>
             )}
           </section>
         </>
@@ -555,58 +565,74 @@ export default function WorkspaceSettings() {
 
       {/* API Keys */}
       <Separator />
-      <section id={API_KEYS_SECTION_ID} className="scroll-mt-4 space-y-2">
-        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-lg font-semibold">API keys</h2>
-            <p className="text-sm text-muted-foreground">
-              {isOwner
-                ? "Create API keys for programmatic access via the CLI or REST API. As the workspace owner you can see and revoke every member's keys."
-                : "Create API keys for programmatic access via the CLI or REST API. A key acts as you, and only you and the workspace owner can see it."}
-            </p>
-          </div>
-          {/* One primary per screen (DESIGN.md, the One Accent Rule): an
-              owner also sees "Create invite link", which is the page's main
-              action, so this one steps down to outline beside it. */}
-          <Button
-            size="sm"
-            variant={isOwner ? "outline" : "default"}
-            onClick={() => setCreateKeyDialogOpen(true)}
-            className="flex items-center gap-2"
-          >
-            <Plus className="w-4 h-4" />
-            Create API key
-          </Button>
-        </div>
+      <section id={API_KEYS_SECTION_ID} className="scroll-mt-16 space-y-3">
+        <SettingsSectionHeader
+          title="API keys"
+          description={
+            isOwner
+              ? "Create API keys for programmatic access via the CLI or REST API. As the workspace owner you can see and revoke every member's keys."
+              : "Create API keys for programmatic access via the CLI or REST API. A key acts as you, and only you and the workspace owner can see it."
+          }
+          action={
+            // One primary per screen (DESIGN.md, the One Accent Rule): an
+            // owner also sees "Create invite link", which is the page's
+            // main action, so this one steps down to outline beside it.
+            <Button
+              size="sm"
+              variant={isOwner ? "outline" : "default"}
+              onClick={() => setCreateKeyDialogOpen(true)}
+              className="flex shrink-0 items-center gap-2"
+            >
+              <Plus className="w-4 h-4" />
+              Create API key
+            </Button>
+          }
+        />
         {apiKeys.length > 0 ? (
           <div className="rounded-md border">
             <Table>
               <TableHeader>
+                {/* Below sm only the name and the revoke button keep their
+                    columns; the key prefix and last use ride under the
+                    name, and who made it and when wait for a wider screen. */}
                 <TableRow>
                   <TableHead>Name</TableHead>
-                  <TableHead>Key</TableHead>
-                  {isOwner && <TableHead>Created by</TableHead>}
-                  <TableHead>Created</TableHead>
-                  <TableHead>Last used</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead className="max-sm:hidden">Key</TableHead>
+                  {isOwner && (
+                    <TableHead className="max-sm:hidden">Created by</TableHead>
+                  )}
+                  <TableHead className="max-sm:hidden">Created</TableHead>
+                  <TableHead className="max-sm:hidden">Last used</TableHead>
+                  <TableHead className="text-right">
+                    <span className="max-sm:sr-only">Actions</span>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {apiKeys.map((apiKey) => (
                   <TableRow key={apiKey.id}>
-                    <TableCell>{apiKey.name}</TableCell>
-                    <TableCell className="font-mono text-sm text-muted-foreground">
+                    <TableCell className="max-sm:w-full max-sm:max-w-0">
+                      <div className="truncate">{apiKey.name}</div>
+                      <div className="truncate text-xs text-muted-foreground sm:hidden">
+                        <span className="font-mono">{apiKey.prefix}…</span>
+                        {" · "}
+                        {apiKey.lastUsedAt
+                          ? `Last used ${new Date(apiKey.lastUsedAt).toLocaleDateString()}`
+                          : "Never used"}
+                      </div>
+                    </TableCell>
+                    <TableCell className="font-mono text-sm text-muted-foreground max-sm:hidden">
                       {apiKey.prefix}…
                     </TableCell>
                     {isOwner && (
-                      <TableCell className="text-sm text-muted-foreground">
+                      <TableCell className="text-sm text-muted-foreground max-sm:hidden">
                         {creatorName(apiKey.createdBy)}
                       </TableCell>
                     )}
-                    <TableCell className="text-sm text-muted-foreground">
+                    <TableCell className="text-sm text-muted-foreground max-sm:hidden">
                       {new Date(apiKey.createdAt).toLocaleDateString()}
                     </TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
+                    <TableCell className="text-sm text-muted-foreground max-sm:hidden">
                       {apiKey.lastUsedAt
                         ? new Date(apiKey.lastUsedAt).toLocaleDateString()
                         : "Never"}
@@ -628,7 +654,7 @@ export default function WorkspaceSettings() {
             </Table>
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">No API keys.</p>
+          <SettingsEmptyState>No API keys yet.</SettingsEmptyState>
         )}
       </section>
 
@@ -654,11 +680,13 @@ export default function WorkspaceSettings() {
         workspaceRef={workspaceId!}
       />
 
-      {/* Delete workspace */}
+      {/* Delete workspace. The heading stays neutral: the red-edged box
+          and the destructive button already say what kind of place this is,
+          and a red heading would make a third. */}
       {isOwner && <Separator />}
       {isOwner && (
-          <section className="space-y-2">
-            <h2 className="text-lg font-semibold text-destructive">Delete workspace</h2>
+          <section id={DANGER_SECTION_ID} className="scroll-mt-16 space-y-3">
+            <SettingsSectionHeader title="Danger zone" />
             <div className="rounded-md border border-destructive/30 p-4">
               <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>

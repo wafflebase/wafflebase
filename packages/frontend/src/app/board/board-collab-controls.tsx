@@ -135,7 +135,7 @@ export function BoardTimerControl({
                   e.stopPropagation();
                   if (e.key === "Enter") start();
                 }}
-                className="h-8 w-16 rounded-md border bg-background px-2 text-right"
+                className="h-8 w-16 rounded-md border border-input-border bg-background px-2 text-right text-base md:text-sm"
                 aria-label="Timer minutes"
               />
             </label>

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { LayoutTemplate } from "lucide-react";
 import { categoryLabel } from "@wafflebase/core/templates";
 import {
   browseTemplates,
@@ -9,6 +10,7 @@ import {
 import { isAuthExpiredError } from "@/api/auth";
 import { imageUrl } from "@/api/images";
 import { typeMeta, TYPE_OPTIONS } from "@/app/documents/document-type-meta";
+import { ListEmptyState } from "@/app/documents/list-empty-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -26,6 +28,9 @@ import { useBrandFonts } from "@/lib/brand-fonts";
 
 /** `Select` has no empty-string value, so "no facet" needs a sentinel. */
 const ANY = "__any__";
+
+const DEFAULT_EMPTY_HINT =
+  "Publish a document as a template from its Share dialog.";
 
 /**
  * Which visual language the grid speaks.
@@ -122,14 +127,24 @@ export function TemplateGallery({
 
   // The shadcn `Input`/`Select` primitives stay under both skins — rewriting
   // Radix's Select internals for the sake of a border would be out of all
-  // proportion to the difference it makes. They just borrow the paper surface.
+  // proportion to the difference it makes. They just borrow the paper surface,
+  // and in the marketing skin the pill shape and 40px (44px coarse) height of the `WbButton`
+  // beside them, so the row reads as one set of controls rather than square
+  // app fields next to a brand pill. (`data-[size=default]:` because that is
+  // the selector the Select trigger sets its own height through.)
   const field = marketing
-    ? "border-[color:var(--wb-rule)] bg-[color:var(--wb-paper)] text-[color:var(--wb-ink)]"
+    ? "h-10 data-[size=default]:h-10 pointer-coarse:h-11 data-[size=default]:pointer-coarse:h-11 rounded-full px-4 border-[color:var(--wb-rule)] bg-[color:var(--wb-paper)] text-[color:var(--wb-ink)]"
     : "";
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
+      {/*
+        On a phone the filters stack as a grid — search with its button on
+        one full-width row, then the facets two to a row with the sort
+        spanning — rather than fixed-width boxes wrapping wherever they fall.
+        From sm up they sit in one wrapping row at their fixed widths.
+      */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <form
           className="flex items-center gap-2"
           onSubmit={(e) => {
@@ -141,56 +156,72 @@ export function TemplateGallery({
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search templates"
-            className={cn("w-56", field)}
+            className={cn("flex-1 sm:w-56 sm:flex-none", field)}
             aria-label="Search templates"
           />
           {marketing ? (
-            <WbButton type="submit" variant="ghost">
+            <WbButton
+              type="submit"
+              variant="ghost"
+              className="h-10 py-0 pointer-coarse:h-11"
+            >
               Search
             </WbButton>
           ) : (
-            <Button type="submit" variant="outline" size="sm">
+            // Default size, not `sm`: it matches the 36px input beside it.
+            <Button type="submit" variant="outline">
               Search
             </Button>
           )}
         </form>
 
-        <Select value={type} onValueChange={setType}>
-          <SelectTrigger className={cn("w-36", field)} aria-label="Document type">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ANY}>All types</SelectItem>
-            {TYPE_OPTIONS.map((t) => (
-              <SelectItem key={t} value={t}>
-                {typeMeta(t).label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+          <Select value={type} onValueChange={setType}>
+            <SelectTrigger
+              className={cn("w-full sm:w-36", field)}
+              aria-label="Document type"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ANY}>All types</SelectItem>
+              {TYPE_OPTIONS.map((t) => (
+                <SelectItem key={t} value={t}>
+                  {typeMeta(t).label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-        <Select value={category} onValueChange={setCategory}>
-          <SelectTrigger className={cn("w-44", field)} aria-label="Category">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ANY}>All categories</SelectItem>
-            <TemplateCategoryItems />
-          </SelectContent>
-        </Select>
+          <Select value={category} onValueChange={setCategory}>
+            <SelectTrigger
+              className={cn("w-full sm:w-44", field)}
+              aria-label="Category"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ANY}>All categories</SelectItem>
+              <TemplateCategoryItems />
+            </SelectContent>
+          </Select>
 
-        <Select
-          value={sort}
-          onValueChange={(v) => setSort(v as "popular" | "recent")}
-        >
-          <SelectTrigger className={cn("w-36", field)} aria-label="Sort">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="popular">Most used</SelectItem>
-            <SelectItem value="recent">Newest</SelectItem>
-          </SelectContent>
-        </Select>
+          <Select
+            value={sort}
+            onValueChange={(v) => setSort(v as "popular" | "recent")}
+          >
+            <SelectTrigger
+              className={cn("col-span-2 w-full sm:w-36", field)}
+              aria-label="Sort"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="popular">Most used</SelectItem>
+              <SelectItem value="recent">Newest</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       {query.isLoading ? (
@@ -238,35 +269,28 @@ export function TemplateGallery({
           </div>
         )
       ) : items.length === 0 ? (
-        <div
-          className={cn(
-            "border border-dashed p-10 text-center",
-            marketing
-              ? "rounded-2xl border-[color:var(--wb-rule)]"
-              : "rounded-md",
-          )}
-        >
-          <p
-            className={cn(
-              "font-medium",
-              marketing &&
-                "font-display text-[19px] text-[color:var(--wb-ink)]",
-            )}
-          >
-            No templates yet
-          </p>
-          <p
-            className={cn(
-              "mt-1 text-sm",
-              marketing
-                ? "text-[color:var(--wb-sub)]"
-                : "text-muted-foreground",
-            )}
-          >
-            {emptyHint ??
-              "Publish a document as a template from its Share dialog."}
-          </p>
-        </div>
+        marketing ? (
+          // A paper fill, so the page's ruler backdrop doesn't show through
+          // the empty box the way it would through a bare dashed outline.
+          <div className="rounded-2xl border border-[color:var(--wb-rule)] bg-[color:var(--wb-paper)] px-6 py-10 text-center">
+            <LayoutTemplate className="mx-auto mb-2 size-10 stroke-1 text-[color:var(--wb-sub)]" />
+            <p className="font-display text-[19px] font-medium text-[color:var(--wb-ink)]">
+              No templates yet
+            </p>
+            <p className="mx-auto mt-1 max-w-sm text-sm text-balance text-[color:var(--wb-sub)]">
+              {emptyHint ?? DEFAULT_EMPTY_HINT}
+            </p>
+          </div>
+        ) : (
+          <div className="rounded-md border">
+            <ListEmptyState
+              icon={LayoutTemplate}
+              title="No templates yet"
+              hint={emptyHint ?? DEFAULT_EMPTY_HINT}
+              className="min-h-48"
+            />
+          </div>
+        )
       ) : (
         <>
           <div

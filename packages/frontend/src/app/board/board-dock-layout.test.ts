@@ -37,6 +37,12 @@ describe("dockLayout", () => {
     expect(dockLayout(DOCK_COMPACT_BELOW, 240).compact).toBe(false);
   });
 
+  it("clears the collapsed Map toggle at its coarse-pointer width", () => {
+    // The toggle sits 12px from the right edge and is ~73px wide under a
+    // finger; 72 (the old value) let the dock's last tool run under it.
+    expect(COLLAPSED_MINIMAP_CLEARANCE).toBeGreaterThanOrEqual(12 + 73 + 8);
+  });
+
   it("folds on a desktop-wide host the full dock no longer fits, e.g. beside the comments panel", () => {
     // A 1280 window minus a 360px side panel leaves a 920px canvas; the
     // full dock is 760px, more than the 920 - 12 - 224 that clears the minimap.

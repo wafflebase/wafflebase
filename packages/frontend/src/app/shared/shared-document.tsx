@@ -5,7 +5,7 @@ import {
 } from "@/app/spreadsheet/undo-jump";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { lazyWithRetry } from "@/lib/lazy-with-retry";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { CommentDocumentContext } from "@/components/comments/comment-document";
 import { YorkieProvider, useDocument } from "@yorkie-js/react";
@@ -18,6 +18,10 @@ import {
 } from "@/api/share-links";
 import { fetchMeOptional, fetchYorkieShareToken } from "@/api/auth";
 import { Loader } from "@/components/loader";
+import { userFacingError } from "@/api/http-error";
+import { MarketingPage } from "@/app/home/marketing-page";
+import { BrandNotice } from "@/app/home/primitives/brand-notice";
+import { WbButton } from "@/app/home/primitives/wb-button";
 import { SharedHeaderStatus } from "@/app/shared/shared-header-status";
 import SheetView from "@/app/spreadsheet/sheet-view";
 import {
@@ -1174,16 +1178,27 @@ export function SharedDocumentByToken({ token }: { token?: string }) {
   const fatal = isShareLinkResolveFatal(error, resolved);
 
   if (!token || fatal || !resolved) {
-    const message = !token
-      ? "No share token provided"
-      : (error instanceof Error && error.message) || "Invalid or expired link";
+    // A share link is handed to people who may have no account, so a dead
+    // one is a brand page (logo, sign in, a way home) rather than a bare
+    // sentence on white. The server's verdict ("Share link has expired") is
+    // written for a reader; anything else falls back.
+    const message = token
+      ? userFacingError(error, "This link is invalid or has expired.")
+      : "This link is missing its share token.";
     return (
-      <div className="flex h-app w-full items-center justify-center">
-        <div className="text-center">
-          <h1 className="text-2xl font-semibold mb-2">Link unavailable</h1>
-          <p className="text-muted-foreground">{message}</p>
-        </div>
-      </div>
+      <MarketingPage>
+        <BrandNotice
+          title="Link unavailable"
+          actions={
+            <WbButton asChild variant="primary">
+              <Link to="/">Go to Wafflebase</Link>
+            </WbButton>
+          }
+        >
+          {/[.!?]$/.test(message) ? message : `${message}.`} Ask whoever
+          shared it for a new link.
+        </BrandNotice>
+      </MarketingPage>
     );
   }
 

@@ -18,6 +18,15 @@ interface FindBarProps {
   onClose: () => void;
 }
 
+/*
+ * The three icon buttons: the 28px toolbar square for a cursor, the 44px
+ * floor on a coarse pointer (they were ~20px, `p-0.5` around the icon).
+ * The query field narrows on a coarse pointer to make that room, so the
+ * bar still fits a 393px phone.
+ */
+const FIND_BUTTON_CLASS =
+  "focus-ring inline-flex size-7 pointer-coarse:size-11 shrink-0 cursor-pointer items-center justify-center rounded-md hover:bg-muted disabled:pointer-events-none disabled:opacity-30";
+
 export function FindBar({
   spreadsheet,
   focusRequest = 0,
@@ -148,7 +157,7 @@ export function FindBar({
       <input
         ref={inputRef}
         type="text"
-        className="h-7 w-48 rounded border-none bg-transparent px-1 text-base md:text-sm outline-none focus:ring-0"
+        className="h-7 w-48 pointer-coarse:w-32 rounded border-none bg-transparent px-1 text-base md:text-sm outline-none focus:ring-0"
         placeholder="Find..."
         aria-label="Find in sheet"
         value={query}
@@ -164,7 +173,7 @@ export function FindBar({
         <TooltipTrigger asChild>
           <button
             type="button"
-            className="focus-ring rounded p-0.5 hover:bg-muted disabled:opacity-30"
+            className={FIND_BUTTON_CLASS}
             onClick={handlePrevious}
             disabled={total === 0}
             aria-label="Previous match"
@@ -178,7 +187,7 @@ export function FindBar({
         <TooltipTrigger asChild>
           <button
             type="button"
-            className="focus-ring rounded p-0.5 hover:bg-muted disabled:opacity-30"
+            className={FIND_BUTTON_CLASS}
             onClick={handleNext}
             disabled={total === 0}
             aria-label="Next match"
@@ -192,7 +201,7 @@ export function FindBar({
         <TooltipTrigger asChild>
           <button
             type="button"
-            className="focus-ring rounded p-0.5 hover:bg-muted"
+            className={FIND_BUTTON_CLASS}
             onClick={handleClose}
             aria-label="Close find bar"
           >

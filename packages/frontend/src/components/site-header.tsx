@@ -371,6 +371,11 @@ export function SiteHeader({
             //
             // Only the button truncates when editable: an `overflow: hidden`
             // heading around it would clip its focus ring.
+            //
+            // On a coarse pointer the button pads to 44px tall (a 24px line
+            // plus 10px above and below) so the title is a fingertip target;
+            // padding rather than flex centring keeps it a block, which the
+            // ellipsis needs. The 56px header row already holds it.
             <h1
               className={`min-w-0 text-base font-medium ${editable ? "" : "truncate"}`}
               aria-label={editable ? title : undefined}
@@ -378,7 +383,7 @@ export function SiteHeader({
               {editable ? (
                 <button
                   type="button"
-                  className="block max-w-full cursor-pointer truncate rounded px-1 text-left transition-colors hover:bg-muted/50 focus-ring"
+                  className="block max-w-full cursor-pointer truncate rounded px-1 pointer-coarse:py-2.5 text-left transition-colors hover:bg-muted/50 focus-ring"
                   onClick={openEditing}
                   aria-label={`Rename "${title}"`}
                 >

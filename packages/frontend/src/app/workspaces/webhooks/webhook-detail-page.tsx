@@ -198,7 +198,7 @@ function WebhookDetailView({
         <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-xl font-semibold">{webhook.name}</h1>
+              <h1 className="truncate text-lg font-semibold">{webhook.name}</h1>
               <WebhookStatusBadge
                 status={webhook.status}
                 reason={webhook.disabledReason}
@@ -261,7 +261,7 @@ function WebhookDetailView({
 
       <Separator />
       <section className="space-y-2">
-        <h2 className="text-lg font-semibold text-destructive">Danger zone</h2>
+        <h2 className="text-lg font-semibold">Danger zone</h2>
         <div className="rounded-md border border-destructive/30 p-4">
           <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>

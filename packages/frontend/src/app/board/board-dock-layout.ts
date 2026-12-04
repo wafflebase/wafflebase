@@ -28,11 +28,15 @@ export const DOCK_EDGE = 12;
 export const MINIMAP_CLEARANCE = 224;
 
 /**
- * Room the collapsed minimap takes: only its "Map" toggle stays, about
- * 50px wide (44px+ on a coarse pointer). The minimap starts collapsed
- * below 768px (`defaultMinimapVisible`), so this is what a phone shows.
+ * Room the collapsed minimap takes: only its "Map ⌄" toggle stays. That
+ * toggle is ~64px wide on a fine pointer and ~73px on a coarse one (the
+ * label, a 16px chevron and the wider fingertip padding in
+ * `board-minimap.ts`), so the clearance is its 12px margin, the coarse
+ * width and a 10px gap: 72 used to cut the dock's last tool on a phone.
+ * The minimap starts collapsed below 768px (`defaultMinimapVisible`), so
+ * this is what a phone shows.
  */
-export const COLLAPSED_MINIMAP_CLEARANCE = 72;
+export const COLLAPSED_MINIMAP_CLEARANCE = 96;
 
 export interface DockLayout {
   /** Fold Hand, Line, Eraser, Section, Image and the rituals into "More". */

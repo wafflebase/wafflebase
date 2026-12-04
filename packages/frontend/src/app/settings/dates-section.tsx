@@ -31,7 +31,9 @@ export function DatesSection() {
   return (
     <section className="space-y-2">
       <h2 className="text-lg font-semibold">Dates</h2>
-      <div className="flex items-center justify-between gap-4 rounded-md border p-4">
+      {/* Stacked on a phone: beside a 220px trigger the label and its
+          description would be squeezed to a word or two per line. */}
+      <div className="flex flex-col gap-3 rounded-md border p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <div>
           <label htmlFor={selectId} className="text-sm font-medium">
             Date display format
@@ -45,7 +47,7 @@ export function DatesSection() {
           value={dateFormat}
           onValueChange={(value) => setDateFormat(value as DateDisplayFormat)}
         >
-          <SelectTrigger id={selectId} className="w-[220px] shrink-0">
+          <SelectTrigger id={selectId} className="w-full shrink-0 sm:w-[220px]">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

@@ -159,6 +159,18 @@ describe("ChannelList section actions", () => {
   });
 });
 
+describe("ChannelList empty Direct messages", () => {
+  // It read as dead grey placeholder text; it is a row like Browse channels.
+  it("offers Message someone as an actionable row", () => {
+    renderList([channel("general")]);
+    const dms = screen.getByRole("region", { name: "Direct messages" });
+    const row = within(dms).getByRole("button", { name: "Message someone" });
+    expect(row.querySelector("svg")).not.toBeNull();
+    expect(row.className).toContain("hover:bg-muted");
+    expect(row.className).toContain("pointer-coarse:min-h-11");
+  });
+});
+
 describe("ChannelList browse row", () => {
   it("counts the public channels not joined and opens Browse", async () => {
     const onBrowse = vi.fn();

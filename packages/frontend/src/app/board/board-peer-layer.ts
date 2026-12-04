@@ -1,5 +1,6 @@
 import type { Viewport } from "@wafflebase/board";
 import { readableTextColor } from "@wafflebase/core/tokens";
+import { BUBBLE_RADIUS, OVERLAY_RADIUS, OVERLAY_SHADOW } from "./board-overlay-style";
 import {
   isSettled,
   springAt,
@@ -164,15 +165,15 @@ export function createBoardPeerLayer(deps: BoardPeerLayerDeps): BoardPeerLayer {
   banner.style.cssText = [
     "position:absolute", "top:10px", "left:50%", "transform:translateX(-50%)",
     "display:none", "align-items:center", "gap:8px", "padding:4px 6px 4px 12px",
-    "border-radius:999px", "font:500 12px/18px system-ui,-apple-system,sans-serif",
-    "box-shadow:0 2px 8px rgb(0 0 0 / 0.18)", "pointer-events:auto", "white-space:nowrap",
+    `border-radius:${OVERLAY_RADIUS.lg}`, "font:500 12px/18px system-ui,-apple-system,sans-serif",
+    `box-shadow:${OVERLAY_SHADOW}`, "pointer-events:auto", "white-space:nowrap",
   ].join(";");
   const bannerText = document.createElement("span");
   const bannerStop = document.createElement("button");
   bannerStop.type = "button";
   bannerStop.textContent = "Stop";
   bannerStop.style.cssText = [
-    "font:inherit", "padding:0 8px", "border-radius:999px", "border:0",
+    "font:inherit", "padding:0 8px", `border-radius:${OVERLAY_RADIUS.md}`, "border:0",
     "background:rgb(255 255 255 / 0.25)", "color:inherit", "cursor:pointer",
     "min-height:22px",
   ].join(";");
@@ -196,15 +197,15 @@ export function createBoardPeerLayer(deps: BoardPeerLayerDeps): BoardPeerLayer {
     const tag = document.createElement("div");
     tag.style.cssText = [
       "position:absolute", "left:14px", "top:18px", "padding:1px 6px",
-      "border-radius:3px", "font:11px/1.4 system-ui,-apple-system,sans-serif",
+      `border-radius:${OVERLAY_RADIUS.md}`, "font:11px/1.4 system-ui,-apple-system,sans-serif",
       "white-space:nowrap", "max-width:160px", "overflow:hidden", "text-overflow:ellipsis",
     ].join(";");
     const chat = document.createElement("div");
     chat.style.cssText = [
       "position:absolute", "left:14px", "top:38px", "padding:4px 10px",
-      "border-radius:4px 12px 12px 12px", "font:13px/1.35 system-ui,-apple-system,sans-serif",
+      `border-radius:${BUBBLE_RADIUS}`, "font:13px/1.35 system-ui,-apple-system,sans-serif",
       "max-width:240px", "width:max-content", "white-space:pre-wrap",
-      "overflow-wrap:anywhere", "display:none", "box-shadow:0 1px 4px rgb(0 0 0 / 0.2)",
+      "overflow-wrap:anywhere", "display:none", `box-shadow:${OVERLAY_SHADOW}`,
     ].join(";");
     root.append(arrow, pen, tag, chat);
 
@@ -215,7 +216,7 @@ export function createBoardPeerLayer(deps: BoardPeerLayerDeps): BoardPeerLayer {
       "margin:-14px 0 0 -14px", "border-radius:50%", "border:2px solid #fff",
       "display:none", "align-items:center", "justify-content:center",
       "font:600 10px/1 system-ui,-apple-system,sans-serif", "cursor:pointer",
-      "pointer-events:auto", "box-shadow:0 1px 4px rgb(0 0 0 / 0.25)", "padding:0",
+      "pointer-events:auto", `box-shadow:${OVERLAY_SHADOW}`, "padding:0",
     ].join(";");
     const edgeArrow = document.createElement("div");
     edgeArrow.style.cssText = [
