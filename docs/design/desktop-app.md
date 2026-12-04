@@ -83,6 +83,7 @@ packages/desktop/
         ├── server.rs     # Server profile: URL validation, persistence
         ├── connection.rs # Reachability probe, retry backoff, offline page (§2)
         ├── navigation.rs # Pure navigation and download decisions (§4)
+        ├── zoom.rs       # View menu zoom levels, per window (§5)
         ├── signin.rs     # Sign-in state machine (§3)
         └── login.rs      # Loopback listener + PKCE (§3)
 ```
@@ -97,7 +98,8 @@ The webview shows two kinds of content:
 The remote origin is granted no capability. Everything the desktop needs from
 it (intercepting sign-in, opening external links, saving downloads) is done
 from the native side by watching navigations, so the frontend needs no
-desktop-specific code and no `window.__TAURI__` checks.
+`window.__TAURI__` checks. The frontend's few desktop-only touches (§5, §10)
+read a marker the shell injects; none of them calls into the shell.
 
 ### 2. Choosing a server
 
@@ -314,7 +316,7 @@ its own cookies.
 | The documentation site (`/docs`, `/docs/…`) on the frontend origin, same or new window | Cancel, open in the system browser. wafflebase.io serves `packages/documentation` there; it is a website, and a window with no address bar or back button would trap a reader in it |
 | `/auth/github` without `mode`, any origin, as a same-window navigation from the frontend's `/login` page | Cancel, run §3 against the link's origin (`/auth/google` joins in Phase 2) |
 | The same link from any other page, or as a new window | System browser (a collaborator's hyperlink must not start sign-in against its host) |
-| New window (`window.open`, `target=_blank`) to the frontend origin | Open a new app window |
+| New window (`window.open`, `target=_blank`) to the frontend origin | Open a new app window (`window-<n>`) |
 | Any other origin, same or new window | Cancel, open in the system browser |
 | Download (`<a download>`) | Saved to Downloads, without a dialog, only for `blob:` URLs the frontend minted or URLs on the frontend origin; anything else is refused. On macOS WebKit routes downloads to this handler before the navigation hook |
 | `<backend>/auth/desktop/session` from the handoff page | Allowed once, in the window running sign-in. If that window then renders anything but the frontend or a bundled page, sign-in fails and the window shows the error |
@@ -325,9 +327,13 @@ click, cancels it and asks over IPC to open the URL, but the deployment's
 pages get no IPC (§1), so with it on such a link did nothing at all. Off,
 WebKit sends the request through `on_new_window` and the table above decides.
 
-The frontend's `window.open` calls are all external hyperlinks in sheets and
-docs (`worksheet.ts`, `text-editor.ts`), so the system browser is the right
-place for them. Every download goes through one of two helpers,
+The frontend's `window.open` calls are external hyperlinks in sheets and
+docs (`worksheet.ts`, `text-editor.ts`), for which the system browser is the
+right place, and the document list's **Open in new window**
+(`packages/frontend/src/app/documents/open-in-new-window-item.tsx`), a
+same-origin `window.open(href, "_blank", "noopener")` that the table turns
+into an app window. **File > New Window** opens one the same way, at the
+server's root, without going through the page. Every download goes through one of two helpers,
 `downloadDocumentFile` (`api/download-file.ts`) and `downloadBlob`
 (`app/docs/export-utils.ts`). Both fetch with credentials and then click an
 `<a download>` on an object URL, so no download is a navigation to the backend
@@ -337,11 +343,52 @@ that would reach the system browser without cookies.
 
 - **Menus.** The standard app and Edit menus. On macOS this is functional, not
   cosmetic: without Edit menu items bound to Cmd+C/V/X/Z, those shortcuts never
-  reach the webview. Editor shortcuts stay in the page (Google parity). A View
-  menu adds **Back**, **Forward** and **Reload**, since the window has no
-  toolbar and a page the app offers no way out of would be a dead end. They
-  carry no accelerators on purpose: a menu accelerator wins over the page, and
-  the browser's Cmd+[ / Cmd+] indent in Docs and Cmd+R fills right in Sheets.
+  reach the webview. Editor shortcuts stay in the page (Google parity), so a
+  menu item gets an accelerator only when no editor's shortcut catalog uses
+  it: a menu accelerator wins over the page.
+
+  | Menu | Items | Accelerator |
+  |------|-------|-------------|
+  | File (top) | **New Window**: a new app window at the server's root; with no server chosen it focuses the main window (the picker) | Cmd/Ctrl+N, unused by every editor |
+  | File | **Copy Link**, **Open in Browser**: the focused window's URL, to the clipboard (`arboard`, from Rust) or the system browser | None: Cmd/Ctrl+Shift+C copies formatting in Docs |
+  | View | **Back**, **Forward**, **Reload** | None: Cmd+[ / Cmd+] indent in Docs, Cmd+R fills right in Sheets |
+  | View | **Zoom In**, **Zoom Out**, **Actual Size**: page zoom per window, stepping through fixed levels from 50% to 300% (`zoom.rs`), forgotten when the window closes | None: Board zooms its canvas on Cmd/Ctrl+= / - / 0 |
+
+  Copy Link and Open in Browser act only on a page of the frontend origin
+  (`navigation::shareable_url`); on a bundled page, a `blob:` or `about:`
+  document, or with no server chosen they do nothing, since such a URL means
+  nothing outside the app. The clipboard needs no page permission or
+  capability, so the deployment's origin still gets no IPC (§1).
+- **Back and Forward without menus.** The window keeps the native title bar
+  and has no toolbar, so the menu is the only built-in way back. Three
+  more paths cover it, none of them a keyboard shortcut:
+  - **Header buttons.** The frontend draws Back and Forward in `SiteHeader`,
+    which every app page and editor shares, only when the shell's marker is
+    present and its platform is not iOS, and not at phone width
+    (`packages/frontend/src/lib/desktop-shell.ts`,
+    `packages/frontend/src/components/desktop-navigation.tsx`). They are
+    disabled when there is nowhere to go: from the Navigation API's
+    `canGoBack` / `canGoForward` where it exists, otherwise from the router's
+    `history.state.idx` and the furthest index seen, kept in
+    `sessionStorage` so a reload still knows the later entries
+    (`packages/frontend/src/lib/desktop-history.ts`). Clicking goes through
+    the navigation guard's `traverse`, so an editor with unsent edits asks
+    "Leave without saving?" first, as a link click does
+    (`packages/frontend/src/components/navigation-guard/navigation-guard-provider.tsx`).
+  - **Mouse buttons 4 and 5** go back and forward in the shell, through the
+    same guard. The handler cancels the `mouseup`, so a webview that already
+    navigates on them (WebView2) does not go twice or past the guard.
+  - The trackpad swipe and **View > Back / Forward** still move the history
+    directly and are not guarded, as a browser's own buttons are not.
+  - **Trackpad swipe (macOS).** Each app window turns on WKWebView's
+    `allowsBackForwardNavigationGestures` once built. A swipe to another page
+    is an ordinary navigation and still passes through the navigation hook
+    (§4); one between the frontend's own history entries is a same-document
+    change, like `history.back()`.
+
+  An overlay title bar with the buttons drawn in it was ruled out: it needs a
+  drag region, and `data-tauri-drag-region` works through IPC, which the
+  deployment's origin deliberately does not get (§1).
 - **Window titles.** A window takes its page's `document.title` (the editors
   set it to the document's name), so windows side by side can be told apart in
   the Window menu, the Dock and Alt+Tab.
@@ -530,9 +577,11 @@ this app. The worker belongs to the **frontend**, not the shell, so it keeps
 §1's property: the shell carries no frontend code, and the UI a user sees
 offline is the one their server last served. For now the frontend registers it
 only inside the desktop app, which it recognizes by a marker the shell injects
-into every page (`window.__WAFFLEBASE_DESKTOP__`, carrying the app version);
-that is the one place the frontend knows it runs in the app, and it decides
-nothing but whether the worker is registered. The frontend design is in [frontend.md](frontend.md) § Offline app
+into every page (`window.__WAFFLEBASE_DESKTOP__`, carrying the app version and
+platform). Besides the worker, the frontend reads it only for presentation:
+the header's Back/Forward buttons (§5), the document list's "Open in new
+window" label, and the iOS affordances (§11). It gates no data or
+permission, and a browser page that fakes it gains nothing. The frontend design is in [frontend.md](frontend.md) § Offline app
 shell.
 
 **Spike: Service Workers work in the shell's WKWebView.** Measured on macOS 26

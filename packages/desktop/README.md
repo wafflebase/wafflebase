@@ -25,6 +25,7 @@ open.
 | `src-tauri/src/navigation.rs` | Navigation, new-window and download policy (pure, tested) |
 | `src-tauri/src/login.rs` | Loopback listener + PKCE, with the CLI's rules (tested) |
 | `src-tauri/src/signin.rs` | Sign-in orchestration: providers check, browser, handoff |
+| `src-tauri/src/zoom.rs` | View menu zoom: fixed levels, one per window (tested) |
 | `src-tauri/src/update.rs` | Updater: silent launch/daily check installed on quit; menu check with Restart Now / Later |
 | `src-tauri/src/lib.rs` | Windows, hooks, menu, plugins, commands |
 | `src-tauri/capabilities/local.json` | IPC for the bundled pages only |
@@ -126,9 +127,29 @@ WAFFLEBASE_DESKTOP_SERVER=http://127.0.0.1:59321 pnpm --filter @wafflebase/deskt
 Links to another site open in the system browser, and so does the docs site
 under `/docs` on the server's own origin. Links within the app stay in the
 window; ones that ask for a new window open another app window, titled after
-the page. The View menu has Back, Forward and Reload, without the browser's
-shortcuts, which the editors use (Cmd+[ / Cmd+] indent in Docs, Cmd+R fills
-right in Sheets).
+the page.
+
+The shell adds these menu items:
+
+| Menu | Item | Shortcut |
+|------|------|----------|
+| File | New Window: another app window at the server's root (focuses the picker when no server is chosen) | Cmd/Ctrl+N |
+| File | Copy Link, Open in Browser: the focused window's page, only when it is on the frontend origin | None (Cmd/Ctrl+Shift+C copies formatting in Docs) |
+| View | Back, Forward, Reload | None (Cmd+[ / Cmd+] indent in Docs, Cmd+R fills right in Sheets) |
+| View | Zoom In, Zoom Out, Actual Size: 50% to 300%, per window, reset when it closes | None (Board zooms its canvas on Cmd/Ctrl+= / - / 0) |
+
+A menu accelerator wins over the page, so an item gets one only when no
+editor uses the key. Copy Link writes the clipboard from Rust (`arboard`); no
+page gets a clipboard permission or capability for it.
+
+Back and Forward have three more ways in, none a shortcut: the frontend's
+header buttons (shown when the page sees the shell's marker, the platform
+is not iOS and the window is wider than phone width), mouse buttons 4/5
+(handled by the frontend; both ask before leaving unsent edits), and on
+macOS the trackpad's two-finger swipe, which the shell turns on in every
+window's WKWebView (`allowsBackForwardNavigationGestures`). The native title
+bar stays: an overlay one would need `data-tauri-drag-region`, which uses IPC
+the server's origin does not get.
 
 ## Sign-in
 
@@ -293,7 +314,7 @@ The same crate builds an iOS app (status: scaffold; not released). Tauri sets
 
 | Desktop only | Why, and what iOS does instead |
 |--------------|--------------------------------|
-| App menu (Change server…, Check for Updates…, Back/Forward/Reload) | iOS has no app menu. The picker is reached from **Change server…** on the unreachable-server page, on a failed sign-in, and in the frontend's account menu, which shows it only when the marker says `platform: "ios"` and navigates to `tauri://localhost/index.html` (the navigation policy lets any page open a bundled page in its own window) |
+| App menu (Change server…, Check for Updates…, New Window, Copy Link, Open in Browser, Back/Forward/Reload, zoom) | iOS has no app menu. The picker is reached from **Change server…** on the unreachable-server page, on a failed sign-in, and in the frontend's account menu, which shows it only when the marker says `platform: "ios"` and navigates to `tauri://localhost/index.html` (the navigation policy lets any page open a bundled page in its own window) |
 | Updater and its dialogs | The App Store updates the app |
 | Single-instance, window-state | iOS runs one instance with one full-screen window |
 | Extra app windows | A link that asks for a new app window loads in the one window |

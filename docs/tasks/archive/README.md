@@ -6,12 +6,13 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 716
+Total archived tasks: 717
 
-## 2026/12 (17 tasks)
+## 2026/12 (18 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| desktop navigation controls (2026-12-05) | [20261205-desktop-navigation-controls-todo.md](./2026/12/20261205-desktop-navigation-controls-todo.md) | [20261205-desktop-navigation-controls-lessons.md](./2026/12/20261205-desktop-navigation-controls-lessons.md) |
 | branded loader (2026-12-04) | [20261204-branded-loader-todo.md](./2026/12/20261204-branded-loader-todo.md) | [20261204-branded-loader-lessons.md](./2026/12/20261204-branded-loader-lessons.md) |
 | release v0.6.22 (2026-12-04) | [20261204-release-v0.6.22-todo.md](./2026/12/20261204-release-v0.6.22-todo.md) | [20261204-release-v0.6.22-lessons.md](./2026/12/20261204-release-v0.6.22-lessons.md) |
 | ui audit polish (2026-12-04) | [20261204-ui-audit-polish-todo.md](./2026/12/20261204-ui-audit-polish-todo.md) | [20261204-ui-audit-polish-lessons.md](./2026/12/20261204-ui-audit-polish-lessons.md) |

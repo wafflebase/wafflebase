@@ -28,8 +28,10 @@ import {
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { SyncStatusChip } from "@/components/sync-status/sync-status-chip";
 import { UnreadDot } from "@/components/unread-dot";
+import { DesktopHistoryButtons } from "@/components/desktop-navigation";
 import { userFacingError } from "@/api/http-error";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { isDesktopAppShell } from "@/lib/desktop-shell";
 import {
   HEADER_CONTROL_SIZE,
   HeaderBusyContext,
@@ -339,6 +341,10 @@ export function SiteHeader({
             decorative separator is the first thing dropped. */}
         <div className="flex min-w-0 flex-1 items-center gap-1 max-sm:min-w-32 lg:gap-2">
           <SidebarTrigger className="-ml-1 shrink-0" />
+          {/* The desktop app's window has no toolbar, so its Back and
+              Forward sit here, in the one header every page shares. Not on
+              a phone-width window: the title needs the room more. */}
+          {!isMobile && isDesktopAppShell() && <DesktopHistoryButtons />}
           <Separator
             orientation="vertical"
             className="mx-2 shrink-0 max-sm:hidden data-[orientation=vertical]:h-4"

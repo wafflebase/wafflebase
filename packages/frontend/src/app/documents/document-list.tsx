@@ -142,6 +142,7 @@ import { ImageThumb } from "./image-thumb";
 import { MiroImportDialog } from "./miro-import-dialog";
 import { TYPE_META, TYPE_OPTIONS } from "./document-type-meta";
 import { ListEmptyState } from "./list-empty-state";
+import { OpenInNewWindowItem } from "./open-in-new-window-item";
 import { NewFromTemplateDialog } from "@/app/templates/new-from-template-dialog";
 
 /**
@@ -1146,6 +1147,7 @@ export function DocumentList({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              <OpenInNewWindowItem path={getDocumentPath(doc)} />
               {isBlobBacked(doc.type) && (
                 <DropdownMenuItem
                   onClick={(e: MouseEvent<HTMLElement>) => {

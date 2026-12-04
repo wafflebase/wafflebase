@@ -342,9 +342,40 @@ pub fn download_allowed(url: &Url, frontend: Option<&Url>) -> bool {
     })
 }
 
+/// The page a window shows, if it is one a person can share: an `http(s)`
+/// URL on the frontend origin. Copy Link and Open in Browser act on this
+/// only, never on a bundled page (sign-in, handoff, offline, picker), which
+/// means nothing outside the app.
+#[cfg(any(desktop, test))]
+pub fn shareable_url(current: &Url, frontend: Option<&Url>) -> Option<Url> {
+    let frontend = frontend?;
+    (matches!(current.scheme(), "http" | "https")
+        && !is_bundled(current)
+        && same_origin(current, frontend))
+    .then(|| current.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_frontend_pages_are_shareable() {
+        let f = Url::parse("https://app.example.com").unwrap();
+        let share = |s: &str| shareable_url(&Url::parse(s).unwrap(), Some(&f));
+        assert_eq!(
+            share("https://app.example.com/d/abc?tab=2#x").map(String::from),
+            Some("https://app.example.com/d/abc?tab=2#x".to_string())
+        );
+        assert!(share("https://evil.example/d/abc").is_none());
+        assert!(share("http://app.example.com/d/abc").is_none());
+        assert!(share("https://app.example.com:8443/d/abc").is_none());
+        assert!(share("tauri://localhost/signin.html").is_none());
+        assert!(share("http://tauri.localhost/index.html").is_none());
+        assert!(share("blob:https://app.example.com/1234").is_none());
+        assert!(share("about:blank").is_none());
+        assert!(shareable_url(&Url::parse("https://app.example.com/").unwrap(), None).is_none());
+    }
 
     #[test]
     fn downloads_only_from_the_frontend() {
