@@ -49,7 +49,7 @@ later edit made it. Design: `docs/design/agent-pipeline/agent-install.md`
 - [x] Named edits on a synthetic fixture job; accepted edits as cases too;
       messages that name what is allowed (`core.notice` and the other log
       calls allowed; "quote the variable")
-- [ ] PR
+- [x] PR
 
 ## Decisions
 

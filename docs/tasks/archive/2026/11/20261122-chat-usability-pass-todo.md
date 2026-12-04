@@ -34,7 +34,7 @@ merged into one branch.
 - [x] Merge A/B/C, `pnpm verify:fast` green
 - [x] Update `docs/design/chat.md` + backend README route table
 - [x] Self-review rounds logged in lessons
-- [ ] PR
+- [x] PR
 
 ## Review
 

@@ -59,7 +59,7 @@ onto `sheets-usability-pass`.
 - [x] Each workstream: unit tests for behavior changes, `pnpm verify:fast`
 - [x] Merged branch: `pnpm verify:fast`, then manual smoke in `pnpm dev`
 - [x] `/self-review` bounded loop
-- [ ] Re-run `/impeccable critique` and record the new score (after merge)
+- [~] Re-run `/impeccable critique` and record the new score (after merge)
 
 ## Review
 
@@ -87,3 +87,7 @@ Four worktree agents (A–D) ran in parallel; merged onto
   Tab…Enter, click after dialog close, Cmd+D, CF draft + readable fill,
   context-menu insert/delete — all as expected.
 - Self-review: 3 rounds (5 → 6 → 1 blocking), all fixed; see lessons.
+
+## Archived
+
+2026-12-04: the work shipped; the follow-ups left open are marked `[~]` (deferred) and not tracked further here.

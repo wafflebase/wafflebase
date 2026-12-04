@@ -25,8 +25,8 @@ merged later into `chat-gap-designs`.
       code-masked bodies
 - [x] Listen skill wording
 - [x] verify:fast, frontend/backend build, backend tests
-- [ ] Browser-lane visual snapshot of every element (needs Docker baselines)
-- [ ] P3 syntax highlighting (deferred)
+- [~] Browser-lane visual snapshot of every element (needs Docker baselines)
+- [~] P3 syntax highlighting (deferred)
 
 ## Review
 
@@ -37,3 +37,7 @@ merged later into `chat-gap-designs`.
   single source (`chatMentionIds`), and canonicalization skips code and
   works per line. Deviations are recorded in the design doc's "As built".
 - Chunk gate: the parser lands in the lazy chat chunk, not `vendor-app`.
+
+## Archived
+
+2026-12-04: the work shipped; the follow-ups left open are marked `[~]` (deferred) and not tracked further here.

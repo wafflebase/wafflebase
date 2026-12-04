@@ -39,7 +39,7 @@ Design: `docs/design/agent-pipeline/agent-install.md`.
 - [x] The experiments re-run against the contained install
 - [x] Clean contained install of this repository
 - [x] `pnpm verify:self`, actionlint
-- [ ] PR; first real run on a runner (not verified locally: Docker as the
+- [~] PR; first real run on a runner (not verified locally: Docker as the
       runner user, install time there, the host using the container-installed
       `node_modules`, `pnpm/action-setup` in an empty workspace, the agent's
       push without a persisted checkout credential, the Prisma instruction)
@@ -60,3 +60,7 @@ Design: `docs/design/agent-pipeline/agent-install.md`.
 - **The agent generates the Prisma client**, not the setup.
 - **The pnpm version is pinned in three places** — root `packageManager`,
   `PNPM_VERSION`, the workflows' `version:` — and tests fail when they differ.
+
+## Archived
+
+2026-12-04: the work shipped; the follow-ups left open are marked `[~]` (deferred) and not tracked further here.

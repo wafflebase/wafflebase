@@ -21,8 +21,12 @@ sibling designs).
 - [x] Integrator: run `broadcastsIn` on `maskChatCode(body)` after
   chat-markdown lands. Done in the integration merge (7d92a6e94):
   `broadcastsIn` reads `chatMentionIds`, which skips code.
-- [ ] Browser lane (two contexts) from § Testing — not written here
+- [~] Browser lane (two contexts) from § Testing — not written here
 
 ## Review
 
 As-built deviations are recorded in chat-presence.md § As built.
+
+## Archived
+
+2026-12-04: the work shipped; the follow-ups left open are marked `[~]` (deferred) and not tracked further here.
