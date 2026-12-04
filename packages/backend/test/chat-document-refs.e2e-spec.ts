@@ -425,4 +425,98 @@ describeDb('Chat document refs integration', () => {
 
     await as(outsider).get(sharedInUrl(workspace.id, b.id)).expect(404);
   });
+
+  const discussedUrl = (wid: string) =>
+    `/workspaces/${wid}/chat/documents/discussed`;
+
+  it('lists each discussed document once, at its newest visible share', async () => {
+    const { owner, outsider, workspace, other, general, doc } = await setup();
+    const member = await createUser();
+    await prisma.workspaceMember.create({
+      data: { workspaceId: workspace.id, userId: member.id, role: 'member' },
+    });
+    const mkChannel = (name: string, kind: string, userIds: number[]) =>
+      prisma.chatChannel.create({
+        data: {
+          workspaceId: workspace.id,
+          kind,
+          name,
+          createdBy: owner.id,
+          members: { create: userIds.map((userId) => ({ userId })) },
+        },
+      });
+    const design = await mkChannel('design', 'public', [owner.id, member.id]);
+    const archived = await mkChannel('old', 'public', [owner.id, member.id]);
+    const a = await doc('A');
+    const b = await doc('B');
+    const stale = await doc('Stale');
+    const trashed = await doc('Trashed');
+    const gone = await doc('Gone');
+    const hidden = await doc('Hidden');
+    const foreign = await doc('Foreign', 'sheet', other.id);
+
+    // A is shared twice; the newer share (in #design) wins.
+    await messages.post(owner.id, general.id, { body: `/s/${a.id}` });
+    // B is shared only as a thread-only reply: its seq is the root's, the
+    // place in the flow that lastReadSeq moves past.
+    const root = await messages.post(owner.id, general.id, { body: 'root' });
+    await messages.post(owner.id, general.id, {
+      body: `/s/${b.id}`,
+      threadRootId: root.id,
+    });
+    const newest = await messages.post(owner.id, design.id, {
+      body: `/s/${a.id}`,
+    });
+    // Older than the window: not being discussed any more.
+    const old = await messages.post(owner.id, design.id, {
+      body: `/s/${stale.id}`,
+    });
+    await prisma.chatDocumentRef.updateMany({
+      where: { messageId: old.id },
+      data: { createdAt: new Date(Date.now() - 15 * 24 * 60 * 60 * 1000) },
+    });
+    await messages.post(owner.id, design.id, { body: `/s/${trashed.id}` });
+    await prisma.document.update({
+      where: { id: trashed.id },
+      data: { deletedAt: new Date() },
+    });
+    const deleted = await messages.post(owner.id, design.id, {
+      body: `/s/${gone.id}`,
+    });
+    await messages.remove(owner.id, deleted.id);
+    await messages.post(owner.id, archived.id, { body: `/s/${hidden.id}` });
+    await prisma.chatChannel.update({
+      where: { id: archived.id },
+      data: { archivedAt: new Date() },
+    });
+    // A link to another workspace's document never becomes a ref.
+    await messages.post(owner.id, general.id, { body: `/s/${foreign.id}` });
+
+    const mine = await as(owner).get(discussedUrl(workspace.id)).expect(200);
+    expect(mine.body.documents).toEqual([
+      {
+        documentId: a.id,
+        channelId: design.id,
+        sharedAt: (
+          await prisma.chatDocumentRef.findFirstOrThrow({
+            where: { messageId: newest.id },
+          })
+        ).createdAt.toISOString(),
+        seq: String(newest.seq),
+      },
+      expect.objectContaining({
+        documentId: b.id,
+        channelId: general.id,
+        seq: String(root.seq),
+      }),
+    ]);
+
+    // Only the caller's channels: this member never joined #general.
+    const theirs = await as(member).get(discussedUrl(workspace.id)).expect(200);
+    expect(
+      theirs.body.documents.map((d: { documentId: string }) => d.documentId),
+    ).toEqual([a.id]);
+
+    await as(outsider).get(discussedUrl(workspace.id)).expect(404);
+  });
 });
