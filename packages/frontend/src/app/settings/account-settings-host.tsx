@@ -1,16 +1,15 @@
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { lazyWithRetry } from "@/lib/lazy-with-retry";
-import {
-  DEFAULT_SETTINGS_SECTION,
-  type SettingsSectionId,
-} from "./settings-sections";
+import type { SettingsSectionId } from "./settings-sections";
 import { AccountSettingsContext } from "./use-account-settings";
 
-// Its own chunk: every signed-in route mounts the provider, and only
-// opening the settings should pay for the panel and its sections.
-const AccountSettingsDialog = lazyWithRetry(
-  () => import("./account-settings-dialog"),
+// Lazy: every signed-in route mounts the provider, and only opening the
+// settings should pay for the panel and its sections. Loaded through the
+// `/settings` page's module, which re-exports it, so the page, the dialog
+// and the panel they share are one chunk rather than three.
+const AccountSettingsDialog = lazyWithRetry(() =>
+  import("./page").then((m) => ({ default: m.AccountSettingsDialog })),
 );
 
 /**
@@ -21,9 +20,14 @@ const AccountSettingsDialog = lazyWithRetry(
  * settings belong to the page they were opened over.
  */
 export function AccountSettingsProvider({ children }: { children: ReactNode }) {
-  const [section, setSection] = useState<SettingsSectionId | null>(null);
+  // `"default"` until a category is chosen: the dialog resolves it, so
+  // this always-loaded provider imports no runtime code from the lazy
+  // settings chunk (a shared import would split it into a chunk of its own).
+  const [section, setSection] = useState<SettingsSectionId | "default" | null>(
+    null,
+  );
   const open = useCallback(
-    (next: SettingsSectionId = DEFAULT_SETTINGS_SECTION) => setSection(next),
+    (next?: SettingsSectionId) => setSection(next ?? "default"),
     [],
   );
 

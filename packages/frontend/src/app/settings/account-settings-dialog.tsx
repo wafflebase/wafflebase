@@ -1,6 +1,9 @@
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { AccountSettingsPanel } from "./account-settings-panel";
-import type { SettingsSectionId } from "./settings-sections";
+import {
+  DEFAULT_SETTINGS_SECTION,
+  type SettingsSectionId,
+} from "./settings-sections";
 
 /**
  * The account settings over the current page, Discord-style: a wide dialog
@@ -13,7 +16,8 @@ export default function AccountSettingsDialog({
   onSectionChange,
   onClose,
 }: {
-  section: SettingsSectionId;
+  /** `"default"` opens on the default category. */
+  section: SettingsSectionId | "default";
   onSectionChange: (section: SettingsSectionId) => void;
   onClose: () => void;
 }) {
@@ -34,7 +38,7 @@ export default function AccountSettingsDialog({
             the whole dialog, so the open category's own heading is the only
             heading over the content. */}
         <AccountSettingsPanel
-          section={section}
+          section={section === "default" ? DEFAULT_SETTINGS_SECTION : section}
           onSectionChange={onSectionChange}
           title={<DialogTitle className="leading-7">Settings</DialogTitle>}
           className="flex-1"

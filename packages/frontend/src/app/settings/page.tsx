@@ -1,5 +1,9 @@
 import { useState } from "react";
 import { AccountSettingsPanel } from "./account-settings-panel";
+
+// The dialog loads through this module (see account-settings-host.tsx), so
+// the page, the dialog and the panel they share are one lazy chunk.
+export { default as AccountSettingsDialog } from "./account-settings-dialog";
 import {
   DEFAULT_SETTINGS_SECTION,
   type SettingsSectionId,
