@@ -100,6 +100,13 @@ describe("TemplateGallery initial type facet", () => {
   }
 
   // The empty board's "Start from a template" links here with `?type=board`.
+  it("fills the marketing empty state so the ruler backdrop stays out", async () => {
+    vi.mocked(browseTemplates).mockResolvedValue({ items: [], nextCursor: null });
+    renderGallery("marketing");
+    const title = await screen.findByText("No templates yet");
+    expect(title.parentElement!.className).toContain("bg-[color:var(--wb-paper)]");
+  });
+
   it("opens filtered to a known type", async () => {
     renderWithType("board");
     await waitFor(() => expect(browseTemplates).toHaveBeenCalled());

@@ -7,6 +7,7 @@ import { WaffleLogo } from "@/components/waffle-logo";
 import { RulerBackdrop } from "@/app/home/primitives/ruler-backdrop";
 import { ThemeToggle } from "@/app/home/primitives/theme-toggle";
 import { useBrandFonts } from "@/lib/brand-fonts";
+import { useBrandGround } from "@/app/home/brand-ground";
 import { SITE_PAGES } from "@/app/home/site-pages";
 import { setPageTitle } from "@/lib/page-title";
 
@@ -18,6 +19,7 @@ const GITHUB_URL = "https://github.com/wafflebase/wafflebase";
 export default function LoginPage() {
   const [searchParams] = useSearchParams();
   useBrandFonts();
+  useBrandGround();
   // Which providers this deployment actually has — Google is optional and
   // configured server-side. Starts false so the page renders GitHub straight
   // away rather than waiting on a request; the call never rejects, so an

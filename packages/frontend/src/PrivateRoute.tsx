@@ -1,5 +1,5 @@
 import { ReactElement, useCallback } from "react";
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { Loader } from "./components/loader";
 import { useQuery } from "@tanstack/react-query";
 import { fetchMe, fetchYorkieToken, isBackendUnreachableError } from "./api/auth";
@@ -8,6 +8,7 @@ import { YorkieProvider } from "@yorkie-js/react";
 import { ChatStreamHost } from "./components/chat/chat-stream-host";
 import { PushDeviceHost } from "./components/push-device-host";
 import { AccountSettingsProvider } from "./app/settings/account-settings-host";
+import { loginPathFor } from "./app/login/login-path";
 
 /**
  * Guards routes that require authenticated access.
@@ -19,6 +20,7 @@ export const PrivateRoute = (): ReactElement => {
     retry: false,
   });
   const retry = useCallback(() => void refetch(), [refetch]);
+  const location = useLocation();
 
   if (isLoading) {
     return <Loader />;
@@ -50,7 +52,9 @@ export const PrivateRoute = (): ReactElement => {
     // `replace`, not a push: this is the app correcting the URL on its own
     // behalf, so it must not be refusable by `NavigationGuardProvider` (which
     // guards pushes only) and must not leave a back-button entry pointing at a
-    // route that would immediately bounce the user here again.
-    <Navigate to="/login" replace />
+    // route that would immediately bounce the user here again. It carries
+    // where they were going, so a deep link (an invite above all, whose
+    // token is the whole visit) survives the sign-in round trip.
+    <Navigate to={loginPathFor(location)} replace />
   );
 };

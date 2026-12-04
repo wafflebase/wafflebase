@@ -42,14 +42,26 @@ export function HeroSection({
             and CLI.
           </p>
 
-          {/* CTAs */}
-          <div className="flex flex-wrap gap-3 justify-center">
-            <WbButton asChild variant="primary" size="lg">
+          {/* CTAs. On a phone they stack as one column at one width rather
+              than wrapping into two pills of whatever width their labels
+              happen to be. */}
+          <div className="flex w-full flex-col items-center gap-3 sm:w-auto sm:flex-row sm:justify-center">
+            <WbButton
+              asChild
+              variant="primary"
+              size="lg"
+              className="w-full max-w-[320px] sm:w-auto"
+            >
               <Link to={workspacePath ?? "/login"}>
                 {workspacePath ? "Go to workspace →" : "Start a workspace →"}
               </Link>
             </WbButton>
-            <WbButton asChild variant="ghost" size="lg">
+            <WbButton
+              asChild
+              variant="ghost"
+              size="lg"
+              className="w-full max-w-[320px] sm:w-auto"
+            >
               <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer">
                 <CodeIcon /> View on GitHub →
               </a>

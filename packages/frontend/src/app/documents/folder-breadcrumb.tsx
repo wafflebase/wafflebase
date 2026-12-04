@@ -17,6 +17,12 @@ export function FolderBreadcrumb({
   onDropDocs?: (targetFolderId: string | null, dataTransfer: DataTransfer) => void;
 }) {
   const path = folderPath(folders, folderId);
+  // Text-sized on a mouse; on a fingertip each segment takes the 44px
+  // floor the app's buttons do (a 20px-tall "Home" is a near miss). The
+  // negative margin hands the extra height back to the padding around the
+  // trail, so the target grows without pushing the list down.
+  const segment =
+    "hover:text-foreground pointer-coarse:-my-3 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center";
   return (
     <nav
       aria-label="Folder breadcrumb"
@@ -24,7 +30,7 @@ export function FolderBreadcrumb({
     >
       <button
         type="button"
-        className="hover:text-foreground"
+        className={segment}
         onClick={() => onNavigate(null)}
         onDragOver={(e) => onDropDocs && e.preventDefault()}
         onDrop={(e) => onDropDocs?.(null, e.dataTransfer)}
@@ -36,7 +42,7 @@ export function FolderBreadcrumb({
           <span aria-hidden>/</span>
           <button
             type="button"
-            className="hover:text-foreground"
+            className={segment}
             onClick={() => onNavigate(f.id)}
             onDragOver={(e) => onDropDocs && e.preventDefault()}
             onDrop={(e) => onDropDocs?.(f.id, e.dataTransfer)}

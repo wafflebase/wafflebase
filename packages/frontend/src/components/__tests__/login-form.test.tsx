@@ -303,3 +303,34 @@ describe("LoginPage", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
+
+describe("LoginForm for an invite link", () => {
+  // `PrivateRoute` sends a signed-out invitee here with the invite as
+  // `returnTo`; the page should say where signing in takes them, and the
+  // invite must ride along on the provider link.
+  it("names the invitation and carries it to the provider", () => {
+    render(
+      <MemoryRouter>
+        <LoginForm returnTo="/invite/tok123" />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.getByRole("heading", { name: "You've been invited" }),
+    ).toBeTruthy();
+    expect(screen.getByText(/join the workspace/)).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: /continue with github/i }).getAttribute("href"),
+    ).toContain(`returnTo=${encodeURIComponent("/invite/tok123")}`);
+  });
+
+  it("keeps the ordinary heading for any other returnTo", () => {
+    render(
+      <MemoryRouter>
+        <LoginForm returnTo="/t/abc" />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.getByRole("heading", { name: "Sign in to Wafflebase" }),
+    ).toBeTruthy();
+  });
+});

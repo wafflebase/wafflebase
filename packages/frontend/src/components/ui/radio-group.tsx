@@ -17,6 +17,9 @@ function RadioGroup({
   )
 }
 
+// Same alignment and coarse-pointer hit area as checkbox.tsx: an unchecked
+// item has no in-flow content, so `align-text-bottom` keeps it from riding on
+// its own (state-dependent) baseline.
 function RadioGroupItem({
   className,
   ...props
@@ -25,7 +28,7 @@ function RadioGroupItem({
     <RadioGroupPrimitive.Item
       data-slot="radio-group-item"
       className={cn(
-        "border-input text-primary focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:bg-input/30 aspect-square size-4 shrink-0 rounded-full border shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50",
+        "border-input-border text-primary focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:bg-input/30 relative inline-grid aspect-square size-4 shrink-0 place-content-center rounded-full border align-text-bottom shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:after:absolute pointer-coarse:after:-inset-3.5",
         className
       )}
       {...props}

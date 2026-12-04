@@ -28,6 +28,9 @@ import {
 } from "@wafflebase/board";
 import { paintSections, titleLabel, titleRect, TITLE_FONT_PX } from "./board-section-paint";
 import type { YorkieBoardStore } from "./yorkie-board-store";
+import { palette } from "@wafflebase/core/tokens";
+import { BOARD_PLANE_BACKGROUND, BOARD_PLANE_INK } from "./board-plane";
+import { OVERLAY_RADIUS } from "./board-overlay-style";
 
 /**
  * Board sections, wired into the reused Slides editor (design:
@@ -293,10 +296,13 @@ export function createBoardSections(deps: BoardSectionsDeps): BoardSections {
       height: `${Math.max(22, rect.h * zoom)}px`,
       font: `600 ${TITLE_FONT_PX}px Inter, system-ui, sans-serif`,
       padding: "0 8px",
-      border: "2px solid #1D4ED8",
-      borderRadius: "4px",
-      background: "#FFFFFF",
-      color: "#18181B",
+      // On the plane, so in the plane's light colours in both app themes
+      // (`board-plane.ts`), framed in syrup like every other selection on
+      // a canvas rather than a stray blue.
+      border: `2px solid ${palette.syrup}`,
+      borderRadius: OVERLAY_RADIUS.md,
+      background: BOARD_PLANE_BACKGROUND,
+      color: BOARD_PLANE_INK,
       zIndex: "20",
       boxSizing: "border-box",
     } satisfies Partial<CSSStyleDeclaration>);
@@ -304,7 +310,7 @@ export function createBoardSections(deps: BoardSectionsDeps): BoardSections {
     // `::selection` rule paints selected text in `--foreground`, which is
     // near-white in the dark theme: the pre-selected title read as white
     // on white. Pin the input's own foreground to its ink.
-    input.style.setProperty("--foreground", "#18181B");
+    input.style.setProperty("--foreground", BOARD_PLANE_INK);
     let done = false;
     const finish = (commit: boolean) => {
       if (done) return;

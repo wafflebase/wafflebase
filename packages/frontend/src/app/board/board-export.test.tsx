@@ -14,6 +14,8 @@ vi.mock("./board-export", async (importOriginal) => {
 
 import { BOARD_EXPORT_PAD, boardExportRegion } from "./board-export";
 import { BoardExportMenu } from "./board-export-menu";
+import { HeaderPlacementContext } from "@/components/header-placement";
+import { DropdownMenu, DropdownMenuContent } from "@/components/ui/dropdown-menu";
 
 const el = (id: string, x: number, y: number, w = 100, h = 100) =>
   ({ id, type: "shape", frame: { x, y, w, h, rotation: 0 }, data: { kind: "rect" } }) as unknown as Element;
@@ -95,5 +97,39 @@ describe("BoardExportMenu", () => {
     expect(exportBoard).toHaveBeenCalledWith(
       expect.objectContaining({ format: "pdf", ids: ["b"] }),
     );
+  });
+
+  describe("in the header's export slot", () => {
+    const store = { read: () => ({ slides: [{ elements }] }) } as unknown as SlidesStore;
+    const editor = {
+      getSelection: () => [],
+      onSelectionChange: () => () => {},
+    } as unknown as SlidesEditor;
+
+    it("is a header control on a wide screen, not a floating one", () => {
+      render(
+        <TooltipProvider>
+          <BoardExportMenu inHeader store={store} editor={editor} title="Retro" />
+        </TooltipProvider>,
+      );
+      const button = screen.getByRole("button", { name: "Download" });
+      expect(button.className).not.toContain("shadow-md");
+      expect(button.className).toContain("pointer-coarse:size-11");
+    });
+
+    it("renders labelled rows inside the phone header's More menu", () => {
+      render(
+        <DropdownMenu open>
+          <DropdownMenuContent>
+            <HeaderPlacementContext.Provider value="menu">
+              <BoardExportMenu inHeader store={store} editor={editor} title="Retro" />
+            </HeaderPlacementContext.Provider>
+          </DropdownMenuContent>
+        </DropdownMenu>,
+      );
+      expect(screen.getByRole("group", { name: "Export" })).toBeDefined();
+      expect(screen.getByRole("menuitem", { name: "Download as PNG" })).toBeDefined();
+      expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
+    });
   });
 });

@@ -27,6 +27,7 @@ vi.mock("@/hooks/use-presence-updater", () => ({ usePresenceUpdater: () => undef
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/components/app-sidebar", () => ({ AppSidebar: () => null }));
 vi.mock("@/components/share-dialog", () => ({ ShareDialog: () => null }));
+vi.mock("@/app/board/board-export-menu", () => ({ BoardExportMenu: () => null }));
 vi.mock("@/components/user-presence", () => ({ UserPresence: () => null }));
 vi.mock("@/app/board/board-view", () => ({ BoardView: () => null }));
 // The board's comments are drawn by its collab provider from the

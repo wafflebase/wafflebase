@@ -286,6 +286,8 @@ describe("BoardToolDock on a narrow board", () => {
     renderDock(fakeEditor(), { hostWidth: 375 });
     const dock = screen.getByRole("toolbar", { name: "Board tools" });
     expect(dock.className).toContain("left-3");
-    expect(dock.style.maxWidth).toBe("calc(100% - 84px)");
+    // 12px edge + 96px for the collapsed "Map ⌄" toggle (73px wide on a
+    // coarse pointer) and its gap.
+    expect(dock.style.maxWidth).toBe("calc(100% - 108px)");
   });
 });

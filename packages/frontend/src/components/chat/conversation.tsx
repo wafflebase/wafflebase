@@ -965,8 +965,12 @@ export function Conversation({
         ref={composerRef}
         onKeyDown={onComposerKeyDown}
         // The composer draws its own box, so only the Join bar needs a rule.
+        // No safe-area term: both hosts already stand clear of the home
+        // indicator (`#root` on the Chat page, the bottom sheet's own
+        // padding in an editor's panel), and adding it here again left
+        // ~34px of dead space under the composer.
         className={cn(
-          'px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]',
+          'px-4 py-3',
           readOnlyPreview && 'border-t',
         )}
       >

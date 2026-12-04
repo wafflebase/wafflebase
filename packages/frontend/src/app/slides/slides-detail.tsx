@@ -898,7 +898,7 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
         >
           <SheetContent
             side="bottom"
-            className="max-h-[80dvh] gap-0 p-0 pb-[env(safe-area-inset-bottom,8px)]"
+            className="max-h-[80dvh] gap-0 p-0 pb-(--safe-bottom)"
           >
             <SheetHeader className="border-b">
               <SheetTitle>{panelMeta?.title}</SheetTitle>

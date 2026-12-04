@@ -43,6 +43,7 @@ import {
   hostStatus,
 } from './bot-status';
 import { ConnectBotDialog } from './connect-bot-dialog';
+import { SettingsEmptyState, SettingsSectionHeader } from '../settings-section';
 import {
   BOTS_REFRESH_MS,
   botsQueryKey,
@@ -166,27 +167,24 @@ export function BotsSection({
   const nameValid = BOT_NAME_PATTERN.test(trimmed);
 
   return (
-    <section id={BOTS_SECTION_ID} className="scroll-mt-4 space-y-2">
-      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold">Bots</h2>
-          <p className="text-sm text-muted-foreground">
-            Members that answer when you mention them in chat, run by a Claude
-            Code session or a server you connect.
-          </p>
-        </div>
-        {/* Outline, like Data sources: "Create invite link" stays the
-            page's one primary action (DESIGN.md, the One Accent Rule). */}
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setCreateOpen(true)}
-          className="flex shrink-0 items-center gap-2"
-        >
-          <Plus className="h-4 w-4" />
-          New bot
-        </Button>
-      </div>
+    <section id={BOTS_SECTION_ID} className="scroll-mt-16 space-y-3">
+      <SettingsSectionHeader
+        title="Bots"
+        description="Members that answer when you mention them in chat, run by a Claude Code session or a server you connect."
+        action={
+          // Outline, like Data sources: "Create invite link" stays the
+          // page's one primary action (DESIGN.md, the One Accent Rule).
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setCreateOpen(true)}
+            className="flex shrink-0 items-center gap-2"
+          >
+            <Plus className="h-4 w-4" />
+            New bot
+          </Button>
+        }
+      />
 
       {isLoading ? (
         <div className="space-y-3 rounded-md border p-4">
@@ -325,9 +323,9 @@ export function BotsSection({
           </Table>
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">
+        <SettingsEmptyState>
           No bots yet. Create one, connect it, and mention it in a channel.
-        </p>
+        </SettingsEmptyState>
       )}
 
       {/* New bot */}

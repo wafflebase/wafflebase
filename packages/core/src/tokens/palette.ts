@@ -78,6 +78,20 @@ export const palette = {
     },
   },
 
+  // Board stamps — the sticker discs (+1, heart, star, ?, check, cross)
+  // drawn on the board plane, which stays light in both app themes, so one
+  // stop each. Hex because they paint as SVG/Canvas fills. The chart hues
+  // (denim, rose, teal, as hex of their light `chart-*` stops) plus bright
+  // syrup, leaf and berry: no purple, which the old `?` stamp was.
+  stamps: {
+    plus1: '#2266A4', // chart-2 denim
+    heart: '#BB4E7F', // chart-4 rose
+    star: '#E08A3A', // = syrupBright
+    question: '#0D8D82', // chart-3 teal
+    check: '#5A7A3A', // = leaf
+    cross: '#C2484C', // = berry
+  },
+
   // Terminal — locked dark surface across both modes (preserves the
   // existing wb-terminal-bg / wb-terminal-fg behavior in index.css).
   // Its syntax hues are locked too: the mode-flipping `--wb-berry` /

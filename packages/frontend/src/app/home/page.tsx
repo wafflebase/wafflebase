@@ -13,6 +13,7 @@ import { DesktopSection } from "./desktop-section";
 import { OpenSourceSection } from "./opensource-section";
 import { Footer } from "./footer";
 import { useBrandFonts } from "@/lib/brand-fonts";
+import { useBrandGround } from "./brand-ground";
 import { setPageTitle } from "@/lib/page-title";
 
 export default function HomePage({
@@ -22,6 +23,7 @@ export default function HomePage({
 }) {
   const { hash } = useLocation();
   useBrandFonts();
+  useBrandGround();
 
   useEffect(() => {
     setPageTitle("Wafflebase — the open-source office suite you can own");

@@ -41,6 +41,7 @@ import {
 } from "@/components/ui/tooltip";
 import { DateCell } from "./date-cell";
 import { TYPE_META } from "./document-type-meta";
+import { ListEmptyState } from "./list-empty-state";
 
 /** Why a row's actions are disabled, shown on hover and focus. */
 const CANNOT_MANAGE =
@@ -186,31 +187,33 @@ export default function TrashPage() {
         )}
       </div>
 
-      <div className="rounded-md border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-full">Title</TableHead>
-              <TableHead className="hidden w-32 text-right sm:table-cell">
-                Deleted
-              </TableHead>
-              <TableHead>
-                <span className="sr-only">Actions</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {trash.length === 0 ? (
-              <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={3} className="h-48">
-                  <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
-                    <IconTrash className="h-10 w-10 stroke-1" />
-                    <p className="text-sm font-medium">Trash is empty</p>
-                  </div>
-                </TableCell>
+      {/* Empty, the header row has nothing to label, so the box holds the
+          empty state alone rather than a lone Title / Deleted row. */}
+      {trash.length === 0 ? (
+        <div className="rounded-md border">
+          <ListEmptyState
+            icon={IconTrash}
+            title="Trash is empty"
+            hint="Documents you move to the Trash wait here until you restore them or delete them forever."
+            className="min-h-48"
+          />
+        </div>
+      ) : (
+        <div className="rounded-md border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-full">Title</TableHead>
+                <TableHead className="hidden w-32 text-right sm:table-cell">
+                  Deleted
+                </TableHead>
+                <TableHead>
+                  <span className="sr-only">Actions</span>
+                </TableHead>
               </TableRow>
-            ) : (
-              trash.map((doc) => {
+            </TableHeader>
+            <TableBody>
+              {trash.map((doc) => {
                 const { Icon, color } = TYPE_META[doc.type];
                 const allowed = doc.canManage === true;
                 return (
@@ -227,11 +230,14 @@ export default function TrashPage() {
                       <DateCell value={doc.deletedAt} />
                     </TableCell>
                     <TableCell>
+                      {/* Icon-only below sm, so the `sm` size's 44px height
+                          floor needs a matching width floor on a fingertip. */}
                       <div className="flex items-center justify-end gap-1">
                         <GatedAction allowed={allowed}>
                           <Button
                             variant="ghost"
                             size="sm"
+                            className="pointer-coarse:min-w-11"
                             disabled={!allowed || busy}
                             aria-label={`Restore ${doc.title}`}
                             onClick={() => restoreMutation.mutate(doc)}
@@ -244,7 +250,7 @@ export default function TrashPage() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="text-destructive"
+                            className="text-destructive pointer-coarse:min-w-11"
                             disabled={!allowed || busy}
                             aria-label={`Delete ${doc.title} forever`}
                             onClick={() => setConfirming({ kind: "one", doc })}
@@ -259,11 +265,11 @@ export default function TrashPage() {
                     </TableCell>
                   </TableRow>
                 );
-              })
-            )}
-          </TableBody>
-        </Table>
-      </div>
+              })}
+            </TableBody>
+          </Table>
+        </div>
+      )}
 
       <AlertDialog
         open={confirming !== null}

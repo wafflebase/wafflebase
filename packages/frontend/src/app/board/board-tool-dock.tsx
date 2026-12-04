@@ -460,6 +460,9 @@ export function BoardToolDock({
           <PopoverContent
             side="top"
             align="end"
+            // Off the screen edge: aligned to a trigger near the left of a
+            // phone dock, the popover otherwise sat flush against it.
+            collisionPadding={12}
             data-canvas-toolbar=""
             aria-label="More tools"
             className="flex w-auto max-w-[calc(100vw-2rem)] flex-wrap items-center gap-0.5 p-1"

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
 vi.mock("../../src/api/auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/api/auth")>()),
@@ -33,16 +33,23 @@ import { PublicRoute } from "../../src/PublicRoute";
 
 const USER = { id: 1, username: "u", email: "u@example.com", photo: "" } as User;
 
+/** The sign-in form, plus the URL it was reached at. */
+function SignInProbe() {
+  const { search } = useLocation();
+  return <p data-search={search}>sign-in form</p>;
+}
+
 function renderAt(url: string, client = new QueryClient()) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[url]}>
         <Routes>
           <Route element={<PublicRoute />}>
-            <Route path="/login" element={<p>sign-in form</p>} />
+            <Route path="/login" element={<SignInProbe />} />
           </Route>
           <Route element={<PrivateRoute />}>
             <Route path="/w/:id" element={<p>open document</p>} />
+            <Route path="/invite/:token" element={<p>accepting invite</p>} />
           </Route>
           <Route path="/" element={<p>app home</p>} />
           <Route path="/t/:id" element={<p>template page</p>} />
@@ -114,5 +121,30 @@ describe("PrivateRoute when a later session check fails", () => {
     renderAt("/w/1");
     expect(await screen.findByRole("button", { name: /try again/i })).toBeTruthy();
     expect(screen.queryByText("open document")).toBeNull();
+  });
+});
+
+describe("PrivateRoute for a signed-out visitor", () => {
+  // An invite link is the deep link that matters most: its token is the
+  // whole visit, and a sign-in that dropped it left the invitee with a
+  // workspace of their own and no way back to the one they were invited to.
+  test("sends an invite link to sign in with the link as returnTo", async () => {
+    vi.mocked(fetchMe).mockRejectedValue(new Error("Failed to fetch user"));
+    vi.mocked(fetchMeOptional).mockResolvedValue(null);
+    renderAt("/invite/tok123");
+    const form = await screen.findByText("sign-in form");
+    expect(new URLSearchParams(form.dataset.search).get("returnTo")).toBe(
+      "/invite/tok123",
+    );
+  });
+
+  test("keeps the query and fragment of any private deep link", async () => {
+    vi.mocked(fetchMe).mockRejectedValue(new Error("Failed to fetch user"));
+    vi.mocked(fetchMeOptional).mockResolvedValue(null);
+    renderAt("/w/1?at=42#reply");
+    const form = await screen.findByText("sign-in form");
+    expect(new URLSearchParams(form.dataset.search).get("returnTo")).toBe(
+      "/w/1?at=42#reply",
+    );
   });
 });

@@ -54,6 +54,7 @@ const PublicTemplates = lazyWithRetry(
   () => import("@/app/templates/public-templates"),
 );
 const Settings = lazyWithRetry(() => import("@/app/settings/page"));
+const NotFoundPage = lazyWithRetry(() => import("@/app/home/not-found-page"));
 const VisualHarnessPage = lazyWithRetry(
   () => import("@/app/harness/visual/page"),
 );
@@ -237,6 +238,14 @@ function App() {
                     <Route path="/n/:id" element={<NotesDetail />} />
                     <Route path="/b/:id" element={<BoardDetail />} />
                   </Route>
+                  {/* Anything no route above claims, signed in or not: a
+                      public brand page with a way back to `/`. Top level, not
+                      inside PrivateRoute, so a stranger's mistyped link is not
+                      bounced to sign-in first, and an unknown `/w/<ws>/…` is
+                      answered as missing rather than as an empty workspace
+                      screen. `/docs` never reaches it: the dev server proxies
+                      it and production serves it as its own site. */}
+                  <Route path="*" element={<NotFoundPage />} />
                 </Routes>
               </Suspense>
             </NavigationGuardProvider>

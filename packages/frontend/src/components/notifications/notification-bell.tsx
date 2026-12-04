@@ -60,7 +60,15 @@ export function NotificationBell() {
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 p-0">
+      {/* 320px beside a desktop header; on a phone a 320px card hung off
+          the bell with a sliver of page beside it, so below md it takes the
+          screen less an 8px margin a side (the collision padding keeps it
+          there whichever header control anchors it). */}
+      <PopoverContent
+        align="end"
+        collisionPadding={8}
+        className="w-[calc(100vw-1rem)] p-0 md:w-80"
+      >
         <NotificationList onNavigate={() => setOpen(false)} />
       </PopoverContent>
     </Popover>

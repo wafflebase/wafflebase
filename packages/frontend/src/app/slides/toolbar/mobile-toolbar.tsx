@@ -39,7 +39,7 @@ import {
   IconTypography,
   IconUnderline,
 } from "@tabler/icons-react";
-import { Toolbar, ToolbarSeparator } from "@/components/ui/toolbar";
+import { Toolbar, ToolbarButton, ToolbarSeparator } from "@/components/ui/toolbar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -67,6 +67,7 @@ import {
   clampFontSize,
   isStyleOn,
 } from "@/components/text-formatting";
+import { cn } from "@/lib/utils";
 import { applySlideFontFamily } from "./apply-font-family";
 import type { ToolbarState } from "./state";
 import { UndoRedoGroup } from "./global-controls";
@@ -191,14 +192,13 @@ function ObjectMobileBar({
         canUngroup={canUngroup}
       />
       <div className="flex-1" />
-      <button
-        type="button"
+      <ToolbarButton
         onClick={onDelete}
         aria-label="Delete selection"
-        className="inline-flex cursor-pointer h-7 w-7 items-center justify-center rounded-md text-destructive hover:bg-muted"
+        className={cn(MOBILE_ICON_TARGET, "text-destructive")}
       >
         <IconTrash size={16} />
-      </button>
+      </ToolbarButton>
       <OverflowMenu
         editor={editor}
         store={store}
@@ -323,17 +323,17 @@ function InsertSheet({
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <button
-          type="button"
+        <ToolbarButton
+          variant="menu"
           aria-label="Insert"
           disabled={!editor}
-          className="inline-flex cursor-pointer h-7 items-center gap-1 rounded-md border px-2 text-xs hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
+          className={SHEET_TRIGGER_CLASS}
         >
-          <IconPlus size={14} />
+          <IconPlus size={16} />
           Insert
-        </button>
+        </ToolbarButton>
       </SheetTrigger>
-      <SheetContent side="bottom" className="pb-[env(safe-area-inset-bottom,8px)]">
+      <SheetContent side="bottom">
         <SheetHeader>
           <SheetTitle>Insert</SheetTitle>
           <SheetDescription className="sr-only">
@@ -442,17 +442,17 @@ function FormatSheet({
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <button
-          type="button"
+        <ToolbarButton
+          variant="menu"
           aria-label="Format"
-          className="inline-flex cursor-pointer h-7 items-center gap-1 rounded-md border px-2 text-xs hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
+          className={SHEET_TRIGGER_CLASS}
           disabled={isMixed}
         >
-          <IconTypography size={14} />
+          <IconTypography size={16} />
           Format
-        </button>
+        </ToolbarButton>
       </SheetTrigger>
-      <SheetContent side="bottom" className="pb-[env(safe-area-inset-bottom,8px)]">
+      <SheetContent side="bottom">
         <SheetHeader>
           <SheetTitle>Format</SheetTitle>
           <SheetDescription className="sr-only">
@@ -528,16 +528,16 @@ function TextFormatSheet({
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <button
-          type="button"
+        <ToolbarButton
+          variant="menu"
           aria-label="Text formatting"
-          className="inline-flex cursor-pointer h-7 items-center gap-1 rounded-md border px-2 text-xs hover:bg-muted"
+          className={SHEET_TRIGGER_CLASS}
         >
-          <IconTypography size={14} />
+          <IconTypography size={16} />
           Format
-        </button>
+        </ToolbarButton>
       </SheetTrigger>
-      <SheetContent side="bottom" className="pb-[env(safe-area-inset-bottom,8px)]">
+      <SheetContent side="bottom">
         <SheetHeader>
           <SheetTitle>Text formatting</SheetTitle>
           <SheetDescription className="sr-only">
@@ -624,13 +624,12 @@ function OverflowMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
+        <ToolbarButton
           aria-label="More slide options"
-          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-sm hover:bg-muted"
+          className={MOBILE_ICON_TARGET}
         >
           <IconDotsVertical size={16} />
-        </button>
+        </ToolbarButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>Design</DropdownMenuLabel>
@@ -666,6 +665,21 @@ function OverflowMenu({
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * These bars use `touchTargets="fit"`, which floors only the height on a
+ * coarse pointer so the trailing Done stays on a 390px screen. The icon
+ * buttons that fit anyway (Undo/Redo, Delete, ⋮) take the 44px width
+ * floor themselves, or a fingertip gets a 28px-wide sliver.
+ */
+const MOBILE_ICON_TARGET = "pointer-coarse:min-w-11";
+
+/**
+ * The sheet triggers (Insert, Format) read as the same flat labelled
+ * toolbar buttons as Arrange beside them, not as outlined pills: no other
+ * phone toolbar borders a text button.
+ */
+const SHEET_TRIGGER_CLASS = "gap-1";
 
 const SHEET_ACTION_BUTTON_CLASS =
   "inline-flex cursor-pointer h-12 items-center gap-3 rounded-md border bg-background px-4 text-sm hover:bg-muted disabled:opacity-50";

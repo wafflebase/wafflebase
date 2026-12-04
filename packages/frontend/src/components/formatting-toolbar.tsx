@@ -877,10 +877,15 @@ export function FormattingToolbar({
   // validation, conditional formatting and charts — so it is pinned
   // outside the scroller rather than being the last thing in it, where
   // it started 60px past the right edge.
+  //
+  // No rule of its own between the strip and ⋮: the strip's faded edge
+  // already marks where it ends, and a full-height border there stood a
+  // few pixels from the strip's own 20px separator after the text color,
+  // which read as a double rule at rest.
   return (
     <div className="flex items-center border-b bg-background">
       {toolbar}
-      <div className="flex shrink-0 items-center border-l px-1 pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11">
+      <div className="flex shrink-0 items-center px-1 pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <ToolbarButton aria-label="More formatting options">

@@ -15,7 +15,7 @@ export const SIDE_PANEL_CLASS =
   "flex h-full w-72 flex-col border-l bg-background " +
   "max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:h-[50dvh] " +
   "max-md:w-full max-md:rounded-t-xl max-md:border-l-0 max-md:border-t " +
-  "max-md:pb-[env(safe-area-inset-bottom)] max-md:shadow-[0_-8px_24px_rgb(0_0_0/0.12)]";
+  "max-md:pb-(--safe-bottom) max-md:shadow-[0_-8px_24px_rgb(0_0_0/0.12)]";
 
 /**
  * On a phone the two side panels are bottom sheets in the same place, so a

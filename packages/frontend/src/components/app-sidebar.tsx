@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronsUpDown, PlusIcon } from "lucide-react";
+import { Check, ChevronsUpDown, PlusIcon } from "lucide-react";
 
 import { WaffleLogo } from "@/components/waffle-logo";
 import { NavMain } from "@/components/nav-main";
@@ -127,6 +127,11 @@ export function AppSidebar({
                     <ChevronsUpDown className="ml-auto h-4 w-4 shrink-0 opacity-50" />
                   </SidebarMenuButton>
                 </DropdownMenuTrigger>
+                {/* Every row keeps the same 16px leading slot: a check on
+                    the current workspace (a wash would read as hover, which
+                    the menu already paints on the focused row), empty on the
+                    others, the plus on "New workspace", so the names line
+                    up in one column. */}
                 <DropdownMenuContent align="start" className="w-56">
                   {workspaces.map((ws) => (
                     <DropdownMenuItem
@@ -135,15 +140,17 @@ export function AppSidebar({
                         onWorkspaceChange?.(ws.slug);
                         if (isMobile) setOpenMobile(false);
                       }}
-                      className={
-                        ws.id === currentWorkspace?.id ? "bg-accent" : ""
-                      }
                     >
-                      {ws.name}
+                      {ws.id === currentWorkspace?.id ? (
+                        <Check aria-label="Current workspace" className="size-4" />
+                      ) : (
+                        <span aria-hidden className="size-4 shrink-0" />
+                      )}
+                      <span className="truncate">{ws.name}</span>
                     </DropdownMenuItem>
                   ))}
                   <DropdownMenuItem onClick={() => setDialogOpen(true)}>
-                    <PlusIcon className="mr-2 h-4 w-4" />
+                    <PlusIcon className="size-4" />
                     New workspace
                   </DropdownMenuItem>
                 </DropdownMenuContent>

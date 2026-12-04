@@ -35,13 +35,24 @@ export function OpenSourceSection() {
                 </span>
               ))}
             </div>
-            <div className="flex flex-wrap gap-3">
-              <WbButton asChild variant="primary" size="lg">
+            {/* One column of equal pills on a phone, as in the hero. */}
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+              <WbButton
+                asChild
+                variant="primary"
+                size="lg"
+                className="w-full max-w-[320px] sm:w-auto"
+              >
                 <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer">
                   <Star className="size-4" /> Star on GitHub
                 </a>
               </WbButton>
-              <WbButton asChild variant="ghost" size="lg">
+              <WbButton
+                asChild
+                variant="ghost"
+                size="lg"
+                className="w-full max-w-[320px] sm:w-auto"
+              >
                 <a
                   href={`${GITHUB_URL}?tab=readme-ov-file#contributing`}
                   target="_blank"

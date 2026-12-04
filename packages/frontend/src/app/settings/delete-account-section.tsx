@@ -36,7 +36,7 @@ export function DeleteAccountSection() {
 
   return (
     <section className="space-y-2">
-      <h2 className="text-lg font-semibold text-destructive">Delete account</h2>
+      <h2 className="text-lg font-semibold">Delete account</h2>
       <div className="rounded-md border border-destructive/30 p-4">
         <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>

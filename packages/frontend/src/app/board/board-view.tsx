@@ -8,6 +8,7 @@ import {
   type Slide,
   type SlidesDocument,
   type SlidesEditor,
+  type SlidesStore,
 } from "@wafflebase/slides";
 import {
   DEFAULT_VIEWPORT,
@@ -168,6 +169,16 @@ interface BoardViewProps {
   title?: string;
   /** Lets the header's avatars follow / jump to a peer on this board. */
   followBridge?: BoardFollowBridge;
+  /**
+   * Hands the host the live store and editor so it can render the export
+   * menu in its `SiteHeader` (`BoardExportMenu inHeader`). With it the
+   * view draws no floating Download button of its own; without it (the
+   * share-link layout, which has no `SiteHeader`) the button floats over
+   * the canvas.
+   */
+  onExportTargetChange?: (
+    target: { store: SlidesStore; editor: SlidesEditor | null } | null,
+  ) => void;
 }
 
 /**
@@ -239,6 +250,7 @@ export function BoardView({
   workspaceId,
   title,
   followBridge,
+  onExportTargetChange,
 }: BoardViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   // Toolbar + canvas: what counts as "the board" for its tool keys.
@@ -1355,6 +1367,13 @@ export function BoardView({
     minimapRef.current?.setPlaneBackground(planeBackground);
   }, [planeBackground]);
 
+  // The header's export menu reads the same store and editor as the view.
+  useEffect(() => {
+    if (!onExportTargetChange) return;
+    onExportTargetChange(store ? { store, editor } : null);
+    return () => onExportTargetChange(null);
+  }, [onExportTargetChange, store, editor]);
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -1467,7 +1486,9 @@ export function BoardView({
             disarmExtraTools={() => collab?.tool.setMode("none")}
           />
         )}
-        <BoardExportMenu store={store} editor={editor} title={title || "Board"} />
+        {!onExportTargetChange && (
+          <BoardExportMenu store={store} editor={editor} title={title || "Board"} />
+        )}
         {findOpen && nav && store && (
           <BoardFindBox
             nav={nav}

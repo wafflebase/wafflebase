@@ -268,12 +268,17 @@ export function DeveloperSection() {
             <span className="flex-1" />
           </div>
 
-          {/* Code body */}
+          {/* Code body. It scrolls sideways rather than wrapping (a wrapped
+              shell command reads as two), so on a phone the lines run off
+              the right edge; the fade there, over the 24px gutter, says the
+              line goes on instead of cutting a word in half. The gutter is
+              the fade's width, so a line scrolled to its end sits clear of
+              it. */}
           <pre
             role="tabpanel"
             id={`dev-panel-${active.key}`}
             aria-labelledby={`dev-tab-${active.key}`}
-            className="m-0 px-6 md:px-8 py-7 overflow-x-auto font-code text-[14px] leading-7 whitespace-pre"
+            className="m-0 px-6 md:px-8 py-7 overflow-x-auto font-code text-[14px] leading-7 whitespace-pre [mask-image:linear-gradient(to_right,#000_calc(100%-1.5rem),transparent)] md:[mask-image:none]"
           >
             {highlightCode(active.code)}
           </pre>

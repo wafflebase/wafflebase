@@ -23,6 +23,8 @@ import {
   type BoardPresence,
 } from "@/types/board-document";
 import { BoardView } from "./board-view";
+import { BoardExportMenu } from "./board-export-menu";
+import type { SlidesEditor, SlidesStore } from "@wafflebase/slides";
 import { createBoardFollowBridge } from "./board-follow-bridge";
 import { LazyHistoryPanel as HistoryPanel } from "@/components/history/history-panel-lazy";
 import { PreviewSurface } from "@/components/history/preview-surface";
@@ -94,6 +96,11 @@ function BoardLayout({ documentId }: { documentId: string }) {
   } = useRightPanels(useIsMobile());
   // Header avatar click → follow that peer on the board.
   const [followBridge] = useState(createBoardFollowBridge);
+  // The view's store and editor, for the header's export menu.
+  const [exportTarget, setExportTarget] = useState<{
+    store: SlidesStore;
+    editor: SlidesEditor | null;
+  } | null>(null);
   const [previewRevisionId, setPreviewRevisionId] = useState<string | null>(null);
   // Bumped on restore to remount BoardView, dropping its local selection
   // state. `doc.clearHistory()` (below) separately drops the Yorkie undo
@@ -215,6 +222,18 @@ function BoardLayout({ documentId }: { documentId: string }) {
             ),
             // Withheld during a preview, like comments.
             chat: previewing ? null : <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />,
+            // The export slot, as in Docs and Slides, so on a phone it is a
+            // row of the More menu rather than a button floating on the
+            // canvas. Withheld during a preview: it would export the LIVE
+            // board, not the revision on screen.
+            export: previewing ? null : (
+              <BoardExportMenu
+                inHeader
+                store={exportTarget?.store ?? null}
+                editor={exportTarget?.editor ?? null}
+                title={documentData?.title || "Board"}
+              />
+            ),
             share: <ShareDialog documentId={documentId} />,
             presence: (
               <UserPresence
@@ -252,6 +271,7 @@ function BoardLayout({ documentId }: { documentId: string }) {
               workspaceId={documentData?.workspaceId}
               title={documentData?.title}
               followBridge={followBridge}
+              onExportTargetChange={setExportTarget}
             />
           </PreviewSurface>
           {historyOpen && currentUser && (

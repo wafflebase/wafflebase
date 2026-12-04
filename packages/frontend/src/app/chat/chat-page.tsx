@@ -516,11 +516,14 @@ export default function ChatPage() {
             </div>
           ) : (
             <>
-              <header className="@container/channel-header flex h-12 shrink-0 items-center gap-2 border-b px-2 md:px-4">
+              {/* 56px on a phone, the site header's height, which this
+                  header stands in for there; 48px under it on desktop. */}
+              <header className="@container/channel-header flex h-12 shrink-0 items-center gap-2 border-b px-2 max-md:h-14 md:px-4">
                 {isMobile && (
                   <Button
                     variant="ghost"
                     size="icon"
+                    className="pointer-coarse:size-11"
                     aria-label="Back to channels"
                     onClick={() => navigate(base)}
                   >
@@ -586,6 +589,8 @@ export default function ChatPage() {
                     Archived
                   </Badge>
                 )}
+                {/* Files, members and ⋯ all take the ghost button's
+                    foreground, as Back does: one treatment for the row. */}
                 <div className="ml-auto flex shrink-0 items-center gap-1">
                   {channel && (
                     <ChannelFilesButton
@@ -749,11 +754,12 @@ export default function ChatPage() {
           onKeyDown={onThreadKeyDown}
           className={cn("flex min-h-0 flex-col", sidePaneClass(isMobile))}
         >
-          <header className="flex h-12 shrink-0 items-center gap-2 border-b px-2 md:px-4">
+          <header className="flex h-12 shrink-0 items-center gap-2 border-b px-2 max-md:h-14 md:px-4">
             {isMobile && (
               <Button
                 variant="ghost"
                 size="icon"
+                className="pointer-coarse:size-11"
                 aria-label="Back to conversation"
                 onClick={closeThread}
               >

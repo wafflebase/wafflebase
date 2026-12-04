@@ -141,6 +141,7 @@ import { pickFiles } from "./pick-files";
 import { ImageThumb } from "./image-thumb";
 import { MiroImportDialog } from "./miro-import-dialog";
 import { TYPE_META, TYPE_OPTIONS } from "./document-type-meta";
+import { ListEmptyState } from "./list-empty-state";
 import { NewFromTemplateDialog } from "@/app/templates/new-from-template-dialog";
 
 /**
@@ -930,10 +931,10 @@ export function DocumentList({
         />
       ),
       cell: ({ row, table }) => (
-        // A miss on the 16x16 box opens the document instead of selecting it,
-        // so `::after` widens the hit area to 32x32 without resizing the box.
+        // A miss on the 16x16 box would open the document instead of
+        // selecting it; the `Checkbox` primitive carries its own widened hit
+        // area, so the row needs no one-off of its own.
         <Checkbox
-          className="relative after:absolute after:top-1/2 after:left-1/2 after:size-8 after:-translate-x-1/2 after:-translate-y-1/2 after:content-['']"
           checked={row.getIsSelected()}
           onCheckedChange={(v) => row.toggleSelected(!!v)}
           onClick={(e) => {
@@ -1076,7 +1077,8 @@ export function DocumentList({
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  className="h-8 w-8 p-0"
+                  size="icon"
+                  className="size-8"
                   aria-label={`Actions for ${folder.name}`}
                 >
                   <MoreHorizontal />
@@ -1130,9 +1132,12 @@ export function DocumentList({
         return (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
+              {/* `icon`, not a bare `h-8 w-8`: the icon size is what takes
+                  the 44px width floor on a coarse pointer. */}
               <Button
                 variant="ghost"
-                className="h-8 w-8 p-0"
+                size="icon"
+                className="size-8"
                 aria-label={`Actions for ${doc.title}`}
               >
                 <MoreHorizontal />
@@ -1380,17 +1385,34 @@ export function DocumentList({
           // Selection mode: swap the toolbar's contents in place. Both states
           // keep the same layout at every width (one row on sm+, two rows on
           // mobile), so toggling a selection never changes the toolbar height.
+          // That only holds if neither row wraps: Clear (✕) leads the count
+          // row rather than trailing the actions, and on a phone the actions
+          // drop their labels (kept for screen readers) and share the width.
           <>
-            <div className="flex h-9 items-center">
+            {/* No fixed height: the ✕ sizes the row as the search field
+                sizes the other state's (36px, or the 44px coarse floor). */}
+            <div className="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="-ml-2"
+                aria-label="Clear selection"
+                onClick={() => {
+                  setRowSelection({});
+                  lastSelectedId.current = null;
+                }}
+              >
+                <X className="h-4 w-4" />
+              </Button>
               <span className="text-sm font-medium">
                 {selectedCount} selected
               </span>
             </div>
-            <div className="flex w-full flex-wrap items-center gap-1 sm:w-auto sm:flex-1 sm:justify-end">
+            <div className="flex w-full items-center gap-2 sm:w-auto sm:flex-1 sm:justify-end [&>button]:flex-1 sm:[&>button]:flex-none">
               {downloadableSelected.length > 0 && (
                 <Button variant="outline" onClick={handleBulkDownload}>
-                  <Download className="mr-1 h-4 w-4" />
-                  Download
+                  <Download className="h-4 w-4" />
+                  <span className="sr-only sm:not-sr-only">Download</span>
                 </Button>
               )}
               {/* Documents only — copying a folder tree is a different
@@ -1403,8 +1425,8 @@ export function DocumentList({
                     copyDocumentsMutation.mutate({ ids: selectedDocIds })
                   }
                 >
-                  <Copy className="mr-1 h-4 w-4" />
-                  Make a copy
+                  <Copy className="h-4 w-4" />
+                  <span className="sr-only sm:not-sr-only">Make a copy</span>
                 </Button>
               )}
               <Button
@@ -1417,8 +1439,8 @@ export function DocumentList({
                 }
                 onClick={openBulkMove}
               >
-                <FolderOutput className="mr-1 h-4 w-4" />
-                Move to…
+                <FolderOutput className="h-4 w-4" />
+                <span className="sr-only sm:not-sr-only">Move to…</span>
               </Button>
               <Button
                 variant="outline"
@@ -1440,19 +1462,10 @@ export function DocumentList({
                   })
                 }
               >
-                <Trash2 className="mr-1 h-4 w-4" />
-                {selectedFolderIds.length > 0 ? "Delete" : "Move to Trash"}
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Clear selection"
-                onClick={() => {
-                  setRowSelection({});
-                  lastSelectedId.current = null;
-                }}
-              >
-                <X className="h-4 w-4" />
+                <Trash2 className="h-4 w-4" />
+                <span className="sr-only sm:not-sr-only">
+                  {selectedFolderIds.length > 0 ? "Delete" : "Move to Trash"}
+                </span>
               </Button>
             </div>
           </>
@@ -1491,7 +1504,9 @@ export function DocumentList({
               <ListFilter className="h-4 w-4" />
               Type
               {typeFilters.size > 0 && (
-                <span className="rounded-full bg-primary px-1.5 text-xs font-medium text-primary-foreground tabular-nums">
+                // Neutral, not `bg-primary`: the New button beside it is the
+                // view's one syrup control (DESIGN.md, One Accent Rule).
+                <span className="rounded-full border bg-background px-1.5 text-xs font-medium tabular-nums">
                   {typeFilters.size}
                   <span className="sr-only"> filters active</span>
                 </span>
@@ -1499,7 +1514,14 @@ export function DocumentList({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-56">
-            <DropdownMenuLabel>Filter by type</DropdownMenuLabel>
+            {/* Inset to the items' text, and a Label (12px muted) so it reads
+                as a section caption rather than one more option. */}
+            <DropdownMenuLabel
+              inset
+              className="text-xs text-muted-foreground"
+            >
+              Filter by type
+            </DropdownMenuLabel>
             {TYPE_OPTIONS.map((type) => {
               const { label, Icon, color } = TYPE_META[type];
               return (
@@ -1676,51 +1698,60 @@ export function DocumentList({
               })
             ) : (
               <TableRow>
-                <TableCell
-                  colSpan={columns.length}
-                  className="h-48"
-                >
+                <TableCell colSpan={columns.length} className="h-48">
                   {isFiltered ? (
-                    <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
-                      <SearchX className="h-10 w-10 stroke-1" />
-                      <p className="text-sm font-medium">
-                        No documents match your filters
-                      </p>
-                      <Button size="sm" variant="outline" onClick={clearFilters}>
-                        Clear filters
-                      </Button>
-                    </div>
-                  ) : (
-                  <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
-                    <FileText className="h-10 w-10 stroke-1" />
-                    <p className="text-sm font-medium">
-                      {folderId ? "This folder is empty" : "No documents yet"}
-                    </p>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        {/* Outline, not primary: the toolbar's "New" is
-                            the view's one primary action (DESIGN.md, One
-                            Accent Rule). */}
-                        <Button size="sm" variant="outline">
-                          <Plus className="w-4 h-4 mr-1" />
-                          New
+                    <ListEmptyState
+                      icon={SearchX}
+                      title="No documents match your filters"
+                      hint="Try another title, or clear the type filter."
+                      action={
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={clearFilters}
+                        >
+                          Clear filters
                         </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent>
-                        <CreateMenuItems
-                          onCreate={(payload) =>
-                            createDocumentMutation.mutate(payload)
-                          }
-                        />
-                        <DropdownMenuSeparator />
-                        <ImportMenuItems
-                          onImport={handleImportPick}
-                          onImportMiro={() => setMiroImportOpen(true)}
-                          workspaceId={workspaceId}
-                        />
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
+                      }
+                    />
+                  ) : (
+                    <ListEmptyState
+                      icon={FileText}
+                      title={
+                        folderId ? "This folder is empty" : "No documents yet"
+                      }
+                      hint={
+                        folderId
+                          ? "Create a document here, or move one in with Move to…"
+                          : "Create a document or import a file to get started."
+                      }
+                      action={
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            {/* Outline, not primary: the toolbar's "New" is
+                                the view's one primary action (DESIGN.md, One
+                                Accent Rule). */}
+                            <Button size="sm" variant="outline">
+                              <Plus className="w-4 h-4 mr-1" />
+                              New
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent>
+                            <CreateMenuItems
+                              onCreate={(payload) =>
+                                createDocumentMutation.mutate(payload)
+                              }
+                            />
+                            <DropdownMenuSeparator />
+                            <ImportMenuItems
+                              onImport={handleImportPick}
+                              onImportMiro={() => setMiroImportOpen(true)}
+                              workspaceId={workspaceId}
+                            />
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      }
+                    />
                   )}
                 </TableCell>
               </TableRow>

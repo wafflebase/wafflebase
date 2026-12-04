@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { WbButton } from "@/app/home/primitives/wb-button";
+import { isInviteReturn } from "@/app/login/login-path";
 
 /**
  * What `?error=` on the login page means.
@@ -123,6 +124,16 @@ export function LoginForm({
   const startUrl = (provider: string) =>
     `${import.meta.env.VITE_BACKEND_API_URL}/auth/${provider}${query}`;
 
+  const providers = providerList([
+    "GitHub",
+    ...(googleEnabled ? ["Google"] : []),
+    ...(appleEnabled ? ["Apple"] : []),
+  ]);
+  // Someone who opened an invite link and was sent here to sign in should
+  // see that they are on their way into a workspace, not being offered a
+  // new one of their own.
+  const invited = isInviteReturn(returnTo);
+
   return (
     <form className={cn("flex flex-col gap-7", className)} {...props}>
       <div className="flex flex-col items-center gap-2 text-center">
@@ -130,20 +141,21 @@ export function LoginForm({
           className="font-display font-semibold text-[28px] tracking-[-0.02em] text-[color:var(--wb-ink)] m-0"
           style={{ fontFeatureSettings: "'ss01' on, 'ss02' on" }}
         >
-          Sign in to Wafflebase
+          {invited ? "You've been invited" : "Sign in to Wafflebase"}
         </h1>
         <p className="text-balance text-[14.5px] leading-[1.55] text-[color:var(--wb-sub)] m-0">
-          {`Use your ${providerList([
-            "GitHub",
-            ...(googleEnabled ? ["Google"] : []),
-            ...(appleEnabled ? ["Apple"] : []),
-          ])} account. Signing in for the first time creates your workspace.`}
+          {invited
+            ? `Sign in with your ${providers} account to join the workspace.`
+            : `Use your ${providers} account. Signing in for the first time creates your workspace.`}
         </p>
       </div>
       {message && (
         <p
           role="alert"
-          className="text-balance text-center text-[13.5px] leading-[1.5] text-[color:var(--wb-sub)] rounded-lg border border-[color:var(--wb-rule)] px-4 py-3 m-0"
+          // Berry is the brand layer's error hue (DESIGN.md), but at 3.7:1
+          // on paper it is a border and a tint, never the words: the text
+          // stays ink. `rounded-xl` keeps it in the card's rounder family.
+          className="text-balance text-center text-[13.5px] leading-[1.5] text-[color:var(--wb-ink)] rounded-xl border border-[color:var(--wb-berry)]/50 bg-[color:color-mix(in_srgb,var(--wb-berry)_8%,var(--wb-paper))] px-4 py-3 m-0"
         >
           {message}
         </p>

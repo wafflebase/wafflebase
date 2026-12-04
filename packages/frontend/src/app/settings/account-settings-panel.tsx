@@ -86,7 +86,7 @@ export function AccountSettingsPanel({
       )}
     >
       {title && (
-        <div className="border-b px-4 py-3 pr-12 [grid-area:title] md:border-r md:border-b-0 md:bg-muted/60 md:dark:bg-muted/40 md:px-5 md:pt-6 md:pb-3">
+        <div className="border-b px-4 py-3 [grid-area:title] md:border-r md:border-b-0 md:bg-muted/60 md:dark:bg-muted/40 md:px-5 md:pt-6 md:pb-3">
           {title}
         </div>
       )}

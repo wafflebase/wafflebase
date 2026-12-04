@@ -29,6 +29,8 @@ export interface UndoRedoGroupProps {
  * Subscribes to store.onChange (when available) so the enabled state
  * tracks the stack in real time.
  */
+// Both buttons take the 44px coarse width floor themselves: the phone bars
+// (`mobile-toolbar.tsx`) use `touchTargets="fit"`, which floors only height.
 export function UndoRedoGroup({ store }: UndoRedoGroupProps) {
   const [undoable, setUndoable] = useState(false);
   const [redoable, setRedoable] = useState(false);
@@ -55,6 +57,7 @@ export function UndoRedoGroup({ store }: UndoRedoGroupProps) {
             onClick={() => store?.undo()}
             disabled={!store || !undoable}
             aria-label="Undo"
+            className="pointer-coarse:min-w-11"
           >
             <IconArrowBackUp size={16} />
           </ToolbarButton>
@@ -67,6 +70,7 @@ export function UndoRedoGroup({ store }: UndoRedoGroupProps) {
             onClick={() => store?.redo()}
             disabled={!store || !redoable}
             aria-label="Redo"
+            className="pointer-coarse:min-w-11"
           >
             <IconArrowForwardUp size={16} />
           </ToolbarButton>

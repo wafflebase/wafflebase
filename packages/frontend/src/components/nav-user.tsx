@@ -51,9 +51,12 @@ export function NavUser({ user }: { user: User }) {
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
+            {/* Open is the hover wash, not the butter `sidebar-accent`:
+                butter marks the chosen page, and an open menu is not a
+                second chosen row. */}
             <SidebarMenuButton
               size="lg"
-              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground cursor-pointer"
+              className="data-[state=open]:bg-sidebar-hover data-[state=open]:text-sidebar-foreground cursor-pointer"
             >
               <Avatar className={AVATAR_SIZE_CLASS[32]}>
                 {user.photo && (

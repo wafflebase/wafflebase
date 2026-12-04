@@ -142,12 +142,16 @@ describe("DesktopSection", () => {
     expect(download().className).not.toContain("bg-primary");
   });
 
-  it("tells a phone to come back on a Mac", () => {
+  it("tells a phone to come back on a Mac, without a download it can't open", () => {
     stubNavigator({ userAgent: IPHONE_UA, platform: "iPhone" });
     renderSection();
     expect(screen.getByText(/Open this page on a Mac/)).toBeInTheDocument();
     expect(screen.queryByText(COMING)).toBeNull();
-    expect(download().className).not.toContain("bg-primary");
+    expect(
+      screen.queryByRole("link", { name: "Download for macOS" }),
+    ).toBeNull();
+    // The install notes stay: they are where the Mac steps are written down.
+    expect(screen.getByRole("link", { name: /Install notes/ })).toBeTruthy();
   });
 
   it("promises no Windows build in its heading", () => {

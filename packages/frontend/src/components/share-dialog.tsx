@@ -41,6 +41,14 @@ const DEFAULT_PERMISSIONS: ShareLinkPermissions = {
   canCreateEditorLink: false,
 };
 
+/**
+ * A link row's Copy / QR / Revoke buttons: 28px for a cursor, inside a
+ * row that is itself a compact control. `Button`'s coarse-pointer floor
+ * still grows each to 44×44 on a phone (`min-h-11` / `min-w-11` outrank
+ * the `size-7` box), so no fingertip variant is needed here.
+ */
+const LINK_ACTION_CLASS = "size-7";
+
 const EXPIRATION_OPTIONS = [
   { value: "none", label: "No limit" },
   { value: "1h", label: "1 hour" },
@@ -187,14 +195,17 @@ export function ShareDialog({ documentId }: { documentId: string }) {
           screen-reader-only and the 32px icon button stays, which keeps
           the mobile headers' fit.
           `aria-label` stays too: the template seed script clicks
-          `[aria-label="Share"]`. */}
+          `[aria-label="Share"]`.
+          It wears the header's one bordered treatment (a 1px rule,
+          transparent, the zinc wash on hover) like More, Export and
+          Slideshow beside it, not the outline button's fill and lift. */}
       <Tooltip>
         <TooltipTrigger asChild>
           <DialogTrigger asChild>
             <Button
               variant="outline"
               size="sm"
-              className="h-8 min-w-8 cursor-pointer pointer-coarse:min-w-11 has-[>svg]:px-2 md:has-[>svg]:px-2.5"
+              className="h-8 min-w-8 cursor-pointer bg-transparent shadow-none hover:bg-muted dark:border-border dark:bg-transparent dark:hover:bg-muted pointer-coarse:min-w-11 has-[>svg]:px-2 md:has-[>svg]:px-2.5"
               aria-label="Share"
             >
               <IconShare className="h-4 w-4" aria-hidden="true" />
@@ -252,6 +263,14 @@ export function ShareDialog({ documentId }: { documentId: string }) {
               </Select>
             </div>
           </div>
+          {/* Directly under the fields it reads: below the Template section
+              it sat a full screen away from them on a phone, and read as
+              that section's action. */}
+          <div className="flex justify-end">
+            <Button onClick={handleCreate} disabled={loading || !loaded}>
+              {loading ? "Creating..." : "Create link"}
+            </Button>
+          </div>
           {links.length > 0 && (
             <>
               <Separator />
@@ -275,7 +294,7 @@ export function ShareDialog({ documentId }: { documentId: string }) {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7"
+                          className={LINK_ACTION_CLASS}
                           aria-label="Copy link"
                           onClick={() => handleCopy(link.token)}
                         >
@@ -284,13 +303,13 @@ export function ShareDialog({ documentId }: { documentId: string }) {
                         <QrCodePopover
                           url={shareLinkUrl(link.token)}
                           fileName={`share-link-${link.token.slice(0, 8)}`}
-                          triggerClassName="h-7 w-7"
+                          triggerClassName={LINK_ACTION_CLASS}
                         />
                         {link.canDelete && (
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-7 w-7 text-destructive"
+                            className={`${LINK_ACTION_CLASS} text-destructive`}
                             aria-label="Revoke link"
                             onClick={() => handleDelete(link.id)}
                           >
@@ -314,11 +333,6 @@ export function ShareDialog({ documentId }: { documentId: string }) {
             canManage={permissions.canCreateEditorLink}
             ready={loaded}
           />
-        </div>
-        <div className="flex justify-end">
-          <Button onClick={handleCreate} disabled={loading || !loaded}>
-            {loading ? "Creating..." : "Create link"}
-          </Button>
         </div>
       </DialogContent>
     </Dialog>

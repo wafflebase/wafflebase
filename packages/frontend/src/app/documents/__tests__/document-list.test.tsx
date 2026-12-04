@@ -107,6 +107,31 @@ describe("DocumentList", () => {
     expect(screen.getByText("No documents yet")).toBeTruthy();
   });
 
+  it("keeps Clear selection beside the count, not after the actions", () => {
+    renderList({ data: [doc(1, "Budget"), doc(2, "Roadmap")] });
+    fireEvent.click(screen.getAllByRole("checkbox")[1]);
+
+    const count = screen.getByText("1 selected");
+    const clear = screen.getByRole("button", { name: "Clear selection" });
+    // Same row as the count, so on a phone the ✕ can't wrap onto a line
+    // of its own and push the table down.
+    expect(clear.parentElement).toBe(count.parentElement);
+    // Labels stay announced while a phone shows the actions icon-only.
+    expect(screen.getByRole("button", { name: "Move to Trash" })).toBeTruthy();
+  });
+
+  it("marks active type filters with a neutral badge, not a second accent", async () => {
+    renderList({ data: [doc(1, "Budget")] });
+    fireEvent.pointerDown(screen.getByRole("button", { name: /^Type/ }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: /Docs/ }));
+
+    const badge = screen.getByText("filters active").parentElement!;
+    expect(badge.className).not.toContain("bg-primary");
+  });
+
   it("shows pagination only when there is a second page", () => {
     const { unmount } = renderList({ data: [doc(1, "Only one")] });
     expect(screen.queryByRole("button", { name: "Next" })).toBeNull();

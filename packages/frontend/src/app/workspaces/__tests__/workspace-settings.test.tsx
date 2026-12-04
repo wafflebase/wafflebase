@@ -11,6 +11,7 @@ import { HttpError } from "@/api/http-error";
 import { fetchMe } from "@/api/auth";
 import {
   fetchWorkspace,
+  updateWorkspace,
   fetchInvites,
   deleteWorkspace,
   removeMember,
@@ -188,11 +189,13 @@ function renderAs(
 }
 
 /**
- * The `<tr>` holding the given member, located by their (unique) email cell so
- * the assertion is anchored to a specific row rather than a global count.
+ * The `<tr>` holding the given member, located by their (unique) email so the
+ * assertion is anchored to a specific row rather than a global count. The
+ * email shows twice in the row (its own column, and under the name for a
+ * phone), so either copy finds it.
  */
 function memberRow(email: string): HTMLElement {
-  const row = screen.getByText(email).closest("tr");
+  const row = screen.getAllByText(email)[0].closest("tr");
   if (!row) throw new Error(`No member row for ${email}`);
   return row;
 }
@@ -505,6 +508,42 @@ describe("WorkspaceSettings API keys", () => {
     );
   });
 
+  it("adds the danger zone to the index for an owner, and marks the first section", async () => {
+    renderAs(OWNER.user.id);
+
+    const nav = await screen.findByRole("navigation", { name: "Settings sections" });
+    const links = await waitFor(() => {
+      const all = within(nav).getAllByRole("link");
+      expect(all.at(-1)?.textContent).toBe("Danger zone");
+      return all;
+    });
+    expect(links[0].getAttribute("aria-current")).toBe("location");
+    expect(links.filter((a) => a.hasAttribute("aria-current"))).toHaveLength(1);
+    expect(document.getElementById("danger-zone")).toBeTruthy();
+  });
+
+  // One form, one Save that is always there: it used to appear only after
+  // an edit, shrinking the field beside it.
+  it("saves the name and URL together from one General form", async () => {
+    vi.mocked(updateWorkspace).mockResolvedValue({ ...WORKSPACE, name: "Acme 2" });
+    renderAs(OWNER.user.id);
+
+    const save = await screen.findByRole("button", { name: "Save changes" });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+
+    const nameInput = screen.getByLabelText("Workspace name");
+    await userEvent.clear(nameInput);
+    await userEvent.type(nameInput, "Acme 2");
+    expect((save as HTMLButtonElement).disabled).toBe(false);
+
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(vi.mocked(updateWorkspace)).toHaveBeenCalledWith("acme", {
+        name: "Acme 2",
+      }),
+    );
+  });
+
   it("links each long section from an index at the top", async () => {
     renderAs(MEMBER.user.id, [MEMBER_KEY]);
 
@@ -634,7 +673,7 @@ describe("WorkspaceSettings data sources", () => {
 
   it("says so when there are none", async () => {
     renderAs(OWNER.user.id);
-    expect(await screen.findByText("No data sources.")).toBeTruthy();
+    expect(await screen.findByText(/No data sources yet/)).toBeTruthy();
   });
 
   it("shows the outcome of Test connection on the row", async () => {
@@ -687,7 +726,7 @@ describe("WorkspaceSettings bots", () => {
       members: [...WORKSPACE.members, BOT_MEMBER],
     });
 
-    await screen.findByText(MEMBER.user.email);
+    await screen.findAllByText(MEMBER.user.email);
     // Its synthetic address and a second delete path stay out of sight.
     expect(screen.queryByText(BOT_MEMBER.user.email)).toBeNull();
     const note = screen.getByText(/Its bot is listed under/);
@@ -705,6 +744,7 @@ describe("WorkspaceSettings bots", () => {
       .getAllByRole("link")
       .map((a) => a.textContent);
     expect(labels).toEqual([
+      "General",
       "Members",
       "API keys",
       "Bots",

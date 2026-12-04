@@ -265,9 +265,10 @@ describe("sections in the editor", () => {
     const { container, sections } = mount(store);
     sections.rename(id);
     const input = container.querySelector<HTMLInputElement>("input[data-board-section-title]")!;
-    // `::selection` takes `var(--foreground)`; the input is on white.
-    expect(input.style.getPropertyValue("--foreground")).toBe("#18181B");
-    expect(input.style.color).toBe("rgb(24, 24, 27)");
+    // `::selection` takes `var(--foreground)`; the input is on the plane's
+    // white, in the plane's ink (#1A1A1A), whatever the app theme.
+    expect(input.style.getPropertyValue("--foreground")).toBe("#1A1A1A");
+    expect(input.style.color).toBe("rgb(26, 26, 26)");
   });
 
   it("draws a section with the armed tool and disarms it", () => {

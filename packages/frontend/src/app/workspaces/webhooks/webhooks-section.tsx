@@ -14,6 +14,7 @@ import {
 import { statusLabel, timeAgo } from "./webhook-copy";
 import { describeEvents } from "./webhook-events";
 import { CreateWebhookDialog } from "./create-webhook-dialog";
+import { SettingsEmptyState, SettingsSectionHeader } from "../settings-section";
 import {
   WEBHOOKS_SECTION_ID,
   webhookDetailPath,
@@ -52,30 +53,31 @@ export function WorkspaceWebhooksSection({
   const enabled = data?.enabled ?? true;
 
   return (
-    <section id={WEBHOOKS_SECTION_ID} className="scroll-mt-4 space-y-2">
-      <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold">Webhooks</h2>
-          <p className="text-sm text-muted-foreground">
-            {canManage
-              ? "Send workspace events to another service as they happen. Only owners can add or change webhooks."
-              : "Services this workspace sends its events to. Only owners can add or change them."}
-          </p>
-        </div>
-        {/* Outline, like Data sources: "Create invite link" stays the
-            page's one primary action (DESIGN.md, the One Accent Rule). */}
-        {canManage && enabled && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setShowCreate(true)}
-            className="flex shrink-0 items-center gap-2"
-          >
-            <Plus className="h-4 w-4" />
-            Add webhook
-          </Button>
-        )}
-      </div>
+    <section id={WEBHOOKS_SECTION_ID} className="scroll-mt-16 space-y-3">
+      <SettingsSectionHeader
+        title="Webhooks"
+        description={
+          canManage
+            ? "Send workspace events to another service as they happen. Only owners can add or change webhooks."
+            : "Services this workspace sends its events to. Only owners can add or change them."
+        }
+        action={
+          // Outline, like Data sources: "Create invite link" stays the
+          // page's one primary action (DESIGN.md, the One Accent Rule).
+          canManage &&
+          enabled && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setShowCreate(true)}
+              className="flex shrink-0 items-center gap-2"
+            >
+              <Plus className="h-4 w-4" />
+              Add webhook
+            </Button>
+          )
+        }
+      />
 
       {isLoading ? (
         <div className="space-y-3 rounded-md border p-4">
@@ -126,7 +128,7 @@ export function WorkspaceWebhooksSection({
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-muted-foreground">No webhooks.</p>
+        <SettingsEmptyState>No webhooks yet.</SettingsEmptyState>
       )}
 
       {canManage && (
