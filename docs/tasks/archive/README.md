@@ -6,13 +6,14 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 712
+Total archived tasks: 713
 
-## 2026/12 (13 tasks)
+## 2026/12 (14 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
 | release v0.6.22 (2026-12-04) | [20261204-release-v0.6.22-todo.md](./2026/12/20261204-release-v0.6.22-todo.md) | [20261204-release-v0.6.22-lessons.md](./2026/12/20261204-release-v0.6.22-lessons.md) |
+| ui release checks (2026-12-04) | [20261204-ui-release-checks-todo.md](./2026/12/20261204-ui-release-checks-todo.md) | [20261204-ui-release-checks-lessons.md](./2026/12/20261204-ui-release-checks-lessons.md) |
 | app store review fixes (2026-12-03) | [20261203-app-store-review-fixes-todo.md](./2026/12/20261203-app-store-review-fixes-todo.md) | [20261203-app-store-review-fixes-lessons.md](./2026/12/20261203-app-store-review-fixes-lessons.md) |
 | chat presence impl (2026-12-03) | [20261203-chat-presence-impl-todo.md](./2026/12/20261203-chat-presence-impl-todo.md) | [20261203-chat-presence-impl-lessons.md](./2026/12/20261203-chat-presence-impl-lessons.md) |
 | chat reactions (2026-12-03) | [20261203-chat-reactions-todo.md](./2026/12/20261203-chat-reactions-todo.md) | [20261203-chat-reactions-lessons.md](./2026/12/20261203-chat-reactions-lessons.md) |
