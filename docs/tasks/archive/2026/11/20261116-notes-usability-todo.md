@@ -42,7 +42,7 @@ modes, light and dark. Findings, in order of how often they cost a writer:
 - [x] Browser check light/dark, split/preview, empty note, 390px phone
 - [x] `pnpm verify:fast`
 - [x] Self review (3 rounds, bound reached)
-- [ ] PR
+- [x] PR
 
 ## Review
 

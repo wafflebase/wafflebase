@@ -26,7 +26,7 @@ Follow-up to #1206. The desktop app now ships with every server release
 - [x] B: docs page `start/desktop.md` + sidebar entry (plus desktop entries
   in `start/troubleshooting.md`, "Allow desktop app sign-in" in
   `developers/self-hosting/sign-in.md`, two config rows)
-- [ ] Mobile Before → After for the homepage change (CLAUDE.md)
+- [~] Mobile Before → After for the homepage change (CLAUDE.md)
 - [x] verify:fast, self-review (3 rounds; round 3 clean), PR
 
 ## Review
@@ -39,3 +39,7 @@ Follow-up to #1206. The desktop app now ships with every server release
   release workflow's upload step in `scripts/test/desktop-release.test.mjs`.
 - Mobile Before → After composed locally; publishing it to `assets/pr-<n>`
   awaits the maintainer's OK.
+
+## Archived
+
+2026-12-04: the work shipped; the follow-ups left open are marked `[~]` (deferred) and not tracked further here.

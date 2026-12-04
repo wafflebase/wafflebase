@@ -88,7 +88,7 @@ other half of Phase 2 and are not in this task.
       pin the macOS-only set in `desktop-release.test.mjs`, homepage offers
       only the Mac build ("Windows and Linux versions are coming" elsewhere),
       docs/README/design docs say macOS only for now
-- [ ] When Authenticode is chosen: sign in a `windows` release job, restore
+- [~] When Authenticode is chosen: sign in a `windows` release job, restore
       the `windows-x86_64` manifest entry, upload and download links
 
 ## Review
@@ -126,3 +126,7 @@ Not verified here: that no dialog appears on the silent path, and the
 manual-check dialog itself (no screen capture permission in this
 session) and Restart Now; tauri's own `APPLE_CERTIFICATE` signing path,
 notarization and the Windows job, which only the first release run exercises.
+
+## Archived
+
+2026-12-04: the work shipped; the follow-ups left open are marked `[~]` (deferred) and not tracked further here.

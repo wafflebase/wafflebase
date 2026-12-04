@@ -79,7 +79,7 @@ into `board-figjam-pass3`.
 - [x] Browser smoke in `pnpm dev` (brainstorm and sketch scenarios).
 - [x] Design doc § Third pass updated with what shipped.
 - [x] `/self-review` rounds logged in lessons.
-- [ ] PR opened.
+- [x] PR opened.
 
 ## Review
 

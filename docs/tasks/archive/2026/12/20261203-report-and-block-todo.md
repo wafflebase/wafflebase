@@ -56,7 +56,7 @@ app (report, block, act on reports, contact info).
 
 - [x] `pnpm verify:fast`
 - [x] Backend e2e against a scratch database
-- [ ] PR opened
+- [x] PR opened
 
 ## Review
 
