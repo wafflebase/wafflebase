@@ -77,6 +77,60 @@
         }
       })();
     </script>
+    <!-- The pour loop: the one definition, for the boot splash below and
+         every in-app WaffleLogo motion="pour" (src/components/waffle-mark.ts,
+         WAFFLE_POUR_PERIOD_MS). It lives here, not in index.css, because the
+         splash animates before any stylesheet loads. Rows of pockets light
+         top to bottom; `--waffle-phase` puts every mark on one wave.
+         Opacity only, so it keeps running under prefers-reduced-motion like
+         the app's other fades (index.css, Reduced motion). The splash's
+         colors are tokens.css's background, muted-foreground and wb-syrup
+         per scheme, written out because tokens.css has not loaded yet. -->
+    <style>
+      .waffle-pour .waffle-pocket {
+        animation: waffle-pour 1600ms ease-in-out infinite;
+        animation-delay: calc(
+          var(--waffle-row) * 130ms + var(--waffle-phase, 0ms)
+        );
+      }
+      @keyframes waffle-pour {
+        0%,
+        100% {
+          opacity: 0.2;
+        }
+        28% {
+          opacity: 1;
+        }
+        62% {
+          opacity: 0.2;
+        }
+      }
+      .boot-splash {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        /* index.css's min-h-app: #root is inset by the safe area. */
+        min-height: calc(
+          100svh - env(safe-area-inset-top, 0px) -
+            env(safe-area-inset-bottom, 0px)
+        );
+        background: #ffffff;
+        color: #71717a;
+        fill: #b8651a;
+        font: 14px/20px ui-sans-serif, system-ui, -apple-system, sans-serif;
+      }
+      .boot-splash p {
+        margin: 0;
+      }
+      .dark .boot-splash {
+        background: #09090b;
+        color: #9f9fa9;
+        fill: #e08a3a;
+      }
+    </style>
     <!-- Start Single Page Apps for GitHub Pages -->
     <script type="text/javascript">
       // Single Page Apps for GitHub Pages
@@ -110,7 +164,40 @@
     <!--GA_SNIPPET-->
   </head>
   <body>
-    <div id="root"></div>
+    <!-- Boot splash: the Facet mark pouring, shown from first paint until
+         React's first render replaces #root's children. It mirrors
+         src/components/loader.tsx (40px mark, 16px gap, 14px muted label) so
+         the Loader that takes over looks like the same screen;
+         tests/index-html-splash.test.ts pins its geometry and period. -->
+    <div id="root">
+      <div class="boot-splash" role="status" aria-live="polite">
+        <svg class="waffle-pour" width="40" height="40" viewBox="0 0 32 32" aria-hidden="true">
+          <rect x="13.20" y="3.30" width="5.6" height="5.6" rx="1" transform="rotate(45 16.00 6.10)" class="waffle-pocket" style="--waffle-row: 0" />
+          <rect x="8.25" y="8.25" width="5.6" height="5.6" rx="1" transform="rotate(45 11.05 11.05)" class="waffle-pocket" style="--waffle-row: 1" />
+          <rect x="3.30" y="13.20" width="5.6" height="5.6" rx="1" transform="rotate(45 6.10 16.00)" class="waffle-pocket" style="--waffle-row: 2" />
+          <rect x="18.15" y="8.25" width="5.6" height="5.6" rx="1" transform="rotate(45 20.95 11.05)" class="waffle-pocket" style="--waffle-row: 1" />
+          <rect x="13.20" y="13.20" width="5.6" height="5.6" rx="1" transform="rotate(45 16.00 16.00)" class="waffle-pocket" style="--waffle-row: 2" />
+          <rect x="8.25" y="18.15" width="5.6" height="5.6" rx="1" transform="rotate(45 11.05 20.95)" class="waffle-pocket" style="--waffle-row: 3" />
+          <rect x="23.10" y="13.20" width="5.6" height="5.6" rx="1" transform="rotate(45 25.90 16.00)" class="waffle-pocket" style="--waffle-row: 2" />
+          <rect x="18.15" y="18.15" width="5.6" height="5.6" rx="1" transform="rotate(45 20.95 20.95)" class="waffle-pocket" style="--waffle-row: 3" />
+          <rect x="13.20" y="23.10" width="5.6" height="5.6" rx="1" transform="rotate(45 16.00 25.90)" class="waffle-pocket" style="--waffle-row: 4" />
+        </svg>
+        <p>Loading…</p>
+      </div>
+    </div>
+    <script type="text/javascript">
+      // Join the document-clock wave, as pourPhase() in src/components/waffle-mark.ts does, so
+      // the Loader that replaces this splash continues the same pour.
+      (function () {
+        var mark = document.querySelector(".boot-splash .waffle-pour");
+        if (mark && window.performance) {
+          mark.style.setProperty(
+            "--waffle-phase",
+            -Math.round(performance.now() % 1600) + "ms"
+          );
+        }
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

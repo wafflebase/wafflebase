@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { fetchAuthProviders } from "@/api/auth";
 import { LoginForm } from "@/components/login-form";
-import { WaffleLogo } from "@/app/home/primitives/waffle-logo";
+import { WaffleLogo } from "@/components/waffle-logo";
 import { RulerBackdrop } from "@/app/home/primitives/ruler-backdrop";
 import { ThemeToggle } from "@/app/home/primitives/theme-toggle";
 import { useBrandFonts } from "@/lib/brand-fonts";

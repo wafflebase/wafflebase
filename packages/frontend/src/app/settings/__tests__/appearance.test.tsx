@@ -4,22 +4,13 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { COLOR_THEME_IDS, colorThemes } from "@wafflebase/core/tokens";
 
-import Settings from "@/app/settings/page";
+import { AppearanceSection } from "@/app/settings/appearance-section";
 import { ThemeProviderContext } from "@/components/theme-provider";
-
-// The account and blocked-users sections fetch on mount; they are not
-// under test here.
-vi.mock("@/app/settings/delete-account-section", () => ({
-  DeleteAccountSection: () => null,
-}));
-vi.mock("@/app/settings/blocked-users-section", () => ({
-  BlockedUsersSection: () => null,
-}));
 
 type ContextValue = React.ContextType<typeof ThemeProviderContext>;
 
 /**
- * Renders the page under a theme context that holds `colorTheme` in state,
+ * Renders the Appearance section under a theme context that holds `colorTheme` in state,
  * as the real provider does, so a controlled radio group sees its own
  * changes. The setters are spies.
  */
@@ -43,7 +34,7 @@ function renderSettings(overrides: Partial<ContextValue> = {}) {
     } as ContextValue;
     return (
       <ThemeProviderContext.Provider value={value}>
-        <Settings />
+        <AppearanceSection />
       </ThemeProviderContext.Provider>
     );
   }

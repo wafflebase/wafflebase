@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { scrollToHashTarget } from "./hash-scroll";
-import { WaffleLogo } from "./primitives/waffle-logo";
+import { WaffleLogo } from "@/components/waffle-logo";
 import { ThemeToggle } from "./primitives/theme-toggle";
 import { WbButton } from "./primitives/wb-button";
 

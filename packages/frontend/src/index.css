@@ -199,7 +199,17 @@
     --safe-bottom: env(safe-area-inset-bottom, 0px);
     --safe-left: env(safe-area-inset-left, 0px);
   }
+  /*
+   * A flex column at least the viewport tall, so a `Loader` that a route
+   * returns on its own (`flex-1`) fills the screen and centres where the
+   * boot splash in index.html sat, rather than in a 300px band at the top.
+   * Pages are unaffected: a column child stretches to full width as a
+   * block would, and keeps its own height.
+   */
   #root {
+    display: flex;
+    flex-direction: column;
+    min-height: 100svh;
     padding: var(--safe-top) var(--safe-right) var(--safe-bottom)
       var(--safe-left);
   }

@@ -7,6 +7,7 @@ import { OfflineScreen } from "./components/offline-screen";
 import { YorkieProvider } from "@yorkie-js/react";
 import { ChatStreamHost } from "./components/chat/chat-stream-host";
 import { PushDeviceHost } from "./components/push-device-host";
+import { AccountSettingsHost } from "./app/settings/account-settings-host";
 
 /**
  * Guards routes that require authenticated access.
@@ -41,6 +42,7 @@ export const PrivateRoute = (): ReactElement => {
     >
       <ChatStreamHost />
       <PushDeviceHost />
+      <AccountSettingsHost />
       <Outlet />
     </YorkieProvider>
   ) : (

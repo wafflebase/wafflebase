@@ -57,7 +57,16 @@ describe('Loader', () => {
 
   it('announces itself to a screen reader', () => {
     render(<Loader />);
+    expect(root().getAttribute('role')).toBe('status');
     expect(root().getAttribute('aria-live')).toBe('polite');
+  });
+
+  // The mark is decoration; the label is what a screen reader hears.
+  it('shows the pouring mark, hidden from assistive tech', () => {
+    render(<Loader />);
+    const mark = root().querySelector('svg')!;
+    expect(mark.classList.contains('waffle-pour')).toBe(true);
+    expect(mark.getAttribute('aria-hidden')).toBe('true');
   });
 });
 

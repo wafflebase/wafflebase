@@ -1,11 +1,10 @@
 import {
+  IconBook,
   IconDotsVertical,
+  IconExternalLink,
   IconLogout,
-  IconSun,
-  IconMoon,
   IconUserCog,
 } from "@tabler/icons-react";
-import { Link } from "react-router-dom";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -15,7 +14,6 @@ import {
 } from "@/components/avatar-size";
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -28,19 +26,19 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { useTheme } from "@/components/theme-provider";
 import { AwayMenuItem } from "@/components/chat/away-menu-item";
 import { ChangeServerMenuItem } from "@/components/change-server-menu-item";
 import { logout } from "@/api/auth";
 import { User } from "@/types/users";
+import { useAccountSettings } from "@/app/settings/use-account-settings";
+import { DOCUMENTATION_URL } from "@/app/home/site-pages";
 
 /**
  * Renders the NavUser component.
  */
 export function NavUser({ user }: { user: User }) {
   const { isMobile, setOpenMobile } = useSidebar();
-  const { resolvedTheme, setTheme } = useTheme();
-  const isDark = resolvedTheme === "dark";
+  const { open: openSettings } = useAccountSettings();
   // The same circle and initials rule as the editor presence stack, so the
   // signed-in user reads as one person across the sidebar and the header.
   const initials = avatarInitials(user.username);
@@ -100,29 +98,41 @@ export function NavUser({ user }: { user: User }) {
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <AwayMenuItem />
-            <DropdownMenuCheckboxItem
-              checked={isDark}
-              onCheckedChange={(checked) => setTheme(checked ? "dark" : "light")}
-              onSelect={(e) => e.preventDefault()}
-              className="cursor-pointer"
-            >
-              {isDark ? <IconMoon className="size-4" /> : <IconSun className="size-4" />}
-              Dark mode
-            </DropdownMenuCheckboxItem>
+            {/* The mode lives in Settings → Appearance, with System beside
+                Light and Dark; a two-state toggle here could not show it. */}
+            <DropdownMenuSeparator />
             {/* Inside a workspace the sidebar's Settings is the workspace's;
-                the account's own page (profile, Delete account) is only
-                reachable from here, which App Review 5.1.1(v) requires. */}
-            <DropdownMenuItem asChild className="cursor-pointer">
-              <Link
-                to="/settings"
-                onClick={() => {
-                  if (isMobile) setOpenMobile(false);
-                }}
-              >
-                <IconUserCog />
-                Account settings
-              </Link>
+                the account's own settings (profile, Delete account) are only
+                reachable from here, which App Review 5.1.1(v) requires. They
+                open over the current page, so an open document stays open. */}
+            <DropdownMenuItem
+              className="cursor-pointer"
+              onSelect={() => {
+                if (isMobile) setOpenMobile(false);
+                openSettings();
+              }}
+            >
+              <IconUserCog />
+              Account settings
             </DropdownMenuItem>
+            {/* Help, not a setting, and the one used often: kept here, two
+                clicks from anywhere. The settings footer repeats it beside
+                Support, Terms and Privacy. */}
+            <DropdownMenuItem asChild className="cursor-pointer">
+              <a
+                href={DOCUMENTATION_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <IconBook />
+                Documentation
+                <IconExternalLink
+                  aria-hidden="true"
+                  className="ml-auto opacity-50"
+                />
+              </a>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
             <ChangeServerMenuItem />
             <DropdownMenuItem onClick={handleLogout} className="cursor-pointer">
               <IconLogout />

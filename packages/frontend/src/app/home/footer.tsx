@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { offerDesktopDownload } from "./desktop-download";
 import { scrollToHashTarget } from "./hash-scroll";
 import { SITE_PAGES } from "./site-pages";
-import { WaffleLogo } from "./primitives/waffle-logo";
+import { WaffleLogo } from "@/components/waffle-logo";
 
 const GITHUB_URL = "https://github.com/wafflebase/wafflebase";
 

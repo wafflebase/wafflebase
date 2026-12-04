@@ -1,13 +1,13 @@
 /**
- * App Review 5.1.1(v) needs account deletion to be findable. It lives on
- * `/settings`, but inside a workspace the sidebar's Settings opens the
+ * App Review 5.1.1(v) needs account deletion to be findable. It lives in the
+ * account settings, but inside a workspace the sidebar's Settings opens the
  * workspace's settings, so the account menu carries the way to the account's
- * own page.
+ * own — opened over the current page, not by leaving it.
  */
 
 import { describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -40,6 +40,11 @@ const user = {
   photo: "",
 } as unknown as User;
 
+function Here() {
+  const { pathname, search } = useLocation();
+  return <output data-testid="here">{pathname + search}</output>;
+}
+
 function renderAt(path: string) {
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -47,8 +52,15 @@ function renderAt(path: string) {
         <TooltipProvider>
           <SidebarProvider>
             <Routes>
-              <Route path="/settings" element={<p>Account page</p>} />
-              <Route path="*" element={<NavUser user={user} />} />
+              <Route
+                path="*"
+                element={
+                  <>
+                    <NavUser user={user} />
+                    <Here />
+                  </>
+                }
+              />
             </Routes>
           </SidebarProvider>
         </TooltipProvider>
@@ -58,16 +70,43 @@ function renderAt(path: string) {
 }
 
 describe("NavUser", () => {
-  it("opens the account settings page from a workspace", () => {
-    renderAt("/w/team/settings");
+  it("opens the account settings over the current page", () => {
+    renderAt("/w/team/settings?tab=members");
     fireEvent.pointerDown(screen.getByRole("button", { name: /Ada/ }), {
       button: 0,
       ctrlKey: false,
     });
-    const item = screen.getByRole("menuitem", { name: "Account settings" });
-    expect(item.getAttribute("href")).toBe("/settings");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Account settings" }));
 
-    fireEvent.click(item);
-    expect(screen.getByText("Account page")).toBeTruthy();
+    // Same page, its own params kept, the settings param added.
+    expect(screen.getByTestId("here").textContent).toBe(
+      "/w/team/settings?tab=members&settings=appearance",
+    );
+  });
+
+  // Help sits beside Account settings. It must be absolute — `/docs` is
+  // served only beside wafflebase.io — and open outside the app.
+  it("links the documentation site in a new tab", () => {
+    renderAt("/w/team");
+    fireEvent.pointerDown(screen.getByRole("button", { name: /Ada/ }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    const item = screen.getByRole("menuitem", { name: "Documentation" });
+    expect(item.getAttribute("href")).toBe("https://wafflebase.io/docs");
+    expect(item.getAttribute("target")).toBe("_blank");
+    expect(item.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
+  // The mode has three states (Light, Dark, System) and lives in Settings →
+  // Appearance; a two-state toggle in the menu could not show System.
+  it("leaves the color mode to the settings", () => {
+    renderAt("/w/team");
+    fireEvent.pointerDown(screen.getByRole("button", { name: /Ada/ }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    expect(screen.queryByRole("menuitemcheckbox", { name: /Dark mode/ })).toBeNull();
+    expect(screen.queryByText("Dark mode")).toBeNull();
   });
 });
