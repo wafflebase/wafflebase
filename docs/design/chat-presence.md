@@ -708,6 +708,7 @@ client: "typing" event ──► typers[channelId|threadRootId][u] = now ; expir
 | Channel members dialog | `app/chat/channel-members-dialog.tsx` | Mark plus visible secondary text "Active" / "Away" on each person row. Order unchanged: sorting by presence would reshuffle under the pointer |
 | New DM picker | `app/chat/member-picker.tsx` | Mark plus sr-only state |
 | Account menu | `components/nav-user.tsx` | Own state and the Away toggle |
+| Workspace sidebar "Online" section | `components/workspace-online.tsx` in `components/app-sidebar.tsx` | Who in the workspace is around, always in view. See [Workspace online list](#workspace-online-list) |
 
 - **One component.** `components/chat/presence-mark.tsx` renders the mark
   from `usePresence(workspaceId, userId)`. It returns nothing for offline,
@@ -727,6 +728,61 @@ client: "typing" event ──► typers[channelId|threadRootId][u] = now ; expir
 - **Message authors.** There is no mark on avatars in the message log. A dot
   on every row of history is noise, and it would read as "was active when
   they wrote this".
+
+### Workspace online list
+
+Every surface above shows one person's state where you already look for that
+person. None answers "who is around right now?" without opening something.
+The app sidebar is in every route (Chat, Documents and each editor), so a
+section there keeps the answer in view.
+
+```
+ Chat                       3
+ Documents
+ Online · 4
+  (M)● Minji
+  (J)● Junho
+  (S)○ Sora
+  (H)○ Hyun
+ › Offline · 12
+ ─────────────────
+ (me) Youngteac ▾
+```
+
+- **Placement.** In `SidebarContent` after `NavMain`, above `NavUser`. A
+  `SidebarGroup` labelled "Online · N" in the Label style (sentence case,
+  muted; DESIGN.md § Typography). Its tooltip says "People with Wafflebase
+  open", since presence is per person, not per workspace
+  ([Scope of a state](#scope-of-a-state)).
+- **Who.** Workspace members (`useWorkspaceMembersQuery`), minus the
+  viewer (their own state and the Away toggle are in `NavUser`) and minus
+  bots (no presence; see [Bots](#bots)).
+- **Rows.** A 32px sidebar row (44px on a coarse pointer): 20px avatar with
+  the `PresenceMark`, then the name. Accessible name "Minji, active".
+- **Order.** Active, then away, each alphabetical. Offline is a disclosure,
+  "Offline · N", collapsed by default; expanded, names are muted and carry no
+  mark. The disclosure state is a per-viewer `localStorage` convenience,
+  wrapped in try/catch.
+- **Overflow.** Each group shows up to 8 rows, then a "+N more" row that
+  expands the group in place.
+- **Stable under the pointer.** A presence change moves a row between groups,
+  but not while the pointer is over the section, focus is inside it, or a
+  card is open. The order freezes and the new order applies when that ends.
+  Marks still update live. This is the same rule as the members dialog:
+  never reshuffle under the pointer.
+- **Click.** A row opens the existing `ProfileCard` beside it (name, state,
+  email, Message). Message opens the DM in the editor's chat panel when
+  there is one, else on the Chat page. A click in the sidebar never
+  navigates away from an editor by itself.
+- **States.** While the snapshot or the member list loads, and when presence
+  is unsupported (snapshot 404), the section is not rendered: unknown never
+  reads as everyone offline. Alone in a workspace: "Only you so far" with an
+  "Invite" link to `settings#members`. Nobody else online: "No one else is
+  online" above the collapsed Offline disclosure.
+- **Not shown.** Which document a person is in (a privacy step beyond this
+  design, and the editor header already shows a document's own
+  collaborators), last seen, custom status. The section is not drawn in the
+  collapsed (offcanvas) sidebar.
 
 ### Accessibility
 

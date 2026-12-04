@@ -26,6 +26,10 @@ interface ProfileCardProps {
   me?: number;
   /** The trigger: one focusable element (a button). */
   children: ReactNode;
+  /** Where the card opens beside its trigger; below by default. */
+  side?: "top" | "right" | "bottom" | "left";
+  /** Told when the card opens or closes (the sidebar list freezes its order). */
+  onOpenChange?: (open: boolean) => void;
 }
 
 /**
@@ -34,11 +38,19 @@ interface ProfileCardProps {
  * starts) the DM with them — in the editor's chat panel when there is one,
  * else on the Chat page.
  */
-export function ProfileCard({ workspaceId, user, me, children }: ProfileCardProps) {
+export function ProfileCard({
+  workspaceId,
+  user,
+  me,
+  children,
+  side,
+  onOpenChange,
+}: ProfileCardProps) {
   return (
-    <Popover>
+    <Popover onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent
+        side={side}
         align="start"
         className="flex w-64 flex-col gap-3 p-3"
         aria-label={user.username}
@@ -53,7 +65,7 @@ function ProfileCardBody({
   workspaceId,
   user,
   me,
-}: Omit<ProfileCardProps, "children">) {
+}: Pick<ProfileCardProps, "workspaceId" | "user" | "me">) {
   const routed = useInRouterContext();
   const { roles } = useWorkspaceMembersQuery(workspaceId);
   // A mention token carries only the name: the rest is the workspace's.
@@ -132,7 +144,8 @@ function MessageButton({
   const start = () =>
     openDm.mutate([userId], {
       onSuccess: (channel) => {
-        if (panel) panel.selectChannel(channel.id);
+        // Open, not only select: from the sidebar the panel may be closed.
+        if (panel?.available) panel.api.open({ channelId: channel.id });
         else navigate(`/w/${workspaceId}/chat/${channel.id}`);
       },
       onError: (err) =>

@@ -7,6 +7,7 @@ import { WaffleLogo } from "@/components/waffle-logo";
 import { NavMain } from "@/components/nav-main";
 import { NavSecondary } from "@/components/nav-secondary";
 import { NavUser } from "@/components/nav-user";
+import { WorkspaceOnline } from "@/components/workspace-online";
 import {
   Sidebar,
   SidebarContent,
@@ -164,6 +165,7 @@ export function AppSidebar({
       </SidebarHeader>
       <SidebarContent>
         <NavMain items={mainItems} workspace={currentWorkspace} />
+        <WorkspaceOnline workspaceId={currentWorkspace?.id} meId={me?.id} />
         <NavSecondary items={items.secondary} className="mt-auto" />
       </SidebarContent>
       <SidebarFooter>
