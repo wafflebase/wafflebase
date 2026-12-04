@@ -176,6 +176,21 @@ export interface ChatSharedInDto {
 }
 
 /**
+ * A document recently referenced in one of the caller's channels, at its
+ * newest reference: what the documents list marks as being discussed
+ * (`docs/design/chat-first-workspace.md` § Discussion signal). `seq` is the
+ * reference's place in the channel's flow (the referencing message's, or a
+ * thread-only reply's root's), compared with the channel's `lastReadSeq` for
+ * the unread dot. It travels as a decimal string, unlike the message DTOs.
+ */
+export interface ChatDiscussedDocumentDto {
+  documentId: string;
+  channelId: string;
+  sharedAt: string;
+  seq: string;
+}
+
+/**
  * One message search hit (`GET …/chat/search`). The ids are what opening it
  * needs: the client navigates to `?message=` and the context read lands on
  * it (docs/design/chat-message-links.md). `snippet` is plain text.

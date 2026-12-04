@@ -4,6 +4,8 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import {
   ChatDocumentRefService,
+  DISCUSSED_LIMIT,
+  DISCUSSED_WINDOW_DAYS,
   extractDocumentLinks,
   frontendOrigin,
   MAX_REFS_PER_MESSAGE,
@@ -173,6 +175,22 @@ describe('toRefDtos', () => {
   });
 });
 
+/**
+ * The query a `$queryRaw` mock was called with, its nested fragments
+ * flattened: `?` for each bound value, and the values in order.
+ */
+function renderedQuery(queryRaw: jest.Mock): {
+  sql: string;
+  values: unknown[];
+} {
+  const [strings, ...values] = queryRaw.mock.calls[0] as [
+    TemplateStringsArray,
+    ...Prisma.Sql[],
+  ];
+  const query = Prisma.sql(strings, ...values);
+  return { sql: query.sql, values: query.values };
+}
+
 describe('ChatDocumentRefService.sharedIn', () => {
   function service(rows: { channelId: string; sharedAt: Date }[]) {
     const queryRaw = jest.fn().mockResolvedValue(rows);
@@ -184,11 +202,7 @@ describe('ChatDocumentRefService.sharedIn', () => {
   it('scopes the query to the caller, workspace and document', async () => {
     const { svc, queryRaw } = service([]);
     await svc.sharedIn(7, 'ws-1', ID);
-    const [strings, ...values] = queryRaw.mock.calls[0] as [
-      TemplateStringsArray,
-      ...unknown[],
-    ];
-    const sql = strings.join('?');
+    const { sql, values } = renderedQuery(queryRaw);
     expect(sql).toContain('cm."userId" = ?');
     expect(sql).toContain('c."archivedAt" IS NULL');
     expect(sql).toContain('m."deletedAt" IS NULL');
@@ -205,6 +219,119 @@ describe('ChatDocumentRefService.sharedIn', () => {
     await expect(svc.sharedIn(1, 'ws', ID)).resolves.toEqual([
       { channelId: 'b', sharedAt: '2026-11-25T10:00:00.000Z' },
       { channelId: 'a', sharedAt: '2026-11-24T10:00:00.000Z' },
+    ]);
+  });
+});
+
+describe('ChatDocumentRefService.discussed', () => {
+  function service(
+    rows: {
+      documentId: string;
+      channelId: string;
+      sharedAt: Date;
+      seq: bigint;
+    }[],
+  ) {
+    const queryRaw = jest.fn().mockResolvedValue(rows);
+    const prisma = { $queryRaw: queryRaw } as unknown as PrismaService;
+    const config = { get: () => undefined } as unknown as ConfigService;
+    return { svc: new ChatDocumentRefService(prisma, config), queryRaw };
+  }
+
+  // One fragment carries the gate for both reads, so the two cannot drift:
+  // a document hidden from the editor's panel is hidden from the list too.
+  it('applies the same visibility filters as sharedIn', async () => {
+    const shared = service([]);
+    await shared.svc.sharedIn(7, 'ws-1', ID);
+    const discussed = service([]);
+    await discussed.svc.discussed(7, 'ws-1');
+    const sharedSql = renderedQuery(shared.queryRaw).sql;
+    const { sql, values } = renderedQuery(discussed.queryRaw);
+    for (const filter of [
+      'm."channelId" = r."channelId"',
+      'cm."userId" = ?',
+      'c."workspaceId" = ?',
+      'c."archivedAt" IS NULL',
+      'm."deletedAt" IS NULL',
+      'd."workspaceId" = ?',
+      'd."deletedAt" IS NULL',
+    ]) {
+      expect(sql).toContain(filter);
+      expect(sharedSql).toContain(filter);
+    }
+    expect(values).toEqual(expect.arrayContaining([7, 'ws-1']));
+  });
+
+  it('keeps each document once, at its newest reference', async () => {
+    const { svc, queryRaw } = service([]);
+    await svc.discussed(7, 'ws-1');
+    const { sql } = renderedQuery(queryRaw);
+    expect(sql).toContain('DISTINCT ON (r."documentId")');
+    expect(sql).toContain('ORDER BY r."documentId", r."createdAt" DESC');
+  });
+
+  // `createdAt` is a zone-less `timestamp(3)` in UTC. A bound JS `Date` is
+  // compared through the session time zone, which shifts the window by its
+  // offset on a server not set to UTC, so the cutoff is computed in SQL.
+  it('bounds the scan to the last 14 days and 500 documents', async () => {
+    const { svc, queryRaw } = service([]);
+    await svc.discussed(7, 'ws-1');
+    const { sql, values } = renderedQuery(queryRaw);
+    expect(DISCUSSED_WINDOW_DAYS).toBe(14);
+    expect(DISCUSSED_LIMIT).toBe(500);
+    expect(sql).toContain(
+      `r."createdAt" >= (now() AT TIME ZONE 'UTC')` +
+        ' - make_interval(days => ?::int)',
+    );
+    expect(values).toContain(DISCUSSED_WINDOW_DAYS);
+    expect(values.some((v) => v instanceof Date)).toBe(false);
+    expect(sql.trimEnd()).toMatch(/LIMIT \?$/);
+    expect(values[values.length - 1]).toBe(DISCUSSED_LIMIT);
+  });
+
+  // The client marks a reference unread when its seq is past the channel's
+  // `lastReadSeq`, which only moves with the channel's own flow. A
+  // thread-only reply would stay past it after the channel is read (and
+  // past its own author's), so it reports its root's place in the flow.
+  it('places a thread-only reply at its root in the channel flow', async () => {
+    const { svc, queryRaw } = service([]);
+    await svc.discussed(7, 'ws-1');
+    const { sql } = renderedQuery(queryRaw);
+    expect(sql).toContain('LEFT JOIN "ChatMessage" root');
+    expect(sql).toContain(
+      'root.id = x."threadRootId" AND NOT x."alsoInChannel"',
+    );
+    expect(sql).toContain('COALESCE(root.seq, x.seq) AS seq');
+  });
+
+  it('answers ISO times and string seqs in the order the query gives', async () => {
+    const { svc } = service([
+      {
+        documentId: ID2,
+        channelId: 'b',
+        sharedAt: new Date('2026-11-25T10:00:00Z'),
+        seq: 9007199254740993n,
+      },
+      {
+        documentId: ID,
+        channelId: 'a',
+        sharedAt: new Date('2026-11-24T10:00:00Z'),
+        seq: 3n,
+      },
+    ]);
+    await expect(svc.discussed(1, 'ws')).resolves.toEqual([
+      {
+        documentId: ID2,
+        channelId: 'b',
+        sharedAt: '2026-11-25T10:00:00.000Z',
+        seq: '9007199254740993',
+      },
+      {
+        documentId: ID,
+        channelId: 'a',
+        sharedAt: '2026-11-24T10:00:00.000Z',
+        seq: '3',
+      },
     ]);
   });
 });

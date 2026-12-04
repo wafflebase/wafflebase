@@ -9,6 +9,7 @@ import {
 } from '@wafflebase/core/document-link';
 import { chatLinks } from '@wafflebase/core/chat-markdown';
 import {
+  ChatDiscussedDocumentDto,
   ChatDocumentAnchor,
   ChatDocumentRefDto,
   ChatFileDto,
@@ -160,6 +161,41 @@ const FILES_DEFAULT_LIMIT = 50;
 const FILES_MAX_LIMIT = 100;
 /** More channels than a switcher would ever weigh. */
 const SHARED_IN_LIMIT = 20;
+/** How far back a reference still marks a document as being discussed. */
+export const DISCUSSED_WINDOW_DAYS = 14;
+/** More documents than a list marks at once; the newest references win. */
+export const DISCUSSED_LIMIT = 500;
+/**
+ * The window's start as the zone-less UTC `timestamp(3)` Prisma stores. A
+ * bound `Date` would be compared through the session time zone instead.
+ */
+const DISCUSSED_SINCE = Prisma.sql`(now() AT TIME ZONE 'UTC') - make_interval(days => ${DISCUSSED_WINDOW_DAYS}::int)`;
+
+/**
+ * The refs `userId` may see in `workspaceId`, as a `FROM … WHERE` fragment
+ * aliased `r` (ref), `m` (message), `c` (channel) and `d` (document) for the
+ * caller to extend with `AND …`. Membership is the whole gate past the
+ * workspace check the caller makes: a public channel the user never joined
+ * is not "theirs". Archived channels, deleted messages, and documents that
+ * are trashed or not in `workspaceId` are left out, so an answer never says
+ * more than a channel's own Files list would. `sharedIn` and `discussed`
+ * share it so the two cannot drift.
+ */
+function visibleRefs(userId: number, workspaceId: string): Prisma.Sql {
+  return Prisma.sql`
+      FROM "ChatDocumentRef" r
+      JOIN "ChatMessage" m
+        ON m.id = r."messageId" AND m."channelId" = r."channelId"
+      JOIN "ChatChannel" c ON c.id = r."channelId"
+      JOIN "ChatChannelMember" cm
+        ON cm."channelId" = c.id AND cm."userId" = ${userId}
+      JOIN "Document" d ON d.id = r."documentId"
+      WHERE c."workspaceId" = ${workspaceId}
+        AND c."archivedAt" IS NULL
+        AND m."deletedAt" IS NULL
+        AND d."workspaceId" = ${workspaceId}
+        AND d."deletedAt" IS NULL`;
+}
 
 @Injectable()
 export class ChatDocumentRefService {
@@ -340,12 +376,9 @@ export class ChatDocumentRefService {
 
   /**
    * The channels `documentId` was shared in that `userId` belongs to, each at
-   * its latest share, most recent first. Membership is the whole gate past
-   * the workspace check the caller makes: a channel member can read it, and a
-   * public channel the user never joined is not "theirs" to open on. Archived
-   * channels are left out — the panel cannot post in them — and so is a
-   * document that is trashed or not in `workspaceId`, so the answer never
-   * says more than the channel's own Files list would.
+   * its latest share, most recent first: a channel member can read it, so the
+   * panel may open on it. Archived channels are left out — the panel cannot
+   * post in them. The gate is `visibleRefs`.
    */
   async sharedIn(
     userId: number,
@@ -356,25 +389,59 @@ export class ChatDocumentRefService {
       { channelId: string; sharedAt: Date }[]
     >`
       SELECT r."channelId", MAX(r."createdAt") AS "sharedAt"
-      FROM "ChatDocumentRef" r
-      JOIN "ChatMessage" m
-        ON m.id = r."messageId" AND m."channelId" = r."channelId"
-      JOIN "ChatChannel" c ON c.id = r."channelId"
-      JOIN "ChatChannelMember" cm
-        ON cm."channelId" = c.id AND cm."userId" = ${userId}
-      JOIN "Document" d ON d.id = r."documentId"
-      WHERE r."documentId" = ${documentId}
-        AND c."workspaceId" = ${workspaceId}
-        AND c."archivedAt" IS NULL
-        AND m."deletedAt" IS NULL
-        AND d."workspaceId" = ${workspaceId}
-        AND d."deletedAt" IS NULL
+      ${visibleRefs(userId, workspaceId)}
+        AND r."documentId" = ${documentId}
       GROUP BY r."channelId"
       ORDER BY "sharedAt" DESC, r."channelId"
       LIMIT ${SHARED_IN_LIMIT}`;
     return rows.map((r) => ({
       channelId: r.channelId,
       sharedAt: r.sharedAt.toISOString(),
+    }));
+  }
+
+  /**
+   * Every document referenced in the last `DISCUSSED_WINDOW_DAYS` in a
+   * channel `userId` can see (`visibleRefs`, the same gate as `sharedIn`),
+   * once, at its newest reference, newest first, at most `DISCUSSED_LIMIT`.
+   * The scan rides the `(channelId, createdAt)` index over the caller's
+   * channels. Workspace-wide on purpose: one cached answer serves every
+   * folder the documents list shows.
+   *
+   * `seq` is the reference's place in the channel's flow, for the client to
+   * compare with `lastReadSeq`: the message's own, or for a thread-only
+   * reply its root's. `lastReadSeq` only moves with the flow (and a
+   * thread-only reply does not move its author's), so a reply's own seq
+   * would stay "unread" after the channel is read.
+   */
+  async discussed(
+    userId: number,
+    workspaceId: string,
+  ): Promise<ChatDiscussedDocumentDto[]> {
+    // DISTINCT ON keeps one row per document but orders by its id; the outer
+    // sort makes the limit drop the oldest references, not arbitrary ids.
+    const rows = await this.prisma.$queryRaw<
+      { documentId: string; channelId: string; sharedAt: Date; seq: bigint }[]
+    >`
+      SELECT x."documentId", x."channelId", x."sharedAt",
+             COALESCE(root.seq, x.seq) AS seq
+      FROM (
+        SELECT DISTINCT ON (r."documentId")
+          r."documentId", r."channelId", r."createdAt" AS "sharedAt",
+          m.seq, m."threadRootId", m."alsoInChannel"
+        ${visibleRefs(userId, workspaceId)}
+          AND r."createdAt" >= ${DISCUSSED_SINCE}
+        ORDER BY r."documentId", r."createdAt" DESC, r."channelId"
+      ) x
+      LEFT JOIN "ChatMessage" root
+        ON root.id = x."threadRootId" AND NOT x."alsoInChannel"
+      ORDER BY x."sharedAt" DESC, x."documentId"
+      LIMIT ${DISCUSSED_LIMIT}`;
+    return rows.map((r) => ({
+      documentId: r.documentId,
+      channelId: r.channelId,
+      sharedAt: r.sharedAt.toISOString(),
+      seq: r.seq.toString(),
     }));
   }
 }
