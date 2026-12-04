@@ -31,7 +31,7 @@ signal on the documents list and the editor's chat toggle. Design:
 
 ### Discussion signal
 - [x] Backend `GET /workspaces/:ws/chat/documents/discussed` sharing the
-      `sharedIn` filters; unit + e2e (scratch DB) tests
+      `sharedIn` filters; unit tests (backend e2e not run)
 - [x] Frontend `fetchDocumentsDiscussed`, `chatKeys.discussed(ws)` (60 s
       stale, focus refetch, invalidate on own card post)
 - [x] Documents list chip in the title cell (unread dot from cached
