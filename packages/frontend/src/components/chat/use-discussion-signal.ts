@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { fetchMe } from "@/api/auth";
 import { fetchChannels, fetchDocumentsDiscussed } from "@/api/chat";
+import { fetchWorkspaces, type Workspace } from "@/api/workspaces";
 
 import { chatKeys } from "./chat-cache";
 import { useDocumentSharedChannelId } from "./chat-panel-channel";
@@ -32,17 +33,35 @@ function useMeId(): number {
 }
 
 /**
+ * The workspace id behind a route's `:workspaceId`, which is usually the
+ * slug. Chat's cache is keyed by the id — the stream, the read controls and
+ * the send invalidation all write under it — so a slug-keyed copy would be
+ * one none of them reach.
+ */
+function useWorkspaceUuid(idOrSlug: string | undefined): string | undefined {
+  const { data: workspaces } = useQuery<Workspace[]>({
+    queryKey: ["workspaces"],
+    queryFn: fetchWorkspaces,
+    enabled: !!idOrSlug,
+  });
+  if (!idOrSlug) return undefined;
+  return workspaces?.find((w) => w.id === idOrSlug || w.slug === idOrSlug)?.id;
+}
+
+/**
  * The documents-list chip for each document recently shared in one of the
- * reader's channels, by document id. Empty without a workspace: the
- * cross-workspace `/documents` list has no chat to point at.
+ * reader's channels, by document id. Takes the route's id or slug. Empty
+ * without a workspace: the cross-workspace `/documents` list has no chat to
+ * point at.
  *
  * A minute stale is fine — a "being discussed" hint a little late costs
  * nothing — so it does not ride the stream; the reader's own post with a
  * document card invalidates it (`useSendMessage`).
  */
 export function useDiscussedDocuments(
-  workspaceId: string | undefined,
+  workspaceIdOrSlug: string | undefined,
 ): Map<string, DiscussionSignal> {
+  const workspaceId = useWorkspaceUuid(workspaceIdOrSlug);
   const { data: refs } = useQuery({
     queryKey: chatKeys.discussed(workspaceId ?? ""),
     queryFn: () => fetchDocumentsDiscussed(workspaceId!),

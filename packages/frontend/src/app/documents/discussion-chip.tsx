@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/tooltip";
 import { UnreadDot } from "@/components/unread-dot";
 import { formatRelativeTime } from "@/lib/utils";
-import type { DocumentType } from "@/types/documents";
+import type { Document } from "@/types/documents";
 
 /**
  * A documents-list row's "being discussed" hint
@@ -24,7 +24,7 @@ export function DiscussionChip({
   doc,
   signal,
 }: {
-  doc: { id: number | string; type?: DocumentType };
+  doc: Pick<Document, "id" | "type">;
   signal: DiscussionSignal | undefined;
 }) {
   if (!signal) return null;
@@ -37,12 +37,11 @@ export function DiscussionChip({
         <Badge
           asChild
           variant="secondary"
-          className="max-w-40 font-normal text-muted-foreground [a&]:hover:text-foreground"
+          // Narrower on a phone, where the title shares the one column.
+          className="max-w-24 font-normal text-muted-foreground sm:max-w-40 [a&]:hover:text-foreground"
         >
           <Link
-            to={buildDocumentPath({ id: String(doc.id), type: doc.type ?? "sheet" }, {
-              chat: signal.channelId,
-            })}
+            to={buildDocumentPath(doc, { chat: signal.channelId })}
             // The row is the drag source, as for the title link.
             draggable={false}
             aria-label={signal.unread ? `${description}, new messages` : description}

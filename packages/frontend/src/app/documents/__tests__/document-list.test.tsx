@@ -66,6 +66,9 @@ function chatClient(
     defaultOptions: { queries: { staleTime: Infinity } },
   });
   client.setQueryData(["me"], { id: 1 });
+  client.setQueryData(["workspaces"], [
+    { id: "ws-1", name: "Team", slug: "team", createdAt: "" },
+  ]);
   client.setQueryData(chatKeys.channels("ws-1"), channels);
   client.setQueryData(chatKeys.discussed("ws-1"), discussed);
   return client;
@@ -185,6 +188,19 @@ describe("DocumentList", () => {
         name: "Shared with alice · 2h ago",
       });
       expect(chip.textContent).toBe("alice");
+    });
+
+    it("reads the chat cache by the workspace id when the URL has its slug", async () => {
+      // The route usually carries the slug, but the stream, the read
+      // controls and the send invalidation all key chat by the id.
+      renderList(
+        { data: [doc(1, "Q4 plan")], workspaceId: "team" },
+        chatClient([planning], [shared()]),
+      );
+      const chip = await screen.findByRole("link", {
+        name: "Shared in #q4-planning · 2h ago",
+      });
+      expect(chip.getAttribute("href")).toBe("/d/1?chat=c-1");
     });
 
     it("shows nothing for a channel missing from the list", () => {
