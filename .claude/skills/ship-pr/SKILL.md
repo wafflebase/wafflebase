@@ -25,6 +25,9 @@ rounds. For a brief that should go through the cloud pipeline instead, use
 - Body: Summary, Test plan, Known limitations (non-blocking self-review
   findings), and Before → After when the change touches UI a phone renders
   (use the `pr-before-after` skill).
+- UI change: name the Impeccable check(s) `/self-review` ran (its "UI
+  changes" section) under Test plan, with the phone-width and keyboard-only
+  passes.
 - End the body with the attribution line the session gives.
 
 ## 3. Request review
@@ -43,7 +46,8 @@ rounds. For a brief that should go through the cloud pipeline instead, use
 ## 5. Before merge
 
 - CI green and review approved.
-- If UI changed, smoke it manually in `pnpm dev`.
+- If UI changed, smoke it manually in `pnpm dev`, including at phone width
+  and with the keyboard alone.
 - Capture lessons in the task's `docs/tasks/active/*-lessons.md`.
 - `pnpm tasks:archive` (also regenerates the index via `pnpm tasks:index`).
 - Commit the task files and `docs/tasks/README.md` together, then push.
