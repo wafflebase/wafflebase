@@ -1,6 +1,9 @@
 import { act, renderHook } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
-import { useRightPanels } from "../use-right-panels";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile";
+import { DESKTOP_MIN_WIDTH, useRightPanels } from "../use-right-panels";
+
+const CHAT_KEY = "wafflebase:chat-panel-open";
 
 function open(result: { current: ReturnType<typeof useRightPanels> }) {
   const { commentsOpen, historyOpen, chatOpen } = result.current;
@@ -70,5 +73,89 @@ describe("useRightPanels", () => {
     rerender();
     expect(result.current.setCommentsOpen).toBe(first.setCommentsOpen);
     expect(result.current.setChatOpen).toBe(first.setChatOpen);
+  });
+
+  describe("chat panel memory", () => {
+    const desktopWidth = window.innerWidth;
+
+    function setWidth(width: number) {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        writable: true,
+        value: width,
+      });
+    }
+
+    beforeEach(() => window.localStorage.clear());
+    afterEach(() => {
+      setWidth(desktopWidth);
+      vi.restoreAllMocks();
+      window.localStorage.clear();
+    });
+
+    it("judges a desktop by the same breakpoint as useIsMobile", () => {
+      expect(DESKTOP_MIN_WIDTH).toBe(MOBILE_BREAKPOINT);
+    });
+
+    it("reopens chat on a desktop when it was open last time", () => {
+      setWidth(1280);
+      window.localStorage.setItem(CHAT_KEY, "1");
+      const { result } = renderHook(() => useRightPanels(false));
+      expect(open(result)).toEqual({ comments: false, history: false, chat: true });
+    });
+
+    it("never reopens chat at phone width, even before isMobile settles", () => {
+      setWidth(390);
+      window.localStorage.setItem(CHAT_KEY, "1");
+      const { result } = renderHook(() => useRightPanels(false));
+      expect(result.current.chatOpen).toBe(false);
+      // Not restoring is not a change: the desktop memory survives.
+      expect(window.localStorage.getItem(CHAT_KEY)).toBe("1");
+    });
+
+    it("never reopens chat when the caller says it is a phone", () => {
+      setWidth(1280);
+      window.localStorage.setItem(CHAT_KEY, "1");
+      const { result } = renderHook(() => useRightPanels(true));
+      expect(result.current.chatOpen).toBe(false);
+    });
+
+    it("remembers each toggle of the chat panel", () => {
+      const { result } = renderHook(() => useRightPanels(false));
+      expect(window.localStorage.getItem(CHAT_KEY)).toBeNull();
+      act(() => result.current.setChatOpen(true));
+      expect(window.localStorage.getItem(CHAT_KEY)).toBe("1");
+      act(() => result.current.setChatOpen((v) => !v));
+      expect(window.localStorage.getItem(CHAT_KEY)).toBeNull();
+    });
+
+    it("forgets chat when comments or history takes the slot", () => {
+      const { result } = renderHook(() => useRightPanels(false));
+      act(() => result.current.setChatOpen(true));
+      act(() => result.current.setCommentsOpen(true));
+      expect(window.localStorage.getItem(CHAT_KEY)).toBeNull();
+
+      act(() => result.current.setChatOpen(true));
+      act(() => result.current.setHistoryOpen(true));
+      expect(window.localStorage.getItem(CHAT_KEY)).toBeNull();
+    });
+
+    it("keeps working when storage throws", () => {
+      vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+        throw new Error("denied");
+      });
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new Error("denied");
+      });
+      vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+        throw new Error("denied");
+      });
+      const { result } = renderHook(() => useRightPanels(false));
+      expect(result.current.chatOpen).toBe(false);
+      act(() => result.current.setChatOpen(true));
+      expect(result.current.chatOpen).toBe(true);
+      act(() => result.current.setChatOpen(false));
+      expect(result.current.chatOpen).toBe(false);
+    });
   });
 });
