@@ -335,3 +335,20 @@ test("only the iOS window's first page is the launch page", () => {
   assert.deepEqual(runLaunch(macos, 1), { platform: undefined, launch: false });
   assert.deepEqual(runLaunch(null, 1), { platform: undefined, launch: false });
 });
+
+// The shell turns off UIKit's safe-area inset adjustment for the webview's
+// whole life (`configure_ios_webview`), so every bundled page lays itself out
+// under the status bar unless it opts in to the insets: each one covers the
+// screen and the shared body keeps its content inside the safe area.
+test('every bundled page keeps its content inside the safe area', () => {
+  for (const page of ['index.html', 'signin.html', 'handoff.html', 'offline.html']) {
+    assert.match(read(`../src/${page}`), /name="viewport"[^>]*viewport-fit=cover/, page);
+  }
+  const body = rule(CSS, 'body');
+  for (const side of ['top', 'right', 'bottom', 'left']) {
+    assert.ok(
+      body[`padding-${side}`]?.includes(`env(safe-area-inset-${side}`),
+      `body padding-${side} follows the safe area`,
+    );
+  }
+});

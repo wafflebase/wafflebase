@@ -44,3 +44,12 @@
   launch designs were swapped into one built `.app` (compiled storyboard +
   `Assets.car`, ad-hoc re-signed). The choice took one look, where a
   written option list had not settled it.
+
+## Self-review
+
+- Round 1: correctness and blast-radius both blocked on one defect.
+  `contentInsetAdjustmentBehavior = never` lasts for the webview's life, but
+  only `offline.html` handled the safe area. Fixed: every bundled page sets
+  `viewport-fit=cover` and the shared body pads by `env(safe-area-inset-*)`
+  (16pt minimum, so the desktop is unchanged). A test pins both. The picker
+  on the simulator sits clear of the status bar.
