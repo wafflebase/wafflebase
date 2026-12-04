@@ -86,6 +86,9 @@ and database tools for handling large datasets.
   real time.
 - **Comments** — Threaded comments with `@user` mentions and in-app
   notifications.
+- **Chat** — Workspace channels, direct messages, and threads beside every
+  editor, with document cards, reactions, presence, search, and workspace
+  bots that a Claude Code session answers for.
 - **Version history** — Browse, preview, and restore past revisions of any
   CRDT document type.
 - **Sharing** — URL-based share links with viewer/editor roles and
@@ -114,7 +117,7 @@ and database tools for handling large datasets.
 - [packages/board/](packages/board/README.md) — Infinite-canvas engine (boundless pan/zoom over the Slides scene engine)
 - [packages/core/](packages/core/README.md) — Shared foundation, subpath exports only (tokens, geometry, url, image)
 - [packages/frontend/](packages/frontend/README.md) — React web app (pages, components, hooks)
-- [packages/backend/](packages/backend/README.md) — NestJS API server (auth, documents, data sources)
+- [packages/backend/](packages/backend/README.md) — NestJS API server (auth, documents, chat, data sources)
 - [packages/cli/](packages/cli/README.md) — Command-line interface for the Wafflebase API ([skills](packages/cli/skills/SKILL.md))
 - [packages/desktop/](packages/desktop/README.md) — Desktop app (Tauri 2 shell that opens your deployment in a native window)
 - [packages/documentation/](packages/documentation/README.md) — VitePress documentation site (wafflebase.io/docs)

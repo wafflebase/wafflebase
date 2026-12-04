@@ -1,0 +1,61 @@
+---
+title: Discuss a document in chat
+description: Open chat beside a document, send a link to a cell range, text, or slide to a channel, and open shared documents from chat.
+type: how-to
+---
+
+# Discuss a document in chat
+
+Open chat beside a document, send a link to a cell range, text, or slide to a channel, and open shared documents from chat.
+
+::: info Before you start
+- The chat panel is in sheets, docs, presentations, notes, boards, PDFs, images, and files.
+- **Send to chat** is in sheets, docs, and presentations.
+- You need to be a member of the document's workspace. People on a share link don't see chat.
+:::
+
+## Open chat beside a document
+
+1. Open the document.
+2. Click the chat icon (**Show chat**) in the header. A number on it counts your mentions and unread direct messages.
+
+The panel opens on the channel where this document was most recently shared. If it was never shared, it opens on the channel you used last, or **#general**. To switch, click the channel name at the top of the panel and pick another channel.
+
+Opening the chat panel closes comments and version history, and opening either of those closes chat. Click **Open in Chat** to continue on the full Chat page, or the **X** (**Close chat panel**) to close it.
+
+### On a phone
+
+Tap **⋮** (**More**), then **Chat**. The panel opens as a sheet over the bottom half of the screen.
+
+## Send part of a document to chat
+
+1. Select what you want to discuss: a cell range in a sheet, or text or a table in a doc. In a presentation, go to the slide.
+2. Right-click and select **Send to chat**. On a phone, press and hold a slide instead.
+3. In the chat panel, pick the channel, add a message, and press `Enter`.
+
+The message shows a card with the document's title and where it points, such as *Budget!B2:D10* or *Slide 3*. Nothing is sent until you press `Enter`.
+
+## Link a document in a message
+
+Paste a link to any document in the same workspace into a message. It shows as a card with the document's type and title.
+
+Click a card to open the document at the place it points to, with the chat panel open on that channel.
+
+## See every document shared in a channel
+
+1. Open the channel.
+2. Click **Files** in the channel header.
+
+Each document linked in the channel appears once, newest first, with who shared it and when. Click one to open it.
+
+## Known limitations
+
+- Notes, boards, and uploaded files have the chat panel but no **Send to chat**. Copy the document's link and paste it into a message instead.
+- The panel's channel list offers only channels you can post in. To browse or join others, click **Open in Chat**.
+- Chat keyboard shortcuts such as `⌘+K` / `Ctrl+K` work only on the Chat page.
+
+## Related
+
+- [Chat with your team](/collaborate/chat) for channels, direct messages, and threads.
+- [Comment and mention people](/collaborate/comments) to leave feedback pinned to a cell or text.
+- [Edit together](/collaborate/edit-together) to see who else is in the document.

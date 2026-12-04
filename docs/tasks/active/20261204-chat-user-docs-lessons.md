@@ -1,0 +1,14 @@
+# Document workspace chat — lessons
+
+- Design docs are a map, not the truth. `chat.md` says archiving refuses
+  deletes, but owners can still delete. Verify every user-facing claim in
+  code before writing it.
+- Check where a setting lives, not where it sounds like it lives: Blocked
+  users is under **Account settings** (account menu), not the workspace's
+  **Settings**.
+- A collapsed (reported or blocked) message has no ⋯ menu. A docs step that
+  starts from a message's menu must say to click **Show** first.
+- Run an independent fact-check pass on new docs pages; it caught six
+  wrong claims that read plausibly.
+- A failing `verify:fast` in a package you didn't touch is often stale
+  `node_modules` after a dependency was added; `pnpm install` first.

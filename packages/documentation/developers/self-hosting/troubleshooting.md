@@ -184,6 +184,16 @@ Fix the errors operators most often see when running Wafflebase themselves. Find
 2. Set `YORKIE_AUTH_WEBHOOK_ENFORCE=true` exactly.
 3. Restart the backend. See [Open the public template gallery](/developers/self-hosting/optional-features#open-the-public-template-gallery).
 
+## Chat messages appear only after a refresh
+
+**What it means:** Live chat and bell updates aren't reaching the browser. Either a proxy is buffering the event stream, or the backend's `LISTEN` connection goes through a transaction-mode pooler, which drops the updates between replicas. In the second case the backend log says `chat LISTEN probe did not round-trip`.
+
+**Try this:**
+
+1. Turn off response buffering and raise the read timeout for `/chat/stream` and `/notifications/stream` on your proxy. See [Run behind a TLS proxy](/developers/self-hosting/deploy#run-behind-a-tls-proxy).
+2. If `DATABASE_URL` goes through PgBouncer or another transaction-mode pooler, set `CHAT_LISTEN_DATABASE_URL` to a direct PostgreSQL connection.
+3. Restart the backend.
+
 ## Still stuck
 
 Check the backend log for the first error after startup, then search or open an issue on [GitHub](https://github.com/wafflebase/wafflebase/issues). Include the message, your deployment method, and which optional features you turned on.

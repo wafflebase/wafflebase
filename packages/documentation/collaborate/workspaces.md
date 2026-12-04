@@ -45,7 +45,7 @@ Tap the sidebar button at the top left of the header to open the sidebar, then u
 3. In the new row, click the copy icon (**Copy invite link**).
 4. Send the link to the person you want to invite.
 
-When they open the link, they sign in if needed and land in the workspace as a member. Opening it as an existing member changes nothing. The workspace owners and the person who created the invite get a [notification](/collaborate/comments#get-notified) when someone joins.
+When they open the link, they sign in if needed and land in the workspace as a member, already in the **#general** [chat](/collaborate/chat) channel. Opening it as an existing member changes nothing. The workspace owners and the person who created the invite get a [notification](/collaborate/comments#get-notified) when someone joins.
 
 ::: warning An invite link works for anyone who has it
 The link isn't tied to an email address, never expires, and can be used by more than one person. Treat it like a password and revoke it when you're done.
@@ -87,7 +87,7 @@ Only an owner can save these changes; a member who tries sees *Couldn't update t
 ## Delete a workspace
 
 ::: danger Deleting a workspace can't be undone
-It permanently deletes every document, folder, data source, invite, and API key in it. Deleted documents don't go to the [Trash](/collaborate/trash).
+It permanently deletes every document, folder, data source, invite, API key, chat channel, and message in it. Deleted documents don't go to the [Trash](/collaborate/trash).
 :::
 
 1. Open **Settings** as an owner.
@@ -126,6 +126,7 @@ Some actions need you to *manage* the document or folder: you created it, or you
 | Revoke a share link | Links you created, and any link on documents you created | Any link |
 | Use and edit data sources | Yes | Yes |
 | Create API keys, and see and revoke them | Your own | Everyone's |
+| Delete a chat message | Your own | Any message in a channel you can read |
 | Invite people and revoke invites | No | Yes |
 | Remove a member | Only yourself | Any member |
 | Rename the workspace or change its URL | No | Yes |
@@ -150,4 +151,5 @@ Data source connections belong to the workspace, so any member can query them wi
 - [Share a document](/collaborate/share) with people outside the workspace.
 - [Folders](/collaborate/folders) to organize a workspace's documents.
 - [Concepts](/start/concepts) for how workspaces, share links, and templates relate.
+- [Chat with your team](/collaborate/chat) to talk with the workspace's members.
 - [API quickstart](/developers/api/quickstart) to create and use an API key.

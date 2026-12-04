@@ -12,6 +12,7 @@ Use it to:
 
 - Build spreadsheets, write documents, and present slides without installing anything
 - Edit the same document at the same time as your team, and see who is working where
+- Talk it over in chat channels and direct messages, right beside the document
 - Share any document with a link, so people outside your workspace can view or edit it
 
 ![Workspace documents list with the sidebar and the New menu open](/images/start/overview-documents-list.png)
@@ -52,6 +53,7 @@ Inside a workspace, the **New** menu also has **New from template**, **New folde
 - [Share a document](/collaborate/share) with a viewer or editor link
 - [Edit together](/collaborate/edit-together) and see each other's cursors live
 - [Comment and mention people](/collaborate/comments) in sheets, documents, boards, and PDFs
+- [Chat with your team](/collaborate/chat) in channels and direct messages, and [discuss a document in chat](/collaborate/chat-and-documents)
 - [Restore an earlier version](/collaborate/version-history) from version history
 - [Start from a template](/collaborate/templates), or publish your own
 - Organize with [folders](/collaborate/folders), and recover deleted documents from the [Trash](/collaborate/trash)

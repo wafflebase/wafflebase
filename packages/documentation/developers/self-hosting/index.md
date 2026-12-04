@@ -30,9 +30,9 @@ Browser ──── Frontend (static build) ──── Backend (NestJS, :3000
 | Component | What it does |
 |-----------|--------------|
 | Frontend | Static bundle. Its backend and Yorkie addresses are fixed at build time |
-| Backend | Sign-in, permissions, file storage, datasources, and the REST API |
+| Backend | Sign-in, permissions, file storage, datasources, chat, notifications, and the REST API |
 | Yorkie | Real-time sync of document content between browsers |
-| PostgreSQL | Accounts, workspaces, document records, folders, share links, API keys, notifications, and templates |
+| PostgreSQL | Accounts, workspaces, document records, folders, share links, API keys, chat channels and messages, bots, notifications, and templates |
 | Blob store | Uploaded files, PDFs, images, and images embedded in documents |
 
 ## Requirements
@@ -48,7 +48,7 @@ You also need a GitHub OAuth app for sign-in. Google sign-in is optional.
 
 ## Where your data lives
 
-- **PostgreSQL**: user profiles, workspaces, document records, folders, share links, API keys, notifications, and template listings.
+- **PostgreSQL**: user profiles, workspaces, document records, folders, share links, API keys, chat channels and messages, bots, reports and blocks, notifications, and template listings.
 - **Yorkie**: document content (cells, text, slides, notes, board elements, comments) and its version history.
 - **Blob store**: uploaded files and embedded images.
 

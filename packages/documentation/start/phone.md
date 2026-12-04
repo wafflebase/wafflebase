@@ -12,13 +12,13 @@ The phone layout applies when the window is less than 768 pixels wide, so it als
 
 ## What works on a phone
 
-| Editor | Edit | Comments | Version history | Export | Share |
-|---|---|---|---|---|---|
-| Sheets | Yes | **⋮** menu | **⋮** menu | Not in the app | Header |
-| Docs | Yes | **⋮** menu | **⋮** menu | **⋮** menu | Header |
-| Slides | Yes | Not available | Not on a phone | **⋮** menu | Header |
-| Notes | Yes | Not available | **⋮** menu | Not in the app | Header |
-| Board | Yes | **⋮** menu | **⋮** menu | **Download** on the canvas | Header |
+| Editor | Edit | Comments | Chat | Version history | Export | Share |
+|---|---|---|---|---|---|---|
+| Sheets | Yes | **⋮** menu | **⋮** menu | **⋮** menu | Not in the app | Header |
+| Docs | Yes | **⋮** menu | **⋮** menu | **⋮** menu | **⋮** menu | Header |
+| Slides | Yes | Not available | **⋮** menu | Not on a phone | **⋮** menu | Header |
+| Notes | Yes | Not available | **⋮** menu | **⋮** menu | Not in the app | Header |
+| Board | Yes | **⋮** menu | **⋮** menu | **⋮** menu | **Download** on the canvas | Header |
 
 Slides and notes have no comments on any device. Sheets and notes have no export in the app on any device; you can export them from the command line with the CLI. See [Import and export CSV or JSON](/developers/cli/sheets#import-and-export-csv-or-json) and [Read and export a note](/developers/cli/documents#read-and-export-a-note). To use version history for a presentation, open it in a wider window.
 
@@ -29,7 +29,7 @@ PDFs, images, and other uploaded files open in the same viewer as on a desktop, 
 ## Find controls on a phone
 
 - **Sidebar:** tap the sidebar button at the top left to open Chat, Documents, Templates, Trash, Settings, and the workspace menu.
-- **Header:** the document's own action (the play button, **Slideshow**, in a presentation) and **Share** stay in the header. Tap **⋮** (**More**) for **Comments**, **Version history**, and export. A check mark next to **Comments** or **Version history** shows the panel is open.
+- **Header:** the document's own action (the play button, **Slideshow**, in a presentation) and **Share** stay in the header. Tap **⋮** (**More**) for **Comments**, **Chat**, **Version history**, and export. A check mark next to **Comments** or **Version history** shows the panel is open.
 - **Collaborators:** the avatars of other people in the document are hidden on a phone. Their cursors and selections still appear in the document.
 - **Toolbar:** each editor shows a shorter toolbar. Swipe it sideways, or open its overflow menu for the rest.
 
@@ -97,6 +97,15 @@ See [Notes](/notes/).
 See [Board](/board/).
 
 ![Board on a phone with three sticky notes and the tool dock at the bottom](/images/start/phone-board.png)
+
+## Use chat on a phone
+
+- The Chat page shows one thing at a time: the channel list, a conversation, or a thread. Tap the back arrow to go up a level.
+- Press and hold a message for reactions, **Reply in thread**, **Copy link to message**, **Mark unread**, **Edit message**, and **Delete message**.
+- In an editor, **Chat** in the **⋮** menu opens the chat panel as a sheet over the bottom half of the screen.
+- Chat keyboard shortcuts need a hardware keyboard.
+
+See [Chat with your team](/collaborate/chat).
 
 ## Related
 
