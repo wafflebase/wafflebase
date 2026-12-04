@@ -30,7 +30,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   useChatPanel,
@@ -340,6 +340,12 @@ export function describeEditorChatPanel(name: string, c: EditorChatCase) {
     });
 
   describe(`${name} chat panel`, () => {
+    // `useRightPanels` remembers an open chat panel across editors; each
+    // test starts from a browser that has never opened it.
+    beforeEach(() => {
+      window.localStorage.removeItem("wafflebase:chat-panel-open");
+    });
+
     it("puts the Chat toggle in the header's chat slot, closed", async () => {
       mount();
       const toggle = await chatToggle();
