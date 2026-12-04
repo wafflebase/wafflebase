@@ -82,8 +82,8 @@
          WAFFLE_POUR_PERIOD_MS). It lives here, not in index.css, because the
          splash animates before any stylesheet loads. Rows of pockets light
          top to bottom; `--waffle-phase` puts every mark on one wave.
-         Opacity only, so it keeps running under prefers-reduced-motion like
-         the app's other fades (index.css, Reduced motion). The splash's
+         Under prefers-reduced-motion the mark holds still and the label
+         carries the state: a fade once is fine, a pulse forever is not. The splash's
          colors are tokens.css's background, muted-foreground and wb-syrup
          per scheme, written out because tokens.css has not loaded yet. -->
     <style>
@@ -103,6 +103,11 @@
         }
         62% {
           opacity: 0.2;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .waffle-pour .waffle-pocket {
+          animation: none;
         }
       }
       .boot-splash {
@@ -168,7 +173,7 @@
          React's first render replaces #root's children. It mirrors
          src/components/loader.tsx (40px mark, 16px gap, 14px muted label) so
          the Loader that takes over looks like the same screen;
-         tests/index-html-splash.test.ts pins its geometry and period. -->
+         tests/index-html-splash.test.ts pins the pockets and the period. -->
     <div id="root">
       <div class="boot-splash" role="status" aria-live="polite">
         <svg class="waffle-pour" width="40" height="40" viewBox="0 0 32 32" aria-hidden="true">

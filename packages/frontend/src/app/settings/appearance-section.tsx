@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, useId } from "react";
 import { ThemeProviderContext } from "@/components/theme-provider";
 import { ColorThemePicker } from "./color-theme-picker";
 import { ModePicker } from "./mode-picker";
@@ -10,6 +10,12 @@ import { ModePicker } from "./mode-picker";
 export function AppearanceSection() {
   const { theme, resolvedTheme, setTheme, colorTheme, setColorTheme } =
     useContext(ThemeProviderContext);
+  // Generated, not literal: the dialog can open over the `/settings` page,
+  // and two copies of a literal id would break both labels.
+  const id = useId();
+  const modeLabel = `${id}-mode-label`;
+  const themeLabel = `${id}-theme-label`;
+  const themeHint = `${id}-theme-hint`;
 
   return (
     <section className="space-y-2">
@@ -17,7 +23,7 @@ export function AppearanceSection() {
       <div className="divide-y rounded-md border">
         <div className="flex flex-wrap items-center justify-between gap-3 p-4">
           <div>
-            <p id="mode-label" className="text-sm font-medium">
+            <p id={modeLabel} className="text-sm font-medium">
               Mode
             </p>
             <p className="text-xs text-muted-foreground">
@@ -27,15 +33,15 @@ export function AppearanceSection() {
           <ModePicker
             value={theme}
             onValueChange={setTheme}
-            aria-labelledby="mode-label"
+            aria-labelledby={modeLabel}
           />
         </div>
         <div className="space-y-3 p-4">
           <div>
-            <p id="color-theme-label" className="text-sm font-medium">
+            <p id={themeLabel} className="text-sm font-medium">
               Theme
             </p>
-            <p id="color-theme-hint" className="text-xs text-muted-foreground">
+            <p id={themeHint} className="text-xs text-muted-foreground">
               Colors the sidebar and window frame. Editors follow the mode.
             </p>
           </div>
@@ -43,8 +49,8 @@ export function AppearanceSection() {
             value={colorTheme}
             onValueChange={setColorTheme}
             mode={resolvedTheme}
-            aria-labelledby="color-theme-label"
-            aria-describedby="color-theme-hint"
+            aria-labelledby={themeLabel}
+            aria-describedby={themeHint}
           />
         </div>
       </div>

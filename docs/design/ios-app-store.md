@@ -295,14 +295,15 @@ the shell explains why after the click rather than hiding the button.
   ending a session is auth's job); `account-deletion.service.ts` lives in
   `src/user`. Both use the JWT guard only: an API key acts for a workspace,
   not an account.
-- The frontend's `/settings` has a Delete account section
+- The account settings have a Delete account section
   (`delete-account-section.tsx`): the dialog lists the workspaces to be
   deleted, left, or blocking (linked to `/w/:slug/settings#members`), then
   asks for the email, then does a full navigation to `/login`.
 - Finding it: inside a workspace the sidebar's Settings is the workspace's
   (`/w/:slug/settings`), so the account menu (`nav-user.tsx`) has an
-  Account settings item that opens `/settings` (and closes the phone
-  sidebar sheet). Without it, deletion was reachable only by typing the
+  Account settings item that opens the settings dialog over the current
+  page, with Delete account under its Account category (`/settings`
+  renders the same panel as a page), and closes the phone sidebar sheet. Without it, deletion was reachable only by typing the
   URL, which App Review reported under 5.1.1(v).
 
 #### Rules per workspace

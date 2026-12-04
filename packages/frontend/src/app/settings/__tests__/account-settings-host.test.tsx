@@ -148,7 +148,7 @@ describe("the settings footer", () => {
     expect(links).toEqual([
       {
         label: "Documentation",
-        href: "https://wafflebase.io/docs",
+        href: "https://wafflebase.io/docs/",
         target: "_blank",
       },
       { label: "Support", href: "/support", target: "_blank" },

@@ -15,11 +15,14 @@ import {
   type DateDisplayFormat,
 } from "@/lib/date-format-preference";
 
+import { useId } from "react";
 /**
  * How document lists show the Modified and Created dates.
  */
 export function DatesSection() {
   const dateFormat = useDateFormat();
+  // Generated: the dialog can open over the `/settings` page (see Appearance).
+  const selectId = `${useId()}-date-format`;
 
   // Shown as the option's example so the choice is concrete: a week-old date
   // reads relatively as "7 days ago" and exactly as a same-year "Jul 25".
@@ -30,7 +33,7 @@ export function DatesSection() {
       <h2 className="text-lg font-semibold">Dates</h2>
       <div className="flex items-center justify-between gap-4 rounded-md border p-4">
         <div>
-          <label htmlFor="date-format" className="text-sm font-medium">
+          <label htmlFor={selectId} className="text-sm font-medium">
             Date display format
           </label>
           <p className="text-xs text-muted-foreground">
@@ -42,7 +45,7 @@ export function DatesSection() {
           value={dateFormat}
           onValueChange={(value) => setDateFormat(value as DateDisplayFormat)}
         >
-          <SelectTrigger id="date-format" className="w-[220px] shrink-0">
+          <SelectTrigger id={selectId} className="w-[220px] shrink-0">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

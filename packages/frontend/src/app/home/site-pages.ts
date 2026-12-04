@@ -17,4 +17,4 @@ export const SITE_PAGES = [
  * relative link would 404 on a self-hosted server. (The pages above ship
  * in this app's own `public/`, so they resolve on any server.)
  */
-export const DOCUMENTATION_URL = "https://wafflebase.io/docs";
+export const DOCUMENTATION_URL = "https://wafflebase.io/docs/";

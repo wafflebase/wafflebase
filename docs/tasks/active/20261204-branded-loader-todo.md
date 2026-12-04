@@ -24,8 +24,9 @@ Studies: https://claude.ai/artifact/PNSZWyR9FrFgXqkbd3bxCU
 - [x] Tests: loader contract, mark modes, index.html splash geometry/period
 - [x] DESIGN.md Mark section: loading is the one animated use of the mark
 - [x] Verify: `pnpm verify:fast`, browser check (dark), splash handoff
-- [ ] Verify: light mode and a real PDF load in the browser; visual
-      baselines (`verify:browser:docker`)
+- [x] Verify: light mode in the browser (settings, sidebar)
+- [ ] Verify: a real PDF load in the browser; visual baselines
+      (`verify:browser:docker`, runs in pre-push `verify:self`? no — CI)
 
 ### Sidebar (added mid-task, same branch by request)
 

@@ -25,3 +25,8 @@ Todo: [20261204-branded-loader-todo.md](20261204-branded-loader-todo.md)
   over flagging the navigation for every `location.key` consumer.
 - Lesson: before putting UI state in the URL, grep `location.key` — in this
   app a search-param change is a navigation, and some effects key on it.
+- Round 2: clean (no blocking findings). Took the cheap non-blocking ones
+  before the PR: `useId` for the settings ids (dialog over `/settings`
+  duplicated them), close on pathname not key (self-correcting replaces
+  closed it), stop the pour under reduced motion, drop dead
+  `isSettingsSection`, docs URL trailing slash, two stale design docs.

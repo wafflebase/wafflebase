@@ -39,7 +39,7 @@ export function WaffleLogo({
   const pouring = motion === "pour" && progress === undefined;
   // Read once at mount: the phase is where this mark joins the wave.
   const [phase] = useState(pourPhase);
-  const filled = progress === undefined ? null : clamp01(progress) * 9;
+  const filled = progress === undefined ? null : clamp01(progress) * WAFFLE_POCKETS.length;
 
   return (
     <svg

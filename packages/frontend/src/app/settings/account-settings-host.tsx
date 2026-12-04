@@ -17,7 +17,7 @@ const AccountSettingsDialog = lazyWithRetry(
  * Holds the account settings' open section and renders the dialog over
  * whatever page is open. Mounted once, in `PrivateRoute`, around every
  * signed-in route, so the editors (which sit outside `Layout`) get it too
- * and public routes never do. A navigation underneath closes it: the
+ * and public routes never do. Moving to another page closes it: the
  * settings belong to the page they were opened over.
  */
 export function AccountSettingsProvider({ children }: { children: ReactNode }) {
@@ -27,8 +27,11 @@ export function AccountSettingsProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const { key } = useLocation();
-  useEffect(() => setSection(null), [key]);
+  // The pathname, not the key: pages rewrite their own search params with
+  // replace navigations (the chat page's `?message=`), which must not
+  // close it.
+  const { pathname } = useLocation();
+  useEffect(() => setSection(null), [pathname]);
 
   return (
     <AccountSettingsContext.Provider value={open}>

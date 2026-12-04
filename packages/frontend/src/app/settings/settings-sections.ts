@@ -30,9 +30,3 @@ export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
  * heads the list.
  */
 export const DEFAULT_SETTINGS_SECTION: SettingsSectionId = "appearance";
-
-export function isSettingsSection(
-  value: string | null,
-): value is SettingsSectionId {
-  return SETTINGS_SECTIONS.some((s) => s.id === value);
-}

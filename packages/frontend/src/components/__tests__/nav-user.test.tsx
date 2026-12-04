@@ -99,7 +99,7 @@ describe("NavUser", () => {
       ctrlKey: false,
     });
     const item = screen.getByRole("menuitem", { name: "Documentation" });
-    expect(item.getAttribute("href")).toBe("https://wafflebase.io/docs");
+    expect(item.getAttribute("href")).toBe("https://wafflebase.io/docs/");
     expect(item.getAttribute("target")).toBe("_blank");
     expect(item.getAttribute("rel")).toBe("noopener noreferrer");
   });
@@ -112,6 +112,8 @@ describe("NavUser", () => {
       button: 0,
       ctrlKey: false,
     });
+    // The menu is open (so the absences below mean something).
+    expect(screen.getByRole("menuitem", { name: "Account settings" })).toBeTruthy();
     expect(screen.queryByRole("menuitemcheckbox", { name: /Dark mode/ })).toBeNull();
     expect(screen.queryByText("Dark mode")).toBeNull();
   });
