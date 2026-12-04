@@ -9,6 +9,7 @@ import { useWorkspaceNavItems } from "@/hooks/use-workspace-nav-items";
 import { routeTitle } from "@/app/route-titles";
 import { UploadPanel } from "@/app/documents/upload-panel";
 import { setPageTitle } from "@/lib/page-title";
+import { workspaceHomePath } from "@/app/workspaces/workspace-paths";
 
 /**
  * Renders the root app layout and providers.
@@ -52,7 +53,7 @@ export default function Layout() {
   }, []);
 
   const handleWorkspaceChange = (slug: string) => {
-    navigate(`/w/${slug}`);
+    navigate(workspaceHomePath(slug));
   };
 
   return (

@@ -37,6 +37,10 @@ import {
   BoardCommentsToggle,
 } from "./rituals/board-comments-panel";
 import { setPageTitle } from "@/lib/page-title";
+import {
+  workspaceDocumentsPath,
+  workspaceHomePath,
+} from "@/app/workspaces/workspace-paths";
 
 // Lazy: `revision-preview.tsx` statically imports all three of
 // @wafflebase/sheets, @wafflebase/slides and @wafflebase/notes (it mounts
@@ -143,9 +147,10 @@ function BoardLayout({ documentId }: { documentId: string }) {
   useEffect(() => {
     if (isDocumentError) {
       toast.error("Document not found");
-      navigate(fallbackSlug ? `/w/${fallbackSlug}` : "/documents", {
-        replace: true,
-      });
+      navigate(
+        fallbackSlug ? workspaceDocumentsPath(fallbackSlug) : "/documents",
+        { replace: true },
+      );
     }
   }, [isDocumentError, navigate, fallbackSlug]);
 
@@ -153,7 +158,7 @@ function BoardLayout({ documentId }: { documentId: string }) {
 
   const handleWorkspaceChange = useCallback(
     (slug: string) => {
-      navigate(`/w/${slug}`);
+      navigate(workspaceHomePath(slug));
     },
     [navigate],
   );

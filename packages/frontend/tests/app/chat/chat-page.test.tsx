@@ -79,6 +79,8 @@ interface ConversationStandInProps {
   datePickerSignal?: number;
   onAddPeople?: () => void;
   onEditTopic?: () => void;
+  inviteHref?: string;
+  documentsHref?: string;
 }
 const conversationProps: ConversationStandInProps = {};
 const threadProps: { targetSeq?: number | null } = {};
@@ -286,6 +288,30 @@ describe("ChatPage last channel", () => {
     await waitFor(() => expect(fetchChannelsSpy).toHaveBeenCalled());
     await settle();
     expect(location.current).toBe("/w/team/chat");
+  });
+});
+
+describe("ChatPage landing memory", () => {
+  it("remembers Chat as where the person last worked, by workspace id", async () => {
+    window.localStorage.setItem("wafflebase:workspace-section:w1", "documents");
+    renderAt("/w/team/chat");
+
+    await waitFor(() =>
+      expect(
+        window.localStorage.getItem("wafflebase:workspace-section:w1"),
+      ).toBe("chat"),
+    );
+  });
+
+  // The ways forward a first visit to an empty #general offers.
+  it("hands the intro the documents list and, to an owner, Settings", async () => {
+    renderAt("/w/team/chat/c1");
+    await screen.findByTestId("conversation");
+
+    await waitFor(() =>
+      expect(conversationProps.inviteHref).toBe("/w/team/settings#members"),
+    );
+    expect(conversationProps.documentsHref).toBe("/w/team/documents");
   });
 });
 

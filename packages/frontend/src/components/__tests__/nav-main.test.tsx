@@ -28,7 +28,8 @@ if (typeof window.matchMedia !== "function") {
 const workspace = { id: "6f1c0d2e-uuid", slug: "team" };
 const Icon = () => null;
 const items = [
-  { title: "Documents", url: "/w/team", icon: Icon },
+  { title: "Chat", url: "/w/team/chat", icon: Icon },
+  { title: "Documents", url: "/w/team/documents", icon: Icon },
   { title: "Trash", url: "/w/team/trash", icon: Icon },
   { title: "Settings", url: "/w/team/settings", icon: Icon },
 ];
@@ -60,10 +61,18 @@ describe("NavMain active state", () => {
     expect(active("Documents")).toBe("false");
   });
 
-  it("highlights Documents on the bare id root, not a sibling", () => {
-    const active = renderAt(`/w/${workspace.id}`);
+  it("highlights Documents on the id documents list, not a sibling", () => {
+    const active = renderAt(`/w/${workspace.id}/documents?folder=f1`);
     expect(active("Documents")).toBe("true");
+    expect(active("Chat")).toBe("false");
     expect(active("Trash")).toBe("false");
+  });
+
+  // Neither item is the other's prefix any more: a channel lights Chat only.
+  it("highlights Chat, not Documents, in a channel", () => {
+    const active = renderAt("/w/team/chat/c1");
+    expect(active("Chat")).toBe("true");
+    expect(active("Documents")).toBe("false");
   });
 
   it("does not rewrite a different workspace's id", () => {

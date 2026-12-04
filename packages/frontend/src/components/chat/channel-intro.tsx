@@ -1,4 +1,12 @@
-import { IconHash, IconLock, IconPencil, IconUserPlus } from "@tabler/icons-react";
+import {
+  IconFolder,
+  IconHash,
+  IconLock,
+  IconMail,
+  IconPencil,
+  IconUserPlus,
+} from "@tabler/icons-react";
+import { Link } from "react-router-dom";
 
 import type { ChannelSummary } from "@/api/chat";
 import { channelLabel } from "@/app/chat/group-channels";
@@ -15,17 +23,29 @@ import { Button } from "@/components/ui/button";
  *
  * The actions come from the host, which offers them only to whoever may
  * take them (the channel menu's rules); without them the intro is text.
+ *
+ * A workspace opens on Chat, so a new one opens on an empty #general. There,
+ * while nothing has been said yet (`empty`), the intro also offers the two
+ * ways forward: inviting people (`inviteHref`, owners only) and the
+ * documents list (`documentsHref`). See docs/design/chat-first-workspace.md.
  */
 export function ChannelIntro({
   channel,
   me,
   onAddPeople,
   onEditTopic,
+  empty = false,
+  inviteHref,
+  documentsHref,
 }: {
   channel: ChannelSummary;
   me: number;
   onAddPeople?: () => void;
   onEditTopic?: () => void;
+  /** No message in the channel yet. */
+  empty?: boolean;
+  inviteHref?: string;
+  documentsHref?: string;
 }) {
   if (channel.kind === "dm") {
     const others = channel.members.filter((m) => m.id !== me);
@@ -51,6 +71,9 @@ export function ChannelIntro({
     );
   }
 
+  const firstVisit = channel.isDefault && empty;
+  const invite = firstVisit ? inviteHref : undefined;
+  const documents = firstVisit ? documentsHref : undefined;
   const name = `#${channel.name ?? ""}`;
   const Icon = channel.kind === "private" ? IconLock : IconHash;
   return (
@@ -68,7 +91,7 @@ export function ChannelIntro({
       {channel.topic && (
         <p className="text-sm break-words text-foreground">{channel.topic}</p>
       )}
-      {(onAddPeople || onEditTopic) && (
+      {(onAddPeople || onEditTopic || invite || documents) && (
         <div className="flex flex-wrap gap-2 pt-1">
           {onAddPeople && (
             <Button
@@ -90,6 +113,32 @@ export function ChannelIntro({
             >
               <IconPencil aria-hidden />
               {channel.topic ? "Edit topic" : "Add a topic"}
+            </Button>
+          )}
+          {invite && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="pointer-coarse:min-h-11"
+              asChild
+            >
+              <Link to={invite}>
+                <IconMail aria-hidden />
+                Invite people
+              </Link>
+            </Button>
+          )}
+          {documents && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="pointer-coarse:min-h-11"
+              asChild
+            >
+              <Link to={documents}>
+                <IconFolder aria-hidden />
+                Go to Documents
+              </Link>
             </Button>
           )}
         </div>

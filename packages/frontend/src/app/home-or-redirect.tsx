@@ -5,6 +5,7 @@ import { Suspense, useEffect } from "react";
 import { lazyWithRetry } from "@/lib/lazy-with-retry";
 import { Navigate } from "react-router-dom";
 import { Loader } from "@/components/loader";
+import { workspaceHomePath } from "@/app/workspaces/workspace-paths";
 
 const loadHomePage = () => import("@/app/home/page");
 const HomePage = lazyWithRetry(loadHomePage);
@@ -32,7 +33,7 @@ export function HomeOrRedirect() {
   if (userLoading || (user && workspacesLoading)) return <Loader />;
 
   if (user && workspaces && workspaces.length > 0) {
-    return <Navigate to={`/w/${workspaces[0].slug}`} replace />;
+    return <Navigate to={workspaceHomePath(workspaces[0].slug)} replace />;
   }
 
   return (

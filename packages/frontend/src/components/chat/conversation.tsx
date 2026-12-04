@@ -115,6 +115,9 @@ interface ConversationProps {
   /** Offered by the intro at the start of history, when the reader may. */
   onAddPeople?: () => void;
   onEditTopic?: () => void;
+  /** The ways forward an empty default channel's intro links to. */
+  inviteHref?: string;
+  documentsHref?: string;
 }
 
 /**
@@ -151,6 +154,8 @@ export function Conversation({
   datePickerSignal,
   onAddPeople,
   onEditTopic,
+  inviteHref,
+  documentsHref,
 }: ConversationProps) {
   const { data: me, isPending: mePending } = useQuery({
     queryKey: ['me'],
@@ -653,6 +658,9 @@ export function Conversation({
       me={meId}
       onAddPeople={onAddPeople}
       onEditTopic={onEditTopic}
+      empty={display.length === 0}
+      inviteHref={inviteHref}
+      documentsHref={documentsHref}
     />
   ) : null;
 

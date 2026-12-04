@@ -55,6 +55,7 @@ import { RemoveMemberDialog } from "./webhooks/remove-member-dialog";
 import { BotsSection } from "./bots/bots-section";
 import { BOTS_SECTION_ID } from "./bots/bot-status";
 import { CLI_DEFAULT_SERVER, apiServer } from "./cli-server";
+import { workspaceHomePath } from "@/app/workspaces/workspace-paths";
 
 const MEMBERS_SECTION_ID = "members";
 const API_KEYS_SECTION_ID = "api-keys";
@@ -263,7 +264,7 @@ export default function WorkspaceSettings() {
         queryFn: fetchWorkspaces,
       });
       if (remaining.length > 0) {
-        navigate(`/w/${remaining[0].slug}`, { replace: true });
+        navigate(workspaceHomePath(remaining[0].slug), { replace: true });
       } else {
         navigate("/", { replace: true });
       }
