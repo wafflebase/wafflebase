@@ -60,6 +60,7 @@ describe("iOS launch", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.useRealTimers();
     document.body.innerHTML = "";
     html.classList.remove("launch-ios", "launch-leaving");
@@ -88,15 +89,18 @@ describe("iOS launch", () => {
       expect(leaving()).toBe(false);
     });
 
-    it("crossfades one frame after the last loader unmounts", async () => {
+    it("crossfades two frames after the last loader unmounts", async () => {
       mountLaunch();
       const m = await started();
       const release = m.holdLaunchOverlay();
       m.launchOverlayRendered("default");
       frame();
+      frame();
       expect(leaving()).toBe(false);
 
       release();
+      expect(leaving()).toBe(false);
+      frame();
       expect(leaving()).toBe(false);
       frame();
       expect(leaving()).toBe(true);
@@ -106,6 +110,30 @@ describe("iOS launch", () => {
       mountLaunch();
       const m = await started();
       m.launchOverlayRendered("default");
+      frame();
+      frame();
+      expect(leaving()).toBe(true);
+    });
+
+    // The order a real redirect runs in: the loader's cleanup is in React's
+    // layout phase, but `<Navigate>` moves the address bar from a passive
+    // effect, which a frame can beat. For that frame the screen is blank
+    // and the rendered location still matches the address bar.
+    it("holds when a redirect moves the address bar after a frame", async () => {
+      mountLaunch();
+      const m = await started();
+      const release = m.holdLaunchOverlay();
+      m.launchOverlayRendered("default");
+      release();
+      frame();
+      // Navigate's passive effect: history moves, the target is loading.
+      window.history.replaceState({ key: "next", idx: 0 }, "");
+      frame();
+      frame();
+      expect(leaving()).toBe(false);
+
+      m.launchOverlayRendered("next");
+      frame();
       frame();
       expect(leaving()).toBe(true);
     });
@@ -120,8 +148,10 @@ describe("iOS launch", () => {
       first();
       const second = m.holdLaunchOverlay();
       frame();
+      frame();
       expect(leaving()).toBe(false);
       second();
+      frame();
       frame();
       expect(leaving()).toBe(true);
     });
@@ -134,11 +164,25 @@ describe("iOS launch", () => {
       m.launchOverlayRendered("default");
       window.history.replaceState({ key: "next", idx: 0 }, "");
       frame();
+      frame();
       expect(leaving()).toBe(false);
 
       m.launchOverlayRendered("next");
       frame();
+      frame();
       expect(leaving()).toBe(true);
+    });
+
+    // WebKit stops frames in a background app; the bound must not need one.
+    it("ends at the timeout without frames or resolved insets", async () => {
+      mountLaunch({ inset: false });
+      const m = await load();
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 0);
+      m.startLaunchOverlay();
+      vi.advanceTimersByTime(m.LAUNCH_OVERLAY_TIMEOUT_MS);
+      expect(leaving()).toBe(true);
+      vi.advanceTimersByTime(m.LAUNCH_OVERLAY_EXIT_MS);
+      expect(html.classList.contains("launch-ios")).toBe(false);
     });
 
     it("ends at the timeout whatever the app is doing", async () => {
@@ -178,6 +222,19 @@ describe("iOS launch", () => {
       expect(leaving()).toBe(true);
     });
 
+    // No probe element: nothing to wait for.
+    it("does not wait without a backdrop to read", async () => {
+      mountLaunch();
+      document.getElementById("launch-backdrop")!.remove();
+      const m = await load();
+      m.startLaunchOverlay();
+      m.dismissLaunchOverlay();
+      frame();
+      expect(leaving()).toBe(false);
+      frame();
+      expect(leaving()).toBe(true);
+    });
+
     it("lets a screen without insets through at the cap", async () => {
       mountLaunch({ inset: false });
       const m = await load();
@@ -188,6 +245,20 @@ describe("iOS launch", () => {
       vi.advanceTimersByTime(32);
       expect(leaving()).toBe(true);
     });
+  });
+
+  // index.html's watchdog restores the boot splash if the bundle never runs;
+  // once the module runs, it bounds the launch instead.
+  it("cancels index.html's watchdog when it takes over", async () => {
+    mountLaunch();
+    const watchdog = vi.fn();
+    const w = window as unknown as Record<string, unknown>;
+    w.__WAFFLEBASE_LAUNCH_WATCHDOG__ = setTimeout(watchdog, 10_000);
+    const m = await load();
+    m.startLaunchOverlay();
+    expect(w.__WAFFLEBASE_LAUNCH_WATCHDOG__).toBeUndefined();
+    vi.advanceTimersByTime(10_000);
+    expect(watchdog).not.toHaveBeenCalled();
   });
 
   describe("the crossfade", () => {

@@ -88,6 +88,12 @@
         "rule": "overused-font",
         "value": "fraunces",
         "createdAt": "2026-11-27T10:27:44.810Z"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "roboto",
+        "createdAt": "2026-12-04T23:18:45.463Z",
+        "reason": "Claude triage: packages/desktop/src/style.css:11 system UI stack (-apple-system … Roboto) predates this branch; Roboto is an Android fallback, not a brand face"
       }
     ]
   },

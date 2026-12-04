@@ -255,6 +255,10 @@ struct Inner {
     /// until the server's page has something to show, and `location.replace`
     /// leaves it out of the history.
     launch_page_loading: bool,
+    /// The launch page committed (its document replaced the webview's
+    /// initial one) while still loading. If it is not loaded in time, the
+    /// server can still replace it by `location.replace` from its document.
+    launch_page_committed: bool,
     /// While trying the cached app: the frontend committed, and finished.
     cached_committed: bool,
     cached_finished: bool,
@@ -294,6 +298,7 @@ impl Default for Connection {
                 page_ready: false,
                 began_on_offline_page: false,
                 launch_page_loading: false,
+                launch_page_committed: false,
                 cached_committed: false,
                 cached_finished: false,
             }),
@@ -322,6 +327,10 @@ impl Connection {
         // A window already on the offline page (Try again) keeps it.
         inner.shown = inner.page_ready;
         inner.began_on_offline_page = inner.page_ready;
+        // A launch page an earlier attempt was waiting on is this one's only
+        // if `launch_page_sent` says so.
+        inner.launch_page_loading = false;
+        inner.launch_page_committed = false;
         // Woken with the lock still held, like in `stop`.
         self.cancel.notify_waiters();
         inner.generation
@@ -333,6 +342,8 @@ impl Connection {
         inner.generation += 1;
         inner.phase = Phase::Idle;
         inner.shown = false;
+        inner.launch_page_loading = false;
+        inner.launch_page_committed = false;
         // Wakes the waiters of earlier generations only. Outside the lock,
         // the wake could land after a newer attempt had registered its own
         // waiter (each is created before its attempt checks the generation
@@ -341,8 +352,11 @@ impl Connection {
     }
 
     /// A page committed in window `label` (`PageLoadEvent::Started`).
-    pub fn page_started(&self, label: &str, on_frontend: bool) {
+    pub fn page_started(&self, label: &str, offline_page: bool, on_frontend: bool) {
         let mut inner = self.lock();
+        if inner.window.as_deref() == Some(label) && offline_page && inner.launch_page_loading {
+            inner.launch_page_committed = true;
+        }
         if inner.window.as_deref() == Some(label)
             && on_frontend
             && inner.phase == Phase::TryingCachedUi
@@ -363,7 +377,10 @@ impl Connection {
                 return;
             }
             inner.page_ready = offline_page;
-            let launched = std::mem::take(&mut inner.launch_page_loading);
+            // Only the launch page's own load ends the wait for it; any
+            // other page here means the person left it, which stops the
+            // attempt below.
+            let launched = offline_page && std::mem::take(&mut inner.launch_page_loading);
             if !offline_page && inner.phase == Phase::Opening {
                 // Arrived. An offline page reached later (Back) starts over.
                 inner.phase = Phase::Idle;
@@ -431,6 +448,17 @@ impl Connection {
     /// before the window is sent to the server, so the server's page takes
     /// over from a painted launch page rather than from a blank webview.
     async fn launch_page_loaded(&self, generation: u64) -> Option<()> {
+        self.launch_page_loaded_within(generation, LAUNCH_PAGE_WAIT)
+            .await
+    }
+
+    /// `launch_page_loaded` with the wait's limit given. Either way the
+    /// launch page is no entry for Back afterwards. A page that has not
+    /// loaded in time but has committed counts as the offline page being up
+    /// (`page_ready`), so the server replaces its document by
+    /// `location.replace`. One that has not even committed never became a
+    /// history entry, and `navigate` cancels its load.
+    async fn launch_page_loaded_within(&self, generation: u64, limit: Duration) -> Option<()> {
         {
             let inner = self.lock();
             if inner.generation != generation {
@@ -441,19 +469,22 @@ impl Connection {
             }
         }
         let loaded = self
-            .wait_until(generation, LAUNCH_PAGE_WAIT, |i| !i.launch_page_loading)
+            .wait_until(generation, limit, |i| !i.launch_page_loading)
             .await?;
-        if !loaded {
-            dlog!(
-                "launch page still loading after {LAUNCH_PAGE_WAIT:?}; opening the server anyway"
-            );
-        }
         // Waited once: a page that never loads does not hold up later sends.
         let mut inner = self.lock();
         if inner.generation != generation {
             return None;
         }
+        if !loaded {
+            dlog!(
+                "launch page still loading after {limit:?} (committed: {}); opening the server anyway",
+                inner.launch_page_committed
+            );
+            inner.page_ready = inner.launch_page_committed;
+        }
         inner.launch_page_loading = false;
+        inner.launch_page_committed = false;
         Some(())
     }
 
@@ -621,9 +652,11 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, label: &str, origin: Url) {
 /// screen and a page: a window built after `didFinishLaunching` leaves the
 /// screen black until it is (a frame on the simulator), and a webview with
 /// no page yet is blank for as long as the server's page takes. The desktop
-/// keeps the server as the window's first page.
+/// keeps the server as the window's first page, and so would Android, which
+/// is not built and has neither the launch page's layout nor the launch
+/// screen behind the webview (`configure_ios_webview`).
 pub const fn opens_on_launch_page() -> bool {
-    cfg!(mobile)
+    cfg!(target_os = "ios")
 }
 
 /// Build window `label` and open `origin` in it: at once on the launch page
@@ -632,8 +665,9 @@ pub const fn opens_on_launch_page() -> bool {
 /// window exists before the launch screen goes. The server is sent only once
 /// the launch page has finished loading (`launch_page_loaded`, at most
 /// `LAUNCH_PAGE_WAIT`), so its page takes over from a painted launch page,
-/// and it replaces it by `location.replace`, so the launch page is no entry
-/// for Back. A server that does not answer is reported on the same page,
+/// and it replaces it by `location.replace` (or, if the page never even
+/// committed, by a `navigate` that cancels its load), so the launch page is
+/// no entry for Back. A server that does not answer is reported on the same page,
 /// below the launch screen's logo, which stays where it is.
 pub fn launch<R: Runtime>(app: &AppHandle<R>, label: &str, origin: Url) {
     if opens_on_launch_page() {
@@ -1091,10 +1125,10 @@ mod tests {
         assert_eq!(c.try_cached_ui(generation), Some(true));
         assert_eq!(c.status().state, "checking");
         // Other windows and other origins do not count.
-        c.page_started("window-1", true);
-        c.page_started("main", false);
+        c.page_started("window-1", false, true);
+        c.page_started("main", false, false);
         assert!(!c.lock().cached_committed);
-        c.page_started("main", true);
+        c.page_started("main", false, true);
         assert!(c.lock().cached_committed);
         assert!(!c.lock().cached_finished);
         // Leaving the offline page for the start page is not leaving it.
@@ -1117,7 +1151,7 @@ mod tests {
         std::thread::scope(|s| {
             s.spawn(|| {
                 std::thread::sleep(Duration::from_millis(100));
-                c.page_started("main", true);
+                c.page_started("main", false, true);
             });
             let started = Instant::now();
             assert_eq!(wait(Duration::from_secs(5)), Some(true));
@@ -1330,12 +1364,90 @@ mod tests {
         assert!(!c.is_current(generation));
     }
 
+    /// Only iOS has the launch page's layout and the launch screen behind
+    /// the webview; Android, never built, would get a bare offline page.
     #[test]
-    fn only_mobile_opens_on_the_launch_page() {
+    fn only_ios_opens_on_the_launch_page() {
+        assert_eq!(opens_on_launch_page(), cfg!(target_os = "ios"));
+    }
+
+    /// A launch wait that a new attempt or a stop superseded does not hold
+    /// up the next attempt's send.
+    #[test]
+    fn a_superseded_launch_wait_does_not_stall_the_next_attempt() {
+        let c = Connection::default();
+        let first = c.begin("main", &origin());
+        c.launch_page_sent(first);
+        let again = c.begin("main", &origin());
+        let started = Instant::now();
         assert_eq!(
-            opens_on_launch_page(),
-            cfg!(any(target_os = "ios", target_os = "android"))
+            tauri::async_runtime::block_on(c.launch_page_loaded(again)),
+            Some(())
         );
+        let launched = c.begin("main", &origin());
+        c.launch_page_sent(launched);
+        c.stop();
+        let after_stop = c.begin("main", &origin());
+        assert_eq!(
+            tauri::async_runtime::block_on(c.launch_page_loaded(after_stop)),
+            Some(())
+        );
+        assert!(started.elapsed() < Duration::from_millis(500));
+    }
+
+    /// Only the launch page's own load ends the wait for it: a commit or a
+    /// load of anything else in the window does not.
+    #[test]
+    fn only_the_launch_page_ends_the_wait_for_it() {
+        let c = Connection::default();
+        let generation = c.begin("main", &origin());
+        c.launch_page_sent(generation);
+        c.page_started("main", false, true);
+        c.page_loaded("window-1", true, false);
+        assert!(c.lock().launch_page_loading);
+        c.page_started("main", true, false);
+        assert!(c.lock().launch_page_loading, "committed is not loaded");
+        c.page_loaded("main", true, false);
+        assert!(!c.lock().launch_page_loading);
+    }
+
+    /// A launch page that never finishes loading in time still leaves no
+    /// entry for Back: committed, its document runs `location.replace`;
+    /// never committed, it never became an entry, and `navigate` cancels it.
+    #[test]
+    fn a_launch_page_that_never_loads_is_still_replaced() {
+        let wait = |c: &Connection, generation| {
+            tauri::async_runtime::block_on(
+                c.launch_page_loaded_within(generation, Duration::from_millis(50)),
+            )
+        };
+        let c = Connection::default();
+        let generation = c.begin("main", &origin());
+        c.launch_page_sent(generation);
+        c.page_started("main", true, false);
+        assert_eq!(wait(&c, generation), Some(()));
+        assert_eq!(c.finish(generation), Some(true), "by location.replace");
+
+        let c = Connection::default();
+        let generation = c.begin("main", &origin());
+        c.launch_page_sent(generation);
+        assert_eq!(wait(&c, generation), Some(()));
+        assert_eq!(c.finish(generation), Some(false), "by navigate");
+    }
+
+    /// `wait_until` checks its condition after creating its `Notified`s and
+    /// only then polls them. A `notify_waiters` in between must still wake
+    /// it, which tokio guarantees from creation on (no `enable` needed).
+    #[test]
+    fn a_wake_between_the_check_and_the_wait_is_not_lost() {
+        let notify = Notify::new();
+        tauri::async_runtime::block_on(async {
+            let notified = notify.notified();
+            notify.notify_waiters();
+            assert!(tokio::time::timeout(Duration::from_secs(1), notified)
+                .await
+                .is_ok());
+        });
     }
 
     #[test]

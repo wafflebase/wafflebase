@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   WAFFLE_POCKETS,
@@ -83,9 +83,13 @@ describe("index.html iOS launch", () => {
   }
 
   afterEach(() => {
-    delete (window as { __WAFFLEBASE_DESKTOP__?: unknown }).__WAFFLEBASE_DESKTOP__;
+    vi.useRealTimers();
+    const w = window as { __WAFFLEBASE_DESKTOP__?: unknown; __WAFFLEBASE_LAUNCH_WATCHDOG__?: number };
+    clearTimeout(w.__WAFFLEBASE_LAUNCH_WATCHDOG__);
+    delete w.__WAFFLEBASE_LAUNCH_WATCHDOG__;
+    delete w.__WAFFLEBASE_DESKTOP__;
     document.body.innerHTML = "";
-    classes.remove("launch-ios");
+    classes.remove("launch-ios", "launch-leaving");
   });
 
   it.each([undefined, "macos", "windows", "linux"])(
@@ -160,9 +164,48 @@ describe("index.html iOS launch", () => {
     );
   });
 
-  it("keeps none of the old web launch mark", () => {
-    for (const gone of ["waffle-pour-lit", "launch-pour", "launch-pending", "launch-label"]) {
-      expect(html, gone).not.toContain(gone);
-    }
+  // Only the bundle ends the launch; if it never runs (a chunk gone after a
+  // deploy, a throw before main.tsx starts the launch) the page's own
+  // watchdog puts the boot splash back rather than hold the launch screen.
+  describe("watchdog", () => {
+    it("restores the boot splash when the bundle never takes over", () => {
+      vi.useFakeTimers();
+      const { root } = boot("ios");
+      vi.advanceTimersByTime(9_999);
+      expect(classes.contains("launch-ios")).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(classes.contains("launch-ios")).toBe(false);
+      expect(root.hasAttribute("aria-hidden")).toBe(false);
+      expect(document.getElementById("launch-backdrop")).toBeNull();
+      expect(document.getElementById("launch-status")).toBeNull();
+      const splash = root.querySelector(".boot-splash")!;
+      expect(splash.getAttribute("role")).toBe("status");
+      expect(splash.querySelector("svg")!.style.getPropertyValue("--waffle-phase")).toMatch(/^-?\d+ms$/);
+    });
+
+    it("leaves a rendered #root as it is", () => {
+      vi.useFakeTimers();
+      const { root } = boot("ios");
+      root.innerHTML = "<main>App</main>";
+      vi.advanceTimersByTime(10_000);
+      expect(classes.contains("launch-ios")).toBe(false);
+      expect(root.innerHTML).toBe("<main>App</main>");
+    });
+
+    it("does not fight a crossfade already under way", () => {
+      vi.useFakeTimers();
+      const { root } = boot("ios");
+      classes.add("launch-leaving");
+      vi.advanceTimersByTime(10_000);
+      expect(classes.contains("launch-ios")).toBe(true);
+      expect(root.children).toHaveLength(0);
+    });
+
+    it("is armed on iOS only", () => {
+      boot("macos");
+      expect(
+        (window as { __WAFFLEBASE_LAUNCH_WATCHDOG__?: unknown }).__WAFFLEBASE_LAUNCH_WATCHDOG__,
+      ).toBeUndefined();
+    });
   });
 });

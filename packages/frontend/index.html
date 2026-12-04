@@ -251,6 +251,16 @@
         var splash = document.querySelector("#root > .boot-splash");
         var mark = splash && splash.querySelector(".waffle-pour");
         if (!mark) return;
+        // Join the document-clock wave, as pourPhase() in src/components/waffle-mark.ts does, so
+        // the Loader that replaces this splash continues the same pour.
+        function joinWave() {
+          if (window.performance) {
+            mark.style.setProperty(
+              "--waffle-phase",
+              -Math.round(performance.now() % 1600) + "ms"
+            );
+          }
+        }
         // In the iOS app the shell's native launch screen shows through
         // this page while it loads (see the .launch-ios style), so the
         // splash goes: #root stays empty and invisible until React's first
@@ -273,17 +283,33 @@
           status.textContent = "Loading Wafflebase";
           document.body.appendChild(backdrop);
           document.body.appendChild(status);
-          document.documentElement.classList.add("launch-ios");
+          var html = document.documentElement;
+          html.classList.add("launch-ios");
+          // Only the bundle ends the launch, so a bundle that never runs (a
+          // chunk gone after a deploy, a throw before main.tsx starts the
+          // launch) would leave the app on the launch screen for good. After
+          // the module's own bound (LAUNCH_OVERLAY_TIMEOUT_MS), put the boot
+          // splash back as a browser has it. startLaunchOverlay() cancels
+          // this once the module takes over.
+          window.__WAFFLEBASE_LAUNCH_WATCHDOG__ = setTimeout(function () {
+            if (
+              !html.classList.contains("launch-ios") ||
+              html.classList.contains("launch-leaving")
+            ) {
+              return;
+            }
+            html.classList.remove("launch-ios");
+            backdrop.remove();
+            status.remove();
+            root.removeAttribute("aria-hidden");
+            if (!root.firstElementChild) {
+              root.appendChild(splash);
+              joinWave();
+            }
+          }, 10000);
           return;
         }
-        // Join the document-clock wave, as pourPhase() in src/components/waffle-mark.ts does, so
-        // the Loader that replaces this splash continues the same pour.
-        if (window.performance) {
-          mark.style.setProperty(
-            "--waffle-phase",
-            -Math.round(performance.now() % 1600) + "ms"
-          );
-        }
+        joinWave();
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>

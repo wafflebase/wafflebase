@@ -53,3 +53,21 @@
   `viewport-fit=cover` and the shared body pads by `env(safe-area-inset-*)`
   (16pt minimum, so the desktop is unchanged). A test pins both. The picker
   on the simulator sits clear of the status bar.
+- Round 2: three blocking findings, all fixed.
+  - The crossfade could start before `<Navigate>`'s passive effect moved
+    history. It now waits for the condition on two consecutive frames, with
+    a no-`act()` test.
+  - A bundle that never ran left the launch screen up forever. A watchdog
+    in `index.html`'s own script now restores the boot splash at 10s.
+  - The PDF generator had no oracle. An interpreter now checks the drawn
+    shapes against mark.svg/wordmark.svg; seven mutations each fail it.
+
+  Non-blocking findings fixed along the way:
+  - the timeout no longer needs rAF;
+  - the launch-wait flag is reset and cleared only by the launch page;
+  - a timed-out launch page is still replaced, not pushed;
+  - only iOS opens on the launch page.
+
+  One rejected on evidence: "`wait_until` can miss a notification". We
+  only wake with `notify_waiters`, which tokio delivers to a `Notified`
+  from creation (notify.rs:529). A test now pins that.

@@ -61,6 +61,7 @@ describe('LaunchOverlayRelease', () => {
     await act(async () => load({ default: () => <p>Documents</p> }));
     expect(screen.getByText('Documents')).toBeInTheDocument();
     await act(nextFrame);
+    await act(nextFrame);
     expect(leaving()).toBe(true);
   });
 });

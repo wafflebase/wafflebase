@@ -18,12 +18,21 @@
  *   redirect (`<Navigate>`) renders nothing while the router's transition
  *   loads the next route: no loader is mounted, but no screen is either;
  * - once no loader is held and the rendered location is the current one,
- *   it waits one frame (so a loader that hands over to another in the same
- *   tick does not count as a gap) and dismisses.
+ *   and both still hold on the next two frames, it dismisses. Two frames,
+ *   not the same tick: a loader's cleanup runs in React's layout phase, but
+ *   a `<Navigate>` that replaces it moves the address bar from a passive
+ *   effect, which can run after the next frame; for that frame the screen
+ *   is blank and the locations still agree.
  *
  * A crash screen dismisses it directly, and a timeout bounds it, so a page
- * that never settles still comes into view. There is no minimum display
- * time.
+ * that never settles still comes into view; the timeout does not wait for
+ * the insets or for frames (WebKit stops frames in a background app). There
+ * is no minimum display time.
+ *
+ * index.html arms a watchdog of its own, for a bundle that never runs: it
+ * puts the boot splash back if the launch is still on after
+ * `LAUNCH_OVERLAY_TIMEOUT_MS`. `startLaunchOverlay` cancels it, since from
+ * then on this module bounds the launch.
  *
  * The crossfade also waits for the safe-area insets. Right after the shell's
  * cross-origin navigation WebKit can lay the page out with every
@@ -48,6 +57,9 @@ export const LAUNCH_INSETS_CAP_MS = 2_000;
  * hidden page).
  */
 export const LAUNCH_OVERLAY_EXIT_MS = 300;
+
+/** index.html's watchdog timer, on `window` (see the inline script). */
+const WATCHDOG = "__WAFFLEBASE_LAUNCH_WATCHDOG__";
 
 let loaders = 0;
 // `undefined` until React has rendered a location.
@@ -75,12 +87,21 @@ function currentKey(): string {
   return typeof state?.key === "string" ? state.key : "default";
 }
 
+function settled(): boolean {
+  return loaders === 0 && renderedKey === currentKey();
+}
+
 function settle(): void {
   if (frame || loaders > 0 || renderedKey === undefined || !active()) return;
-  frame = requestAnimationFrame(() => {
+  let frames = 0;
+  const check = () => {
     frame = 0;
-    if (loaders === 0 && renderedKey === currentKey()) dismissLaunchOverlay();
-  });
+    // Not settled after all: the next release or render settles again.
+    if (!settled()) return;
+    if (++frames >= 2) dismissLaunchOverlay();
+    else frame = requestAnimationFrame(check);
+  };
+  frame = requestAnimationFrame(check);
 }
 
 /** Whether the backdrop's `env(safe-area-inset-*)` padding reads non-zero. */
@@ -116,8 +137,18 @@ function awaitInsets(): void {
  */
 export function startLaunchOverlay(): void {
   if (!active()) return;
+  cancelWatchdog();
   awaitInsets();
-  setTimeout(dismissLaunchOverlay, LAUNCH_OVERLAY_TIMEOUT_MS);
+  // Past the gate: at this point any screen beats the launch.
+  setTimeout(() => {
+    if (active()) leave();
+  }, LAUNCH_OVERLAY_TIMEOUT_MS);
+}
+
+function cancelWatchdog(): void {
+  const w = window as unknown as Record<string, unknown>;
+  clearTimeout(w[WATCHDOG] as number | undefined);
+  delete w[WATCHDOG];
 }
 
 /** Holds the launch while a `Loader` is mounted; returns the release. */
@@ -147,6 +178,7 @@ export function dismissLaunchOverlay(): void {
 
 function leave(): void {
   done = true;
+  cancelWatchdog();
   const html = document.documentElement;
   // One status at a time: the launch's goes, and the app becomes readable.
   document.getElementById("launch-status")?.remove();

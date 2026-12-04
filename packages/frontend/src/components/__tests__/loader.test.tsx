@@ -181,6 +181,7 @@ describe('Loader and the iOS launch', () => {
 
     unmount();
     await nextFrame();
+    await nextFrame();
     expect(leaving()).toBe(true);
   });
 

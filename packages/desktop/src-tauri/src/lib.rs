@@ -372,8 +372,13 @@ fn build_window<R: Runtime>(
             if payload.event() != PageLoadEvent::Finished {
                 // A commit: the only sign, on macOS, that a load of the
                 // unreachable server's start page is being served from a
-                // Service Worker's cache.
-                state.connection.page_started(window.label(), on_frontend);
+                // Service Worker's cache, and on iOS that the launch page's
+                // document is up (`Connection::launch_page_loaded_within`).
+                state.connection.page_started(
+                    window.label(),
+                    connection::is_offline_page(payload.url()),
+                    on_frontend,
+                );
                 return;
             }
             dlog!("page loaded {}", log_url(payload.url()));
