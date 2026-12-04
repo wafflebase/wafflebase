@@ -163,6 +163,20 @@ export function usePresenceVersion(workspaceId: string | undefined): number {
   return useSyncExternalStore(subscribe, () => version);
 }
 
+/**
+ * Whether `workspaceId`'s snapshot has loaded, so an absent member reads as
+ * offline. False while it loads, after it failed, and when presence is
+ * unsupported: a list that groups everyone (the sidebar's Online section)
+ * hides until then rather than showing everyone offline.
+ */
+export function usePresenceLoaded(workspaceId: string | undefined): boolean {
+  useWorkspacePresence(workspaceId);
+  return useSyncExternalStore(
+    subscribe,
+    () => !!workspaceId && loaded.has(workspaceId),
+  );
+}
+
 /** The visible word for a state; nothing for offline or unknown. */
 export function presenceWord(
   state: PresenceAggregate | undefined,
