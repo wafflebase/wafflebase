@@ -12,3 +12,4 @@
 - A stale Prisma client fails backend jest on a docs-only commit; run
   `prisma generate` after pulling schema changes before blaming the diff.
 - Self-review round 1: test-adequacy blocked on `discussed` having only mocked-SQL tests; added a DB e2e (run on a scratch database) and mutation-checked it.
+- Self-review round 2: all six lenses clean; loop stopped.
