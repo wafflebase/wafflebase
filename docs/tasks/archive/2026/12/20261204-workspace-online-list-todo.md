@@ -1,6 +1,6 @@
 # Workspace Online List
 
-Design: [chat-presence.md § Workspace online list](../../design/chat-presence.md#workspace-online-list).
+Design: [chat-presence.md § Workspace online list](../../../../design/chat-presence.md#workspace-online-list).
 An "Online · N" section in the app sidebar shows which workspace members are
 active or away, with offline collapsed, on every route.
 
@@ -12,7 +12,7 @@ active or away, with offline collapsed, on every route.
 - [x] `pnpm verify:fast` green
 - [x] Browser smoke: test users driven active/away/offline, freeze, overflow,
   Offline disclosure, ProfileCard → DM on Documents and in the docs editor
-- [ ] Phone Before → After (sidebar sheet)
+- [x] Phone Before → After (sidebar sheet), published to assets/pr-1244
 - [x] Review pass (correctness + design/a11y lenses), findings fixed
 
 ## Review
