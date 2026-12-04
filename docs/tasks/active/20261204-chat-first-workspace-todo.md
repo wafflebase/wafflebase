@@ -44,8 +44,8 @@ signal on the documents list and the editor's chat toggle. Design:
 - [ ] Retake docs screenshots showing the old sidebar/landing:
       `start/overview-documents-list.png`, `start/phone-documents-list.png`,
       `collaborate/workspaces-switcher.png`
-- [ ] Phone Before → After pairs (pr-before-after)
-- [ ] `pnpm verify:fast`, `/self-review`, PR
+- [x] Phone Before → After pairs (pr-before-after), in #1239
+- [x] `pnpm verify:fast`, `/self-review` (2 rounds), PR #1239
 
 ## Review
 
