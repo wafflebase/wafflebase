@@ -41,7 +41,7 @@ packages/documentation/
 │       └── style.css         # Brand overrides
 ├── index.md                  # Landing page: goal cards, per-editor row
 ├── start/                    # Getting started, concepts, phone, desktop app, troubleshooting
-├── collaborate/              # Workspaces, sharing, comments, history, templates, folders, trash
+├── collaborate/              # Workspaces, sharing, comments, chat, report/block, history, templates, folders, trash
 ├── files/                    # Upload, PDFs, images, import and export
 ├── sheets/ docs-editor/ slides/ notes/ board/
 │   ├── index.md              # Section overview: quick start + task map
@@ -49,7 +49,7 @@ packages/documentation/
 │   ├── <task>.md             # One how-to per task family
 │   └── keyboard-shortcuts.md # Reference
 ├── developers/
-│   ├── index.md, claude-code-plugin.md
+│   ├── index.md, claude-code-plugin.md, bots.md, webhooks.md
 │   ├── cli/                  # Install and sign in + one reference page per area
 │   ├── api/                  # Overview, quickstart, one page per resource family
 │   └── self-hosting/         # Overview, local dev, configuration, sign-in, deploy, optional features, troubleshooting
@@ -115,11 +115,14 @@ README mirrors it page by page. Its shape:
 - **Get started**: getting started, concepts, phone, desktop app, troubleshooting
   (symptom-titled entries other pages deep-link to).
 - **Collaborate & organize**: workspaces, sharing, editing together,
-  comments, version history, templates, folders, trash.
+  comments, chat (with your team, beside a document, catching up,
+  formatting and shortcuts), report and block, version history,
+  templates, folders, trash.
 - **Sheets / Docs / Slides / Notes / Board**: overview (quick start + task
   map), one tutorial, one how-to per task family, keyboard shortcuts.
 - **Files**: upload, PDFs, images, import and export.
-- **Developers** (own sidebar): overview, Claude Code plugin, CLI (install
+- **Developers** (own sidebar): overview, Claude Code plugin, bots,
+  webhooks, CLI (install
   and sign in + per-area reference), REST API (overview, quickstart,
   per-resource reference), self-hosting (local development, configuration,
   sign-in, deploy, optional features, troubleshooting).
