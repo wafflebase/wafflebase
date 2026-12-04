@@ -14,18 +14,18 @@ confirmed to do it.
 
 ## Plan
 
-- [ ] `redactUrlsInText(text)` in `packages/frontend/src/lib/redact-url.ts` —
+- [x] `redactUrlsInText(text)` in `packages/frontend/src/lib/redact-url.ts` —
       find URL-shaped spans inside free text and run each through the existing
       `redactCapabilityTokens`. Needed because that helper parses its whole
       input as a URL, so handing it a sentence percent-encodes the prose.
       Substitute only when a span actually changed, so a non-capability URL is
       never normalized in place.
-- [ ] Walk `crumb.data.arguments` in the breadcrumb loop: string entries, plus
+- [x] Walk `crumb.data.arguments` in the breadcrumb loop: string entries, plus
       own string fields one level deep. Bounded (entry count, field count,
       text length). No serialization of arbitrary objects.
-- [ ] `sentry.test.ts` case: a console crumb whose argument holds
+- [x] `sentry.test.ts` case: a console crumb whose argument holds
       `/documents/x/file?token=secret`.
-- [ ] `redact-url.test.ts` cases for the new helper.
+- [x] `redact-url.test.ts` cases for the new helper.
 
 ## Out of scope
 

@@ -52,8 +52,8 @@ expire from 2027-01-05. The external store repo
 
 ## After merge (needs a maintainer)
 
-- [ ] Delete the `EVAL_STORE_TOKEN` repository secret
-- [ ] Close #1131 (the PR body says `Fixes #1131`)
+- [x] Delete the `EVAL_STORE_TOKEN` repository secret
+- [x] Close #1131 (the PR body says `Fixes #1131`)
 
 ## Verify
 
@@ -83,3 +83,7 @@ expire from 2027-01-05. The external store repo
   code refs in design docs, so history notes name them in prose.
 - Verified: agent lane 1780/1780, `lint:scripts`, `verify:doc-links`,
   `verify:doc-index`, `verify:entropy`, `verify:fast`.
+
+## Archived
+
+2026-12-04: the `EVAL_STORE_TOKEN` secret is gone and #1131 is closed.

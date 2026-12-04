@@ -12,9 +12,9 @@ active.
 
 ## Acceptance criteria
 
-- [ ] The first tab in the tab bar (leftmost, `tabOrder[0]`) is selected when a
+- [x] The first tab in the tab bar (leftmost, `tabOrder[0]`) is selected when a
       multi-tab document is opened.
-- [ ] A test opens a multi-tab document and asserts `tabOrder[0]` is active.
+- [x] A test opens a multi-tab document and asserts `tabOrder[0]` is active.
 
 ## Investigation
 
@@ -46,11 +46,11 @@ regress. The issue asks for exactly that test.
 
 ## Plan
 
-- [ ] Render the real sheet route against a three-tab fake Yorkie document and
+- [x] Render the real sheet route against a three-tab fake Yorkie document and
       assert the leftmost tab is `aria-selected` and is the tab handed to the
       grid.
-- [ ] Cover the shared (share-link) route's own resolution the same way.
-- [ ] Keep `resolveActiveTabId`'s own unit coverage for the
+- [x] Cover the shared (share-link) route's own resolution the same way.
+- [x] Keep `resolveActiveTabId`'s own unit coverage for the
       selected-tab-disappears case.
 
 ## Non-goals

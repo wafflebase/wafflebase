@@ -34,7 +34,7 @@ CLI) are deferred to the integrator.
 - [x] `pnpm verify:fast` (pre-commit), `pnpm frontend build`,
       `pnpm backend build`, `verify-frontend-chunks`
 - [x] Backend e2e on a scratch DB (`wb_reactions_scratch`)
-- [ ] Browser lane (light/dark chips and picker, 393×659 Before → After) —
+- [~] Browser lane (light/dark chips and picker, 393×659 Before → After) —
       left to the integrated PR
 
 ## Review
@@ -43,3 +43,7 @@ CLI) are deferred to the integrator.
 - Not done here: the browser lane and screen-reader passes on the picker,
   `tasks/README.md` index (regenerate once after the chat branches merge,
   to avoid index conflicts between them).
+
+## Archived
+
+2026-12-04: the work shipped; the follow-ups left open are marked `[~]` (deferred) and not tracked further here.

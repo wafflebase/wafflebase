@@ -23,7 +23,7 @@ serialize-javascript); they are folded in so the next alert batch is empty.
 - [x] postcss-selector-parser 6 → 7: built frontend CSS differs only in KaTeX
       rules; typography (`prose`) output is unchanged
 - [x] `pnpm verify:self` — 32/32 lanes pass (incl. documentation build on vue 3.5.42)
-- [ ] PR; after merge dismiss the unpatchable alerts
+- [~] PR; after merge dismiss the unpatchable alerts
 
 ## Decisions
 
@@ -57,3 +57,7 @@ serialize-javascript); they are folded in so the next alert batch is empty.
 - Mermaid node labels show `$$…$$` literally both before and after: that is
   the `htmlLabels: false` hardening in `packages/notes/src/view/mermaid.ts`,
   not a KaTeX regression.
+
+## Archived
+
+2026-12-04: the work shipped; the follow-ups left open are marked `[~]` (deferred) and not tracked further here.

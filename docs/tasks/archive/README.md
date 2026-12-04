@@ -6,20 +6,27 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 693
+Total archived tasks: 712
 
-## 2026/12 (6 tasks)
+## 2026/12 (13 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| release v0.6.22 (2026-12-04) | [20261204-release-v0.6.22-todo.md](./2026/12/20261204-release-v0.6.22-todo.md) | [20261204-release-v0.6.22-lessons.md](./2026/12/20261204-release-v0.6.22-lessons.md) |
+| app store review fixes (2026-12-03) | [20261203-app-store-review-fixes-todo.md](./2026/12/20261203-app-store-review-fixes-todo.md) | [20261203-app-store-review-fixes-lessons.md](./2026/12/20261203-app-store-review-fixes-lessons.md) |
+| chat presence impl (2026-12-03) | [20261203-chat-presence-impl-todo.md](./2026/12/20261203-chat-presence-impl-todo.md) | [20261203-chat-presence-impl-lessons.md](./2026/12/20261203-chat-presence-impl-lessons.md) |
+| chat reactions (2026-12-03) | [20261203-chat-reactions-todo.md](./2026/12/20261203-chat-reactions-todo.md) | [20261203-chat-reactions-lessons.md](./2026/12/20261203-chat-reactions-lessons.md) |
 | chat slack polish (2026-12-03) | [20261203-chat-slack-polish-todo.md](./2026/12/20261203-chat-slack-polish-todo.md) | [20261203-chat-slack-polish-lessons.md](./2026/12/20261203-chat-slack-polish-lessons.md) |
 | color themes (2026-12-03) | [20261203-color-themes-todo.md](./2026/12/20261203-color-themes-todo.md) | [20261203-color-themes-lessons.md](./2026/12/20261203-color-themes-lessons.md) |
+| legal pages (2026-12-03) | [20261203-legal-pages-todo.md](./2026/12/20261203-legal-pages-todo.md) | [20261203-legal-pages-lessons.md](./2026/12/20261203-legal-pages-lessons.md) |
 | release v0.6.21 (2026-12-03) | [20261203-release-v0.6.21-todo.md](./2026/12/20261203-release-v0.6.21-todo.md) | [20261203-release-v0.6.21-lessons.md](./2026/12/20261203-release-v0.6.21-lessons.md) |
+| report and block (2026-12-03) | [20261203-report-and-block-todo.md](./2026/12/20261203-report-and-block-todo.md) | [20261203-report-and-block-lessons.md](./2026/12/20261203-report-and-block-lessons.md) |
 | account deletion (2026-12-02) | [20261202-account-deletion-todo.md](./2026/12/20261202-account-deletion-todo.md) | [20261202-account-deletion-lessons.md](./2026/12/20261202-account-deletion-lessons.md) |
 | app store readiness (2026-12-02) | [20261202-app-store-readiness-todo.md](./2026/12/20261202-app-store-readiness-todo.md) | [20261202-app-store-readiness-lessons.md](./2026/12/20261202-app-store-readiness-lessons.md) |
 | chat gap designs (2026-12-02) | [20261202-chat-gap-designs-todo.md](./2026/12/20261202-chat-gap-designs-todo.md) | [20261202-chat-gap-designs-lessons.md](./2026/12/20261202-chat-gap-designs-lessons.md) |
+| chat markdown (2026-12-02) | [20261202-chat-markdown-todo.md](./2026/12/20261202-chat-markdown-todo.md) | [20261202-chat-markdown-lessons.md](./2026/12/20261202-chat-markdown-lessons.md) |
 
-## 2026/11 (57 tasks)
+## 2026/11 (68 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
@@ -32,12 +39,17 @@ Total archived tasks: 693
 | listen without prompts (2026-11-28) | [20261128-listen-without-prompts-todo.md](./2026/11/20261128-listen-without-prompts-todo.md) | [20261128-listen-without-prompts-lessons.md](./2026/11/20261128-listen-without-prompts-lessons.md) |
 | release v0.6.20 (2026-11-28) | [20261128-release-v0.6.20-todo.md](./2026/11/20261128-release-v0.6.20-todo.md) | [20261128-release-v0.6.20-lessons.md](./2026/11/20261128-release-v0.6.20-lessons.md) |
 | workspace bots (2026-11-28) | [20261128-workspace-bots-todo.md](./2026/11/20261128-workspace-bots-todo.md) | [20261128-workspace-bots-lessons.md](./2026/11/20261128-workspace-bots-lessons.md) |
+| desktop download (2026-11-27) | [20261127-desktop-download-todo.md](./2026/11/20261127-desktop-download-todo.md) | [20261127-desktop-download-lessons.md](./2026/11/20261127-desktop-download-lessons.md) |
 | instruction context budget (2026-11-27) | [20261127-instruction-context-budget-todo.md](./2026/11/20261127-instruction-context-budget-todo.md) | [20261127-instruction-context-budget-lessons.md](./2026/11/20261127-instruction-context-budget-lessons.md) |
 | release v0.6.19 (2026-11-27) | [20261127-release-v0.6.19-todo.md](./2026/11/20261127-release-v0.6.19-todo.md) | [20261127-release-v0.6.19-lessons.md](./2026/11/20261127-release-v0.6.19-lessons.md) |
+| desktop release (2026-11-26) | [20261126-desktop-release-todo.md](./2026/11/20261126-desktop-release-todo.md) | [20261126-desktop-release-lessons.md](./2026/11/20261126-desktop-release-lessons.md) |
 | chat review hardening (2026-11-25) | [20261125-chat-review-hardening-todo.md](./2026/11/20261125-chat-review-hardening-todo.md) | [20261125-chat-review-hardening-lessons.md](./2026/11/20261125-chat-review-hardening-lessons.md) |
+| sentry console breadcrumb arguments (2026-11-25) | [20261125-sentry-console-breadcrumb-arguments-todo.md](./2026/11/20261125-sentry-console-breadcrumb-arguments-todo.md) | [20261125-sentry-console-breadcrumb-arguments-lessons.md](./2026/11/20261125-sentry-console-breadcrumb-arguments-lessons.md) |
+| sheets first tab on load (2026-11-25) | [20261125-sheets-first-tab-on-load-todo.md](./2026/11/20261125-sheets-first-tab-on-load-todo.md) | [20261125-sheets-first-tab-on-load-lessons.md](./2026/11/20261125-sheets-first-tab-on-load-lessons.md) |
 | desktop app (2026-11-23) | [20261123-desktop-app-todo.md](./2026/11/20261123-desktop-app-todo.md) | [20261123-desktop-app-lessons.md](./2026/11/20261123-desktop-app-lessons.md) |
 | share link qr code (2026-11-23) | [20261123-share-link-qr-code-todo.md](./2026/11/20261123-share-link-qr-code-todo.md) | [20261123-share-link-qr-code-lessons.md](./2026/11/20261123-share-link-qr-code-lessons.md) |
 | chat ui critique fixes (2026-11-22) | [20261122-chat-ui-critique-fixes-todo.md](./2026/11/20261122-chat-ui-critique-fixes-todo.md) | [20261122-chat-ui-critique-fixes-lessons.md](./2026/11/20261122-chat-ui-critique-fixes-lessons.md) |
+| chat usability pass (2026-11-22) | [20261122-chat-usability-pass-todo.md](./2026/11/20261122-chat-usability-pass-todo.md) | [20261122-chat-usability-pass-lessons.md](./2026/11/20261122-chat-usability-pass-lessons.md) |
 | chat default general (2026-11-21) | [20261121-chat-default-general-todo.md](./2026/11/20261121-chat-default-general-todo.md) | [20261121-chat-default-general-lessons.md](./2026/11/20261121-chat-default-general-lessons.md) |
 | datasources in settings (2026-11-21) | [20261121-datasources-in-settings-todo.md](./2026/11/20261121-datasources-in-settings-todo.md) | [20261121-datasources-in-settings-lessons.md](./2026/11/20261121-datasources-in-settings-lessons.md) |
 | notification unread paging (2026-11-21) | [20261121-notification-unread-paging-todo.md](./2026/11/20261121-notification-unread-paging-todo.md) | [20261121-notification-unread-paging-lessons.md](./2026/11/20261121-notification-unread-paging-lessons.md) |
@@ -51,12 +63,15 @@ Total archived tasks: 693
 | mobile before after (2026-11-18) | [20261118-mobile-before-after-todo.md](./2026/11/20261118-mobile-before-after-todo.md) | [20261118-mobile-before-after-lessons.md](./2026/11/20261118-mobile-before-after-lessons.md) |
 | mobile clipping (2026-11-18) | [20261118-mobile-clipping-todo.md](./2026/11/20261118-mobile-clipping-todo.md) | [20261118-mobile-clipping-lessons.md](./2026/11/20261118-mobile-clipping-lessons.md) |
 | mobile editor header (2026-11-18) | [20261118-mobile-editor-header-todo.md](./2026/11/20261118-mobile-editor-header-todo.md) | [20261118-mobile-editor-header-lessons.md](./2026/11/20261118-mobile-editor-header-lessons.md) |
+| board figjam pass3 (2026-11-17) | [20261117-board-figjam-pass3-todo.md](./2026/11/20261117-board-figjam-pass3-todo.md) | [20261117-board-figjam-pass3-lessons.md](./2026/11/20261117-board-figjam-pass3-lessons.md) |
 | slides layout pass (2026-11-17) | [20261117-slides-layout-pass-todo.md](./2026/11/20261117-slides-layout-pass-todo.md) | [20261117-slides-layout-pass-lessons.md](./2026/11/20261117-slides-layout-pass-lessons.md) |
 | agent harness cleanup (2026-11-16) | [20261116-agent-harness-cleanup-todo.md](./2026/11/20261116-agent-harness-cleanup-todo.md) | [20261116-agent-harness-cleanup-lessons.md](./2026/11/20261116-agent-harness-cleanup-lessons.md) |
 | board navigation feel (2026-11-16) | [20261116-board-navigation-feel-todo.md](./2026/11/20261116-board-navigation-feel-todo.md) | [20261116-board-navigation-feel-lessons.md](./2026/11/20261116-board-navigation-feel-lessons.md) |
 | board usability (2026-11-16) | [20261116-board-usability-todo.md](./2026/11/20261116-board-usability-todo.md) | [20261116-board-usability-lessons.md](./2026/11/20261116-board-usability-lessons.md) |
 | notes pane contrast (2026-11-16) | [20261116-notes-pane-contrast-todo.md](./2026/11/20261116-notes-pane-contrast-todo.md) | [20261116-notes-pane-contrast-lessons.md](./2026/11/20261116-notes-pane-contrast-lessons.md) |
+| notes usability (2026-11-16) | [20261116-notes-usability-todo.md](./2026/11/20261116-notes-usability-todo.md) | [20261116-notes-usability-lessons.md](./2026/11/20261116-notes-usability-lessons.md) |
 | release v0.6.15 (2026-11-16) | [20261116-release-v0.6.15-todo.md](./2026/11/20261116-release-v0.6.15-todo.md) | [20261116-release-v0.6.15-lessons.md](./2026/11/20261116-release-v0.6.15-lessons.md) |
+| sheets usability pass (2026-11-16) | [20261116-sheets-usability-pass-todo.md](./2026/11/20261116-sheets-usability-pass-todo.md) | [20261116-sheets-usability-pass-lessons.md](./2026/11/20261116-sheets-usability-pass-lessons.md) |
 | slides critique fixes (2026-11-16) | [20261116-slides-critique-fixes-todo.md](./2026/11/20261116-slides-critique-fixes-todo.md) | [20261116-slides-critique-fixes-lessons.md](./2026/11/20261116-slides-critique-fixes-lessons.md) |
 | agent harness adopt prep (2026-11-15) | [20261115-agent-harness-adopt-prep-todo.md](./2026/11/20261115-agent-harness-adopt-prep-todo.md) | [20261115-agent-harness-adopt-prep-lessons.md](./2026/11/20261115-agent-harness-adopt-prep-lessons.md) |
 | agent harness switch (2026-11-15) | [20261115-agent-harness-switch-todo.md](./2026/11/20261115-agent-harness-switch-todo.md) | [20261115-agent-harness-switch-lessons.md](./2026/11/20261115-agent-harness-switch-lessons.md) |
@@ -66,13 +81,16 @@ Total archived tasks: 693
 | implement post agent job (2026-11-15) | [20261115-implement-post-agent-job-todo.md](./2026/11/20261115-implement-post-agent-job-todo.md) | [20261115-implement-post-agent-job-lessons.md](./2026/11/20261115-implement-post-agent-job-lessons.md) |
 | install deps linked path (2026-11-15) | [20261115-install-deps-linked-path-todo.md](./2026/11/20261115-install-deps-linked-path-todo.md) | [20261115-install-deps-linked-path-lessons.md](./2026/11/20261115-install-deps-linked-path-lessons.md) |
 | move agent arms (2026-11-15) | [20261115-move-agent-arms-todo.md](./2026/11/20261115-move-agent-arms-todo.md) | [20261115-move-agent-arms-lessons.md](./2026/11/20261115-move-agent-arms-lessons.md) |
+| tighten agent guard (2026-11-15) | [20261115-tighten-agent-guard-todo.md](./2026/11/20261115-tighten-agent-guard-todo.md) | [20261115-tighten-agent-guard-lessons.md](./2026/11/20261115-tighten-agent-guard-lessons.md) |
 | ai slop cleanup (2026-11-14) | [20261114-ai-slop-cleanup-todo.md](./2026/11/20261114-ai-slop-cleanup-todo.md) | [20261114-ai-slop-cleanup-lessons.md](./2026/11/20261114-ai-slop-cleanup-lessons.md) |
+| harden agent install (2026-11-14) | [20261114-harden-agent-install-todo.md](./2026/11/20261114-harden-agent-install-todo.md) | [20261114-harden-agent-install-lessons.md](./2026/11/20261114-harden-agent-install-lessons.md) |
 | impeccable frontend sweep (2026-11-14) | [20261114-impeccable-frontend-sweep-todo.md](./2026/11/20261114-impeccable-frontend-sweep-todo.md) | [20261114-impeccable-frontend-sweep-lessons.md](./2026/11/20261114-impeccable-frontend-sweep-lessons.md) |
 | logo refresh (2026-11-14) | [20261114-logo-refresh-todo.md](./2026/11/20261114-logo-refresh-todo.md) | [20261114-logo-refresh-lessons.md](./2026/11/20261114-logo-refresh-lessons.md) |
 | polish document list (2026-11-14) | [20261114-polish-document-list-todo.md](./2026/11/20261114-polish-document-list-todo.md) | [20261114-polish-document-list-lessons.md](./2026/11/20261114-polish-document-list-lessons.md) |
 | query fail fast (2026-11-14) | [20261114-query-fail-fast-todo.md](./2026/11/20261114-query-fail-fast-todo.md) | [20261114-query-fail-fast-lessons.md](./2026/11/20261114-query-fail-fast-lessons.md) |
 | spec to pr diff buffer (2026-11-14) | [20261114-spec-to-pr-diff-buffer-todo.md](./2026/11/20261114-spec-to-pr-diff-buffer-todo.md) | [20261114-spec-to-pr-diff-buffer-lessons.md](./2026/11/20261114-spec-to-pr-diff-buffer-lessons.md) |
 | impeccable swap (2026-11-13) | [20261113-impeccable-swap-todo.md](./2026/11/20261113-impeccable-swap-todo.md) | [20261113-impeccable-swap-lessons.md](./2026/11/20261113-impeccable-swap-lessons.md) |
+| remove eval subsystem (2026-11-13) | [20261113-remove-eval-subsystem-todo.md](./2026/11/20261113-remove-eval-subsystem-todo.md) | [20261113-remove-eval-subsystem-lessons.md](./2026/11/20261113-remove-eval-subsystem-lessons.md) |
 | sheets auto fit reload (2026-11-11) | [20261111-sheets-auto-fit-reload-todo.md](./2026/11/20261111-sheets-auto-fit-reload-todo.md) | [20261111-sheets-auto-fit-reload-lessons.md](./2026/11/20261111-sheets-auto-fit-reload-lessons.md) |
 | sheets link card close (2026-11-11) | [20261111-sheets-link-card-close-todo.md](./2026/11/20261111-sheets-link-card-close-todo.md) | [20261111-sheets-link-card-close-lessons.md](./2026/11/20261111-sheets-link-card-close-lessons.md) |
 | sheet presence jumps (2026-11-09) | [20261109-sheet-presence-jumps-todo.md](./2026/11/20261109-sheet-presence-jumps-todo.md) | [20261109-sheet-presence-jumps-lessons.md](./2026/11/20261109-sheet-presence-jumps-lessons.md) |
@@ -81,11 +99,12 @@ Total archived tasks: 693
 | sheets auto fit row height (2026-11-03) | [20261103-sheets-auto-fit-row-height-todo.md](./2026/11/20261103-sheets-auto-fit-row-height-todo.md) | [20261103-sheets-auto-fit-row-height-lessons.md](./2026/11/20261103-sheets-auto-fit-row-height-lessons.md) |
 | title live sync (2026-11-01) | [20261101-title-live-sync-todo.md](./2026/11/20261101-title-live-sync-todo.md) | [20261101-title-live-sync-lessons.md](./2026/11/20261101-title-live-sync-lessons.md) |
 
-## 2026/10 (7 tasks)
+## 2026/10 (8 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
 | sheets drag move grab point (2026-10-25) | [20261025-sheets-drag-move-grab-point-todo.md](./2026/10/20261025-sheets-drag-move-grab-point-todo.md) | [20261025-sheets-drag-move-grab-point-lessons.md](./2026/10/20261025-sheets-drag-move-grab-point-lessons.md) |
+| dependabot patch (2026-10-24) | [20261024-dependabot-patch-todo.md](./2026/10/20261024-dependabot-patch-todo.md) | [20261024-dependabot-patch-lessons.md](./2026/10/20261024-dependabot-patch-lessons.md) |
 | sheets cell drag move click (2026-10-23) | [20261023-sheets-cell-drag-move-click-todo.md](./2026/10/20261023-sheets-cell-drag-move-click-todo.md) | [20261023-sheets-cell-drag-move-click-lessons.md](./2026/10/20261023-sheets-cell-drag-move-click-lessons.md) |
 | history preview loading state (2026-10-19) | [20261019-history-preview-loading-state-todo.md](./2026/10/20261019-history-preview-loading-state-todo.md) | [20261019-history-preview-loading-state-lessons.md](./2026/10/20261019-history-preview-loading-state-lessons.md) |
 | history revision paging (2026-10-19) | [20261019-history-revision-paging-todo.md](./2026/10/20261019-history-revision-paging-todo.md) | [20261019-history-revision-paging-lessons.md](./2026/10/20261019-history-revision-paging-lessons.md) |
