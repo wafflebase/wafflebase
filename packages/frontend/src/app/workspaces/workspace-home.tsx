@@ -25,7 +25,7 @@ export default function WorkspaceHome() {
   const { search } = useLocation();
   const isFolderLink = new URLSearchParams(search).has("folder");
 
-  const { data: workspaces, isPending } = useQuery<Workspace[]>({
+  const { data: workspaces, isPending, isFetching } = useQuery<Workspace[]>({
     queryKey: ["workspaces"],
     queryFn: fetchWorkspaces,
     enabled: !isFolderLink,
@@ -38,6 +38,9 @@ export default function WorkspaceHome() {
   const workspace = workspaces?.find(
     (w) => w.slug === workspaceRef || w.id === workspaceRef,
   );
+  // A workspace just created or joined is missing from a list cached before
+  // it; the refetch that mount (or the creator's invalidate) started knows it.
+  if (!workspace && isFetching) return null;
   if (!workspace) return <Navigate to={documents} replace />;
 
   const section = readLastSection(workspace.id);

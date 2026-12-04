@@ -21,10 +21,11 @@ import { fileURLToPath } from "node:url";
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
 /**
- * `` `/w/${…}` `` closing right after the interpolation, or continuing with
- * a query string: the workspace root, whatever the variable is called.
+ * The workspace root, whatever the variable is called: `` `/w/${…}` ``
+ * closing right after the interpolation, or continuing with a query, a hash
+ * or another interpolation (`` `/w/${slug}${suffix}` ``); or `"/w/" + slug`.
  */
-const BARE_ROOT = /`\/w\/\$\{[^}]*\}(`|\?)/;
+const BARE_ROOT = /`\/w\/\$\{[^}]*\}(`|\?|#|\$\{)|["'`]\/w\/["'`]\s*\+/;
 
 /** Files allowed to build the bare root, and why. */
 const ALLOWED: Record<string, string> = {
@@ -60,6 +61,19 @@ describe("workspace paths", () => {
         files.find((f) => f.path === "app/workspaces/workspace-paths.ts")!.text,
       ),
     ).toBe(true);
+  });
+
+  it("recognises every spelling of the bare root, and no sub-route", () => {
+    const bare = [
+      "`/w/${slug}`",
+      "`/w/${ws.slug}?folder=${id}`",
+      "`/w/${slug}#members`",
+      "`/w/${slug}${suffix}`",
+      '"/w/" + slug',
+    ];
+    const named = ["`/w/${slug}/settings`", "`/w/${slug}/chat/${id}`"];
+    expect(bare.filter((s) => !BARE_ROOT.test(s))).toEqual([]);
+    expect(named.filter((s) => BARE_ROOT.test(s))).toEqual([]);
   });
 
   it("builds the bare workspace root only through the helpers", () => {

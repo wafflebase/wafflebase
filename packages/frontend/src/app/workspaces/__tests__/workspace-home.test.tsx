@@ -36,10 +36,11 @@ function Landed() {
   );
 }
 
-function renderAt(url: string) {
+function renderAt(url: string, cached?: Workspace[]) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  if (cached) client.setQueryData(["workspaces"], cached);
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/before", url]} initialIndex={1}>
@@ -100,6 +101,17 @@ describe("WorkspaceHome", () => {
     await screen.findByTestId("landed");
     fireEvent.click(screen.getByText("Back"));
     expect(await screen.findByText("before")).toBeTruthy();
+  });
+
+  // Creating a workspace (or accepting an invite) navigates to its home
+  // while the cached list still predates it; the refetch is what knows it.
+  it("waits for the refetch before deciding a new workspace is unknown", async () => {
+    const fresh: Workspace = { ...ACME, id: "ws-2", name: "New", slug: "new" };
+    vi.mocked(fetchWorkspaces).mockResolvedValue([ACME, fresh]);
+    renderAt("/w/new", [ACME]);
+    expect((await screen.findByTestId("landed")).textContent).toBe(
+      "/w/new/chat",
+    );
   });
 
   it("sends a workspace it cannot resolve to the documents list", async () => {
