@@ -1,6 +1,6 @@
 ---
 title: document-search
-target-version: 0.7.0
+target-version: 0.6.23
 ---
 
 # Document search
