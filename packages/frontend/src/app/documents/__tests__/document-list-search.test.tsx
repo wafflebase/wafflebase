@@ -271,6 +271,32 @@ describe("DocumentList search", () => {
     expect(screen.queryByText("Budget", { selector: "mark" })).toBeNull();
   });
 
+  it("keeps a cached result shown again in a new search while it is edited", async () => {
+    // Only the first request answers; every later one stays in flight.
+    vi.mocked(searchWorkspaceDocuments)
+      .mockResolvedValueOnce({
+        documents: [doc("d1", "Budget", null)],
+        hasMore: false,
+      })
+      .mockImplementation(() => new Promise(() => {}));
+    renderHarness();
+    await typeQuery("budget");
+    expect(await screen.findByText("Budget", { selector: "mark" })).toBeTruthy();
+
+    const box = screen.getByLabelText("Search documents by title");
+    fireEvent.keyDown(box, { key: "Escape" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    // The same query again: its cached rows come back while it refetches.
+    await typeQuery("budget");
+    expect(screen.getByText("Budget", { selector: "mark" })).toBeTruthy();
+    // Edited before that refetch answers, the rows stay up meanwhile.
+    await typeQuery("budget plan");
+    expect(screen.queryByText("Searching…")).toBeNull();
+    expect(screen.getByText("Budget", { selector: "mark" })).toBeTruthy();
+  });
+
   it("offers a retry when the search fails", async () => {
     vi.mocked(searchWorkspaceDocuments)
       .mockRejectedValueOnce(new Error("offline"))

@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
-import { searchWorkspaceDocuments } from "@/api/workspaces";
+import {
+  searchWorkspaceDocuments,
+  type DocumentSearchResult,
+} from "@/api/workspaces";
 import type { Document, DocumentType, Folder } from "@/types/documents";
 import { folderSubtreeIds, matchesSearch } from "./document-list-utils";
 
@@ -22,6 +25,9 @@ export interface DocumentSearchState {
   scope: SearchScope;
   onScopeChange: (scope: SearchScope) => void;
 }
+
+/** A search response, tagged with the query it answers. */
+type SearchData = DocumentSearchResult & { q: string };
 
 /** How long typing pauses before the query goes to the server. */
 const SEARCH_DEBOUNCE_MS = 200;
@@ -71,18 +77,14 @@ export function useDocumentSearch({
   const debounced = useDebouncedValue(trimmed, SEARCH_DEBOUNCE_MS);
   const typeList = useMemo(() => [...types].sort(), [types]);
 
-  // A search session runs from the box filling to it emptying. Results are
-  // tagged with theirs, and only the same session's stand in while the next
-  // query loads: TanStack hands `placeholderData` the last query that had
-  // data, which after clearing the box and typing anew is the finished
-  // search's. Counted while rendering, not in an effect, so the first
-  // render of a new session already knows it.
-  const [session, setSession] = useState(0);
-  const [wasActive, setWasActive] = useState(active);
-  if (active !== wasActive) {
-    setWasActive(active);
-    if (active) setSession((n) => n + 1);
-  }
+  // The results last shown in this search — from the box filling to it
+  // emptying — are the only ones that may stand in while the next query
+  // loads. TanStack hands `placeholderData` the last query that had data,
+  // which after clearing the box and typing anew is the finished search's;
+  // and a cached result shown again in a new search must still stand in
+  // when that search is edited. Recorded after each commit; the callback
+  // reads it on a later render.
+  const shown = useRef<SearchData | undefined>(undefined);
 
   const result = useQuery({
     queryKey: [
@@ -94,7 +96,6 @@ export function useDocumentSearch({
     ],
     queryFn: async ({ signal }) => ({
       q: debounced,
-      session,
       ...(await searchWorkspaceDocuments(
         workspaceId!,
         { q: debounced, folderId: scopeFolderId, types: typeList },
@@ -103,12 +104,21 @@ export function useDocumentSearch({
     }),
     enabled: active && debounced !== "",
     // Keep the last results on screen while the next query loads, but only
-    // within one session: re-entering search must not flash old results.
+    // this search's: re-entering search must not flash old results.
     placeholderData: (previous) =>
-      debounced !== "" && previous?.session === session
+      debounced !== "" && previous !== undefined && previous === shown.current
         ? keepPreviousData(previous)
         : undefined,
   });
+
+  const settled =
+    active && !result.isError && !result.isPlaceholderData
+      ? result.data
+      : undefined;
+  useEffect(() => {
+    if (!active) shown.current = undefined;
+    else if (settled) shown.current = settled;
+  }, [active, settled]);
 
   const shownQuery = active && !result.isError ? (result.data?.q ?? "") : "";
 
