@@ -213,6 +213,8 @@ type SiteHeaderProps = {
    * resolved. Left out, the header keeps its trigger — the list pages do.
    */
   backTo?: string | null;
+  /** `"up"` makes that Back always go to `backTo`; see `MobileBackButton`. */
+  backMode?: "history" | "up";
   /**
    * Show whether local edits have reached the server. Opt-in, and NOT because
    * the chip is optional for an editor — it is because this header is also
@@ -247,6 +249,7 @@ export function SiteHeader({
   onRename,
   leading,
   backTo,
+  backMode,
   syncStatus = false,
   actions,
   children,
@@ -350,7 +353,7 @@ export function SiteHeader({
             decorative separator is the first thing dropped. */}
         <div className="flex min-w-0 flex-1 items-center gap-1 max-sm:min-w-32 lg:gap-2">
           {isMobile && backTo !== undefined ? (
-            <MobileBackButton fallback={backTo} />
+            <MobileBackButton fallback={backTo} mode={backMode} />
           ) : (
             <SidebarTrigger className="-ml-1 shrink-0" />
           )}

@@ -13,8 +13,8 @@ const appDir = path.resolve(here, '..');
  * forgot the prop would keep the trigger with a green suite, and one that
  * resolved the list without the folder would drop the user at the workspace
  * root — so both are checked on each layout's source. Rendering these
- * layouts takes a live Yorkie document; the file viewers, which need none,
- * are covered end to end in `files/__tests__/file-detail.test.tsx`.
+ * layouts takes a live Yorkie document; `FileShell`, whose viewers need
+ * none, is covered end to end in `files/__tests__/file-detail.test.tsx`.
  */
 const LAYOUTS = [
   'documents/document-detail.tsx',
@@ -22,7 +22,6 @@ const LAYOUTS = [
   'slides/slides-detail.tsx',
   'notes/notes-detail.tsx',
   'board/board-detail.tsx',
-  'files/file-shell.tsx',
 ];
 
 const count = (source: string, pattern: RegExp) =>
@@ -37,11 +36,13 @@ describe('detail layout Back wiring', () => {
     expect(count(source, /\bbackTo=\{documentsPath\}/g)).toBe(headers);
   });
 
-  it.each(LAYOUTS)('%s resolves the list with the folder', (file) => {
+  // `useDocumentListPath` carries the folder, and names no list until the
+  // document has loaded (use-documents-path.test.tsx).
+  it.each(LAYOUTS)('%s resolves the list from the loaded document', (file) => {
     const source = readFileSync(path.join(appDir, file), 'utf8');
 
     expect(source).toMatch(
-      /useDocumentsPath\(\s*documentData\?\.workspaceId,\s*documentData\?\.folderId,?\s*\)/,
+      /const documentsPath = useDocumentListPath\(documentData\)/,
     );
   });
 });

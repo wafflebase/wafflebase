@@ -40,6 +40,7 @@ export function FileShell({
   documentId,
   headerActions,
   headerLeading,
+  headerBackMode,
   panels: hostPanels,
   children,
 }: {
@@ -48,6 +49,8 @@ export function FileShell({
   headerActions: Omit<HeaderActions, "chat">;
   /** Optional header control rendered left of the title. */
   headerLeading?: ReactNode;
+  /** How a phone header's Back leaves; see `MobileBackButton`. */
+  headerBackMode?: "history" | "up";
   /**
    * The right-hand slot's state, when the caller also draws a panel there
    * (the PDF viewer's comments) and so has to share it. Kept here otherwise.
@@ -137,7 +140,10 @@ export function FileShell({
           editable
           onRename={handleRenameDocument}
           leading={headerLeading}
-          backTo={documentsPath}
+          // Not before the document loads: until then `documentsPath` names
+          // the first workspace's root (see `useDocumentListPath`).
+          backTo={documentData ? documentsPath : null}
+          backMode={headerBackMode}
           actions={{ ...headerActions, chat: <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} /> }}
         />
         <div className="flex flex-1 min-h-0 overflow-hidden">

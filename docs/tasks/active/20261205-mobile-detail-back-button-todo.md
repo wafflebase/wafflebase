@@ -35,6 +35,8 @@ sidebar toggle. Inside a document the sidebar was mostly opened to leave it.
   the detail pages exist on main unchanged (stale engine dists).
 - Live at 393×659: a cold `/d/:id` → Back lands on the workspace documents
   list.
-- Image viewer: on a phone Back retraces history, so after paging through
-  images it steps back through them (as the browser and an edge swipe do);
-  its explicit "Back to documents" stays on wide viewports.
+- Image viewer: on a phone Back always goes up to the list (`backMode: "up"`),
+  matching Esc and the wide header's "Back to documents"; prev/next push an
+  entry per image, so retracing would step through every image seen.
+- A deep link's Back stays inert until the document itself has loaded
+  (`useDocumentListPath`), not only the workspace list.

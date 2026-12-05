@@ -27,7 +27,10 @@ vi.mock('@/hooks/use-mobile', () => ({
 import { GuardRegistryContext } from '@/components/navigation-guard/use-navigation-guard';
 import { SiteHeader } from '../site-header';
 
-function renderHeader(backTo: string | null | undefined) {
+function renderHeader(
+  backTo: string | null | undefined,
+  backMode?: "history" | "up",
+) {
   const traverse = vi.fn();
   render(
     <GuardRegistryContext.Provider value={{ register: () => () => {}, traverse }}>
@@ -35,7 +38,9 @@ function renderHeader(backTo: string | null | undefined) {
         <Routes>
           <Route
             path="/d/:id"
-            element={<SiteHeader title="Budget" backTo={backTo} />}
+            element={
+              <SiteHeader title="Budget" backTo={backTo} backMode={backMode} />
+            }
           />
           <Route path="/w/acme/documents" element={<p>Documents list</p>} />
         </Routes>
@@ -76,6 +81,19 @@ describe('SiteHeader Back on a phone', () => {
   it('goes up to the documents list from a deep link', async () => {
     setRouterIndex(0);
     const { traverse } = renderHeader('/w/acme/documents');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+
+    expect(traverse).not.toHaveBeenCalled();
+    expect(screen.getByText('Documents list')).toBeInTheDocument();
+  });
+
+  // A viewer whose own controls push entries (the image viewer's prev and
+  // next) asks for "up": Back closes it, as its Esc and desktop button do,
+  // instead of stepping back through every image seen.
+  it('goes up even with history behind when the page asks for up', async () => {
+    setRouterIndex(3);
+    const { traverse } = renderHeader('/w/acme/documents', 'up');
 
     await userEvent.click(screen.getByRole('button', { name: 'Back' }));
 

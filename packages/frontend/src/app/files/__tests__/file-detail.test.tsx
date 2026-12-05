@@ -231,6 +231,7 @@ describe("FileDetail image layout on a phone", () => {
     window.innerWidth = 393;
     return () => {
       window.innerWidth = wideWidth;
+      window.history.replaceState(null, "");
     };
   });
 
@@ -242,6 +243,23 @@ describe("FileDetail image layout on a phone", () => {
     expect(screen.queryByRole("button", { name: "Toggle Sidebar" })).toBeNull();
 
     // `/f/d1` is the first entry: a deep link, so Back goes up, not back.
+    await waitFor(() => expect(back).toBeEnabled());
+    await userEvent.click(back);
+    await waitFor(() =>
+      expect(screen.getByTestId("location").textContent).toBe(
+        "/w/second/documents?folder=f1",
+      ),
+    );
+  });
+
+  // Prev and next push an entry per image, so retracing history would step
+  // back through every image seen. Back closes the viewer instead, as Esc
+  // and the wide header's "Back to documents" do.
+  it("closes the viewer even with images behind it in history", async () => {
+    window.history.replaceState({ idx: 4 }, "");
+    renderDetail();
+    const back = await screen.findByRole("button", { name: "Back" });
+
     await waitFor(() => expect(back).toBeEnabled());
     await userEvent.click(back);
     await waitFor(() =>

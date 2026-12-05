@@ -14,18 +14,28 @@ import { routerIndex } from "@/lib/desktop-history";
  * going back through the browser would leave the app — so it goes up to
  * `fallback` instead.
  *
+ * `mode: "up"` always goes to `fallback`, for a viewer whose own controls
+ * push entries (the image viewer's prev and next): retracing would step
+ * back through every image seen rather than close it.
+ *
  * Both moves go through the navigation guard, so unsent edits ask first.
  * That is why the fallback is a push and not a replace: the guard holds back
  * pushes only (`NavigationGuardProvider`), a replace being a URL fix-up.
  * `fallback` is `null` while the destination is still being resolved; a deep
  * link's Back stays inert until then rather than guessing a list.
  */
-export function MobileBackButton({ fallback }: { fallback: string | null }) {
+export function MobileBackButton({
+  fallback,
+  mode = "history",
+}: {
+  fallback: string | null;
+  mode?: "history" | "up";
+}) {
   const navigate = useNavigate();
   const { traverse } = useContext(GuardRegistryContext);
   // Read at render, not only at click: the disabled state depends on it.
   // The header re-renders on every navigation, which is when it changes.
-  const hasHistory = routerIndex() > 0;
+  const retraces = () => mode === "history" && routerIndex() > 0;
 
   return (
     <Button
@@ -33,9 +43,9 @@ export function MobileBackButton({ fallback }: { fallback: string | null }) {
       size="icon"
       className={`-ml-2 shrink-0 ${HEADER_CONTROL_SIZE}`}
       aria-label="Back"
-      disabled={!hasHistory && !fallback}
+      disabled={!retraces() && !fallback}
       onClick={() => {
-        if (routerIndex() > 0) traverse(-1);
+        if (retraces()) traverse(-1);
         else if (fallback) navigate(fallback);
       }}
     >

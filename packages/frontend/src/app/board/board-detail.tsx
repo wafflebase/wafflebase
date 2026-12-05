@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import { Loader } from "@/components/loader";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
-import { useDocumentsPath } from "@/app/files/use-documents-path";
+import { useDocumentListPath } from "@/app/files/use-documents-path";
 import { HeaderPanelToggle, SiteHeader } from "@/components/site-header";
 import { ShareDialog } from "@/components/share-dialog";
 import { UserPresence } from "@/components/user-presence";
@@ -151,10 +151,7 @@ function BoardLayout({ documentId }: { documentId: string }) {
   );
   const workspaceSlug = currentWorkspace?.slug;
   // Where a phone's Back goes from a deep link (`SiteHeader` `backTo`).
-  const documentsPath = useDocumentsPath(
-    documentData?.workspaceId,
-    documentData?.folderId,
-  );
+  const documentsPath = useDocumentListPath(documentData);
   const fallbackSlug = workspaceSlug ?? workspaces[0]?.slug;
 
   useEffect(() => {

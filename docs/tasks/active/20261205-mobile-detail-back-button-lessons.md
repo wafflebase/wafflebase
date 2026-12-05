@@ -16,3 +16,12 @@
   needs a test at the call sites, not just in the component.
 - Impeccable `audit` on the Back control: 19/20; one accepted P3 (the
   disabled-while-resolving state carries no reason; sub-second window).
+- Round 2: panel clean. A design-fit reviewer (superpowers code-review) found
+  two real issues, both fixed: (1) on a phone the image viewer's Back
+  retraced history, so paging through N images took N taps to leave while
+  the wide header's button leaves in one — added `backMode: "up"` for it;
+  (2) while the document loaded, `useDocumentsPath(undefined)` already named
+  the first workspace's root, so a fast Back on a deep link could land in the
+  wrong workspace — added `useDocumentListPath`, `null` until the doc loads.
+  Lesson: a hook that falls back when its input is missing will fall back
+  during loading too; gate on the input, not only on the hook's own query.
