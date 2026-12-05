@@ -409,4 +409,4 @@ Frontend (Vitest):
 - **Unknown future `systemKind`.** Renders as a plain line with its body.
 - **Parallel implementation.** Five tracks own disjoint files; the shared
   contracts above are fixed. See
-  `docs/tasks/active/20261205-first-run-onboarding-todo.md`.
+  `docs/tasks/archive/2026/12/20261205-first-run-onboarding-todo.md`.

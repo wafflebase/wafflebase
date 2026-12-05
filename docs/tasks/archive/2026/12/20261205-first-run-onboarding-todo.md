@@ -17,9 +17,11 @@ PR from `feat/first-run-onboarding`.
 - [x] Merge all tracks into `feat/first-run-onboarding`; resolve the shared
       `schema.prisma` / `document-list.tsx` / `types/documents.ts` hunks
 - [x] `prisma generate`, `pnpm verify:fast`, `pnpm verify:self`
-- [ ] Apply migrations to a scratch DB; sign up a fresh user end to end
-- [ ] `/self-review`; UI checks per `.claude/rules/ui-design.md`
-- [ ] One PR (ship-pr skill), Before → After for phone UI
+- [x] Apply migrations to a scratch DB; sign up a fresh user end to end
+  (real signup path via UserService; OAuth itself not exercised)
+- [x] `/self-review`; UI checks per `.claude/rules/ui-design.md`
+  (workflow correctness + UX lenses, 9 findings fixed in 604ca2e)
+- [x] One PR (ship-pr skill), Before → After for phone UI (#1252)
 
 ## Track a — chat-welcome (`onboarding/chat-welcome`)
 
