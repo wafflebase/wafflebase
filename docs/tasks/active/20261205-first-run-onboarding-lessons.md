@@ -17,3 +17,8 @@
 - Gating a new-user experience by migration (`UPDATE … SET dismissed =
   now()` for existing rows) avoids a sign-up-time flag in another track's
   file.
+- A module that lists another module's service as its own provider makes
+  every new dependency of that service a boot failure there. Import the
+  owning module instead; do not paper over it with `@Optional()`.
+- Parallel tracks under heavy load make the pre-commit hook flaky on timing
+  tests. Commit in a quieter window rather than skipping the hook.

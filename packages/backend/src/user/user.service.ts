@@ -1,4 +1,4 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { User, Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
 import { announceMembershipRaw } from 'src/chat/chat-bus';
@@ -99,10 +99,7 @@ export class UserService {
   constructor(
     private prisma: PrismaService,
     private readonly webhookEvents: WebhookEventService,
-    // Optional only because `DocumentModule` still lists its own, unused
-    // `UserService` provider without `SampleModule`; the instance that signs
-    // people in (`UserModule`'s) always gets it.
-    @Optional() private readonly samples?: SampleSeedService,
+    private readonly samples: SampleSeedService,
   ) {}
 
   async user(
@@ -210,7 +207,7 @@ export class UserService {
   ): Promise<User> {
     const { user, workspaceId } = await this.insertUserWithWorkspace(data);
     try {
-      await this.samples?.seedWelcome(workspaceId);
+      await this.samples.seedWelcome(workspaceId);
     } catch (error) {
       // `seedWelcome` swallows its own errors; this is the second wall.
       this.logger.warn(`welcome sample seed threw: ${String(error)}`);
