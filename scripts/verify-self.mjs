@@ -307,10 +307,14 @@ const LANES = [
     cmd: "pnpm --filter @wafflebase/desktop check",
     pkgs: ["desktop"],
   },
+  // `|| pnpm backend test`: backend coverage was never a verdict — its old CI
+  // step carried `continue-on-error` — so a run that fails only under coverage
+  // falls back to the plain suite, which alone decides the lane. A real test
+  // failure fails both. `ci.yml` then collects the missing report, still tolerated.
   {
     name: "backend:test",
     cmd: "pnpm backend test",
-    coverageCmd: "pnpm backend test:cov",
+    coverageCmd: "pnpm backend test:cov || pnpm backend test",
     pkgs: ["backend"],
   },
   { name: "frontend:lint", cmd: "pnpm frontend lint", pkgs: ["frontend"] },

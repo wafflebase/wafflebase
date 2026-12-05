@@ -508,8 +508,12 @@ test("the heavy jobs do not wait for verify-self", () => {
   for (const name of ["verify-browser", "verify-integration", "verify-backend-image"]) {
     const job = jobs.find((j) => j.name === name);
     assert.ok(job, `${name} not found`);
-    const needs = job.lines.find((l) => /^ {4}needs:/.test(l));
-    assert.ok(needs, `${name} has no needs`);
+    // The `needs:` line plus any block-sequence items under it.
+    const at = job.lines.findIndex((l) => /^ {4}needs:/.test(l));
+    assert.ok(at >= 0, `${name} has no needs`);
+    let end = at + 1;
+    while (end < job.lines.length && /^ {6}- /.test(job.lines[end])) end++;
+    const needs = job.lines.slice(at, end).join(" ");
     assert.ok(
       !/verify-self/.test(needs),
       `${name} waits for verify-self again, serialising the two longest jobs.\n  ${needs.trim()}`,

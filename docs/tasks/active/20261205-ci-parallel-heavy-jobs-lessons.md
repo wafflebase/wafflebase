@@ -8,3 +8,11 @@
   out by `changed-areas` produces no `lcov.info`, while Codecov reads a missing
   flag as a coverage drop. Keep a fallback step that collects only the reports
   the lanes did not write.
+
+## Self-review log
+
+- Round 1 (first attempt failed on infra, re-run `--fresh`): correctness and
+  blast-radius blocked on the backend lane making `jest --coverage` a verdict
+  that its old `continue-on-error` step never was. Fixed: the lane runs
+  `test:cov || test`, so only the plain suite decides it. Also made the
+  `needs`-edge guard read block-sequence `needs:`.
