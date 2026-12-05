@@ -6,6 +6,7 @@ import { YorkieAuthController } from './yorkie-auth.controller';
 import { YorkieSignatureGuard } from './yorkie-signature.guard';
 import { DocumentService } from './document.service';
 import { DocumentCopyService } from './document-copy.service';
+import { DocumentSearchService } from './document-search';
 import { UserService } from 'src/user/user.service';
 import { PrismaService } from 'src/database/prisma.service';
 import { AuthModule } from '../auth/auth.module';
@@ -42,6 +43,7 @@ import { WebhookEventModule } from '../webhook/webhook-event.module';
   providers: [
     DocumentService,
     DocumentCopyService,
+    DocumentSearchService,
     UserService,
     PrismaService,
     YorkieSignatureGuard,

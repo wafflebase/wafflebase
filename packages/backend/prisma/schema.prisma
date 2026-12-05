@@ -188,6 +188,8 @@ model Document {
 
   @@index([workspaceId, folderId])
   @@index([workspaceId, deletedAt])
+  // Title search (docs/design/document-search.md): serves `title ILIKE '%q%'`.
+  @@index([title(ops: raw("gin_trgm_ops"))], type: Gin)
 }
 
 model Folder {

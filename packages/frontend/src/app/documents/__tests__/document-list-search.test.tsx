@@ -1,0 +1,209 @@
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+import { searchWorkspaceDocuments } from "@/api/workspaces";
+import { DocumentList } from "@/app/documents/document-list";
+import type { SearchScope } from "@/app/documents/use-document-search";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import type { Document, Folder } from "@/types/documents";
+
+vi.mock("@/api/workspaces", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/workspaces")>()),
+  searchWorkspaceDocuments: vi.fn(),
+}));
+
+function doc(id: string, title: string, folderId: string | null): Document {
+  return {
+    id,
+    title,
+    type: "doc",
+    workspaceId: "ws-1",
+    folderId,
+    canManage: true,
+    createdAt: "2026-11-01T00:00:00.000Z",
+    updatedAt: "2026-11-01T00:00:00.000Z",
+  } as unknown as Document;
+}
+
+function folder(id: string, name: string, parentId: string | null): Folder {
+  return {
+    id,
+    name,
+    parentId,
+    authorID: 1,
+    createdAt: "2026-11-01T00:00:00.000Z",
+  };
+}
+
+const FOLDERS = [
+  folder("f-proj", "Projects", null),
+  folder("f-notes", "Meeting notes", "f-proj"),
+  folder("f-mkt", "Marketing", null),
+];
+
+/** The page's URL state, held in React state for the test. */
+function Harness({
+  folderId = null,
+  onNavigateFolder = () => {},
+}: {
+  folderId?: string | null;
+  onNavigateFolder?: (id: string | null) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [scope, setScope] = useState<SearchScope>("all");
+  return (
+    <DocumentList
+      data={[doc("here", "Here only", folderId)]}
+      workspaceId="ws-1"
+      folders={FOLDERS}
+      folderId={folderId}
+      onNavigateFolder={onNavigateFolder}
+      search={{
+        query,
+        onQueryChange: setQuery,
+        scope,
+        onScopeChange: setScope,
+      }}
+    />
+  );
+}
+
+function renderHarness(props: Parameters<typeof Harness>[0] = {}) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  client.setQueryData(["me"], { id: 1 });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <TooltipProvider>
+          <Harness {...props} />
+        </TooltipProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+async function typeQuery(value: string) {
+  fireEvent.change(screen.getByLabelText("Search documents by title"), {
+    target: { value },
+  });
+  // Past the debounce, then let the mocked request settle.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(250);
+  });
+}
+
+describe("DocumentList search", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.mocked(searchWorkspaceDocuments).mockReset();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("searches the whole workspace and shows where each result lives", async () => {
+    vi.mocked(searchWorkspaceDocuments).mockResolvedValue({
+      documents: [doc("d1", "Weekly meeting", "f-notes")],
+      hasMore: false,
+    });
+    renderHarness();
+    await typeQuery("meeting");
+
+    expect(searchWorkspaceDocuments).toHaveBeenCalledWith(
+      "ws-1",
+      { q: "meeting", folderId: null, types: [] },
+      expect.anything(),
+    );
+    // A folder one level down matches by name, and the document two levels
+    // down comes from the server — neither is in the current folder.
+    expect(
+      await screen.findByRole("button", {
+        name: "Home / Projects / Meeting notes",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Home / Projects" })).toBeTruthy();
+    expect(screen.queryByText("Here only")).toBeNull();
+    // The matched part of the title is marked.
+    expect(screen.getAllByText("meeting", { selector: "mark" })).toHaveLength(1);
+    expect(screen.getByText("2 results")).toBeTruthy();
+  });
+
+  it("narrows to the current folder and offers the wider scope when empty", async () => {
+    vi.mocked(searchWorkspaceDocuments).mockResolvedValue({
+      documents: [],
+      hasMore: false,
+    });
+    renderHarness({ folderId: "f-mkt" });
+    await typeQuery("roadmap");
+
+    fireEvent.click(screen.getByRole("button", { name: "In “Marketing”" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(searchWorkspaceDocuments).toHaveBeenLastCalledWith(
+      "ws-1",
+      { q: "roadmap", folderId: "f-mkt", types: [] },
+      expect.anything(),
+    );
+    expect(screen.getByText("No results in “Marketing”")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Search everywhere" }));
+    expect(
+      screen.getByRole("button", { name: "Everywhere" }).getAttribute(
+        "aria-pressed",
+      ),
+    ).toBe("true");
+  });
+
+  it("opens a result's folder from its location", async () => {
+    vi.mocked(searchWorkspaceDocuments).mockResolvedValue({
+      documents: [doc("d1", "Budget", "f-mkt")],
+      hasMore: false,
+    });
+    const onNavigateFolder = vi.fn();
+    renderHarness({ onNavigateFolder });
+    await typeQuery("budget");
+
+    await screen.findByRole("button", { name: "Home / Marketing" });
+    const btn = screen.getByRole("button", { name: "Home / Marketing" });
+    fireEvent.click(btn);
+    expect(onNavigateFolder).toHaveBeenCalledWith("f-mkt");
+  });
+
+  it("leaves search on Escape and shows the folder again", async () => {
+    vi.mocked(searchWorkspaceDocuments).mockResolvedValue({
+      documents: [doc("d1", "Budget", "f-mkt")],
+      hasMore: false,
+    });
+    renderHarness();
+    await typeQuery("budget");
+    await screen.findByRole("button", { name: "Home / Marketing" });
+    expect(screen.queryByText("Here only")).toBeNull();
+
+    fireEvent.keyDown(screen.getByLabelText("Search documents by title"), {
+      key: "Escape",
+    });
+    expect(screen.getByText("Here only")).toBeTruthy();
+    expect(
+      (screen.getByLabelText("Search documents by title") as HTMLInputElement)
+        .value,
+    ).toBe("");
+  });
+
+  it("says when more documents matched than came back", async () => {
+    vi.mocked(searchWorkspaceDocuments).mockResolvedValue({
+      documents: [doc("d1", "Plan A", null), doc("d2", "Plan B", null)],
+      hasMore: true,
+    });
+    renderHarness();
+    await typeQuery("plan");
+    expect(
+      await screen.findByText("First 2 documents — type more to narrow"),
+    ).toBeTruthy();
+  });
+});

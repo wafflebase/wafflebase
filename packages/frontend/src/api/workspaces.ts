@@ -243,6 +243,37 @@ export async function fetchWorkspaceDocuments(
   return res.json();
 }
 
+/** One page of a workspace title search (docs/design/document-search.md). */
+export interface DocumentSearchResult {
+  /** Best match first: exact title, prefix, then substring; newest within. */
+  documents: Document[];
+  /** More documents matched than were returned. */
+  hasMore: boolean;
+}
+
+/**
+ * Searches every live document in the workspace by title. `folderId`
+ * narrows to that folder and every folder under it; `types` to those
+ * document types.
+ */
+export async function searchWorkspaceDocuments(
+  workspaceId: string,
+  params: { q: string; folderId?: string | null; types?: readonly string[] },
+  signal?: AbortSignal,
+): Promise<DocumentSearchResult> {
+  const qs = new URLSearchParams({ q: params.q });
+  if (params.folderId) qs.set("folderId", params.folderId);
+  if (params.types && params.types.length > 0) {
+    qs.set("types", [...params.types].sort().join(","));
+  }
+  const res = await fetchWithAuth(
+    `${BASE}/${seg(workspaceId)}/documents/search?${qs}`,
+    { signal },
+  );
+  await assertOk(res, "Couldn't search documents");
+  return res.json();
+}
+
 export interface WorkspaceAnalytics {
   enabled: boolean;
   totalViews: number;

@@ -16,6 +16,8 @@ import {
 import { DocumentService, DocumentWithAuthor } from './document.service';
 import { DocumentCopyService } from './document-copy.service';
 import { Document as DocumentModel, Prisma } from '@prisma/client';
+import { Throttle } from '@nestjs/throttler';
+import { UserThrottlerGuard } from 'src/notification/user-throttler.guard';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { AuthenticatedRequest } from 'src/auth/auth.types';
 import { WorkspaceService } from '../workspace/workspace.service';
@@ -26,6 +28,8 @@ import {
   MoveDocumentsDto,
   UpdateDocumentDto,
 } from './document.dto';
+import { DocumentSearchService } from './document-search';
+import { SearchDocumentsDto } from './document-search.dto';
 import {
   PresenceUser,
   YorkieAdminService,
@@ -88,6 +92,7 @@ export class DocumentController {
     private readonly yorkieAdminService: YorkieAdminService,
     private readonly fileService: FileService,
     private readonly folderService: FolderService,
+    private readonly documentSearchService: DocumentSearchService,
   ) {}
 
   private async attachMeta(
@@ -191,6 +196,42 @@ export class DocumentController {
       orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
     });
     return this.attachMeta(docs, new Map([[workspaceId, member.role]]), userId);
+  }
+
+  /**
+   * Title search across the workspace (docs/design/document-search.md),
+   * optionally narrowed to a folder's subtree and to some types, in the
+   * list's row shape. Member-gated like the list. Throttled per user: the
+   * list searches as the person types (debounced), and 120 a minute is the
+   * global per-IP bucket, so this never loosens it.
+   */
+  @Get('workspaces/:workspaceId/documents/search')
+  @UseGuards(UserThrottlerGuard)
+  @Throttle({ default: { ttl: 60_000, limit: 120 } })
+  async search(
+    @Param('workspaceId') workspaceIdOrSlug: string,
+    @Req() req: AuthenticatedRequest,
+    @Query() query: SearchDocumentsDto,
+  ): Promise<{ documents: DocumentListItem[]; hasMore: boolean }> {
+    const userId = Number(req.user.id);
+    const workspaceId =
+      await this.workspaceService.resolveId(workspaceIdOrSlug);
+    const member = await this.workspaceService.assertMember(
+      workspaceId,
+      userId,
+    );
+    const { documents, hasMore } = await this.documentSearchService.search(
+      workspaceId,
+      query,
+    );
+    return {
+      documents: await this.attachMeta(
+        documents,
+        new Map([[workspaceId, member.role]]),
+        userId,
+      ),
+      hasMore,
+    };
   }
 
   /**

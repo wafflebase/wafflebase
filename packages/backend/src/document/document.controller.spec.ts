@@ -19,6 +19,7 @@ describe('DocumentController.createDocument fileId gating', () => {
       { getSummaries: jest.fn() } as never,
       { getObject: jest.fn() } as never,
       { assertSameWorkspace: jest.fn() } as never,
+      { search: jest.fn() } as never,
     );
   }
 
@@ -120,6 +121,7 @@ describe('DocumentController.createInWorkspace blob metadata forwarding', () => 
       { getSummaries: jest.fn() } as never,
       { getObject: jest.fn() } as never,
       { assertSameWorkspace: jest.fn() } as never,
+      { search: jest.fn() } as never,
     );
   }
 
@@ -240,6 +242,7 @@ describe('DocumentController delete/move/rename permissions', () => {
       { getEditors: jest.fn().mockResolvedValue(new Map()) } as never,
       fileService as never,
       { assertSameWorkspace: jest.fn() } as never,
+      { search: jest.fn() } as never,
     );
   });
 
@@ -539,6 +542,7 @@ describe('DocumentController.moveDocuments', () => {
       {} as never,
       { delete: jest.fn() } as never,
       folderService as never,
+      { search: jest.fn() } as never,
     );
     return { controller, documentService, workspaceService, folderService };
   }
@@ -651,6 +655,7 @@ describe('DocumentController.deleteDocuments', () => {
       {} as never,
       fileService as never,
       { assertSameWorkspace: jest.fn() } as never,
+      { search: jest.fn() } as never,
     );
     return { controller, documentService, workspaceService, fileService };
   }
@@ -791,6 +796,7 @@ describe('DocumentController.copyDocument', () => {
       {} as never,
       { delete: jest.fn() } as never,
       { assertSameWorkspace: jest.fn() } as never,
+      { search: jest.fn() } as never,
     );
     return { controller, documentService, copyService, workspaceService };
   }

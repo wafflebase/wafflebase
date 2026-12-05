@@ -5,7 +5,8 @@ import {
 import { formatDistanceToNow } from "date-fns";
 
 import type { DateDisplayFormat } from "@/lib/date-format-preference";
-import type { Document, DocumentType } from "@/types/documents";
+import { splitMatches } from "@/lib/search-matches";
+import type { Document, DocumentType, Folder } from "@/types/documents";
 
 /**
  * Pure search/sort helpers for the documents list. Extracted from the table
@@ -29,6 +30,45 @@ export function matchesSearch(
     .normalize("NFC")
     .toLowerCase();
   return title.includes(search);
+}
+
+/**
+ * `title` split around each occurrence of `query` for highlighting: the
+ * odd-indexed parts are the matches. Both sides are NFC so a title stored
+ * decomposed (a macOS file name) still shows the match the server found.
+ */
+export function titleMatchParts(title: string, query: string): string[] {
+  return splitMatches(
+    String(title ?? "").normalize("NFC"),
+    query.normalize("NFC"),
+  );
+}
+
+/**
+ * The ids of `rootId` and every folder under it — the folders a search
+ * narrowed to "In <folder>" covers. Cycle-safe like `folderPath`.
+ */
+export function folderSubtreeIds(
+  folders: readonly Folder[],
+  rootId: string,
+): Set<string> {
+  const children = new Map<string, string[]>();
+  for (const f of folders) {
+    if (!f.parentId) continue;
+    const list = children.get(f.parentId) ?? [];
+    list.push(f.id);
+    children.set(f.parentId, list);
+  }
+  const ids = new Set<string>([rootId]);
+  const stack = [rootId];
+  while (stack.length > 0) {
+    for (const child of children.get(stack.pop()!) ?? []) {
+      if (ids.has(child)) continue;
+      ids.add(child);
+      stack.push(child);
+    }
+  }
+  return ids;
 }
 
 /**
