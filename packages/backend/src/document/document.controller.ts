@@ -71,9 +71,7 @@ export function hasOtherEditor(
 ): boolean {
   if (!editors?.length) return false;
   return editors.some((editor) =>
-    editor.email
-      ? editor.email !== me.email
-      : editor.username !== me.username,
+    editor.email ? editor.email !== me.email : editor.username !== me.username,
   );
 }
 

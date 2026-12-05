@@ -882,7 +882,10 @@ describe('DocumentController.findActiveByWorkspace', () => {
   });
 
   it('lists live documents of the whole workspace, not one folder', async () => {
-    const { controller, listDocumentsWithAuthor } = makeController([], new Map());
+    const { controller, listDocumentsWithAuthor } = makeController(
+      [],
+      new Map(),
+    );
     await controller.findActiveByWorkspace(WS, ME);
     expect(listDocumentsWithAuthor).toHaveBeenCalledWith(
       expect.objectContaining({ where: { workspaceId: WS } }),
