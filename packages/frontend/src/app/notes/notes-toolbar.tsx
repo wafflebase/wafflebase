@@ -54,6 +54,7 @@ import {
   IconArrowBackUp,
   IconArrowForwardUp,
   IconUserCode,
+  IconUsers,
   IconList,
   IconListNumbers,
   IconListCheck,
@@ -523,6 +524,8 @@ export function NotesToolbar({
   onKeymapChange,
   showAuthors,
   onShowAuthorsChange,
+  showCursors,
+  onShowCursorsChange,
   editor,
   readOnly,
 }: {
@@ -533,6 +536,9 @@ export function NotesToolbar({
   /** Whether the blame gutter (who last edited each line) is shown. */
   showAuthors: boolean;
   onShowAuthorsChange: (show: boolean) => void;
+  /** Whether participants' cursors are drawn over the rendered preview. */
+  showCursors: boolean;
+  onShowCursorsChange: (show: boolean) => void;
   editor: NoteEditorAPI | null;
   readOnly?: boolean;
 }) {
@@ -809,6 +815,22 @@ export function NotesToolbar({
             >
               <IconUserCode size={16} />
               Show authors
+            </DropdownMenuCheckboxItem>
+            {/*
+              The preview's presence layer. Unlike "Show authors" this is on
+              by default — a note on screen is usually being presented — and
+              it belongs in the same menu because it is the same kind of
+              setting: what this reader sees, stored per browser, writing
+              nothing into the note.
+            */}
+            <DropdownMenuCheckboxItem
+              checked={showCursors}
+              onCheckedChange={(next) => onShowCursorsChange(next)}
+              className="gap-2"
+              title="Show where each participant's cursor is in the rendered preview."
+            >
+              <IconUsers size={16} />
+              Show cursors
             </DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>

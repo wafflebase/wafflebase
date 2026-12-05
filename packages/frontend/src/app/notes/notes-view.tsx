@@ -23,7 +23,7 @@ import {
   renderNoteThumbnail,
 } from "./notes-thumbnail";
 import { registerThumbnailSource } from "@/lib/thumbnail-capture";
-import { readShowAuthors } from "./notes-settings";
+import { readShowAuthors, readShowCursors } from "./notes-settings";
 
 export type { NoteEditorAPI } from "@wafflebase/notes";
 
@@ -47,6 +47,12 @@ interface NotesViewProps {
    * never renders this component.
    */
   showAuthors?: boolean;
+  /**
+   * Draw participants' cursors over the rendered preview. Falls back to the
+   * viewer's own stored preference (default on) when the mount owns no view
+   * menu, exactly as `showAuthors` does.
+   */
+  showCursors?: boolean;
   /**
    * Upload a pasted/dropped/picked image and resolve with its URL, or `null`
    * if the upload failed and was already reported to the user. Omitted on
@@ -105,6 +111,7 @@ export function NotesView({
   viewMode = "both",
   keymap = "default",
   showAuthors,
+  showCursors,
   uploadImage,
   documentId,
 }: NotesViewProps) {
@@ -112,6 +119,8 @@ export function NotesView({
   // user set in one that does — same per-browser key, read once.
   const [storedShowAuthors] = useState(readShowAuthors);
   const gutterOn = showAuthors ?? storedShowAuthors;
+  const [storedShowCursors] = useState(readShowCursors);
+  const cursorsOn = showCursors ?? storedShowCursors;
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<NoteEditorAPI | null>(null);
   // `NoteStore`, not `YorkieNoteStore`: on a read-only mount this holds the
@@ -158,6 +167,7 @@ export function NotesView({
     const theme = (resolvedTheme === "dark" ? "dark" : "light") as ThemeMode;
     const editor = initialize(container, store, theme, readOnly, viewMode, {
       showAuthors: gutterOn,
+      showCursors: cursorsOn,
       uploadImage: uploadRef.current
         ? (file) => uploadRef.current!(file)
         : undefined,
@@ -241,6 +251,11 @@ export function NotesView({
   useEffect(() => {
     editorRef.current?.setShowAuthors(gutterOn);
   }, [gutterOn]);
+
+  // Show/hide the preview's participant cursors from the view menu.
+  useEffect(() => {
+    editorRef.current?.setShowCursors(cursorsOn);
+  }, [cursorsOn]);
 
   if (loading) return <Loader />;
   if (error) {

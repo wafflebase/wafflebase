@@ -16,6 +16,8 @@ import {
   writeKeymap,
   readShowAuthors,
   writeShowAuthors,
+  readShowCursors,
+  writeShowCursors,
 } from "./notes-settings";
 import { fetchMe, isAuthExpiredError } from "@/api/auth";
 import { fetchDocument } from "@/api/documents";
@@ -96,6 +98,9 @@ function NotesLayout({ documentId }: { documentId: string }) {
   const [keymap, setKeymap] = useState<NoteKeymap>(readKeymap);
   // The blame gutter is opt-in and, like the other two, a per-user preference.
   const [showAuthors, setShowAuthors] = useState<boolean>(readShowAuthors);
+  // Participants' cursors in the preview. On unless the reader turns them off
+  // — see `readShowCursors` for why this one defaults the other way.
+  const [showCursors, setShowCursors] = useState<boolean>(readShowCursors);
   const isMobile = useIsMobile();
 
   // History and chat share the right-hand slot; see `useRightPanels`.
@@ -130,6 +135,36 @@ function NotesLayout({ documentId }: { documentId: string }) {
     setShowAuthors(next);
     writeShowAuthors(next);
   }, []);
+
+  const handleShowCursorsChange = useCallback((next: boolean) => {
+    setShowCursors(next);
+    writeShowCursors(next);
+  }, []);
+
+  // Follow the presenter: clicking a peer's avatar scrolls the preview to the
+  // block their caret is in.
+  const handleSelectPeer = useCallback(
+    (clientID: string) => {
+      editor?.followPeer(clientID);
+    },
+    [editor],
+  );
+
+  // The hint doubles as the gate: `UserPresence` only makes an avatar
+  // clickable for a peer this answers for, so a peer with no position in the
+  // rendered preview (or a preview that is not on screen) is not offered a
+  // jump that would do nothing.
+  const getJumpHint = useCallback(
+    (clientID: string) => {
+      if (!editor?.canFollowPeer(clientID)) return undefined;
+      const peer = doc
+        ?.getOthersPresences()
+        .find((p) => p.clientID === clientID);
+      const username = peer?.presence?.username;
+      return typeof username === "string" && username ? username : "cursor";
+    },
+    [editor, doc],
+  );
 
   const handleViewModeChange = useCallback(
     (next: NoteViewMode) => {
@@ -285,7 +320,16 @@ function NotesLayout({ documentId }: { documentId: string }) {
             // reads the live selection the preview is covering.
             chat: previewing ? null : <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />,
             share: <ShareDialog documentId={documentId} />,
-            presence: <UserPresence />,
+            // Withheld during a revision preview, as the panels are: the
+            // live preview it would scroll is covered.
+            presence: previewing ? (
+              <UserPresence />
+            ) : (
+              <UserPresence
+                onSelectPeer={handleSelectPeer}
+                getJumpHint={getJumpHint}
+              />
+            ),
           }}
         />
         <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
@@ -301,6 +345,8 @@ function NotesLayout({ documentId }: { documentId: string }) {
               onKeymapChange={handleKeymapChange}
               showAuthors={showAuthors}
               onShowAuthorsChange={handleShowAuthorsChange}
+              showCursors={showCursors}
+              onShowCursorsChange={handleShowCursorsChange}
               editor={editor}
             />
           </EditingChrome>
@@ -325,6 +371,7 @@ function NotesLayout({ documentId }: { documentId: string }) {
                 viewMode={effectiveViewMode}
                 keymap={keymap}
                 showAuthors={showAuthors}
+                showCursors={showCursors}
                 onEditorReady={setEditor}
                 uploadImage={handleUploadImage}
                 documentId={documentId}
