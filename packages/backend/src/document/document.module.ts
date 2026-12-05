@@ -16,6 +16,7 @@ import { FolderModule } from '../folder/folder.module';
 import { ImageModule } from '../image/image.module';
 import { TemplateSyncModule } from '../template/template-sync.module';
 import { WebhookEventModule } from '../webhook/webhook-event.module';
+import { DemoCopyController } from '../demo-copy/demo-copy.controller';
 
 @Module({
   imports: [
@@ -38,6 +39,9 @@ import { WebhookEventModule } from '../webhook/webhook-event.module';
     DocumentFileController,
     YorkieEventController,
     YorkieAuthController,
+    // "Copy to my workspace" on the homepage demo: a share-link read plus
+    // this module's copy engine (docs/design/onboarding.md).
+    DemoCopyController,
   ],
   providers: [
     DocumentService,

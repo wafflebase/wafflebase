@@ -118,6 +118,7 @@ const WebhookDetailPage = lazyWithRetry(
 const InviteAccept = lazyWithRetry(
   () => import("@/app/workspaces/invite-accept"),
 );
+const CopyDemoPage = lazyWithRetry(() => import("@/app/demo/copy-demo-page"));
 
 /**
  * Data sources moved into workspace settings; keep old links and bookmarks
@@ -235,6 +236,10 @@ function App() {
                       />
                     </Route>
                     <Route path="/invite/:token" element={<InviteAccept />} />
+                    {/* "Copy to my workspace" on the homepage demo. Private so
+                        a signed-out visitor signs in with returnTo and comes
+                        back here (docs/design/onboarding.md). */}
+                    <Route path="/demo/copy" element={<CopyDemoPage />} />
                     <Route path="/d/:id" element={<DocsDetail />} />
                     <Route path="/p/:id" element={<SlidesDetail />} />
                     <Route path="/s/:id" element={<DocumentDetail />} />
