@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { searchWorkspaceDocuments } from "@/api/workspaces";
 import { DocumentList } from "@/app/documents/document-list";
+import { DocumentSearchBox } from "@/app/documents/document-search";
 import type { SearchScope } from "@/app/documents/use-document-search";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Document, Folder } from "@/types/documents";
@@ -206,4 +207,87 @@ describe("DocumentList search", () => {
       await screen.findByText("First 2 documents — type more to narrow"),
     ).toBeTruthy();
   });
+
+  it("sends one request for a burst of typing, after the pause", async () => {
+    vi.mocked(searchWorkspaceDocuments).mockResolvedValue({
+      documents: [],
+      hasMore: false,
+    });
+    renderHarness();
+    const box = screen.getByLabelText("Search documents by title");
+    for (const value of ["b", "bu", "bud", "budg"]) {
+      fireEvent.change(box, { target: { value } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+      });
+    }
+    expect(searchWorkspaceDocuments).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    expect(searchWorkspaceDocuments).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(searchWorkspaceDocuments).mock.calls[0][1].q).toBe("budg");
+  });
+
+  it("offers a retry when the search fails", async () => {
+    vi.mocked(searchWorkspaceDocuments)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({
+        documents: [doc("d1", "Budget", null)],
+        hasMore: false,
+      });
+    renderHarness();
+    await typeQuery("budget");
+
+    expect(await screen.findByText("Couldn't search documents")).toBeTruthy();
+    expect(screen.getByText("Search failed")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Budget", { selector: "mark" })).toBeTruthy();
+    expect(screen.queryByText("Couldn't search documents")).toBeNull();
+  });
 });
+
+describe("DocumentSearchBox", () => {
+  function Box({ value }: { value: string }) {
+    return (
+      <DocumentSearchBox value={value} onChange={() => {}} placeholder="" />
+    );
+  }
+
+  it("keeps typed text when an older value echoes back late", () => {
+    let sendValue: (v: string) => void = () => {};
+    function Lagging() {
+      // The parent hands back whatever it was last told, one step behind.
+      const [value, setValue] = useState("");
+      sendValue = setValue;
+      return (
+        <DocumentSearchBox
+          value={value}
+          onChange={() => {}}
+          placeholder=""
+        />
+      );
+    }
+    render(<Lagging />);
+    const box = screen.getByLabelText(
+      "Search documents by title",
+    ) as HTMLInputElement;
+    fireEvent.change(box, { target: { value: "회" } });
+    fireEvent.change(box, { target: { value: "회의" } });
+    act(() => sendValue("회"));
+    expect(box.value).toBe("회의");
+    act(() => sendValue("회의"));
+    expect(box.value).toBe("회의");
+  });
+
+  it("takes a value it did not send, such as Back or a folder change", () => {
+    const { rerender } = render(<Box value="budget" />);
+    const box = screen.getByLabelText(
+      "Search documents by title",
+    ) as HTMLInputElement;
+    expect(box.value).toBe("budget");
+    rerender(<Box value="" />);
+    expect(box.value).toBe("");
+  });
+});
+

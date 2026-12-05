@@ -45,6 +45,16 @@ export function titleMatchParts(title: string, query: string): string[] {
 }
 
 /**
+ * A folder path short enough for one line: deep paths keep the root and
+ * the two nearest folders, since the end of the path is what tells
+ * results apart and plain truncation would cut exactly that.
+ */
+export function locationLabel(names: readonly string[]): string {
+  if (names.length <= 4) return names.join(" / ");
+  return [names[0], "…", ...names.slice(-2)].join(" / ");
+}
+
+/**
  * The ids of `rootId` and every folder under it — the folders a search
  * narrowed to "In <folder>" covers. Cycle-safe like `folderPath`.
  */

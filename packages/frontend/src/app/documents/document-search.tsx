@@ -4,7 +4,7 @@ import { Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Folder } from "@/types/documents";
-import { titleMatchParts } from "./document-list-utils";
+import { locationLabel, titleMatchParts } from "./document-list-utils";
 import { folderPath } from "./folder-path";
 import type { SearchScope } from "./use-document-search";
 
@@ -30,19 +30,26 @@ export function DocumentSearchBox({
   placeholder: string;
 }) {
   // The box keeps its own text. `value` round-trips through the URL, a
-  // render behind the keystroke, and an input controlled by it loses the
-  // syllable an IME is composing (typing 회의 left 의). Only a `value` this
-  // box did not send — Back, or opening a folder — replaces the text.
+  // render or more behind the keystroke, and an input controlled by it
+  // loses the syllable an IME is composing (typing 회의 left 의). `pending`
+  // is what this box sent and has not seen come back yet, oldest first: a
+  // `value` among them is an echo (it and every older one are settled),
+  // and only a `value` the box never sent — Back, or opening a folder —
+  // replaces the text. Comparing against the newest send alone would take
+  // a lagging echo of an older keystroke for an outside change.
   const [draft, setDraft] = useState(value);
-  const sent = useRef(value);
+  const pending = useRef<string[]>([]);
   useEffect(() => {
-    if (value !== sent.current) {
-      sent.current = value;
-      setDraft(value);
+    const echo = pending.current.lastIndexOf(value);
+    if (echo !== -1) {
+      pending.current = pending.current.slice(echo + 1);
+      return;
     }
+    pending.current = [];
+    setDraft(value);
   }, [value]);
   const update = (next: string) => {
-    sent.current = next;
+    pending.current.push(next);
     setDraft(next);
     onChange(next);
   };
@@ -63,6 +70,8 @@ export function DocumentSearchBox({
         type="search"
         placeholder={placeholder}
         aria-label="Search documents by title"
+        // The search endpoint takes at most 200 characters.
+        maxLength={200}
         value={draft}
         onChange={(e) => update(e.target.value)}
         onKeyDown={onKeyDown}
@@ -182,20 +191,24 @@ export function ResultLocation({
   folderId: string | null;
   onOpen: (folderId: string | null) => void;
 }) {
-  const path = ["Home", ...folderPath([...folders], folderId).map((f) => f.name)].join(
-    " / ",
-  );
+  const names = [
+    "Home",
+    ...folderPath([...folders], folderId).map((f) => f.name),
+  ];
+  const path = names.join(" / ");
   return (
     <button
       type="button"
       className="focus-ring min-w-0 truncate rounded-xs text-left text-xs text-muted-foreground hover:text-foreground hover:underline"
+      // The full path, for the collapsed label of a deep one.
+      aria-label={path}
       title={`Open ${path}`}
       onClick={(e) => {
         e.stopPropagation();
         onOpen(folderId);
       }}
     >
-      {path}
+      {locationLabel(names)}
     </button>
   );
 }

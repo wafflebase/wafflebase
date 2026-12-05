@@ -10,6 +10,7 @@ import {
   formatRelativeTime,
   getDocumentPath,
   lastModified,
+  locationLabel,
   matchesSearch,
   matchesTypes,
   titleMatchParts,
@@ -253,5 +254,17 @@ describe("folderSubtreeIds", () => {
   it("terminates on a cycle", () => {
     const folders = [folder("a", "b"), folder("b", "a")];
     expect([...folderSubtreeIds(folders, "a")].sort()).toEqual(["a", "b"]);
+  });
+});
+
+describe("locationLabel", () => {
+  it("keeps a short path whole", () => {
+    expect(locationLabel(["Home", "A", "B", "C"])).toBe("Home / A / B / C");
+  });
+
+  it("keeps the root and the two nearest folders of a deep path", () => {
+    expect(locationLabel(["Home", "A", "B", "C", "D"])).toBe(
+      "Home / … / C / D",
+    );
   });
 });

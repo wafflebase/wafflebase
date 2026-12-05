@@ -10,3 +10,18 @@
   dev server, not the endpoint (it answers in ~10 ms).
 - Hot reload while a request is in flight can leave a query in "Searching…";
   reload the page before calling that a bug.
+
+## Self-review
+
+- Round 1 blocked on correctness (search box adopted a lagging echo of
+  an older keystroke as an outside change — fixed with a queue of
+  unacknowledged sends) and test adequacy (no real-DB coverage, no
+  cross-workspace folder test, no controller test — added
+  `test/document-search.e2e-spec.ts` and controller cases). Also fixed:
+  stale rows hiding the retry after a failed search; debounce, error and
+  echo tests. Deferred: per-IP throttle shared with every route, and the
+  non-concurrent index build (same as the chat search migration).
+- Impeccable harden: capped the box at the endpoint's 200 characters,
+  collapsed deep folder paths to root + two nearest folders (full path in
+  the accessible name). Clarify: no copy changes. Keyboard-only pass and
+  393px pass done in the browser.

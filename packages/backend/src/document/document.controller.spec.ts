@@ -186,6 +186,7 @@ describe('DocumentController delete/move/rename permissions', () => {
   };
   let fileService: { delete: jest.Mock };
   let copyService: { copy: jest.Mock };
+  let searchService: { search: jest.Mock };
   let workspaceService: {
     assertMember: jest.Mock;
     findMembershipsByUser: jest.Mock;
@@ -229,6 +230,9 @@ describe('DocumentController delete/move/rename permissions', () => {
     };
     fileService = { delete: jest.fn().mockResolvedValue(undefined) };
     copyService = { copy: jest.fn() };
+    searchService = {
+      search: jest.fn().mockResolvedValue({ documents: [], hasMore: false }),
+    };
     workspaceService = {
       // Default: caller is a plain member. Individual tests override the role.
       assertMember: jest.fn().mockResolvedValue({ role: 'member' }),
@@ -242,7 +246,7 @@ describe('DocumentController delete/move/rename permissions', () => {
       { getEditors: jest.fn().mockResolvedValue(new Map()) } as never,
       fileService as never,
       { assertSameWorkspace: jest.fn() } as never,
-      { search: jest.fn() } as never,
+      searchService as never,
     );
   });
 
@@ -426,6 +430,41 @@ describe('DocumentController delete/move/rename permissions', () => {
         controller.findTrashByWorkspace(WS, reqAs(999)),
       ).rejects.toBeInstanceOf(ForbiddenException);
       expect(documentService.listTrash).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('search', () => {
+    it('searches the resolved workspace and returns list rows', async () => {
+      workspaceService.resolveId.mockResolvedValue(WS);
+      searchService.search.mockResolvedValue({
+        documents: [
+          {
+            id: 'a',
+            type: 'doc',
+            workspaceId: WS,
+            authorID: AUTHOR,
+            updatedAt: TRASHED_AT,
+            deletedAt: null,
+          },
+        ],
+        hasMore: true,
+      });
+      const query = { q: 'plan', folderId: 'f-1' };
+      const result = await controller.search('team-slug', reqAs(AUTHOR), query);
+      expect(workspaceService.resolveId).toHaveBeenCalledWith('team-slug');
+      expect(searchService.search).toHaveBeenCalledWith(WS, query);
+      expect(result.hasMore).toBe(true);
+      expect(result.documents.map((d) => [d.id, d.canManage])).toEqual([
+        ['a', true],
+      ]);
+    });
+
+    it('is member-gated', async () => {
+      workspaceService.assertMember.mockRejectedValue(new ForbiddenException());
+      await expect(
+        controller.search(WS, reqAs(999), { q: 'plan' }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(searchService.search).not.toHaveBeenCalled();
     });
   });
 

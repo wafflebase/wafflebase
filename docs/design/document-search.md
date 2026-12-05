@@ -59,7 +59,7 @@ one `workspaceId` predicate, and Postgres is enough at this scale.
 
 Returns `{ documents: DocumentListItem[], hasMore: boolean }`, the same
 row shape as the folder list (presence avatars, `canManage`, `folderId`).
-Member-gated like the list (404 outside the workspace), live documents
+Member-gated like the list (`assertMember`, 403 outside the workspace), live documents
 only (`LIVE_DOCUMENT`), per-user throttled like chat search.
 
 Matching is a case-insensitive substring (`ILIKE '%q%'`, with `%`, `_`

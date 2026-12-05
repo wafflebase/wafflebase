@@ -85,7 +85,7 @@ export function useDocumentSearch({
       debounced !== "" ? keepPreviousData(previous) : undefined,
   });
 
-  const shownQuery = active ? (result.data?.q ?? "") : "";
+  const shownQuery = active && !result.isError ? (result.data?.q ?? "") : "";
 
   const matchedFolders = useMemo(() => {
     if (!shownQuery) return [];
@@ -102,11 +102,17 @@ export function useDocumentSearch({
   return {
     /** The box holds a query: the list shows search results, not a folder. */
     active,
-    /** Results for `shownQuery`; empty until the first response. */
-    documents: (active ? result.data?.documents : undefined) ?? NO_DOCUMENTS,
+    /**
+     * Results for `shownQuery`; empty until the first response, and after
+     * a failed one — the last query's rows under a box showing the new
+     * query would read as its results, and hide the retry.
+     */
+    documents:
+      (active && !result.isError ? result.data?.documents : undefined) ??
+      NO_DOCUMENTS,
     folders: matchedFolders,
     shownQuery,
-    hasMore: active && !!result.data?.hasMore,
+    hasMore: active && !result.isError && !!result.data?.hasMore,
     /** No result has arrived for any query yet. */
     pending: active && result.data === undefined && !result.isError,
     /** A newer query than the shown one is on its way. */
