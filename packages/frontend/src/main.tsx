@@ -9,6 +9,7 @@ import { initSentry } from "./sentry.ts";
 import { AppCrashFallback } from "@/components/app-crash-fallback";
 import { loadBrandFontsForPath } from "@/lib/brand-fonts";
 import { isDesktopShell, setUpServiceWorker } from "@/lib/service-worker";
+import { startLaunchOverlay } from "@/lib/launch-overlay";
 
 // First statement to run in the module, so a throw anywhere below is still
 // reported. A no-op unless `VITE_SENTRY_DSN` is set for this build — see
@@ -38,6 +39,11 @@ window.addEventListener("load", () => {
     container: navigator.serviceWorker,
   });
 });
+
+// The iOS app's launch ends on its own once the first screen is up; this
+// starts its safe-area check and bounds it in case none ever settles
+// (`launch-overlay.ts`).
+startLaunchOverlay();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

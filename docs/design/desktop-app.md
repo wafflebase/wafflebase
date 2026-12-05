@@ -184,11 +184,15 @@ only once that answers.
   from the beginning. A first probe still running after 1.5 s brings the page
   up in its "Connecting…" state, so a slow server never leaves the window
   blank.
-- **History stays clean.** At launch the main window is created only once
-  the first probe has answered, or failed, or passed 1.5 s, so a reachable
-  server is its first page, with no blank or bundled page under it for Back
-  to reach. Leaving a loaded offline page for the server uses
-  `location.replace`.
+- **History stays clean.** At launch on the desktop the main window is
+  created only once the first probe has answered, or failed, or passed
+  1.5 s, so a reachable server is its first page, with no blank or bundled
+  page under it for Back to reach. On iOS (`connection::launch`) the window
+  is created at once on the bundled offline page, which doubles as the
+  launch page (§11), and the server is sent only once that page has
+  finished loading (at most 2 s). Leaving a loaded offline page for the
+  server uses `location.replace`, so in both cases the bundled page is no
+  entry for Back.
 - **Stopping.** One attempt runs at a time. A new attempt supersedes the old
   one, and leaving the page, **Change server…** and closing the window stop
   it; a `tokio::sync::Notify` wakes the running probe or backoff sleep, so the
@@ -674,11 +678,11 @@ this order:
 ### 11. Mobile (iOS)
 
 Tauri 2 builds the same crate for iOS, so the iPhone and iPad app is this
-shell, not a second one. It is at the spike stage: the Rust crate compiles
-and passes clippy for the iOS simulator and device targets, but a full Xcode
-build and an end-to-end sign-in on a simulator or device are still pending,
-so the Safari hand-off and the scheme callback's arrival are unverified. It
-is not yet submitted to the App Store (see below).
+shell, not a second one. It builds and runs on the iOS simulator
+(`ios:build:sim`; the launch sequence below was verified on recordings
+there), but an end-to-end sign-in on a simulator or device is still
+pending, so the Safari hand-off and the scheme callback's arrival are
+unverified. It is not yet submitted to the App Store (see below).
 
 **What is shared.** Everything that does not depend on a desktop window
 manager: the server profile and picker (§2), the reachability probe and
@@ -820,6 +824,64 @@ user in the app, share Safari's cookies and passkeys, and deliver the
 callback to the session that asked for it, so a second app registering the
 scheme would never see it. It needs a small Swift plugin, since Tauri does
 not expose it; the backend side does not change.
+
+**Launch.** A cold start shows one still logo from the launch screen to
+the first screen. `LaunchScreen.storyboard` draws the lockup: the Facet mark
+(72pt) with the "Wafflebase" wordmark 16pt below it, the group centred on
+the safe area, on `LaunchBackground` (`#FFFFFF`, dark `#09090B`, the
+frontend's background). The logo is drawn there only; the pages over it
+while the app starts are transparent and draw none, so no web frame can
+misplace it. Assets and their generation: [ios-app-store.md](ios-app-store.md) §2.
+
+1. `connection::launch` builds the main window in `setup`, inside
+   `didFinishLaunching`, on the bundled offline page. A window built only
+   after the probe answered left the screen black for a frame once the
+   launch screen went, then blank while the server's page loaded.
+2. The probe runs as §2 describes. The server is sent once the bundled page
+   has loaded (`LAUNCH_PAGE_WAIT`, 2 s at most), by `location.replace`.
+3. The frontend's first screen crossfades in over the lockup.
+
+`configure_ios_webview` (`lib.rs`) sets up the webview for this, as soon as
+it is built, around three WebKit facts measured on an iPhone 16 Pro
+simulator:
+
+- **The first viewport excludes the safe area.** With UIKit's default
+  `contentInsetAdjustmentBehavior` (`automatic`, which wry leaves),
+  `innerHeight` was 778pt of an 874pt screen for about 470ms while
+  `env(safe-area-inset-*)` already reported the insets, so anything placed
+  from them jumped 48pt. The shell sets it to `never`, as Capacitor does;
+  the pages declare `viewport-fit=cover` and place themselves from `env()`.
+- **A cross-origin navigation blanks the webview.** `tauri://` to
+  `http(s)://` swaps the web process, and WebKit shows only the webview's
+  own background until the new page paints, about 0.7 s, which no ordering
+  on the shell's side avoids. So the webview and its scroll view are clear,
+  and the storyboard's view is inserted behind the webview, pinned to tao's
+  root view: whenever WebKit draws nothing, the exact launch screen shows.
+  The storyboard stays the one source of the design.
+- **A fresh web process reads the insets as 0.** For about 100–150ms after
+  that swap, WebKit can lay the page out with every
+  `env(safe-area-inset-*)` at 0, and nothing (no resize) announces the
+  change.
+
+The pages over the lockup:
+
+- **Launch page.** `launch.js` marks the bundled offline page as iOS
+  (`data-platform`), and as the launch page when it is the window's first
+  page. It is transparent, hides its own mark, and keeps its status hidden
+  until 1.5 s (the desktop's `SHOW_CHECKING_AFTER`) or an unreachable
+  verdict; "Connecting…" and "Can't reach" then appear below the lockup,
+  which does not move.
+- **Frontend.** In the iOS shell only, an inline script in `index.html`
+  removes the boot splash and sets `.launch-ios`: `html` and `body`
+  transparent, `#root` invisible and hidden from assistive tech, with a
+  visually hidden "Loading Wafflebase" status. `src/lib/launch-overlay.ts`
+  ends it once the first screen that is not a `Loader` is rendered (every
+  mounted `Loader` holds it; `LaunchOverlayRelease` reports the rendered
+  location, so a `<Navigate>` is no gap), on a crash screen, or after 10 s.
+  It then waits until the insets read non-zero on two consecutive frames
+  (at most 2 s) and crossfades `#root` and a backdrop in the page's
+  background in over 250ms (100ms under reduced motion). Browsers and the
+  desktop app keep the boot splash and `Loader`s unchanged.
 
 **App Store readiness.** The items an App Store submission needs are
 answered in [ios-app-store.md](ios-app-store.md): the iOS bundle ID

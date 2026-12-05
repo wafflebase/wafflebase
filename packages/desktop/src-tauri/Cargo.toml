@@ -52,12 +52,13 @@ objc2-web-kit = { version = "0.3", default-features = false, features = ["std", 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 tauri-plugin-deep-link = "=2.6.3"
 
-# iOS only: push notifications (`src/push/ios.rs`). The Objective-C bindings
-# tao and wry already build on iOS, used directly instead of a push plugin:
-# see the module docs for why.
+# iOS only: push notifications (`src/push/ios.rs`) and the webview's launch
+# setup (`configure_ios_webview` in `src/lib.rs`). The Objective-C
+# bindings tao and wry already build on iOS, used directly instead of a push
+# plugin: see the module docs for why.
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2 = "0.6"
 block2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError", "NSString"] }
-objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "UIApplication", "UIResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSData", "NSDictionary", "NSError", "NSString"] }
+objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "NSLayoutAnchor", "NSLayoutConstraint", "UIApplication", "UIColor", "UIResponder", "UIScrollView", "UIStoryboard", "UIView", "UIViewController"] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNUserNotificationCenter"] }

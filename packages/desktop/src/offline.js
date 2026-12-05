@@ -9,11 +9,14 @@ const retry = document.getElementById("retry");
 const again = document.getElementById("again");
 const change = document.getElementById("change");
 
+// What the app runs on, in the words below.
+const DEVICE = window.__WAFFLEBASE_DESKTOP__?.platform === "ios" ? "device" : "computer";
+
 // Why the server is out of reach, in plain words. `navigator.onLine` false
 // overrides them all: it is the likeliest cause and the easiest to fix.
 const CAUSE = {
   dns: (origin) =>
-    `The address ${origin} could not be found. Check that it is spelled right and that this computer is online.`,
+    `The address ${origin} could not be found. Check that it is spelled right and that this ${DEVICE} is online.`,
   connect: (origin) =>
     `Could not connect to ${origin}. The server may be down, or a network that asks you to sign in first (hotel or café Wi-Fi) may be in the way.`,
   timeout: (origin) =>
@@ -30,6 +33,20 @@ function host(origin) {
     return origin;
   }
 }
+
+// As the launch page on iOS (launch.js), the page shows nothing over the
+// launch screen behind it until the shell would have brought it up in its
+// "Connecting…" state anyway (`SHOW_CHECKING_AFTER` in connection.rs), or
+// until the server is found unreachable. The status then appears below the
+// logo, which does not move.
+const SHOW_STATUS_AFTER_MS = 1500;
+const root = document.documentElement;
+
+function showStatus() {
+  root.classList.remove("launch");
+}
+
+if (root.classList.contains("launch")) setTimeout(showStatus, SHOW_STATUS_AFTER_MS);
 
 // Whether a status has been read yet. Only the first one can mean "nothing
 // is running": a later `idle` is the server answering while the shell
@@ -57,12 +74,13 @@ async function poll() {
   }
   const origin = status.origin || "the server";
   if (status.state === "unreachable") {
+    showStatus();
     say(title, `Can't reach ${host(origin)}`);
     say(
       message,
       navigator.onLine
         ? (CAUSE[status.cause] || CAUSE.connect)(origin)
-        : "This computer is not connected to the internet. Wafflebase opens as soon as it is.",
+        : `This ${DEVICE} is not connected to the internet. Wafflebase opens as soon as it is.`,
     );
     const secs = status.retryInSecs;
     retry.textContent = secs > 0 ? `Trying again in ${secs} s.` : "Trying again…";
