@@ -25,12 +25,16 @@ const REPO_ROOT = path.resolve(
   "../..",
 );
 
-const LANES = JSON.parse(
-  execFileSync("node", ["scripts/verify-self.mjs", "--print-lanes"], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-  }),
-);
+const printLanes = (coverage) =>
+  JSON.parse(
+    execFileSync("node", ["scripts/verify-self.mjs", "--print-lanes"], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+      env: { ...process.env, WAFFLEBASE_COVERAGE: coverage },
+    }),
+  );
+
+const LANES = printLanes("");
 
 const names = LANES.map((l) => l.name);
 const byName = new Map(LANES.map((l) => [l.name, l]));
@@ -200,4 +204,43 @@ test("selection against the real lane graph", async (t) => {
       }
     }
   });
+});
+
+test("coverage lanes run the same tests, with coverage", async (t) => {
+  // `ci.yml` sets `WAFFLEBASE_COVERAGE=1` and uploads one `lcov.info` per
+  // package below, so their lanes must collect it. (Backend coverage stays a
+  // tolerated step of its own; see the `backend:test` lane.) And a
+  // `coverageCmd` may only add the coverage flag: the lane's verdict must not
+  // depend on whether CI wanted coverage that run.
+  const covered = LANES.filter((l) => l.coverageCmd);
+
+  for (const pkg of ["sheets", "cli", "docs"]) {
+    await t.test(`${pkg} has a coverage lane`, () => {
+      assert.ok(
+        covered.some((l) => l.pkgs.includes(pkg)),
+        `no lane for ${pkg} has a coverageCmd, so CI would test ${pkg} twice`,
+      );
+    });
+  }
+
+  for (const lane of covered) {
+    await t.test(`${lane.name} only adds coverage`, () => {
+      assert.equal(lane.coverageCmd.replace(/ test --coverage\b/g, " test"), lane.cmd);
+      assert.notEqual(lane.coverageCmd, lane.cmd);
+    });
+  }
+});
+
+test("WAFFLEBASE_COVERAGE switches exactly the coverage lanes", () => {
+  // Runs the runner's own switch (`laneCommand`) under both settings, rather
+  // than re-deriving it here.
+  const withCoverage = new Map(printLanes("1").map((l) => [l.name, l.run]));
+  for (const lane of LANES) {
+    assert.equal(lane.run, lane.cmd, `${lane.name} must run its cmd by default`);
+    assert.equal(
+      withCoverage.get(lane.name),
+      lane.coverageCmd ?? lane.cmd,
+      `${lane.name} under WAFFLEBASE_COVERAGE=1`,
+    );
+  }
 });

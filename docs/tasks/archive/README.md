@@ -6,12 +6,13 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 718
+Total archived tasks: 719
 
-## 2026/12 (19 tasks)
+## 2026/12 (20 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| ci parallel heavy jobs (2026-12-05) | [20261205-ci-parallel-heavy-jobs-todo.md](./2026/12/20261205-ci-parallel-heavy-jobs-todo.md) | [20261205-ci-parallel-heavy-jobs-lessons.md](./2026/12/20261205-ci-parallel-heavy-jobs-lessons.md) |
 | desktop navigation controls (2026-12-05) | [20261205-desktop-navigation-controls-todo.md](./2026/12/20261205-desktop-navigation-controls-todo.md) | [20261205-desktop-navigation-controls-lessons.md](./2026/12/20261205-desktop-navigation-controls-lessons.md) |
 | first run onboarding (2026-12-05) | [20261205-first-run-onboarding-todo.md](./2026/12/20261205-first-run-onboarding-todo.md) | [20261205-first-run-onboarding-lessons.md](./2026/12/20261205-first-run-onboarding-lessons.md) |
 | branded loader (2026-12-04) | [20261204-branded-loader-todo.md](./2026/12/20261204-branded-loader-todo.md) | [20261204-branded-loader-lessons.md](./2026/12/20261204-branded-loader-lessons.md) |
