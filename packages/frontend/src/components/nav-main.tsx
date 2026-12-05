@@ -84,7 +84,9 @@ export function NavMain({
                   {item.icon && <item.icon />}
                   <span>{item.title}</span>
                   {!!item.badge && (
-                    <span className="sr-only">, {item.badge} unread</span>
+                    <span className="sr-only">
+                      , {item.badge} {item.badgeLabel ?? "unread"}
+                    </span>
                   )}
                 </Link>
               </SidebarMenuButton>

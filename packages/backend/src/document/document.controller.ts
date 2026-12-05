@@ -58,6 +58,24 @@ type DocumentListItem = Omit<DocumentWithAuthor, 'updatedAt' | 'deletedAt'> & {
 };
 
 /**
+ * Whether anyone *other than* the caller is currently in the document.
+ * Presence identifies a user by the email it carries (the stable identity
+ * the client asserts; see `collab-document-provider.tsx`), falling back to
+ * the display name when a presence entry has no email — a row with only the
+ * caller's own avatar answers no "where is everyone?" question, so it is
+ * left out of the Active now list.
+ */
+export function hasOtherEditor(
+  editors: PresenceUser[] | undefined,
+  me: { email: string | null; username: string | null },
+): boolean {
+  if (!editors?.length) return false;
+  return editors.some((editor) =>
+    editor.email ? editor.email !== me.email : editor.username !== me.username,
+  );
+}
+
+/**
  * What a web-created document reports as its `document.created` source. A
  * row that arrives carrying a `fileId` is the second half of an upload (the
  * blob went up first, see the upload queue); every other web create is blank.
@@ -213,6 +231,40 @@ export class DocumentController {
     );
     const docs = await this.documentService.listTrash(workspaceId);
     return this.attachMeta(docs, new Map([[workspaceId, member.role]]), userId);
+  }
+
+  /**
+   * The workspace's "Active now" list: every live document someone other
+   * than the caller currently has open, most recently edited first, in the
+   * same row shape as the workspace list. Member-gated like that list.
+   *
+   * Presence is read in the one batched Yorkie admin call `attachMeta`
+   * already makes, so this costs the same as listing the workspace. That
+   * call is best-effort: when Yorkie cannot be reached the list comes back
+   * empty rather than failing, and the page says nobody is in a document.
+   */
+  @Get('workspaces/:workspaceId/active')
+  async findActiveByWorkspace(
+    @Param('workspaceId') workspaceIdOrSlug: string,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<DocumentListItem[]> {
+    const userId = Number(req.user.id);
+    const workspaceId =
+      await this.workspaceService.resolveId(workspaceIdOrSlug);
+    const member = await this.workspaceService.assertMember(
+      workspaceId,
+      userId,
+    );
+    const docs = await this.documentService.listDocumentsWithAuthor({
+      where: { workspaceId },
+      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+    });
+    const items = await this.attachMeta(
+      docs,
+      new Map([[workspaceId, member.role]]),
+      userId,
+    );
+    return items.filter((item) => hasOtherEditor(item.editors, req.user));
   }
 
   // --- Legacy / backward-compatible endpoints ---

@@ -243,6 +243,34 @@ export async function fetchWorkspaceDocuments(
   return res.json();
 }
 
+/**
+ * Fetches the workspace's "Active now" documents: every live document
+ * someone *other than* the signed-in user currently has open, with the
+ * `editors` presence the documents list renders. Empty when nobody else is
+ * in a document — and also when the server cannot reach Yorkie, since
+ * presence is best-effort there.
+ */
+export async function fetchActiveDocuments(
+  workspaceId: string,
+): Promise<Document[]> {
+  const res = await fetchWithAuth(`${BASE}/${seg(workspaceId)}/active`);
+  await assertOk(res, "Couldn't load who's active");
+  return res.json();
+}
+
+/** How often "Active now" is re-read — the documents list's own cadence. */
+export const ACTIVE_REFRESH_MS = 5000;
+
+/**
+ * The react-query key the Active now page and the sidebar badge share, so
+ * the two read one poll. It lives beside its fetcher rather than in a module
+ * of its own: the sidebar is in the always-loaded shell and the page is a
+ * lazy route, so a separate module would split out as its own chunk.
+ */
+export function activeDocumentsKey(workspaceId: string) {
+  return ["workspaces", workspaceId, "active"] as const;
+}
+
 export interface WorkspaceAnalytics {
   enabled: boolean;
   totalViews: number;

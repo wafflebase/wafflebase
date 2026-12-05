@@ -3,7 +3,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import { DocumentController } from './document.controller';
+import { DocumentController, hasOtherEditor } from './document.controller';
 
 const req = { user: { id: '1' } } as never;
 
@@ -820,5 +820,109 @@ describe('DocumentController.copyDocument', () => {
     expect(workspaceService.assertMember).toHaveBeenCalledWith(WS, MEMBER);
     // The copier — not the source's author — owns the copy.
     expect(copyService.copy).toHaveBeenCalledWith(source, MEMBER);
+  });
+});
+
+/**
+ * Active now (#1220): the workspace-wide list of documents somebody *else*
+ * is in. The exclusion is the whole feature — a list that counted your own
+ * open tabs would answer nobody's "where is everyone?".
+ */
+describe('DocumentController.findActiveByWorkspace', () => {
+  const WS = 'ws-1';
+  const ME = {
+    user: { id: '7', email: 'me@acme.test', username: 'Me' },
+  } as never;
+  const you = { username: 'You', email: 'you@acme.test' };
+  const me = { username: 'Me', email: 'me@acme.test' };
+
+  function makeController(
+    docs: Array<{ id: string; type: string }>,
+    editorsByKey: Map<string, unknown>,
+  ) {
+    const listDocumentsWithAuthor = jest.fn().mockResolvedValue(
+      docs.map((d) => ({
+        ...d,
+        workspaceId: WS,
+        authorID: 7,
+        updatedAt: new Date('2026-12-05T00:00:00Z'),
+        deletedAt: null,
+      })),
+    );
+    const controller = new DocumentController(
+      { listDocumentsWithAuthor } as never,
+      {} as never,
+      {
+        resolveId: jest.fn().mockResolvedValue(WS),
+        assertMember: jest.fn().mockResolvedValue({ role: 'member' }),
+      } as never,
+      { getEditors: jest.fn().mockResolvedValue(editorsByKey) } as never,
+      {} as never,
+      {} as never,
+    );
+    return { controller, listDocumentsWithAuthor };
+  }
+
+  it('keeps only documents someone else is in', async () => {
+    const { controller } = makeController(
+      [
+        { id: 'd1', type: 'sheet' },
+        { id: 'd2', type: 'sheet' },
+        { id: 'd3', type: 'sheet' },
+      ],
+      new Map<string, unknown>([
+        // d1: a teammate — kept. d2: only me — dropped. d3: nobody.
+        ['sheet-d1', [you, me]],
+        ['sheet-d2', [me]],
+      ]),
+    );
+    const rows = await controller.findActiveByWorkspace(WS, ME);
+    expect(rows.map((r) => r.id)).toEqual(['d1']);
+    expect(rows[0].editors).toEqual([you, me]);
+  });
+
+  it('lists live documents of the whole workspace, not one folder', async () => {
+    const { controller, listDocumentsWithAuthor } = makeController(
+      [],
+      new Map(),
+    );
+    await controller.findActiveByWorkspace(WS, ME);
+    expect(listDocumentsWithAuthor).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { workspaceId: WS } }),
+    );
+  });
+});
+
+describe('hasOtherEditor', () => {
+  const me = { email: 'me@acme.test', username: 'Me' };
+
+  it('is false with no presence at all', () => {
+    expect(hasOtherEditor(undefined, me)).toBe(false);
+    expect(hasOtherEditor([], me)).toBe(false);
+  });
+
+  it('is false when every editor is me', () => {
+    expect(
+      hasOtherEditor(
+        [
+          { username: 'Me', email: 'me@acme.test' },
+          { username: 'Me', email: 'me@acme.test' },
+        ],
+        me,
+      ),
+    ).toBe(false);
+  });
+
+  // A presence entry without an email (an older client) falls back to the
+  // display name rather than counting as somebody else.
+  it('falls back to the username when presence carries no email', () => {
+    expect(hasOtherEditor([{ username: 'Me' }], me)).toBe(false);
+    expect(hasOtherEditor([{ username: 'You' }], me)).toBe(true);
+  });
+
+  it('is true when a teammate is in the document', () => {
+    expect(
+      hasOtherEditor([{ username: 'You', email: 'you@acme.test' }], me),
+    ).toBe(true);
   });
 });
