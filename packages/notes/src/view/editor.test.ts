@@ -689,6 +689,22 @@ describe('preview participant cursors', () => {
     m.container.remove();
   });
 
+  it('keeps the markers after an edit re-renders the markdown', () => {
+    const m = mount([peer({ from: 25, to: 25 })]);
+    const heading = m.preview.querySelector('h1');
+    expect(m.bars().map((b) => b.dataset.cursorLine)).toEqual(['4']);
+
+    const view = EditorView.findFromDOM(m.container)!;
+    view.dispatch({ changes: { from: 7, insert: '!' }, userEvent: 'input.type' });
+    // The edit took the render path: the markdown was rebuilt, which detaches
+    // the overlay with the old children, and the markers came back with it.
+    expect(m.preview.querySelector('h1')).not.toBe(heading);
+    expect(m.bars().map((b) => b.dataset.cursorLine)).toEqual(['4']);
+
+    m.api.dispose();
+    m.container.remove();
+  });
+
   it('drops the presence subscription and the overlay on dispose', () => {
     const m = mount([peer({ from: 10, to: 10 })]);
     expect(m.isSubscribed()).toBe(true);

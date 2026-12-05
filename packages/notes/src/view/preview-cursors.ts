@@ -118,15 +118,6 @@ export class PreviewCursors {
   }
 
   /**
-   * Re-place the markers against the preview as it stands now. Called after
-   * every `NotePreview.render()`, which replaces the preview's `innerHTML`
-   * and so detaches the overlay with it.
-   */
-  refresh(): void {
-    this.draw();
-  }
-
-  /**
    * Scroll the preview to the block holding `clientID`'s caret ("follow the
    * presenter"). Returns false when that peer has no position, or the block
    * it maps to is not in the rendered output.

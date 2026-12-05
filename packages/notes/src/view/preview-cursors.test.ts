@@ -186,7 +186,8 @@ describe('PreviewCursors', () => {
     preview.render(MARKDOWN + '\n\nmore');
     expect(overlay()).toBeNull(); // innerHTML replacement detached it
 
-    cursors.refresh();
+    // The editor re-places the markers after every render with `setPeers`.
+    cursors.setPeers([peer({ line: 2, fromLine: 2, toLine: 2 })]);
     expect(
       overlay()?.querySelectorAll('.note-preview-cursor-bar'),
     ).toHaveLength(1);
