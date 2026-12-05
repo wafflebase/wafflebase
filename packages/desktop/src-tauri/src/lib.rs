@@ -27,6 +27,8 @@ mod server;
 mod signin;
 #[cfg(desktop)]
 mod update;
+#[cfg(desktop)]
+mod zoom;
 
 #[cfg(desktop)]
 use std::sync::atomic::AtomicU32;
@@ -67,6 +69,18 @@ const BACK_ID: &str = "nav-back";
 const FORWARD_ID: &str = "nav-forward";
 #[cfg(desktop)]
 const RELOAD_ID: &str = "nav-reload";
+#[cfg(desktop)]
+const NEW_WINDOW_ID: &str = "new-window";
+#[cfg(desktop)]
+const COPY_LINK_ID: &str = "copy-link";
+#[cfg(desktop)]
+const OPEN_IN_BROWSER_ID: &str = "open-in-browser";
+#[cfg(desktop)]
+const ZOOM_IN_ID: &str = "zoom-in";
+#[cfg(desktop)]
+const ZOOM_OUT_ID: &str = "zoom-out";
+#[cfg(desktop)]
+const ACTUAL_SIZE_ID: &str = "zoom-actual-size";
 
 /// The OS this shell was built for, as the marker names it. Android is not
 /// built; it would need a name of its own here first.
@@ -107,6 +121,12 @@ pub struct AppState {
     connection: connection::Connection,
     #[cfg(desktop)]
     window_seq: AtomicU32,
+    #[cfg(desktop)]
+    zoom: zoom::Zoom,
+    /// Created on first Copy Link and kept: on X11 the copied text is served
+    /// by its owner, so dropping it would empty the clipboard.
+    #[cfg(desktop)]
+    clipboard: std::sync::Mutex<Option<arboard::Clipboard>>,
     #[cfg(debug_assertions)]
     smoke_signin_started: std::sync::atomic::AtomicBool,
 }
@@ -297,14 +317,7 @@ fn build_window<R: Runtime>(
                     // webview delegate call deadlocks on Windows.
                     let app = new_app.clone();
                     tauri::async_runtime::spawn(async move {
-                        let seq = app
-                            .state::<AppState>()
-                            .window_seq
-                            .fetch_add(1, Ordering::SeqCst);
-                        let label = format!("window-{seq}");
-                        if let Err(e) = build_window(&app, &label, WebviewUrl::External(url)) {
-                            dlog!("could not open a new window: {e}");
-                        }
+                        open_app_window(&app, url);
                     });
                 }
                 // Never asked on iOS: wry has no new-window hook there, and
@@ -392,7 +405,45 @@ fn build_window<R: Runtime>(
             smoke_signin(&window, payload.url());
         })
         .build()
+        .inspect(allow_swipe_navigation)
 }
+
+/// A new app window, `window-<n>`, at `url`: a `window.open` the policy
+/// keeps in the app, and File > New Window.
+#[cfg(desktop)]
+fn open_app_window<R: Runtime>(app: &AppHandle<R>, url: Url) {
+    let seq = app
+        .state::<AppState>()
+        .window_seq
+        .fetch_add(1, Ordering::SeqCst);
+    let label = format!("window-{seq}");
+    if let Err(e) = build_window(app, &label, WebviewUrl::External(url)) {
+        dlog!("could not open a new window: {e}");
+    }
+}
+
+/// The trackpad's two-finger back/forward swipe on macOS, off by default in
+/// WKWebView. A swipe to a page the history holds is an ordinary navigation
+/// to wry, so it goes through `on_navigation` like any other; one between
+/// entries the frontend pushed is a same-document change, as `history.back()`
+/// is.
+#[cfg(target_os = "macos")]
+fn allow_swipe_navigation<R: Runtime>(window: &WebviewWindow<R>) {
+    let result = window.with_webview(|webview| {
+        // SAFETY: on macOS `inner()` is the window's live `WKWebView`, and
+        // `with_webview` runs this on the main thread, which AppKit needs.
+        unsafe {
+            let wk = &*webview.inner().cast::<objc2_web_kit::WKWebView>();
+            wk.setAllowsBackForwardNavigationGestures(true);
+        }
+    });
+    if let Err(e) = result {
+        dlog!("could not turn on swipe navigation: {e}");
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn allow_swipe_navigation<R: Runtime>(_window: &WebviewWindow<R>) {}
 
 /// Debug-build smoke hook: with `WAFFLEBASE_DESKTOP_SMOKE_SIGNIN=<backend>`,
 /// the first time the main window finishes loading the server's frontend,
@@ -505,8 +556,9 @@ fn focus_main<R: Runtime>(app: &AppHandle<R>) {
 }
 
 /// The default app menu (with its Edit menu, which macOS needs for
-/// Cmd+C/V/X/Z/A to reach the webview) plus "Check for Updates…" and
-/// "Change server…".
+/// Cmd+C/V/X/Z/A to reach the webview) plus "Check for Updates…",
+/// "Change server…", the File menu's window and link commands and the View
+/// menu's navigation and zoom.
 #[cfg(desktop)]
 fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let menu = Menu::default(app)?;
@@ -541,6 +593,41 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         }
     }
 
+    // Cmd/Ctrl+N is free in every editor. Copy Link has no accelerator:
+    // Cmd/Ctrl+Shift+C, the usual one, copies formatting in Docs.
+    let new_window =
+        MenuItem::with_id(app, NEW_WINDOW_ID, "New Window", true, Some("CmdOrCtrl+N"))?;
+    let copy_link = MenuItem::with_id(app, COPY_LINK_ID, "Copy Link", true, None::<&str>)?;
+    let open_in_browser = MenuItem::with_id(
+        app,
+        OPEN_IN_BROWSER_ID,
+        "Open in Browser",
+        true,
+        None::<&str>,
+    )?;
+    let file_separators = [
+        PredefinedMenuItem::separator(app)?,
+        PredefinedMenuItem::separator(app)?,
+    ];
+    // There is one now: the default's, or the one made above (Linux).
+    if let Some(file) = menu
+        .items()?
+        .iter()
+        .filter_map(MenuItemKind::as_submenu)
+        .find(|s| s.text().is_ok_and(|t| t == "File"))
+    {
+        file.insert_items(
+            &[
+                &new_window,
+                &file_separators[0],
+                &copy_link,
+                &open_in_browser,
+                &file_separators[1],
+            ],
+            0,
+        )?;
+    }
+
     // The window has no toolbar, so a page the app has no way out of (a
     // template landing, an error) would otherwise be a dead end. Deliberately
     // without the browser's accelerators: a menu accelerator wins over the
@@ -549,7 +636,23 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let back = MenuItem::with_id(app, BACK_ID, "Back", true, None::<&str>)?;
     let forward = MenuItem::with_id(app, FORWARD_ID, "Forward", true, None::<&str>)?;
     let reload = MenuItem::with_id(app, RELOAD_ID, "Reload", true, None::<&str>)?;
-    let separator = PredefinedMenuItem::separator(app)?;
+    // Without accelerators too: Board zooms its canvas on Cmd/Ctrl+= / - / 0.
+    let zoom_in = MenuItem::with_id(app, ZOOM_IN_ID, "Zoom In", true, None::<&str>)?;
+    let zoom_out = MenuItem::with_id(app, ZOOM_OUT_ID, "Zoom Out", true, None::<&str>)?;
+    let actual_size = MenuItem::with_id(app, ACTUAL_SIZE_ID, "Actual Size", true, None::<&str>)?;
+    let separators = [
+        PredefinedMenuItem::separator(app)?,
+        PredefinedMenuItem::separator(app)?,
+    ];
+    let items: [&dyn tauri::menu::IsMenuItem<R>; 7] = [
+        &back,
+        &forward,
+        &reload,
+        &separators[0],
+        &zoom_in,
+        &zoom_out,
+        &actual_size,
+    ];
     let view = menu
         .items()?
         .iter()
@@ -559,13 +662,13 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     match view {
         Some(view) => {
             let has_items = !view.items()?.is_empty();
-            view.insert_items(&[&back, &forward, &reload], 0)?;
+            view.insert_items(&items, 0)?;
             if has_items {
-                view.insert(&separator, 3)?;
+                view.insert(&separators[1], items.len())?;
             }
         }
         None => {
-            let view = Submenu::with_items(app, "View", true, &[&back, &forward, &reload])?;
+            let view = Submenu::with_items(app, "View", true, &items)?;
             // After File and Edit where they exist.
             let at = menu.items()?.len().min(2);
             menu.insert(&view, at)?;
@@ -581,6 +684,41 @@ fn focused_window<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
         .into_values()
         .find(|w| w.is_focused().unwrap_or(false))
         .or_else(|| window_or_any(app, MAIN_WINDOW))
+}
+
+/// The focused window's page, when it is one on the frontend origin that
+/// Copy Link and Open in Browser may hand out (`navigation::shareable_url`).
+#[cfg(desktop)]
+fn focused_shareable_url<R: Runtime>(app: &AppHandle<R>) -> Option<Url> {
+    let current = focused_window(app)?.url().ok()?;
+    let frontend = app.state::<AppState>().frontend();
+    let url = navigation::shareable_url(&current, frontend.as_ref());
+    if url.is_none() {
+        dlog!(
+            "{} is not a frontend page; nothing to share",
+            log_url(&current)
+        );
+    }
+    url
+}
+
+/// Put `text` on the system clipboard.
+#[cfg(desktop)]
+fn copy_text<R: Runtime>(app: &AppHandle<R>, text: &str) {
+    let state = app.state::<AppState>();
+    let mut clipboard = state.clipboard.lock().unwrap_or_else(|e| e.into_inner());
+    if clipboard.is_none() {
+        match arboard::Clipboard::new() {
+            Ok(c) => *clipboard = Some(c),
+            Err(e) => {
+                dlog!("no clipboard: {e}");
+                return;
+            }
+        }
+    }
+    if let Some(Err(e)) = clipboard.as_mut().map(|c| c.set_text(text)) {
+        dlog!("could not copy the link: {e}");
+    }
 }
 
 /// The native window title for a page title: the document's own name, so
@@ -746,9 +884,45 @@ fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
         RELOAD_ID => Some("location.reload()"),
         _ => None,
     };
+    let zoom = match event.id().as_ref() {
+        ZOOM_IN_ID => Some(Some(zoom::Step::In)),
+        ZOOM_OUT_ID => Some(Some(zoom::Step::Out)),
+        ACTUAL_SIZE_ID => Some(None),
+        _ => None,
+    };
     if let Some(script) = page_script {
         if let Some(window) = focused_window(app) {
             let _ = window.eval(script);
+        }
+    } else if let Some(step) = zoom {
+        if let Some(window) = focused_window(app) {
+            let level = app.state::<AppState>().zoom.apply(window.label(), step);
+            if let Err(e) = window.set_zoom(level) {
+                dlog!("could not zoom: {e}");
+            }
+        }
+    } else if event.id() == NEW_WINDOW_ID {
+        // At the server's root, which lands where the frontend sends a fresh
+        // visit (the document list, or sign-in). With no server chosen there
+        // is nothing to open but the picker the main window already shows.
+        match app.state::<AppState>().frontend() {
+            Some(frontend) => {
+                // Built off the menu callback, as `on_new_window` does:
+                // creating a webview inside an event handler deadlocks on
+                // Windows.
+                let app = app.clone();
+                let url = frontend.join("/").unwrap_or(frontend);
+                tauri::async_runtime::spawn(async move { open_app_window(&app, url) });
+            }
+            None => focus_main(app),
+        }
+    } else if event.id() == COPY_LINK_ID {
+        if let Some(url) = focused_shareable_url(app) {
+            copy_text(app, url.as_str());
+        }
+    } else if event.id() == OPEN_IN_BROWSER_ID {
+        if let Some(url) = focused_shareable_url(app) {
+            open_external(app, &url);
         }
     } else if event.id() == CHECK_UPDATES_ID {
         update::check_from_menu(app);
@@ -807,10 +981,10 @@ pub fn run() {
     builder
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {
-                window
-                    .state::<AppState>()
-                    .connection
-                    .window_closed(window.label());
+                let state = window.state::<AppState>();
+                state.connection.window_closed(window.label());
+                #[cfg(desktop)]
+                state.zoom.window_closed(window.label());
             }
         })
         .setup(|app| {
@@ -824,6 +998,10 @@ pub fn run() {
                 connection: connection::Connection::default(),
                 #[cfg(desktop)]
                 window_seq: AtomicU32::new(1),
+                #[cfg(desktop)]
+                zoom: zoom::Zoom::default(),
+                #[cfg(desktop)]
+                clipboard: std::sync::Mutex::new(None),
                 #[cfg(debug_assertions)]
                 smoke_signin_started: std::sync::atomic::AtomicBool::new(false),
             });

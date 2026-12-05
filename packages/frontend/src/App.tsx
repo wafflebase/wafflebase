@@ -19,6 +19,7 @@ import { ThemeProvider } from "./components/theme-provider";
 import { HomeOrRedirect } from "./app/home-or-redirect";
 import { AnalyticsTracker } from "./analytics";
 import { NavigationGuardProvider } from "./components/navigation-guard/navigation-guard-provider";
+import { DesktopNavigation } from "./components/desktop-navigation";
 
 // Lazy because it mounts the YorkieProvider: a static import would put the
 // Yorkie SDK on the critical path of the public pages (`/`, `/login`,
@@ -145,6 +146,7 @@ function App() {
                 (docs/design/sync-status.md). */}
             <NavigationGuardProvider>
               <AnalyticsTracker />
+              <DesktopNavigation />
               <Suspense fallback={<Loader />}>
                 <Routes>
                   <Route element={<PublicRoute />}>

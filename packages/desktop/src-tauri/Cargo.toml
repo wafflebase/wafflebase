@@ -37,6 +37,15 @@ tauri-plugin-window-state = "=2.5.0"
 tauri-plugin-single-instance = "=2.5.5"
 tauri-plugin-updater = "=2.14.1"
 tauri-plugin-dialog = "=2.8.4"
+# Copy Link writes the clipboard from Rust: the deployment's pages get no IPC,
+# and WebKit can refuse a `navigator.clipboard` write that no gesture made.
+arboard = { version = "=3.7.0", default-features = false }
+
+# macOS only: the trackpad's back/forward swipe, a WKWebView property Tauri
+# does not expose. The Objective-C bindings wry already builds on macOS.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "objc2-app-kit", "WKWebView"] }
 
 # Mobile only: the `wafflebase://` URL scheme sign-in returns on (the desktop
 # returns on a loopback listener instead).

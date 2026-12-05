@@ -57,11 +57,14 @@ To go back to the official server, open **Change server…** again and click **U
 ## Work in the app
 
 - **Links:** links to other websites, and to this documentation, open in your web browser. Links inside Wafflebase stay in the app.
-- **Windows:** a link that opens in a new tab in a browser opens a new app window instead. Each window is titled after the document in it.
-- **Back, Forward, and Reload:** the window has no address bar or toolbar. Use the **View** menu to go back, go forward, or reload the page.
+- **Windows:** a link that opens in a new tab in a browser opens a new app window instead. Each window is titled after the document in it. To open another window, choose **File > New Window** (`⌘+N`). To open a document in its own window, click **⋯** next to it in the document list and choose **Open in new window**.
+- **Back and Forward:** the window has no address bar or toolbar. Use the back and forward arrows at the top left of the page, swipe left or right with two fingers on the trackpad, or press the back and forward buttons on your mouse. The arrows are dimmed when there's nowhere to go, and hidden when the window is as narrow as a phone. If your latest edits haven't been saved yet, the arrows and mouse buttons ask before you leave. **View > Back** and **View > Forward** work too.
+- **Reload:** choose **View > Reload**.
+- **Share the page:** choose **File > Copy Link** to copy the address of the page you're on, or **File > Open in Browser** to open it in your web browser. Both work on any page from your Wafflebase server, including its sign-in page, but not on the app's own pages, such as **Change server…** or **Can't reach**.
+- **Zoom:** choose **View > Zoom In**, **Zoom Out**, or **Actual Size** to make everything in the window bigger or smaller. Each window keeps its own zoom until you close it.
 - **Downloads:** exported and downloaded files go straight to your **Downloads** folder. A file with the same name gets a number added, such as `budget (1).xlsx`, instead of replacing the old one.
 
-Editor keyboard shortcuts work the same as in a browser. See the shortcuts for [Sheets](/sheets/keyboard-shortcuts), [Docs](/docs-editor/keyboard-shortcuts), [Slides](/slides/keyboard-shortcuts), [Notes](/notes/keyboard-shortcuts), and [Board](/board/keyboard-shortcuts).
+Back, Forward, Reload, and the zoom items have no keyboard shortcuts in the app, because the editors already use those keys. Editor keyboard shortcuts work the same as in a browser. See the shortcuts for [Sheets](/sheets/keyboard-shortcuts), [Docs](/docs-editor/keyboard-shortcuts), [Slides](/slides/keyboard-shortcuts), [Notes](/notes/keyboard-shortcuts), and [Board](/board/keyboard-shortcuts).
 
 ## Keep the app up to date
 
