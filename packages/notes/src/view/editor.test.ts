@@ -17,7 +17,7 @@ describe('initialize', () => {
     expect(container.querySelector('.cm-editor')).toBeTruthy();
     // Preview rendered the heading as an <h1>
     const preview = container.querySelector('[data-role="note-preview"]');
-    expect(preview?.innerHTML).toContain('<h1>');
+    expect(preview?.querySelector('h1')).toBeTruthy();
     expect(preview?.textContent).toContain('Title');
 
     api.dispose();
