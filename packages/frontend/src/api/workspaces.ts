@@ -243,6 +243,21 @@ export async function fetchWorkspaceDocuments(
   return res.json();
 }
 
+/**
+ * Fetches the workspace's "Active now" documents: every live document
+ * someone *other than* the signed-in user currently has open, with the
+ * `editors` presence the documents list renders. Empty when nobody else is
+ * in a document — and also when the server cannot reach Yorkie, since
+ * presence is best-effort there.
+ */
+export async function fetchActiveDocuments(
+  workspaceId: string,
+): Promise<Document[]> {
+  const res = await fetchWithAuth(`${BASE}/${seg(workspaceId)}/active`);
+  await assertOk(res, "Couldn't load who's active");
+  return res.json();
+}
+
 export interface WorkspaceAnalytics {
   enabled: boolean;
   totalViews: number;

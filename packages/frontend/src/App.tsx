@@ -111,6 +111,9 @@ const WorkspaceTemplates = lazyWithRetry(
 const WorkspaceTrash = lazyWithRetry(
   () => import("@/app/documents/trash-page"),
 );
+const WorkspaceActive = lazyWithRetry(
+  () => import("@/app/documents/active-page"),
+);
 const WorkspaceChat = lazyWithRetry(() => import("@/app/chat/chat-page"));
 const WebhookDetailPage = lazyWithRetry(
   () => import("@/app/workspaces/webhooks/webhook-detail-page"),
@@ -194,6 +197,10 @@ function App() {
                       <Route
                         path="/w/:workspaceId/datasources"
                         element={<WorkspaceDataSourcesRedirect />}
+                      />
+                      <Route
+                        path="/w/:workspaceId/active"
+                        element={<WorkspaceActive />}
                       />
                       <Route
                         path="/w/:workspaceId/trash"

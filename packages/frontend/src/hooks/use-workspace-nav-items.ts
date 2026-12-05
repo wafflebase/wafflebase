@@ -7,6 +7,7 @@ import {
   IconMessages,
   IconSettings,
   IconTrash,
+  IconUsers,
 } from "@tabler/icons-react";
 import { fetchAnalyticsEnabled } from "@/api/workspaces";
 import type { NavItem } from "@/types/nav-items";
@@ -60,6 +61,10 @@ export function useWorkspaceNavItems(workspaceSlug?: string): NavItems {
       main: [
         { title: "Chat", url: at("chat"), icon: IconMessages },
         { title: "Documents", url: at("documents"), icon: IconFolder },
+        // Right under Documents: it answers a question about them ("which
+        // doc is everyone in?"), and its badge is only meaningful beside the
+        // list it is a cross-section of. See issue #1220.
+        { title: "Active now", url: at("active"), icon: IconUsers },
         { title: "Templates", url: at("templates"), icon: IconLayoutGrid },
         ...(analyticsEnabled
           ? [

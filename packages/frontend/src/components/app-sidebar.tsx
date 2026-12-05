@@ -37,7 +37,11 @@ import { NavItem } from "@/types/nav-items";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchMe } from "@/api/auth";
 import type { Workspace } from "@/api/workspaces";
-import { createWorkspace } from "@/api/workspaces";
+import { createWorkspace, fetchActiveDocuments } from "@/api/workspaces";
+import {
+  ACTIVE_REFRESH_MS,
+  activeDocumentsKey,
+} from "@/app/documents/active-documents-query";
 import { chatBadgeCount } from "@/components/chat/chat-cache";
 import { useChannels } from "@/components/chat/use-chat";
 
@@ -71,12 +75,35 @@ export function AppSidebar({
     me ? currentWorkspace?.id : undefined,
   );
   const chatUnread = chatChannels ? chatBadgeCount(chatChannels) : 0;
+
+  // How many documents someone else is in right now. Same query key and
+  // cadence as the Active now page, so having the page open costs no second
+  // request — and arriving on it from the sidebar shows what the badge
+  // counted.
+  const activeWorkspaceId = me ? currentWorkspace?.id : undefined;
+  const { data: activeDocs } = useQuery({
+    queryKey: activeDocumentsKey(activeWorkspaceId ?? ""),
+    queryFn: () => fetchActiveDocuments(activeWorkspaceId!),
+    enabled: !!activeWorkspaceId,
+    refetchInterval: ACTIVE_REFRESH_MS,
+    refetchIntervalInBackground: false,
+  });
+  const activeCount = activeDocs?.length ?? 0;
+
   const mainItems = React.useMemo(
     () =>
-      items.main.map((item) =>
-        item.url.endsWith("/chat") ? { ...item, badge: chatUnread } : item,
-      ),
-    [items.main, chatUnread],
+      items.main.map((item) => {
+        if (item.url.endsWith("/chat")) return { ...item, badge: chatUnread };
+        if (item.url.endsWith("/active")) {
+          return {
+            ...item,
+            badge: activeCount,
+            badgeLabel: "with someone in them",
+          };
+        }
+        return item;
+      }),
+    [items.main, chatUnread, activeCount],
   );
 
   const [dialogOpen, setDialogOpen] = useState(false);
