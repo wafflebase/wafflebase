@@ -152,8 +152,19 @@ describe('Loader and the iOS launch', () => {
   const nextFrame = () =>
     new Promise<void>((done) => requestAnimationFrame(() => done()));
 
+  /**
+   * jsdom has no layout, so every box is 0×0; give the loader the box it
+   * would have. A route-level loader fills the screen (jsdom's 1024×768).
+   */
+  function loaderBox(width: number, height: number) {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 0, width, height),
+    );
+  }
+
   async function setUp() {
     vi.resetModules();
+    loaderBox(window.innerWidth, window.innerHeight);
     document.body.innerHTML =
       '<div id="launch-backdrop" style="padding-top: 62px"></div>';
     html.classList.add('launch-ios');
@@ -167,6 +178,7 @@ describe('Loader and the iOS launch', () => {
   }
 
   afterEach(() => {
+    vi.restoreAllMocks();
     html.classList.remove('launch-ios', 'launch-leaving');
     document.getElementById('launch-backdrop')?.remove();
   });
@@ -194,5 +206,36 @@ describe('Loader and the iOS launch', () => {
     await nextFrame();
     await nextFrame();
     expect(leaving()).toBe(false);
+  });
+
+  // A spinner inside a screen that is otherwise up (a side panel, a dialog
+  // section) must not keep that screen invisible: only a loader that is the
+  // screen's content holds the launch.
+  it('does not hold for a loader inside a rendered screen', async () => {
+    const { FreshLoader, lib } = await setUp();
+    // A 320px side panel beside the page.
+    loaderBox(320, window.innerHeight);
+    render(
+      <main>
+        <h1>Documents</h1>
+        <aside>
+          <FreshLoader />
+        </aside>
+      </main>,
+    );
+    lib.launchOverlayRendered('default');
+    await nextFrame();
+    await nextFrame();
+    expect(leaving()).toBe(true);
+  });
+
+  it('does not hold for a loader in a short band', async () => {
+    const { FreshLoader, lib } = await setUp();
+    loaderBox(window.innerWidth, 300);
+    render(<FreshLoader />);
+    lib.launchOverlayRendered('default');
+    await nextFrame();
+    await nextFrame();
+    expect(leaving()).toBe(true);
   });
 });

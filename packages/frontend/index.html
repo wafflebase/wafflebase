@@ -267,9 +267,13 @@
         // screen crossfades in. A visually hidden status stands in for it,
         // the one "Loading" a screen reader hears, with #root hidden from
         // it meanwhile. The shell defines this marker before any page script
-        // runs. src/lib/launch-overlay.ts takes it from here.
+        // runs. src/lib/launch-overlay.ts takes it from here, keyed on the
+        // .launch-ios class this sets.
+        // `launchScreen` says the shell draws its launch screen behind the
+        // webview; an older iOS app does not, and this page deploys apart
+        // from it, so there the boot splash stays.
         var shell = window.__WAFFLEBASE_DESKTOP__;
-        if (shell && shell.platform === "ios") {
+        if (shell && shell.platform === "ios" && shell.launchScreen === true) {
           var root = document.getElementById("root");
           root.removeChild(splash);
           root.setAttribute("aria-hidden", "true");

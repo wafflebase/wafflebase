@@ -66,10 +66,10 @@ describe("index.html iOS launch", () => {
   const classes = document.documentElement.classList;
 
   /** Loads the body as the page would, with the shell's marker if any. */
-  function boot(platform?: string) {
+  function boot(platform?: string, launchScreen?: boolean) {
     document.body.innerHTML = body.replace(/<script[\s\S]*?<\/script>/g, "");
     const w = window as { __WAFFLEBASE_DESKTOP__?: unknown };
-    if (platform) w.__WAFFLEBASE_DESKTOP__ = { version: "0", platform };
+    if (platform) w.__WAFFLEBASE_DESKTOP__ = { version: "0", platform, launchScreen };
     else delete w.__WAFFLEBASE_DESKTOP__;
     new Function(script)();
     return { root: document.getElementById("root")! };
@@ -92,10 +92,21 @@ describe("index.html iOS launch", () => {
     classes.remove("launch-ios", "launch-leaving");
   });
 
-  it.each([undefined, "macos", "windows", "linux"])(
-    "leaves the boot splash as it is on %s",
-    (platform) => {
-      const { root } = boot(platform);
+  // An iOS shell from before the launch screen sat behind the webview has
+  // nothing to show through a see-through page; the frontend deploys apart
+  // from the app, so it keeps the boot splash there.
+  it.each([
+    [undefined, undefined],
+    ["macos", undefined],
+    ["windows", undefined],
+    ["linux", undefined],
+    ["ios", undefined],
+    ["ios", false],
+    ["macos", true],
+  ])(
+    "leaves the boot splash as it is on %s (launchScreen: %s)",
+    (platform, launchScreen) => {
+      const { root } = boot(platform, launchScreen);
       const splash = root.querySelector(".boot-splash")!;
       expect(splash).not.toBeNull();
       expect(splash.querySelector("svg")!.getAttribute("width")).toBe("40");
@@ -108,7 +119,7 @@ describe("index.html iOS launch", () => {
   );
 
   it("draws no logo on iOS: the splash goes and the page is see-through", () => {
-    const { root } = boot("ios");
+    const { root } = boot("ios", true);
     expect(root.children).toHaveLength(0);
     expect(document.querySelector("svg")).toBeNull();
     expect(classes.contains("launch-ios")).toBe(true);
@@ -121,7 +132,7 @@ describe("index.html iOS launch", () => {
   });
 
   it("leaves one status for a screen reader, with #root hidden from it", () => {
-    const { root } = boot("ios");
+    const { root } = boot("ios", true);
     expect(root.getAttribute("aria-hidden")).toBe("true");
     const statuses = document.querySelectorAll('[role="status"]');
     expect(statuses).toHaveLength(1);
@@ -131,7 +142,7 @@ describe("index.html iOS launch", () => {
   });
 
   it("adds the crossfade's backdrop, which is also the insets probe", () => {
-    boot("ios");
+    boot("ios", true);
     const backdrop = document.getElementById("launch-backdrop")!;
     expect(backdrop.classList.contains("launch-backdrop")).toBe(true);
     const css = rule(".launch-backdrop");
@@ -170,7 +181,7 @@ describe("index.html iOS launch", () => {
   describe("watchdog", () => {
     it("restores the boot splash when the bundle never takes over", () => {
       vi.useFakeTimers();
-      const { root } = boot("ios");
+      const { root } = boot("ios", true);
       vi.advanceTimersByTime(9_999);
       expect(classes.contains("launch-ios")).toBe(true);
       vi.advanceTimersByTime(1);
@@ -185,7 +196,7 @@ describe("index.html iOS launch", () => {
 
     it("leaves a rendered #root as it is", () => {
       vi.useFakeTimers();
-      const { root } = boot("ios");
+      const { root } = boot("ios", true);
       root.innerHTML = "<main>App</main>";
       vi.advanceTimersByTime(10_000);
       expect(classes.contains("launch-ios")).toBe(false);
@@ -194,7 +205,7 @@ describe("index.html iOS launch", () => {
 
     it("does not fight a crossfade already under way", () => {
       vi.useFakeTimers();
-      const { root } = boot("ios");
+      const { root } = boot("ios", true);
       classes.add("launch-leaving");
       vi.advanceTimersByTime(10_000);
       expect(classes.contains("launch-ios")).toBe(true);

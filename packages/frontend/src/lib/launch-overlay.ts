@@ -7,13 +7,25 @@
  * On iOS the inline script after `#root` in index.html removes the boot
  * splash, sets `.launch-ios` on `<html>` (clear background, `#root`
  * invisible and hidden from assistive tech) and adds a backdrop in the
- * page's background plus a visually hidden status. Everywhere else none of
- * that exists and every function here is a no-op, so browsers, the desktop
- * app and the PWA keep the boot splash and the `Loader`s as they are.
+ * page's background plus a visually hidden status. It does so only when the
+ * shell's marker says the launch screen is behind the webview
+ * (`launchScreen: true`): an older iOS app has nothing to show through, and
+ * the frontend deploys apart from it. Everywhere else none of that exists,
+ * the `.launch-ios` class this module keys on is never set, and every
+ * function here is a no-op, so browsers, the desktop app, the PWA and older
+ * iOS apps keep the boot splash and the `Loader`s as they are.
  *
  * The page is ready when it shows a screen that is not a loader:
  *
- * - every `Loader` holds the launch while mounted (`holdLaunchOverlay`);
+ * - a `Loader` that is the screen's content holds the launch while mounted
+ *   (`holdLaunchOverlay`). "The screen's content" is measured, not declared:
+ *   its box covers at least half the viewport on both axes. Route-level
+ *   loaders (Suspense fallbacks, a route's query, an editor's attach) fill
+ *   `#root` or the editor surface; a spinner in a side panel or a dialog
+ *   section is narrower or shorter, so the screen around it comes up. A
+ *   measure rather than a prop, so `Loader` stays one primitive rendered
+ *   bare and a new route-level loader holds without anyone marking it.
+ *   Layout runs at `opacity: 0`, so the box is real while `#root` is hidden;
  * - `LaunchOverlayRelease` reports the location React has rendered, since a
  *   redirect (`<Navigate>`) renders nothing while the router's transition
  *   loads the next route: no loader is mounted, but no screen is either;
@@ -151,8 +163,24 @@ function cancelWatchdog(): void {
   delete w[WATCHDOG];
 }
 
-/** Holds the launch while a `Loader` is mounted; returns the release. */
-export function holdLaunchOverlay(): () => void {
+/** The share of the viewport, on each axis, a loader must cover to hold. */
+const SCREEN_SHARE = 0.5;
+
+/**
+ * Holds the launch while a `Loader` that is the screen's content is
+ * mounted; returns the release, or nothing if this loader does not hold.
+ * Called from the loader's layout effect with its root element, which is
+ * measured only during the launch.
+ */
+export function holdLaunchOverlay(el: Element): (() => void) | undefined {
+  if (!active()) return undefined;
+  const box = el.getBoundingClientRect();
+  if (
+    box.width < window.innerWidth * SCREEN_SHARE ||
+    box.height < window.innerHeight * SCREEN_SHARE
+  ) {
+    return undefined;
+  }
   loaders++;
   return () => {
     loaders--;

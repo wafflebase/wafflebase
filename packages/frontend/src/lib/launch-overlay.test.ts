@@ -33,6 +33,13 @@ function setInset(on: boolean) {
 }
 
 const leaving = () => html.classList.contains("launch-leaving");
+
+/** A loader's root with the box it has on screen (jsdom has no layout). */
+function loaderEl(width = window.innerWidth, height = window.innerHeight) {
+  const el = document.createElement("div");
+  el.getBoundingClientRect = () => new DOMRect(0, 0, width, height);
+  return el;
+}
 const frame = () => vi.advanceTimersByTime(16);
 
 /** Starts the module with resolved insets (two frames with an inset). */
@@ -70,9 +77,9 @@ describe("iOS launch", () => {
     document.body.innerHTML = `<div id="root"></div>`;
     const m = await load();
     m.startLaunchOverlay();
-    const release = m.holdLaunchOverlay();
+    const release = m.holdLaunchOverlay(loaderEl());
     m.launchOverlayRendered("default");
-    release();
+    release?.();
     m.dismissLaunchOverlay();
     vi.runAllTimers();
     expect(document.body.innerHTML).toBe(`<div id="root"></div>`);
@@ -84,7 +91,7 @@ describe("iOS launch", () => {
       mountLaunch();
       const m = await started();
       // A loader came and went, but nothing has reported a rendered screen.
-      m.holdLaunchOverlay()();
+      m.holdLaunchOverlay(loaderEl())!();
       frame();
       expect(leaving()).toBe(false);
     });
@@ -92,7 +99,7 @@ describe("iOS launch", () => {
     it("crossfades two frames after the last loader unmounts", async () => {
       mountLaunch();
       const m = await started();
-      const release = m.holdLaunchOverlay();
+      const release = m.holdLaunchOverlay(loaderEl())!;
       m.launchOverlayRendered("default");
       frame();
       frame();
@@ -122,7 +129,7 @@ describe("iOS launch", () => {
     it("holds when a redirect moves the address bar after a frame", async () => {
       mountLaunch();
       const m = await started();
-      const release = m.holdLaunchOverlay();
+      const release = m.holdLaunchOverlay(loaderEl())!;
       m.launchOverlayRendered("default");
       release();
       frame();
@@ -143,10 +150,10 @@ describe("iOS launch", () => {
     it("holds while one loader hands over to the next", async () => {
       mountLaunch();
       const m = await started();
-      const first = m.holdLaunchOverlay();
+      const first = m.holdLaunchOverlay(loaderEl())!;
       m.launchOverlayRendered("default");
       first();
-      const second = m.holdLaunchOverlay();
+      const second = m.holdLaunchOverlay(loaderEl())!;
       frame();
       frame();
       expect(leaving()).toBe(false);
@@ -154,6 +161,30 @@ describe("iOS launch", () => {
       frame();
       frame();
       expect(leaving()).toBe(true);
+    });
+
+    // Only a loader that is the screen's content holds: at least half the
+    // viewport on both axes.
+    it.each([
+      ["a side panel", 320, 768],
+      ["a short band", 1024, 300],
+    ])("does not hold for a loader in %s", async (_, w, h) => {
+      mountLaunch();
+      const m = await started();
+      expect(m.holdLaunchOverlay(loaderEl(w, h))).toBeUndefined();
+      m.launchOverlayRendered("default");
+      frame();
+      frame();
+      expect(leaving()).toBe(true);
+    });
+
+    it("does not measure outside the launch", async () => {
+      document.body.innerHTML = `<div id="root"></div>`;
+      const m = await load();
+      const el = loaderEl();
+      const measure = vi.spyOn(el, "getBoundingClientRect");
+      expect(m.holdLaunchOverlay(el)).toBeUndefined();
+      expect(measure).not.toHaveBeenCalled();
     });
 
     // A `<Navigate>` renders nothing while the router's transition loads the
@@ -188,7 +219,7 @@ describe("iOS launch", () => {
     it("ends at the timeout whatever the app is doing", async () => {
       mountLaunch();
       const m = await started();
-      m.holdLaunchOverlay();
+      m.holdLaunchOverlay(loaderEl());
       vi.advanceTimersByTime(m.LAUNCH_OVERLAY_TIMEOUT_MS - 3 * 16 - 1);
       expect(leaving()).toBe(false);
       vi.advanceTimersByTime(1);

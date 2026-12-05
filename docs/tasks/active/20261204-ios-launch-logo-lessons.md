@@ -71,3 +71,15 @@
   One rejected on evidence: "`wait_until` can miss a notification". We
   only wake with `notify_waiters`, which tokio delivers to a `Notified`
   from creation (notify.rs:529). A test now pins that.
+- Round 3 (the bound): three blocking findings, all fixed after the round,
+  with no fourth round.
+  - An older iOS shell would show a blank load, because the frontend
+    deploys apart from the app. The marker now carries `launchScreen`, and
+    the frontend gates on it.
+  - Any inner Loader held the whole screen. Now only page-level Loaders
+    hold.
+  - offline.js's reveal logic is now executed in a VM test.
+
+  Lesson: a page that goes transparent relies on what the native layer
+  draws behind it. Gate it on a capability the shell declares, never on
+  the platform alone.

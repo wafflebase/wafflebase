@@ -42,12 +42,16 @@ answer. Everything that needs the Apple account is configuration, listed in
 ## Shared contract
 
 - **Shell marker.** The shell's init script defines
-  `window.__WAFFLEBASE_DESKTOP__ = Object.freeze({ version, platform })`;
-  `platform` is `"ios"`, `"macos"`, `"windows"` or `"linux"` (a compile-time
-  `PLATFORM` constant in `lib.rs`). The frontend shows iOS-only UI for
-  `platform === "ios"` (`ios-shell.ts`). Like `version`, it is a capability
-  flag, not an identity: a page that fakes it only gets links that lead
-  nowhere in a browser.
+  `window.__WAFFLEBASE_DESKTOP__ = Object.freeze({ version, platform,
+  launchScreen })`; `platform` is `"ios"`, `"macos"`, `"windows"` or
+  `"linux"` (a compile-time `PLATFORM` constant in `lib.rs`). The frontend
+  shows iOS-only UI for `platform === "ios"` (`ios-shell.ts`). Like
+  `version`, it is a capability flag, not an identity: a page that fakes it
+  only gets links that lead nowhere in a browser. `launchScreen: true`,
+  present only in iOS builds that keep the launch screen behind a clear
+  webview, is the capability the frontend checks before it loads
+  transparently over that launch screen; without it (an older shell, the
+  desktop) the frontend keeps its opaque boot splash.
 - **Push token hand-off (shell → frontend).** When the shell has an APNs
   device token and the main window is on the chosen server's frontend
   origin, it runs, in that page and again after every frontend page load:

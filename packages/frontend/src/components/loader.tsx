@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 import { WaffleLogo } from "@/components/waffle-logo";
 import { holdLaunchOverlay } from "@/lib/launch-overlay";
@@ -32,17 +32,21 @@ import { holdLaunchOverlay } from "@/lib/launch-overlay";
  * route's query, the editor's attach) reads as one uninterrupted wave.
  *
  * In the iOS app the page stays see-through over the native launch screen
- * while it loads, and every mounted loader holds it so: the first screen
- * that is not a loader crossfades in (`lib/launch-overlay.ts`). A layout effect, so a loader handing
+ * while it loads, and a loader that is the screen's content (at least half
+ * the viewport each way) holds it so; one inside a rendered screen, in a
+ * panel or a dialog, does not. The first screen that is not a loader
+ * crossfades in (`lib/launch-overlay.ts`). A layout effect, so a loader handing
  * over to the next in one commit never reads as a gap.
  *
  * The contract is pinned by `__tests__/loader.test.tsx`, because jsdom has no
  * layout engine and nothing else would catch the class going missing.
  */
 export const Loader = () => {
-  useLayoutEffect(holdLaunchOverlay, []);
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => holdLaunchOverlay(ref.current!), []);
   return (
     <div
+      ref={ref}
       className="flex flex-1 w-full flex-col items-center justify-center min-h-[300px]"
       role="status"
       aria-live="polite"

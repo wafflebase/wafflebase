@@ -100,11 +100,34 @@ const PLATFORM: &str = if cfg!(target_os = "ios") {
 /// flag, not an identity: the frontend uses it only to turn on its offline
 /// app shell here and not, for now, on the web (§10), and to offer what only
 /// the shell can do (on `"ios"`, the account menu's Change server…).
-fn desktop_marker_script(version: &str, platform: &str) -> String {
+///
+/// `launchScreen: true`, present only when `launch_screen`, says the shell
+/// keeps the launch screen behind a clear webview (`configure_ios_webview`),
+/// so a page that paints nothing while it loads shows the launch screen
+/// rather than a blank window. The frontend makes its first load transparent
+/// only then: an older iOS shell, without the field, gets its opaque splash.
+fn desktop_marker_script(version: &str, platform: &str, launch_screen: bool) -> String {
+    let launch_screen = if launch_screen {
+        ", launchScreen: true"
+    } else {
+        ""
+    };
     format!(
-        "Object.defineProperty(window, '__WAFFLEBASE_DESKTOP__', {{ value: Object.freeze({{ version: {version:?}, platform: {platform:?} }}) }});"
+        "Object.defineProperty(window, '__WAFFLEBASE_DESKTOP__', {{ value: Object.freeze({{ version: {version:?}, platform: {platform:?}{launch_screen} }}) }});"
     )
 }
+
+/// Whether this build keeps the launch screen behind a clear webview: iOS
+/// builds, where `configure_ios_webview` runs on every window. The marker is
+/// fixed when the window is built, before that runs, so it says what the
+/// build does, not what happened: if the storyboard cannot be loaded at run
+/// time (not in the bundle, no initial view), the webview is still clear over
+/// the `LaunchBackground` colour, and a transparent first load shows that
+/// plain background without the logo. Never blank or black, but no lockup:
+/// the price of a static flag, for a failure a test on the bundle's
+/// storyboard (`the_view_behind_the_webview_is_the_launch_storyboard`) keeps
+/// out of a release.
+const LAUNCH_SCREEN_BEHIND_WEBVIEW: bool = cfg!(target_os = "ios");
 
 /// Turns the page's new-window requests into navigations of its own window
 /// on iOS, where no new-window hook exists (see the script).
@@ -252,6 +275,7 @@ fn build_window<R: Runtime>(
         .initialization_script(desktop_marker_script(
             &app.package_info().version.to_string(),
             PLATFORM,
+            LAUNCH_SCREEN_BEHIND_WEBVIEW,
         ))
         .title("Wafflebase")
         .on_document_title_changed(|window, title| {
@@ -1243,10 +1267,19 @@ mod tests {
 
     #[test]
     fn the_desktop_marker_names_the_app_version_and_platform() {
-        let script = super::desktop_marker_script("0.6.18", "ios");
+        let script = super::desktop_marker_script("0.6.18", "ios", true);
         assert!(script.contains("__WAFFLEBASE_DESKTOP__"), "{script}");
         assert!(script.contains("version: \"0.6.18\""), "{script}");
         assert!(script.contains("platform: \"ios\""), "{script}");
+        assert!(script.contains("launchScreen: true"), "{script}");
+        // Without the launch screen behind the webview the field is absent,
+        // so the frontend keeps its own opaque splash.
+        let script = super::desktop_marker_script("0.6.18", "macos", false);
+        assert!(!script.contains("launchScreen"), "{script}");
+        assert!(script.ends_with("}) });"), "{script}");
+        // Only iOS builds put the launch screen behind the webview
+        // (`configure_ios_webview`).
+        assert_eq!(super::LAUNCH_SCREEN_BEHIND_WEBVIEW, cfg!(target_os = "ios"));
         // The frontend keys iOS-only UI off `platform === "ios"`, and the
         // contract names exactly these four.
         assert!(["ios", "macos", "windows", "linux"].contains(&super::PLATFORM));
