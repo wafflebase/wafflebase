@@ -75,7 +75,7 @@ describe('PreviewCursors', () => {
   const overlay = () =>
     preview.el.querySelector('[data-role="note-preview-cursors"]');
 
-  it('draws a bar and a name label on the peer\'s block', () => {
+  it("draws a bar and a name label on the peer's block", () => {
     cursors.setPeers([peer({ line: 2, fromLine: 2, toLine: 2 })]);
 
     const bar = overlay()?.querySelector('.note-preview-cursor-bar');
@@ -92,25 +92,39 @@ describe('PreviewCursors', () => {
     cursors.setPeers([peer({ line: 4, fromLine: 0, toLine: 4 })]);
 
     // Heading + both paragraphs — three top-level blocks in the range.
-    expect(overlay()?.querySelectorAll('.note-preview-cursor-tint')).toHaveLength(3);
+    expect(
+      overlay()?.querySelectorAll('.note-preview-cursor-tint'),
+    ).toHaveLength(3);
 
     cursors.setPeers([peer({ line: 2, fromLine: 2, toLine: 2 })]);
-    expect(overlay()?.querySelectorAll('.note-preview-cursor-tint')).toHaveLength(0);
+    expect(
+      overlay()?.querySelectorAll('.note-preview-cursor-tint'),
+    ).toHaveLength(0);
   });
 
   it('stacks at most three labels on one block, then an overflow chip', () => {
     cursors.setPeers(
       ['a', 'b', 'c', 'd', 'e'].map((id) =>
-        peer({ clientID: id, name: id.toUpperCase(), line: 2, fromLine: 2, toLine: 2 }),
+        peer({
+          clientID: id,
+          name: id.toUpperCase(),
+          line: 2,
+          fromLine: 2,
+          toLine: 2,
+        }),
       ),
     );
 
-    expect(overlay()?.querySelectorAll('.note-preview-cursor-label')).toHaveLength(3);
+    expect(
+      overlay()?.querySelectorAll('.note-preview-cursor-label'),
+    ).toHaveLength(3);
     expect(
       overlay()?.querySelector('.note-preview-cursor-overflow')?.textContent,
     ).toBe('+2');
     // One bar for the block, not one per peer.
-    expect(overlay()?.querySelectorAll('.note-preview-cursor-bar')).toHaveLength(1);
+    expect(
+      overlay()?.querySelectorAll('.note-preview-cursor-bar'),
+    ).toHaveLength(1);
   });
 
   it('refuses a color that is not recognizably one', () => {
@@ -131,7 +145,9 @@ describe('PreviewCursors', () => {
     expect(overlay()).toBeNull();
 
     cursors.setEnabled(true);
-    expect(overlay()?.querySelectorAll('.note-preview-cursor-bar')).toHaveLength(1);
+    expect(
+      overlay()?.querySelectorAll('.note-preview-cursor-bar'),
+    ).toHaveLength(1);
   });
 
   it('re-attaches the overlay after the preview re-renders', () => {
@@ -140,7 +156,9 @@ describe('PreviewCursors', () => {
     expect(overlay()).toBeNull(); // innerHTML replacement detached it
 
     cursors.refresh();
-    expect(overlay()?.querySelectorAll('.note-preview-cursor-bar')).toHaveLength(1);
+    expect(
+      overlay()?.querySelectorAll('.note-preview-cursor-bar'),
+    ).toHaveLength(1);
   });
 
   it('follows a peer only when their block is in the preview', () => {
@@ -162,6 +180,8 @@ describe('PreviewCursors', () => {
   it('marks the preceding block for a caret on a blank line', () => {
     // Line 3 is the blank between the two paragraphs and renders to nothing.
     cursors.setPeers([peer({ line: 3, fromLine: 3, toLine: 3 })]);
-    expect(overlay()?.querySelectorAll('.note-preview-cursor-bar')).toHaveLength(1);
+    expect(
+      overlay()?.querySelectorAll('.note-preview-cursor-bar'),
+    ).toHaveLength(1);
   });
 });

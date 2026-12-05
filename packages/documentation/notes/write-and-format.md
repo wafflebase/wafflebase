@@ -116,6 +116,14 @@ A column left of the line numbers names the person who last edited each line. A 
 Every editor's display name is saved with the text they type, whether or not anyone turns on **Show authors**. Anyone who can open the note, including a viewer share link, can see these names. Names are self-reported, so treat them as a hint, not proof.
 :::
 
+## See where people are in the preview
+
+In **Split** and **Preview**, each person editing the note is marked beside the block their cursor is in: a colored bar in the left margin and their name. What someone has selected is tinted in their color. When more than three people are on one block, the first three are named and the rest count as **+N**.
+
+Click a collaborator's avatar at the top right to scroll the preview to where they are — the quickest way to follow along when someone is presenting the note.
+
+To read the note without the markers, click **Editor settings** and clear **Show cursors**. It is on until you turn it off, and the choice is remembered in this browser.
+
 ## Use Vim keys
 
 1. Click **Editor settings**.
@@ -123,7 +131,7 @@ Every editor's display name is saved with the text they type, whether or not any
 
 In Vim mode, `Escape` belongs to Vim. On Windows and Linux the formatting shortcuts are turned off so Vim keeps its own `Ctrl` keys. On a Mac they still work. See [Keyboard shortcuts](/notes/keyboard-shortcuts).
 
-Your layout, **Show authors**, and keyboard choices are remembered in this browser. Changes you make while viewing a note through a share link are not saved.
+Your layout, **Show authors**, **Show cursors**, and keyboard choices are remembered in this browser. Changes you make while viewing a note through a share link are not saved.
 
 ## Format on a phone
 

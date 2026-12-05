@@ -166,7 +166,11 @@ export class PreviewCursors {
       if (!Number.isInteger(from) || from < 0) continue;
       const rawTo = el.getAttribute(BLOCK_END_LINE_ATTR);
       const to = rawTo === null ? from : Number(rawTo);
-      boxes.push({ from, to: Number.isInteger(to) && to >= from ? to : from, el });
+      boxes.push({
+        from,
+        to: Number.isInteger(to) && to >= from ? to : from,
+        el,
+      });
     }
     return boxes;
   }
