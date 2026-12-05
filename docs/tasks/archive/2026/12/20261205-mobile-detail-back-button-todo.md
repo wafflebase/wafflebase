@@ -27,7 +27,7 @@ sidebar toggle. Inside a document the sidebar was mostly opened to leave it.
 - [x] `pnpm verify:fast`
 - [x] Before → After at 393×659
 - [x] /self-review (3 rounds; see lessons)
-- [ ] PR
+- [x] PR #1255
 
 ## Review
 
