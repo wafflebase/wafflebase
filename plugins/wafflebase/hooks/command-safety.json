@@ -1,5 +1,5 @@
 {
-  "cliVersion": "0.6.22",
+  "cliVersion": "0.6.23",
   "root": {
     "valueOptions": [
       "--api-key",
