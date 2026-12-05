@@ -78,9 +78,12 @@ describe('PreviewCursors', () => {
   it("draws a bar and a name label on the peer's block", () => {
     cursors.setPeers([peer({ line: 2, fromLine: 2, toLine: 2 })]);
 
-    const bar = overlay()?.querySelector('.note-preview-cursor-bar');
+    const bar = overlay()?.querySelector(
+      '.note-preview-cursor-bar',
+    ) as HTMLElement;
     const label = overlay()?.querySelector('.note-preview-cursor-label');
-    expect(bar).toBeTruthy();
+    // On the first paragraph (source line 2) — not merely somewhere.
+    expect(bar.dataset.cursorLine).toBe('2');
     expect(label?.textContent).toBe('Alice');
     // The peer's own color, normalized to `rgb()` by the CSS parser.
     expect((bar as HTMLElement).style.backgroundColor).toBe(
@@ -129,14 +132,42 @@ describe('PreviewCursors', () => {
 
   it('refuses a color that is not recognizably one', () => {
     cursors.setPeers([
-      peer({ color: 'red; position: fixed', line: 2, fromLine: 2, toLine: 2 }),
+      peer({ color: 'red; position: fixed', line: 0, fromLine: 0, toLine: 4 }),
     ]);
 
     const bar = overlay()?.querySelector(
       '.note-preview-cursor-bar',
     ) as HTMLElement;
-    // Replaced with the neutral fallback rather than rendered.
+    const label = overlay()?.querySelector(
+      '.note-preview-cursor-label',
+    ) as HTMLElement;
+    const tint = overlay()?.querySelector(
+      '.note-preview-cursor-tint',
+    ) as HTMLElement;
+    // Replaced with the neutral fallback rather than rendered — asserted as
+    // the fallback's own value, not merely as "the declaration list did not
+    // grow": dropping the sanitizer would leave these empty (the CSS parser
+    // refuses the malformed value) and the markers invisible, which an
+    // assertion about the absence of `fixed` would have called a pass.
+    const fallback = 'rgb(156, 163, 175)'; // FALLBACK_PEER_COLOR, #9ca3af
+    expect(bar.style.backgroundColor).toBe(fallback);
+    expect(label.style.backgroundColor).toBe(fallback);
+    expect(tint.style.backgroundColor).toBe(fallback);
     expect(bar.getAttribute('style')).not.toContain('fixed');
+  });
+
+  it('strips the invisible characters out of a peer name', () => {
+    // A right-to-left override and a zero-width joiner: a forged name reads as
+    // somebody else's, and a label is the second surface that renders one.
+    cursors.setPeers([
+      peer({ name: 'A\u202Elice\u200D', line: 2, fromLine: 2, toLine: 2 }),
+    ]);
+
+    const label = overlay()?.querySelector(
+      '.note-preview-cursor-label',
+    ) as HTMLElement;
+    expect(label.textContent).toBe('Alice');
+    expect(label.title).toBe('Alice');
   });
 
   it('removes every marker while disabled and restores them after', () => {
@@ -180,8 +211,11 @@ describe('PreviewCursors', () => {
   it('marks the preceding block for a caret on a blank line', () => {
     // Line 3 is the blank between the two paragraphs and renders to nothing.
     cursors.setPeers([peer({ line: 3, fromLine: 3, toLine: 3 })]);
-    expect(
-      overlay()?.querySelectorAll('.note-preview-cursor-bar'),
-    ).toHaveLength(1);
+    const bars = overlay()?.querySelectorAll<HTMLElement>(
+      '.note-preview-cursor-bar',
+    );
+    expect(bars).toHaveLength(1);
+    // The paragraph it follows (line 2), not the one after it.
+    expect(bars?.[0].dataset.cursorLine).toBe('2');
   });
 });

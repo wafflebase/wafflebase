@@ -259,6 +259,27 @@ describe("SharedNotesLayout for an editor-role visitor", () => {
       "false",
     );
   });
+
+  // The toolbar renders "Show cursors" on every mount, this one included, and
+  // its handler is a required prop: a mount that forgot to pass one shows the
+  // item unchecked while the markers are on, and throws when it is clicked.
+  //
+  // Still reproduces: this layout passes neither `showCursors` nor
+  // `onShowCursorsChange` to `NotesToolbar`, so the item is uncontrolled here
+  // and its handler is `undefined`. Kept running as `it.fails` — the fix is a
+  // change to `shared-notes-layout.tsx`, which is outside this PR's diff.
+  it.fails("applies a show-cursors change without persisting it", async () => {
+    const user = userEvent.setup();
+    await renderLayout("editor");
+    expect(viewProps.current.showCursors).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: "Editor settings" }));
+    await user.click(
+      screen.getByRole("menuitemcheckbox", { name: "Show cursors" }),
+    );
+    expect(viewProps.current.showCursors).toBe(false);
+    expect(window.localStorage.getItem("wafflebase:notes:showCursors")).toBeNull();
+  });
 });
 
 describe("SharedNotesLayout for a viewer-role visitor", () => {

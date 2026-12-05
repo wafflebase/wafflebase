@@ -92,10 +92,16 @@ function renderToolbar(
     mode = "edit",
     keymap = "default",
     onKeymapChange = vi.fn(),
+    showCursors = true,
+    onShowCursorsChange = vi.fn(),
+    readOnly = false,
   }: {
     mode?: NoteViewMode;
     keymap?: NoteKeymap;
     onKeymapChange?: (k: NoteKeymap) => void;
+    showCursors?: boolean;
+    onShowCursorsChange?: (show: boolean) => void;
+    readOnly?: boolean;
   } = {},
 ) {
   render(
@@ -107,11 +113,14 @@ function renderToolbar(
         onKeymapChange={onKeymapChange}
         showAuthors={false}
         onShowAuthorsChange={vi.fn()}
+        showCursors={showCursors}
+        onShowCursorsChange={onShowCursorsChange}
         editor={editor}
+        readOnly={readOnly}
       />
     </TooltipProvider>,
   );
-  return { onModeChange };
+  return { onModeChange, onShowCursorsChange };
 }
 
 /** The toolbar strip itself, excluding anything Radix portals out of it. */
@@ -255,6 +264,43 @@ describe("NotesToolbar on a desktop viewport", () => {
     );
     await user.click(screen.getByRole("menuitemcheckbox", { name: "Vim" }));
     expect(onKeymapChange).toHaveBeenCalledWith("vim");
+  });
+
+  // The preview's presence layer, checked by default and turned off from the
+  // same menu. Rendered on a read-only mount too — a viewer is exactly who is
+  // watching someone present — so both mounts of this toolbar have to hand it
+  // a handler.
+  it("turns the preview's participant cursors off from the settings menu", async () => {
+    const user = userEvent.setup();
+    const onShowCursorsChange = vi.fn();
+    renderToolbar(stubEditor(), vi.fn(), { onShowCursorsChange });
+
+    await user.click(
+      within(strip()).getByRole("button", { name: "Editor settings" }),
+    );
+    const item = screen.getByRole("menuitemcheckbox", { name: "Show cursors" });
+    expect(item.getAttribute("aria-checked")).toBe("true");
+    await user.click(item);
+    expect(onShowCursorsChange).toHaveBeenCalledWith(false);
+  });
+
+  it("offers the cursors toggle on a read-only mount as well", async () => {
+    const user = userEvent.setup();
+    const onShowCursorsChange = vi.fn();
+    renderToolbar(stubEditor(), vi.fn(), {
+      readOnly: true,
+      mode: "view",
+      showCursors: false,
+      onShowCursorsChange,
+    });
+
+    await user.click(
+      within(strip()).getByRole("button", { name: "Editor settings" }),
+    );
+    await user.click(
+      screen.getByRole("menuitemcheckbox", { name: "Show cursors" }),
+    );
+    expect(onShowCursorsChange).toHaveBeenCalledWith(true);
   });
 });
 

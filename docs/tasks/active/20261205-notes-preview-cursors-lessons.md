@@ -13,3 +13,7 @@
 - `markdown-it` `token.map` is `[startLine, endLineExclusive]` (0-based) and
   is only set on block tokens, so the source-line tagging rule has to skip
   tokens without a map rather than assume line 0.
+- A note has **two** mount sites: `notes-detail.tsx` and the share-link
+  `shared-notes-layout.tsx`. `NotesToolbar` is rendered by both, so a new
+  required prop on it has to be threaded through both — and `packages/frontend`
+  runs no `tsc`, so only a test catches a mount that was missed.

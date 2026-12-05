@@ -237,6 +237,11 @@ export class PreviewCursors {
 
     const bar = doc.createElement('div');
     bar.className = 'note-preview-cursor-bar';
+    // Which block the marker resolved to. Not `data-source-line`: that is the
+    // attribute `blocks()` scans for, and an overlay child carrying it would
+    // read back as a block of its own. Geometry is unobservable in jsdom, so
+    // this is also how the tests pin a marker to a block.
+    bar.dataset.cursorLine = String(block.from);
     Object.assign(bar.style, {
       position: 'absolute',
       top: `${top}px`,
@@ -314,6 +319,7 @@ export class PreviewCursors {
     for (const block of spanned) {
       const tint = this.root.ownerDocument.createElement('div');
       tint.className = 'note-preview-cursor-tint';
+      tint.dataset.cursorLine = String(block.from);
       Object.assign(tint.style, {
         position: 'absolute',
         top: `${block.el.offsetTop}px`,
