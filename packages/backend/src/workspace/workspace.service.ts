@@ -12,6 +12,7 @@ import {
   joinDefaultChannel,
 } from '../chat/default-channel';
 import { PrismaService } from '../database/prisma.service';
+import { SampleSeedService } from '../sample/sample-seed.service';
 import { NotificationService } from '../notification/notification.service';
 import { WebhookEventService } from '../webhook/webhook-event.service';
 import { removeMemberInTx } from './member-teardown';
@@ -41,11 +42,12 @@ export class WorkspaceService {
     private prisma: PrismaService,
     private readonly notifications: NotificationService,
     private readonly webhookEvents: WebhookEventService,
+    private readonly samples: SampleSeedService,
   ) {}
 
   async create(userId: number, data: { name: string }) {
     const slug = await this.generateUniqueSlug(data.name);
-    return this.prisma.$transaction(async (tx) => {
+    const created = await this.prisma.$transaction(async (tx) => {
       const workspace = await tx.workspace.create({
         data: { name: data.name, slug },
       });
@@ -65,6 +67,15 @@ export class WorkspaceService {
       });
       return workspace;
     });
+    // After commit: the sample writes a Yorkie document, which no Prisma
+    // transaction can hold. Never throws (docs/design/onboarding.md).
+    try {
+      await this.samples.seedWelcome(created.id);
+    } catch (error) {
+      // `seedWelcome` swallows its own errors; this is the second wall.
+      this.logger.warn(`welcome sample seed threw: ${String(error)}`);
+    }
+    return created;
   }
 
   async findAllByUser(userId: number) {

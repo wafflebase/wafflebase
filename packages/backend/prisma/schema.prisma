@@ -185,9 +185,14 @@ model Document {
   // `LIVE_DOCUMENT` / `DocumentService`, see docs/design/document-trash.md.
   // Restoring clears it; a permanent delete removes the row.
   deletedAt DateTime?
+  /// Set on a document Wafflebase seeded as a sample ("welcome"); null for
+  /// everything people create. Unique per workspace: the seed's idempotency
+  /// key. See docs/design/onboarding.md.
+  sampleKey String?
 
   @@index([workspaceId, folderId])
   @@index([workspaceId, deletedAt])
+  @@unique([workspaceId, sampleKey])
 }
 
 model Folder {

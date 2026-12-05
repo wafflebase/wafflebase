@@ -10,6 +10,10 @@ import { NotificationService } from '../notification/notification.service';
 import { MEMBER_USER_SELECT, WorkspaceService } from './workspace.service';
 import { CHAT_NOTIFY_CHANNEL, memPayload } from '../chat/chat-bus';
 import type { WebhookEventService } from '../webhook/webhook-event.service';
+import type { SampleSeedService } from '../sample/sample-seed.service';
+
+/** A `SampleSeedService.seedWelcome` double that seeds nothing. */
+const seedWelcomeNoop = () => jest.fn().mockResolvedValue(undefined);
 
 function createMockPrisma() {
   const prisma = {
@@ -96,6 +100,7 @@ describe('WorkspaceService', () => {
       prisma as unknown as PrismaService,
       notifications as unknown as NotificationService,
       { enabled: true, emitMemberEvent } as unknown as WebhookEventService,
+      { seedWelcome: seedWelcomeNoop() } as unknown as SampleSeedService,
     );
   });
 
@@ -475,7 +480,7 @@ describe('WorkspaceService', () => {
     // chat.md § Bot Members: a bot is managed by its owner, so it cannot
     // outlive the owner's membership. Left behind, its paired hosts would
     // keep a read/write key into a workspace the owner no longer belongs to.
-    it("removes the bots the removed member owns in this workspace", async () => {
+    it('removes the bots the removed member owns in this workspace', async () => {
       const wid = '11111111-1111-1111-1111-111111111111';
       prisma.workspaceMember.findUnique
         .mockResolvedValueOnce({ role: 'owner' }) // assertOwner
@@ -579,8 +584,8 @@ describe('WorkspaceService', () => {
         },
         select: { id: true },
       });
-      const payloads = (prisma.$executeRaw.mock.calls as unknown[][]).map(
-        (c) => c.slice(1),
+      const payloads = (prisma.$executeRaw.mock.calls as unknown[][]).map((c) =>
+        c.slice(1),
       );
       expect(payloads).toEqual([[CHAT_NOTIFY_CHANNEL, memPayload('pub')]]);
     });
@@ -1064,6 +1069,7 @@ describe('WorkspaceService webhook events', () => {
         createMemberJoined: jest.fn().mockResolvedValue({ created: 0 }),
       } as unknown as NotificationService,
       { enabled: true, emitMemberEvent } as unknown as WebhookEventService,
+      { seedWelcome: seedWelcomeNoop() } as unknown as SampleSeedService,
     );
   });
 
@@ -1172,5 +1178,88 @@ describe('WorkspaceService webhook events', () => {
 
     expect(prisma.webhook.updateMany).not.toHaveBeenCalled();
     expect(prisma.webhookDelivery.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The sample welcome note (docs/design/onboarding.md § 2) is seeded after the
+ * workspace-creating transaction commits, and never fails the create.
+ */
+describe('WorkspaceService.create sample seeding', () => {
+  const WS = '11111111-1111-1111-1111-111111111111';
+  let prisma: ReturnType<typeof createMockPrisma>;
+
+  function serviceWith(seedWelcome: jest.Mock) {
+    return new WorkspaceService(
+      prisma as unknown as PrismaService,
+      {
+        createMemberJoined: jest.fn().mockResolvedValue({ created: 0 }),
+      } as unknown as NotificationService,
+      {
+        enabled: false,
+        emitMemberEvent: jest.fn().mockResolvedValue(undefined),
+      } as unknown as WebhookEventService,
+      { seedWelcome } as unknown as SampleSeedService,
+    );
+  }
+
+  beforeEach(() => {
+    prisma = createMockPrisma();
+    prisma.workspace.findUnique.mockResolvedValue(null);
+    prisma.workspace.create.mockResolvedValue({ id: WS, name: 'W', slug: 'w' });
+    prisma.workspaceMember.create.mockResolvedValue({});
+  });
+
+  it('seeds the new workspace after the transaction resolves', async () => {
+    let inTransaction = false;
+    prisma.$transaction.mockImplementation(
+      async (fn: (tx: unknown) => Promise<unknown>) => {
+        inTransaction = true;
+        try {
+          return await fn(prisma);
+        } finally {
+          inTransaction = false;
+        }
+      },
+    );
+    let seededInTransaction: boolean | undefined;
+    const seedWelcome = jest.fn().mockImplementation(() => {
+      seededInTransaction = inTransaction;
+      return Promise.resolve();
+    });
+
+    await serviceWith(seedWelcome).create(1, { name: 'W' });
+
+    expect(seedWelcome).toHaveBeenCalledTimes(1);
+    expect(seedWelcome).toHaveBeenCalledWith(WS);
+    expect(seededInTransaction).toBe(false);
+  });
+
+  it('does not seed when the transaction fails', async () => {
+    prisma.workspace.create.mockRejectedValue(new Error('database is down'));
+    const seedWelcome = jest.fn().mockResolvedValue(undefined);
+
+    await expect(
+      serviceWith(seedWelcome).create(1, { name: 'W' }),
+    ).rejects.toThrow('database is down');
+    expect(seedWelcome).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['rejects', () => Promise.reject(new Error('yorkie is down'))],
+    [
+      'throws',
+      () => {
+        throw new Error('yorkie is down');
+      },
+    ],
+  ])('still creates the workspace when the seeder %s', async (_label, impl) => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const seedWelcome = jest.fn().mockImplementation(impl);
+
+    const workspace = await serviceWith(seedWelcome).create(1, { name: 'W' });
+
+    expect(workspace).toEqual({ id: WS, name: 'W', slug: 'w' });
+    jest.restoreAllMocks();
   });
 });

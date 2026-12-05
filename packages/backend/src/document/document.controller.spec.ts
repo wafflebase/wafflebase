@@ -822,3 +822,116 @@ describe('DocumentController.copyDocument', () => {
     expect(copyService.copy).toHaveBeenCalledWith(source, MEMBER);
   });
 });
+
+describe('DocumentController.removeSamples', () => {
+  const WS = '11111111-1111-1111-1111-111111111111';
+  type Row = {
+    id: string;
+    workspaceId: string;
+    sampleKey: string | null;
+    deletedAt: Date | null;
+  };
+
+  function makeController(role: 'owner' | 'member' | null, rows: Row[]) {
+    const documentService = {
+      // Live-only, like the real `DocumentService.documents`.
+      documents: jest.fn(
+        ({
+          where,
+        }: {
+          where: { workspaceId: string; sampleKey: { not: null } };
+        }) =>
+          Promise.resolve(
+            rows.filter(
+              (r) =>
+                r.workspaceId === where.workspaceId &&
+                r.sampleKey !== null &&
+                r.deletedAt === null,
+            ),
+          ),
+      ),
+      trashDocuments: jest.fn((ids: string[]) => {
+        let count = 0;
+        for (const row of rows) {
+          if (ids.includes(row.id) && row.deletedAt === null) {
+            row.deletedAt = new Date();
+            count++;
+          }
+        }
+        return Promise.resolve(count);
+      }),
+    };
+    const workspaceService = {
+      resolveId: jest.fn((idOrSlug: string) =>
+        Promise.resolve(idOrSlug === 'ada-s-workspace' ? WS : idOrSlug),
+      ),
+      assertMember: jest.fn(() =>
+        role
+          ? Promise.resolve({ role })
+          : Promise.reject(
+              new ForbiddenException('Not a member of this workspace'),
+            ),
+      ),
+    };
+    const ctrl = new DocumentController(
+      documentService as never,
+      { copy: jest.fn() } as never,
+      workspaceService as never,
+      { getSummaries: jest.fn() } as never,
+      { getObject: jest.fn() } as never,
+      { assertSameWorkspace: jest.fn() } as never,
+    );
+    return { ctrl, documentService };
+  }
+
+  const rows = (): Row[] => [
+    { id: 'welcome', workspaceId: WS, sampleKey: 'welcome', deletedAt: null },
+    { id: 'mine', workspaceId: WS, sampleKey: null, deletedAt: null },
+    { id: 'other', workspaceId: 'ws-2', sampleKey: 'welcome', deletedAt: null },
+  ];
+
+  it('lets the owner trash the samples and nothing else', async () => {
+    const data = rows();
+    const { ctrl, documentService } = makeController('owner', data);
+
+    await expect(ctrl.removeSamples('ada-s-workspace', req)).resolves.toEqual({
+      removed: 1,
+    });
+
+    expect(documentService.documents).toHaveBeenCalledWith({
+      where: { workspaceId: WS, sampleKey: { not: null } },
+    });
+    expect(documentService.trashDocuments).toHaveBeenCalledWith(['welcome'], 1);
+    expect(data.map((r) => [r.id, r.deletedAt !== null])).toEqual([
+      ['welcome', true],
+      ['mine', false],
+      ['other', false],
+    ]);
+  });
+
+  it('is idempotent: a second call removes nothing', async () => {
+    const { ctrl } = makeController('owner', rows());
+
+    await ctrl.removeSamples(WS, req);
+    await expect(ctrl.removeSamples(WS, req)).resolves.toEqual({ removed: 0 });
+  });
+
+  it('refuses a plain member with 403', async () => {
+    const { ctrl, documentService } = makeController('member', rows());
+
+    await expect(ctrl.removeSamples(WS, req)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(documentService.trashDocuments).not.toHaveBeenCalled();
+  });
+
+  it('answers a non-member with 404', async () => {
+    const { ctrl, documentService } = makeController(null, rows());
+
+    await expect(ctrl.removeSamples(WS, req)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(documentService.documents).not.toHaveBeenCalled();
+    expect(documentService.trashDocuments).not.toHaveBeenCalled();
+  });
+});

@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import {
   BotSignInRefusedError,
@@ -5,6 +6,7 @@ import {
   UserService,
 } from './user.service';
 import type { WebhookEventService } from '../webhook/webhook-event.service';
+import type { SampleSeedService } from '../sample/sample-seed.service';
 
 /** A `WebhookEventService` double; `emitMemberEvent` records each join. */
 function fakeEvents(enabled = false) {
@@ -16,6 +18,18 @@ function fakeEvents(enabled = false) {
 }
 
 const noEvents = () => fakeEvents().events;
+
+/** A `SampleSeedService` double; `seedWelcome` records each seed. */
+function fakeSamples(
+  seedWelcome: jest.Mock = jest.fn().mockResolvedValue(undefined),
+) {
+  return {
+    samples: { seedWelcome } as unknown as SampleSeedService,
+    seedWelcome,
+  };
+}
+
+const noSamples = () => fakeSamples().samples;
 
 /**
  * Enough of Prisma to exercise sign-up: unique indexes on `User.email` and
@@ -92,6 +106,12 @@ function makePrisma() {
         return Promise.resolve(data);
       },
     },
+    // `createDefaultChannel` may post into the new channel (the onboarding
+    // welcome message, docs/design/onboarding.md § 1).
+    chatMessage: {
+      create: ({ data }: { data: Record<string, unknown> }) =>
+        Promise.resolve(data),
+    },
     $transaction: async (cb: (tx: unknown) => Promise<unknown>) => {
       const snapshot = {
         users: [...users],
@@ -125,7 +145,10 @@ function makePrisma() {
 describe('UserService.findOrCreateUser', () => {
   function service() {
     const prisma = makePrisma();
-    return { service: new UserService(prisma.client, noEvents()), ...prisma };
+    return {
+      service: new UserService(prisma.client, noEvents(), noSamples()),
+      ...prisma,
+    };
   }
 
   const google = (username: string, email: string) => ({
@@ -443,6 +466,7 @@ describe('UserService.claimGithubWorkspaces', () => {
     const claimed = await new UserService(
       client,
       noEvents(),
+      noSamples(),
     ).claimGithubWorkspaces(5, '7');
 
     expect(claimed).toBe(2);
@@ -460,7 +484,11 @@ describe('UserService.claimGithubWorkspaces', () => {
     const claims = [{ id: 'c1', workspaceId: 'w1', githubId: '7' }];
     const { client, joins } = makeClaimPrisma(claims, []);
 
-    await new UserService(client, noEvents()).claimGithubWorkspaces(5, '7');
+    await new UserService(
+      client,
+      noEvents(),
+      noSamples(),
+    ).claimGithubWorkspaces(5, '7');
 
     expect(joins).toEqual([{ channelId: 'general-w1', userId: 5 }]);
   });
@@ -468,7 +496,7 @@ describe('UserService.claimGithubWorkspaces', () => {
   it('does not claim a workspace twice', async () => {
     const claims = [{ id: 'c1', workspaceId: 'w1', githubId: '7' }];
     const { client, members } = makeClaimPrisma(claims, []);
-    const service = new UserService(client, noEvents());
+    const service = new UserService(client, noEvents(), noSamples());
 
     expect(await service.claimGithubWorkspaces(5, '7')).toBe(1);
     expect(await service.claimGithubWorkspaces(5, '7')).toBe(0);
@@ -499,7 +527,11 @@ describe('UserService.claimGithubWorkspaces', () => {
     };
 
     expect(
-      await new UserService(client, noEvents()).claimGithubWorkspaces(5, '7'),
+      await new UserService(
+        client,
+        noEvents(),
+        noSamples(),
+      ).claimGithubWorkspaces(5, '7'),
     ).toBe(0);
     expect(members).toEqual([]);
     expect(claims[0]).toMatchObject({ claimedBy: 9 });
@@ -511,7 +543,11 @@ describe('UserService.claimGithubWorkspaces', () => {
     const { client, members } = makeClaimPrisma(claims, []);
     members.push({ workspaceId: 'w1', userId: 5, role: 'member' });
 
-    await new UserService(client, noEvents()).claimGithubWorkspaces(5, '7');
+    await new UserService(
+      client,
+      noEvents(),
+      noSamples(),
+    ).claimGithubWorkspaces(5, '7');
 
     expect(members).toEqual([{ workspaceId: 'w1', userId: 5, role: 'owner' }]);
   });
@@ -526,7 +562,11 @@ describe('UserService member.joined webhook events', () => {
   it('emits for the owner membership sign-up creates', async () => {
     const prisma = makePrisma();
     const { events, emitMemberEvent } = fakeEvents(true);
-    const user = await new UserService(prisma.client, events).findOrCreateUser({
+    const user = await new UserService(
+      prisma.client,
+      events,
+      noSamples(),
+    ).findOrCreateUser({
       authProvider: 'google',
       username: 'ada',
       email: 'ada@example.com',
@@ -550,7 +590,10 @@ describe('UserService member.joined webhook events', () => {
     members.push({ workspaceId: 'w2', userId: 5, role: 'member' });
     const { events, emitMemberEvent } = fakeEvents(true);
 
-    await new UserService(client, events).claimGithubWorkspaces(5, '7');
+    await new UserService(client, events, noSamples()).claimGithubWorkspaces(
+      5,
+      '7',
+    );
 
     expect(emitMemberEvent).toHaveBeenCalledTimes(1);
     expect(emitMemberEvent).toHaveBeenCalledWith(expect.anything(), {
@@ -560,5 +603,90 @@ describe('UserService member.joined webhook events', () => {
       userId: 5,
       role: 'owner',
     });
+  });
+});
+
+/**
+ * The sample welcome note (docs/design/onboarding.md § 2) is seeded after the
+ * sign-up transaction commits — Yorkie cannot join a Prisma transaction — and
+ * nothing it does can fail the sign-in.
+ */
+describe('UserService sample seeding', () => {
+  const login = {
+    authProvider: 'google',
+    username: 'ada',
+    email: 'ada@example.com',
+  };
+
+  it('seeds the new workspace after the transaction commits', async () => {
+    const prisma = makePrisma();
+    let inTransaction = false;
+    const client = prisma.client as unknown as {
+      $transaction: (cb: (tx: unknown) => Promise<unknown>) => Promise<unknown>;
+    };
+    const transaction = client.$transaction;
+    client.$transaction = async (cb) => {
+      inTransaction = true;
+      try {
+        return await transaction(cb);
+      } finally {
+        inTransaction = false;
+      }
+    };
+    let seededInTransaction: boolean | undefined;
+    const { samples, seedWelcome } = fakeSamples(
+      jest.fn().mockImplementation(() => {
+        seededInTransaction = inTransaction;
+        return Promise.resolve();
+      }),
+    );
+
+    await new UserService(prisma.client, noEvents(), samples).findOrCreateUser(
+      login,
+    );
+
+    expect(seedWelcome).toHaveBeenCalledTimes(1);
+    expect(seedWelcome).toHaveBeenCalledWith(prisma.state.workspaces()[0].id);
+    expect(seededInTransaction).toBe(false);
+  });
+
+  it('does not seed when the sign-in finds an existing user', async () => {
+    const prisma = makePrisma();
+    const { samples, seedWelcome } = fakeSamples();
+    const users = new UserService(prisma.client, noEvents(), samples);
+
+    await users.findOrCreateUser(login);
+    await users.findOrCreateUser(login);
+
+    expect(seedWelcome).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['rejects', () => Promise.reject(new Error('yorkie is down'))],
+    [
+      'throws',
+      () => {
+        throw new Error('yorkie is down');
+      },
+    ],
+  ])('still signs in when the seeder %s', async (_label, impl) => {
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const prisma = makePrisma();
+    const { samples } = fakeSamples(jest.fn().mockImplementation(impl));
+
+    const user = await new UserService(
+      prisma.client,
+      noEvents(),
+      samples,
+    ).findOrCreateUser(login);
+
+    expect(user!.email).toBe('ada@example.com');
+    expect(prisma.state.workspaces()).toHaveLength(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('yorkie is down'),
+    );
+    warn.mockRestore();
   });
 });
