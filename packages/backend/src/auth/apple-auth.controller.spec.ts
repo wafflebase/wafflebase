@@ -50,6 +50,10 @@ function person(overrides: Partial<User> = {}): User {
     botInvokers: null,
     botLastSeenAt: null,
     presenceAway: false,
+    onboardingUseCase: null,
+    onboardingPromptedAt: null,
+    onboardingChecklistDismissedAt: null,
+    onboardingTemplateUsedAt: null,
     ...overrides,
   };
 }

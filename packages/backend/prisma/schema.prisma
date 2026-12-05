@@ -68,6 +68,15 @@ model User {
   contentReportsAbout    ContentReport[] @relation("ContentReportTargetAuthor")
   blocksMade             UserBlock[]     @relation("UserBlockBlocker")
   blockedBy              UserBlock[]     @relation("UserBlockBlocked")
+  /// First-run onboarding (docs/design/onboarding.md). "team" | "class" |
+  /// "personal" | "other"; null until answered.
+  onboardingUseCase              String?
+  /// When the use-case prompt was answered or skipped. Null shows it.
+  onboardingPromptedAt           DateTime?
+  /// When the get-started checklist was dismissed. Null shows it.
+  onboardingChecklistDismissedAt DateTime?
+  /// The first time this user started a document from a template.
+  onboardingTemplateUsedAt       DateTime?
 
   @@index([botWorkspaceId])
 }

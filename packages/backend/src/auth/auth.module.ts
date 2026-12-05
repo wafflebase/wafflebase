@@ -9,6 +9,9 @@ import { JwtModule } from '@nestjs/jwt';
 import { UserModule } from '../user/user.module';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import type ms from 'ms';
+import { PrismaService } from '../database/prisma.service';
+import { OnboardingController } from '../onboarding/onboarding.controller';
+import { OnboardingService } from '../onboarding/onboarding.service';
 import { AccountController } from './account.controller';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
@@ -83,9 +86,13 @@ const googleStrategyProvider = {
     }),
     UserModule,
   ],
-  controllers: [AuthController, AccountController],
+  // Onboarding sits here with the other `users/me` routes
+  // (docs/design/onboarding.md §4).
+  controllers: [AuthController, AccountController, OnboardingController],
   providers: [
     AuthService,
+    OnboardingService,
+    PrismaService,
     CliAuthStore,
     GitHubAuthGuard,
     AppleAuthGuard,
