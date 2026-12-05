@@ -135,6 +135,60 @@
         color: #9f9fa9;
         fill: #e08a3a;
       }
+      /* The iOS app's launch: the shell draws the launch screen natively
+         (packages/desktop, LaunchScreen.storyboard) behind a clear webview,
+         so this page draws no logo of its own and stays see-through while
+         it loads: no background and #root invisible (the script after #root
+         sets .launch-ios). src/lib/launch-overlay.ts then crossfades the
+         first screen in over the lockup: #root and a backdrop in the page's
+         background fade in together (.launch-leaving), with body still
+         clear, so no frame shows the background without the screen, and
+         the classes drop once both are opaque. The backdrop's padding is
+         also the probe that tells it the safe-area insets have resolved. */
+      .launch-ios,
+      .launch-ios body {
+        background: transparent;
+      }
+      .launch-ios #root {
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 250ms ease-out;
+      }
+      .launch-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: -1;
+        opacity: 0;
+        pointer-events: none;
+        padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+          env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+        background: var(--background, #ffffff);
+        transition: opacity 250ms ease-out;
+      }
+      .dark .launch-backdrop {
+        background: var(--background, #09090b);
+      }
+      .launch-leaving #root,
+      .launch-leaving .launch-backdrop {
+        opacity: 1;
+      }
+      .launch-leaving #root {
+        pointer-events: auto;
+      }
+      .launch-status {
+        position: fixed;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .launch-ios #root,
+        .launch-backdrop {
+          transition-duration: 100ms;
+        }
+      }
     </style>
     <!-- Start Single Page Apps for GitHub Pages -->
     <script type="text/javascript">
@@ -173,7 +227,7 @@
       gtag('js', new Date());
       gtag('config', 'G-1Q13HY79ST', { send_page_view: false });
     </script>
-    <script type="module" crossorigin src="/assets/index-3w4plP7n.js"></script>
+    <script type="module" crossorigin src="/assets/index-qJWaKocP.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/vendor-react-CIHCPtmn.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-app-Xp52gxKt.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-ui-BM_Z_t9i.js">
@@ -184,7 +238,9 @@
          React's first render replaces #root's children. It mirrors
          src/components/loader.tsx (40px mark, 16px gap, 14px muted label) so
          the Loader that takes over looks like the same screen;
-         tests/index-html-splash.test.ts pins the pockets and the period. -->
+         tests/index-html-splash.test.ts pins the pockets and the period.
+         In the iOS app the script below removes it instead: the shell's
+         native launch screen shows through until the first screen. -->
     <div id="root">
       <div class="boot-splash" role="status" aria-live="polite">
         <svg class="waffle-pour" width="40" height="40" viewBox="0 0 32 32" aria-hidden="true">
@@ -202,16 +258,73 @@
       </div>
     </div>
     <script type="text/javascript">
-      // Join the document-clock wave, as pourPhase() in src/components/waffle-mark.ts does, so
-      // the Loader that replaces this splash continues the same pour.
       (function () {
-        var mark = document.querySelector(".boot-splash .waffle-pour");
-        if (mark && window.performance) {
-          mark.style.setProperty(
-            "--waffle-phase",
-            -Math.round(performance.now() % 1600) + "ms"
-          );
+        var splash = document.querySelector("#root > .boot-splash");
+        var mark = splash && splash.querySelector(".waffle-pour");
+        if (!mark) return;
+        // Join the document-clock wave, as pourPhase() in src/components/waffle-mark.ts does, so
+        // the Loader that replaces this splash continues the same pour.
+        function joinWave() {
+          if (window.performance) {
+            mark.style.setProperty(
+              "--waffle-phase",
+              -Math.round(performance.now() % 1600) + "ms"
+            );
+          }
         }
+        // In the iOS app the shell's native launch screen shows through
+        // this page while it loads (see the .launch-ios style), so the
+        // splash goes: #root stays empty and invisible until React's first
+        // screen crossfades in. A visually hidden status stands in for it,
+        // the one "Loading" a screen reader hears, with #root hidden from
+        // it meanwhile. The shell defines this marker before any page script
+        // runs. src/lib/launch-overlay.ts takes it from here, keyed on the
+        // .launch-ios class this sets.
+        // `launchScreen` says the shell draws its launch screen behind the
+        // webview; an older iOS app does not, and this page deploys apart
+        // from it, so there the boot splash stays.
+        var shell = window.__WAFFLEBASE_DESKTOP__;
+        if (shell && shell.platform === "ios" && shell.launchScreen === true) {
+          var root = document.getElementById("root");
+          root.removeChild(splash);
+          root.setAttribute("aria-hidden", "true");
+          var backdrop = document.createElement("div");
+          backdrop.id = "launch-backdrop";
+          backdrop.className = "launch-backdrop";
+          var status = document.createElement("div");
+          status.id = "launch-status";
+          status.className = "launch-status";
+          status.setAttribute("role", "status");
+          status.textContent = "Loading Wafflebase";
+          document.body.appendChild(backdrop);
+          document.body.appendChild(status);
+          var html = document.documentElement;
+          html.classList.add("launch-ios");
+          // Only the bundle ends the launch, so a bundle that never runs (a
+          // chunk gone after a deploy, a throw before main.tsx starts the
+          // launch) would leave the app on the launch screen for good. After
+          // the module's own bound (LAUNCH_OVERLAY_TIMEOUT_MS), put the boot
+          // splash back as a browser has it. startLaunchOverlay() cancels
+          // this once the module takes over.
+          window.__WAFFLEBASE_LAUNCH_WATCHDOG__ = setTimeout(function () {
+            if (
+              !html.classList.contains("launch-ios") ||
+              html.classList.contains("launch-leaving")
+            ) {
+              return;
+            }
+            html.classList.remove("launch-ios");
+            backdrop.remove();
+            status.remove();
+            root.removeAttribute("aria-hidden");
+            if (!root.firstElementChild) {
+              root.appendChild(splash);
+              joinWave();
+            }
+          }, 10000);
+          return;
+        }
+        joinWave();
       })();
     </script>
   </body>
