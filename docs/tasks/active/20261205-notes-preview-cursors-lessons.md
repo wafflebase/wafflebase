@@ -25,6 +25,13 @@
   working, correctly-checked item instead of one whose click calls
   `undefined`. Only settings the engine cannot apply on its own (the keymap,
   the view mode) genuinely need the mount to own them.
+- An uncontrolled fallback that drives the engine has to push its value from an
+  effect keyed on the editor's identity, not once from the click handler. The
+  editor is not a stable object for a route's lifetime: `NotesView` lists
+  `readOnly` in its init effect's deps, so a share-link role downgrade disposes
+  it mid-session and builds a new one seeded from the *stored* preference —
+  which silently reverted the setting while the menu still showed the user's
+  choice. The same effect covers a click that lands before `onEditorReady`.
 - Still unwired on the share-link route: clicking a participant's avatar to
   scroll the preview to their block. That needs `shared-notes-layout.tsx` to
   pass `onSelectPeer`/`getJumpHint` to `UserPresence` the way

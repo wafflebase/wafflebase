@@ -567,18 +567,34 @@ export function NotesToolbar({
   // business — the share-link route deliberately writes none of its settings
   // back — so this only lasts the session.
   const [localShowCursors, setLocalShowCursors] = useState(readShowCursors);
+  const uncontrolled = showCursors === undefined;
   const cursorsOn = showCursors ?? localShowCursors;
   const handleShowCursorsChange = useCallback(
     (next: boolean) => {
-      if (onShowCursorsChange) {
-        onShowCursorsChange(next);
+      if (!uncontrolled) {
+        onShowCursorsChange?.(next);
         return;
       }
       setLocalShowCursors(next);
-      editor?.setShowCursors(next);
     },
-    [onShowCursorsChange, editor],
+    [uncontrolled, onShowCursorsChange],
   );
+
+  // Push the fallback at the editor from an effect rather than from the click
+  // handler, and key it on the editor's identity as well as the value. A
+  // one-shot imperative call does not survive the editor being replaced:
+  // `NotesView`'s init effect lists `readOnly` in its deps, so a share-link
+  // role downgrade (`/shared/:token` re-resolves on an interval) tears the
+  // editor down mid-session and builds a new one seeded from the *stored*
+  // preference — which silently re-enabled the markers while this menu still
+  // read "off". Re-running against whatever editor is mounted now also covers
+  // a click that lands before `onEditorReady` has handed us one. The mount
+  // owns the setting whenever it passes `showCursors`, so this stays out of
+  // the way there (`notes-detail.tsx` drives the editor through `NotesView`).
+  useEffect(() => {
+    if (!uncontrolled || !editor) return;
+    editor.setShowCursors(localShowCursors);
+  }, [uncontrolled, editor, localShowCursors]);
 
   useEffect(() => {
     if (!editor) {
