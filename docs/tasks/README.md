@@ -18,8 +18,10 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
+| document search (2026-12-05) | [20261205-document-search-todo.md](./active/20261205-document-search-todo.md) | [20261205-document-search-lessons.md](./active/20261205-document-search-lessons.md) |
 | chat first workspace (2026-12-04) | [20261204-chat-first-workspace-todo.md](./active/20261204-chat-first-workspace-todo.md) | [20261204-chat-first-workspace-lessons.md](./active/20261204-chat-first-workspace-lessons.md) |
 | chat user docs (2026-12-04) | [20261204-chat-user-docs-todo.md](./active/20261204-chat-user-docs-todo.md) | [20261204-chat-user-docs-lessons.md](./active/20261204-chat-user-docs-lessons.md) |
+| ios launch logo (2026-12-04) | [20261204-ios-launch-logo-todo.md](./active/20261204-ios-launch-logo-todo.md) | [20261204-ios-launch-logo-lessons.md](./active/20261204-ios-launch-logo-lessons.md) |
 | template catalog scaling (2026-11-25) | [20261125-template-catalog-scaling-todo.md](./active/20261125-template-catalog-scaling-todo.md) | [20261125-template-catalog-scaling-lessons.md](./active/20261125-template-catalog-scaling-lessons.md) |
 | font relative leading (2026-11-21) | [20261121-font-relative-leading-todo.md](./active/20261121-font-relative-leading-todo.md) | [20261121-font-relative-leading-lessons.md](./active/20261121-font-relative-leading-lessons.md) |
 | template design polish (2026-11-21) | [20261121-template-design-polish-todo.md](./active/20261121-template-design-polish-todo.md) | [20261121-template-design-polish-lessons.md](./active/20261121-template-design-polish-lessons.md) |
@@ -55,4 +57,4 @@ Track task-specific plan/review and lessons files using the active/archive layou
 - Archived task count: 717
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: chat first workspace (2026-12-04)
+Latest active task: document search (2026-12-05)

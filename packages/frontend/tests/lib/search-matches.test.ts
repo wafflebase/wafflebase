@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitMatches } from "@/app/chat/search-matches";
+import { splitMatches } from "@/lib/search-matches";
 
 describe("splitMatches", () => {
   it("puts each case-insensitive match at an odd index", () => {

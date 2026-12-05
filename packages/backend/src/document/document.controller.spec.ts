@@ -19,6 +19,7 @@ describe('DocumentController.createDocument fileId gating', () => {
       { getSummaries: jest.fn() } as never,
       { getObject: jest.fn() } as never,
       { assertSameWorkspace: jest.fn() } as never,
+      { search: jest.fn() } as never,
     );
   }
 
@@ -120,6 +121,7 @@ describe('DocumentController.createInWorkspace blob metadata forwarding', () => 
       { getSummaries: jest.fn() } as never,
       { getObject: jest.fn() } as never,
       { assertSameWorkspace: jest.fn() } as never,
+      { search: jest.fn() } as never,
     );
   }
 
@@ -184,6 +186,7 @@ describe('DocumentController delete/move/rename permissions', () => {
   };
   let fileService: { delete: jest.Mock };
   let copyService: { copy: jest.Mock };
+  let searchService: { search: jest.Mock };
   let workspaceService: {
     assertMember: jest.Mock;
     findMembershipsByUser: jest.Mock;
@@ -227,6 +230,9 @@ describe('DocumentController delete/move/rename permissions', () => {
     };
     fileService = { delete: jest.fn().mockResolvedValue(undefined) };
     copyService = { copy: jest.fn() };
+    searchService = {
+      search: jest.fn().mockResolvedValue({ documents: [], hasMore: false }),
+    };
     workspaceService = {
       // Default: caller is a plain member. Individual tests override the role.
       assertMember: jest.fn().mockResolvedValue({ role: 'member' }),
@@ -240,6 +246,7 @@ describe('DocumentController delete/move/rename permissions', () => {
       { getEditors: jest.fn().mockResolvedValue(new Map()) } as never,
       fileService as never,
       { assertSameWorkspace: jest.fn() } as never,
+      searchService as never,
     );
   });
 
@@ -426,6 +433,41 @@ describe('DocumentController delete/move/rename permissions', () => {
     });
   });
 
+  describe('search', () => {
+    it('searches the resolved workspace and returns list rows', async () => {
+      workspaceService.resolveId.mockResolvedValue(WS);
+      searchService.search.mockResolvedValue({
+        documents: [
+          {
+            id: 'a',
+            type: 'doc',
+            workspaceId: WS,
+            authorID: AUTHOR,
+            updatedAt: TRASHED_AT,
+            deletedAt: null,
+          },
+        ],
+        hasMore: true,
+      });
+      const query = { q: 'plan', folderId: 'f-1' };
+      const result = await controller.search('team-slug', reqAs(AUTHOR), query);
+      expect(workspaceService.resolveId).toHaveBeenCalledWith('team-slug');
+      expect(searchService.search).toHaveBeenCalledWith(WS, query);
+      expect(result.hasMore).toBe(true);
+      expect(result.documents.map((d) => [d.id, d.canManage])).toEqual([
+        ['a', true],
+      ]);
+    });
+
+    it('answers a non-member 404, not 403', async () => {
+      workspaceService.assertMember.mockRejectedValue(new ForbiddenException());
+      await expect(
+        controller.search(WS, reqAs(999), { q: 'plan' }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(searchService.search).not.toHaveBeenCalled();
+    });
+  });
+
   describe('updateDocument', () => {
     it('lets a plain member rename a document', async () => {
       workspaceService.assertMember.mockResolvedValue({ role: 'member' });
@@ -539,6 +581,7 @@ describe('DocumentController.moveDocuments', () => {
       {} as never,
       { delete: jest.fn() } as never,
       folderService as never,
+      { search: jest.fn() } as never,
     );
     return { controller, documentService, workspaceService, folderService };
   }
@@ -651,6 +694,7 @@ describe('DocumentController.deleteDocuments', () => {
       {} as never,
       fileService as never,
       { assertSameWorkspace: jest.fn() } as never,
+      { search: jest.fn() } as never,
     );
     return { controller, documentService, workspaceService, fileService };
   }
@@ -791,6 +835,7 @@ describe('DocumentController.copyDocument', () => {
       {} as never,
       { delete: jest.fn() } as never,
       { assertSameWorkspace: jest.fn() } as never,
+      { search: jest.fn() } as never,
     );
     return { controller, documentService, copyService, workspaceService };
   }
