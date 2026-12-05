@@ -86,6 +86,22 @@ describe("groupMessages", () => {
     ]);
   });
 
+  it("keeps a system message in a group of its own", () => {
+    // An authored system message (a future kind) still never merges.
+    const groups = groupMessages([
+      msg(minji, "10:00"),
+      msg(minji, "10:01", { systemKind: "welcome" }),
+      msg(minji, "10:02"),
+      msg(minji, "10:03"),
+    ]);
+    expect(shape(groups)).toEqual([
+      ["minji", 1],
+      ["minji", 1],
+      ["minji", 2],
+    ]);
+    expect(groups[1].first.systemKind).toBe("welcome");
+  });
+
   it("never merges messages from deleted accounts", () => {
     expect(shape(groupMessages([msg(null, "10:00"), msg(null, "10:01")]))).toEqual(
       [
