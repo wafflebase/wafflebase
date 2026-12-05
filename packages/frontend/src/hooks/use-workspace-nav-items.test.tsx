@@ -57,6 +57,7 @@ describe("useWorkspaceNavItems", () => {
     expect(titles(result.current)).toEqual([
       "Chat",
       "Documents",
+      "Active now",
       "Templates",
       "Trash",
       "Settings",
@@ -64,6 +65,7 @@ describe("useWorkspaceNavItems", () => {
     expect(result.current.main.map((i) => i.url)).toEqual([
       "/w/acme/chat",
       "/w/acme/documents",
+      "/w/acme/active",
       "/w/acme/templates",
       "/w/acme/trash",
       "/w/acme/settings",
@@ -84,6 +86,7 @@ describe("useWorkspaceNavItems", () => {
     expect(titles(result.current)).toEqual([
       "Chat",
       "Documents",
+      "Active now",
       "Templates",
       "Analytics",
       "Trash",
