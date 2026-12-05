@@ -21,6 +21,7 @@ import type { NoteViewMode, NoteKeymap } from "@wafflebase/notes";
 const VIEW_MODE_KEY = "wafflebase:notes:viewMode";
 const KEYMAP_KEY = "wafflebase:notes:keymap";
 const SHOW_AUTHORS_KEY = "wafflebase:notes:showAuthors";
+const SHOW_CURSORS_KEY = "wafflebase:notes:showCursors";
 
 function read(key: string): string | null {
   if (typeof window === "undefined") return null;
@@ -72,6 +73,24 @@ export function readShowAuthors(): boolean {
 
 export function writeShowAuthors(show: boolean): void {
   write(SHOW_AUTHORS_KEY, show ? "true" : "false");
+}
+
+/**
+ * Whether the participants' cursors are drawn over the rendered preview.
+ * Defaults to **true**, unlike the blame gutter: the markers are presence,
+ * not a column of extra text, and the case for showing them is the case for
+ * showing the preview at all (someone is presenting the note and the audience
+ * needs to see where they are). The switch is for the opposite want — a clean,
+ * markerless read.
+ *
+ * Read by both `NotesView` mounts, the anonymous share-link one included.
+ */
+export function readShowCursors(): boolean {
+  return read(SHOW_CURSORS_KEY) !== "false";
+}
+
+export function writeShowCursors(show: boolean): void {
+  write(SHOW_CURSORS_KEY, show ? "true" : "false");
 }
 
 export function readKeymap(): NoteKeymap {

@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -35,6 +36,7 @@ import {
 import { TableGridPicker } from "@/components/table-grid-picker";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { isMac, modKey } from "@/components/text-formatting/platform";
+import { readShowCursors } from "./notes-settings";
 import { cn } from "@/lib/utils";
 import {
   IconPencil,
@@ -54,6 +56,7 @@ import {
   IconArrowBackUp,
   IconArrowForwardUp,
   IconUserCode,
+  IconUsers,
   IconList,
   IconListNumbers,
   IconListCheck,
@@ -523,6 +526,8 @@ export function NotesToolbar({
   onKeymapChange,
   showAuthors,
   onShowAuthorsChange,
+  showCursors,
+  onShowCursorsChange,
   editor,
   readOnly,
 }: {
@@ -533,6 +538,19 @@ export function NotesToolbar({
   /** Whether the blame gutter (who last edited each line) is shown. */
   showAuthors: boolean;
   onShowAuthorsChange: (show: boolean) => void;
+  /**
+   * Whether participants' cursors are drawn over the rendered preview.
+   *
+   * Optional, and in that it differs from the three settings above it: a mount
+   * that owns no state for this one still gets a working menu item, because
+   * the toolbar falls back to driving `editor.setShowCursors()` itself from
+   * local state seeded with the same stored preference `NotesView` falls back
+   * to. `shared-notes-layout.tsx` is such a mount: a required pair there would
+   * have rendered the item unchecked while the markers were on, and its click
+   * would have called `undefined`.
+   */
+  showCursors?: boolean;
+  onShowCursorsChange?: (show: boolean) => void;
   editor: NoteEditorAPI | null;
   readOnly?: boolean;
 }) {
@@ -540,6 +558,43 @@ export function NotesToolbar({
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
   const isMobile = useIsMobile();
   const imageInputRef = useRef<HTMLInputElement>(null);
+
+  // Uncontrolled fallback for the cursor markers. Seeded from the same stored
+  // preference `NotesView` seeds *its* fallback from, so an unwired mount
+  // starts with the item showing what the preview is actually drawing; the
+  // change then goes straight to the editor, the one command on this menu the
+  // toolbar can issue without the mount's help. Persisting is the mount's
+  // business — the share-link route deliberately writes none of its settings
+  // back — so this only lasts the session.
+  const [localShowCursors, setLocalShowCursors] = useState(readShowCursors);
+  const uncontrolled = showCursors === undefined;
+  const cursorsOn = showCursors ?? localShowCursors;
+  const handleShowCursorsChange = useCallback(
+    (next: boolean) => {
+      if (!uncontrolled) {
+        onShowCursorsChange?.(next);
+        return;
+      }
+      setLocalShowCursors(next);
+    },
+    [uncontrolled, onShowCursorsChange],
+  );
+
+  // Push the fallback at the editor from an effect rather than from the click
+  // handler, and key it on the editor's identity as well as the value. A
+  // one-shot imperative call does not survive the editor being replaced:
+  // `NotesView`'s init effect lists `readOnly` in its deps, so a share-link
+  // role downgrade (`/shared/:token` re-resolves on an interval) tears the
+  // editor down mid-session and builds a new one seeded from the *stored*
+  // preference — which silently re-enabled the markers while this menu still
+  // read "off". Re-running against whatever editor is mounted now also covers
+  // a click that lands before `onEditorReady` has handed us one. The mount
+  // owns the setting whenever it passes `showCursors`, so this stays out of
+  // the way there (`notes-detail.tsx` drives the editor through `NotesView`).
+  useEffect(() => {
+    if (!uncontrolled || !editor) return;
+    editor.setShowCursors(localShowCursors);
+  }, [uncontrolled, editor, localShowCursors]);
 
   useEffect(() => {
     if (!editor) {
@@ -809,6 +864,22 @@ export function NotesToolbar({
             >
               <IconUserCode size={16} />
               Show authors
+            </DropdownMenuCheckboxItem>
+            {/*
+              The preview's presence layer. Unlike "Show authors" this is on
+              by default — a note on screen is usually being presented — and
+              it belongs in the same menu because it is the same kind of
+              setting: what this reader sees, stored per browser, writing
+              nothing into the note.
+            */}
+            <DropdownMenuCheckboxItem
+              checked={cursorsOn}
+              onCheckedChange={(next) => handleShowCursorsChange(next)}
+              className="gap-2"
+              title="Show where each participant's cursor is in the rendered preview."
+            >
+              <IconUsers size={16} />
+              Show cursors
             </DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>

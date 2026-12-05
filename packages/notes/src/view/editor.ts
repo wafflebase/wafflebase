@@ -19,6 +19,10 @@ import {
   noteRemoteSelectionsTheme,
 } from './remote-selection.js';
 import { NotePreview } from './preview.js';
+import {
+  PreviewCursors,
+  type PreviewPeerCursor,
+} from './preview-cursors.js';
 import { noteCodeLanguage } from './code-languages.js';
 import {
   NOTE_SOURCE_SURFACE,
@@ -189,6 +193,23 @@ export interface NoteEditorAPI {
   setShowAuthors(show: boolean): void;
   /** Whether the blame gutter is currently shown. */
   getShowAuthors(): boolean;
+  /**
+   * Show or hide the participants' cursors drawn over the rendered preview.
+   * On unless switched off — a note shown in reading mode is usually being
+   * presented, and who is pointing where is the point of showing it — with
+   * the switch there for a clean, markerless read.
+   */
+  setShowCursors(show: boolean): void;
+  /** Whether the preview's participant cursors are shown. */
+  getShowCursors(): boolean;
+  /**
+   * Scroll the preview to the block a peer's caret sits in ("follow the
+   * presenter"). False when the preview is not on screen, or that peer has no
+   * position in it.
+   */
+  followPeer(clientID: string): boolean;
+  /** Whether `followPeer` would scroll anywhere for this peer. */
+  canFollowPeer(clientID: string): boolean;
   /** Toggle `**bold**` around the selection. */
   toggleBold(): void;
   /** Toggle `*italic*` around the selection. */
@@ -284,6 +305,12 @@ export interface NoteEditorOptions {
    * reader sees and nothing about what a writer leaves behind.
    */
   showAuthors?: boolean;
+  /**
+   * Draw the participants' cursors over the rendered preview. Defaults to
+   * true: the preview is what gets put on screen when a note is presented,
+   * and the markers are what let the audience see where anyone is.
+   */
+  showCursors?: boolean;
 }
 
 export function initialize(
@@ -368,8 +395,47 @@ export function initialize(
 
   const themeExt = (mode: ThemeMode) => noteEditorTheme(mode);
 
+  // Participant cursors over the rendered preview — the same peers, names and
+  // colors the editor pane draws through `noteRemoteSelections`, so a note
+  // being presented in `view` mode still shows who is where.
+  const cursors = new PreviewCursors(preview.el);
+  let showCursors = options.showCursors ?? true;
+  cursors.setEnabled(showCursors);
+
+  /**
+   * Peer selections in the preview's terms: source lines rather than
+   * character offsets. Endpoints are clamped to the local document first, as
+   * the editor's own decorations are — a peer's recorded selection can point
+   * past the end after a concurrent delete.
+   */
+  const peerCursors = (): PreviewPeerCursor[] => {
+    const doc = view.state.doc;
+    const lineOf = (pos: number) =>
+      doc.lineAt(Math.min(Math.max(0, pos), doc.length)).number - 1;
+    return store.getPeerSelections().map((peer) => {
+      const from = lineOf(Math.min(peer.from, peer.to));
+      const to = lineOf(Math.max(peer.from, peer.to));
+      return {
+        clientID: peer.clientID,
+        name: peer.name,
+        color: peer.color,
+        // The caret is the moving end of the selection, which is where the
+        // peer actually is; `from > to` means they are selecting backwards.
+        line: peer.from > peer.to ? from : to,
+        fromLine: from,
+        toLine: to,
+      };
+    });
+  };
+
   const currentDoc = () => view.state.doc.toString();
-  const renderPreview = () => preview.render(currentDoc());
+  const renderPreview = () => {
+    preview.render(currentDoc());
+    // `render()` replaces the preview's children, the cursor overlay
+    // included, so the markers are re-placed against the new blocks. A caret
+    // move takes the other path — `setPeers` alone, no markdown re-render.
+    cursors.setPeers(peerCursors());
+  };
 
   // Notifies the host (toolbar) of the active inline formats as the selection
   // or document changes, so it can highlight the format toggles.
@@ -574,6 +640,14 @@ export function initialize(
   const view = new EditorView({ state, parent: editorEl });
   renderPreview();
 
+  // The preview's markers ride the same presence events the editor's remote
+  // selections do. Only the markers move: the rendered markdown is untouched,
+  // which is what keeps a peer typing from re-rendering the note on every
+  // viewer's screen.
+  const unsubPresence = store.subscribePresence(() => {
+    cursors.setPeers(peerCursors());
+  });
+
   let currentTheme = theme;
 
   // Toggle which panes are visible for the current layout mode. The preview
@@ -754,6 +828,19 @@ export function initialize(
       });
     },
     getShowAuthors: () => showAuthors,
+    setShowCursors: (show: boolean) => {
+      if (show === showCursors) return;
+      showCursors = show;
+      cursors.setEnabled(show);
+    },
+    getShowCursors: () => showCursors,
+    followPeer: (clientID: string) => {
+      // Nothing to scroll to while the preview is not on screen.
+      if (currentViewMode === 'edit') return false;
+      return cursors.scrollToPeer(clientID);
+    },
+    canFollowPeer: (clientID: string) =>
+      currentViewMode !== 'edit' && cursors.canFollow(clientID),
     toggleBold: () => toggleBold(view),
     toggleItalic: () => toggleItalic(view),
     toggleStrikethrough: () => toggleStrikethrough(view),
@@ -805,6 +892,8 @@ export function initialize(
       editorScroller.removeEventListener('scroll', onEditorScroll);
       preview.el.removeEventListener('scroll', onPreviewScroll);
       divider.removeEventListener('pointerdown', onDividerPointerDown);
+      unsubPresence();
+      cursors.destroy();
       view.destroy();
     },
   };

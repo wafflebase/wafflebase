@@ -92,10 +92,16 @@ function renderToolbar(
     mode = "edit",
     keymap = "default",
     onKeymapChange = vi.fn(),
+    showCursors = true,
+    onShowCursorsChange = vi.fn(),
+    readOnly = false,
   }: {
     mode?: NoteViewMode;
     keymap?: NoteKeymap;
     onKeymapChange?: (k: NoteKeymap) => void;
+    showCursors?: boolean;
+    onShowCursorsChange?: (show: boolean) => void;
+    readOnly?: boolean;
   } = {},
 ) {
   render(
@@ -107,11 +113,14 @@ function renderToolbar(
         onKeymapChange={onKeymapChange}
         showAuthors={false}
         onShowAuthorsChange={vi.fn()}
+        showCursors={showCursors}
+        onShowCursorsChange={onShowCursorsChange}
         editor={editor}
+        readOnly={readOnly}
       />
     </TooltipProvider>,
   );
-  return { onModeChange };
+  return { onModeChange, onShowCursorsChange };
 }
 
 /** The toolbar strip itself, excluding anything Radix portals out of it. */
@@ -255,6 +264,166 @@ describe("NotesToolbar on a desktop viewport", () => {
     );
     await user.click(screen.getByRole("menuitemcheckbox", { name: "Vim" }));
     expect(onKeymapChange).toHaveBeenCalledWith("vim");
+  });
+
+  // The preview's presence layer, checked by default and turned off from the
+  // same menu. Rendered on a read-only mount too — a viewer is exactly who is
+  // watching someone present — which is why a mount that hands it no handler
+  // gets the uncontrolled fallback below rather than a broken item.
+  it("turns the preview's participant cursors off from the settings menu", async () => {
+    const user = userEvent.setup();
+    const onShowCursorsChange = vi.fn();
+    renderToolbar(stubEditor(), vi.fn(), { onShowCursorsChange });
+
+    await user.click(
+      within(strip()).getByRole("button", { name: "Editor settings" }),
+    );
+    const item = screen.getByRole("menuitemcheckbox", { name: "Show cursors" });
+    expect(item.getAttribute("aria-checked")).toBe("true");
+    await user.click(item);
+    expect(onShowCursorsChange).toHaveBeenCalledWith(false);
+  });
+
+  it("offers the cursors toggle on a read-only mount as well", async () => {
+    const user = userEvent.setup();
+    const onShowCursorsChange = vi.fn();
+    renderToolbar(stubEditor(), vi.fn(), {
+      readOnly: true,
+      mode: "view",
+      showCursors: false,
+      onShowCursorsChange,
+    });
+
+    await user.click(
+      within(strip()).getByRole("button", { name: "Editor settings" }),
+    );
+    await user.click(
+      screen.getByRole("menuitemcheckbox", { name: "Show cursors" }),
+    );
+    expect(onShowCursorsChange).toHaveBeenCalledWith(true);
+  });
+
+  // `shared-notes-layout.tsx` mounts this toolbar without the pair. Required,
+  // the item there rendered unchecked while the markers were on and its click
+  // called `undefined`; the fallback keeps it checked and sends the change to
+  // the editor instead.
+  it("drives the editor itself when given no cursors handler", async () => {
+    const user = userEvent.setup();
+    const setShowCursors = vi.fn();
+    const editor = {
+      ...stubEditor(),
+      setShowCursors,
+    } as unknown as NoteEditorAPI;
+    render(
+      <TooltipProvider>
+        <NotesToolbar
+          mode="edit"
+          onModeChange={vi.fn()}
+          keymap="default"
+          onKeymapChange={vi.fn()}
+          showAuthors={false}
+          onShowAuthorsChange={vi.fn()}
+          editor={editor}
+        />
+      </TooltipProvider>,
+    );
+
+    await user.click(
+      within(strip()).getByRole("button", { name: "Editor settings" }),
+    );
+    const item = screen.getByRole("menuitemcheckbox", { name: "Show cursors" });
+    expect(item.getAttribute("aria-checked")).toBe("true");
+
+    await user.click(item);
+
+    expect(setShowCursors).toHaveBeenCalledWith(false);
+    // Re-opened, the item reflects the change it just made.
+    await user.click(
+      within(strip()).getByRole("button", { name: "Editor settings" }),
+    );
+    expect(
+      screen
+        .getByRole("menuitemcheckbox", { name: "Show cursors" })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+  });
+
+  // `NotesView` lists `readOnly` in its init effect's deps, so a share-link
+  // role downgrade disposes the editor mid-session and builds a new one seeded
+  // from the *stored* preference. Applied once from the click handler, the
+  // fallback did not survive that: the markers came back on while this menu
+  // still read "off".
+  it("re-applies its own cursors setting to a replaced editor", async () => {
+    const user = userEvent.setup();
+    const first = { ...stubEditor(), setShowCursors: vi.fn() };
+    const second = { ...stubEditor(), setShowCursors: vi.fn() };
+    const unwired = (editor: NoteEditorAPI) => (
+      <TooltipProvider>
+        <NotesToolbar
+          mode="edit"
+          onModeChange={vi.fn()}
+          keymap="default"
+          onKeymapChange={vi.fn()}
+          showAuthors={false}
+          onShowAuthorsChange={vi.fn()}
+          editor={editor}
+        />
+      </TooltipProvider>
+    );
+    const { rerender } = render(unwired(first as unknown as NoteEditorAPI));
+
+    await user.click(
+      within(strip()).getByRole("button", { name: "Editor settings" }),
+    );
+    await user.click(
+      screen.getByRole("menuitemcheckbox", { name: "Show cursors" }),
+    );
+    expect(first.setShowCursors).toHaveBeenCalledWith(false);
+
+    // The rebuild: a fresh editor arrives through `onEditorReady`, drawing
+    // cursors because `NotesView` seeded it from the stored preference.
+    rerender(unwired(second as unknown as NoteEditorAPI));
+
+    expect(second.setShowCursors).toHaveBeenCalledWith(false);
+    await user.click(
+      within(strip()).getByRole("button", { name: "Editor settings" }),
+    );
+    expect(
+      screen
+        .getByRole("menuitemcheckbox", { name: "Show cursors" })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+  });
+
+  // Before the engine resolves, `editor` is null — the click used to reach
+  // nothing at all and was then forgotten.
+  it("applies a cursors change made before the editor is ready", async () => {
+    const user = userEvent.setup();
+    const editor = { ...stubEditor(), setShowCursors: vi.fn() };
+    const unwired = (e: NoteEditorAPI | null) => (
+      <TooltipProvider>
+        <NotesToolbar
+          mode="edit"
+          onModeChange={vi.fn()}
+          keymap="default"
+          onKeymapChange={vi.fn()}
+          showAuthors={false}
+          onShowAuthorsChange={vi.fn()}
+          editor={e}
+        />
+      </TooltipProvider>
+    );
+    const { rerender } = render(unwired(null));
+
+    await user.click(
+      within(strip()).getByRole("button", { name: "Editor settings" }),
+    );
+    await user.click(
+      screen.getByRole("menuitemcheckbox", { name: "Show cursors" }),
+    );
+
+    rerender(unwired(editor as unknown as NoteEditorAPI));
+    expect(editor.setShowCursors).toHaveBeenCalledWith(false);
   });
 });
 

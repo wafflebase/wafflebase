@@ -29,6 +29,10 @@ export type {
   NoteHeadingLevel,
 } from './view/commands.js';
 export type { NoteListKind } from './view/list-commands.js';
+export {
+  PreviewCursors,
+  type PreviewPeerCursor,
+} from './view/preview-cursors.js';
 export type { UploadImage } from './view/image-upload.js';
 export { noteStoreFacet, noteSync } from './view/note-sync.js';
 export {
