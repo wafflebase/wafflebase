@@ -52,6 +52,9 @@ export type Document = {
   // or the document's author). Set only by the documents-list endpoints; the
   // backend stays the real gate. Absent → treat as not manageable.
   canManage?: boolean;
+  // Set on documents Wafflebase seeded as samples ("welcome"); null or
+  // absent otherwise. See docs/design/onboarding.md.
+  sampleKey?: string | null;
 };
 
 /**

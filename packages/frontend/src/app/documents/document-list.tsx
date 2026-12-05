@@ -121,6 +121,8 @@ import {
   restoreDocuments,
 } from "@/api/documents";
 import { userFacingError } from "@/api/http-error";
+import { SampleBadge } from "./sample-badge";
+import { RemoveSamplesButton } from "./remove-samples-button";
 import { useDiscussedDocuments } from "@/components/chat/use-discussion-signal";
 import {
   createFolder,
@@ -1020,6 +1022,7 @@ export function DocumentList({
             >
               {doc.title}
             </Link>
+            {doc.sampleKey && <SampleBadge />}
             {/* Live "currently editing" avatars sit next to the title rather
                 than in their own column. Presentational only — Title still
                 sorts by its own value. */}
@@ -1555,6 +1558,9 @@ export function DocumentList({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
+        {workspaceId && (
+          <RemoveSamplesButton workspaceId={workspaceId} documents={data} />
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button className="ml-auto flex items-center gap-2">

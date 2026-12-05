@@ -210,6 +210,25 @@ export async function restoreDocuments(ids: string[]): Promise<Document[]> {
   return Promise.all(ids.map((id) => restoreDocument(id)));
 }
 
+/**
+ * "Remove samples": moves every sample document of a workspace (the seeded
+ * welcome note) to its Trash. Owner-only on the server. `removed` counts
+ * what this call trashed; 0 when nothing was left. Undo with
+ * {@link restoreDocuments}.
+ */
+export async function removeSampleDocuments(
+  workspaceId: string
+): Promise<{ removed: number }> {
+  const response = await fetchWithAuth(
+    `${import.meta.env.VITE_BACKEND_API_URL}/workspaces/${seg(workspaceId)}/samples`,
+    {
+      method: "DELETE",
+    }
+  );
+  await assertOk(response, "Couldn't remove the sample documents");
+  return response.json();
+}
+
 /** A document in the Trash, as `GET /workspaces/:id/trash` lists it. */
 export type TrashedDocument = Document & { deletedAt: string };
 
