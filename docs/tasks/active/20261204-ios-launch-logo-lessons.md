@@ -83,3 +83,10 @@
   Lesson: a page that goes transparent relies on what the native layer
   draws behind it. Gate it on a capability the shell declares, never on
   the platform alone.
+- Impeccable `harden` (launch flow, findings only), two findings.
+  - A long server address in "Can't reach …" had nothing to break at.
+    Fixed with `overflow-wrap: anywhere` on the status and a test; checked
+    on the simulator with a 48-character hostname.
+  - Deferred: in landscape or on a short screen, the status under the
+    lockup can push the buttons below the fold. The safe-area box scrolls,
+    so they stay reachable.

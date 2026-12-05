@@ -352,3 +352,10 @@ test('every bundled page keeps its content inside the safe area', () => {
     );
   }
 });
+
+// "Can't reach <host>" and the message quote the server address, which has
+// no spaces to break at: a long internal hostname must wrap inside the
+// status instead of pushing the page sideways.
+test('the status wraps a long server address', () => {
+  assert.equal(rule(CSS, '.status')['overflow-wrap'], 'anywhere');
+});

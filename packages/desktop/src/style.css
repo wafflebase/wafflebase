@@ -75,6 +75,12 @@ p {
   font-size: 0.95rem;
 }
 
+/* The offline page's status quotes the server address, which has no spaces
+   to break at, so a long hostname wraps instead of widening the page. */
+.status {
+  overflow-wrap: anywhere;
+}
+
 label {
   display: block;
   font-weight: 600;
