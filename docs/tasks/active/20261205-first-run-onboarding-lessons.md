@@ -22,3 +22,16 @@
   owning module instead; do not paper over it with `@Optional()`.
 - Parallel tracks under heavy load make the pre-commit hook flaky on timing
   tests. Commit in a quieter window rather than skipping the hook.
+- When a row makes CRDT content visible, write the content first and the
+  row second. Row-first plus rollback cannot handle a write that hangs past
+  a timeout or fails after it landed.
+- A page reached by a link must not do anything on load with content other
+  people can edit, even when it only writes to the visitor's own space.
+- When adding a field like `systemKind` that changes how a message renders,
+  grep every place that names an author (`author?.username ?? …`), not just
+  the main log.
+- `packages/frontend` has no Prettier config, and `npx prettier --write` there
+  picks up a config from a parent directory and rewrites whole files. Format
+  only new files there, with `--no-config`.
+- Use CSS breakpoints (`md:hidden`) instead of `useIsMobile` for show/hide.
+  jsdom has no `matchMedia`, so the hook breaks unrelated component tests.

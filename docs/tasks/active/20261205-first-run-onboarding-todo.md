@@ -81,3 +81,37 @@ PR from `feat/first-run-onboarding`.
   existing `document-copy-attached` suite fails the same way).
 - Still open: fresh-user sign-up in a browser, `/self-review`, UI checks
   and Before → After captures.
+
+## Review — reviewer findings (round 1)
+
+All nine findings were real; all fixed in `604ca2e49`.
+
+- **Demo copy on load (medium)**: `CopyDemoPage` no longer auto-copies with
+  one workspace; it shows a "Copy to <workspace>" confirm (picker for
+  several). The demos are world-editable, so a link alone must not copy.
+- **Seed leaves broken sample (low)**: `SampleSeedService` now writes the
+  Yorkie content to a pre-allocated id first and inserts the row only
+  after; an existing-row check skips re-seeding and P2002 means a
+  concurrent seed won. A hung write leaves no row; a late write still
+  lands a whole sample. The rollback delete is gone.
+- **Search shows "Deleted user" (medium)**: search returns `systemKind`;
+  `chatAuthorName` names Wafflebase in search, link landings and the live
+  region.
+- **Note checklist ≠ sidebar (low)**: the note's tasks are the sidebar's four
+  items word for word, linked; invite is marked for owners and the footer
+  says the owner can remove samples.
+- **Welcome card copy (low)**: members get "Start with a document or borrow
+  a template."
+- **Phones never see the prompt (low)**: `InlineUseCasePrompt` above the
+  featured templates, `md:hidden`, focused status after answering.
+- **Focus lost (low)**: answer → "Get started" heading; dismiss → account
+  row.
+- **Touch targets (low)**: chips, Skip `pointer-coarse:min-h-11`, close
+  `pointer-coarse:size-11`.
+- **Workspace-less hint mentions templates (low)**: hint chosen by
+  `workspaceId`.
+
+Verification: `pnpm verify:fast` passed (pre-commit hook too); backend
+`nest build` and frontend `vite build` passed; `tsc -p tsconfig.app.json`
+reports no errors in touched files (the package's existing baseline
+errors are unrelated).
