@@ -14,6 +14,12 @@ export const WELCOME_NOTE_TITLE = 'Welcome to Wafflebase';
  * The welcome note's markdown: one screen that teaches by doing. The task
  * items tick in place in the notes preview, which is the first lesson.
  *
+ * They are the sidebar "Get started" checklist's four items, word for word
+ * and in its order (frontend `checklistItems`), because both can be on
+ * screen at once: two different to-do lists would read as two sets of
+ * homework. Invites and removing samples are owner-only actions, so the
+ * note says so instead of promising every member something they lack.
+ *
  * Links are root-relative: the notes preview renders them as plain anchors on
  * the app's own origin, so they open in the same tab without the backend
  * needing to know where the frontend is served.
@@ -31,11 +37,10 @@ export function welcomeNoteMarkdown({
     'A workspace for your team: documents, chat, and templates in one place.',
     'Tick these off as you go:',
     '',
-    '- [ ] Create a doc',
-    '- [ ] Create a sheet',
-    '- [ ] Create a slide deck',
-    '- [ ] Invite a teammate',
-    '- [ ] Say hi in #general',
+    `- [ ] [Create a document](${base}/documents)`,
+    `- [ ] [Invite a teammate](${base}/settings#members) (workspace owners)`,
+    `- [ ] [Send a message](${base}/chat) in #general`,
+    `- [ ] [Try a template](${base}/templates)`,
     '',
     '## What each editor is for',
     '',
@@ -52,7 +57,7 @@ export function welcomeNoteMarkdown({
     '',
     '---',
     '',
-    'This note is a sample. Delete it whenever you like, or use',
+    'This note is a sample. The workspace owner can delete it, or use',
     '"Remove samples" in the documents list.',
     '',
   ].join('\n');

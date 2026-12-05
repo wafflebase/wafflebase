@@ -1,35 +1,19 @@
-import { useEffect, useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { IconCircle, IconCircleCheckFilled, IconX } from "@tabler/icons-react";
 
 import { fetchMe } from "@/api/auth";
-import type {
-  OnboardingChecklist,
-  OnboardingUseCase,
-} from "@/api/onboarding-state";
+import type { OnboardingChecklist } from "@/api/onboarding-state";
 import { useWorkspaceMembersQuery } from "@/components/comments/use-workspace-members";
 import { Button } from "@/components/ui/button";
 import { useSidebar } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 
 import { checklistItems } from "./checklist-items";
+import { SIDEBAR_CHIP_CLASS } from "./chip-class";
+import { UseCasePrompt } from "./use-case-prompt";
 import { useOnboarding } from "./use-onboarding";
-
-/** Team first: team framing is what the prompt leads with. */
-const USE_CASES: Array<{ value: OnboardingUseCase; label: string }> = [
-  { value: "team", label: "Team project" },
-  { value: "class", label: "Class" },
-  { value: "personal", label: "Personal notes" },
-  { value: "other", label: "Other" },
-];
-
-/**
- * A compact chip in sidebar tokens: `outline` paints `bg-background`, which
- * stands out as a white slab on a themed sidebar.
- */
-const CHIP_CLASS =
-  "h-7 border border-sidebar-border px-2.5 text-xs hover:bg-sidebar-hover hover:text-sidebar-foreground";
 
 /**
  * The sidebar's first-run card (docs/design/onboarding.md §4): one
@@ -51,6 +35,25 @@ export function OnboardingCard({
   const { pathname } = useLocation();
   const { refetch } = query;
   const checklistOpen = !!state && state.prompted && !state.checklistDismissed;
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Answering swaps the prompt for the checklist, and dismissing removes the
+  // card, so the control that had focus is gone either way. Move focus on
+  // purpose, or it falls back to <body> and the next Tab starts over.
+  const [focusChecklist, setFocusChecklist] = useState(false);
+  const answered = { onSuccess: () => setFocusChecklist(true) };
+  const dismiss = () => {
+    // The footer outlives the card; its account row is the stable target.
+    const footer = rootRef.current?.parentElement;
+    mutation.mutate(
+      { dismissChecklist: true },
+      {
+        onSuccess: () =>
+          footer
+            ?.querySelector<HTMLElement>('[data-sidebar="menu-button"]')
+            ?.focus(),
+      },
+    );
+  };
 
   // Ticks come from real data, and most of them happen elsewhere in the
   // app (send a message, start a document) while this card stays mounted.
@@ -67,68 +70,27 @@ export function OnboardingCard({
 
   return (
     <div
+      ref={rootRef}
       data-testid="onboarding-card"
       className="rounded-lg border border-sidebar-border p-3 text-sidebar-foreground group-data-[collapsible=icon]:hidden"
     >
       {!state.prompted ? (
         <UseCasePrompt
           pending={mutation.isPending}
-          onAnswer={(useCase) => mutation.mutate({ useCase })}
-          onSkip={() => mutation.mutate({ skipPrompt: true })}
+          onAnswer={(useCase) => mutation.mutate({ useCase }, answered)}
+          onSkip={() => mutation.mutate({ skipPrompt: true }, answered)}
         />
       ) : (
         <Checklist
           workspaceSlug={workspaceSlug}
           checklist={state.checklist}
           pending={mutation.isPending}
-          onDismiss={() => mutation.mutate({ dismissChecklist: true })}
+          focusHeading={focusChecklist}
+          onHeadingFocused={() => setFocusChecklist(false)}
+          onDismiss={dismiss}
         />
       )}
     </div>
-  );
-}
-
-function UseCasePrompt({
-  pending,
-  onAnswer,
-  onSkip,
-}: {
-  pending: boolean;
-  onAnswer: (useCase: OnboardingUseCase) => void;
-  onSkip: () => void;
-}) {
-  const headingId = useId();
-  return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-2">
-      <h2 id={headingId} className="text-sm font-medium">
-        What will you use Wafflebase for?
-      </h2>
-      <div className="flex flex-wrap gap-1.5">
-        {USE_CASES.map(({ value, label }) => (
-          <Button
-            key={value}
-            type="button"
-            variant="ghost"
-            size="sm"
-            className={CHIP_CLASS}
-            disabled={pending}
-            onClick={() => onAnswer(value)}
-          >
-            {label}
-          </Button>
-        ))}
-      </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="-ml-1.5 h-7 self-start px-1.5 text-xs font-normal text-sidebar-foreground/70 hover:bg-sidebar-hover hover:text-sidebar-foreground"
-        disabled={pending}
-        onClick={onSkip}
-      >
-        Skip
-      </Button>
-    </section>
   );
 }
 
@@ -136,14 +98,25 @@ function Checklist({
   workspaceSlug,
   checklist,
   pending,
+  focusHeading,
+  onHeadingFocused,
   onDismiss,
 }: {
   workspaceSlug: string;
   checklist: OnboardingChecklist;
   pending: boolean;
+  /** Take focus to the heading once, right after the prompt was answered. */
+  focusHeading: boolean;
+  onHeadingFocused: () => void;
   onDismiss: () => void;
 }) {
   const headingId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!focusHeading) return;
+    headingRef.current?.focus();
+    onHeadingFocused();
+  }, [focusHeading, onHeadingFocused]);
   const { isMobile, setOpenMobile } = useSidebar();
   const { data: me } = useQuery({
     queryKey: ["me"],
@@ -162,7 +135,12 @@ function Checklist({
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
-        <h2 id={headingId} className="text-sm font-medium">
+        <h2
+          id={headingId}
+          ref={headingRef}
+          tabIndex={-1}
+          className="text-sm font-medium outline-none"
+        >
           Get started
         </h2>
         <span className="text-xs text-sidebar-foreground/70">
@@ -173,7 +151,7 @@ function Checklist({
           variant="ghost"
           size="icon"
           aria-label="Dismiss checklist"
-          className="-mr-1.5 ml-auto size-6 text-sidebar-foreground/70 hover:bg-sidebar-hover"
+          className="-mr-1.5 ml-auto size-6 text-sidebar-foreground/70 hover:bg-sidebar-hover pointer-coarse:size-11"
           disabled={pending}
           onClick={onDismiss}
         >
@@ -201,7 +179,7 @@ function Checklist({
             type="button"
             variant="ghost"
             size="sm"
-            className={CHIP_CLASS}
+            className={SIDEBAR_CHIP_CLASS}
             disabled={pending}
             onClick={onDismiss}
           >

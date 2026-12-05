@@ -16,7 +16,6 @@ import { userFacingError } from "@/api/http-error";
  * sent from another tab, shows up without anything here knowing about it.
  */
 export function useOnboarding() {
-  const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ONBOARDING_QUERY_KEY,
     queryFn: fetchOnboardingState,
@@ -24,7 +23,16 @@ export function useOnboarding() {
     refetchOnWindowFocus: true,
     staleTime: 30_000,
   });
-  const mutation = useMutation({
+  return { query, mutation: useOnboardingMutation() };
+}
+
+/**
+ * Saves an answer, skip or dismissal and writes the returned state into the
+ * shared query, for hosts that read the state with their own query options.
+ */
+export function useOnboardingMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
     mutationFn: (patch: OnboardingPatch) => updateOnboardingState(patch),
     onSuccess: (state) => {
       queryClient.setQueryData(ONBOARDING_QUERY_KEY, state);
@@ -33,5 +41,4 @@ export function useOnboarding() {
       toast.error(userFacingError(error, "Couldn't save your choice"));
     },
   });
-  return { query, mutation };
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChatMessageDto } from "@/api/chat";
+import { chatAuthorName } from "./author-name";
 import { chatPlainText } from "@wafflebase/core/chat-markdown";
 
 /** Longest message text read out; the rest is in the log. */
@@ -14,7 +15,7 @@ function spoken(m: ChatMessageDto): string {
     text.length > MAX_SPOKEN_CHARS
       ? `${text.slice(0, MAX_SPOKEN_CHARS - 1)}…`
       : text;
-  return `${m.author?.username ?? "Deleted user"}: ${clipped}`;
+  return `${chatAuthorName(m)}: ${clipped}`;
 }
 
 /**

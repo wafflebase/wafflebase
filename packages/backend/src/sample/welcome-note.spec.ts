@@ -22,11 +22,28 @@ describe('welcomeNoteMarkdown', () => {
     expect(markdown).toContain('(/w/team-x/documents)');
   });
 
-  it('is a checklist the reader ticks in place', () => {
-    const tasks = welcomeNoteMarkdown({ workspaceSlug: 'w' })
+  it("is the sidebar checklist's four items, in its order", () => {
+    // Mirrors the frontend `checklistItems` labels: both lists can be on
+    // screen at once and must not disagree.
+    const labels = welcomeNoteMarkdown({ workspaceSlug: 'w' })
       .split('\n')
-      .filter((line) => line.startsWith('- [ ] '));
-    expect(tasks).toHaveLength(5);
+      .filter((line) => line.startsWith('- [ ] '))
+      .map((line) => /\[([^\]]+)\]\(/.exec(line)?.[1]);
+    expect(labels).toEqual([
+      'Create a document',
+      'Invite a teammate',
+      'Send a message',
+      'Try a template',
+    ]);
+  });
+
+  it('does not promise members owner-only actions', () => {
+    const markdown = welcomeNoteMarkdown({ workspaceSlug: 'w' });
+    expect(markdown).toContain(
+      'Invite a teammate](/w/w/settings#members) (workspace owners)',
+    );
+    expect(markdown).toContain('The workspace owner can delete it');
+    expect(markdown).not.toContain('Delete it whenever you like');
   });
 
   it('exports the seed key the unique index relies on', () => {

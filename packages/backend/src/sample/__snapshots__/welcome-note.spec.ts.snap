@@ -6,11 +6,10 @@ exports[`welcomeNoteMarkdown matches the snapshot 1`] = `
 A workspace for your team: documents, chat, and templates in one place.
 Tick these off as you go:
 
-- [ ] Create a doc
-- [ ] Create a sheet
-- [ ] Create a slide deck
-- [ ] Invite a teammate
-- [ ] Say hi in #general
+- [ ] [Create a document](/w/ada-s-workspace/documents)
+- [ ] [Invite a teammate](/w/ada-s-workspace/settings#members) (workspace owners)
+- [ ] [Send a message](/w/ada-s-workspace/chat) in #general
+- [ ] [Try a template](/w/ada-s-workspace/templates)
 
 ## What each editor is for
 
@@ -27,7 +26,7 @@ Tick these off as you go:
 
 ---
 
-This note is a sample. Delete it whenever you like, or use
+This note is a sample. The workspace owner can delete it, or use
 "Remove samples" in the documents list.
 "
 `;

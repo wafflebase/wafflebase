@@ -151,11 +151,15 @@ Wafflebase", `authorID: null` (nobody wrote it; owners manage it through
 `isDocumentManager`'s owner branch, and it does not count toward the
 checklist's "create a document"). Content, ≤ one screen:
 
-- a task checklist (`- [ ]`) the reader ticks in place: create a doc, a
-  sheet, a slide deck; invite a teammate; send a message in #general;
+- a task checklist (`- [ ]`) the reader ticks in place, with the sidebar
+  checklist's four items word for word (create a document, invite a
+  teammate — marked for owners, send a message, try a template), each a
+  link, so the two lists never disagree when both are on screen;
 - one line per editor type (Docs, Sheets, Slides, Notes, Board) saying what
   it is for;
-- links to `/w/<slug>/templates` and `/w/<slug>/documents`.
+- links to `/w/<slug>/templates` and `/w/<slug>/documents`;
+- a footer saying the workspace owner can delete it or "Remove samples"
+  (members cannot).
 
 Kept as a pure function `welcomeNoteMarkdown({ workspaceSlug })` in
 `packages/backend/src/sample/welcome-note.ts` with a snapshot test.
@@ -164,13 +168,17 @@ Kept as a pure function `welcomeNoteMarkdown({ workspaceSlug })` in
 (`packages/backend/src/sample/sample-seed.service.ts`, module `SampleModule`,
 imported by `UserModule` and `WorkspaceModule`; `YorkieModule` is global):
 
-1. `prisma.document.create({ title, type: 'note', workspaceId, authorID: null, sampleKey: 'welcome' })`.
-   P2002 → already seeded → return.
-2. `writeContent`-style write through `yorkie.withDocument` + `writeNoteRoot`.
-3. Any failure in 2: hard-delete the row from 1, log a warning, return.
+1. If a `sampleKey: 'welcome'` row already exists in the workspace → return.
+2. Write the content first, through `yorkie.withDocument` + `writeNoteRoot`,
+   to `note-<id>` for a fresh `randomUUID()`.
+3. Only then `prisma.document.create({ id, title, type: 'note', workspaceId,
+   authorID: null, sampleKey: 'welcome' })`. P2002 → a concurrent seed won →
+   return. A Yorkie document with no row is invisible and harmless.
 4. Never throws. Bounded by a 5 s timeout (`Promise.race`); on timeout it
-   logs and returns (the write may still land; if it does not, the next
-   list load shows an empty note, which the editor opens fine).
+   logs and returns. Because the row follows the content, a write that
+   lands late still yields a whole sample and one that never lands yields
+   none — never an empty "Sample" note that the unique index would then
+   keep from being re-seeded.
 
 Called **after** the transaction commits, awaited, from both
 `UserService.createUserWithWorkspace` (the new user's first workspace) and
@@ -291,6 +299,14 @@ checklistDismissed`:
   (→ templates). Ticks come from the DTO; the query refetches on window
   focus and after the list's create mutations. A close button dismisses;
   when all items are done it shows "You're all set" with Dismiss.
+- **Phones:** below `md` the sidebar is an off-canvas sheet that starts
+  closed, so the prompt is also shown inline above the featured templates
+  in `StartNewPanel` (`InlineUseCasePrompt`, `md:hidden`) — the row the
+  answer drives. After an answer it leaves a focused status line.
+- **Focus and touch:** answering moves focus to the "Get started" heading;
+  dismissing moves it to the account row, so focus never falls to
+  `<body>`. Chips, Skip and the close button grow to 44px on a coarse
+  pointer.
 
 Shared frontend contract, `packages/frontend/src/api/onboarding-state.ts`
 (read side, also consumed by §3):
@@ -322,8 +338,11 @@ general capability of every viewer link. The source is read through
 the active tab's token. It links to `/demo/copy?token=<token>`, a route
 inside `PrivateRoute` (outside `Layout`): a signed-out visitor goes through
 `/login?returnTo=/demo/copy?token=…` (existing `loginPathFor` /
-`safeReturnPath`) and lands back there. `CopyDemoPage` reads workspaces: one
-→ copies straight away; several → a short picker. On success it
+`safeReturnPath`) and lands back there. `CopyDemoPage` reads workspaces and
+always waits for a click: one → a "Copy to <workspace>" confirm; several → a
+short picker. It never copies on load, because the demos are world-editable
+editor links: a crafted link would otherwise drop whatever someone last
+wrote into the demo into the visitor's workspace under their name. On success it
 `navigate(getDocumentPath(doc), { replace: true })`; on error it shows the
 message with a link home. A ref guards the POST against double-mount.
 
@@ -332,7 +351,7 @@ message with a link home. A ref guards the POST against double-mount.
 | Step | Runs | On failure |
 | --- | --- | --- |
 | Welcome message | inside the creation transaction (Postgres) | the transaction fails as it would today; it is two inserts on a fresh channel, no new failure class |
-| Sample seeding | after commit, awaited, 5 s bound | logged, row rolled back, sign-up succeeds |
+| Sample seeding | after commit, awaited, 5 s bound | logged, no row (content is written before the row), sign-up succeeds |
 | Onboarding GET/PATCH | on demand | card hides on fetch error; no retry storm (`retry: 1`) |
 | Template-used stamp | after the copy | logged, use succeeds |
 | Demo copy | on demand | 404 / error page; copy rolls itself back (existing `DocumentCopyService`) |
@@ -347,8 +366,9 @@ Backend (Jest):
 - `chat-message.service.spec.ts`: `toDto` carries `systemKind`; editing the
   welcome is refused; an owner can delete it.
 - `sample-seed.service.spec.ts`: creates one note with `sampleKey
-  'welcome'`; a second call is a no-op (P2002); a Yorkie failure deletes the
-  row and does not throw; a hang returns after the timeout.
+  'welcome'`; a second call is a no-op; a Yorkie failure creates no row and
+  does not throw; a hang returns after the timeout with no row, and a write
+  that lands late still inserts it.
 - `welcome-note.spec.ts`: markdown snapshot, slug interpolated.
 - `user.service.spec.ts` / `workspace.service.spec.ts`: seeding is called
   after commit; a rejecting seeder does not fail creation.

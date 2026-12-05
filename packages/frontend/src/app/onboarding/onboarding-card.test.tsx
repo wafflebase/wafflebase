@@ -81,7 +81,13 @@ function renderCard({
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
         <SidebarProvider>
-          <OnboardingCard workspaceSlug={workspaceSlug ?? undefined} />
+          {/* The footer: the card, then the account row it hands focus to. */}
+          <div>
+            <OnboardingCard workspaceSlug={workspaceSlug ?? undefined} />
+            <button type="button" data-sidebar="menu-button">
+              Account
+            </button>
+          </div>
         </SidebarProvider>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -132,6 +138,20 @@ describe("OnboardingCard", () => {
     expect(
       screen.queryByText("What will you use Wafflebase for?"),
     ).not.toBeInTheDocument();
+    // The chip that had focus is gone; focus lands on the new section.
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Get started" })).toHaveFocus(),
+    );
+  });
+
+  it("gives every control a 44px target on a coarse pointer", async () => {
+    vi.mocked(fetchOnboardingState).mockResolvedValue(FRESH);
+    renderCard();
+    for (const name of ["Team project", "Other", "Skip"]) {
+      expect(await screen.findByRole("button", { name })).toHaveClass(
+        "pointer-coarse:min-h-11",
+      );
+    }
   });
 
   it("skips the question without an answer", async () => {
@@ -161,6 +181,16 @@ describe("OnboardingCard", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("onboarding-card")).not.toBeInTheDocument(),
     );
+    // Not dropped to <body>: the account row below the card takes focus.
+    expect(screen.getByRole("button", { name: "Account" })).toHaveFocus();
+  });
+
+  it("sizes the dismiss button for touch", async () => {
+    vi.mocked(fetchOnboardingState).mockResolvedValue(PROMPTED);
+    renderCard();
+    expect(
+      await screen.findByRole("button", { name: "Dismiss checklist" }),
+    ).toHaveClass("pointer-coarse:size-11");
   });
 
   it("renders nothing once answered and dismissed", async () => {

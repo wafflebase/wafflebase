@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -20,11 +20,11 @@ const COPY_FAILED =
  * "Copy to my workspace" on the live demo (docs/design/onboarding.md §5).
  *
  * Reached as `/demo/copy?token=<share token>`, usually straight out of
- * sign-in (`/login?returnTo=/demo/copy?token=…`). With one workspace it
- * copies at once; with several it asks which. Unlike an invite, copying on
- * load is safe: the backend copies only its own demo documents, into a
- * workspace the caller already belongs to, so a link someone else sends can
- * at worst add a demo copy to your own workspace.
+ * sign-in (`/login?returnTo=/demo/copy?token=…`). It always waits for a
+ * click, even with one workspace, like InviteAccept does for its token. The
+ * demos are editor share links anybody can change, so copying on load would
+ * let a crafted link drop whatever someone last wrote into the demo into
+ * your team's workspace, listed under your name.
  */
 export function CopyDemoPage() {
   const [params] = useSearchParams();
@@ -37,9 +37,8 @@ export function CopyDemoPage() {
   });
   const [copying, setCopying] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // One POST per visit: StrictMode runs the auto-copy effect twice, and a
-  // second click on the picker while the first copy is in flight would make
-  // two documents.
+  // One POST per visit: a second click while the first copy is in flight
+  // would make two documents.
   const started = useRef(false);
 
   const copyInto = useCallback(
@@ -63,9 +62,6 @@ export function CopyDemoPage() {
   );
 
   const list = workspaces.data;
-  useEffect(() => {
-    if (list?.length === 1) copyInto(list[0]);
-  }, [list, copyInto]);
 
   if (!token) {
     return <CopyError message="This link doesn't name a demo to copy." />;
@@ -86,29 +82,33 @@ export function CopyDemoPage() {
       <CopyError message="You don't have a workspace to copy the demo into yet." />
     );
   }
-  if (copying || !list || list.length === 1) return <Loader />;
+  if (copying || !list) return <Loader />;
 
+  const only = list.length === 1;
   return (
     <MarketingPage>
       <BrandNotice
-        title="Copy to which workspace?"
+        title={only ? "Copy this demo?" : "Copy to which workspace?"}
         actions={
           <ul className="m-0 flex w-full list-none flex-col gap-2 p-0">
             {list.map((workspace) => (
               <li key={workspace.id}>
                 <WbButton
-                  variant="ghost"
+                  variant={only ? "primary" : "ghost"}
                   className="w-full justify-center"
                   onClick={() => copyInto(workspace)}
                 >
-                  <span className="truncate">{workspace.name}</span>
+                  <span className="truncate">
+                    {only ? `Copy to ${workspace.name}` : workspace.name}
+                  </span>
                 </WbButton>
               </li>
             ))}
           </ul>
         }
       >
-        You get your own editable copy. The demo stays as it is.
+        You get your own editable copy of the demo as it is right now. Anyone
+        can edit the demo, so check it over before you share it.
       </BrandNotice>
     </MarketingPage>
   );

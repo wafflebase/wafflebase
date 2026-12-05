@@ -132,4 +132,18 @@ describe("linkLandingNote", () => {
       /Jump to latest returns to the present\.$/,
     );
   });
+  it("names Wafflebase, not a deleted user, for the welcome", () => {
+    const m = {
+      id: "m1",
+      author: null,
+      systemKind: "welcome",
+      createdAt: new Date(2026, 9, 1, 10, 2).toISOString(),
+    } as ChatMessageDto;
+    expect(linkLandingNote(m, false)).toMatch(
+      /^Showing a message from Wafflebase, /,
+    );
+    expect(linkLandingNote({ ...m, systemKind: null }, false)).toMatch(
+      /^Showing a message from a deleted user, /,
+    );
+  });
 });

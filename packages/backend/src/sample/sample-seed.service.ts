@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { YorkieService } from '../yorkie/yorkie.service';
@@ -61,7 +62,9 @@ export class SampleSeedService {
     try {
       const outcome = await Promise.race([seed, timeout]);
       if (outcome === 'timeout') {
-        // The write may still land; if it does not, the note opens empty.
+        // The row is inserted only after the content lands, so a write that
+        // finishes late still yields a whole sample and one that never does
+        // yields none, never an empty one.
         this.logger.warn(
           `welcome sample seed for workspace ${workspaceId} timed out after ` +
             `${SAMPLE_SEED_TIMEOUT_MS} ms`,
@@ -79,10 +82,35 @@ export class SampleSeedService {
     });
     if (!workspace) return;
 
-    let documentId: string;
+    const existing = await this.prisma.document.findFirst({
+      where: { workspaceId, sampleKey: SAMPLE_WELCOME_KEY },
+      select: { id: true },
+    });
+    if (existing) return; // Already seeded.
+
+    // Content first, row second. The row is what makes the note visible (and
+    // what the unique index uses to stop a re-seed), so it must only exist
+    // once its content has landed. Written the other way round, a Yorkie
+    // write that hangs past the timeout — or fails after the content synced
+    // — leaves either an empty "Sample" note nothing ever re-seeds, or a
+    // rollback that deletes content that did land. A Yorkie document with no
+    // row is invisible and harmless.
+    const documentId = randomUUID();
+    const content = welcomeNoteMarkdown({ workspaceSlug: workspace.slug });
+    await this.yorkie.withDocument<void, NoteYorkieRoot>(
+      documentId,
+      (doc) => {
+        doc.update((root) => {
+          writeNoteRoot(root, { content });
+        });
+      },
+      { docKeyPrefix: YORKIE_DOC_KEY_PREFIXES.note },
+    );
+
     try {
-      const row = await this.prisma.document.create({
+      await this.prisma.document.create({
         data: {
+          id: documentId,
           title: WELCOME_NOTE_TITLE,
           type: 'note',
           workspaceId,
@@ -93,38 +121,10 @@ export class SampleSeedService {
         },
         select: { id: true },
       });
-      documentId = row.id;
     } catch (error) {
-      if (isUniqueConflict(error)) return; // Already seeded.
+      // A concurrent seed won the race; its note is the sample.
+      if (isUniqueConflict(error)) return;
       throw error;
-    }
-
-    const content = welcomeNoteMarkdown({ workspaceSlug: workspace.slug });
-    try {
-      await this.yorkie.withDocument<void, NoteYorkieRoot>(
-        documentId,
-        (doc) => {
-          doc.update((root) => {
-            writeNoteRoot(root, { content });
-          });
-        },
-        { docKeyPrefix: YORKIE_DOC_KEY_PREFIXES.note },
-      );
-    } catch (error) {
-      // A row whose content never landed would open as an empty note; take it
-      // back so the workspace is as if the seed never ran.
-      this.logger.warn(
-        `welcome sample content write failed for workspace ${workspaceId}: ` +
-          `${String(error)}`,
-      );
-      await this.prisma.document
-        .delete({ where: { id: documentId } })
-        .catch((deleteError: unknown) => {
-          this.logger.warn(
-            `could not roll back welcome sample ${documentId}: ` +
-              `${String(deleteError)}`,
-          );
-        });
     }
   }
 }

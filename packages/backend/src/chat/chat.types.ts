@@ -208,8 +208,10 @@ export interface ChatSearchResultDto {
   channelId: string;
   seq: number;
   threadRootId: string | null;
-  /** Null once the author's account is deleted. */
+  /** Null once the author's account is deleted, and for a system message. */
   author: ChatUserSummary | null;
+  /** Set on Wafflebase's own messages (the #general welcome). */
+  systemKind: ChatSystemKind | null;
   createdAt: string;
   snippet: string;
 }

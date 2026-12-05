@@ -90,7 +90,11 @@ export function WelcomeCard({
             {name ? `Welcome to ${name}` : "Welcome to Wafflebase"}
           </p>
           <p className="text-sm text-muted-foreground">
-            Start with a document, borrow a template, or bring your team in.
+            {/* Only an owner gets the invite action, so only an owner is
+                told to bring the team in. */}
+            {isOwner
+              ? "Start with a document, borrow a template, or bring your team in."
+              : "Start with a document or borrow a template."}
           </p>
         </div>
         <div

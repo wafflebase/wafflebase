@@ -62,11 +62,19 @@ afterEach(() => {
 });
 
 describe("CopyDemoPage", () => {
-  it("copies straight into the only workspace, once, and opens the copy", async () => {
+  it("waits for a click even with one workspace, then copies once", async () => {
     vi.mocked(fetchWorkspaces).mockResolvedValue([acme]);
     vi.mocked(copyDemoDocument).mockResolvedValue(copied as never);
 
     renderAt("/demo/copy?token=demo-sheet");
+
+    // A link alone must never copy: the demo is world-editable.
+    expect(
+      await screen.findByRole("heading", { name: "Copy this demo?" }),
+    ).toBeTruthy();
+    expect(copyDemoDocument).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Copy to Acme" }));
 
     expect(await screen.findByText("sheet editor")).toBeTruthy();
     expect(copyDemoDocument).toHaveBeenCalledTimes(1);
@@ -126,6 +134,9 @@ describe("CopyDemoPage", () => {
     );
 
     renderAt("/demo/copy?token=nope");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Copy to Acme" }),
+    );
 
     expect(await screen.findByText("Demo not found")).toBeTruthy();
     expect(
@@ -141,6 +152,9 @@ describe("CopyDemoPage", () => {
     );
 
     renderAt("/demo/copy?token=demo-sheet");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Copy to Acme" }),
+    );
 
     expect(await screen.findByText(/couldn't copy the demo\./)).toBeTruthy();
     expect(screen.queryByText(/Failed to fetch/)).toBeNull();

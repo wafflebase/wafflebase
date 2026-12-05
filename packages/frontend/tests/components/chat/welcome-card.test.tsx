@@ -74,6 +74,11 @@ describe("WelcomeCard", () => {
     expect(
       screen.getByRole("link", { name: "Browse templates" }),
     ).toHaveAttribute("href", "/w/acme/templates");
+    expect(
+      screen.getByText(
+        "Start with a document, borrow a template, or bring your team in.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("offers a member no invite", async () => {
@@ -89,6 +94,11 @@ describe("WelcomeCard", () => {
     expect(
       screen.queryByRole("link", { name: "Invite teammates" }),
     ).not.toBeInTheDocument();
+    // The copy must not point at an action a member does not get.
+    expect(
+      await screen.findByText("Start with a document or borrow a template."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/bring your team in/)).not.toBeInTheDocument();
   });
 
   it("falls back to Wafflebase while the workspace loads", () => {

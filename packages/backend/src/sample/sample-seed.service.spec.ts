@@ -30,6 +30,16 @@ function makePrisma() {
       findUnique: jest.fn().mockResolvedValue({ slug: 'ada-s-workspace' }),
     },
     document: {
+      findFirst: jest.fn(
+        ({ where }: { where: { workspaceId: string; sampleKey: string } }) =>
+          Promise.resolve(
+            documents.find(
+              (d) =>
+                d.workspaceId === where.workspaceId &&
+                d.sampleKey === where.sampleKey,
+            ) ?? null,
+          ),
+      ),
       create: jest.fn(({ data }: { data: Record<string, unknown> }) => {
         if (
           documents.some(
@@ -43,11 +53,6 @@ function makePrisma() {
         const row = { id: `doc-${nextId++}`, ...data };
         documents.push(row);
         return Promise.resolve({ id: row.id });
-      }),
-      delete: jest.fn(({ where }: { where: { id: string } }) => {
-        const index = documents.findIndex((d) => d.id === where.id);
-        const [row] = documents.splice(index, 1);
-        return Promise.resolve(row);
       }),
     },
   };
@@ -106,9 +111,12 @@ describe('SampleSeedService.seedWelcome', () => {
 
     await service(prisma, yorkie).seedWelcome(WS);
 
+    expect(documents).toHaveLength(1);
+    const id = documents[0].id as string;
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
     expect(documents).toEqual([
       {
-        id: 'doc-1',
+        id,
         title: 'Welcome to Wafflebase',
         type: 'note',
         workspaceId: WS,
@@ -116,7 +124,7 @@ describe('SampleSeedService.seedWelcome', () => {
         sampleKey: 'welcome',
       },
     ]);
-    const content = docs.get('note-doc-1')?.getRoot().content;
+    const content = docs.get(`note-${id}`)?.getRoot().content;
     expect(content?.toString()).toBe(
       welcomeNoteMarkdown({ workspaceSlug: 'ada-s-workspace' }),
     );
@@ -136,7 +144,7 @@ describe('SampleSeedService.seedWelcome', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('deletes the row and resolves when the Yorkie write fails', async () => {
+  it('creates no row and resolves when the Yorkie write fails', async () => {
     const { prisma, documents } = makePrisma();
     const yorkie = {
       withDocument: jest.fn().mockRejectedValue(new Error('yorkie is down')),
@@ -146,21 +154,17 @@ describe('SampleSeedService.seedWelcome', () => {
       undefined,
     );
 
-    expect(prisma.document.delete).toHaveBeenCalledWith({
-      where: { id: 'doc-1' },
-    });
+    expect(prisma.document.create).not.toHaveBeenCalled();
     expect(documents).toHaveLength(0);
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('yorkie is down'),
     );
   });
 
-  it('resolves even when the rollback delete fails too', async () => {
+  it('resolves when the row insert fails for another reason', async () => {
     const { prisma } = makePrisma();
-    prisma.document.delete.mockRejectedValue(new Error('db is down'));
-    const yorkie = {
-      withDocument: jest.fn().mockRejectedValue(new Error('yorkie is down')),
-    };
+    prisma.document.create.mockRejectedValue(new Error('db is down'));
+    const { yorkie } = makeYorkie();
 
     await expect(service(prisma, yorkie).seedWelcome(WS)).resolves.toBe(
       undefined,
@@ -168,16 +172,17 @@ describe('SampleSeedService.seedWelcome', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('db is down'));
   });
 
-  it('resolves when the row insert fails for another reason', async () => {
-    const { prisma } = makePrisma();
-    prisma.document.create.mockRejectedValue(new Error('db is down'));
-    const { yorkie, withDocument } = makeYorkie();
+  it('treats losing an insert race as already seeded', async () => {
+    const { prisma, documents } = makePrisma();
+    const { yorkie } = makeYorkie();
+    // Another seed inserts its row between our existence check and insert.
+    prisma.document.findFirst.mockResolvedValueOnce(null);
+    documents.push({ id: 'other', workspaceId: WS, sampleKey: 'welcome' });
 
-    await expect(service(prisma, yorkie).seedWelcome(WS)).resolves.toBe(
-      undefined,
-    );
-    expect(withDocument).not.toHaveBeenCalled();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('db is down'));
+    await service(prisma, yorkie).seedWelcome(WS);
+
+    expect(documents).toHaveLength(1);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it('does nothing for a workspace that no longer exists', async () => {
@@ -190,9 +195,9 @@ describe('SampleSeedService.seedWelcome', () => {
     expect(documents).toHaveLength(0);
   });
 
-  it('gives up after the timeout when Yorkie hangs', async () => {
+  it('gives up after the timeout and leaves no empty sample', async () => {
     jest.useFakeTimers();
-    const { prisma } = makePrisma();
+    const { prisma, documents } = makePrisma();
     const yorkie = {
       withDocument: jest.fn(() => new Promise<never>(() => undefined)),
     };
@@ -210,5 +215,31 @@ describe('SampleSeedService.seedWelcome', () => {
     await seeding;
     expect(settled).toBe(true);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('timed out'));
+    // The content never landed, so no row: nothing shows an empty note, and
+    // the unique index does not block a later seed.
+    expect(documents).toHaveLength(0);
+  });
+
+  it('still lists the sample when a slow write lands after the timeout', async () => {
+    jest.useFakeTimers();
+    const { prisma, documents } = makePrisma();
+    let finish: () => void = () => undefined;
+    const yorkie = {
+      withDocument: jest.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      ),
+    };
+
+    const seeding = service(prisma, yorkie).seedWelcome(WS);
+    await jest.advanceTimersByTimeAsync(SAMPLE_SEED_TIMEOUT_MS);
+    await seeding;
+    expect(documents).toHaveLength(0);
+
+    finish();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(documents).toHaveLength(1);
   });
 });

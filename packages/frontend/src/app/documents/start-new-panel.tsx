@@ -16,6 +16,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { DocumentType } from "@/types/documents";
 
+import { InlineUseCasePrompt } from "@/app/onboarding/use-case-prompt";
+
 import { CREATE_ITEMS } from "./create-items";
 import { getDocumentPath } from "./document-list-utils";
 import { TYPE_META, typeMeta } from "./document-type-meta";
@@ -71,7 +73,11 @@ export function StartNewPanel({
         <div className="flex flex-col gap-1">
           <p className="text-sm font-medium">Nothing here yet</p>
           <p className="text-sm text-balance text-muted-foreground">
-            Start from a blank document or a template, or import a file.
+            {/* Templates need a workspace to copy into: the workspace-less
+                /documents route offers none, so it must not mention them. */}
+            {workspaceId
+              ? "Start from a blank document or a template, or import a file."
+              : "Start from a blank document, or import a file."}
           </p>
         </div>
       )}
@@ -97,6 +103,7 @@ export function StartNewPanel({
           })}
         </div>
       </div>
+      {workspaceId && <InlineUseCasePrompt />}
       {workspaceId && (
         <FeaturedTemplates
           workspaceId={workspaceId}

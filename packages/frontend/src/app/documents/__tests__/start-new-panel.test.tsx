@@ -11,6 +11,7 @@ vi.mock("@/api/onboarding-state", () => ({
   ONBOARDING_QUERY_KEY: ["onboarding"],
   fetchOnboardingState: vi.fn(),
 }));
+vi.mock("@/api/onboarding", () => ({ updateOnboardingState: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import {
@@ -19,6 +20,7 @@ import {
   type TemplateCard,
 } from "@/api/templates";
 import { fetchOnboardingState } from "@/api/onboarding-state";
+import { updateOnboardingState } from "@/api/onboarding";
 import { CREATE_ITEMS } from "@/app/documents/create-items";
 import { StartNewPanel } from "@/app/documents/start-new-panel";
 import type { Document } from "@/types/documents";
@@ -80,6 +82,80 @@ describe("StartNewPanel", () => {
     expect(screen.queryByText("Featured templates")).toBeNull();
     expect(browse).not.toHaveBeenCalled();
     expect(onboarding).not.toHaveBeenCalled();
+    // ...and so does not promise a template it cannot offer.
+    expect(
+      screen.getByText("Start from a blank document, or import a file."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/template/)).toBeNull();
+  });
+
+  it("mentions templates when it can offer them", () => {
+    onboarding.mockReturnValue(new Promise(() => {}));
+    browse.mockReturnValue(new Promise(() => {}));
+    renderPanel({ workspaceId: "ws-1" });
+    expect(
+      screen.getByText(
+        "Start from a blank document or a template, or import a file.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("asks the use case inline (for phones) until answered", async () => {
+    onboarding.mockResolvedValue({
+      useCase: null,
+      prompted: false,
+      checklistDismissed: false,
+      checklist: {
+        createdDocument: false,
+        invitedTeammate: false,
+        sentMessage: false,
+        usedTemplate: false,
+      },
+    });
+    vi.mocked(updateOnboardingState).mockResolvedValue({
+      useCase: "class",
+      prompted: true,
+      checklistDismissed: false,
+      checklist: {
+        createdDocument: false,
+        invitedTeammate: false,
+        sentMessage: false,
+        usedTemplate: false,
+      },
+    });
+    browse.mockResolvedValue({ items: cards(4), nextCursor: null });
+    renderPanel({ workspaceId: "ws-1" });
+    const prompt = await screen.findByTestId("inline-use-case");
+    // Only below `md`, where the sidebar card is off-canvas.
+    expect(prompt).toHaveClass("md:hidden");
+    fireEvent.click(screen.getByRole("button", { name: "Class" }));
+    await waitFor(() =>
+      expect(updateOnboardingState).toHaveBeenCalledWith({ useCase: "class" }),
+    );
+    // The answer drives the featured row and focus is not dropped.
+    await waitFor(() =>
+      expect(browse.mock.calls.at(-1)?.[0].category).toBe("education"),
+    );
+    expect(screen.getByRole("status")).toHaveFocus();
+    expect(screen.queryByTestId("inline-use-case")).toBeNull();
+  });
+
+  it("does not ask again once answered", async () => {
+    onboarding.mockResolvedValue({
+      useCase: null,
+      prompted: true,
+      checklistDismissed: false,
+      checklist: {
+        createdDocument: false,
+        invitedTeammate: false,
+        sentMessage: false,
+        usedTemplate: false,
+      },
+    });
+    browse.mockResolvedValue({ items: cards(4), nextCursor: null });
+    renderPanel({ workspaceId: "ws-1" });
+    await screen.findByText("Featured templates");
+    expect(screen.queryByTestId("inline-use-case")).toBeNull();
   });
 
   it("hides the featured row when the gallery fetch fails", async () => {
