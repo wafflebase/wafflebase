@@ -25,3 +25,9 @@
   wrong workspace — added `useDocumentListPath`, `null` until the doc loads.
   Lesson: a hook that falls back when its input is missing will fall back
   during loading too; gate on the input, not only on the hook's own query.
+- Round 3: test-adequacy blocked — the "push, not replace, so the guard
+  asks" contract was documented in `MobileBackButton` but untested. Fixed:
+  a test against the real `NavigationGuardProvider` (Stay keeps the doc,
+  Leave reaches the list); switching the fallback to `replace` turns it red.
+  Loop bound reached; the fix is test-only, so no `--force` round 4.
+  Lesson: a comment that says "X because Y" is a contract — test Y.

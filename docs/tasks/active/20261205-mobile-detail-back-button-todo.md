@@ -26,7 +26,8 @@ sidebar toggle. Inside a document the sidebar was mostly opened to leave it.
       board, file shell; image viewer drops its own Back on a phone
 - [x] `pnpm verify:fast`
 - [x] Before → After at 393×659
-- [ ] /self-review, PR
+- [x] /self-review (3 rounds; see lessons)
+- [ ] PR
 
 ## Review
 

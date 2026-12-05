@@ -8,7 +8,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 vi.mock('@/components/ui/sidebar', () => ({
   SidebarTrigger: () => <button type="button">Toggle Sidebar</button>,
@@ -24,7 +24,11 @@ vi.mock('@/hooks/use-mobile', () => ({
   useIsMobile: () => viewport.mobile,
 }));
 
-import { GuardRegistryContext } from '@/components/navigation-guard/use-navigation-guard';
+import { NavigationGuardProvider } from '@/components/navigation-guard/navigation-guard-provider';
+import {
+  GuardRegistryContext,
+  useNavigationGuard,
+} from '@/components/navigation-guard/use-navigation-guard';
 import { SiteHeader } from '../site-header';
 
 function renderHeader(
@@ -120,5 +124,52 @@ describe('SiteHeader Back on a phone', () => {
 
     expect(screen.getByRole('button', { name: 'Toggle Sidebar' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+  });
+});
+
+/** An editor holding unsent edits, and where the router is. */
+function UnsentEdits() {
+  const { pathname } = useLocation();
+  useNavigationGuard(true, () => ({
+    title: 'Leave without saving?',
+    description: 'Your edits have not reached the server.',
+    confirmLabel: 'Leave',
+  }));
+  return <span data-testid="path">{pathname}</span>;
+}
+
+// The deep-link fallback is a push and not a replace for exactly this: the
+// guard holds back pushes only, a replace being a URL fix-up. Run against
+// the real provider so that a fallback switched to replace goes red.
+describe('SiteHeader Back and unsent edits', () => {
+  it("asks before a deep link's Back leaves an editor with unsent edits", async () => {
+    setRouterIndex(0);
+    render(
+      <MemoryRouter initialEntries={['/d/doc-1']}>
+        <NavigationGuardProvider>
+          <Routes>
+            <Route
+              path="/d/:id"
+              element={
+                <>
+                  <UnsentEdits />
+                  <SiteHeader title="Budget" backTo="/w/acme/documents" />
+                </>
+              }
+            />
+            <Route path="/w/acme/documents" element={<p>Documents list</p>} />
+          </Routes>
+        </NavigationGuardProvider>
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByText('Leave without saving?')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Stay' }));
+    expect(screen.getByTestId('path')).toHaveTextContent('/d/doc-1');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    expect(screen.getByText('Documents list')).toBeInTheDocument();
   });
 });
