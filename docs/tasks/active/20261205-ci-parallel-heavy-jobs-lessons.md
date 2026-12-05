@@ -20,3 +20,8 @@
   backend test until it passes. Agreed; backend left the coverage lanes and
   keeps its original tolerated coverage step. Lesson: a fallback that re-runs
   tests on failure is a retry, whatever it is named for.
+- Round 3 (the bound): test-adequacy blocked on the `WAFFLEBASE_COVERAGE`
+  switch never being executed by a test. Fixed: the switch is one
+  `laneCommand()`, `--print-lanes` reports its result as `run`, and the lane
+  test runs it with the variable on and off (a mutation that ignores the
+  variable fails it). Not re-reviewed: a fourth round needs `--force`.

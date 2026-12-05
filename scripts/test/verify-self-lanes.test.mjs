@@ -25,12 +25,16 @@ const REPO_ROOT = path.resolve(
   "../..",
 );
 
-const LANES = JSON.parse(
-  execFileSync("node", ["scripts/verify-self.mjs", "--print-lanes"], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-  }),
-);
+const printLanes = (coverage) =>
+  JSON.parse(
+    execFileSync("node", ["scripts/verify-self.mjs", "--print-lanes"], {
+      cwd: REPO_ROOT,
+      encoding: "utf8",
+      env: { ...process.env, WAFFLEBASE_COVERAGE: coverage },
+    }),
+  );
+
+const LANES = printLanes("");
 
 const names = LANES.map((l) => l.name);
 const byName = new Map(LANES.map((l) => [l.name, l]));
@@ -224,5 +228,19 @@ test("coverage lanes run the same tests, with coverage", async (t) => {
       assert.equal(lane.coverageCmd.replace(/ test --coverage\b/g, " test"), lane.cmd);
       assert.notEqual(lane.coverageCmd, lane.cmd);
     });
+  }
+});
+
+test("WAFFLEBASE_COVERAGE switches exactly the coverage lanes", () => {
+  // Runs the runner's own switch (`laneCommand`) under both settings, rather
+  // than re-deriving it here.
+  const withCoverage = new Map(printLanes("1").map((l) => [l.name, l.run]));
+  for (const lane of LANES) {
+    assert.equal(lane.run, lane.cmd, `${lane.name} must run its cmd by default`);
+    assert.equal(
+      withCoverage.get(lane.name),
+      lane.coverageCmd ?? lane.cmd,
+      `${lane.name} under WAFFLEBASE_COVERAGE=1`,
+    );
   }
 });

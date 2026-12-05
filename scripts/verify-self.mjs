@@ -574,6 +574,19 @@ if (orderProblems.length > 0) {
   process.exit(2);
 }
 
+// ONE TEST PASS, NOT TWO. `ci.yml` uploads coverage for the packages whose
+// lanes carry a `coverageCmd`, and it used to get it by re-running those suites
+// after this script — about two and a half minutes of tests that had just passed.
+// With `WAFFLEBASE_COVERAGE=1` the lane runs its suite with coverage instead.
+// Only the flag changes; the tests and the pass/fail verdict are the same. A
+// filtered lane writes no report, so `ci.yml` collects what is still missing.
+//
+// Decided here, ahead of `--print-lanes`, so the lane test can run this exact
+// switch under both settings of the variable.
+const collectCoverage = process.env.WAFFLEBASE_COVERAGE === "1";
+const laneCommand = ({ cmd, coverageCmd }) =>
+  collectCoverage && coverageCmd ? coverageCmd : cmd;
+
 // The lane graph, for `scripts/test/verify-self-lanes.test.mjs`. A flag rather
 // than an export because importing this module runs the suite; the test gets the
 // real array as the runner sees it, not a copy that could drift from it.
@@ -584,6 +597,7 @@ if (process.argv.includes("--print-lanes")) {
         name,
         cmd,
         coverageCmd: coverageCmd ?? null,
+        run: laneCommand({ cmd, coverageCmd }),
         pkgs: pkgs ?? [],
         tags: tags ?? [],
         needs: needs ?? [],
@@ -615,13 +629,6 @@ if (!resolved.full) {
   console.log(`  running ${selected.size} of ${LANES.length} lanes`);
 }
 
-// ONE TEST PASS, NOT TWO. `ci.yml` uploads coverage for the packages whose
-// lanes carry a `coverageCmd`, and it used to get it by re-running those suites
-// after this script — about two and a half minutes of tests that had just passed.
-// With `WAFFLEBASE_COVERAGE=1` the lane runs its suite with coverage instead.
-// Only the flag changes; the tests and the pass/fail verdict are the same. A
-// filtered lane writes no report, so `ci.yml` collects what is still missing.
-const collectCoverage = process.env.WAFFLEBASE_COVERAGE === "1";
 if (collectCoverage) console.log("verify:self: collecting coverage in the test lanes");
 
 const results = [];
@@ -629,7 +636,8 @@ const totalStart = Date.now();
 const headBefore = readHead();
 let failed = false;
 
-for (const { name, cmd, coverageCmd } of LANES) {
+for (const lane of LANES) {
+  const { name } = lane;
   // Checked before the `failed` cascade below, because the two mean different
   // things and must not be conflated: `filtered` is "no changed path can reach
   // this lane", `skip` is "an earlier lane failed, so this never got its turn".
@@ -665,10 +673,7 @@ for (const { name, cmd, coverageCmd } of LANES) {
   const start = Date.now();
   console.log(`\n▸ ${name}`);
 
-  const { exitCode, output } = await runCommand(
-    collectCoverage && coverageCmd ? coverageCmd : cmd,
-    repoRoot,
-  );
+  const { exitCode, output } = await runCommand(laneCommand(lane), repoRoot);
   const durationMs = Date.now() - start;
 
   // Checked after the exitCode split so a lane that genuinely failed keeps its
