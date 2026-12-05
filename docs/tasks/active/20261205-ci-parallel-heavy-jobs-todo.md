@@ -15,11 +15,12 @@ A PR's CI takes 22–26 minutes and a `main` push 29–34. Measured on runs
 - [x] Measure job, step and lane durations from recent runs
 - [x] Drop `verify-self` from the heavy jobs' `needs`; keep `!cancelled()` so
       the matrix always expands and the required `(22.x)` names report
-- [x] Add a `coverageCmd` to the sheets/docs/cli check lanes and to
-      `backend:test`; `verify-self.mjs` uses it when `WAFFLEBASE_COVERAGE=1`
-- [x] `ci.yml`: set `WAFFLEBASE_COVERAGE` when `heavy`; replace the four
-      coverage steps with one that collects only what a filtered lane left
-      missing, so Codecov still receives all four reports
+- [x] Add a `coverageCmd` to the sheets/docs/cli check lanes;
+      `verify-self.mjs` uses it when `WAFFLEBASE_COVERAGE=1`. Backend keeps its
+      own `continue-on-error` coverage step (self-review round 2)
+- [x] `ci.yml`: set `WAFFLEBASE_COVERAGE` when `heavy`; the sheets/docs/cli
+      coverage steps collect only what a filtered lane left missing, so Codecov
+      still receives all four reports
 - [x] Pin both in `scripts/test/ci-workflow.test.mjs` and
       `scripts/test/verify-self-lanes.test.mjs`
 - [x] Update `docs/design/agent-pipeline/harness-engineering.md`

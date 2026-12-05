@@ -16,3 +16,7 @@
   that its old `continue-on-error` step never was. Fixed: the lane runs
   `test:cov || test`, so only the plain suite decides it. Also made the
   `needs`-edge guard read block-sequence `needs:`.
+- Round 2: correctness blocked on `test:cov || test` silently retrying a flaky
+  backend test until it passes. Agreed; backend left the coverage lanes and
+  keeps its original tolerated coverage step. Lesson: a fallback that re-runs
+  tests on failure is a retry, whatever it is named for.

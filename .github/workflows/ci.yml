@@ -320,19 +320,20 @@ jobs:
         # deep clone and cannot reach a different conclusion than the gates on the
         # two heavy jobs below.
         #
-        # `WAFFLEBASE_COVERAGE` makes the sheets, docs, cli and backend lanes run
-        # their suites with coverage, so the steps below do not run them a second
-        # time. Gated like those steps: `heavy` is when coverage is uploaded.
+        # `WAFFLEBASE_COVERAGE` makes the sheets, docs and cli lanes run their
+        # suites with coverage, so the steps below do not run them a second time.
+        # Gated like those steps: `heavy` is when coverage is uploaded.
         env:
           WAFFLEBASE_CHANGED_AREAS: ${{ needs.changes.outputs.areas }}
           WAFFLEBASE_COVERAGE: ${{ (needs.changes.result != 'success' || needs.changes.outputs.heavy == 'true') && '1' || '' }}
         run: pnpm verify:self
 
       # Codecov needs all four reports: a missing flag reads as a coverage drop.
-      # The lanes above write them, so each step here runs only for a package
-      # whose lane was FILTERED and left no `lcov.info` — it used to re-run all
-      # four suites after they had just passed, ~2.5 minutes on every heavy run.
-      # `hashFiles` is evaluated when the step is reached, after `verify:self`.
+      # The sheets, docs and cli lanes write theirs, so those steps run only for
+      # a package whose lane was FILTERED and left no `lcov.info` — they used to
+      # re-run suites that had just passed. `hashFiles` is evaluated when the
+      # step is reached, after `verify:self`. Backend always runs its own: its
+      # coverage is tolerated (`continue-on-error`) and its lane is a verdict.
       #
       # Gated on `heavy` too — otherwise an agent-only PR would skip its lanes
       # and then spend minutes collecting coverage for packages it did not touch.
@@ -357,9 +358,7 @@ jobs:
         run: pnpm --filter @wafflebase/docs exec vitest run --coverage
 
       - name: Collect coverage (backend)
-        if: >-
-          (needs.changes.result != 'success' || needs.changes.outputs.heavy == 'true') &&
-          hashFiles('packages/backend/coverage/lcov.info') == ''
+        if: needs.changes.result != 'success' || needs.changes.outputs.heavy == 'true'
         run: pnpm --filter @wafflebase/backend test:cov
         continue-on-error: true
 

@@ -307,16 +307,12 @@ const LANES = [
     cmd: "pnpm --filter @wafflebase/desktop check",
     pkgs: ["desktop"],
   },
-  // `|| pnpm backend test`: backend coverage was never a verdict — its old CI
-  // step carried `continue-on-error` — so a run that fails only under coverage
-  // falls back to the plain suite, which alone decides the lane. A real test
-  // failure fails both. `ci.yml` then collects the missing report, still tolerated.
-  {
-    name: "backend:test",
-    cmd: "pnpm backend test",
-    coverageCmd: "pnpm backend test:cov || pnpm backend test",
-    pkgs: ["backend"],
-  },
+  // No `coverageCmd`, unlike the sheets/docs/cli lanes: backend coverage is
+  // not a verdict (its `ci.yml` step carries `continue-on-error`), and this lane
+  // is. Running coverage here would make it one; falling back to the plain
+  // suite on failure would retry flaky tests until they pass. So `ci.yml` keeps
+  // its own tolerated backend coverage step.
+  { name: "backend:test", cmd: "pnpm backend test", pkgs: ["backend"] },
   { name: "frontend:lint", cmd: "pnpm frontend lint", pkgs: ["frontend"] },
   {
     name: "frontend:test",

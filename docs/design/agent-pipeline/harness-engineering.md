@@ -325,11 +325,12 @@ reached a public PR as a diff appearing to delete every file in the repo.
   cost is runner time when `verify-self` fails, since the heavy jobs still finish.
   `scripts/test/ci-workflow.test.mjs` pins that the edge stays gone.
 - Coverage is collected **inside** the lanes. With `WAFFLEBASE_COVERAGE=1` (set on
-  `heavy` runs) the sheets, docs, cli and backend lanes run their `coverageCmd`,
+  `heavy` runs) the sheets, docs and cli lanes run their `coverageCmd`,
   which is the lane's `cmd` plus only the coverage flag. The `Collect coverage`
-  steps then run only for a package whose lane was filtered and left no
-  `lcov.info`, so Codecov still receives all four reports without testing a
-  package twice.
+  steps for those three run only when the lane was filtered and left no
+  `lcov.info`, so Codecov still receives all four reports. Backend keeps its own
+  `continue-on-error` coverage step: its lane is a verdict and its coverage is
+  not, so neither may decide the other.
 - Harness reports (`.harness-reports/`) are uploaded as one CI artifact,
   `ci-lane-reports` (14-day retention), which `ci-report.yml` and the shared
   CI-fix job both download.

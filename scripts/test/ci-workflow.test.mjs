@@ -524,6 +524,7 @@ test("the heavy jobs do not wait for verify-self", () => {
 test("verify-self runs each coverage suite once", () => {
   // The lanes collect coverage under WAFFLEBASE_COVERAGE, so a `Collect coverage`
   // step may only run when its package's lane was filtered and left no report.
+  // Backend is the exception: its coverage is a tolerated step, not a lane.
   const job = readJobs().find((j) => j.name === "verify-self");
   assert.ok(job, "verify-self not found");
   assert.ok(
@@ -537,6 +538,7 @@ test("verify-self runs each coverage suite once", () => {
   assert.equal(steps.length, 4, "expected the four Collect coverage steps");
   for (const [line, at] of steps) {
     const pkg = line.match(/\((\w+)\)/)[1];
+    if (pkg === "backend") continue;
     const body = [];
     for (let i = at + 1; i < job.lines.length && !/^ {6}- /.test(job.lines[i]); i++) {
       body.push(job.lines[i]);
