@@ -11,6 +11,13 @@ import { fetchFolders } from "@/api/folders";
 import { isAuthExpiredError } from "@/api/auth";
 import { Document, Folder } from "@/types/documents";
 import { DocumentList } from "@/app/documents/document-list";
+import {
+  openFolder,
+  readSearchParams,
+  setQuery,
+  setScope,
+  type ParamsEdit,
+} from "@/app/documents/search-params";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadErrorState } from "@/components/load-error-state";
 
@@ -20,7 +27,17 @@ import { LoadErrorState } from "@/components/load-error-state";
 export default function WorkspaceDocuments() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const folderId = searchParams.get("folder");
+  const {
+    folderId,
+    query: searchQuery,
+    scope: searchScope,
+  } = readSearchParams(searchParams);
+  // The edits are pure: `replace` is read off this render's params, the
+  // new params are built from the latest ones.
+  const applyParams = (edit: (params: URLSearchParams) => ParamsEdit) =>
+    setSearchParams((prev) => edit(prev).next, {
+      replace: edit(searchParams).replace,
+    });
 
   // The workspace home sends the person back here next time. The memory is
   // keyed by id, and the URL may carry the slug.
@@ -99,18 +116,16 @@ export default function WorkspaceDocuments() {
         folders={folders}
         folderId={folderId}
         onNavigateFolder={(id) =>
-          setSearchParams(
-            (prev) => {
-              // Merge rather than replace so any unrelated future query param
-              // on this route survives folder navigation.
-              const next = new URLSearchParams(prev);
-              if (id) next.set("folder", id);
-              else next.delete("folder");
-              return next;
-            },
-            { replace: false },
-          )
+          // From the breadcrumb, a folder row or a result's location.
+          applyParams((params) => openFolder(params, id))
         }
+        search={{
+          query: searchQuery,
+          onQueryChange: (q) => applyParams((params) => setQuery(params, q)),
+          scope: searchScope,
+          onScopeChange: (scope) =>
+            applyParams((params) => setScope(params, scope)),
+        }}
       />
     </div>
   );

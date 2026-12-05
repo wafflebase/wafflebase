@@ -102,6 +102,7 @@ function surfaces() {
     unused,
     unused,
     folderService,
+    unused,
   );
   const v1 = new ApiV1DocumentsController(
     documentService,

@@ -70,7 +70,7 @@ the landing to Documents.
 
 **Data model.** `ChatMessage.systemKind String?` — null for every ordinary
 message; `"welcome"` for the welcome. Migration
-`20261205000000_chat_message_system_kind` (add the nullable column, no
+`20261205100000_chat_message_system_kind` (add the nullable column, no
 backfill).
 
 **Write path.** `createDefaultChannel` (`packages/backend/src/chat/default-channel.ts`)
@@ -136,7 +136,7 @@ which is intended (the card supersedes them).
 `@@unique([workspaceId, sampleKey])`. Null for every ordinary document;
 `"welcome"` for the seeded note. The unique index is the idempotency key: a
 second seed for the same workspace hits P2002 and stops. Migration
-`20261205000100_document_sample_key`. The list endpoints already spread the
+`20261205100100_document_sample_key`. The list endpoints already spread the
 row (`attachMeta`), so `sampleKey` reaches the client with no DTO code.
 
 ```ts
@@ -229,7 +229,7 @@ Placement in `document-list.tsx`:
 
 ### 4. Use-case prompt and checklist
 
-**Data model** (`User`), migration `20261205000200_user_onboarding`:
+**Data model** (`User`), migration `20261205100200_user_onboarding`:
 
 ```prisma
 /// "team" | "class" | "personal" | "other"; null until answered.

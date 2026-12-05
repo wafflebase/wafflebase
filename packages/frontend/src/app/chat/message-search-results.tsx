@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { chatAuthorName } from "@/components/chat/author-name";
 import { dayLabel, formatTime } from "@/components/chat/format-time";
 import { channelLabel } from "./group-channels";
-import { splitMatches } from "./search-matches";
+import { splitMatches } from "@/lib/search-matches";
 
 const PAGE = 20;
 

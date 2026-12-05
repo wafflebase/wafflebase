@@ -6,6 +6,7 @@ import { YorkieAuthController } from './yorkie-auth.controller';
 import { YorkieSignatureGuard } from './yorkie-signature.guard';
 import { DocumentService } from './document.service';
 import { DocumentCopyService } from './document-copy.service';
+import { DocumentSearchService } from './document-search';
 import { PrismaService } from 'src/database/prisma.service';
 import { AuthModule } from '../auth/auth.module';
 import { WorkspaceModule } from '../workspace/workspace.module';
@@ -45,6 +46,7 @@ import { DemoCopyController } from '../demo-copy/demo-copy.controller';
   providers: [
     DocumentService,
     DocumentCopyService,
+    DocumentSearchService,
     PrismaService,
     YorkieSignatureGuard,
   ],

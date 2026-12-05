@@ -24,7 +24,7 @@ PR from `feat/first-run-onboarding`.
 ## Track a — chat-welcome (`onboarding/chat-welcome`)
 
 - [x] `ChatMessage.systemKind String?` + migration
-      `20261205000000_chat_message_system_kind`
+      `20261205100000_chat_message_system_kind`
 - [x] `createDefaultChannel` posts the welcome (seq 1, author null)
 - [x] `ChatMessageDto.systemKind` (backend + frontend mirror + CLI/v1 if
       they mirror the DTO)
@@ -34,7 +34,7 @@ PR from `feat/first-run-onboarding`.
 ## Track b — sample-seeding (`onboarding/sample-seeding`)
 
 - [x] `Document.sampleKey` + `@@unique([workspaceId, sampleKey])` +
-      migration `20261205000100_document_sample_key`
+      migration `20261205100100_document_sample_key`
 - [x] `SampleModule` / `SampleSeedService.seedWelcome` + `welcomeNoteMarkdown`
 - [x] Call after commit in `UserService.createUserWithWorkspace` and
       `WorkspaceService.create`
@@ -53,7 +53,7 @@ PR from `feat/first-run-onboarding`.
 ## Track d — onboarding-state (`onboarding/onboarding-state`)
 
 - [x] `User.onboarding*` fields + migration
-      `20261205000200_user_onboarding` (existing rows marked done)
+      `20261205100200_user_onboarding` (existing rows marked done)
 - [x] `GET/PATCH /users/me/onboarding`; template-used stamp in
       `TemplateService.use`
 - [x] Use-case prompt + checklist card in the sidebar

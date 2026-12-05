@@ -82,7 +82,7 @@ describe("DocumentList samples", () => {
     expect(badges[0].textContent).toBe("Sample");
     // Same cell as the sample's title, not the other row's.
     const title = screen.getByText("Welcome to Wafflebase");
-    expect(title.parentElement).toBe(badges[0].parentElement);
+    expect(title.closest("td")).toBe(badges[0].closest("td"));
   });
 
   it("offers no Remove samples when there is no sample", () => {

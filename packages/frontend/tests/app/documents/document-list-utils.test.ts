@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import type { Document, DocumentType } from "@/types/documents";
+import type { Document, DocumentType, Folder } from "@/types/documents";
 import {
   compareDates,
+  folderSubtreeIds,
   formatExactDate,
   formatFullDateTime,
   formatListDate,
   formatRelativeTime,
   getDocumentPath,
   lastModified,
+  locationLabel,
   matchesSearch,
   matchesTypes,
+  titleMatchParts,
 } from "@/app/documents/document-list-utils";
 
 function doc(partial: Partial<Document>): Document {
@@ -209,5 +212,59 @@ describe("getDocumentPath", () => {
         "/s/d1",
       );
     }
+  });
+});
+
+describe("titleMatchParts", () => {
+  it("splits around every case-insensitive match", () => {
+    expect(titleMatchParts("Plan and PLAN", "plan")).toEqual([
+      "",
+      "Plan",
+      " and ",
+      "PLAN",
+      "",
+    ]);
+  });
+
+  it("highlights a decomposed title against a composed query", () => {
+    const parts = titleMatchParts("회의록 정리".normalize("NFD"), "회의록");
+    expect(parts[1]).toBe("회의록");
+  });
+
+  it("returns the whole title for an empty query", () => {
+    expect(titleMatchParts("Budget", "  ")).toEqual(["Budget"]);
+  });
+});
+
+describe("folderSubtreeIds", () => {
+  const folder = (id: string, parentId: string | null): Folder =>
+    ({ id, name: id, parentId }) as Folder;
+
+  it("collects the root and every descendant, not siblings", () => {
+    const folders = [
+      folder("a", null),
+      folder("b", "a"),
+      folder("c", "b"),
+      folder("d", null),
+      folder("e", "d"),
+    ];
+    expect([...folderSubtreeIds(folders, "a")].sort()).toEqual(["a", "b", "c"]);
+  });
+
+  it("terminates on a cycle", () => {
+    const folders = [folder("a", "b"), folder("b", "a")];
+    expect([...folderSubtreeIds(folders, "a")].sort()).toEqual(["a", "b"]);
+  });
+});
+
+describe("locationLabel", () => {
+  it("keeps a short path whole", () => {
+    expect(locationLabel(["Home", "A", "B", "C"])).toBe("Home / A / B / C");
+  });
+
+  it("keeps the root and the two nearest folders of a deep path", () => {
+    expect(locationLabel(["Home", "A", "B", "C", "D"])).toBe(
+      "Home / … / C / D",
+    );
   });
 });
