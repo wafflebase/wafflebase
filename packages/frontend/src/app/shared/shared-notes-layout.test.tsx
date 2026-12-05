@@ -53,9 +53,13 @@ const FORMATS: NoteInlineFormats = {
   heading: 0,
 };
 
+/** Records the one editor command the toolbar issues on its own behalf. */
+const setShowCursors = vi.fn();
+
 /** Smallest editor that leaves every toolbar control enabled and clickable. */
 function stubEditor(): NoteEditorAPI {
   return {
+    setShowCursors,
     getActiveFormats: () => FORMATS,
     onSelectionChange: () => {},
     canUndo: () => true,
@@ -168,6 +172,7 @@ beforeEach(() => {
   viewProps.current = {};
   uploadFailure.current = null;
   toastError.mockClear();
+  setShowCursors.mockClear();
 });
 
 describe("SharedNotesLayout for an editor-role visitor", () => {
@@ -260,25 +265,30 @@ describe("SharedNotesLayout for an editor-role visitor", () => {
     );
   });
 
-  // The toolbar renders "Show cursors" on every mount, this one included, and
-  // its handler is a required prop: a mount that forgot to pass one shows the
-  // item unchecked while the markers are on, and throws when it is clicked.
-  //
-  // Still reproduces: this layout passes neither `showCursors` nor
-  // `onShowCursorsChange` to `NotesToolbar`, so the item is uncontrolled here
-  // and its handler is `undefined`. Kept running as `it.fails` — the fix is a
-  // change to `shared-notes-layout.tsx`, which is outside this PR's diff.
-  it.fails("applies a show-cursors change without persisting it", async () => {
+  // The toolbar renders "Show cursors" on every mount, this one included. This
+  // layout owns no state for it, so the item runs on the toolbar's own
+  // uncontrolled fallback: checked to match what the preview draws, and the
+  // change issued straight to the editor. Before that fallback existed the
+  // pair was required, so the item here showed unchecked while the markers
+  // were on and clicking it called `undefined`.
+  it("applies a show-cursors change without persisting it", async () => {
     const user = userEvent.setup();
     await renderLayout("editor");
-    expect(viewProps.current.showCursors).toBe(true);
 
     await user.click(screen.getByRole("button", { name: "Editor settings" }));
-    await user.click(
-      screen.getByRole("menuitemcheckbox", { name: "Show cursors" }),
-    );
-    expect(viewProps.current.showCursors).toBe(false);
-    expect(window.localStorage.getItem("wafflebase:notes:showCursors")).toBeNull();
+    const item = screen.getByRole("menuitemcheckbox", {
+      name: "Show cursors",
+    });
+    // On by default, which is what the unwired `NotesView` below is drawing.
+    expect(item.getAttribute("aria-checked")).toBe("true");
+
+    await user.click(item);
+
+    expect(setShowCursors).toHaveBeenCalledWith(false);
+    // An anonymous visitor must not overwrite a per-browser preference.
+    expect(
+      window.localStorage.getItem("wafflebase:notes:showCursors"),
+    ).toBeNull();
   });
 });
 

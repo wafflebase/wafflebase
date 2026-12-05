@@ -268,8 +268,8 @@ describe("NotesToolbar on a desktop viewport", () => {
 
   // The preview's presence layer, checked by default and turned off from the
   // same menu. Rendered on a read-only mount too — a viewer is exactly who is
-  // watching someone present — so both mounts of this toolbar have to hand it
-  // a handler.
+  // watching someone present — which is why a mount that hands it no handler
+  // gets the uncontrolled fallback below rather than a broken item.
   it("turns the preview's participant cursors off from the settings menu", async () => {
     const user = userEvent.setup();
     const onShowCursorsChange = vi.fn();
@@ -301,6 +301,51 @@ describe("NotesToolbar on a desktop viewport", () => {
       screen.getByRole("menuitemcheckbox", { name: "Show cursors" }),
     );
     expect(onShowCursorsChange).toHaveBeenCalledWith(true);
+  });
+
+  // `shared-notes-layout.tsx` mounts this toolbar without the pair. Required,
+  // the item there rendered unchecked while the markers were on and its click
+  // called `undefined`; the fallback keeps it checked and sends the change to
+  // the editor instead.
+  it("drives the editor itself when given no cursors handler", async () => {
+    const user = userEvent.setup();
+    const setShowCursors = vi.fn();
+    const editor = {
+      ...stubEditor(),
+      setShowCursors,
+    } as unknown as NoteEditorAPI;
+    render(
+      <TooltipProvider>
+        <NotesToolbar
+          mode="edit"
+          onModeChange={vi.fn()}
+          keymap="default"
+          onKeymapChange={vi.fn()}
+          showAuthors={false}
+          onShowAuthorsChange={vi.fn()}
+          editor={editor}
+        />
+      </TooltipProvider>,
+    );
+
+    await user.click(
+      within(strip()).getByRole("button", { name: "Editor settings" }),
+    );
+    const item = screen.getByRole("menuitemcheckbox", { name: "Show cursors" });
+    expect(item.getAttribute("aria-checked")).toBe("true");
+
+    await user.click(item);
+
+    expect(setShowCursors).toHaveBeenCalledWith(false);
+    // Re-opened, the item reflects the change it just made.
+    await user.click(
+      within(strip()).getByRole("button", { name: "Editor settings" }),
+    );
+    expect(
+      screen
+        .getByRole("menuitemcheckbox", { name: "Show cursors" })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
   });
 });
 

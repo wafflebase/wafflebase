@@ -17,3 +17,15 @@
   `shared-notes-layout.tsx`. `NotesToolbar` is rendered by both, so a new
   required prop on it has to be threaded through both — and `packages/frontend`
   runs no `tsc`, so only a test catches a mount that was missed.
+- For a setting the toolbar can apply through the `NoteEditorAPI` it already
+  holds, an **optional** pair with an uncontrolled fallback beats a required
+  one: `showCursors`/`onShowCursorsChange` default to local state seeded with
+  the same stored preference `NotesView` falls back to, and the change goes to
+  `editor.setShowCursors()`. A mount that owns no state for it still gets a
+  working, correctly-checked item instead of one whose click calls
+  `undefined`. Only settings the engine cannot apply on its own (the keymap,
+  the view mode) genuinely need the mount to own them.
+- Still unwired on the share-link route: clicking a participant's avatar to
+  scroll the preview to their block. That needs `shared-notes-layout.tsx` to
+  pass `onSelectPeer`/`getJumpHint` to `UserPresence` the way
+  `notes-detail.tsx` does.

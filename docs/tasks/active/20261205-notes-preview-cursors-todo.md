@@ -40,8 +40,12 @@ editor already draws through `remote-selection.ts`.
    `getShowCursors`, `followPeer`, `getPeerPreviewHint`.
 4. Frontend — "Show cursors" checkbox in the notes toolbar settings menu
    (default on, persisted in `notes-settings.ts`), threaded through
-   `notes-detail.tsx` / `notes-view.tsx` / `shared-notes-layout.tsx`;
-   `UserPresence` gets `onSelectPeer`/`getJumpHint` wired to `followPeer`.
+   `notes-detail.tsx` / `notes-view.tsx`. The toolbar's pair is optional: a
+   mount that owns no state for it (the share-link `shared-notes-layout.tsx`)
+   falls back to local state applied through `editor.setShowCursors()`, so the
+   toggle works there without persisting anything.
+   `UserPresence` gets `onSelectPeer`/`getJumpHint` wired to `followPeer` in
+   `notes-detail.tsx`; the share-link route's avatar follow is still to do.
 5. Tests: preview source-line tagging, overlay placement/stacking/tint,
    toggle + follow.
 
