@@ -648,6 +648,9 @@ model ChatMessage {
   /// is gone — the message survives it.
   agentTaskId   String?
   agentTask     AgentTask?  @relation(fields: [agentTaskId], references: [id], onDelete: SetNull)
+  /// Null for a message a person or bot wrote. "welcome" for the one-time
+  /// message a new workspace's #general starts with (docs/design/onboarding.md).
+  systemKind    String?
 
   @@unique([channelId, seq])
   @@unique([channelId, authorId, clientId])

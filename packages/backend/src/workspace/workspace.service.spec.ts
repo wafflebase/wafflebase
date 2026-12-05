@@ -127,7 +127,16 @@ describe('WorkspaceService', () => {
           name: 'general',
           createdBy: 1,
           defaultKey: '11111111-1111-1111-1111-111111111111',
+          lastSeq: 1,
+          lastMessageAt: expect.any(Date) as unknown,
           members: { create: { userId: 1 } },
+          messages: {
+            create: {
+              seq: 1,
+              body: expect.stringContaining('Welcome to Wafflebase') as unknown,
+              systemKind: 'welcome',
+            },
+          },
         },
       });
       expect(prisma.workspaceMember.create).toHaveBeenCalledWith({

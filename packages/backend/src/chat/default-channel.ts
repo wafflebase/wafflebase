@@ -3,12 +3,27 @@ import { Prisma } from '@prisma/client';
 /** The name a workspace's default channel starts with. It may be renamed. */
 export const DEFAULT_CHANNEL_NAME = 'general';
 
+/** `ChatMessage.systemKind` of the message a new #general starts with. */
+export const WELCOME_SYSTEM_KIND = 'welcome';
+
+/**
+ * The welcome message's stored body: the plain-text fallback that search,
+ * the bell, the CLI, `/api/v1` and old clients show. The chat UI renders
+ * the message as a card with actions instead (docs/design/onboarding.md).
+ */
+export const WELCOME_BODY =
+  'Welcome to Wafflebase! Create a document, browse templates, or invite your teammates to get started.';
+
 /**
  * Creates the workspace's default channel (#general) with its owner as the
- * only member. Runs inside the transaction that creates the workspace, so a
- * workspace never exists without one. Raw Prisma rather than
- * `ChatChannelService`, which would make the workspace and user modules
- * depend on the chat module; this file is the one author of the shape.
+ * only member, and posts the one-time welcome message (seq 1, no author,
+ * `systemKind` welcome) in the same insert. Runs inside the transaction
+ * that creates the workspace, so a workspace never exists without one.
+ * Postgres only, so it is safe in that transaction. The owner's read
+ * position stays at 0, so the welcome starts unread for them. Raw Prisma
+ * rather than `ChatChannelService`, which would make the workspace and user
+ * modules depend on the chat module; this file is the one author of the
+ * shape. The repair path (`ensureDefaultChannel`) posts no welcome.
  */
 export async function createDefaultChannel(
   tx: Prisma.TransactionClient,
@@ -22,7 +37,16 @@ export async function createDefaultChannel(
       name: DEFAULT_CHANNEL_NAME,
       createdBy: ownerId,
       defaultKey: workspaceId,
+      lastSeq: 1,
+      lastMessageAt: new Date(),
       members: { create: { userId: ownerId } },
+      messages: {
+        create: {
+          seq: 1,
+          body: WELCOME_BODY,
+          systemKind: WELCOME_SYSTEM_KIND,
+        },
+      },
     },
   });
 }
