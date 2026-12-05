@@ -103,8 +103,10 @@ describe("DocumentList", () => {
     expect(screen.getByText("This folder is empty")).toBeTruthy();
     unmount();
 
+    // The root's empty state is the first-run "Start a new…" panel
+    // (docs/design/onboarding.md section 3).
     renderList({ data: [] });
-    expect(screen.getByText("No documents yet")).toBeTruthy();
+    expect(screen.getByText("Nothing here yet")).toBeTruthy();
   });
 
   it("keeps Clear selection beside the count, not after the actions", () => {

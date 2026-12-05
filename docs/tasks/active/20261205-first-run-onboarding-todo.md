@@ -44,11 +44,11 @@ PR from `feat/first-run-onboarding`.
 
 ## Track c — empty-state (`onboarding/empty-state`)
 
-- [ ] Move `CREATE_ITEMS` to `app/documents/create-items.ts`
-- [ ] `StartNewPanel` (empty + compact variants) + `featured-templates.ts`
-- [ ] Wire into the empty state, the all-samples compact row, and add
+- [x] Move `CREATE_ITEMS` to `app/documents/create-items.ts`
+- [x] `StartNewPanel` (empty + compact variants) + `featured-templates.ts`
+- [x] Wire into the empty state, the all-samples compact row, and add
       "New from template" to the empty-state New menu
-- [ ] Tests
+- [x] Tests
 
 ## Track d — onboarding-state (`onboarding/onboarding-state`)
 
