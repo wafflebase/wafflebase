@@ -137,6 +137,7 @@ export function FileShell({
           editable
           onRename={handleRenameDocument}
           leading={headerLeading}
+          backTo={documentsPath}
           actions={{ ...headerActions, chat: <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} /> }}
         />
         <div className="flex flex-1 min-h-0 overflow-hidden">

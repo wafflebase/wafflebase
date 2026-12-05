@@ -29,6 +29,7 @@ import { NotificationBell } from "@/components/notifications/notification-bell";
 import { SyncStatusChip } from "@/components/sync-status/sync-status-chip";
 import { UnreadDot } from "@/components/unread-dot";
 import { DesktopHistoryButtons } from "@/components/desktop-navigation";
+import { MobileBackButton } from "@/components/mobile-back-button";
 import { userFacingError } from "@/api/http-error";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { isDesktopAppShell } from "@/lib/desktop-shell";
@@ -206,6 +207,13 @@ type SiteHeaderProps = {
   /** Optional control rendered left of the title (e.g. a back button). */
   leading?: ReactNode;
   /**
+   * Marks a detail page: on a phone the sidebar trigger gives way to Back,
+   * which retraces the in-app history or, from a deep link, goes up to this
+   * list (see `MobileBackButton`). `null` while the list is still being
+   * resolved. Left out, the header keeps its trigger — the list pages do.
+   */
+  backTo?: string | null;
+  /**
    * Show whether local edits have reached the server. Opt-in, and NOT because
    * the chip is optional for an editor — it is because this header is also
    * used by shells with no Yorkie document at all (the documents list in
@@ -238,6 +246,7 @@ export function SiteHeader({
   editable = false,
   onRename,
   leading,
+  backTo,
   syncStatus = false,
   actions,
   children,
@@ -340,7 +349,11 @@ export function SiteHeader({
             "M." and let the cluster paint over the sidebar trigger. The
             decorative separator is the first thing dropped. */}
         <div className="flex min-w-0 flex-1 items-center gap-1 max-sm:min-w-32 lg:gap-2">
-          <SidebarTrigger className="-ml-1 shrink-0" />
+          {isMobile && backTo !== undefined ? (
+            <MobileBackButton fallback={backTo} />
+          ) : (
+            <SidebarTrigger className="-ml-1 shrink-0" />
+          )}
           {/* The desktop app's window has no toolbar, so its Back and
               Forward sit here, in the one header every page shares. Not on
               a phone-width window: the title needs the room more. */}
