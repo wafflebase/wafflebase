@@ -849,18 +849,19 @@ describe('DocumentController.findActiveByWorkspace', () => {
         deletedAt: null,
       })),
     );
+    const workspaceService = {
+      resolveId: jest.fn().mockResolvedValue(WS),
+      assertMember: jest.fn().mockResolvedValue({ role: 'member' }),
+    };
     const controller = new DocumentController(
       { listDocumentsWithAuthor } as never,
       {} as never,
-      {
-        resolveId: jest.fn().mockResolvedValue(WS),
-        assertMember: jest.fn().mockResolvedValue({ role: 'member' }),
-      } as never,
+      workspaceService as never,
       { getEditors: jest.fn().mockResolvedValue(editorsByKey) } as never,
       {} as never,
       {} as never,
     );
-    return { controller, listDocumentsWithAuthor };
+    return { controller, listDocumentsWithAuthor, workspaceService };
   }
 
   it('keeps only documents someone else is in', async () => {
@@ -882,14 +883,25 @@ describe('DocumentController.findActiveByWorkspace', () => {
   });
 
   it('lists live documents of the whole workspace, not one folder', async () => {
-    const { controller, listDocumentsWithAuthor } = makeController(
-      [],
-      new Map(),
-    );
+    const { controller, listDocumentsWithAuthor, workspaceService } =
+      makeController([], new Map());
     await controller.findActiveByWorkspace(WS, ME);
+    expect(workspaceService.assertMember).toHaveBeenCalledWith(WS, 7);
     expect(listDocumentsWithAuthor).toHaveBeenCalledWith(
       expect.objectContaining({ where: { workspaceId: WS } }),
     );
+  });
+
+  // The list is workspace-wide and carries who is in each document, so a
+  // non-member must not reach it — same gate as `findTrashByWorkspace`.
+  it('is member-gated', async () => {
+    const { controller, listDocumentsWithAuthor, workspaceService } =
+      makeController([{ id: 'd1', type: 'sheet' }], new Map());
+    workspaceService.assertMember.mockRejectedValue(new ForbiddenException());
+    await expect(
+      controller.findActiveByWorkspace(WS, ME),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(listDocumentsWithAuthor).not.toHaveBeenCalled();
   });
 });
 

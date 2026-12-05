@@ -27,15 +27,30 @@ import { ListEmptyState } from "./list-empty-state";
 
 /**
  * Where a document lives, as one line: "Documents" at the workspace root,
- * otherwise the folder holding it. A folder the viewer cannot see in
- * `folders` reads as "Documents" too, so the column says what we know
- * rather than something wrong. The chain above it is deliberately not
- * walked: `folder-path` is the documents list's module, and a second lazy
- * route importing it splits it into a chunk of its own.
+ * otherwise the folder chain down to it ("Team / Q4"), so the two "Notes"
+ * folders under different parents stay apart. A folder id that resolves to
+ * nothing — folders still loading, or one this viewer cannot see — reads as
+ * "—" rather than "Documents", which would claim the root and be wrong.
+ *
+ * The chain is walked here rather than imported from the documents list's
+ * `folder-path`: a second lazy route importing that module hoists it out of
+ * the list's chunk into one of its own, and the build sits at its chunk cap.
  */
-function folderLabel(folders: Folder[], folderId: string | null): string {
+function pathLabel(folders: Folder[], folderId: string | null): string {
   if (!folderId) return "Documents";
-  return folders.find((f) => f.id === folderId)?.name ?? "Documents";
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const names: string[] = [];
+  // `seen` guards a parent cycle in corrupt data, as `folderPath` does.
+  const seen = new Set<string>();
+  let cursor: string | null = folderId;
+  while (cursor && !seen.has(cursor)) {
+    seen.add(cursor);
+    const folder = byId.get(cursor);
+    if (!folder) break;
+    names.unshift(folder.name);
+    cursor = folder.parentId;
+  }
+  return names.length ? names.join(" / ") : "—";
 }
 
 /**
@@ -62,7 +77,7 @@ export default function ActivePage() {
     refetchIntervalInBackground: false,
   });
 
-  // Only for the folder-path column: the list itself is workspace-wide, so
+  // Only for the Folder column: the list itself is workspace-wide, so
   // the folders are read once and reused across rows.
   const { data: folders = [] } = useQuery<Folder[]>({
     queryKey: ["workspaces", workspaceId, "folders"],
@@ -145,7 +160,7 @@ export default function ActivePage() {
                     </TableCell>
                     <TableCell className="hidden max-w-0 sm:table-cell">
                       <span className="block truncate text-sm text-muted-foreground">
-                        {folderLabel(folders, doc.folderId ?? null)}
+                        {pathLabel(folders, doc.folderId ?? null)}
                       </span>
                     </TableCell>
                     <TableCell>

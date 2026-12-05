@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { Check, ChevronsUpDown, PlusIcon } from "lucide-react";
 
 import { WaffleLogo } from "@/components/waffle-logo";
@@ -80,8 +80,15 @@ export function AppSidebar({
   // How many documents someone else is in right now. Same query key and
   // cadence as the Active now page, so having the page open costs no second
   // request — and arriving on it from the sidebar shows what the badge
-  // counted.
-  const activeWorkspaceId = me ? currentWorkspace?.id : undefined;
+  // counted. That means keying on what the page keys on: the workspace
+  // segment of the URL, which is the slug the nav links carry but may also
+  // be an id (`Layout` resolves either). Off a workspace route — the editor
+  // shells, which mount this sidebar too — there is no segment, so fall back
+  // to the slug those nav links would use.
+  const { workspaceId: workspaceParam } = useParams<{ workspaceId?: string }>();
+  const activeWorkspaceId = me
+    ? (workspaceParam ?? currentWorkspace?.slug)
+    : undefined;
   const { data: activeDocs } = useQuery({
     queryKey: activeDocumentsKey(activeWorkspaceId ?? ""),
     queryFn: () => fetchActiveDocuments(activeWorkspaceId!),

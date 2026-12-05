@@ -11,7 +11,7 @@ means opening folders one by one. Add one workspace-wide place that answers it.
 - Sidebar entry "Active now" between Documents and Templates, with a count
   badge when it is non-empty.
 - A page listing every live workspace document someone **else** currently has
-  open: type icon, title, presence avatars, the folder it lives in.
+  open: type icon, title, presence avatars, folder path.
 - Clicking a title opens the document through the same `<Link>` the list uses
   (Enter, modifier-click for a new tab).
 - Empty state: "No one else is in a document right now."

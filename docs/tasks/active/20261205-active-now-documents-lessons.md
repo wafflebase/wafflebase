@@ -23,11 +23,19 @@
   against a 299 cap. Three of the four were avoidable by choosing modules the
   page's chunk neighbours already pay for: the query key and its interval
   moved next to `fetchActiveDocuments` in `api/workspaces.ts` (the sidebar and
-  the page both import that already), the folder column names the document's
-  folder instead of walking the documents list's `folder-path` chain, and both
-  the nav row and the empty state draw `IconUser` — already its own chunk for
-  chat, board and settings — rather than the group glyph. 299 of 299 after
-  that, with `active-page` and `document-presence-avatars` the two genuinely
-  new chunks and the eager set unchanged at four scripts. Measure with a
-  before/after build diff of chunk names: which module hoists is not obvious
-  from the import list.
+  the page both import that already), and both the nav row and the empty state
+  draw `IconUser` — already its own chunk for chat, board and settings —
+  rather than the group glyph. 299 of 299 after that, with `active-page` and
+  `document-presence-avatars` the two genuinely new chunks and the eager set
+  unchanged at four scripts. Measure with a before/after build diff of chunk
+  names: which module hoists is not obvious from the import list.
+- A chunk budget buys shape, not behaviour. `folder-path` hoists the same way,
+  but dropping to a bare folder name made the Folder column ambiguous between
+  two folders that share a leaf name, so the page walks the chain itself (ten
+  lines, no import) and still renders the path. An unresolvable folder id
+  renders "—": saying "Documents" there would assert the root, which is a
+  wrong answer rather than a vague one.
+- The query key is only shared if both readers build it from the *same*
+  value. The page keys on the `:workspaceId` URL segment, so the sidebar badge
+  reads that segment too — keying it on `currentWorkspace.id` while the URL
+  carries the slug left two cache entries polling the same endpoint.
