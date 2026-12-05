@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { Link } from "react-router-dom";
 import { resolveShareLink } from "@/api/share-links";
 import { useTheme } from "@/components/theme-provider";
 import { cn } from "@/lib/utils";
 import { SectionHead } from "./primitives/section-head";
+import { WbButton } from "./primitives/wb-button";
 
 const DEMO_SHEET_TOKEN =
   import.meta.env.VITE_DEMO_SHARED_TOKEN ??
@@ -19,6 +21,12 @@ const DEMO_SLIDES_TOKEN =
 type Tab = "sheet" | "doc" | "slides";
 
 const TAB_ORDER: Tab[] = ["sheet", "doc", "slides"];
+
+const TAB_TOKEN: Record<Tab, string> = {
+  sheet: DEMO_SHEET_TOKEN,
+  doc: DEMO_DOC_TOKEN,
+  slides: DEMO_SLIDES_TOKEN,
+};
 
 type Availability = "checking" | "available" | "unavailable";
 
@@ -67,10 +75,15 @@ function useDemoAvailability(): Availability {
 export function DemoSection() {
   const availability = useDemoAvailability();
   if (availability === "unavailable") return null;
-  return <LiveDemo />;
+  return <LiveDemo canCopy={availability === "available"} />;
 }
 
-function LiveDemo() {
+/**
+ * `canCopy` holds "Copy to my workspace" back until the demo documents are
+ * known to resolve: the frame renders while checking, but copying a document
+ * that does not exist would only end on an error page.
+ */
+function LiveDemo({ canCopy }: { canCopy: boolean }) {
   const { resolvedTheme } = useTheme();
   const sheetIframeRef = useRef<HTMLIFrameElement>(null);
   const docIframeRef = useRef<HTMLIFrameElement>(null);
@@ -252,6 +265,24 @@ function LiveDemo() {
             <span className="shrink-0">{`wafflebase@${__APP_VERSION__}`}</span>
           </div>
         </div>
+
+        {/* Ghost, not primary: the hero owns the page's one filled call to
+            action. Copies the active tab's document; a signed-out visitor
+            signs in first and comes back through returnTo. */}
+        {canCopy && (
+          <div className="max-w-[960px] mx-auto mt-5 flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-3 text-center">
+            <WbButton asChild variant="ghost">
+              <Link
+                to={`/demo/copy?token=${encodeURIComponent(TAB_TOKEN[tab])}`}
+              >
+                Copy to my workspace
+              </Link>
+            </WbButton>
+            <span className="font-body text-[13.5px] text-[color:var(--wb-sub)]">
+              Sign in and get your own editable copy.
+            </span>
+          </div>
+        )}
       </div>
     </section>
   );

@@ -264,6 +264,44 @@ export class DocumentController {
     return this.attachMeta(docs, new Map([[workspaceId, member.role]]), userId);
   }
 
+  /**
+   * "Remove samples": move every live sample document of the workspace (the
+   * seeded welcome note, see docs/design/onboarding.md § 2) to the trash, so
+   * each is restorable and emits `document.trashed` like any other trash.
+   * Owner-only: a member gets 403, a non-member 404 (they may not see the
+   * workspace at all). Idempotent — with nothing left it trashes nothing.
+   */
+  @Delete('workspaces/:workspaceId/samples')
+  async removeSamples(
+    @Param('workspaceId') workspaceIdOrSlug: string,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<{ removed: number }> {
+    const userId = Number(req.user.id);
+    const workspaceId =
+      await this.workspaceService.resolveId(workspaceIdOrSlug);
+    const member = await this.workspaceService
+      .assertMember(workspaceId, userId)
+      .catch((error: unknown) => {
+        if (error instanceof ForbiddenException) {
+          throw new NotFoundException('Workspace not found');
+        }
+        throw error;
+      });
+    if (member.role !== 'owner') {
+      throw new ForbiddenException(
+        'Only the workspace owner can remove sample documents',
+      );
+    }
+    const samples = await this.documentService.documents({
+      where: { workspaceId, sampleKey: { not: null } },
+    });
+    const removed = await this.documentService.trashDocuments(
+      samples.map((doc) => doc.id),
+      userId,
+    );
+    return { removed };
+  }
+
   // --- Legacy / backward-compatible endpoints ---
 
   @Get('documents/:id')

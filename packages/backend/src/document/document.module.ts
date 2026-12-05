@@ -7,7 +7,6 @@ import { YorkieSignatureGuard } from './yorkie-signature.guard';
 import { DocumentService } from './document.service';
 import { DocumentCopyService } from './document-copy.service';
 import { DocumentSearchService } from './document-search';
-import { UserService } from 'src/user/user.service';
 import { PrismaService } from 'src/database/prisma.service';
 import { AuthModule } from '../auth/auth.module';
 import { WorkspaceModule } from '../workspace/workspace.module';
@@ -17,6 +16,7 @@ import { FolderModule } from '../folder/folder.module';
 import { ImageModule } from '../image/image.module';
 import { TemplateSyncModule } from '../template/template-sync.module';
 import { WebhookEventModule } from '../webhook/webhook-event.module';
+import { DemoCopyController } from '../demo-copy/demo-copy.controller';
 
 @Module({
   imports: [
@@ -39,12 +39,14 @@ import { WebhookEventModule } from '../webhook/webhook-event.module';
     DocumentFileController,
     YorkieEventController,
     YorkieAuthController,
+    // "Copy to my workspace" on the homepage demo: a share-link read plus
+    // this module's copy engine (docs/design/onboarding.md).
+    DemoCopyController,
   ],
   providers: [
     DocumentService,
     DocumentCopyService,
     DocumentSearchService,
-    UserService,
     PrismaService,
     YorkieSignatureGuard,
   ],

@@ -51,6 +51,7 @@ import {
   ChannelKind,
   ChatContextDto,
   ChatMessageDto,
+  ChatSystemKind,
   UserKind,
 } from './chat.types';
 import {
@@ -144,6 +145,7 @@ function toDto(m: MessageRow): ChatMessageDto {
     // Viewer-relative, like `reactions`: `toDtos` fills them in.
     reportedByMe: false,
     authorBlocked: false,
+    systemKind: (m.systemKind as ChatSystemKind | null) ?? null,
   };
 }
 

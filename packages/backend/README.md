@@ -345,6 +345,14 @@ WAFFLEBASE_DEMO_RESET_LABEL=demo-golden # Optional, the label that boot-time
                                         # current version".
 WAFFLEBASE_DEMO_RESET_HOUR_UTC=15       # Optional, 0..23. 15 = 00:00 KST.
                                         # Anything else falls back to 15.
+WAFFLEBASE_DEMO_COPY_TOKENS=            # Optional, comma-separated share
+                                        # tokens that `POST /demo/copy` may
+                                        # copy ("Copy to my workspace" on the
+                                        # homepage demo), in addition to every
+                                        # WAFFLEBASE_DEMO_RESET_TARGETS token.
+                                        # Any other token answers 404, so a
+                                        # share link is not copyable unless
+                                        # listed here or reset daily.
 APNS_KEY_ID=                            # Optional. Set the first three to push
 APNS_TEAM_ID=                           # notifications to the iOS app over
 APNS_PRIVATE_KEY=                       # APNs (token auth): the key's id, the
@@ -638,6 +646,22 @@ purely organizational — they do not affect document access.
 Documents gain folder support: `GET /workspaces/:wid/documents?folderId=` filters
 to a folder (omitted = workspace root); document create and `PATCH /documents/:id`
 accept `folderId` (`null` = move to root, manager-gated like the workspace move).
+
+### Demo copy (`/demo/copy`)
+
+"Copy to my workspace" on the homepage's live demo
+(design: [`docs/design/onboarding.md`](../../docs/design/onboarding.md)).
+
+| Method | Route | Auth | Description |
+|--------|-------|------|-------------|
+| `POST` | `/demo/copy` | JWT (member of the destination, throttled per user) | Copy a demo document (`{ token, workspaceId }`) to the workspace root |
+
+Only tokens in `WAFFLEBASE_DEMO_RESET_TARGETS` or `WAFFLEBASE_DEMO_COPY_TOKENS`
+are copyable; anything else is `404`, so copying stays a property of the
+homepage demos rather than of every share link. The source is read through the
+live-only share-link lookup, and the copy is the same cross-workspace
+`DocumentCopyService` path as `POST /templates/:id/use` (images re-hosted,
+named after the source).
 
 ### Templates (`/templates`)
 

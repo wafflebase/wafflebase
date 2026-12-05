@@ -1,6 +1,7 @@
 import { startOfDay, subDays, subMonths, subWeeks } from "date-fns";
 
 import type { ChatMessageDto } from "@/api/chat";
+import { chatAuthorName } from "./author-name";
 
 /** The day-divider menu's choices, in order (Slack's wording). */
 export type JumpPreset = "today" | "yesterday" | "week" | "month" | "beginning";
@@ -115,7 +116,7 @@ export function linkLandingNote(
   now: Date = new Date(),
 ): string {
   const at = new Date(message.createdAt);
-  const who = message.author?.username ?? "a deleted user";
+  const who = chatAuthorName(message, "a deleted user");
   const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const where = `Showing a message from ${who}, ${longDay(at, now)} at ${time}.`;
   return detached

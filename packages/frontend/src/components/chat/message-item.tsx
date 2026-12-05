@@ -72,6 +72,7 @@ import { useLineReactions, type LineReactions } from "./use-line-reactions";
 import { mentionsUser, messageLink } from "./message-links";
 import { useDeleteMessage, useEditMessage } from "./use-chat";
 import { useLongPress } from "./use-long-press";
+import { WelcomeCard } from "./welcome-card";
 import { useMentionAutocomplete } from "./use-mention-autocomplete";
 import { EmojiInsertButton } from "./emoji-insert-button";
 import { useShortcodeAutocomplete } from "./use-shortcode-autocomplete";
@@ -331,6 +332,56 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
   // Read as one item: who and when as its name, the text as its
   // description, so the row is not the whole subtree read out.
   const rowId = `chat-message-${message.id}`;
+  // Wafflebase's own welcome renders as a card with actions; any other
+  // system kind, unknown to this client, reads as an ordinary line.
+  const welcome = message.systemKind === "welcome" && !message.deleted;
+  // What hangs under the body: the delete confirm, reactions, the thread.
+  const footer = (
+    <>
+      {mode === "confirm-delete" && (
+        <ConfirmDelete
+          pending={remove.isPending}
+          onCancel={cancelDelete}
+          onConfirm={() =>
+            remove.mutate(message, {
+              // The row stays a tombstone, or goes (nothing hangs off
+              // it) and the log hands focus to the row in its place.
+              onSuccess: () => {
+                setMode("view");
+                focusRowOf(message.id);
+              },
+              onError: (err) =>
+                toast.error(
+                  userFacingError(
+                    err,
+                    "Couldn't delete the message. Try again.",
+                  ),
+                ),
+            })
+          }
+        />
+      )}
+      {mode === "view" && !collapsed && (
+        <LineReactionChips
+          r={reactions}
+          message={message}
+          workspaceId={workspaceId}
+          me={me}
+          readOnly={!!host.readOnly}
+          coarse={coarse}
+          tabIndex={tabIndex}
+        />
+      )}
+      {message.replyCount > 0 && onOpenThread && !message.threadRootId && (
+        <ThreadSummary
+          replyCount={message.replyCount}
+          lastReplyAt={message.lastReplyAt}
+          tabIndex={tabIndex}
+          onOpen={() => onOpenThread(message.id)}
+        />
+      )}
+    </>
+  );
 
   return (
     <li
@@ -381,221 +432,200 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
         sheetOpen && "bg-muted/60",
       )}
     >
-      <div className="w-8 shrink-0">
-        {showHeader ? (
-          author ? (
-            <ProfileCard workspaceId={workspaceId} user={author} me={me}>
-              {/* The name beside it opens the same card from the keyboard. */}
-              <button
-                type="button"
-                tabIndex={-1}
-                aria-label={`${authorName}'s profile`}
-                className="rounded-full outline-none"
-              >
-                <ChatAvatar author={author} />
-              </button>
-            </ProfileCard>
-          ) : (
-            <ChatAvatar author={author} />
-          )
-        ) : (
-          // Read to a screen reader from the prefix below, not from here:
-          // this one is only there on hover. Always laid out, only hidden, and
-          // on the message's own 20px line: shown as an inline box it took
-          // this div's inherited 24px line instead, so hovering a run of
-          // continuation lines grew each row by 4px and the list jumped.
-          <time
-            aria-hidden
-            dateTime={message.createdAt}
-            title={formatFullTime(message.createdAt)}
-            className="invisible block whitespace-nowrap text-xs leading-5 text-muted-foreground tabular-nums group-hover/message:visible group-focus-within/message:visible"
-          >
-            {formatShortTime(message.createdAt)}
-          </time>
-        )}
-      </div>
-      <div className="min-w-0 flex-1">
-        {showHeader ? (
-          <div id={`${rowId}-meta`} className="flex items-baseline gap-2">
-            {author ? (
-              <ProfileCard workspaceId={workspaceId} user={author} me={me}>
-                <button
-                  type="button"
-                  tabIndex={tabIndex}
-                  className="truncate rounded-sm text-sm font-semibold text-foreground outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                >
-                  {authorName}
-                </button>
-              </ProfileCard>
-            ) : (
-              <span className="truncate text-sm font-semibold text-foreground">
-                {authorName}
-              </span>
-            )}
-            {author?.kind === "bot" && (
-              <Badge variant="outline" className="self-center">
-                Bot
-              </Badge>
-            )}
+      {welcome ? (
+        <WelcomeCard
+          workspaceId={workspaceId}
+          metaId={`${rowId}-meta`}
+          bodyId={`${rowId}-body`}
+          tabIndex={tabIndex}
+          time={
             <MessageTime
               link={link}
               createdAt={message.createdAt}
               tabIndex={tabIndex}
             />
-          </div>
-        ) : (
-          // A continuation line shows neither name nor (until hover) time;
-          // a screen reader landing on it still hears whose and when.
-          <span id={`${rowId}-meta`} className="sr-only">
-            {`${authorName}, ${formatTime(message.createdAt)}: `}
-          </span>
-        )}
-        {message.threadRootId && message.alsoInChannel && onOpenThread && (
-          <button
-            type="button"
-            tabIndex={tabIndex}
-            onClick={() => onOpenThread(message.threadRootId!)}
-            className="rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          >
-            Replied to a thread
-          </button>
-        )}
-        {mode === "edit" ? (
-          <EditBox
-            message={message}
-            workspaceId={workspaceId}
-            members={host.members}
-            onDone={() => setMode("view")}
-          />
-        ) : message.deleted ? (
-          <p id={`${rowId}-body`} className="text-sm italic text-muted-foreground">
-            This message was deleted
-          </p>
-        ) : collapsed ? (
-          <p className="flex flex-wrap items-baseline gap-x-1.5 text-sm text-muted-foreground">
-            <span className="italic">
-              {collapsed === "reported"
-                ? "You reported this message"
-                : "Message from a blocked user"}
-            </span>
-            <span aria-hidden>·</span>
-            <button
-              type="button"
-              tabIndex={tabIndex}
-              onClick={reveal}
-              className="rounded-sm font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
-            >
-              Show
-            </button>
-          </p>
-        ) : (
-          <div
-            id={`${rowId}-body`}
-            className={cn(
-              "flex flex-wrap items-baseline gap-x-1",
-              local === "pending" && "opacity-60",
+          }
+        >
+          {footer}
+        </WelcomeCard>
+      ) : (
+        <>
+          <div className="w-8 shrink-0">
+            {showHeader ? (
+              author ? (
+                <ProfileCard workspaceId={workspaceId} user={author} me={me}>
+                  {/* The name beside it opens the same card from the keyboard. */}
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-label={`${authorName}'s profile`}
+                    className="rounded-full outline-none"
+                  >
+                    <ChatAvatar author={author} />
+                  </button>
+                </ProfileCard>
+              ) : (
+                <ChatAvatar author={author} />
+              )
+            ) : (
+              // Read to a screen reader from the prefix below, not from here:
+              // this one is only there on hover. Always laid out, only hidden, and
+              // on the message's own 20px line: shown as an inline box it took
+              // this div's inherited 24px line instead, so hovering a run of
+              // continuation lines grew each row by 4px and the list jumped.
+              <time
+                aria-hidden
+                dateTime={message.createdAt}
+                title={formatFullTime(message.createdAt)}
+                className="invisible block whitespace-nowrap text-xs leading-5 text-muted-foreground tabular-nums group-hover/message:visible group-focus-within/message:visible"
+              >
+                {formatShortTime(message.createdAt)}
+              </time>
             )}
-          >
-            <MessageBody
-              body={message.body}
-              me={me}
-              tabbable={active}
-              refs={message.refs}
-              channelId={message.channelId}
-              workspaceId={workspaceId}
-              suffix={
-                message.editedAt && (
-                  <span className="text-xs text-muted-foreground">(edited)</span>
-                )
-              }
-            />
-            {local === "pending" && <span className="sr-only">Sending…</span>}
           </div>
-        )}
-        {local === "failed" && message.clientId && (
-          <div
-            role="group"
-            aria-label="Message not sent"
-            className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs"
-          >
-            <span className="font-medium text-destructive">Not sent</span>
-            {message.failure?.reason && (
-              <span className="text-muted-foreground">
-                {message.failure.reason}
+          <div className="min-w-0 flex-1">
+            {showHeader ? (
+              <div id={`${rowId}-meta`} className="flex items-baseline gap-2">
+                {author ? (
+                  <ProfileCard workspaceId={workspaceId} user={author} me={me}>
+                    <button
+                      type="button"
+                      tabIndex={tabIndex}
+                      className="truncate rounded-sm text-sm font-semibold text-foreground outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    >
+                      {authorName}
+                    </button>
+                  </ProfileCard>
+                ) : (
+                  <span className="truncate text-sm font-semibold text-foreground">
+                    {authorName}
+                  </span>
+                )}
+                {author?.kind === "bot" && (
+                  <Badge variant="outline" className="self-center">
+                    Bot
+                  </Badge>
+                )}
+                <MessageTime
+                  link={link}
+                  createdAt={message.createdAt}
+                  tabIndex={tabIndex}
+                />
+              </div>
+            ) : (
+              // A continuation line shows neither name nor (until hover) time;
+              // a screen reader landing on it still hears whose and when.
+              <span id={`${rowId}-meta`} className="sr-only">
+                {`${authorName}, ${formatTime(message.createdAt)}: `}
               </span>
             )}
-            <span aria-hidden className="text-muted-foreground">
-              ·
-            </span>
-            {/* A refusal the server will repeat (a 400/404/409) offers no Retry. */}
-            {message.failure?.retryable !== false && (
-              <>
+            {message.threadRootId && message.alsoInChannel && onOpenThread && (
+              <button
+                type="button"
+                tabIndex={tabIndex}
+                onClick={() => onOpenThread(message.threadRootId!)}
+                className="rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                Replied to a thread
+              </button>
+            )}
+            {mode === "edit" ? (
+              <EditBox
+                message={message}
+                workspaceId={workspaceId}
+                members={host.members}
+                onDone={() => setMode("view")}
+              />
+            ) : message.deleted ? (
+              <p id={`${rowId}-body`} className="text-sm italic text-muted-foreground">
+                This message was deleted
+              </p>
+            ) : collapsed ? (
+              <p className="flex flex-wrap items-baseline gap-x-1.5 text-sm text-muted-foreground">
+                <span className="italic">
+                  {collapsed === "reported"
+                    ? "You reported this message"
+                    : "Message from a blocked user"}
+                </span>
+                <span aria-hidden>·</span>
                 <button
                   type="button"
                   tabIndex={tabIndex}
-                  onClick={() => host.onRetry?.(message.clientId!)}
+                  onClick={reveal}
                   className="rounded-sm font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
                 >
-                  Retry
+                  Show
                 </button>
+              </p>
+            ) : (
+              <div
+                id={`${rowId}-body`}
+                className={cn(
+                  "flex flex-wrap items-baseline gap-x-1",
+                  local === "pending" && "opacity-60",
+                )}
+              >
+                <MessageBody
+                  body={message.body}
+                  me={me}
+                  tabbable={active}
+                  refs={message.refs}
+                  channelId={message.channelId}
+                  workspaceId={workspaceId}
+                  suffix={
+                    message.editedAt && (
+                      <span className="text-xs text-muted-foreground">(edited)</span>
+                    )
+                  }
+                />
+                {local === "pending" && <span className="sr-only">Sending…</span>}
+              </div>
+            )}
+            {local === "failed" && message.clientId && (
+              <div
+                role="group"
+                aria-label="Message not sent"
+                className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs"
+              >
+                <span className="font-medium text-destructive">Not sent</span>
+                {message.failure?.reason && (
+                  <span className="text-muted-foreground">
+                    {message.failure.reason}
+                  </span>
+                )}
                 <span aria-hidden className="text-muted-foreground">
                   ·
                 </span>
-              </>
+                {/* A refusal the server will repeat (a 400/404/409) offers no Retry. */}
+                {message.failure?.retryable !== false && (
+                  <>
+                    <button
+                      type="button"
+                      tabIndex={tabIndex}
+                      onClick={() => host.onRetry?.(message.clientId!)}
+                      className="rounded-sm font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
+                    >
+                      Retry
+                    </button>
+                    <span aria-hidden className="text-muted-foreground">
+                      ·
+                    </span>
+                  </>
+                )}
+                <button
+                  type="button"
+                  tabIndex={tabIndex}
+                  onClick={() => host.onDiscard?.(message.clientId!)}
+                  className="rounded-sm text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
+                >
+                  Discard
+                </button>
+              </div>
             )}
-            <button
-              type="button"
-              tabIndex={tabIndex}
-              onClick={() => host.onDiscard?.(message.clientId!)}
-              className="rounded-sm text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
-            >
-              Discard
-            </button>
+            {footer}
           </div>
-        )}
-        {mode === "confirm-delete" && (
-          <ConfirmDelete
-            pending={remove.isPending}
-            onCancel={cancelDelete}
-            onConfirm={() =>
-              remove.mutate(message, {
-                // The row stays a tombstone, or goes (nothing hangs off
-                // it) and the log hands focus to the row in its place.
-                onSuccess: () => {
-                  setMode("view");
-                  focusRowOf(message.id);
-                },
-                onError: (err) =>
-                  toast.error(
-                    userFacingError(
-                      err,
-                      "Couldn't delete the message. Try again.",
-                    ),
-                  ),
-              })
-            }
-          />
-        )}
-        {mode === "view" && !collapsed && (
-          <LineReactionChips
-            r={reactions}
-            message={message}
-            workspaceId={workspaceId}
-            me={me}
-            readOnly={!!host.readOnly}
-            coarse={coarse}
-            tabIndex={tabIndex}
-          />
-        )}
-        {message.replyCount > 0 && onOpenThread && !message.threadRootId && (
-          <ThreadSummary
-            replyCount={message.replyCount}
-            lastReplyAt={message.lastReplyAt}
-            tabIndex={tabIndex}
-            onOpen={() => onOpenThread(message.id)}
-          />
-        )}
-      </div>
+        </>
+      )}
       {touchActions && (
         <TouchActions
           message={message}

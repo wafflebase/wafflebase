@@ -1,4 +1,7 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render as rtlRender, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HttpError } from "@/api/http-error";
 
@@ -12,6 +15,10 @@ vi.mock("@/components/theme-provider", () => ({
 }));
 
 const { DemoSection } = await import("../demo-section");
+
+function render(ui: ReactElement) {
+  return rtlRender(ui, { wrapper: MemoryRouter });
+}
 
 beforeEach(() => {
   resolveShareLink.mockReset();
@@ -48,5 +55,34 @@ describe("DemoSection", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(container).toBeEmptyDOMElement();
     expect(screen.queryByText("Try it live")).toBeNull();
+  });
+
+  it("offers no copy while the demo documents are being checked", () => {
+    resolveShareLink.mockReturnValue(new Promise(() => {}));
+    render(<DemoSection />);
+    expect(
+      screen.queryByRole("link", { name: "Copy to my workspace" }),
+    ).toBeNull();
+  });
+
+  // The copy goes through /demo/copy, which is behind PrivateRoute, so a
+  // signed-out visitor signs in and comes back with the token intact.
+  it("links the copy action to the active tab's demo token", async () => {
+    resolveShareLink.mockResolvedValue({ documentId: "d", role: "viewer" });
+    render(<DemoSection />);
+    const link = await screen.findByRole("link", {
+      name: "Copy to my workspace",
+    });
+    const sheetToken = resolveShareLink.mock.calls[0][0] as string;
+    const docToken = resolveShareLink.mock.calls[1][0] as string;
+    expect(link).toHaveAttribute(
+      "href",
+      `/demo/copy?token=${encodeURIComponent(sheetToken)}`,
+    );
+
+    await userEvent.click(screen.getByRole("tab", { name: /Doc/ }));
+    expect(
+      screen.getByRole("link", { name: "Copy to my workspace" }),
+    ).toHaveAttribute("href", `/demo/copy?token=${encodeURIComponent(docToken)}`);
   });
 });

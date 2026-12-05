@@ -31,6 +31,10 @@ describe('AuthService', () => {
     botInvokers: null,
     botLastSeenAt: null,
     presenceAway: false,
+    onboardingUseCase: null,
+    onboardingPromptedAt: null,
+    onboardingChecklistDismissedAt: null,
+    onboardingTemplateUsedAt: null,
   };
 
   it('creates access and refresh tokens with different token types', () => {

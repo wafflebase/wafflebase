@@ -211,6 +211,12 @@ function makeService(
         Promise.resolve((opts.rows ?? [LISTING]).slice(0, args.take)),
       ),
     },
+    // The onboarding "Try a template" stamp `use()` writes (best-effort).
+    user: {
+      updateMany: jest.fn<Promise<{ count: number }>, [unknown]>(() =>
+        Promise.resolve({ count: 1 }),
+      ),
+    },
     shareLink: {
       delete: jest.fn(() => Promise.resolve({ id: 'link-1' })),
       deleteMany: jest.fn(() => Promise.resolve({ count: 1 })),
@@ -1098,6 +1104,52 @@ describe('TemplateService.use', () => {
     await expect(
       service.use('tpl-1', 9, { workspaceId: 'ws-2' }),
     ).resolves.toEqual({ id: 'new-1' });
+  });
+
+  it('stamps the onboarding template-used time only while it is unset', async () => {
+    // `where … null` is what makes the stamp a first-use time: a later use
+    // matches no row and leaves the original timestamp alone.
+    const { service, prisma } = makeService({
+      members: { 'ws-2:9': 'member' },
+    });
+    await service.use('tpl-1', 9, { workspaceId: 'ws-2' });
+    expect(prisma.user.updateMany).toHaveBeenCalledTimes(1);
+    expect(prisma.user.updateMany).toHaveBeenCalledWith({
+      where: { id: 9, onboardingTemplateUsedAt: null },
+      data: { onboardingTemplateUsedAt: expect.any(Date) as Date },
+    });
+  });
+
+  it("stamps the template-used time on the publisher's own use too", async () => {
+    // The use count skips the publisher; the checklist does not — trying a
+    // template is trying a template.
+    const { service, prisma } = makeService({
+      members: { 'ws-2:7': 'member' },
+    });
+    await service.use('tpl-1', 7, { workspaceId: 'ws-2' });
+    expect(prisma.user.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 7, onboardingTemplateUsedAt: null },
+      }),
+    );
+  });
+
+  it('still returns the document when the onboarding stamp fails', async () => {
+    const { service, prisma } = makeService({
+      members: { 'ws-2:9': 'member' },
+    });
+    prisma.user.updateMany.mockRejectedValueOnce(new Error('db down'));
+    await expect(
+      service.use('tpl-1', 9, { workspaceId: 'ws-2' }),
+    ).resolves.toEqual({ id: 'new-1' });
+  });
+
+  it('does not stamp when the use is refused', async () => {
+    const { service, prisma } = makeService({ members: {} });
+    await expect(
+      service.use('tpl-1', 9, { workspaceId: 'ws-2' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.user.updateMany).not.toHaveBeenCalled();
   });
 });
 

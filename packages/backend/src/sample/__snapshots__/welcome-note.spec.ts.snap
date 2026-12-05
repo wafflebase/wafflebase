@@ -1,0 +1,32 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`welcomeNoteMarkdown matches the snapshot 1`] = `
+"# Welcome to Wafflebase
+
+A workspace for your team: documents, chat, and templates in one place.
+Tick these off as you go:
+
+- [ ] [Create a document](/w/ada-s-workspace/documents)
+- [ ] [Invite a teammate](/w/ada-s-workspace/settings#members) (workspace owners)
+- [ ] [Send a message](/w/ada-s-workspace/chat) in #general
+- [ ] [Try a template](/w/ada-s-workspace/templates)
+
+## What each editor is for
+
+- **Docs**: write and format pages together, like reports and specs.
+- **Sheets**: crunch numbers with formulas, charts, and pivot tables.
+- **Slides**: build a presentation and present it from the browser.
+- **Notes**: quick markdown notes, like this one.
+- **Board**: sketch ideas on an infinite canvas with shapes and stickies.
+
+## Next steps
+
+- [Browse templates](/w/ada-s-workspace/templates) to start from something ready-made.
+- [Open your documents](/w/ada-s-workspace/documents) to see everything in this workspace.
+
+---
+
+This note is a sample. The workspace owner can delete it, or use
+"Remove samples" in the documents list.
+"
+`;
