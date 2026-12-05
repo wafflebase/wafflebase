@@ -101,7 +101,10 @@ describe("ActivePage", () => {
     ]);
     renderPage();
     await screen.findByRole("link", { name: "Roadmap" });
-    expect(screen.getByText("Ada")).toBeTruthy();
-    expect(screen.getByText("Grace")).toBeTruthy();
+    // The stack is the documents list's own `DocumentPresenceAvatars`: no
+    // photos in a test, so each editor shows as their initial, and the full
+    // name waits in a tooltip until hover.
+    expect(screen.getByText("A")).toBeTruthy();
+    expect(screen.getByText("G")).toBeTruthy();
   });
 });
