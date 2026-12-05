@@ -206,8 +206,8 @@ describeDb('Document title search', () => {
     const { doc, url } = await seed();
     await doc('hello');
     const outsider = await createUser();
-    // The same answer the folder list gives a non-member (`assertMember`).
-    expect((await as(outsider)(`${url}?q=hello`)).status).toBe(403);
+    // 404, not the folder list's 403: a 403 would confirm the workspace.
+    expect((await as(outsider)(`${url}?q=hello`)).status).toBe(404);
     const stranger = await seed();
     expect((await as(stranger.owner)(stranger.url)).status).toBe(400);
     expect(

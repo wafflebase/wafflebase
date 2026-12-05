@@ -124,11 +124,14 @@ export class DocumentSearchService {
     const ids = rows.slice(0, limit).map((r) => r.id);
     if (ids.length === 0) return { documents: [], hasMore: false };
 
+    // Bounded to the workspace again: a document moved to another workspace
+    // between the two reads must not come back with it.
     const loaded = await this.documents.listDocumentsWithAuthor({
-      where: { id: { in: ids } },
+      where: { id: { in: ids }, workspaceId },
     });
     const byId = new Map(loaded.map((d) => [d.id, d]));
-    // A row trashed between the two reads drops out rather than failing.
+    // A row trashed or moved between the two reads drops out rather than
+    // failing.
     const documents = ids.flatMap((id) => {
       const doc = byId.get(id);
       return doc ? [doc] : [];

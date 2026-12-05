@@ -201,7 +201,8 @@ export class DocumentController {
   /**
    * Title search across the workspace (docs/design/document-search.md),
    * optionally narrowed to a folder's subtree and to some types, in the
-   * list's row shape. Member-gated like the list. Throttled per user: the
+   * list's row shape. Member-gated like the list, but a non-member gets 404
+   * rather than the list's 403. Throttled per user: the
    * list searches as the person types (debounced), and 120 a minute is the
    * global per-IP bucket, so this never loosens it.
    */
@@ -216,10 +217,17 @@ export class DocumentController {
     const userId = Number(req.user.id);
     const workspaceId =
       await this.workspaceService.resolveId(workspaceIdOrSlug);
-    const member = await this.workspaceService.assertMember(
-      workspaceId,
-      userId,
-    );
+    // A workspace the caller may not see answers 404, as if it did not
+    // exist: a 403 would confirm a slug. `assertMember` says 403 for every
+    // route that shares it; moving them all is its own change.
+    const member = await this.workspaceService
+      .assertMember(workspaceId, userId)
+      .catch((err: unknown) => {
+        if (err instanceof ForbiddenException) {
+          throw new NotFoundException('Workspace not found');
+        }
+        throw err;
+      });
     const { documents, hasMore } = await this.documentSearchService.search(
       workspaceId,
       query,

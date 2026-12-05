@@ -244,6 +244,33 @@ describe("DocumentList search", () => {
     expect(vi.mocked(searchWorkspaceDocuments).mock.calls[0][1].q).toBe("budg");
   });
 
+  it.each([
+    ["within the debounce", 100],
+    ["after the debounce", 300],
+  ])("does not show a finished search's results under a new one, %s", async (_, pauseMs) => {
+    vi.mocked(searchWorkspaceDocuments).mockImplementation((_ws, p) =>
+      p.q === "budget"
+        ? Promise.resolve({
+            documents: [doc("d1", "Budget", null)],
+            hasMore: false,
+          })
+        : new Promise(() => {}),
+    );
+    renderHarness();
+    await typeQuery("budget");
+    expect(await screen.findByText("Budget", { selector: "mark" })).toBeTruthy();
+
+    fireEvent.keyDown(screen.getByLabelText("Search documents by title"), {
+      key: "Escape",
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(pauseMs);
+    });
+    await typeQuery("meeting");
+    expect(screen.getByText("Searching…")).toBeTruthy();
+    expect(screen.queryByText("Budget", { selector: "mark" })).toBeNull();
+  });
+
   it("offers a retry when the search fails", async () => {
     vi.mocked(searchWorkspaceDocuments)
       .mockRejectedValueOnce(new Error("offline"))
@@ -335,6 +362,28 @@ describe("DocumentSearchBox", () => {
     expect(box.value).toBe("회의");
     act(() => sendValue("회의"));
     expect(box.value).toBe("회의");
+  });
+
+  it("keeps the newest text when an earlier value repeats before the echoes", () => {
+    let sendValue: (v: string) => void = () => {};
+    function Lagging() {
+      const [value, setValue] = useState("");
+      sendValue = setValue;
+      return (
+        <DocumentSearchBox value={value} onChange={() => {}} placeholder="" />
+      );
+    }
+    render(<Lagging />);
+    const box = screen.getByLabelText(
+      "Search documents by title",
+    ) as HTMLInputElement;
+    for (const value of ["a", "ab", "a"]) {
+      fireEvent.change(box, { target: { value } });
+    }
+    for (const echo of ["a", "ab", "a"]) {
+      act(() => sendValue(echo));
+      expect(box.value).toBe("a");
+    }
   });
 
   it("takes a value it did not send, such as Back or a folder change", () => {

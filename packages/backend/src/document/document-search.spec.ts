@@ -72,10 +72,15 @@ describe('DocumentSearchService', () => {
   });
 
   it('keeps the ranked order of the id query', async () => {
-    const { service } = setup(['a', 'b', 'c']);
+    const { service, listDocumentsWithAuthor } = setup(['a', 'b', 'c']);
     const { documents, hasMore } = await service.search('w1', { q: 'x' });
     expect(documents.map((d) => d.id)).toEqual(['a', 'b', 'c']);
     expect(hasMore).toBe(false);
+    // The reload is bounded to the workspace too, so a document moved
+    // away between the reads is not returned.
+    expect(listDocumentsWithAuthor).toHaveBeenCalledWith({
+      where: { id: { in: ['a', 'b', 'c'] }, workspaceId: 'w1' },
+    });
   });
 
   it('reports hasMore and trims the extra row', async () => {

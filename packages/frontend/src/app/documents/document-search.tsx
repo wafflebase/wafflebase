@@ -32,15 +32,17 @@ export function DocumentSearchBox({
   // The box keeps its own text. `value` round-trips through the URL, a
   // render or more behind the keystroke, and an input controlled by it
   // loses the syllable an IME is composing (typing 회의 left 의). `pending`
-  // is what this box sent and has not seen come back yet, oldest first: a
-  // `value` among them is an echo (it and every older one are settled),
-  // and only a `value` the box never sent — Back, or opening a folder —
-  // replaces the text. Comparing against the newest send alone would take
-  // a lagging echo of an older keystroke for an outside change.
+  // is what this box sent and has not seen come back yet, oldest first.
+  // Echoes come back in order (some may be skipped when renders batch), so
+  // a `value` is matched against the OLDEST pending send equal to it: it
+  // and everything before it are settled. Only a `value` the box never sent
+  // — Back, or opening a folder — replaces the text. Matching the newest
+  // send instead would, after a, ab, a, take the first echo of a for the
+  // last one and the later echo of ab for an outside change.
   const [draft, setDraft] = useState(value);
   const pending = useRef<string[]>([]);
   useEffect(() => {
-    const echo = pending.current.lastIndexOf(value);
+    const echo = pending.current.indexOf(value);
     if (echo !== -1) {
       pending.current = pending.current.slice(echo + 1);
       return;

@@ -459,11 +459,11 @@ describe('DocumentController delete/move/rename permissions', () => {
       ]);
     });
 
-    it('is member-gated', async () => {
+    it('answers a non-member 404, not 403', async () => {
       workspaceService.assertMember.mockRejectedValue(new ForbiddenException());
       await expect(
         controller.search(WS, reqAs(999), { q: 'plan' }),
-      ).rejects.toBeInstanceOf(ForbiddenException);
+      ).rejects.toBeInstanceOf(NotFoundException);
       expect(searchService.search).not.toHaveBeenCalled();
     });
   });

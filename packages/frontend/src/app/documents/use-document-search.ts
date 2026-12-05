@@ -26,9 +26,18 @@ export interface DocumentSearchState {
 /** How long typing pauses before the query goes to the server. */
 const SEARCH_DEBOUNCE_MS = 200;
 
-function useDebouncedValue<T>(value: T, delayMs: number): T {
+/**
+ * `value`, once it has held still for `delayMs`. An empty value settles at
+ * once: leaving search must not leave the last query pending, or typing
+ * anew within the delay would briefly bring that query's results back.
+ */
+function useDebouncedValue(value: string, delayMs: number): string {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
+    if (value === "") {
+      setDebounced("");
+      return;
+    }
     const timer = setTimeout(() => setDebounced(value), delayMs);
     return () => clearTimeout(timer);
   }, [value, delayMs]);
@@ -62,6 +71,19 @@ export function useDocumentSearch({
   const debounced = useDebouncedValue(trimmed, SEARCH_DEBOUNCE_MS);
   const typeList = useMemo(() => [...types].sort(), [types]);
 
+  // A search session runs from the box filling to it emptying. Results are
+  // tagged with theirs, and only the same session's stand in while the next
+  // query loads: TanStack hands `placeholderData` the last query that had
+  // data, which after clearing the box and typing anew is the finished
+  // search's. Counted while rendering, not in an effect, so the first
+  // render of a new session already knows it.
+  const [session, setSession] = useState(0);
+  const [wasActive, setWasActive] = useState(active);
+  if (active !== wasActive) {
+    setWasActive(active);
+    if (active) setSession((n) => n + 1);
+  }
+
   const result = useQuery({
     queryKey: [
       "workspaces",
@@ -72,6 +94,7 @@ export function useDocumentSearch({
     ],
     queryFn: async ({ signal }) => ({
       q: debounced,
+      session,
       ...(await searchWorkspaceDocuments(
         workspaceId!,
         { q: debounced, folderId: scopeFolderId, types: typeList },
@@ -79,10 +102,12 @@ export function useDocumentSearch({
       )),
     }),
     enabled: active && debounced !== "",
-    // Keep the last results on screen while the next query loads, but not
-    // across leaving search: re-entering it must not flash old results.
+    // Keep the last results on screen while the next query loads, but only
+    // within one session: re-entering search must not flash old results.
     placeholderData: (previous) =>
-      debounced !== "" ? keepPreviousData(previous) : undefined,
+      debounced !== "" && previous?.session === session
+        ? keepPreviousData(previous)
+        : undefined,
   });
 
   const shownQuery = active && !result.isError ? (result.data?.q ?? "") : "";

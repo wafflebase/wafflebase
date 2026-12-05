@@ -52,14 +52,15 @@ one `workspaceId` predicate, and Postgres is enough at this scale.
 
 | Param | Meaning |
 |---|---|
-| `q` | Title query, 1–200 chars after trim. Required. |
+| `q` | Title query, at most 200 characters as sent; blank after trimming is a 400. Required. |
 | `folderId` | Optional scope: this folder and every folder under it. |
 | `types` | Optional comma list of document types. |
 | `limit` | 1–100, default 50. |
 
 Returns `{ documents: DocumentListItem[], hasMore: boolean }`, the same
 row shape as the folder list (presence avatars, `canManage`, `folderId`).
-Member-gated like the list (`assertMember`, 403 outside the workspace), live documents
+Member-gated like the list, but a non-member gets 404 (the list's
+`assertMember` answers 403, which confirms a workspace exists), live documents
 only (`LIVE_DOCUMENT`), per-user throttled like chat search.
 
 Matching is a case-insensitive substring (`ILIKE '%q%'`, with `%`, `_`
