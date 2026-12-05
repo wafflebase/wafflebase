@@ -35,3 +35,15 @@
   test found can be detached by the time it is clicked. Let renders
   settle and query at click time. (Pre-existing; worth memoising the
   columns in a follow-up.)
+
+## Review
+
+- TanStack's `placeholderData` receives the last query that had data,
+  not the previous key: clearing a search and typing a new one showed
+  the finished search's rows. Tag results with a session and settle an
+  empty debounce at once.
+- Matching URL echoes against the newest send breaks on a repeated
+  value (a, ab, a); echoes arrive in order, so match the oldest.
+- A two-step read (ids, then rows) must carry the same scope predicate
+  on the second read, or a row that moved between them leaks.
+

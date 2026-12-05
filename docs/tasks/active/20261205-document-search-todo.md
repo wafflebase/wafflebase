@@ -25,7 +25,8 @@ scope, and add a Mod+K quick switcher. Design:
 - [x] Unit tests for the pure helpers (highlight ranges, folder subtree,
       folder name matching)
 
-### 1b — quick switcher
+### 1b — quick switcher (follow-up PR; Mod+K collides with the chat
+### switcher and the editors' link shortcut, awaiting a decision)
 
 - [ ] Mod+K palette app-wide: documents, plus the chat switcher's
       channels/people/"Search messages" on the chat page
@@ -33,11 +34,20 @@ scope, and add a Mod+K quick switcher. Design:
 
 ### Verify
 
-- [ ] Backend spec, frontend unit tests, `pnpm verify:fast`
-- [ ] Drive it in the browser with nested folders (Korean + Latin
+- [x] Backend spec, frontend unit tests, `pnpm verify:fast`
+- [x] Drive it in the browser with nested folders (Korean + Latin
       titles), desktop and 393px phone
-- [ ] Impeccable detector + audit/polish check on the changed UI
-- [ ] /self-review, PR
+- [x] Impeccable detector + audit/polish check on the changed UI
+- [x] /self-review, PR
 
 ## Review
+
+- Shipped as #1249: server title search (`pg_trgm`, NFC/NFD, folder
+  subtree, ranking), list search mode (scope toggle, location line,
+  highlight, URL state, IME-safe box), real-DB e2e spec.
+- Self-review: 3 rounds (the bound); every blocking finding fixed.
+  CodeRabbit: 6 findings, all fixed (workspace-bounded reload, 404 for
+  non-members, FIFO echo matching, no cross-session placeholder results,
+  raw-length contract).
+- Not done: 1b quick switcher, phase 2 content search (design doc).
 
