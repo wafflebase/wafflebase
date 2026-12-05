@@ -11,7 +11,13 @@ import { fetchFolders } from "@/api/folders";
 import { isAuthExpiredError } from "@/api/auth";
 import { Document, Folder } from "@/types/documents";
 import { DocumentList } from "@/app/documents/document-list";
-import type { SearchScope } from "@/app/documents/use-document-search";
+import {
+  openFolder,
+  readSearchParams,
+  setQuery,
+  setScope,
+  type ParamsEdit,
+} from "@/app/documents/search-params";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadErrorState } from "@/components/load-error-state";
 
@@ -21,27 +27,17 @@ import { LoadErrorState } from "@/components/load-error-state";
 export default function WorkspaceDocuments() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const folderId = searchParams.get("folder");
-  // Search lives in the URL (docs/design/document-search.md) so opening a
-  // result and coming Back lands on the same results. Edits replace the
-  // entry: a keystroke is not a step Back should walk through.
-  const searchQuery = searchParams.get("q") ?? "";
-  const searchScope: SearchScope =
-    searchParams.get("in") === "folder" ? "folder" : "all";
-  const updateParams = (
-    edit: (next: URLSearchParams) => void,
-    replace: boolean,
-  ) =>
-    setSearchParams(
-      (prev) => {
-        // Merge rather than replace so any unrelated future query param on
-        // this route survives.
-        const next = new URLSearchParams(prev);
-        edit(next);
-        return next;
-      },
-      { replace },
-    );
+  const {
+    folderId,
+    query: searchQuery,
+    scope: searchScope,
+  } = readSearchParams(searchParams);
+  // The edits are pure: `replace` is read off this render's params, the
+  // new params are built from the latest ones.
+  const applyParams = (edit: (params: URLSearchParams) => ParamsEdit) =>
+    setSearchParams((prev) => edit(prev).next, {
+      replace: edit(searchParams).replace,
+    });
 
   // The workspace home sends the person back here next time. The memory is
   // keyed by id, and the URL may carry the slug.
@@ -120,31 +116,15 @@ export default function WorkspaceDocuments() {
         folders={folders}
         folderId={folderId}
         onNavigateFolder={(id) =>
-          // Opening a folder — from the breadcrumb, a folder row or a
-          // result's location — leaves search.
-          updateParams((next) => {
-            if (id) next.set("folder", id);
-            else next.delete("folder");
-            next.delete("q");
-            next.delete("in");
-          }, false)
+          // From the breadcrumb, a folder row or a result's location.
+          applyParams((params) => openFolder(params, id))
         }
         search={{
           query: searchQuery,
-          onQueryChange: (q) =>
-            updateParams((next) => {
-              if (q) next.set("q", q);
-              else {
-                next.delete("q");
-                next.delete("in");
-              }
-            }, true),
+          onQueryChange: (q) => applyParams((params) => setQuery(params, q)),
           scope: searchScope,
           onScopeChange: (scope) =>
-            updateParams((next) => {
-              if (scope === "folder") next.set("in", "folder");
-              else next.delete("in");
-            }, true),
+            applyParams((params) => setScope(params, scope)),
         }}
       />
     </div>

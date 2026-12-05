@@ -25,3 +25,6 @@
   collapsed deep folder paths to root + two nearest folders (full path in
   the accessible name). Clarify: no copy changes. Keyboard-only pass and
   393px pass done in the browser.
+- Round 2 blocked on test adequacy only: the page's URL state (q/in,
+  replace-while-typing, leaving search on folder navigation) had no test.
+  Moved it into pure `search-params.ts` edits with unit tests.
