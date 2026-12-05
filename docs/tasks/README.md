@@ -19,6 +19,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 | Task | Todo | Lessons |
 |---|---|---|
 | document search (2026-12-05) | [20261205-document-search-todo.md](./active/20261205-document-search-todo.md) | [20261205-document-search-lessons.md](./active/20261205-document-search-lessons.md) |
+| notes preview cursors (2026-12-05) | [20261205-notes-preview-cursors-todo.md](./active/20261205-notes-preview-cursors-todo.md) | [20261205-notes-preview-cursors-lessons.md](./active/20261205-notes-preview-cursors-lessons.md) |
 | release v0.6.23 (2026-12-05) | [20261205-release-v0.6.23-todo.md](./active/20261205-release-v0.6.23-todo.md) | [20261205-release-v0.6.23-lessons.md](./active/20261205-release-v0.6.23-lessons.md) |
 | chat first workspace (2026-12-04) | [20261204-chat-first-workspace-todo.md](./active/20261204-chat-first-workspace-todo.md) | [20261204-chat-first-workspace-lessons.md](./active/20261204-chat-first-workspace-lessons.md) |
 | chat user docs (2026-12-04) | [20261204-chat-user-docs-todo.md](./active/20261204-chat-user-docs-todo.md) | [20261204-chat-user-docs-lessons.md](./active/20261204-chat-user-docs-lessons.md) |
@@ -55,7 +56,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 719
+- Archived task count: 720
 - Archive index: [archive/README.md](./archive/README.md)
 
 Latest active task: document search (2026-12-05)
