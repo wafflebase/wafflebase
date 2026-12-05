@@ -46,6 +46,9 @@ const FOLDERS = [
 ];
 
 /** The page's URL state, held in React state for the test. */
+/** Changes the query as the URL would (Back, a link), not through the box. */
+let setQueryFromOutside: (query: string) => void = () => {};
+
 function Harness({
   folderId = null,
   onNavigateFolder = () => {},
@@ -54,6 +57,7 @@ function Harness({
   onNavigateFolder?: (id: string | null) => void;
 }) {
   const [query, setQuery] = useState("");
+  setQueryFromOutside = setQuery;
   const [scope, setScope] = useState<SearchScope>("all");
   return (
     <DocumentList
@@ -95,6 +99,17 @@ async function typeQuery(value: string) {
   // Past the debounce, then let the mocked request settle.
   await act(async () => {
     await vi.advanceTimersByTimeAsync(250);
+  });
+}
+
+/**
+ * Let the renders that follow a response finish. The list's cell renderers
+ * are inline, so each render remounts a cell's content and an element
+ * found mid-flight can be detached by the time it is clicked.
+ */
+async function settle() {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(50);
   });
 }
 
@@ -171,8 +186,8 @@ describe("DocumentList search", () => {
     await typeQuery("budget");
 
     await screen.findByRole("button", { name: "Home / Marketing" });
-    const btn = screen.getByRole("button", { name: "Home / Marketing" });
-    fireEvent.click(btn);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Home / Marketing" }));
     expect(onNavigateFolder).toHaveBeenCalledWith("f-mkt");
   });
 
@@ -244,6 +259,48 @@ describe("DocumentList search", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Budget", { selector: "mark" })).toBeTruthy();
     expect(screen.queryByText("Couldn't search documents")).toBeNull();
+  });
+});
+
+describe("DocumentList search selection", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.mocked(searchWorkspaceDocuments).mockReset();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("acts on search results and clears the selection when the query changes", async () => {
+    vi.mocked(searchWorkspaceDocuments).mockImplementation(async (_ws, p) => ({
+      documents:
+        p.q === "budget"
+          ? [doc("d1", "Budget", "f-mkt")]
+          : [doc("d2", "Plan", null)],
+      hasMore: false,
+    }));
+    renderHarness();
+    await typeQuery("budget");
+    await screen.findByRole("checkbox", { name: "Select Budget" });
+    await settle();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Budget" }));
+
+    // The result is not in the folder's rows, yet the bulk bar knows it
+    // and lets its owner act on it.
+    expect(screen.getByText("1 selected")).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: "Move to Trash" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+
+    // The bulk bar stands in for the toolbar while rows are selected, so
+    // the query changes the way Back would change it.
+    act(() => setQueryFromOutside("plan"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    await screen.findByRole("checkbox", { name: "Select Plan" });
+    expect(screen.queryByText("1 selected")).toBeNull();
   });
 });
 

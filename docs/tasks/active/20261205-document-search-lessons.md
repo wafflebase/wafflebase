@@ -28,3 +28,10 @@
 - Round 2 blocked on test adequacy only: the page's URL state (q/in,
   replace-while-typing, leaving search on folder navigation) had no test.
   Moved it into pure `search-params.ts` edits with unit tests.
+- Round 3 (the bound) blocked on test adequacy: bulk actions in search
+  mode had no test. Added one after the round; no fourth round was run.
+- The list's column `cell` renderers are inline functions, so TanStack's
+  `flexRender` remounts every cell's content on each render: an element a
+  test found can be detached by the time it is clicked. Let renders
+  settle and query at click time. (Pre-existing; worth memoising the
+  columns in a follow-up.)
