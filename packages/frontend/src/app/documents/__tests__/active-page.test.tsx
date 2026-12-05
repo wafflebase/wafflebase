@@ -2,7 +2,7 @@
  * Active now (#1220): one workspace-wide list of the documents teammates
  * have open, so finding them does not mean opening folders one by one. The
  * server does the "not just me" filtering; these pin what the page renders
- * for what it gets back — the folder path, the avatars, and a title link
+ * for what it gets back — the folder it lives in, the avatars, and a title link
  * that a modifier-click can take to a new tab.
  */
 
@@ -13,7 +13,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 vi.mock("@/api/auth", () => ({ isAuthExpiredError: () => false }));
-vi.mock("@/api/workspaces", () => ({ fetchActiveDocuments: vi.fn() }));
+vi.mock("@/api/workspaces", () => ({
+  fetchActiveDocuments: vi.fn(),
+  ACTIVE_REFRESH_MS: 5000,
+  activeDocumentsKey: (workspaceId: string) => [
+    "workspaces",
+    workspaceId,
+    "active",
+  ],
+}));
 vi.mock("@/api/folders", () => ({ fetchFolders: vi.fn() }));
 
 import { fetchActiveDocuments } from "@/api/workspaces";
@@ -85,8 +93,8 @@ describe("ActivePage", () => {
     ).toBe("/s/d2");
 
     const rows = screen.getAllByRole("row");
-    // The nested folder reads as its whole chain; the root says "Documents".
-    expect(within(rows[1]).getByText("Team / Q4")).toBeTruthy();
+    // A document in a folder reads as that folder; the root says "Documents".
+    expect(within(rows[1]).getByText("Q4")).toBeTruthy();
     expect(within(rows[2]).getByText("Documents")).toBeTruthy();
   });
 

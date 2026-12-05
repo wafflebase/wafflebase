@@ -1,8 +1,12 @@
 import { useParams, Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { IconUsers } from "@tabler/icons-react";
+import { IconUser } from "@tabler/icons-react";
 
-import { fetchActiveDocuments } from "@/api/workspaces";
+import {
+  ACTIVE_REFRESH_MS,
+  activeDocumentsKey,
+  fetchActiveDocuments,
+} from "@/api/workspaces";
 import { fetchFolders } from "@/api/folders";
 import { isAuthExpiredError } from "@/api/auth";
 import { LoadErrorState } from "@/components/load-error-state";
@@ -20,23 +24,18 @@ import { DocumentPresenceAvatars } from "./document-presence-avatars";
 import { getDocumentPath } from "./document-list-utils";
 import { TYPE_META } from "./document-type-meta";
 import { ListEmptyState } from "./list-empty-state";
-import { folderPath } from "./folder-path";
-import {
-  ACTIVE_REFRESH_MS,
-  activeDocumentsKey,
-} from "./active-documents-query";
 
 /**
  * Where a document lives, as one line: "Documents" at the workspace root,
- * otherwise the folder chain down to it. A folder the viewer cannot see in
- * `folders` drops out of the chain, so the path is as specific as what we
- * know rather than wrong.
+ * otherwise the folder holding it. A folder the viewer cannot see in
+ * `folders` reads as "Documents" too, so the column says what we know
+ * rather than something wrong. The chain above it is deliberately not
+ * walked: `folder-path` is the documents list's module, and a second lazy
+ * route importing it splits it into a chunk of its own.
  */
-function pathLabel(folders: Folder[], folderId: string | null): string {
-  const chain = folderPath(folders, folderId);
-  return chain.length === 0
-    ? "Documents"
-    : chain.map((f) => f.name).join(" / ");
+function folderLabel(folders: Folder[], folderId: string | null): string {
+  if (!folderId) return "Documents";
+  return folders.find((f) => f.id === folderId)?.name ?? "Documents";
 }
 
 /**
@@ -107,7 +106,7 @@ export default function ActivePage() {
       {documents.length === 0 ? (
         <div className="rounded-md border">
           <ListEmptyState
-            icon={IconUsers}
+            icon={IconUser}
             title="No one else is in a document right now."
             hint="When a teammate opens a document, it shows up here with their avatar so you can join them."
             className="min-h-48"
@@ -146,7 +145,7 @@ export default function ActivePage() {
                     </TableCell>
                     <TableCell className="hidden max-w-0 sm:table-cell">
                       <span className="block truncate text-sm text-muted-foreground">
-                        {pathLabel(folders, doc.folderId ?? null)}
+                        {folderLabel(folders, doc.folderId ?? null)}
                       </span>
                     </TableCell>
                     <TableCell>

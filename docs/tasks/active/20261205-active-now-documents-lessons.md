@@ -16,3 +16,18 @@
 - `NavMain`'s badge was hardcoded to read ", N unread" to screen readers.
   A second badge consumer made that wrong; `NavItem.badgeLabel` keeps chat's
   wording and lets this one say "in a document now".
+- A new lazy route costs more chunks than its own: anything it imports that
+  only one other chunk imported gets hoisted into a chunk of its own. The
+  first build added four (`active-page`, a shared query-key module,
+  `folder-path`, `IconUsers`) and failed `verify:frontend:chunks` at 301
+  against a 299 cap. Three of the four were avoidable by choosing modules the
+  page's chunk neighbours already pay for: the query key and its interval
+  moved next to `fetchActiveDocuments` in `api/workspaces.ts` (the sidebar and
+  the page both import that already), the folder column names the document's
+  folder instead of walking the documents list's `folder-path` chain, and both
+  the nav row and the empty state draw `IconUser` — already its own chunk for
+  chat, board and settings — rather than the group glyph. 299 of 299 after
+  that, with `active-page` and `document-presence-avatars` the two genuinely
+  new chunks and the eager set unchanged at four scripts. Measure with a
+  before/after build diff of chunk names: which module hoists is not obvious
+  from the import list.

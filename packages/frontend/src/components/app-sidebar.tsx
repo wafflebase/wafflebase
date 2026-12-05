@@ -37,11 +37,12 @@ import { NavItem } from "@/types/nav-items";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchMe } from "@/api/auth";
 import type { Workspace } from "@/api/workspaces";
-import { createWorkspace, fetchActiveDocuments } from "@/api/workspaces";
 import {
   ACTIVE_REFRESH_MS,
   activeDocumentsKey,
-} from "@/app/documents/active-documents-query";
+  createWorkspace,
+  fetchActiveDocuments,
+} from "@/api/workspaces";
 import { chatBadgeCount } from "@/components/chat/chat-cache";
 import { useChannels } from "@/components/chat/use-chat";
 

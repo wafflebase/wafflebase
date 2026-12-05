@@ -258,6 +258,19 @@ export async function fetchActiveDocuments(
   return res.json();
 }
 
+/** How often "Active now" is re-read — the documents list's own cadence. */
+export const ACTIVE_REFRESH_MS = 5000;
+
+/**
+ * The react-query key the Active now page and the sidebar badge share, so
+ * the two read one poll. It lives beside its fetcher rather than in a module
+ * of its own: the sidebar is in the always-loaded shell and the page is a
+ * lazy route, so a separate module would split out as its own chunk.
+ */
+export function activeDocumentsKey(workspaceId: string) {
+  return ["workspaces", workspaceId, "active"] as const;
+}
+
 export interface WorkspaceAnalytics {
   enabled: boolean;
   totalViews: number;
