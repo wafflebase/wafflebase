@@ -162,6 +162,11 @@ function ImageFileLayout({
 }) {
   const navigate = useNavigate();
   const documentsPath = useDocumentsPath(workspaceId, folderId);
+  // A phone's header already leads with Back (`SiteHeader` `backTo`), so
+  // this one would be a second arrow beside it. That Back goes "up", like
+  // this one: prev and next push an entry per image, so retracing history
+  // would step back through every image seen.
+  const isMobile = useIsMobile();
   // Shared by the header button and the viewer's Esc key, so both leave for
   // the same list. Both stay inert until the destination is known — leaving
   // for the wrong list is worse than not leaving yet.
@@ -172,8 +177,11 @@ function ImageFileLayout({
   return (
     <FileShell
       documentId={documentId}
+      headerBackMode="up"
       headerLeading={
-        <BackToDocumentsButton onClick={close} disabled={!documentsPath} />
+        isMobile ? undefined : (
+          <BackToDocumentsButton onClick={close} disabled={!documentsPath} />
+        )
       }
       headerActions={{
         export: (

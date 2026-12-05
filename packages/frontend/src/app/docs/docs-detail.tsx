@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { Loader } from "@/components/loader";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
+import { useDocumentListPath } from "@/app/files/use-documents-path";
 import { HeaderPanelToggle, SiteHeader } from "@/components/site-header";
 import { ShareDialog } from "@/components/share-dialog";
 import { UserPresence } from "@/components/user-presence";
@@ -168,6 +169,8 @@ function DocsLayout({ documentId }: { documentId: string }) {
     (w) => w.id === documentData?.workspaceId,
   );
   const workspaceSlug = currentWorkspace?.slug;
+  // Where a phone's Back goes from a deep link (`SiteHeader` `backTo`).
+  const documentsPath = useDocumentListPath(documentData);
 
   const fallbackSlug = workspaceSlug ?? workspaces[0]?.slug;
 
@@ -212,6 +215,7 @@ function DocsLayout({ documentId }: { documentId: string }) {
             document, and nothing covers or removes this half of the header. */}
         <SiteHeader
           title={documentData?.title ?? "Loading…"}
+          backTo={documentsPath}
           editable={!previewing}
           syncStatus
           onRename={previewing ? undefined : handleRenameDocument}

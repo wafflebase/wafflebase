@@ -44,3 +44,17 @@ export function useDocumentsPath(
   const fallback = workspaces?.[0]?.slug;
   return fallback ? workspaceDocumentsPath(fallback) : "/documents";
 }
+
+/**
+ * The list a loaded document's detail page leaves for — a phone header's
+ * Back (`SiteHeader` `backTo`). `null` until the document itself has loaded:
+ * before then `useDocumentsPath` would already name the first workspace's
+ * root, which on a cold deep link is the wrong list for a document in
+ * another workspace or in a folder.
+ */
+export function useDocumentListPath(
+  doc: { workspaceId?: string; folderId?: string | null } | undefined,
+): string | null {
+  const path = useDocumentsPath(doc?.workspaceId, doc?.folderId);
+  return doc ? path : null;
+}
