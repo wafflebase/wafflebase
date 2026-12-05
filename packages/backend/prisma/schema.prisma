@@ -68,6 +68,15 @@ model User {
   contentReportsAbout    ContentReport[] @relation("ContentReportTargetAuthor")
   blocksMade             UserBlock[]     @relation("UserBlockBlocker")
   blockedBy              UserBlock[]     @relation("UserBlockBlocked")
+  /// First-run onboarding (docs/design/onboarding.md). "team" | "class" |
+  /// "personal" | "other"; null until answered.
+  onboardingUseCase              String?
+  /// When the use-case prompt was answered or skipped. Null shows it.
+  onboardingPromptedAt           DateTime?
+  /// When the get-started checklist was dismissed. Null shows it.
+  onboardingChecklistDismissedAt DateTime?
+  /// The first time this user started a document from a template.
+  onboardingTemplateUsedAt       DateTime?
 
   @@index([botWorkspaceId])
 }
@@ -185,9 +194,16 @@ model Document {
   // `LIVE_DOCUMENT` / `DocumentService`, see docs/design/document-trash.md.
   // Restoring clears it; a permanent delete removes the row.
   deletedAt DateTime?
+  /// Set on a document Wafflebase seeded as a sample ("welcome"); null for
+  /// everything people create. Unique per workspace: the seed's idempotency
+  /// key. See docs/design/onboarding.md.
+  sampleKey String?
 
   @@index([workspaceId, folderId])
   @@index([workspaceId, deletedAt])
+  @@unique([workspaceId, sampleKey])
+  // Title search (docs/design/document-search.md): serves `title ILIKE '%q%'`.
+  @@index([title(ops: raw("gin_trgm_ops"))], type: Gin)
 }
 
 model Folder {
@@ -648,6 +664,9 @@ model ChatMessage {
   /// is gone — the message survives it.
   agentTaskId   String?
   agentTask     AgentTask?  @relation(fields: [agentTaskId], references: [id], onDelete: SetNull)
+  /// Null for a message a person or bot wrote. "welcome" for the one-time
+  /// message a new workspace's #general starts with (docs/design/onboarding.md).
+  systemKind    String?
 
   @@unique([channelId, seq])
   @@unique([channelId, authorId, clientId])

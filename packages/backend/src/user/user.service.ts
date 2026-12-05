@@ -7,6 +7,7 @@ import {
   joinDefaultChannel,
 } from 'src/chat/default-channel';
 import { PrismaService } from 'src/database/prisma.service';
+import { SampleSeedService } from 'src/sample/sample-seed.service';
 import { WebhookEventService } from 'src/webhook/webhook-event.service';
 
 /**
@@ -98,6 +99,7 @@ export class UserService {
   constructor(
     private prisma: PrismaService,
     private readonly webhookEvents: WebhookEventService,
+    private readonly samples: SampleSeedService,
   ) {}
 
   async user(
@@ -195,10 +197,28 @@ export class UserService {
    * the slug is uniquified the way `WorkspaceService.generateUniqueSlug`
    * already does it, retried on the unique-constraint race between the check
    * and the insert.
+   *
+   * The sample welcome note is seeded only after the transaction commits: it
+   * writes a Yorkie document, which no Prisma transaction can hold, and it
+   * never throws, so it cannot fail the sign-in (docs/design/onboarding.md).
    */
   private async createUserWithWorkspace(
     data: Prisma.UserCreateInput,
   ): Promise<User> {
+    const { user, workspaceId } = await this.insertUserWithWorkspace(data);
+    try {
+      await this.samples.seedWelcome(workspaceId);
+    } catch (error) {
+      // `seedWelcome` swallows its own errors; this is the second wall.
+      this.logger.warn(`welcome sample seed threw: ${String(error)}`);
+    }
+    return user;
+  }
+
+  /** The transactional half of {@link createUserWithWorkspace}. */
+  private async insertUserWithWorkspace(
+    data: Prisma.UserCreateInput,
+  ): Promise<{ user: User; workspaceId: string }> {
     const base = workspaceSlugBase(data.username);
 
     for (let attempt = 0; ; attempt++) {
@@ -233,7 +253,7 @@ export class UserService {
             userId: newUser.id,
             role: 'owner',
           });
-          return newUser;
+          return { user: newUser, workspaceId: workspace.id };
         });
       } catch (error) {
         // A slug taken between the lookup and the insert: retry with a fresh

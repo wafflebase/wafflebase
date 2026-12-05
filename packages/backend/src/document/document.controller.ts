@@ -16,6 +16,8 @@ import {
 import { DocumentService, DocumentWithAuthor } from './document.service';
 import { DocumentCopyService } from './document-copy.service';
 import { Document as DocumentModel, Prisma } from '@prisma/client';
+import { Throttle } from '@nestjs/throttler';
+import { UserThrottlerGuard } from 'src/notification/user-throttler.guard';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { AuthenticatedRequest } from 'src/auth/auth.types';
 import { WorkspaceService } from '../workspace/workspace.service';
@@ -26,6 +28,8 @@ import {
   MoveDocumentsDto,
   UpdateDocumentDto,
 } from './document.dto';
+import { DocumentSearchService } from './document-search';
+import { SearchDocumentsDto } from './document-search.dto';
 import {
   PresenceUser,
   YorkieAdminService,
@@ -88,6 +92,7 @@ export class DocumentController {
     private readonly yorkieAdminService: YorkieAdminService,
     private readonly fileService: FileService,
     private readonly folderService: FolderService,
+    private readonly documentSearchService: DocumentSearchService,
   ) {}
 
   private async attachMeta(
@@ -194,6 +199,50 @@ export class DocumentController {
   }
 
   /**
+   * Title search across the workspace (docs/design/document-search.md),
+   * optionally narrowed to a folder's subtree and to some types, in the
+   * list's row shape. Member-gated like the list, but a non-member gets 404
+   * rather than the list's 403. Throttled per user: the
+   * list searches as the person types (debounced), and 120 a minute is the
+   * global per-IP bucket, so this never loosens it.
+   */
+  @Get('workspaces/:workspaceId/documents/search')
+  @UseGuards(UserThrottlerGuard)
+  @Throttle({ default: { ttl: 60_000, limit: 120 } })
+  async search(
+    @Param('workspaceId') workspaceIdOrSlug: string,
+    @Req() req: AuthenticatedRequest,
+    @Query() query: SearchDocumentsDto,
+  ): Promise<{ documents: DocumentListItem[]; hasMore: boolean }> {
+    const userId = Number(req.user.id);
+    const workspaceId =
+      await this.workspaceService.resolveId(workspaceIdOrSlug);
+    // A workspace the caller may not see answers 404, as if it did not
+    // exist: a 403 would confirm a slug. `assertMember` says 403 for every
+    // route that shares it; moving them all is its own change.
+    const member = await this.workspaceService
+      .assertMember(workspaceId, userId)
+      .catch((err: unknown) => {
+        if (err instanceof ForbiddenException) {
+          throw new NotFoundException('Workspace not found');
+        }
+        throw err;
+      });
+    const { documents, hasMore } = await this.documentSearchService.search(
+      workspaceId,
+      query,
+    );
+    return {
+      documents: await this.attachMeta(
+        documents,
+        new Map([[workspaceId, member.role]]),
+        userId,
+      ),
+      hasMore,
+    };
+  }
+
+  /**
    * The workspace's trash: every trashed document, most recently trashed
    * first, in the same row shape as the workspace list. Member-gated like
    * that list — a member could see these documents before they were trashed.
@@ -213,6 +262,44 @@ export class DocumentController {
     );
     const docs = await this.documentService.listTrash(workspaceId);
     return this.attachMeta(docs, new Map([[workspaceId, member.role]]), userId);
+  }
+
+  /**
+   * "Remove samples": move every live sample document of the workspace (the
+   * seeded welcome note, see docs/design/onboarding.md § 2) to the trash, so
+   * each is restorable and emits `document.trashed` like any other trash.
+   * Owner-only: a member gets 403, a non-member 404 (they may not see the
+   * workspace at all). Idempotent — with nothing left it trashes nothing.
+   */
+  @Delete('workspaces/:workspaceId/samples')
+  async removeSamples(
+    @Param('workspaceId') workspaceIdOrSlug: string,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<{ removed: number }> {
+    const userId = Number(req.user.id);
+    const workspaceId =
+      await this.workspaceService.resolveId(workspaceIdOrSlug);
+    const member = await this.workspaceService
+      .assertMember(workspaceId, userId)
+      .catch((error: unknown) => {
+        if (error instanceof ForbiddenException) {
+          throw new NotFoundException('Workspace not found');
+        }
+        throw error;
+      });
+    if (member.role !== 'owner') {
+      throw new ForbiddenException(
+        'Only the workspace owner can remove sample documents',
+      );
+    }
+    const samples = await this.documentService.documents({
+      where: { workspaceId, sampleKey: { not: null } },
+    });
+    const removed = await this.documentService.trashDocuments(
+      samples.map((doc) => doc.id),
+      userId,
+    );
+    return { removed };
   }
 
   // --- Legacy / backward-compatible endpoints ---

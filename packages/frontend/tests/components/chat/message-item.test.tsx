@@ -470,6 +470,83 @@ describe("message rows as list items", () => {
   });
 });
 
+describe("the welcome message", () => {
+  beforeEach(() => setPointer(false));
+
+  const welcome = (over: Partial<ChatMessageDto> = {}) =>
+    msg({
+      author: null,
+      body: "Welcome to Wafflebase! Create a document, browse templates, or invite your teammates to get started.",
+      systemKind: "welcome",
+      ...over,
+    });
+
+  function renderWelcome(message: ChatMessageDto, canModerate = false) {
+    // "me" seeded and never stale, so the card reads it without a fetch.
+    const client = new QueryClient({
+      defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+    });
+    client.setQueryData(["me"], { id: 1 });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ol>
+            <MessageGroupView
+              group={{ author: message.author, first: message, rest: [] }}
+              workspaceId="w1"
+              me={1}
+              onOpenThread={vi.fn()}
+              canModerate={canModerate}
+            />
+          </ol>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    return screen.getByRole("listitem");
+  }
+
+  it("renders as the card, from Wafflebase, not as its body", () => {
+    const row = renderWelcome(welcome());
+    expect(screen.getByText("Wafflebase")).toBeInTheDocument();
+    expect(screen.getByText("Welcome to Wafflebase")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Create a document" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Deleted user")).toBeNull();
+    expect(row).toHaveAccessibleName(/Wafflebase/);
+    expect(screen.getByRole("button", { name: "Reply in thread" })).toBeInTheDocument();
+  });
+
+  it("offers an owner Delete but nobody Edit", async () => {
+    renderWelcome(welcome(), true);
+    const trigger = screen.getByRole("button", { name: "More actions" });
+    for (const type of ["pointerdown", "pointerup", "click"]) {
+      fireEvent(
+        trigger,
+        new PointerEvent(type, { bubbles: true, cancelable: true, button: 0 }),
+      );
+    }
+    expect(
+      await screen.findByRole("menuitem", { name: "Delete message" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Edit message" })).toBeNull();
+  });
+
+  it("shows a deleted welcome as a tombstone", () => {
+    renderWelcome(welcome({ deleted: true, body: "" }));
+    expect(screen.getByText("This message was deleted")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create a document" })).toBeNull();
+  });
+
+  it("reads an unknown system kind as an ordinary line", () => {
+    renderWelcome(
+      welcome({ systemKind: "later" as unknown as "welcome", body: "Heads up" }),
+    );
+    expect(screen.getByText("Heads up")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create a document" })).toBeNull();
+  });
+});
+
 describe("the mention wash", () => {
   beforeEach(() => setPointer(false));
 

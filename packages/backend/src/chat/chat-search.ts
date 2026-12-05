@@ -3,7 +3,11 @@ import { Prisma } from '@prisma/client';
 import { chatPlainText } from '@wafflebase/core/chat-markdown';
 import { PrismaService } from '../database/prisma.service';
 import { ChatChannelService } from './chat-channel.service';
-import { ChatSearchResultDto, ChatUserSummary } from './chat.types';
+import {
+  ChatSearchResultDto,
+  ChatSystemKind,
+  ChatUserSummary,
+} from './chat.types';
 import { toUserSummary, USER_SUMMARY_SELECT } from './chat-user';
 
 export const SEARCH_MIN_LENGTH = 2;
@@ -104,12 +108,13 @@ export class ChatSearchService {
         seq: bigint;
         threadRootId: string | null;
         authorId: number | null;
+        systemKind: string | null;
         body: string;
         createdAt: Date;
       }[]
     >`
       SELECT m.id, m."channelId", m.seq, m."threadRootId", m."authorId",
-        m.body, m."createdAt"
+        m."systemKind", m.body, m."createdAt"
       FROM "ChatMessage" m
       JOIN "ChatChannelMember" cm
         ON cm."channelId" = m."channelId" AND cm."userId" = ${userId}
@@ -143,6 +148,8 @@ export class ChatSearchService {
       seq: Number(r.seq),
       threadRootId: r.threadRootId,
       author: r.authorId === null ? null : (byId.get(r.authorId) ?? null),
+      // Without it a system message (no author) reads as a deleted user's.
+      systemKind: (r.systemKind as ChatSystemKind | null) ?? null,
       createdAt: r.createdAt.toISOString(),
       snippet: searchSnippet(r.body, q),
     }));

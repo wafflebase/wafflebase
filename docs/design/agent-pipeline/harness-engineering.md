@@ -315,9 +315,22 @@ reached a public PR as a diff appearing to delete every file in the repo.
 - `changes` job runs first and decides what the change can affect (see
   [Path-aware CI](#path-aware-ci)). Every gate reads its outputs.
 - `verify-self` job depends on `changes` (no external services).
-- `verify-browser` job depends on `verify-self` and runs browser visual +
+- `verify-browser` job depends on `changes` and runs browser visual +
   interaction tests inside a Docker container for font-rendering consistency.
-- `verify-integration` job depends on `verify-self` and provisions PostgreSQL.
+- `verify-integration` job depends on `changes` and provisions PostgreSQL.
+- The heavy jobs (`verify-browser`, `verify-integration`,
+  `verify-backend-image`) do **not** wait for `verify-self`: none reads its
+  output, and the edge stacked the two longest jobs end to end (~15–20 min, then
+  ~10–12 min). Run in parallel, the critical path is the longer of the two. The
+  cost is runner time when `verify-self` fails, since the heavy jobs still finish.
+  `scripts/test/ci-workflow.test.mjs` pins that the edge stays gone.
+- Coverage is collected **inside** the lanes. With `WAFFLEBASE_COVERAGE=1` (set on
+  `heavy` runs) the sheets, docs and cli lanes run their `coverageCmd`,
+  which is the lane's `cmd` plus only the coverage flag. The `Collect coverage`
+  steps for those three run only when the lane was filtered and left no
+  `lcov.info`, so Codecov still receives all four reports. Backend keeps its own
+  `continue-on-error` coverage step: its lane is a verdict and its coverage is
+  not, so neither may decide the other.
 - Harness reports (`.harness-reports/`) are uploaded as one CI artifact,
   `ci-lane-reports` (14-day retention), which `ci-report.yml` and the shared
   CI-fix job both download.
@@ -478,9 +491,10 @@ name that exists. `scripts/test/ci-workflow.test.mjs` fails if either job regain
 a job-level `if:` referencing the filter decision, or if a step loses its gate.
 
 A matrix job *may* still carry an `if:` that can only be false when the run is
-already doomed: `needs.verify-self.result == 'success'` is fine, because a failed
-`verify-self (22.x)` reports the failure and the entry is dequeued rather than
-stranded.
+already doomed: `needs.verify-self.result == 'success'` would be fine, because a
+failed `verify-self (22.x)` reports the failure and the entry is dequeued rather
+than stranded. The heavy jobs no longer use it: they do not wait for
+`verify-self` at all (see [CI Contract](#ci-contract)).
 
 **The mapping is an allow-list.** `harness.config.json`'s `ci.inert` lists the
 only paths permitted to shrink a run; a changed path matching nothing forces the
@@ -614,7 +628,7 @@ some unrelated merge the branch happens to end on.
 | --- | --- | --- |
 | `full` | whether filtering happens at all | `true` disables selection entirely: every `verify:self` lane runs. Set by a `push` to `main`, a `ciConfig` change, and every fail-safe route |
 | `packages` | which lanes run **when `full` is false** | reverse-dependency closure of the changed workspace packages |
-| `heavy` | `verify-browser`, `verify-integration`, the coverage steps | **any** workspace package changed — or the scope was never resolved, below |
+| `heavy` | `verify-browser`, `verify-integration`, coverage collection | **any** workspace package changed — or the scope was never resolved, below |
 
 `full` and `packages` are separate because they answer different questions —
 "is selection on?" and "select what?" — and conflating them is how a fail-safe
@@ -771,8 +785,8 @@ longer sitting in a rebase-and-wait loop.
   the speculative merge.
 - Runner cost rises by roughly one CI run per queue entry, on top of the runs a
   PR's own pushes already trigger — with no grouping discount, per the settings
-  above. At ~18 minutes wall clock (`verify-self` ≤9.3 min, then
-  `verify-browser` ≤9.3 and `verify-integration` ≤4.4 in parallel) a 60-minute
+  above. With every verify job in parallel after `changes`, wall clock is the
+  longest of them — `verify-self` at ~15–20 min as of 2026-12 — so a 60-minute
   status-check timeout leaves ~3x headroom. Build concurrency is the only lever
   on the cost *spike*; the total is what it is.
 

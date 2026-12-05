@@ -19,6 +19,7 @@ describe('DocumentController.createDocument fileId gating', () => {
       { getSummaries: jest.fn() } as never,
       { getObject: jest.fn() } as never,
       { assertSameWorkspace: jest.fn() } as never,
+      { search: jest.fn() } as never,
     );
   }
 
@@ -120,6 +121,7 @@ describe('DocumentController.createInWorkspace blob metadata forwarding', () => 
       { getSummaries: jest.fn() } as never,
       { getObject: jest.fn() } as never,
       { assertSameWorkspace: jest.fn() } as never,
+      { search: jest.fn() } as never,
     );
   }
 
@@ -184,6 +186,7 @@ describe('DocumentController delete/move/rename permissions', () => {
   };
   let fileService: { delete: jest.Mock };
   let copyService: { copy: jest.Mock };
+  let searchService: { search: jest.Mock };
   let workspaceService: {
     assertMember: jest.Mock;
     findMembershipsByUser: jest.Mock;
@@ -227,6 +230,9 @@ describe('DocumentController delete/move/rename permissions', () => {
     };
     fileService = { delete: jest.fn().mockResolvedValue(undefined) };
     copyService = { copy: jest.fn() };
+    searchService = {
+      search: jest.fn().mockResolvedValue({ documents: [], hasMore: false }),
+    };
     workspaceService = {
       // Default: caller is a plain member. Individual tests override the role.
       assertMember: jest.fn().mockResolvedValue({ role: 'member' }),
@@ -240,6 +246,7 @@ describe('DocumentController delete/move/rename permissions', () => {
       { getEditors: jest.fn().mockResolvedValue(new Map()) } as never,
       fileService as never,
       { assertSameWorkspace: jest.fn() } as never,
+      searchService as never,
     );
   });
 
@@ -426,6 +433,41 @@ describe('DocumentController delete/move/rename permissions', () => {
     });
   });
 
+  describe('search', () => {
+    it('searches the resolved workspace and returns list rows', async () => {
+      workspaceService.resolveId.mockResolvedValue(WS);
+      searchService.search.mockResolvedValue({
+        documents: [
+          {
+            id: 'a',
+            type: 'doc',
+            workspaceId: WS,
+            authorID: AUTHOR,
+            updatedAt: TRASHED_AT,
+            deletedAt: null,
+          },
+        ],
+        hasMore: true,
+      });
+      const query = { q: 'plan', folderId: 'f-1' };
+      const result = await controller.search('team-slug', reqAs(AUTHOR), query);
+      expect(workspaceService.resolveId).toHaveBeenCalledWith('team-slug');
+      expect(searchService.search).toHaveBeenCalledWith(WS, query);
+      expect(result.hasMore).toBe(true);
+      expect(result.documents.map((d) => [d.id, d.canManage])).toEqual([
+        ['a', true],
+      ]);
+    });
+
+    it('answers a non-member 404, not 403', async () => {
+      workspaceService.assertMember.mockRejectedValue(new ForbiddenException());
+      await expect(
+        controller.search(WS, reqAs(999), { q: 'plan' }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(searchService.search).not.toHaveBeenCalled();
+    });
+  });
+
   describe('updateDocument', () => {
     it('lets a plain member rename a document', async () => {
       workspaceService.assertMember.mockResolvedValue({ role: 'member' });
@@ -539,6 +581,7 @@ describe('DocumentController.moveDocuments', () => {
       {} as never,
       { delete: jest.fn() } as never,
       folderService as never,
+      { search: jest.fn() } as never,
     );
     return { controller, documentService, workspaceService, folderService };
   }
@@ -651,6 +694,7 @@ describe('DocumentController.deleteDocuments', () => {
       {} as never,
       fileService as never,
       { assertSameWorkspace: jest.fn() } as never,
+      { search: jest.fn() } as never,
     );
     return { controller, documentService, workspaceService, fileService };
   }
@@ -791,6 +835,7 @@ describe('DocumentController.copyDocument', () => {
       {} as never,
       { delete: jest.fn() } as never,
       { assertSameWorkspace: jest.fn() } as never,
+      { search: jest.fn() } as never,
     );
     return { controller, documentService, copyService, workspaceService };
   }
@@ -820,5 +865,119 @@ describe('DocumentController.copyDocument', () => {
     expect(workspaceService.assertMember).toHaveBeenCalledWith(WS, MEMBER);
     // The copier — not the source's author — owns the copy.
     expect(copyService.copy).toHaveBeenCalledWith(source, MEMBER);
+  });
+});
+
+describe('DocumentController.removeSamples', () => {
+  const WS = '11111111-1111-1111-1111-111111111111';
+  type Row = {
+    id: string;
+    workspaceId: string;
+    sampleKey: string | null;
+    deletedAt: Date | null;
+  };
+
+  function makeController(role: 'owner' | 'member' | null, rows: Row[]) {
+    const documentService = {
+      // Live-only, like the real `DocumentService.documents`.
+      documents: jest.fn(
+        ({
+          where,
+        }: {
+          where: { workspaceId: string; sampleKey: { not: null } };
+        }) =>
+          Promise.resolve(
+            rows.filter(
+              (r) =>
+                r.workspaceId === where.workspaceId &&
+                r.sampleKey !== null &&
+                r.deletedAt === null,
+            ),
+          ),
+      ),
+      trashDocuments: jest.fn((ids: string[]) => {
+        let count = 0;
+        for (const row of rows) {
+          if (ids.includes(row.id) && row.deletedAt === null) {
+            row.deletedAt = new Date();
+            count++;
+          }
+        }
+        return Promise.resolve(count);
+      }),
+    };
+    const workspaceService = {
+      resolveId: jest.fn((idOrSlug: string) =>
+        Promise.resolve(idOrSlug === 'ada-s-workspace' ? WS : idOrSlug),
+      ),
+      assertMember: jest.fn(() =>
+        role
+          ? Promise.resolve({ role })
+          : Promise.reject(
+              new ForbiddenException('Not a member of this workspace'),
+            ),
+      ),
+    };
+    const ctrl = new DocumentController(
+      documentService as never,
+      { copy: jest.fn() } as never,
+      workspaceService as never,
+      { getSummaries: jest.fn() } as never,
+      { getObject: jest.fn() } as never,
+      { assertSameWorkspace: jest.fn() } as never,
+      { search: jest.fn() } as never,
+    );
+    return { ctrl, documentService };
+  }
+
+  const rows = (): Row[] => [
+    { id: 'welcome', workspaceId: WS, sampleKey: 'welcome', deletedAt: null },
+    { id: 'mine', workspaceId: WS, sampleKey: null, deletedAt: null },
+    { id: 'other', workspaceId: 'ws-2', sampleKey: 'welcome', deletedAt: null },
+  ];
+
+  it('lets the owner trash the samples and nothing else', async () => {
+    const data = rows();
+    const { ctrl, documentService } = makeController('owner', data);
+
+    await expect(ctrl.removeSamples('ada-s-workspace', req)).resolves.toEqual({
+      removed: 1,
+    });
+
+    expect(documentService.documents).toHaveBeenCalledWith({
+      where: { workspaceId: WS, sampleKey: { not: null } },
+    });
+    expect(documentService.trashDocuments).toHaveBeenCalledWith(['welcome'], 1);
+    expect(data.map((r) => [r.id, r.deletedAt !== null])).toEqual([
+      ['welcome', true],
+      ['mine', false],
+      ['other', false],
+    ]);
+  });
+
+  it('is idempotent: a second call removes nothing', async () => {
+    const { ctrl } = makeController('owner', rows());
+
+    await ctrl.removeSamples(WS, req);
+    await expect(ctrl.removeSamples(WS, req)).resolves.toEqual({ removed: 0 });
+  });
+
+  it('refuses a plain member with 403', async () => {
+    const { ctrl, documentService } = makeController('member', rows());
+
+    await expect(ctrl.removeSamples(WS, req)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(documentService.trashDocuments).not.toHaveBeenCalled();
+  });
+
+  it('answers a non-member with 404', async () => {
+    const { ctrl, documentService } = makeController(null, rows());
+
+    await expect(ctrl.removeSamples(WS, req)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(documentService.documents).not.toHaveBeenCalled();
+    expect(documentService.trashDocuments).not.toHaveBeenCalled();
   });
 });

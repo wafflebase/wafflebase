@@ -1211,6 +1211,20 @@ export class TemplateService {
         });
     }
 
+    // The get-started checklist's "Try a template" (docs/design/onboarding.md
+    // §4). Stamped once — `where … null` leaves a later use alone — and
+    // best-effort like `useCount`: the copy already exists.
+    await this.prisma.user
+      .updateMany({
+        where: { id: userId, onboardingTemplateUsedAt: null },
+        data: { onboardingTemplateUsedAt: new Date() },
+      })
+      .catch((err) => {
+        this.logger.warn(
+          `failed to stamp onboardingTemplateUsedAt for ${userId}: ${err}`,
+        );
+      });
+
     return created;
   }
 

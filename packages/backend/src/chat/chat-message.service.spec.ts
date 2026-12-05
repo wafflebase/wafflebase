@@ -1016,4 +1016,68 @@ describe('ChatMessageService', () => {
       expect(tx.contentReport.updateMany).not.toHaveBeenCalled();
     });
   });
+
+  describe('welcome message', () => {
+    const OWNER = 2;
+    const welcome = {
+      id: 'm1',
+      channelId: 'c1',
+      seq: 1n,
+      authorId: null,
+      author: null,
+      body: 'Welcome to Wafflebase!',
+      threadRootId: null,
+      alsoInChannel: false,
+      replyCount: 0,
+      lastReplyAt: null,
+      editedAt: null,
+      deletedAt: null,
+      createdAt: new Date('2026-12-05T00:00:00Z'),
+      systemKind: 'welcome',
+      refs: [],
+      channel: { workspaceId: 'w1' },
+    };
+
+    it('carries systemKind on the DTO, null for an ordinary message', async () => {
+      const { service, prisma } = setup({ message: welcome });
+      await expect(service.get(OWNER, 'm1')).resolves.toMatchObject({
+        author: null,
+        systemKind: 'welcome',
+      });
+      prisma.chatMessage.findUnique.mockResolvedValue({
+        ...welcome,
+        authorId: AUTHOR,
+        author: { id: AUTHOR, username: 'alice', photo: null, kind: 'person' },
+        systemKind: null,
+      });
+      await expect(service.get(OWNER, 'm1')).resolves.toMatchObject({
+        systemKind: null,
+      });
+    });
+
+    it('refuses an edit, even by a workspace owner', async () => {
+      const { service, prisma } = setup({ message: welcome, role: 'owner' });
+      await expect(service.edit(OWNER, 'm1', 'x')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(prisma.chatMessage.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('lets a workspace owner delete it', async () => {
+      const { service, tx } = setup({ message: welcome, role: 'owner' });
+      await service.remove(OWNER, 'm1');
+      expect(tx.chatMessage.updateMany).toHaveBeenCalledWith({
+        where: { id: 'm1', deletedAt: null },
+        data: { body: '', deletedAt: anyDate },
+      });
+    });
+
+    it('refuses a delete by a plain member', async () => {
+      const { service, tx } = setup({ message: welcome });
+      await expect(service.remove(OWNER, 'm1')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(tx.chatMessage.updateMany).not.toHaveBeenCalled();
+    });
+  });
 });

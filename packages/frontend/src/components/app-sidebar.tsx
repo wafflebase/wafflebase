@@ -8,6 +8,7 @@ import { NavMain } from "@/components/nav-main";
 import { NavSecondary } from "@/components/nav-secondary";
 import { NavUser } from "@/components/nav-user";
 import { WorkspaceOnline } from "@/components/workspace-online";
+import { OnboardingCard } from "@/app/onboarding/onboarding-card";
 import {
   Sidebar,
   SidebarContent,
@@ -176,6 +177,7 @@ export function AppSidebar({
         <NavSecondary items={items.secondary} className="mt-auto" />
       </SidebarContent>
       <SidebarFooter>
+        <OnboardingCard workspaceSlug={currentWorkspace?.slug} />
         <NavUser user={me!} />
       </SidebarFooter>
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

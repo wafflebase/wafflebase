@@ -11,6 +11,12 @@ export type ChannelKind = 'public' | 'private' | 'dm';
 /** A person signs in; a bot is driven by an agent host (`agent-runner.md`). */
 export type UserKind = 'person' | 'bot';
 
+/**
+ * A message Wafflebase itself posted. `welcome` is the one-time message a
+ * new workspace's #general starts with (`docs/design/onboarding.md`).
+ */
+export type ChatSystemKind = 'welcome';
+
 export interface ChatUserSummary {
   id: number;
   username: string;
@@ -96,6 +102,8 @@ export interface ChatMessageDto {
   reportedByMe: boolean;
   /** The reader blocked this message's author; collapsed the same way. */
   authorBlocked: boolean;
+  /** Null for a message a person or bot wrote. See docs/design/onboarding.md. */
+  systemKind: ChatSystemKind | null;
 }
 
 /** One emoji's reactions on a message, as the caller sees them. */
@@ -200,8 +208,10 @@ export interface ChatSearchResultDto {
   channelId: string;
   seq: number;
   threadRootId: string | null;
-  /** Null once the author's account is deleted. */
+  /** Null once the author's account is deleted, and for a system message. */
   author: ChatUserSummary | null;
+  /** Set on Wafflebase's own messages (the #general welcome). */
+  systemKind: ChatSystemKind | null;
   createdAt: string;
   snippet: string;
 }

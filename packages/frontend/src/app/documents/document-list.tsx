@@ -102,6 +102,16 @@ import { DateCell } from "./date-cell";
 import { DiscussionChip } from "./discussion-chip";
 import { DocumentPresenceAvatars } from "./document-presence-avatars";
 import { FolderBreadcrumb } from "./folder-breadcrumb";
+import {
+  DocumentSearchBox,
+  HighlightedTitle,
+  ResultLocation,
+  SearchScopeBar,
+} from "./document-search";
+import {
+  useDocumentSearch,
+  type DocumentSearchState,
+} from "./use-document-search";
 import { folderPath } from "./folder-path";
 import {
   compareDates,
@@ -121,6 +131,8 @@ import {
   restoreDocuments,
 } from "@/api/documents";
 import { userFacingError } from "@/api/http-error";
+import { SampleBadge } from "./sample-badge";
+import { RemoveSamplesButton } from "./remove-samples-button";
 import { useDiscussedDocuments } from "@/components/chat/use-discussion-signal";
 import {
   createFolder,
@@ -140,8 +152,10 @@ import { enqueue, startUploads, type UploadItem } from "./upload-queue";
 import { pickFiles } from "./pick-files";
 import { ImageThumb } from "./image-thumb";
 import { MiroImportDialog } from "./miro-import-dialog";
+import { CREATE_ITEMS } from "./create-items";
 import { TYPE_META, TYPE_OPTIONS } from "./document-type-meta";
 import { ListEmptyState } from "./list-empty-state";
+import { StartNewPanel } from "./start-new-panel";
 import { OpenInNewWindowItem } from "./open-in-new-window-item";
 import { NewFromTemplateDialog } from "@/app/templates/new-from-template-dialog";
 
@@ -294,18 +308,54 @@ function dateColumn(
   };
 }
 
-/** The blank-document entries, in the order the menu presents them. */
-const CREATE_ITEMS: ReadonlyArray<{
-  type: DocumentType;
-  title: string;
-  label: string;
-}> = [
-  { type: "doc", title: "New Document", label: "New document" },
-  { type: "sheet", title: "New Sheet", label: "New sheet" },
-  { type: "slides", title: "New Presentation", label: "New presentation" },
-  { type: "note", title: "New Note", label: "New note" },
-  { type: "board", title: "Untitled board", label: "New board" },
-];
+/**
+ * The outline "New" menu inside the list's empty states. Outline, not
+ * primary: the toolbar's "New" is the view's one primary action (DESIGN.md,
+ * One Accent Rule). It offers "New from template" like the toolbar does
+ * (workspace lists only: a template use needs a destination workspace).
+ */
+function EmptyStateNewMenu({
+  workspaceId,
+  onCreate,
+  onNewFromTemplate,
+  onImport,
+  onImportMiro,
+}: {
+  workspaceId?: string;
+  onCreate: (payload: { title: string; type: DocumentType }) => void;
+  onNewFromTemplate: () => void;
+  onImport: (accept: string) => void;
+  onImportMiro: () => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="sm" variant="outline">
+          <Plus className="w-4 h-4 mr-1" />
+          New
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent>
+        <CreateMenuItems onCreate={onCreate} />
+        {workspaceId && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={onNewFromTemplate}>
+              <LayoutTemplate className="mr-2 h-4 w-4 text-muted-foreground" />
+              New from template
+            </DropdownMenuItem>
+          </>
+        )}
+        <DropdownMenuSeparator />
+        <ImportMenuItems
+          onImport={onImport}
+          onImportMiro={onImportMiro}
+          workspaceId={workspaceId}
+        />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 /**
  * The "create a blank document" entries shared by both "New" dropdown copies
@@ -388,12 +438,19 @@ export function DocumentList({
   folders = NO_FOLDERS,
   folderId = null,
   onNavigateFolder,
+  search: searchState,
 }: {
   data: Document[];
   workspaceId?: string;
   folders?: Folder[];
   folderId?: string | null;
   onNavigateFolder?: (id: string | null) => void;
+  /**
+   * Workspace search (docs/design/document-search.md). Given, the box
+   * searches the whole workspace on the server; absent (the cross-workspace
+   * `/documents` list), it filters the loaded rows by title.
+   */
+  search?: DocumentSearchState;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -428,10 +485,26 @@ export function DocumentList({
   // Empty on the cross-workspace list, which has no chat to point at.
   const discussed = useDiscussedDocuments(workspaceId);
 
+  const [typeFilters, setTypeFilters] = useState<Set<DocumentType>>(new Set());
+
+  // Search mode: while the box holds a query, the rows are the workspace's
+  // matches (or the current folder subtree's) instead of this folder's.
+  const searchScopeFolderId =
+    searchState?.scope === "folder" ? folderId : null;
+  const search = useDocumentSearch({
+    workspaceId: searchState ? workspaceId : undefined,
+    query: searchState?.query ?? "",
+    scopeFolderId: searchScopeFolderId,
+    types: typeFilters,
+    folders,
+  });
+  // The documents the rows, the selection and the bulk actions work on.
+  const docs = search.active ? search.documents : data;
+
   // The current workspace's real UUID. Every document in a workspace-scoped
   // list shares it — used to gate folder moves (moveFolder has no workspace
   // param, so folders can only be reparented within their own workspace).
-  const listWorkspaceId = data[0]?.workspaceId ?? "";
+  const listWorkspaceId = (data[0] ?? docs[0])?.workspaceId ?? "";
 
   // Folders that live directly under the folder currently being viewed.
   const childFolders = useMemo(
@@ -583,7 +656,7 @@ export function DocumentList({
   // slow down the common case (the Google Drive model).
   const announceTrashed = (docIds: string[]) => {
     const titles = docIds.map(
-      (id) => data.find((d) => String(d.id) === id)?.title ?? "Untitled",
+      (id) => docs.find((d) => String(d.id) === id)?.title ?? "Untitled",
     );
     toast.success(trashedMessage(titles), {
       // Longer than the 4s default: the toast is the only way back short of
@@ -835,8 +908,16 @@ export function DocumentList({
   const [sorting, setSorting] = useState<SortingState>([
     { id: "updatedAt", desc: true },
   ]);
+  // Search results start in relevance order (the server's); a header click
+  // sorts them like a folder, until the search ends.
+  const [searchSorting, setSearchSorting] = useState<SortingState>([]);
+  useEffect(() => {
+    if (!search.active) setSearchSorting([]);
+  }, [search.active]);
+  const userSorting = search.active ? searchSorting : sorting;
+  const setUserSorting = search.active ? setSearchSorting : setSorting;
   const handleSortingChange: OnChangeFn<SortingState> = (updater) =>
-    setSorting((prev) => {
+    setUserSorting((prev) => {
       const prevFull: SortingState = [{ id: "kind", desc: false }, ...prev];
       const next =
         typeof updater === "function" ? updater(prevFull) : updater;
@@ -847,8 +928,8 @@ export function DocumentList({
   // Folders first (kind asc), then the user's chosen column — independent of
   // the user's sort direction, so folders stay on top either way.
   const fullSorting: SortingState = useMemo(
-    () => [{ id: "kind", desc: false }, ...sorting],
-    [sorting],
+    () => [{ id: "kind", desc: false }, ...userSorting],
+    [userSorting],
   );
 
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
@@ -859,12 +940,12 @@ export function DocumentList({
 
   // Reset the multi-selection when navigating to a different folder/workspace
   // so a stale selection can't leave the bulk bar showing disabled actions.
+  // Likewise when the search results change underneath it.
   useEffect(() => {
     setRowSelection({});
     lastSelectedId.current = null;
-  }, [folderId, workspaceId]);
+  }, [folderId, workspaceId, search.active, search.shownQuery, searchScopeFolderId]);
 
-  const [typeFilters, setTypeFilters] = useState<Set<DocumentType>>(new Set());
   // Which folder row is currently under an in-flight document drag, for hover
   // highlighting.
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
@@ -893,6 +974,9 @@ export function DocumentList({
     }
     return counts;
   }, [data]);
+  // Search results arrive already filtered by type on the server, so their
+  // counts would zero every unchecked type; the menu shows none instead.
+  const showTypeCounts = !search.active;
 
   const showFolders = !!workspaceId && !!onNavigateFolder;
 
@@ -902,15 +986,16 @@ export function DocumentList({
   // chosen column, and type filtering runs here so it composes cleanly
   // with the table's own text search and sorting.
   const rows = useMemo<ListRow[]>(() => {
+    const visibleFolders = search.active ? search.folders : childFolders;
     const folderRows: ListRow[] =
       showFolders && typeFilters.size === 0
-        ? childFolders.map((f) => ({ kind: "folder", item: f }))
+        ? visibleFolders.map((f) => ({ kind: "folder", item: f }))
         : [];
-    const docRows: ListRow[] = data
+    const docRows: ListRow[] = docs
       .filter((doc) => matchesTypes(doc, typeFilters))
       .map((d) => ({ kind: "doc", item: d }));
     return [...folderRows, ...docRows];
-  }, [showFolders, typeFilters, childFolders, data]);
+  }, [showFolders, typeFilters, childFolders, docs, search.active, search.folders]);
 
   const columns: Array<ColumnDef<ListRow>> = [
     {
@@ -988,14 +1073,26 @@ export function DocumentList({
           return (
             <div className="flex min-w-0 items-center gap-2">
               <FolderIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <button
-                type="button"
-                className="focus-ring min-w-0 truncate rounded-xs text-left"
-                title={r.item.name}
-                onClick={() => onNavigateFolder?.(r.item.id)}
-              >
-                {r.item.name}
-              </button>
+              <div className="flex min-w-0 flex-col items-start">
+                <button
+                  type="button"
+                  className="focus-ring min-w-0 max-w-full truncate rounded-xs text-left"
+                  title={r.item.name}
+                  onClick={() => onNavigateFolder?.(r.item.id)}
+                >
+                  <HighlightedTitle
+                    title={r.item.name}
+                    query={search.shownQuery}
+                  />
+                </button>
+                {search.active && (
+                  <ResultLocation
+                    folders={folders}
+                    folderId={r.item.parentId}
+                    onOpen={(id) => onNavigateFolder?.(id)}
+                  />
+                )}
+              </div>
             </div>
           );
         }
@@ -1010,16 +1107,27 @@ export function DocumentList({
             )}
             {/* Shown exactly as typed: the editor header and the folder rows
                 beside it do not re-case titles, so neither does the list. */}
-            <Link
-              to={getDocumentPath(doc)}
-              // The row is the drag source; a draggable link would start a
-              // URL drag of its own instead of the document drag.
-              draggable={false}
-              className="focus-ring min-w-0 truncate rounded-xs"
-              title={doc.title}
-            >
-              {doc.title}
-            </Link>
+            <div className="flex min-w-0 flex-col items-start">
+              <Link
+                to={getDocumentPath(doc)}
+                // The row is the drag source; a draggable link would start a
+                // URL drag of its own instead of the document drag.
+                draggable={false}
+                className="focus-ring min-w-0 max-w-full truncate rounded-xs"
+                title={doc.title}
+              >
+                <HighlightedTitle title={doc.title} query={search.shownQuery} />
+              </Link>
+              {/* Results from different folders look identical without it. */}
+              {search.active && (
+                <ResultLocation
+                  folders={folders}
+                  folderId={doc.folderId ?? null}
+                  onOpen={(id) => onNavigateFolder?.(id)}
+                />
+              )}
+            </div>
+            {doc.sampleKey && <SampleBadge />}
             {/* Live "currently editing" avatars sit next to the title rather
                 than in their own column. Presentational only — Title still
                 sorts by its own value. */}
@@ -1248,12 +1356,34 @@ export function DocumentList({
 
   // An empty table means two different things: nothing is here, or the
   // search / type filter hid everything that is. Only the first earns "New".
-  const titleQuery = String(table.getColumn("title")?.getFilterValue() ?? "");
+  const titleQuery = searchState
+    ? searchState.query
+    : String(table.getColumn("title")?.getFilterValue() ?? "");
   const isFiltered = titleQuery.trim() !== "" || typeFilters.size > 0;
+  const setTitleQuery = (value: string) => {
+    if (searchState) searchState.onQueryChange(value);
+    else table.getColumn("title")?.setFilterValue(value);
+  };
   const clearFilters = () => {
-    table.getColumn("title")?.setFilterValue("");
+    setTitleQuery("");
     setTypeFilters(new Set());
   };
+  // Searching inside a folder narrowed to it, so an empty result can offer
+  // the wider scope instead of a dead end.
+  const currentFolderName = folderId
+    ? (folders.find((f) => f.id === folderId)?.name ?? null)
+    : null;
+  const searchScopedToFolder =
+    search.active && searchScopeFolderId !== null && currentFolderName !== null;
+  const searchStatus = !search.active
+    ? ""
+    : search.pending
+      ? ""
+      : search.error
+        ? "Search failed"
+        : search.hasMore
+          ? `First ${search.documents.length} documents — type more to narrow`
+          : `${rows.length} ${rows.length === 1 ? "result" : "results"}`;
 
   const selectedKeys = Object.keys(rowSelection);
   const selectedDocIds = selectedKeys
@@ -1272,7 +1402,7 @@ export function DocumentList({
   // type filter hides rows but does not deselect them, so gating the bulk
   // actions on filtered data would wrongly read a still-selected but hidden doc
   // as unmanageable. `manageableSource` covers every doc that can be selected.
-  const manageableSource = data.map((d) => ({
+  const manageableSource = docs.map((d) => ({
     id: String(d.id),
     canManage: d.canManage ?? false,
   }));
@@ -1288,7 +1418,7 @@ export function DocumentList({
   // the global /documents list). Falls back to the current workspace when only
   // folders are selected.
   const selectedWorkspaceId = (() => {
-    const set = data.filter((d) => selectedDocIds.includes(String(d.id)));
+    const set = docs.filter((d) => selectedDocIds.includes(String(d.id)));
     const wss = new Set(set.map((d) => d.workspaceId));
     if (wss.size === 1) return [...wss][0];
     if (selectedDocIds.length === 0) return listWorkspaceId;
@@ -1330,7 +1460,7 @@ export function DocumentList({
     // updatedAt and reshuffle the list.
     const toMove = ids.filter(
       (id) =>
-        (data.find((d) => String(d.id) === id)?.folderId ?? null) !==
+        (docs.find((d) => String(d.id) === id)?.folderId ?? null) !==
         destinationFolderId,
     );
     if (toMove.length === 0) return;
@@ -1359,7 +1489,7 @@ export function DocumentList({
 
   // The blob-backed documents in the current selection — what a bulk
   // "Download" acts on.
-  const downloadableSelected = data.filter(
+  const downloadableSelected = docs.filter(
     (d) => selectedDocIds.includes(String(d.id)) && isBlobBacked(d.type),
   );
 
@@ -1475,14 +1605,10 @@ export function DocumentList({
           </>
         ) : (
           <>
-        <Input
-          placeholder="Search by title..."
-          aria-label="Search documents by title"
-          value={(table.getColumn("title")?.getFilterValue() as string) ?? ""}
-          onChange={(e) =>
-            table.getColumn("title")?.setFilterValue(e.target.value)
-          }
-          className="w-full min-w-0 sm:max-w-xs"
+        <DocumentSearchBox
+          value={titleQuery}
+          onChange={setTitleQuery}
+          placeholder={searchState ? "Search documents" : "Search by title"}
         />
         <div className="flex w-full items-center gap-2 sm:w-auto sm:flex-1">
         {/*
@@ -1539,9 +1665,11 @@ export function DocumentList({
                 >
                   <Icon className={`h-4 w-4 ${color}`} />
                   <span className="flex-1">{label}</span>
-                  <span className="text-xs tabular-nums text-muted-foreground">
-                    {typeCounts.get(type) ?? 0}
-                  </span>
+                  {showTypeCounts && (
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      {typeCounts.get(type) ?? 0}
+                    </span>
+                  )}
                 </DropdownMenuCheckboxItem>
               );
             })}
@@ -1555,6 +1683,9 @@ export function DocumentList({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
+        {workspaceId && (
+          <RemoveSamplesButton workspaceId={workspaceId} documents={data} />
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button className="ml-auto flex items-center gap-2">
@@ -1594,7 +1725,37 @@ export function DocumentList({
           </>
         )}
       </div>
-      <div className="rounded-md border">
+      {/* A brand-new workspace holds only the seeded samples, so the list is
+          never empty for the user who most needs the starting points
+          (docs/design/onboarding.md section 3). */}
+      {workspaceId &&
+        !folderId &&
+        !isFiltered &&
+        rows.length > 0 &&
+        rows.every((r) => r.kind === "doc" && !!r.item.sampleKey) && (
+          <StartNewPanel
+            variant="compact"
+            workspaceId={workspaceId}
+            onCreate={(payload) => createDocumentMutation.mutate(payload)}
+            onBrowseTemplates={() => setTemplatePickerOpen(true)}
+          />
+        )}
+      {search.active && searchState && (
+        <SearchScopeBar
+          folderName={currentFolderName}
+          scope={searchState.scope}
+          onScopeChange={searchState.onScopeChange}
+          status={searchStatus}
+        />
+      )}
+      <div
+        className={`rounded-md border transition-opacity ${
+          search.active && search.refreshing && !search.pending
+            ? "opacity-70"
+            : ""
+        }`}
+        aria-busy={search.active && search.refreshing}
+      >
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -1703,7 +1864,52 @@ export function DocumentList({
             ) : (
               <TableRow>
                 <TableCell colSpan={columns.length} className="h-48">
-                  {isFiltered ? (
+                  {search.active && search.pending ? (
+                    <p className="text-center text-sm text-muted-foreground">
+                      Searching…
+                    </p>
+                  ) : search.active && search.error ? (
+                    <ListEmptyState
+                      icon={SearchX}
+                      title="Couldn't search documents"
+                      hint="Check your connection and try again."
+                      action={
+                        <Button size="sm" variant="outline" onClick={search.retry}>
+                          Try again
+                        </Button>
+                      }
+                    />
+                  ) : searchScopedToFolder ? (
+                    <ListEmptyState
+                      icon={SearchX}
+                      title={`No results in “${currentFolderName}”`}
+                      hint="It may be in another folder."
+                      action={
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => searchState?.onScopeChange("all")}
+                        >
+                          Search everywhere
+                        </Button>
+                      }
+                    />
+                  ) : search.active ? (
+                    <ListEmptyState
+                      icon={SearchX}
+                      title={`No documents match “${search.shownQuery}”`}
+                      hint={
+                        typeFilters.size > 0
+                          ? "Try clearing the type filter."
+                          : "Check the spelling, or search for part of the title."
+                      }
+                      action={
+                        <Button size="sm" variant="outline" onClick={clearFilters}>
+                          {typeFilters.size > 0 ? "Clear filters" : "Clear search"}
+                        </Button>
+                      }
+                    />
+                  ) : isFiltered ? (
                     <ListEmptyState
                       icon={SearchX}
                       title="No documents match your filters"
@@ -1718,44 +1924,44 @@ export function DocumentList({
                         </Button>
                       }
                     />
-                  ) : (
+                  ) : folderId ? (
                     <ListEmptyState
                       icon={FileText}
-                      title={
-                        folderId ? "This folder is empty" : "No documents yet"
-                      }
-                      hint={
-                        folderId
-                          ? "Create a document here, or move one in with Move to…"
-                          : "Create a document or import a file to get started."
-                      }
+                      title="This folder is empty"
+                      hint="Create a document here, or move one in with Move to…"
                       action={
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            {/* Outline, not primary: the toolbar's "New" is
-                                the view's one primary action (DESIGN.md, One
-                                Accent Rule). */}
-                            <Button size="sm" variant="outline">
-                              <Plus className="w-4 h-4 mr-1" />
-                              New
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent>
-                            <CreateMenuItems
-                              onCreate={(payload) =>
-                                createDocumentMutation.mutate(payload)
-                              }
-                            />
-                            <DropdownMenuSeparator />
-                            <ImportMenuItems
-                              onImport={handleImportPick}
-                              onImportMiro={() => setMiroImportOpen(true)}
-                              workspaceId={workspaceId}
-                            />
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                        <EmptyStateNewMenu
+                          workspaceId={workspaceId}
+                          onCreate={(payload) => createDocumentMutation.mutate(payload)}
+                          onNewFromTemplate={() => setTemplatePickerOpen(true)}
+                          onImport={handleImportPick}
+                          onImportMiro={() => setMiroImportOpen(true)}
+                        />
                       }
                     />
+                  ) : (
+                    // The root's empty state is the first-run "Start a new…"
+                    // panel (docs/design/onboarding.md section 3). The outline
+                    // New menu stays beneath it so Import is one click away.
+                    <>
+                      <StartNewPanel
+                        variant="empty"
+                        workspaceId={workspaceId}
+                        onCreate={(payload) =>
+                          createDocumentMutation.mutate(payload)
+                        }
+                        onBrowseTemplates={() => setTemplatePickerOpen(true)}
+                      />
+                      <div className="px-2 pb-4">
+                        <EmptyStateNewMenu
+                          workspaceId={workspaceId}
+                          onCreate={(payload) => createDocumentMutation.mutate(payload)}
+                          onNewFromTemplate={() => setTemplatePickerOpen(true)}
+                          onImport={handleImportPick}
+                          onImportMiro={() => setMiroImportOpen(true)}
+                        />
+                      </div>
+                    </>
                   )}
                 </TableCell>
               </TableRow>

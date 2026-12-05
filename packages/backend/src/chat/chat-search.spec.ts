@@ -46,12 +46,17 @@ describe('searchSnippet', () => {
 });
 
 describe('ChatSearchService.search', () => {
-  const row = (id: string, authorId: number | null = 1) => ({
+  const row = (
+    id: string,
+    authorId: number | null = 1,
+    systemKind: string | null = null,
+  ) => ({
     id,
     channelId: 'c1',
     seq: 7n,
     threadRootId: null,
     authorId,
+    systemKind,
     body: `hello ${id}`,
     createdAt: new Date('2026-12-01T10:00:00Z'),
   });
@@ -158,10 +163,18 @@ describe('ChatSearchService.search', () => {
         seq: 7,
         threadRootId: null,
         author: { id: 1, username: 'minji', photo: null, kind: 'person' },
+        systemKind: null,
         createdAt: '2026-12-01T10:00:00.000Z',
         snippet: 'hello m1',
       },
       expect.objectContaining({ messageId: 'm2', author: null }),
     ]);
+  });
+
+  it('carries systemKind so the welcome is not read as a deleted user', async () => {
+    const { svc, queryRaw } = service([row('m1', null, 'welcome')]);
+    const { results } = await svc.search(7, 'ws', { q: 'hello' });
+    expect(sent(queryRaw).sql).toContain('m."systemKind"');
+    expect(results[0]).toMatchObject({ author: null, systemKind: 'welcome' });
   });
 });

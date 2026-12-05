@@ -98,6 +98,13 @@ export interface ChatMessageDto {
   reportedByMe?: boolean;
   /** The caller blocked this message's author: it collapses for them. */
   authorBlocked?: boolean;
+  /**
+   * Set on a message Wafflebase itself posted: "welcome" is the one-time
+   * message a new workspace's #general starts with, rendered as a card
+   * (docs/design/onboarding.md). Null or absent for one a person or bot
+   * wrote, and on a message this client has not had back yet.
+   */
+  systemKind?: "welcome" | null;
 }
 
 /** One emoji's reactions on a message, as the caller sees them. */
@@ -616,8 +623,10 @@ export interface ChatSearchResult {
   channelId: string;
   seq: number;
   threadRootId: string | null;
-  /** Null once the author's account is deleted. */
+  /** Null once the author's account is deleted, and for a system message. */
   author: ChatUserSummary | null;
+  /** Set on Wafflebase's own messages (the #general welcome). */
+  systemKind?: "welcome" | null;
   createdAt: string;
   snippet: string;
 }

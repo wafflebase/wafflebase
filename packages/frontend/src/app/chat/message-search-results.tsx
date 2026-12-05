@@ -10,9 +10,10 @@ import {
 } from "@/api/chat";
 import { userFacingError } from "@/api/http-error";
 import { Button } from "@/components/ui/button";
+import { chatAuthorName } from "@/components/chat/author-name";
 import { dayLabel, formatTime } from "@/components/chat/format-time";
 import { channelLabel } from "./group-channels";
-import { splitMatches } from "./search-matches";
+import { splitMatches } from "@/lib/search-matches";
 
 const PAGE = 20;
 
@@ -161,7 +162,7 @@ export function MessageSearchResults({
                       </time>
                     </span>
                     <span className="truncate font-medium">
-                      {result.author?.username ?? "Deleted user"}
+                      {chatAuthorName(result)}
                     </span>
                     <span className="line-clamp-2 break-words text-muted-foreground">
                       {splitMatches(result.snippet, query).map((part, i) =>
