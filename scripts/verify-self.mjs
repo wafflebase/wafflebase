@@ -256,12 +256,15 @@ const LANES = [
   {
     name: "sheets:check",
     cmd: "pnpm sheets typecheck && pnpm sheets test",
+    coverageCmd: "pnpm sheets typecheck && pnpm sheets test --coverage",
     pkgs: ["sheets"],
     needs: ["core:build"],
   },
   {
     name: "docs:check",
     cmd: "pnpm --filter @wafflebase/docs typecheck && pnpm --filter @wafflebase/docs test",
+    coverageCmd:
+      "pnpm --filter @wafflebase/docs typecheck && pnpm --filter @wafflebase/docs test --coverage",
     pkgs: ["docs"],
     needs: ["core:build"],
   },
@@ -287,6 +290,7 @@ const LANES = [
   {
     name: "cli:check",
     cmd: "pnpm cli typecheck && pnpm cli test",
+    coverageCmd: "pnpm cli typecheck && pnpm cli test --coverage",
     pkgs: ["cli"],
     needs: ["core:build", "docs:build", "slides:build"],
   },
@@ -303,7 +307,12 @@ const LANES = [
     cmd: "pnpm --filter @wafflebase/desktop check",
     pkgs: ["desktop"],
   },
-  { name: "backend:test", cmd: "pnpm backend test", pkgs: ["backend"] },
+  {
+    name: "backend:test",
+    cmd: "pnpm backend test",
+    coverageCmd: "pnpm backend test:cov",
+    pkgs: ["backend"],
+  },
   { name: "frontend:lint", cmd: "pnpm frontend lint", pkgs: ["frontend"] },
   {
     name: "frontend:test",
@@ -571,8 +580,10 @@ if (orderProblems.length > 0) {
 if (process.argv.includes("--print-lanes")) {
   console.log(
     JSON.stringify(
-      LANES.map(({ name, pkgs, tags, needs, anyPkg }) => ({
+      LANES.map(({ name, cmd, coverageCmd, pkgs, tags, needs, anyPkg }) => ({
         name,
+        cmd,
+        coverageCmd: coverageCmd ?? null,
         pkgs: pkgs ?? [],
         tags: tags ?? [],
         needs: needs ?? [],
@@ -604,12 +615,21 @@ if (!resolved.full) {
   console.log(`  running ${selected.size} of ${LANES.length} lanes`);
 }
 
+// ONE TEST PASS, NOT TWO. `ci.yml` uploads coverage for the packages whose
+// lanes carry a `coverageCmd`, and it used to get it by re-running those suites
+// after this script — about two and a half minutes of tests that had just passed.
+// With `WAFFLEBASE_COVERAGE=1` the lane runs its suite with coverage instead.
+// Only the flag changes; the tests and the pass/fail verdict are the same. A
+// filtered lane writes no report, so `ci.yml` collects what is still missing.
+const collectCoverage = process.env.WAFFLEBASE_COVERAGE === "1";
+if (collectCoverage) console.log("verify:self: collecting coverage in the test lanes");
+
 const results = [];
 const totalStart = Date.now();
 const headBefore = readHead();
 let failed = false;
 
-for (const { name, cmd } of LANES) {
+for (const { name, cmd, coverageCmd } of LANES) {
   // Checked before the `failed` cascade below, because the two mean different
   // things and must not be conflated: `filtered` is "no changed path can reach
   // this lane", `skip` is "an earlier lane failed, so this never got its turn".
@@ -645,7 +665,10 @@ for (const { name, cmd } of LANES) {
   const start = Date.now();
   console.log(`\n▸ ${name}`);
 
-  const { exitCode, output } = await runCommand(cmd, repoRoot);
+  const { exitCode, output } = await runCommand(
+    collectCoverage && coverageCmd ? coverageCmd : cmd,
+    repoRoot,
+  );
   const durationMs = Date.now() - start;
 
   // Checked after the exitCode split so a lane that genuinely failed keeps its

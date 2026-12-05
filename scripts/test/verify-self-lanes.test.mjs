@@ -201,3 +201,30 @@ test("selection against the real lane graph", async (t) => {
     }
   });
 });
+
+test("coverage lanes run the same tests, with coverage", async (t) => {
+  // `ci.yml` sets `WAFFLEBASE_COVERAGE=1` and uploads one `lcov.info` per
+  // package below, so their lanes must collect it. And a `coverageCmd` may only
+  // add the coverage flag: the lane's verdict must not depend on whether CI
+  // happened to want coverage that run.
+  const covered = LANES.filter((l) => l.coverageCmd);
+
+  for (const pkg of ["sheets", "cli", "docs", "backend"]) {
+    await t.test(`${pkg} has a coverage lane`, () => {
+      assert.ok(
+        covered.some((l) => l.pkgs.includes(pkg)),
+        `no lane for ${pkg} has a coverageCmd, so CI would test ${pkg} twice`,
+      );
+    });
+  }
+
+  for (const lane of covered) {
+    await t.test(`${lane.name} only adds coverage`, () => {
+      const plain = lane.coverageCmd
+        .replace(/ test --coverage\b/g, " test")
+        .replace(/ test:cov\b/g, " test");
+      assert.equal(plain, lane.cmd);
+      assert.notEqual(lane.coverageCmd, lane.cmd);
+    });
+  }
+});

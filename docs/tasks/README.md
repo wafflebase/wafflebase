@@ -18,6 +18,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
+| ci parallel heavy jobs (2026-12-05) | [20261205-ci-parallel-heavy-jobs-todo.md](./active/20261205-ci-parallel-heavy-jobs-todo.md) | [20261205-ci-parallel-heavy-jobs-lessons.md](./active/20261205-ci-parallel-heavy-jobs-lessons.md) |
 | document search (2026-12-05) | [20261205-document-search-todo.md](./active/20261205-document-search-todo.md) | [20261205-document-search-lessons.md](./active/20261205-document-search-lessons.md) |
 | chat first workspace (2026-12-04) | [20261204-chat-first-workspace-todo.md](./active/20261204-chat-first-workspace-todo.md) | [20261204-chat-first-workspace-lessons.md](./active/20261204-chat-first-workspace-lessons.md) |
 | chat user docs (2026-12-04) | [20261204-chat-user-docs-todo.md](./active/20261204-chat-user-docs-todo.md) | [20261204-chat-user-docs-lessons.md](./active/20261204-chat-user-docs-lessons.md) |
@@ -57,4 +58,4 @@ Track task-specific plan/review and lessons files using the active/archive layou
 - Archived task count: 718
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: document search (2026-12-05)
+Latest active task: ci parallel heavy jobs (2026-12-05)
