@@ -33,6 +33,7 @@ export class CellInput {
   private primed: boolean = false;
   private uncomposedHangul: boolean = false;
   private lineBreakSuppressed: boolean = false;
+  private pasting: boolean = false;
   private boundHandleCompositionStart: () => void;
   private boundHandleCompositionEnd: () => void;
   private boundHandlePaste: (e: ClipboardEvent) => void;
@@ -332,6 +333,7 @@ export class CellInput {
     }
     if (
       e.inputType === 'insertText' &&
+      !this.pasting &&
       !this.composing &&
       !e.isComposing &&
       HangulPattern.test(e.data ?? '')
@@ -353,7 +355,13 @@ export class CellInput {
   private handlePaste(e: ClipboardEvent): void {
     e.preventDefault();
     const text = e.clipboardData?.getData('text/plain') ?? '';
-    document.execCommand('insertText', false, text);
+    // WebKit fires `beforeinput` for this; pasted Hangul is not IME input.
+    this.pasting = true;
+    try {
+      document.execCommand('insertText', false, text);
+    } finally {
+      this.pasting = false;
+    }
   }
 
   private handleCompositionEnd(): void {

@@ -374,6 +374,7 @@ export default function InteractionHarnessPage() {
         });
         if (!mounted) {
           spreadsheet.cleanup();
+          host.innerHTML = "";
           return;
         }
         await spreadsheet.focusCell({ r: 1, c: 1 });

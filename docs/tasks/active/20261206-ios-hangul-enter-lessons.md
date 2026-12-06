@@ -19,3 +19,14 @@
   listening on `document`; a log with paired events per key is the tell.
 - Editing the harness while the user is testing on it reloads their page
   through HMR. Finish scripted runs before handing over a manual round.
+
+## Self-review log
+
+- Round 1: 2 blocking. blast-radius (pasted Hangul flips the detector via
+  WebKit's execCommand `beforeinput`): fixed with a paste guard + test.
+  correctness (IME text flushed on commit lands in the next cell): disputed
+  with the recorded logs (only one `insertParagraph` follows Enter on every
+  device) and because widening the suppression would drop macOS Safari's
+  first jamo, which arrives before its keydown. Minors: harness host cleanup
+  fixed; Tab, Esc and the formula bar deferred as known limitations; arrow
+  scroll answered by the measured unchanged scroll position.

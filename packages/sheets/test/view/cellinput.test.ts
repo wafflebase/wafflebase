@@ -61,3 +61,40 @@ describe('CellInput line-break suppression', () => {
     input.cleanup();
   });
 });
+
+describe('CellInput uncomposed-Hangul detection', () => {
+  it('does not count pasted Hangul as IME input', () => {
+    // WebKit fires `beforeinput` for the paste handler's execCommand.
+    const input = new CellInput();
+    const original = document.execCommand;
+    document.execCommand = ((_cmd: string, _ui?: boolean, text?: string) => {
+      input.getInput().dispatchEvent(
+        new InputEvent('beforeinput', { inputType: 'insertText', data: text }),
+      );
+      return true;
+    }) as typeof document.execCommand;
+    try {
+      const paste = new Event('paste', { cancelable: true }) as ClipboardEvent;
+      Object.defineProperty(paste, 'clipboardData', {
+        value: { getData: () => '한국어' },
+      });
+      input.getInput().dispatchEvent(paste);
+    } finally {
+      document.execCommand = original;
+    }
+
+    expect(input.imeNeedsCommitKey()).toBe(false);
+    input.cleanup();
+  });
+
+  it('counts typed Hangul without composition as IME input', () => {
+    const input = new CellInput();
+
+    input.getInput().dispatchEvent(
+      new InputEvent('beforeinput', { inputType: 'insertText', data: 'ㅎ' }),
+    );
+
+    expect(input.imeNeedsCommitKey()).toBe(true);
+    input.cleanup();
+  });
+});
