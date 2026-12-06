@@ -16,6 +16,9 @@ import {
   CellLineHeight,
 } from './layout';
 
+// Hangul jamo, compatibility jamo and precomposed syllables.
+const HangulPattern = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]/;
+
 export class CellInput {
   private container: HTMLDivElement;
   private input: HTMLDivElement;
@@ -28,9 +31,13 @@ export class CellInput {
   private maxHeight: number = Infinity;
   private composing: boolean = false;
   private primed: boolean = false;
+  private uncomposedHangul: boolean = false;
+  private lineBreakSuppressed: boolean = false;
   private boundHandleCompositionStart: () => void;
   private boundHandleCompositionEnd: () => void;
   private boundHandlePaste: (e: ClipboardEvent) => void;
+  private boundHandleBeforeInput: (e: InputEvent) => void;
+  private boundHandleKeyDown: () => void;
   private onPrimedActivate?: () => void;
 
   constructor(theme: Theme = 'light') {
@@ -80,6 +87,8 @@ export class CellInput {
     this.boundHandleCompositionStart = this.handleCompositionStart.bind(this);
     this.boundHandleCompositionEnd = this.handleCompositionEnd.bind(this);
     this.boundHandlePaste = this.handlePaste.bind(this);
+    this.boundHandleBeforeInput = this.handleBeforeInput.bind(this);
+    this.boundHandleKeyDown = this.handleKeyDown.bind(this);
     this.input.addEventListener('input', this.boundHandleInput);
     this.input.addEventListener(
       'compositionstart',
@@ -87,6 +96,8 @@ export class CellInput {
     );
     this.input.addEventListener('compositionend', this.boundHandleCompositionEnd);
     this.input.addEventListener('paste', this.boundHandlePaste);
+    this.input.addEventListener('beforeinput', this.boundHandleBeforeInput);
+    this.input.addEventListener('keydown', this.boundHandleKeyDown);
   }
 
   public cleanup(): void {
@@ -97,6 +108,8 @@ export class CellInput {
     );
     this.input.removeEventListener('compositionend', this.boundHandleCompositionEnd);
     this.input.removeEventListener('paste', this.boundHandlePaste);
+    this.input.removeEventListener('beforeinput', this.boundHandleBeforeInput);
+    this.input.removeEventListener('keydown', this.boundHandleKeyDown);
     this.container.remove();
   }
 
@@ -120,6 +133,10 @@ export class CellInput {
     placeCaretAtEnd: boolean = true,
   ): void {
     this.primed = false;
+    this.uncomposedHangul = false;
+    // A new edit: a line break the last Enter armed for and never got (the
+    // input was not refocused) must not be cancelled now.
+    this.lineBreakSuppressed = false;
     this.applyEditingAppearance();
     this.updateFrame(
       left,
@@ -154,6 +171,7 @@ export class CellInput {
     preventFocus?: boolean,
   ): void {
     this.primed = true;
+    this.uncomposedHangul = false;
     this.updateFrame(
       left,
       top,
@@ -173,6 +191,7 @@ export class CellInput {
 
   public hide(): void {
     this.primed = false;
+    this.uncomposedHangul = false;
     this.applyEditingAppearance();
     this.container.style.left = '-1000px';
     this.container.style.pointerEvents = 'none';
@@ -195,6 +214,29 @@ export class CellInput {
 
   public isPrimed(): boolean {
     return this.primed;
+  }
+
+  /**
+   * `imeNeedsCommitKey` returns whether this edit is typed by an IME that
+   * closes its open syllable only on a commit key it sees itself: Hangul that
+   * arrives as plain `insertText` with no composition events, as the iOS
+   * hardware keyboard sends it. That IME keeps the syllable outside the DOM,
+   * so swallowing Enter leaves it open and the next cell's first key composes
+   * onto it. macOS Safari sends Hangul the same way but closes the syllable
+   * before the page sees the key, so letting the key through is harmless
+   * there. Composition-based IMEs (Chrome, Windows) never match.
+   */
+  public imeNeedsCommitKey(): boolean {
+    return this.uncomposedHangul;
+  }
+
+  /**
+   * `suppressNextLineBreak` cancels the line break that an Enter left to the
+   * IME inserts. It lasts until the next key, so a line break the user types
+   * later still lands.
+   */
+  public suppressNextLineBreak(): void {
+    this.lineBreakSuppressed = true;
   }
 
   public setOnPrimedActivate(callback: () => void): void {
@@ -275,6 +317,32 @@ export class CellInput {
     }
     this.renderInput();
     this.adjustSize();
+  }
+
+  private handleBeforeInput(e: InputEvent): void {
+    if (
+      e.inputType === 'insertParagraph' ||
+      e.inputType === 'insertLineBreak'
+    ) {
+      if (this.lineBreakSuppressed) {
+        e.preventDefault();
+        this.lineBreakSuppressed = false;
+      }
+      return;
+    }
+    if (
+      e.inputType === 'insertText' &&
+      !this.composing &&
+      !e.isComposing &&
+      HangulPattern.test(e.data ?? '')
+    ) {
+      this.uncomposedHangul = true;
+    }
+  }
+
+  private handleKeyDown(): void {
+    // The suppressed line break follows its Enter before any other key.
+    this.lineBreakSuppressed = false;
   }
 
   private handleCompositionStart(): void {

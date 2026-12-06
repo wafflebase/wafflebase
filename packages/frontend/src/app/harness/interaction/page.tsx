@@ -372,6 +372,10 @@ export default function InteractionHarnessPage() {
           theme: "light",
           store,
         });
+        if (!mounted) {
+          spreadsheet.cleanup();
+          return;
+        }
         await spreadsheet.focusCell({ r: 1, c: 1 });
         tagSheetInternals(host);
         bridge = attachBridge(host, spreadsheet, store);

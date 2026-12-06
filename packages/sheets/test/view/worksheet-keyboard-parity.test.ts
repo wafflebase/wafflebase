@@ -21,6 +21,7 @@ type Proto = {
   fillSelection: (direction: 'down' | 'right') => Promise<void>;
   selectEntireAxis: (axis: 'row' | 'column') => void;
   navigateFromNameBox: (text: string) => boolean;
+  preventCommitKeyDefault: (e: KeyboardEvent, source: string) => void;
 };
 const proto = Worksheet.prototype as unknown as Proto;
 
@@ -50,6 +51,7 @@ function createContext(sheet = new Sheet(new MemStore())) {
       isShown: vi.fn().mockReturnValue(true),
       hasFormula: vi.fn().mockReturnValue(false),
       getInput: vi.fn().mockReturnValue({}),
+      imeNeedsCommitKey: vi.fn().mockReturnValue(false),
     },
     formulaBar: {
       getFormulaInput: vi.fn().mockReturnValue({}),
@@ -57,6 +59,7 @@ function createContext(sheet = new Sheet(new MemStore())) {
     },
     nameBox,
     recordTabMove: proto.recordTabMove,
+    preventCommitKeyDefault: proto.preventCommitKeyDefault,
     takeTabReturn: proto.takeTabReturn,
     fillSelection: proto.fillSelection,
     selectEntireAxis: proto.selectEntireAxis,

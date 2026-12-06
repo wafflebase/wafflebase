@@ -28,3 +28,36 @@ describe('CellInput primed placement', () => {
     input.cleanup();
   });
 });
+
+describe('CellInput line-break suppression', () => {
+  const lineBreak = (input: CellInput) => {
+    const event = new InputEvent('beforeinput', {
+      inputType: 'insertParagraph',
+      cancelable: true,
+    });
+    input.getInput().dispatchEvent(event);
+    return event;
+  };
+
+  it('cancels only the next line break', () => {
+    const input = new CellInput();
+
+    input.suppressNextLineBreak();
+
+    expect(lineBreak(input).defaultPrevented).toBe(true);
+    expect(lineBreak(input).defaultPrevented).toBe(false);
+    input.cleanup();
+  });
+
+  it('drops a suppression no line break claimed once a new edit opens', () => {
+    // On a phone layout the re-primed input is not focused, so the IME's
+    // line break never arrives; the next edit must not inherit the arming.
+    const input = new CellInput();
+
+    input.suppressNextLineBreak();
+    input.show(10, 20, '', false);
+
+    expect(lineBreak(input).defaultPrevented).toBe(false);
+    input.cleanup();
+  });
+});
