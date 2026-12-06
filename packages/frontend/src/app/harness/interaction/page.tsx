@@ -373,8 +373,8 @@ export default function InteractionHarnessPage() {
           store,
         });
         if (!mounted) {
+          // Not `host.innerHTML = ""`: the remounted effect already owns host.
           spreadsheet.cleanup();
-          host.innerHTML = "";
           return;
         }
         await spreadsheet.focusCell({ r: 1, c: 1 });

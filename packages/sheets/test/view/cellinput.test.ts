@@ -42,7 +42,7 @@ describe('CellInput line-break suppression', () => {
   it('cancels only the next line break', () => {
     const input = new CellInput();
 
-    input.suppressNextLineBreak();
+    input.suppressEnterInput();
 
     expect(lineBreak(input).defaultPrevented).toBe(true);
     expect(lineBreak(input).defaultPrevented).toBe(false);
@@ -54,7 +54,7 @@ describe('CellInput line-break suppression', () => {
     // line break never arrives; the next edit must not inherit the arming.
     const input = new CellInput();
 
-    input.suppressNextLineBreak();
+    input.suppressEnterInput();
     input.show(10, 20, '', false);
 
     expect(lineBreak(input).defaultPrevented).toBe(false);
@@ -95,6 +95,31 @@ describe('CellInput uncomposed-Hangul detection', () => {
     );
 
     expect(input.imeNeedsCommitKey()).toBe(true);
+    input.cleanup();
+  });
+});
+
+describe('CellInput Enter-input suppression', () => {
+  const edit = (input: CellInput, inputType: string, data: string | null = null) => {
+    const event = new InputEvent('beforeinput', {
+      inputType,
+      data,
+      cancelable: true,
+    });
+    input.getInput().dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it('cancels whatever the IME emits for the Enter, through its line break', () => {
+    const input = new CellInput();
+
+    input.suppressEnterInput();
+
+    expect(edit(input, 'deleteContentBackward')).toBe(true);
+    expect(edit(input, 'insertText', '어')).toBe(true);
+    expect(edit(input, 'insertParagraph')).toBe(true);
+    // The next cell's first jamo; macOS Safari sends it before its keydown.
+    expect(edit(input, 'insertText', 'ㄱ')).toBe(false);
     input.cleanup();
   });
 });

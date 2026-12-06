@@ -30,3 +30,10 @@
   first jamo, which arrives before its keydown. Minors: harness host cleanup
   fixed; Tab, Esc and the formula bar deferred as known limitations; arrow
   scroll answered by the measured unchanged scroll position.
+- Round 2: the flush dispute was upheld (no guard in code, whatever the
+  logs say). Fixed by widening the one-shot to everything the IME inserts
+  for the released Enter, ending at its line break, which keeps macOS
+  Safari's next jamo (it precedes its keydown, but follows the line break).
+  The round-1 harness nit was wrong: `host.innerHTML = ""` in the
+  late-initialize branch wiped the remounted instance's DOM; reverted, and
+  the scripted engine run is what caught it.

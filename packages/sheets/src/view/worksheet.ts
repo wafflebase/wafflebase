@@ -5463,8 +5463,8 @@ export class Worksheet {
   /**
    * `preventCommitKeyDefault` swallows a key that commits the editor, unless
    * the cell input's IME must see that key itself to close its open syllable
-   * (see `CellInput.imeNeedsCommitKey`). There the key goes through, and the
-   * line break an Enter then inserts is cancelled instead.
+   * (see `CellInput.imeNeedsCommitKey`). There the key goes through, and what
+   * the IME inserts for an Enter is cancelled instead.
    */
   private preventCommitKeyDefault(
     event: KeyboardEvent,
@@ -5472,7 +5472,7 @@ export class Worksheet {
   ): void {
     if (source === 'cellInput' && this.cellInput.imeNeedsCommitKey()) {
       if (keyEquals(event, 'Enter')) {
-        this.cellInput.suppressNextLineBreak();
+        this.cellInput.suppressEnterInput();
       }
       return;
     }

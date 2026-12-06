@@ -32,7 +32,7 @@ export class CellInput {
   private composing: boolean = false;
   private primed: boolean = false;
   private uncomposedHangul: boolean = false;
-  private lineBreakSuppressed: boolean = false;
+  private enterInputSuppressed: boolean = false;
   private pasting: boolean = false;
   private boundHandleCompositionStart: () => void;
   private boundHandleCompositionEnd: () => void;
@@ -135,9 +135,9 @@ export class CellInput {
   ): void {
     this.primed = false;
     this.uncomposedHangul = false;
-    // A new edit: a line break the last Enter armed for and never got (the
-    // input was not refocused) must not be cancelled now.
-    this.lineBreakSuppressed = false;
+    // A new edit: an Enter answer that never arrived (the input was not
+    // refocused) must not cancel this edit's input.
+    this.enterInputSuppressed = false;
     this.applyEditingAppearance();
     this.updateFrame(
       left,
@@ -232,12 +232,14 @@ export class CellInput {
   }
 
   /**
-   * `suppressNextLineBreak` cancels the line break that an Enter left to the
-   * IME inserts. It lasts until the next key, so a line break the user types
-   * later still lands.
+   * `suppressEnterInput` cancels what the IME inserts for an Enter it was
+   * left: anything it flushes, through the line break that ends its answer.
+   * The cell was committed from the DOM before any of it arrives. It also
+   * ends at the next key (this input's own keydown listener runs before the
+   * worksheet's document-level one re-arms it) and at the next `show()`.
    */
-  public suppressNextLineBreak(): void {
-    this.lineBreakSuppressed = true;
+  public suppressEnterInput(): void {
+    this.enterInputSuppressed = true;
   }
 
   public setOnPrimedActivate(callback: () => void): void {
@@ -321,13 +323,13 @@ export class CellInput {
   }
 
   private handleBeforeInput(e: InputEvent): void {
-    if (
-      e.inputType === 'insertParagraph' ||
-      e.inputType === 'insertLineBreak'
-    ) {
-      if (this.lineBreakSuppressed) {
-        e.preventDefault();
-        this.lineBreakSuppressed = false;
+    if (this.enterInputSuppressed) {
+      e.preventDefault();
+      if (
+        e.inputType === 'insertParagraph' ||
+        e.inputType === 'insertLineBreak'
+      ) {
+        this.enterInputSuppressed = false;
       }
       return;
     }
@@ -343,8 +345,8 @@ export class CellInput {
   }
 
   private handleKeyDown(): void {
-    // The suppressed line break follows its Enter before any other key.
-    this.lineBreakSuppressed = false;
+    // The IME answers an Enter before the next key goes down.
+    this.enterInputSuppressed = false;
   }
 
   private handleCompositionStart(): void {

@@ -31,7 +31,7 @@ type EditorContext = {
     hasFormula: ReturnType<typeof vi.fn>;
     isShown: ReturnType<typeof vi.fn>;
     imeNeedsCommitKey: ReturnType<typeof vi.fn>;
-    suppressNextLineBreak: ReturnType<typeof vi.fn>;
+    suppressEnterInput: ReturnType<typeof vi.fn>;
   };
 };
 
@@ -79,7 +79,7 @@ const createContext = (): EditorContext => {
       hasFormula: vi.fn().mockReturnValue(false),
       isShown: vi.fn().mockReturnValue(true),
       imeNeedsCommitKey: vi.fn().mockReturnValue(false),
-      suppressNextLineBreak: vi.fn(),
+      suppressEnterInput: vi.fn(),
     },
   };
 };
@@ -201,7 +201,7 @@ describe('Worksheet editor keymap', () => {
 
       expect(ctx.finishEditing).toHaveBeenCalledTimes(1);
       expect(preventDefault).not.toHaveBeenCalled();
-      expect(ctx.cellInput.suppressNextLineBreak).toHaveBeenCalledTimes(
+      expect(ctx.cellInput.suppressEnterInput).toHaveBeenCalledTimes(
         key === 'Enter' ? 1 : 0,
       );
     }
