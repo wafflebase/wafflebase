@@ -145,8 +145,8 @@ importers:
         specifier: workspace:*
         version: link:../slides
       '@yorkie-js/sdk':
-        specifier: 0.7.28
-        version: 0.7.28
+        specifier: 0.7.30
+        version: 0.7.30
       body-parser:
         specifier: 1.20.9
         version: 1.20.9
@@ -587,8 +587,8 @@ importers:
         specifier: workspace:*
         version: link:../slides
       '@yorkie-js/react':
-        specifier: 0.7.28
-        version: 0.7.28(@yorkie-js/sdk@0.7.28)(react@19.1.0)
+        specifier: 0.7.30
+        version: 0.7.30(@yorkie-js/sdk@0.7.30)(react@19.1.0)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -690,8 +690,8 @@ importers:
         specifier: 0.9.12
         version: 0.9.12
       '@yorkie-js/sdk':
-        specifier: 0.7.28
-        version: 0.7.28
+        specifier: 0.7.30
+        version: 0.7.30
       eslint:
         specifier: ^9.21.0
         version: 9.24.0(jiti@2.6.1)
@@ -789,8 +789,8 @@ importers:
         specifier: ^1.1.1
         version: 1.1.2
       '@yorkie-js/sdk':
-        specifier: 0.7.28
-        version: 0.7.28
+        specifier: 0.7.30
+        version: 0.7.30
       codemirror:
         specifier: ^6.0.2
         version: 6.0.2
@@ -5779,17 +5779,17 @@ packages:
   '@xtuc/long@4.2.2':
     resolution: {integrity: sha512-NuHqBY1PB/D8xU6s/thBgOAiAP7HOYDQ32+BFZILJ8ivkUkAHQnWfn6WhL79Owj1qmUnoN/YPhktdIoucipkAQ==}
 
-  '@yorkie-js/react@0.7.28':
-    resolution: {integrity: sha512-phJvFQO2q2Wwx8od1xIbuwA6H6TajI6bTuJPKNAvXa6VXmLvUPQZw6nZ0Q8ppu0og9t7MrxSyEIhUw8b3FdTqA==}
+  '@yorkie-js/react@0.7.30':
+    resolution: {integrity: sha512-nicrSKJKH6ULPtChiX0DAyM+vO8r7lNwReRiqueDccdkLsQ9qXdKr6tCfFE7dRXueybY8Zkc5qdCAByFiVxTGA==}
     peerDependencies:
-      '@yorkie-js/sdk': 0.7.28
+      '@yorkie-js/sdk': 0.7.30
       react: ^18 || ^19
 
-  '@yorkie-js/schema@0.7.28':
-    resolution: {integrity: sha512-79eg7iabzG5BJbxBWn60n3cJWmOqbPRnyQpHKCoTu70YPws03Yx5iQVW+CySyqed/GN27gb0bmlReqY54tVB7A==}
+  '@yorkie-js/schema@0.7.30':
+    resolution: {integrity: sha512-Qhp6zJRAgsx/QM4QIVNOcyqGwFkrigAZqq672zafBiN5DK52zrZs+wAl4IeGsgibYYgyIx+bA/GSVABEWSfcIw==}
 
-  '@yorkie-js/sdk@0.7.28':
-    resolution: {integrity: sha512-KPyi81uFOdU39EZn/+F8+0jqNwQkCZxcHBKecsvcfTp0xsRInViiM15YeKEDsQtW+leEYJrmX5FE9boTYXGbtw==}
+  '@yorkie-js/sdk@0.7.30':
+    resolution: {integrity: sha512-GDEZjMr5iNRp9UpgtW63zbmQaOTEiLxokyTm08E9Sce1FQyDQbDkV2HPU8jqVZWeKJJWaEEUsm6/fa33iB5vsw==}
     engines: {node: ^20.19.0 || >=22.12.0, npm: '>=7.1.0', pnpm: '>=9.6.0'}
 
   accepts@2.0.0:
@@ -15597,19 +15597,19 @@ snapshots:
 
   '@xtuc/long@4.2.2': {}
 
-  '@yorkie-js/react@0.7.28(@yorkie-js/sdk@0.7.28)(react@19.1.0)':
+  '@yorkie-js/react@0.7.30(@yorkie-js/sdk@0.7.30)(react@19.1.0)':
     dependencies:
-      '@yorkie-js/sdk': 0.7.28
+      '@yorkie-js/sdk': 0.7.30
       react: 19.1.0
 
-  '@yorkie-js/schema@0.7.28': {}
+  '@yorkie-js/schema@0.7.30': {}
 
-  '@yorkie-js/sdk@0.7.28':
+  '@yorkie-js/sdk@0.7.30':
     dependencies:
       '@bufbuild/protobuf': 2.11.0
       '@connectrpc/connect': 2.1.1(@bufbuild/protobuf@2.11.0)
       '@connectrpc/connect-web': 2.1.1(@bufbuild/protobuf@2.11.0)(@connectrpc/connect@2.1.1(@bufbuild/protobuf@2.11.0))
-      '@yorkie-js/schema': 0.7.28
+      '@yorkie-js/schema': 0.7.30
 
   accepts@2.0.0:
     dependencies:
