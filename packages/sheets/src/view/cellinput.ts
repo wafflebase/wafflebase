@@ -17,6 +17,14 @@ import {
 } from './layout';
 
 // Hangul jamo, compatibility jamo and precomposed syllables.
+/**
+ * How long an Enter left to the IME may take to answer. The simulator and
+ * macOS Safari answered within 8–20 ms; past this the suppression lapses,
+ * so an answer that never comes (an unfocused re-primed input) cannot
+ * swallow later input.
+ */
+export const EnterAnswerWindowMs = 100;
+
 const HangulPattern = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]/;
 
 export class CellInput {
@@ -33,6 +41,7 @@ export class CellInput {
   private primed: boolean = false;
   private uncomposedHangul: boolean = false;
   private enterInputSuppressed: boolean = false;
+  private enterInputTimer?: ReturnType<typeof setTimeout>;
   private pasting: boolean = false;
   private boundHandleCompositionStart: () => void;
   private boundHandleCompositionEnd: () => void;
@@ -111,6 +120,7 @@ export class CellInput {
     this.input.removeEventListener('paste', this.boundHandlePaste);
     this.input.removeEventListener('beforeinput', this.boundHandleBeforeInput);
     this.input.removeEventListener('keydown', this.boundHandleKeyDown);
+    clearTimeout(this.enterInputTimer);
     this.container.remove();
   }
 
@@ -236,10 +246,15 @@ export class CellInput {
    * left: anything it flushes, through the line break that ends its answer.
    * The cell was committed from the DOM before any of it arrives. It also
    * ends at the next key (this input's own keydown listener runs before the
-   * worksheet's document-level one re-arms it) and at the next `show()`.
+   * worksheet's document-level one re-arms it), at the next `show()`, and
+   * after `EnterAnswerWindowMs`.
    */
   public suppressEnterInput(): void {
     this.enterInputSuppressed = true;
+    clearTimeout(this.enterInputTimer);
+    this.enterInputTimer = setTimeout(() => {
+      this.enterInputSuppressed = false;
+    }, EnterAnswerWindowMs);
   }
 
   public setOnPrimedActivate(callback: () => void): void {

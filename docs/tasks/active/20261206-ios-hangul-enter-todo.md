@@ -37,13 +37,14 @@ the IME, never a commit, so it stays a known gap.
 - [x] Failing tests: IME trace replay per environment
       (`cellinput-ime-traces.test.ts`), keymap branch, one-shot suppression
 - [x] `CellInput.imeNeedsCommitKey` (Hangul `insertText` without composition)
-      + `suppressNextLineBreak`; `Worksheet.preventCommitKeyDefault` for
+      + `suppressEnterInput`; `Worksheet.preventCommitKeyDefault` for
       Enter and the plain-arrow commit
 - [x] Interaction harness: dispose the Spreadsheet when the effect is torn
       down mid-`initialize` (StrictMode left an orphan handling keys)
 - [x] Verify on the priority environments (below)
 - [x] Design doc note in `sheet.md`
-- [ ] `pnpm verify:fast`, `/self-review`, PR
+- [x] `pnpm verify:fast`, `/self-review` (3 rounds, see lessons)
+- [ ] PR
 
 ## Verification
 

@@ -37,3 +37,14 @@
   The round-1 harness nit was wrong: `host.innerHTML = ""` in the
   late-initialize branch wiped the remounted instance's DOM; reverted, and
   the scripted engine run is what caught it.
+- Round 3 (the bound; a first attempt hit the usage limit, all six lenses
+  infra-failed, so it was re-run with `--force`): 3 blocking. A stale
+  suppression (no line break ever comes on an unfocused re-primed input)
+  could swallow the next keystroke or a later pointer paste/drop: fixed with
+  a 100 ms lapse (`EnterAnswerWindowMs`; measured answers took 8–20 ms) +
+  test. "Arrow commit has no flush guard": disputed in the PR body (logs
+  show the next cell's bare jamo first after an arrow on iPad and macOS
+  Safari; arming arrows would risk macOS Safari's pre-keydown jamo). Loop
+  stopped at the bound; a human review takes it from here.
+- Each widening a reviewer asks for opens a new staleness question. Bound a
+  one-shot by the event that ends it *and* a measured time cap.

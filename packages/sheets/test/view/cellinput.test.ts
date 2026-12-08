@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it } from 'vitest';
-import { CellInput } from '../../src/view/cellinput';
+import { describe, expect, it, vi } from 'vitest';
+import { CellInput, EnterAnswerWindowMs } from '../../src/view/cellinput';
 
 describe('CellInput primed placement', () => {
   it('keeps pointer events disabled while primed after placement updates', () => {
@@ -121,5 +121,22 @@ describe('CellInput Enter-input suppression', () => {
     // The next cell's first jamo; macOS Safari sends it before its keydown.
     expect(edit(input, 'insertText', 'ㄱ')).toBe(false);
     input.cleanup();
+  });
+
+  it('lapses on its own when the IME never answers', () => {
+    // A phone layout leaves the re-primed input unfocused, so no line break
+    // comes; a later paste or drop into the cell must still land.
+    vi.useFakeTimers();
+    try {
+      const input = new CellInput();
+
+      input.suppressEnterInput();
+      vi.advanceTimersByTime(EnterAnswerWindowMs);
+
+      expect(edit(input, 'insertFromPaste', 'x')).toBe(false);
+      input.cleanup();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
