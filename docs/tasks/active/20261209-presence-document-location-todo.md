@@ -36,7 +36,7 @@ cross-document Follow (in-document `followPeer` stays); drop Copy email;
 - [x] Two users in a running stack: card shows the document, live update,
       hidden setting, restricted
 - [x] impeccable critique/polish of the card; desktop + 393px phone shots
-- [ ] /self-review, PR (Fixes #1256, closes #1220)
+- [x] /self-review (3 rounds, the bound), PR #1260 (Fixes #1256, closes #1220)
 
 ## Review
 
@@ -53,6 +53,9 @@ cross-document Follow (in-document `followPeer` stays); drop Copy email;
   hover wash wider than the content column, accessible name did not lead
   with the visible text, menu item did not say who sees it, DESIGN.md's
   account menu list.
+- /self-review: 3 rounds, each round's blocking findings fixed in its own
+  commit (see the lessons file); the round-3 fixes await a human read.
+- Before → After at 393×659 published to `assets/pr-1260`.
 - Left, by decision: no location on the Online row itself; Copy email
   stays removed; restricted stays a row; Message keeps first focus; the
   setting is not mirrored in Settings → Privacy (follow-up).
