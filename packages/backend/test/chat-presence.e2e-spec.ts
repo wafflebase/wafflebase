@@ -680,20 +680,20 @@ describeDb('Chat presence integration', () => {
 
       await presence.report(owner.id, conn(1), 'active', d.id);
       await settle();
-      expect(collected).toEqual([{ t: 'loc', u: owner.id }]);
+      expect(collected).toEqual([{ t: 'loc', u: owner.id, w: [workspace.id] }]);
 
       // Unchanged state and document: the fast path, silent.
       await presence.report(owner.id, conn(1), 'active', d.id);
       await settle();
       expect(collected).toHaveLength(1);
-      // A state change can change which tab speaks for the person.
+      // A state change that leaves the answer as it was: silent too.
       await presence.report(owner.id, conn(1), 'away', d.id);
       await settle();
-      expect(collected).toHaveLength(2);
+      expect(collected).toHaveLength(1);
 
       await presence.setShowDocument(owner.id, false);
       await settle();
-      expect(collected).toHaveLength(3);
+      expect(collected).toHaveLength(2);
 
       await presence.setShowDocument(owner.id, true);
       await presence.report(owner.id, conn(1), 'away', d.id);
@@ -702,7 +702,7 @@ describeDb('Chat presence integration', () => {
       await presence.disconnect(owner.id, conn(1));
       await settle();
       sub.unsubscribe();
-      expect(collected).toEqual([{ t: 'loc', u: owner.id }]);
+      expect(collected).toEqual([{ t: 'loc', u: owner.id, w: [workspace.id] }]);
     });
 
     it('sends loc when a tab without a document leaves and another speaks', async () => {
@@ -723,10 +723,35 @@ describeDb('Chat presence integration', () => {
       await presence.disconnect(owner.id, conn(2));
       await new Promise((r) => setTimeout(r, 500));
       sub.unsubscribe();
-      expect(collected).toEqual([{ t: 'loc', u: owner.id }]);
+      expect(collected).toEqual([{ t: 'loc', u: owner.id, w: [workspace.id] }]);
       expect(await locationOf(members[0], workspace.id, owner.id)).toEqual(
         expect.objectContaining({ id: d.id }),
       );
+    });
+
+    it('tells no one outside a workspace about moves within it', async () => {
+      const { owner, members, workspace } = await team(1);
+      const elsewhere = await createWorkspace(prisma, owner.id);
+      const [x, y] = [
+        await doc(elsewhere.id, 'X'),
+        await doc(elsewhere.id, 'Y'),
+      ];
+      await presence.connect(owner.id, conn(1), 'active');
+      await presence.report(owner.id, conn(1), 'active', x.id);
+      await new Promise((r) => setTimeout(r, 500));
+      const collected: ChatHubEvent[] = [];
+      const sub = hubB
+        .subscribe(members[0].id)
+        .pipe(filter((e) => e.t === 'loc'))
+        .subscribe((e) => collected.push(e));
+      // Restricted before and after for the shared workspace: silent there.
+      await presence.report(owner.id, conn(1), 'active', y.id);
+      await new Promise((r) => setTimeout(r, 500));
+      sub.unsubscribe();
+      expect(collected).toEqual([]);
+      expect(await locationOf(members[0], workspace.id, owner.id)).toEqual({
+        kind: 'restricted',
+      });
     });
 
     it('sweeps an expired row on a document with one loc', async () => {
@@ -744,7 +769,7 @@ describeDb('Chat presence integration', () => {
       await Promise.all([presence.sweep(), presenceB.sweep()]);
       await new Promise((r) => setTimeout(r, 800));
       sub.unsubscribe();
-      expect(collected).toEqual([{ t: 'loc', u: owner.id }]);
+      expect(collected).toEqual([{ t: 'loc', u: owner.id, w: [workspace.id] }]);
     });
   });
 

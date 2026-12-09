@@ -152,11 +152,16 @@ describe('parsePayload', () => {
     });
 
     it('accepts loc without a channel', () => {
-      expect(parsePayload(json({ t: 'loc', u: 7 }))).toEqual({
+      expect(parsePayload(json({ t: 'loc', u: 7, w: ['w1'] }))).toEqual({
         t: 'loc',
         u: 7,
+        w: ['w1'],
       });
-      expect(parsePayload(locationPayload(9))).toEqual({ t: 'loc', u: 9 });
+      expect(parsePayload(locationPayload(9, ['w1', 'w2']))).toEqual({
+        t: 'loc',
+        u: 9,
+        w: ['w1', 'w2'],
+      });
     });
 
     it.each([
@@ -168,9 +173,11 @@ describe('parsePayload', () => {
       ['prs with no user', json({ t: 'prs', s: 'active' })],
       ['prs with a zero user', json({ t: 'prs', u: 0, s: 'active' })],
       ['prs with an unknown state', json({ t: 'prs', u: 7, s: 'busy' })],
-      ['loc with no user', json({ t: 'loc' })],
-      ['loc with a string user', json({ t: 'loc', u: '7' })],
-      ['loc with a negative user', json({ t: 'loc', u: -1 })],
+      ['loc with no user', json({ t: 'loc', w: [] })],
+      ['loc with a string user', json({ t: 'loc', u: '7', w: [] })],
+      ['loc with a negative user', json({ t: 'loc', u: -1, w: [] })],
+      ['loc with no workspaces', json({ t: 'loc', u: 7 })],
+      ['loc with a numeric workspace', json({ t: 'loc', u: 7, w: [1] })],
     ])('rejects %s', (_label, raw) => {
       expect(parsePayload(raw)).toBeNull();
     });

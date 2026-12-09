@@ -707,7 +707,7 @@ describe('ChatHub', () => {
       expect(stranger.seen).toEqual([]);
     });
 
-    it('routes loc like prs: co-members once, the subject included', async () => {
+    it('routes loc to the named workspaces only, each member once', async () => {
       const h = harness();
       h.workspacesOf.set(1, ['w1', 'w2']);
       h.workspacesOf.set(2, ['w1', 'w2']);
@@ -718,13 +718,19 @@ describe('ChatHub', () => {
       const one = h.collect(3);
       const stranger = h.collect(4);
 
-      h.events.next({ t: 'loc', u: 1 });
+      h.events.next({ t: 'loc', u: 1, w: ['w1'] });
       await flush();
 
-      const frame = { t: 'loc', u: 1 };
+      // A move that changed only w1's answer: w2-only members hear nothing.
+      const frame = { t: 'loc', u: 1, w: ['w1'] };
       expect(self.seen).toEqual([frame]);
       expect(both.seen).toEqual([frame]);
-      expect(one.seen).toEqual([frame]);
+      expect(one.seen).toEqual([]);
+      expect(stranger.seen).toEqual([]);
+
+      // A workspace the subject does not belong to reaches nobody.
+      h.events.next({ t: 'loc', u: 1, w: ['w3'] });
+      await flush();
       expect(stranger.seen).toEqual([]);
     });
 

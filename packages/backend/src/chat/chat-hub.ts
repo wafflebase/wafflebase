@@ -212,14 +212,20 @@ export class ChatHub implements OnModuleInit, OnModuleDestroy {
   /**
    * A presence frame goes once to every connected user who shares a
    * workspace with its subject, the subject included (their other tabs show
-   * their own state). Nobody else learns it. A location signal goes the
-   * same way.
+   * their own state). Nobody else learns it. A location signal goes only
+   * to the members of the workspaces whose answer changed: a move between
+   * documents of one workspace tells nobody outside it that anything moved.
    */
   private async routePresence(
     event: Extract<ChatBusEvent, { t: 'prs' | 'loc' }>,
   ): Promise<void> {
     const reached = new Set<number>();
-    for (const workspaceId of await this.workspacesOf(event.u)) {
+    const workspaces = await this.workspacesOf(event.u);
+    const scope =
+      event.t === 'loc'
+        ? workspaces.filter((w) => event.w.includes(w))
+        : workspaces;
+    for (const workspaceId of scope) {
       const members = await this.workspaceMemberSet(workspaceId);
       for (const userId of members) {
         if (reached.has(userId) || !this.subscribers.has(userId)) continue;

@@ -28,6 +28,12 @@
   stable, in-workspace documents rank first, throttle 60/min, the client
   drops `documentId` after a 400, tests added. Also took the non-blocking
   doc findings (backend README, Privacy section, index, user docs).
+- Round 2: blocked on security only: `loc` reached every co-member even
+  when the person moved between documents of a workspace they do not
+  share, a timing side channel. Fixed: compare the answer per workspace
+  and route `loc` to the members of the workspaces whose answer changed.
 - Lesson: when a reader's answer is a *ranking* over rows, notify on any
   change to the ranked inputs, not on the one column that looks like the
   answer.
+- A "refetch" signal still leaks *timing*. Scope it to the audience whose
+  answer changed, not to everyone who could ask.

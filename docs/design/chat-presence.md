@@ -821,12 +821,14 @@ people, and a second list of the same presence would compete with it.
   any document, then the one whose document or state changed last
   (`movedAt`; a heartbeat does not move it, so two alike tabs do not
   trade places every 45 s).
-- **Live.** While the card is open the row follows the person. Any write
-  that changes what the answer is computed from (a row's state or
-  document, a tab opening or closing, the setting) publishes
-  `{t:'loc',u}`, routed like `prs`, and the stream's `location` event
-  makes the card refetch. The frame carries no document, so nothing about
-  a document reaches anyone the endpoint would not tell. A rename or a
+- **Live.** While the card is open the row follows the person. Every
+  presence write compares what `location` answers in each of the person's
+  workspaces before and after, and publishes `{t:'loc',u,w}` naming the
+  workspaces whose answer changed; the hub delivers it to those
+  workspaces' members only, and the stream's `location` event makes the
+  card refetch. The frame carries no document, and a move between two
+  documents of one workspace reaches nobody outside it, so not even the
+  timing of activity crosses a workspace boundary. A rename or a
   trash while the card is open is not announced; the next open refetches.
 - **A route change is a report.** A tab reports at once when it moves to
   another document, so the per-person presence throttle is 60 a minute,
@@ -896,7 +898,7 @@ Stream events (`GET /chat/stream`, existing names unchanged: `ready`,
 | `ready` | `{ connectionId }` (was `{}`) | — | the connection |
 | `typing` | `{ workspaceId, channelId, threadRootId, userId }` | `{t:'typ',c,w,u,r}` | channel **members** connected, minus `u` |
 | `presence` | `{ userId, state: 'active'\|'away'\|'offline' }` | `{t:'prs',u,s}` | connected co-members of any shared workspace, `u` included |
-| `location` | `{ userId }` | `{t:'loc',u}` | as `presence` |
+| `location` | `{ userId }` | `{t:'loc',u,w}` | connected members of the workspaces in `w` (whose answer changed), `u` included |
 
 `prs` has no `c`. `parsePayload` (`chat-bus.ts:42`) currently requires a
 string `c` for every kind, so `prs` is matched before that check, and

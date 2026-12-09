@@ -41,7 +41,7 @@ describe('chatStream', () => {
       const h = harness();
       h.hub.next({ t: 'typ', c: 'c1', w: 'w1', u: 4, r: null });
       h.hub.next({ t: 'prs', u: 4, s: 'away' });
-      h.hub.next({ t: 'loc', u: 4 });
+      h.hub.next({ t: 'loc', u: 4, w: ['w1'] });
       expect(h.seen.slice(1)).toEqual([
         {
           type: 'typing',

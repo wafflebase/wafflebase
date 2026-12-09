@@ -57,11 +57,10 @@ export function isPresenceState(v: unknown): v is PresenceState {
  * `seenAt` takes no lock and sends nothing.
  *
  * Each row also holds the document its tab shows (§ Location). A write that
- * changes anything `location` ranks or answers from (a row's state or
- * document, the set of live rows, the setting) sends `loc` in the same
- * transaction. It is only a refetch signal — readers take the truth from
- * `location` — so it needs no ordering beyond never being sent for a write
- * that rolled back.
+ * changes what `location` answers in any of the person's workspaces sends
+ * `loc` in the same transaction, naming only those workspaces. It is only
+ * a refetch signal — readers take the truth from `location` — so it needs
+ * no ordering beyond never being sent for a write that rolled back.
  */
 @Injectable()
 export class ChatPresenceService implements OnModuleInit, OnModuleDestroy {
@@ -290,11 +289,7 @@ export class ChatPresenceService implements OnModuleInit, OnModuleDestroy {
         ON p."userId" = u.id AND p."seenAt" > ${LIVE_SINCE}
       LEFT JOIN "Document" d ON d.id = p."documentId"
       WHERE wm."workspaceId" = ${workspaceId} AND wm."userId" = ${userId}
-      ORDER BY (p.state = 'active') DESC,
-        COALESCE(d."workspaceId" = ${workspaceId} AND d."deletedAt" IS NULL,
-          false) DESC,
-        (p."documentId" IS NOT NULL) DESC,
-        p."movedAt" DESC, p."connectionId"
+      ORDER BY ${tabRank(Prisma.sql`${workspaceId}`)}
       LIMIT 1`;
     if (!row) return null;
     if (row.documentId === null) return { kind: 'none' };
@@ -324,7 +319,7 @@ export class ChatPresenceService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Run `write` under the user's lock and announce the aggregate if it
-   * changed, and the location if anything `location` reads changed. The
+   * changed, and the location to each workspace whose answer changed. The
    * NOTIFYs are inside the transaction, so they are sent at commit and
    * never for a write that rolled back.
    */
@@ -337,14 +332,18 @@ export class ChatPresenceService implements OnModuleInit, OnModuleDestroy {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${PRESENCE_LOCK_KEY}::int, ${userId}::int)`;
       const includeExpired = opts.beforeIncludesExpired === true;
       const before = await aggregateOf(tx, userId, includeExpired);
-      const placedBefore = await placementOf(tx, userId, includeExpired);
+      const placedBefore = await placementsOf(tx, userId, includeExpired);
       await write(tx);
       const after = await aggregateOf(tx, userId);
       if (after !== before) {
         await tx.$executeRaw`SELECT pg_notify(${CHAT_NOTIFY_CHANNEL}, ${presencePayload(userId, after)})`;
       }
-      if ((await placementOf(tx, userId)) !== placedBefore) {
-        await tx.$executeRaw`SELECT pg_notify(${CHAT_NOTIFY_CHANNEL}, ${locationPayload(userId)})`;
+      const placedAfter = await placementsOf(tx, userId);
+      const moved = [
+        ...new Set([...placedBefore.keys(), ...placedAfter.keys()]),
+      ].filter((w) => placedBefore.get(w) !== placedAfter.get(w));
+      if (moved.length > 0) {
+        await tx.$executeRaw`SELECT pg_notify(${CHAT_NOTIFY_CHANNEL}, ${locationPayload(userId, moved)})`;
       }
       return after;
     });
@@ -390,26 +389,52 @@ async function aggregateOf(
 }
 
 /**
- * Everything `location` ranks or answers from, in any workspace: the
- * setting, and each live row's state and document in rank order. Equal
- * before and after a write means no reader's answer can have changed.
+ * The rank of a person's tabs for `location` in one workspace: an active tab
+ * first, then one on a live document of that workspace, then one on any
+ * document, then the one that moved last.
  */
-async function placementOf(
+function tabRank(workspaceId: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`(p.state = 'active') DESC,
+    COALESCE(d."workspaceId" = ${workspaceId} AND d."deletedAt" IS NULL,
+      false) DESC,
+    (p."documentId" IS NOT NULL) DESC,
+    p."movedAt" DESC, p."connectionId"`;
+}
+
+/**
+ * What `location` answers in each of the person's workspaces, as a key
+ * (`none`, `restricted`, `doc:<id>`; absent when it answers null). Equal
+ * before and after a write means no reader there can see a change.
+ */
+async function placementsOf(
   tx: Prisma.TransactionClient,
   userId: number,
   includeExpired = false,
-): Promise<string> {
+): Promise<Map<string, string>> {
   const live = includeExpired
     ? Prisma.sql`true`
     : Prisma.sql`p."seenAt" > ${LIVE_SINCE}`;
-  const rows = await tx.$queryRaw<{ placement: string }[]>`
-    SELECT u."presenceShowDocument"::text || '|' || COALESCE(
-        string_agg(p.state || ':' || COALESCE(p."documentId", ''), ','
-          ORDER BY p."movedAt" DESC, p."connectionId"), '') AS placement
-    FROM "User" u
-    LEFT JOIN "ChatPresence" p
-      ON p."userId" = u.id AND ${live}
-    WHERE u.id = ${userId}
-    GROUP BY u.id`;
-  return rows[0]?.placement ?? '';
+  const rows = await tx.$queryRaw<
+    { workspaceId: string; placement: string | null }[]
+  >`
+    SELECT wm."workspaceId",
+      CASE WHEN u."presenceShowDocument" THEN (
+        SELECT CASE
+            WHEN p."documentId" IS NULL THEN 'none'
+            WHEN d."workspaceId" = wm."workspaceId" AND d."deletedAt" IS NULL
+              THEN 'doc:' || d.id
+            ELSE 'restricted' END
+        FROM "ChatPresence" p
+        LEFT JOIN "Document" d ON d.id = p."documentId"
+        WHERE p."userId" = u.id AND ${live}
+        ORDER BY ${tabRank(Prisma.sql`wm."workspaceId"`)}
+        LIMIT 1) END AS placement
+    FROM "WorkspaceMember" wm
+    JOIN "User" u ON u.id = wm."userId"
+    WHERE wm."userId" = ${userId}`;
+  return new Map(
+    rows.flatMap((r) =>
+      r.placement === null ? [] : [[r.workspaceId, r.placement] as const],
+    ),
+  );
 }

@@ -243,10 +243,11 @@ export type ChatBusEvent =
   /** A person's aggregate presence changed. No channel. */
   | { t: 'prs'; u: number; s: PresenceAggregate }
   /**
-   * A person's location (the document a tab shows) may have changed. A
-   * refetch signal only: the truth is `GET …/presence/:userId/location`.
+   * A person's location changed in workspaces `w`: what
+   * `GET /workspaces/:w/chat/presence/:userId/location` answers there.
+   * A refetch signal only, sent to those workspaces' members alone.
    */
-  | { t: 'loc'; u: number }
+  | { t: 'loc'; u: number; w: string[] }
   /** A message's reactions changed: channel, workspace, message, thread root. */
   | { t: 'rct'; c: string; w: string; id: string; r: string | null };
 
