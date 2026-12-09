@@ -27,8 +27,12 @@ import { PresenceLocation, PresenceState } from './chat.types';
 
 /** About three channels typed in at once; a person types in one. */
 const TYPING_THROTTLE = { default: { ttl: 10_000, limit: 20 } };
-/** A tab heartbeats every 45 s and reports changes; 30 a minute is ample. */
-const PRESENCE_THROTTLE = { default: { ttl: 60_000, limit: 30 } };
+/**
+ * Per person, across their tabs: each heartbeats every 45 s and reports a
+ * state change or a move to another document at once. 60 a minute leaves
+ * room for a burst of navigation in several tabs.
+ */
+const PRESENCE_THROTTLE = { default: { ttl: 60_000, limit: 60 } };
 
 /**
  * Typing and presence (`docs/design/chat-presence.md` § API and stream

@@ -622,6 +622,9 @@ model ChatPresence {
   /// The document this tab is showing; null off a document route, and
   /// always null while the person's presenceShowDocument is off.
   documentId   String?
+  /// When this tab's document or state last changed: of two tabs alike,
+  /// the one touched last speaks for the person. A heartbeat leaves it.
+  movedAt      DateTime @default(now())
 
   @@index([userId])
   @@index([seenAt])

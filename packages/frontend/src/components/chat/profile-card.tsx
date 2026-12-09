@@ -10,7 +10,6 @@ import { toast } from "sonner";
 
 import type { ChatUserSummary } from "@/api/chat";
 import { userFacingError } from "@/api/http-error";
-import { getDocumentPath } from "@/app/documents/document-list-utils";
 import { typeMeta } from "@/app/documents/document-type-meta";
 import { avatarInitials } from "@/components/avatar-size";
 import { useWorkspaceMembersQuery } from "@/components/comments/use-workspace-members";
@@ -23,8 +22,8 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import type { DocumentType } from "@/types/documents";
 import { useChatPanelState } from "./chat-panel-context";
+import { buildDocumentPath } from "./document-link";
 import { PresenceMark, PresenceText } from "./presence-mark";
 import { useOpenDm } from "./use-chat";
 import { usePersonLocation } from "./use-person-location";
@@ -199,10 +198,7 @@ function LocationRow({
   }
   return (
     <Link
-      to={getDocumentPath({
-        id: location.id,
-        type: location.type as DocumentType,
-      })}
+      to={buildDocumentPath(location)}
       onClick={onNavigate}
       // The visible text leads the name (label in name), and the full
       // title is the hover text for a truncated one.

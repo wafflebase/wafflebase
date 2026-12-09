@@ -57,9 +57,11 @@ export function isPresenceState(v: unknown): v is PresenceState {
  * `seenAt` takes no lock and sends nothing.
  *
  * Each row also holds the document its tab shows (§ Location). A write that
- * changes a row's document sends `loc` in the same transaction. It is only
- * a refetch signal — readers take the truth from `location` — so it needs
- * no ordering beyond never being sent for a write that rolled back.
+ * changes anything `location` ranks or answers from (a row's state or
+ * document, the set of live rows, the setting) sends `loc` in the same
+ * transaction. It is only a refetch signal — readers take the truth from
+ * `location` — so it needs no ordering beyond never being sent for a write
+ * that rolled back.
  */
 @Injectable()
 export class ChatPresenceService implements OnModuleInit, OnModuleDestroy {
@@ -125,35 +127,31 @@ export class ChatPresenceService implements OnModuleInit, OnModuleDestroy {
         select: { presenceShowDocument: true },
       });
       const shown = user?.presenceShowDocument === false ? null : documentId;
-      const [row] = await tx.$queryRaw<{ documentId: string | null }[]>`
-        SELECT "documentId" FROM "ChatPresence"
+      const updated = await tx.$executeRaw`
+        UPDATE "ChatPresence"
+        SET "movedAt" = CASE
+              WHEN state IS DISTINCT FROM ${state}
+                OR "documentId" IS DISTINCT FROM ${shown}
+              THEN ${NOW} ELSE "movedAt" END,
+            state = ${state}, "seenAt" = ${NOW}, "documentId" = ${shown}
         WHERE "connectionId" = ${connectionId} AND "userId" = ${userId}`;
-      if (row) {
-        await tx.$executeRaw`
-          UPDATE "ChatPresence"
-          SET state = ${state}, "seenAt" = ${NOW}, "documentId" = ${shown}
-          WHERE "connectionId" = ${connectionId} AND "userId" = ${userId}`;
-        return row.documentId !== shown;
-      }
+      if (updated > 0) return;
       // Absent, or somebody else's: the insert only lands in the first case.
       const inserted = await tx.$executeRaw`
         INSERT INTO "ChatPresence"
-          ("connectionId", "userId", state, "seenAt", "documentId")
-        VALUES (${connectionId}, ${userId}, ${state}, ${NOW}, ${shown})
+          ("connectionId", "userId", state, "seenAt", "documentId", "movedAt")
+        VALUES (${connectionId}, ${userId}, ${state}, ${NOW}, ${shown}, ${NOW})
         ON CONFLICT ("connectionId") DO NOTHING`;
       if (inserted === 0) throw new NotFoundException('Connection not found');
-      return shown !== null;
     });
   }
 
   /** The stream closed: its row goes now, not at the TTL. */
   async disconnect(userId: number, connectionId: string): Promise<void> {
     await this.transition(userId, async (tx) => {
-      const gone = await tx.$queryRaw<{ documentId: string | null }[]>`
+      await tx.$executeRaw`
         DELETE FROM "ChatPresence"
-        WHERE "connectionId" = ${connectionId} AND "userId" = ${userId}
-        RETURNING "documentId"`;
-      return gone.some((r) => r.documentId !== null);
+        WHERE "connectionId" = ${connectionId} AND "userId" = ${userId}`;
     });
   }
 
@@ -186,20 +184,15 @@ export class ChatPresenceService implements OnModuleInit, OnModuleDestroy {
     show: boolean,
   ): Promise<{ show: boolean }> {
     await this.transition(userId, async (tx) => {
-      const before = await tx.user.findUnique({
-        where: { id: userId },
-        select: { presenceShowDocument: true },
-      });
       await tx.user.update({
         where: { id: userId },
         data: { presenceShowDocument: show },
       });
-      const cleared = show
-        ? 0
-        : await tx.$executeRaw`
-            UPDATE "ChatPresence" SET "documentId" = NULL
-            WHERE "userId" = ${userId} AND "documentId" IS NOT NULL`;
-      return before?.presenceShowDocument !== show || cleared > 0;
+      if (!show) {
+        await tx.$executeRaw`
+          UPDATE "ChatPresence" SET "documentId" = NULL
+          WHERE "userId" = ${userId} AND "documentId" IS NOT NULL`;
+      }
     });
     return { show };
   }
@@ -230,11 +223,9 @@ export class ChatPresenceService implements OnModuleInit, OnModuleDestroy {
         await this.transition(
           userId,
           async (tx) => {
-            const gone = await tx.$queryRaw<{ documentId: string | null }[]>`
+            await tx.$executeRaw`
               DELETE FROM "ChatPresence"
-              WHERE "userId" = ${userId} AND "seenAt" <= ${LIVE_SINCE}
-              RETURNING "documentId"`;
-            return gone.some((r) => r.documentId !== null);
+              WHERE "userId" = ${userId} AND "seenAt" <= ${LIVE_SINCE}`;
           },
           { beforeIncludesExpired: true },
         );
@@ -271,7 +262,8 @@ export class ChatPresenceService implements OnModuleInit, OnModuleDestroy {
   /**
    * `GET /workspaces/:wid/chat/presence/:userId/location`: the document one
    * of the person's live tabs shows — an active tab first, then one on a
-   * document, then the freshest. Null when the person is not a member of
+   * document this workspace can open, then one on any document, then the
+   * one whose document or state changed last. Null when the person is not a member of
    * the workspace, is offline, or hides their document. Away (either kind)
    * does not hide it. A document outside this workspace, trashed or gone
    * is `restricted`, never its title.
@@ -298,8 +290,11 @@ export class ChatPresenceService implements OnModuleInit, OnModuleDestroy {
         ON p."userId" = u.id AND p."seenAt" > ${LIVE_SINCE}
       LEFT JOIN "Document" d ON d.id = p."documentId"
       WHERE wm."workspaceId" = ${workspaceId} AND wm."userId" = ${userId}
-      ORDER BY (p.state = 'active') DESC, (p."documentId" IS NOT NULL) DESC,
-        p."seenAt" DESC
+      ORDER BY (p.state = 'active') DESC,
+        COALESCE(d."workspaceId" = ${workspaceId} AND d."deletedAt" IS NULL,
+          false) DESC,
+        (p."documentId" IS NOT NULL) DESC,
+        p."movedAt" DESC, p."connectionId"
       LIMIT 1`;
     if (!row) return null;
     if (row.documentId === null) return { kind: 'none' };
@@ -329,28 +324,26 @@ export class ChatPresenceService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Run `write` under the user's lock and announce the aggregate if it
-   * changed, and the location if `write` returns true (it changed a row's
-   * document). The NOTIFYs are inside the transaction, so they are sent at
-   * commit and never for a write that rolled back.
+   * changed, and the location if anything `location` reads changed. The
+   * NOTIFYs are inside the transaction, so they are sent at commit and
+   * never for a write that rolled back.
    */
   private async transition(
     userId: number,
-    write: (tx: Prisma.TransactionClient) => Promise<boolean | void>,
+    write: (tx: Prisma.TransactionClient) => Promise<void>,
     opts: { beforeIncludesExpired?: boolean } = {},
   ): Promise<PresenceAggregate> {
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${PRESENCE_LOCK_KEY}::int, ${userId}::int)`;
-      const before = await aggregateOf(
-        tx,
-        userId,
-        opts.beforeIncludesExpired === true,
-      );
-      const moved = await write(tx);
+      const includeExpired = opts.beforeIncludesExpired === true;
+      const before = await aggregateOf(tx, userId, includeExpired);
+      const placedBefore = await placementOf(tx, userId, includeExpired);
+      await write(tx);
       const after = await aggregateOf(tx, userId);
       if (after !== before) {
         await tx.$executeRaw`SELECT pg_notify(${CHAT_NOTIFY_CHANNEL}, ${presencePayload(userId, after)})`;
       }
-      if (moved === true) {
+      if ((await placementOf(tx, userId)) !== placedBefore) {
         await tx.$executeRaw`SELECT pg_notify(${CHAT_NOTIFY_CHANNEL}, ${locationPayload(userId)})`;
       }
       return after;
@@ -394,4 +387,29 @@ async function aggregateOf(
     WHERE u.id = ${userId}
     GROUP BY u.id, u."presenceAway"`;
   return rows[0]?.state ?? 'offline';
+}
+
+/**
+ * Everything `location` ranks or answers from, in any workspace: the
+ * setting, and each live row's state and document in rank order. Equal
+ * before and after a write means no reader's answer can have changed.
+ */
+async function placementOf(
+  tx: Prisma.TransactionClient,
+  userId: number,
+  includeExpired = false,
+): Promise<string> {
+  const live = includeExpired
+    ? Prisma.sql`true`
+    : Prisma.sql`p."seenAt" > ${LIVE_SINCE}`;
+  const rows = await tx.$queryRaw<{ placement: string }[]>`
+    SELECT u."presenceShowDocument"::text || '|' || COALESCE(
+        string_agg(p.state || ':' || COALESCE(p."documentId", ''), ','
+          ORDER BY p."movedAt" DESC, p."connectionId"), '') AS placement
+    FROM "User" u
+    LEFT JOIN "ChatPresence" p
+      ON p."userId" = u.id AND ${live}
+    WHERE u.id = ${userId}
+    GROUP BY u.id`;
+  return rows[0]?.placement ?? '';
 }

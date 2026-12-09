@@ -80,6 +80,13 @@ export async function postTyping(
 }
 
 /**
+ * False once the backend has refused `documentId`: one deployed before
+ * document location validates the body strictly and answers 400, and the
+ * frontend can ship ahead of it. Presence then goes on without a document.
+ */
+let documentAccepted = true;
+
+/**
  * Report this connection's state and the document its tab shows (null for
  * none); the heartbeat repeats both. Resolves to false when the server no
  * longer knows the connection (its row expired, or a backend without
@@ -90,10 +97,20 @@ export async function putPresence(
   state: PresenceState,
   documentId: string | null = null,
 ): Promise<boolean> {
-  const res = await fetchWithAuth(
-    `${api()}/chat/presence`,
-    json("PUT", { connectionId, state, documentId }),
+  const url = `${api()}/chat/presence`;
+  let res = await fetchWithAuth(
+    url,
+    json(
+      "PUT",
+      documentAccepted
+        ? { connectionId, state, documentId }
+        : { connectionId, state },
+    ),
   );
+  if (res.status === 400 && documentAccepted) {
+    documentAccepted = false;
+    res = await fetchWithAuth(url, json("PUT", { connectionId, state }));
+  }
   if (res.status === 404) return false;
   await assertOk(res, "Couldn't report presence");
   return true;

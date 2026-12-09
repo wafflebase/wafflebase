@@ -394,6 +394,31 @@ describe("PresenceReporter", () => {
     }
   });
 
+  it("reports the document of a tab that opens on one", () => {
+    const doc = "0b6c1f7e-1111-4222-8333-944445555666";
+    putPresenceSpy.mockClear();
+    putPresenceSpy.mockResolvedValue(true);
+    function Host() {
+      usePresenceReporter(true);
+      return null;
+    }
+    const view = render(
+      <MemoryRouter initialEntries={[`/s/${doc}`]}>
+        <Host />
+      </MemoryRouter>,
+    );
+    try {
+      // The route is known before the stream names the connection: the
+      // first report already carries the document.
+      expect(putPresenceSpy).not.toHaveBeenCalled();
+      act(() => setPresenceConnection("conn"));
+      expect(putPresenceSpy).toHaveBeenCalledTimes(1);
+      expect(putPresenceSpy).toHaveBeenLastCalledWith("conn", "active", doc);
+    } finally {
+      view.unmount();
+    }
+  });
+
   it("sends nothing without a connection (an older backend's ready {})", () => {
     const t = env();
     const r = new PresenceReporter(t.env);

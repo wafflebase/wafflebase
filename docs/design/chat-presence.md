@@ -797,7 +797,7 @@ people, and a second list of the same presence would compete with it.
 ┌ ProfileCard ─────────────────────┐
 │ (M) Minji        ● Active         │
 │     minji@team.dev                │
-│ In · ▦ Q4 budget               ↗  │  ← the whole row is a <Link>
+│ In · ▦ Q4 budget               ›  │  ← the whole row is a <Link>
 │ [Message]                         │
 └───────────────────────────────────┘
 ```
@@ -810,20 +810,29 @@ people, and a second list of the same presence would compete with it.
 
   | Where the person is | Row |
   | --- | --- |
-  | A live document of this workspace | `In · {type icon} {title} ↗`, a link |
-  | The document the viewer is on | `In this document`, not a link |
+  | A live document of this workspace | `In · {type icon} {title} ›`, a link; the full title on hover |
+  | The document the viewer is on | `In · {type icon} This document`, not a link |
   | A list, Chat or settings | `Not in a document`, muted |
   | Another workspace's document, or one in the trash | `In a document you can't open`, no title |
   | Hidden by their setting, offline, a bot, or the viewer | No row |
 
 - **Several tabs.** One live connection speaks for the person: active
-  before away, then a connection on a document, then the most recent
-  heartbeat.
-- **Live.** While the card is open the row follows the person: a
-  connection whose document changes publishes `{t:'loc',u}`, routed like
-  `prs`, and the stream's `location` event makes the card refetch. The
-  frame carries no document, so nothing about a document reaches anyone
-  the endpoint would not tell.
+  before away, then one on a document this workspace can open, then one on
+  any document, then the one whose document or state changed last
+  (`movedAt`; a heartbeat does not move it, so two alike tabs do not
+  trade places every 45 s).
+- **Live.** While the card is open the row follows the person. Any write
+  that changes what the answer is computed from (a row's state or
+  document, a tab opening or closing, the setting) publishes
+  `{t:'loc',u}`, routed like `prs`, and the stream's `location` event
+  makes the card refetch. The frame carries no document, so nothing about
+  a document reaches anyone the endpoint would not tell. A rename or a
+  trash while the card is open is not announced; the next open refetches.
+- **A route change is a report.** A tab reports at once when it moves to
+  another document, so the per-person presence throttle is 60 a minute,
+  not 30. A backend from before this feature refuses `documentId` (strict
+  validation, 400); the client then drops the field for the session, so a
+  frontend deployed ahead of its backend keeps presence working.
 - **Privacy.** "Show which document I'm in" in the account menu, beside
   "Set yourself away", on by default. A workspace member can already see
   who is in a document from its own avatars, so on by default shows little
@@ -868,6 +877,11 @@ people, and a second list of the same presence would compete with it.
   paying attention" truthfully and takes the person out of `@here`.
 - **Typing** is visible to channel members only, and only while it
   happens. Nothing is stored.
+- **Which document** a person is in is shown on their card to members of
+  the workspace that document belongs to, with its title, and as "a
+  document you can't open" to everyone else who shares a workspace with
+  them. The person can turn it off ("Show which document I'm in"); off,
+  no document is stored. See [Where a person is](#where-a-person-is).
 - **Workspace-wide off switch.** A self-hosted deployment that does not
   want presence is an open question, not v1
   ([Open Questions](#open-questions)).

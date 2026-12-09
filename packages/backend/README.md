@@ -1087,9 +1087,11 @@ one they are not in, any channel once they leave the workspace — answers
 | `GET` | `/chat/emoji/recent` | The caller's recently used emoji for the picker |
 | `POST` | `/workspaces/:wid/chat/channels/:cid/typing` | Relay a typing signal to the channel's connected members; stored nowhere ([`chat-presence.md`](../../docs/design/chat-presence.md)) |
 | `GET` | `/workspaces/:wid/chat/presence` | Active/away state of the workspace's members |
-| `PUT` | `/chat/presence` | Heartbeat for this connection's `ChatPresence` row |
+| `PUT` | `/chat/presence` | Heartbeat for this connection's `ChatPresence` row: `{ connectionId, state, documentId? }`, the document the tab shows |
 | `GET` / `PUT` | `/chat/presence/away` | Read or set **Set yourself away** |
-| `GET` | `/chat/stream` | Per-user SSE across every workspace: `ready`, `message`, `update`, `channel`, `reaction`, `typing`, `presence`, `ping` |
+| `GET` / `PUT` | `/chat/presence/show-document` | Read or set **Show which document I'm in** (`{ show }`) |
+| `GET` | `/workspaces/:wid/chat/presence/:userId/location` | Where a member is: `{ location: { kind: 'document', id, type, title } \| { kind: 'restricted' } \| { kind: 'none' } \| null }`; a title only for a live document of `:wid` ([`chat-presence.md`](../../docs/design/chat-presence.md#where-a-person-is)) |
+| `GET` | `/chat/stream` | Per-user SSE across every workspace: `ready`, `message`, `update`, `channel`, `reaction`, `typing`, `presence`, `location`, `ping` |
 
 A post allocates the channel's next `seq` under its row lock inside the
 insert transaction, so a channel's order is total and gap-free, and

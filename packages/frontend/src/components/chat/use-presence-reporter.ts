@@ -83,6 +83,11 @@ export class PresenceReporter {
     this.report();
   }
 
+  /** Report now, not at the next heartbeat. */
+  reportNow(): void {
+    this.report();
+  }
+
   /** `pointerdown`, `keydown`, `wheel`, `touchstart`, sampled. */
   input(): void {
     const now = this.env.now();
@@ -189,6 +194,14 @@ export function reportedPresence(): PresenceState {
 /** The stream's `ready` named this connection (or none, an older backend). */
 export function setPresenceConnection(connectionId: string | null): void {
   reporter?.setConnection(connectionId);
+}
+
+/**
+ * Report this tab's state and document now: turning "Show which document
+ * I'm in" back on stores no document until a tab reports one.
+ */
+export function reportPresenceNow(): void {
+  reporter?.reportNow();
 }
 
 /**

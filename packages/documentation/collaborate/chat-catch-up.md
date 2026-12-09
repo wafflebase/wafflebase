@@ -55,7 +55,9 @@ Opening the link scrolls to the message and highlights it. A link to a thread re
 
 A green dot next to a person means they're active. A hollow ring means away. No mark means offline. You show as away after 10 minutes without using Wafflebase, or 2 minutes after you switch to another tab or app.
 
-The **Online** section in the sidebar lists who in the workspace has Wafflebase open: active people first, then away. Select **Offline** under it to see everyone else. Select a name to see their card, then **Message** to start a direct message. In a document, the conversation opens in the chat panel beside it.
+The **Online** section in the sidebar lists who in the workspace has Wafflebase open: active people first, then away. Select **Offline** under it to see everyone else. Select a name to see their card, then **Message** to start a direct message. In a document, the conversation opens in the chat panel beside it. The card also shows which document the person is in; select it to open that document. A document you can't open shows without its title.
+
+To keep others from seeing which document you're in, open your account menu and turn off **Show which document I'm in**.
 
 To show as away on purpose, open your account menu at the bottom of the sidebar and select **Set yourself away**. It stays until you select **Set yourself active**. While you're away, `@here` doesn't notify you.
 

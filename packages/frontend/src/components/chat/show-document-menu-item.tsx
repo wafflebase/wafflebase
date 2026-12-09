@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { fetchShowDocument, setShowDocument } from "@/api/chat-live";
 import { userFacingError } from "@/api/http-error";
 import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu";
+import { reportPresenceNow } from "./use-presence-reporter";
 
 const SHOW_DOCUMENT_KEY = ["chat", "presence", "show-document"] as const;
 
@@ -30,7 +31,12 @@ export function ShowDocumentMenuItem() {
       queryClient.setQueryData(SHOW_DOCUMENT_KEY, next);
       return { previous };
     },
-    onSuccess: (next) => queryClient.setQueryData(SHOW_DOCUMENT_KEY, next),
+    onSuccess: (next) => {
+      queryClient.setQueryData(SHOW_DOCUMENT_KEY, next);
+      // Back on: this tab's document is stored with its next report, so
+      // send one now rather than within a heartbeat.
+      if (next) reportPresenceNow();
+    },
     onError: (err, _next, context) => {
       queryClient.setQueryData(SHOW_DOCUMENT_KEY, context?.previous);
       toast.error(userFacingError(err, "Couldn't change your setting."));

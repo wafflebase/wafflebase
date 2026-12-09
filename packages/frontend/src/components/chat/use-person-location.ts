@@ -46,5 +46,8 @@ export function usePersonLocation(
     queryFn: () => fetchLocation(workspaceId, userId),
     enabled,
     staleTime: 0,
+    // Dropped once the card closes: reopening must not paint where the
+    // person was before the refetch says where they are.
+    gcTime: 0,
   }).data;
 }
