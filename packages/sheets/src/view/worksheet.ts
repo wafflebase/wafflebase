@@ -5365,7 +5365,7 @@ export class Worksheet {
       {
         match: (event) => keyEquals(event, 'Enter'),
         run: async (event) => {
-          event.preventDefault();
+          this.preventCommitKeyDefault(event, source);
           const committed = await this.finishEditing();
 
           if (source === 'formulaBar') {
@@ -5428,7 +5428,7 @@ export class Worksheet {
           !this.cellInput.hasFormula() &&
           !this.editMode,
         run: async (event) => {
-          event.preventDefault();
+          this.preventCommitKeyDefault(event, source);
           const committed = await this.finishEditing();
           if (committed) {
             moveByArrow(event);
@@ -5458,6 +5458,25 @@ export class Worksheet {
     if (!handled && source === 'formulaBar' && !this.cellInput.isShown()) {
       this.showCellInput(true, true);
     }
+  }
+
+  /**
+   * `preventCommitKeyDefault` swallows a key that commits the editor, unless
+   * the cell input's IME must see that key itself to close its open syllable
+   * (see `CellInput.imeNeedsCommitKey`). There the key goes through, and what
+   * the IME inserts for an Enter is cancelled instead.
+   */
+  private preventCommitKeyDefault(
+    event: KeyboardEvent,
+    source: EditorInputSource,
+  ): void {
+    if (source === 'cellInput' && this.cellInput.imeNeedsCommitKey()) {
+      if (keyEquals(event, 'Enter')) {
+        this.cellInput.suppressEnterInput();
+      }
+      return;
+    }
+    event.preventDefault();
   }
 
   private handleAutocompleteKeydown(

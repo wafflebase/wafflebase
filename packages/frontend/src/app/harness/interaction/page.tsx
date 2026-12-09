@@ -372,6 +372,11 @@ export default function InteractionHarnessPage() {
           theme: "light",
           store,
         });
+        if (!mounted) {
+          // Not `host.innerHTML = ""`: the remounted effect already owns host.
+          spreadsheet.cleanup();
+          return;
+        }
         await spreadsheet.focusCell({ r: 1, c: 1 });
         tagSheetInternals(host);
         bridge = attachBridge(host, spreadsheet, store);

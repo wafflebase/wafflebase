@@ -16,6 +16,17 @@ import {
   CellLineHeight,
 } from './layout';
 
+// Hangul jamo, compatibility jamo and precomposed syllables.
+/**
+ * How long an Enter left to the IME may take to answer. The simulator and
+ * macOS Safari answered within 8–20 ms; past this the suppression lapses,
+ * so an answer that never comes (an unfocused re-primed input) cannot
+ * swallow later input.
+ */
+export const EnterAnswerWindowMs = 100;
+
+const HangulPattern = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]/;
+
 export class CellInput {
   private container: HTMLDivElement;
   private input: HTMLDivElement;
@@ -28,9 +39,15 @@ export class CellInput {
   private maxHeight: number = Infinity;
   private composing: boolean = false;
   private primed: boolean = false;
+  private uncomposedHangul: boolean = false;
+  private enterInputSuppressed: boolean = false;
+  private enterInputTimer?: ReturnType<typeof setTimeout>;
+  private pasting: boolean = false;
   private boundHandleCompositionStart: () => void;
   private boundHandleCompositionEnd: () => void;
   private boundHandlePaste: (e: ClipboardEvent) => void;
+  private boundHandleBeforeInput: (e: InputEvent) => void;
+  private boundHandleKeyDown: () => void;
   private onPrimedActivate?: () => void;
 
   constructor(theme: Theme = 'light') {
@@ -80,6 +97,8 @@ export class CellInput {
     this.boundHandleCompositionStart = this.handleCompositionStart.bind(this);
     this.boundHandleCompositionEnd = this.handleCompositionEnd.bind(this);
     this.boundHandlePaste = this.handlePaste.bind(this);
+    this.boundHandleBeforeInput = this.handleBeforeInput.bind(this);
+    this.boundHandleKeyDown = this.handleKeyDown.bind(this);
     this.input.addEventListener('input', this.boundHandleInput);
     this.input.addEventListener(
       'compositionstart',
@@ -87,6 +106,8 @@ export class CellInput {
     );
     this.input.addEventListener('compositionend', this.boundHandleCompositionEnd);
     this.input.addEventListener('paste', this.boundHandlePaste);
+    this.input.addEventListener('beforeinput', this.boundHandleBeforeInput);
+    this.input.addEventListener('keydown', this.boundHandleKeyDown);
   }
 
   public cleanup(): void {
@@ -97,6 +118,9 @@ export class CellInput {
     );
     this.input.removeEventListener('compositionend', this.boundHandleCompositionEnd);
     this.input.removeEventListener('paste', this.boundHandlePaste);
+    this.input.removeEventListener('beforeinput', this.boundHandleBeforeInput);
+    this.input.removeEventListener('keydown', this.boundHandleKeyDown);
+    clearTimeout(this.enterInputTimer);
     this.container.remove();
   }
 
@@ -120,6 +144,10 @@ export class CellInput {
     placeCaretAtEnd: boolean = true,
   ): void {
     this.primed = false;
+    this.uncomposedHangul = false;
+    // A new edit: an Enter answer that never arrived (the input was not
+    // refocused) must not cancel this edit's input.
+    this.enterInputSuppressed = false;
     this.applyEditingAppearance();
     this.updateFrame(
       left,
@@ -154,6 +182,7 @@ export class CellInput {
     preventFocus?: boolean,
   ): void {
     this.primed = true;
+    this.uncomposedHangul = false;
     this.updateFrame(
       left,
       top,
@@ -173,6 +202,7 @@ export class CellInput {
 
   public hide(): void {
     this.primed = false;
+    this.uncomposedHangul = false;
     this.applyEditingAppearance();
     this.container.style.left = '-1000px';
     this.container.style.pointerEvents = 'none';
@@ -195,6 +225,36 @@ export class CellInput {
 
   public isPrimed(): boolean {
     return this.primed;
+  }
+
+  /**
+   * `imeNeedsCommitKey` returns whether this edit is typed by an IME that
+   * closes its open syllable only on a commit key it sees itself: Hangul that
+   * arrives as plain `insertText` with no composition events, as the iOS
+   * hardware keyboard sends it. That IME keeps the syllable outside the DOM,
+   * so swallowing Enter leaves it open and the next cell's first key composes
+   * onto it. macOS Safari sends Hangul the same way but closes the syllable
+   * before the page sees the key, so letting the key through is harmless
+   * there. Composition-based IMEs (Chrome, Windows) never match.
+   */
+  public imeNeedsCommitKey(): boolean {
+    return this.uncomposedHangul;
+  }
+
+  /**
+   * `suppressEnterInput` cancels what the IME inserts for an Enter it was
+   * left: anything it flushes, through the line break that ends its answer.
+   * The cell was committed from the DOM before any of it arrives. It also
+   * ends at the next key (this input's own keydown listener runs before the
+   * worksheet's document-level one re-arms it), at the next `show()`, and
+   * after `EnterAnswerWindowMs`.
+   */
+  public suppressEnterInput(): void {
+    this.enterInputSuppressed = true;
+    clearTimeout(this.enterInputTimer);
+    this.enterInputTimer = setTimeout(() => {
+      this.enterInputSuppressed = false;
+    }, EnterAnswerWindowMs);
   }
 
   public setOnPrimedActivate(callback: () => void): void {
@@ -277,6 +337,33 @@ export class CellInput {
     this.adjustSize();
   }
 
+  private handleBeforeInput(e: InputEvent): void {
+    if (this.enterInputSuppressed) {
+      e.preventDefault();
+      if (
+        e.inputType === 'insertParagraph' ||
+        e.inputType === 'insertLineBreak'
+      ) {
+        this.enterInputSuppressed = false;
+      }
+      return;
+    }
+    if (
+      e.inputType === 'insertText' &&
+      !this.pasting &&
+      !this.composing &&
+      !e.isComposing &&
+      HangulPattern.test(e.data ?? '')
+    ) {
+      this.uncomposedHangul = true;
+    }
+  }
+
+  private handleKeyDown(): void {
+    // The IME answers an Enter before the next key goes down.
+    this.enterInputSuppressed = false;
+  }
+
   private handleCompositionStart(): void {
     this.activatePrimedInput();
     this.composing = true;
@@ -285,7 +372,13 @@ export class CellInput {
   private handlePaste(e: ClipboardEvent): void {
     e.preventDefault();
     const text = e.clipboardData?.getData('text/plain') ?? '';
-    document.execCommand('insertText', false, text);
+    // WebKit fires `beforeinput` for this; pasted Hangul is not IME input.
+    this.pasting = true;
+    try {
+      document.execCommand('insertText', false, text);
+    } finally {
+      this.pasting = false;
+    }
   }
 
   private handleCompositionEnd(): void {

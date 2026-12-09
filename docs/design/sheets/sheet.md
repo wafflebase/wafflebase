@@ -724,6 +724,21 @@ focused editor and promotes the primed editor into visible editing mode.
 While composition is active, keyup-driven formula-bar/autocomplete sync is
 skipped to avoid interrupting IME state.
 
+iOS Hangul (hardware and on-screen keyboards, Safari and the Tauri iOS
+WKWebView) sends no composition events: it rewrites the open syllable with
+`deleteContentBackward` + `insertText` and keeps that syllable in UIKit, where
+neither clearing the DOM nor refocusing, replacing the node or toggling
+`inputmode` resets it. Only a commit key the IME sees itself closes it, so a
+swallowed Enter made the next cell's first key compose onto the last cell's
+final syllable (`한국어` ⏎ `가나` stored `어가나`). `CellInput` therefore
+records whether an edit received Hangul as plain `insertText`
+(`imeNeedsCommitKey`), and for such an edit the editor keymap lets Enter and
+the plain-arrow commit keep their default; what the IME then inserts for
+that Enter, through its line break, is cancelled (`suppressEnterInput`). Every other edit keeps
+swallowing the key. Tab is still swallowed in that case and still leaks: the
+IME treats it as focus navigation, not a commit, so letting it through moves
+focus without closing the syllable.
+
 In-cell newline accepts both `Alt+Enter` (Excel/Sheets cross-platform) and
 `Cmd+Enter` / `Ctrl+Enter`. The mod-key alternative exists so macOS Korean-
 IME users can insert a newline without `Option`, which the system reserves

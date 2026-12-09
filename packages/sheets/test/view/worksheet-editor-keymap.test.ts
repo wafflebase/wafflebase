@@ -18,6 +18,7 @@ type EditorContext = {
   editMode: boolean;
   takeTabReturn: ReturnType<typeof vi.fn>;
   recordTabMove: ReturnType<typeof vi.fn>;
+  preventCommitKeyDefault: unknown;
   sheet: {
     move: ReturnType<typeof vi.fn>;
     moveInRange: ReturnType<typeof vi.fn>;
@@ -29,6 +30,8 @@ type EditorContext = {
     getInput: ReturnType<typeof vi.fn>;
     hasFormula: ReturnType<typeof vi.fn>;
     isShown: ReturnType<typeof vi.fn>;
+    imeNeedsCommitKey: ReturnType<typeof vi.fn>;
+    suppressEnterInput: ReturnType<typeof vi.fn>;
   };
 };
 
@@ -61,6 +64,9 @@ const createContext = (): EditorContext => {
     editMode: false,
     takeTabReturn: vi.fn().mockReturnValue(null),
     recordTabMove: vi.fn(),
+    preventCommitKeyDefault: (
+      Worksheet.prototype as unknown as { preventCommitKeyDefault: unknown }
+    ).preventCommitKeyDefault,
     sheet: {
       move: vi.fn(),
       moveInRange: vi.fn(),
@@ -72,6 +78,8 @@ const createContext = (): EditorContext => {
       getInput: vi.fn().mockReturnValue(cellInput),
       hasFormula: vi.fn().mockReturnValue(false),
       isShown: vi.fn().mockReturnValue(true),
+      imeNeedsCommitKey: vi.fn().mockReturnValue(false),
+      suppressEnterInput: vi.fn(),
     },
   };
 };
@@ -180,6 +188,33 @@ describe('Worksheet editor keymap', () => {
     expect(ctx.render).toHaveBeenCalledTimes(1);
     expect(ctx.scrollIntoView).toHaveBeenCalledTimes(1);
     expect(ctx.primeCellInputForSelection).toHaveBeenCalledTimes(1);
+    expect(preventDefault).toHaveBeenCalled();
+  });
+
+  it('leaves Enter and arrows to an IME that must see the commit key', async () => {
+    for (const key of ['Enter', 'ArrowDown']) {
+      const ctx = createContext();
+      ctx.cellInput.imeNeedsCommitKey.mockReturnValue(true);
+      const { event, preventDefault } = createEvent(key);
+
+      await handleEditorKeydown.call(ctx, event, 'cellInput');
+
+      expect(ctx.finishEditing).toHaveBeenCalledTimes(1);
+      expect(preventDefault).not.toHaveBeenCalled();
+      expect(ctx.cellInput.suppressEnterInput).toHaveBeenCalledTimes(
+        key === 'Enter' ? 1 : 0,
+      );
+    }
+  });
+
+  it('still swallows Tab, which the IME does not commit on', async () => {
+    const ctx = createContext();
+    ctx.cellInput.imeNeedsCommitKey.mockReturnValue(true);
+    Object.assign(ctx.sheet, { getActiveCell: () => ({ r: 1, c: 1 }) });
+    const { event, preventDefault } = createEvent('Tab');
+
+    await handleEditorKeydown.call(ctx, event, 'cellInput');
+
     expect(preventDefault).toHaveBeenCalled();
   });
 });
