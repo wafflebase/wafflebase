@@ -37,10 +37,11 @@ describe('chatStream', () => {
       ]);
     });
 
-    it('maps typ to typing and prs to presence, ids only', () => {
+    it('maps typ to typing, prs to presence and loc to location, ids only', () => {
       const h = harness();
       h.hub.next({ t: 'typ', c: 'c1', w: 'w1', u: 4, r: null });
       h.hub.next({ t: 'prs', u: 4, s: 'away' });
+      h.hub.next({ t: 'loc', u: 4, w: ['w1'] });
       expect(h.seen.slice(1)).toEqual([
         {
           type: 'typing',
@@ -52,6 +53,7 @@ describe('chatStream', () => {
           },
         },
         { type: 'presence', data: { userId: 4, state: 'away' } },
+        { type: 'location', data: { userId: 4 } },
       ]);
     });
   });

@@ -42,6 +42,13 @@ export function parsePayload(
   if (o.t === 'probe' && typeof o.id === 'string') return { probe: o.id };
   // The kinds without a channel come before the `c` check below.
   if (o.t === 'prs') return parsePresence(o);
+  if (o.t === 'loc') {
+    return isUserId(o.u) &&
+      Array.isArray(o.w) &&
+      o.w.every((w) => typeof w === 'string')
+      ? { t: 'loc', u: o.u, w: o.w }
+      : null;
+  }
   if (typeof o.c !== 'string') return null;
   if (o.t === 'mem') return { t: 'mem', c: o.c };
   if (
@@ -104,6 +111,19 @@ export function presencePayload(
   state: PresenceAggregate,
 ): string {
   const event: ChatBusEvent = { t: 'prs', u: userId, s: state };
+  return JSON.stringify(event);
+}
+
+/**
+ * The `loc` payload: a person's location changed in these workspaces. Sent
+ * by `ChatPresenceService` inside the transaction that changed it, so it is
+ * never sent for a write that rolled back.
+ */
+export function locationPayload(
+  userId: number,
+  workspaceIds: string[],
+): string {
+  const event: ChatBusEvent = { t: 'loc', u: userId, w: workspaceIds };
   return JSON.stringify(event);
 }
 

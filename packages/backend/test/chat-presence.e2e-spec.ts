@@ -8,7 +8,10 @@ import { AppModule } from 'src/app.module';
 import { ChatBus } from 'src/chat/chat-bus';
 import { ChatHub } from 'src/chat/chat-hub';
 import { ChatMessageService } from 'src/chat/chat-message.service';
-import { ChatPresenceService } from 'src/chat/chat-presence.service';
+import {
+  ChatPresenceService,
+  LOC_WORKSPACES_PER_FRAME,
+} from 'src/chat/chat-presence.service';
 import { ChatHubEvent } from 'src/chat/chat.types';
 import { PrismaService } from 'src/database/prisma.service';
 import { NotificationBus } from 'src/notification/notification-bus';
@@ -503,6 +506,295 @@ describeDb('Chat presence integration', () => {
         .send({ away: true })
         .expect(200, { away: true });
       await as(owner).get('/chat/presence/away').expect(200, { away: true });
+    });
+  });
+
+  describe('location', () => {
+    const conn = (n: number) => `00000000-0000-4000-8000-00000000010${n}`;
+
+    async function doc(workspaceId: string, title = 'Q4 plan') {
+      return prisma.document.create({
+        data: { workspaceId, title, type: 'doc' },
+      });
+    }
+
+    function locationOf(viewer: TestUser, workspaceId: string, userId: number) {
+      return as(viewer)
+        .get(`${base(workspaceId)}/presence/${userId}/location`)
+        .expect(200)
+        .then((res) => (res.body as { location: unknown }).location);
+    }
+
+    it('names a live document of the workspace, else none', async () => {
+      const { owner, members, workspace } = await team(1);
+      const d = await doc(workspace.id);
+      await presence.connect(owner.id, conn(1), 'active');
+      expect(await locationOf(members[0], workspace.id, owner.id)).toEqual({
+        kind: 'none',
+      });
+      await as(owner)
+        .put('/chat/presence')
+        .send({ connectionId: conn(1), state: 'active', documentId: d.id })
+        .expect(204);
+      expect(await locationOf(members[0], workspace.id, owner.id)).toEqual({
+        kind: 'document',
+        id: d.id,
+        type: 'doc',
+        title: 'Q4 plan',
+      });
+      // Away does not hide it.
+      await presence.setAway(owner.id, true);
+      await presence.report(owner.id, conn(1), 'away', d.id);
+      expect(await locationOf(members[0], workspace.id, owner.id)).toEqual(
+        expect.objectContaining({ kind: 'document', id: d.id }),
+      );
+    });
+
+    it('is restricted for another workspace’s, a trashed or a missing document', async () => {
+      const { owner, members, workspace } = await team(1);
+      const elsewhere = await createWorkspace(prisma, owner.id);
+      const foreign = await doc(elsewhere.id, 'Secret');
+      const trashed = await doc(workspace.id, 'Old');
+      await prisma.document.update({
+        where: { id: trashed.id },
+        data: { deletedAt: new Date() },
+      });
+      await presence.connect(owner.id, conn(1), 'active');
+      for (const id of [foreign.id, trashed.id, 'no-such-document']) {
+        await presence.report(owner.id, conn(1), 'active', id);
+        expect(await locationOf(members[0], workspace.id, owner.id)).toEqual({
+          kind: 'restricted',
+        });
+      }
+    });
+
+    it('picks an active tab, then one on a document, then the last moved', async () => {
+      const { owner, members, workspace } = await team(1);
+      const [a, b] = [
+        await doc(workspace.id, 'A'),
+        await doc(workspace.id, 'B'),
+      ];
+      await presence.connect(owner.id, conn(1), 'away');
+      await presence.report(owner.id, conn(1), 'away', a.id);
+      await presence.connect(owner.id, conn(2), 'active');
+      // The active tab wins although it shows no document.
+      expect(await locationOf(members[0], workspace.id, owner.id)).toEqual({
+        kind: 'none',
+      });
+      await presence.report(owner.id, conn(2), 'away');
+      // Both away: the one on a document wins.
+      expect(await locationOf(members[0], workspace.id, owner.id)).toEqual(
+        expect.objectContaining({ id: a.id }),
+      );
+      await presence.report(owner.id, conn(2), 'away', b.id);
+      // Both away on a document: the one that moved last wins, and a later
+      // heartbeat from the other does not take it back.
+      expect(await locationOf(members[0], workspace.id, owner.id)).toEqual(
+        expect.objectContaining({ id: b.id }),
+      );
+      await presence.report(owner.id, conn(1), 'away', a.id);
+      expect(await locationOf(members[0], workspace.id, owner.id)).toEqual(
+        expect.objectContaining({ id: b.id }),
+      );
+    });
+
+    it('prefers a document the workspace can open over one it cannot', async () => {
+      const { owner, members, workspace } = await team(1);
+      const elsewhere = await createWorkspace(prisma, owner.id);
+      const foreign = await doc(elsewhere.id, 'Secret');
+      const here = await doc(workspace.id, 'Here');
+      await presence.connect(owner.id, conn(1), 'active');
+      await presence.report(owner.id, conn(1), 'active', here.id);
+      await presence.connect(owner.id, conn(2), 'active');
+      await presence.report(owner.id, conn(2), 'active', foreign.id);
+      expect(await locationOf(members[0], workspace.id, owner.id)).toEqual(
+        expect.objectContaining({ id: here.id }),
+      );
+    });
+
+    it('is null for an offline person, a non-member, or one who hides it', async () => {
+      const { owner, members, workspace } = await team(1);
+      const outsider = await createUser();
+      const d = await doc(workspace.id);
+      expect(await locationOf(members[0], workspace.id, owner.id)).toBeNull();
+      await presence.connect(outsider.id, conn(9), 'active');
+      expect(
+        await locationOf(members[0], workspace.id, outsider.id),
+      ).toBeNull();
+      await presence.connect(owner.id, conn(1), 'active');
+      await presence.report(owner.id, conn(1), 'active', d.id);
+      await as(owner)
+        .put('/chat/presence/show-document')
+        .send({ show: false })
+        .expect(200, { show: false });
+      expect(await locationOf(members[0], workspace.id, owner.id)).toBeNull();
+      // A non-member caller gets the snapshot's 404.
+      await as(outsider)
+        .get(`${base(workspace.id)}/presence/${owner.id}/location`)
+        .expect(404);
+    });
+
+    it('hiding clears every row; reports store null until shown again', async () => {
+      const { owner, workspace } = await team(0);
+      const d = await doc(workspace.id);
+      await presence.connect(owner.id, conn(1), 'active');
+      await presence.connect(owner.id, conn(2), 'active');
+      await presence.report(owner.id, conn(1), 'active', d.id);
+      await presence.report(owner.id, conn(2), 'active', d.id);
+      await presence.setShowDocument(owner.id, false);
+      const rows = () =>
+        prisma.chatPresence.findMany({
+          where: { userId: owner.id },
+          select: { documentId: true },
+        });
+      expect(await rows()).toEqual([
+        { documentId: null },
+        { documentId: null },
+      ]);
+      await presence.report(owner.id, conn(1), 'active', d.id);
+      expect(await rows()).toEqual([
+        { documentId: null },
+        { documentId: null },
+      ]);
+      await as(owner)
+        .get('/chat/presence/show-document')
+        .expect(200, { show: false });
+      await presence.setShowDocument(owner.id, true);
+      await presence.report(owner.id, conn(1), 'active', d.id);
+      expect(
+        await prisma.chatPresence.findUniqueOrThrow({
+          where: { connectionId: conn(1) },
+        }),
+      ).toMatchObject({ documentId: d.id });
+    });
+
+    it('sends loc when the answer can change, never on a plain heartbeat', async () => {
+      const { owner, members, workspace } = await team(1);
+      const d = await doc(workspace.id);
+      const settle = () => new Promise((r) => setTimeout(r, 500));
+      await connectSeen(owner.id, members[0].id, conn(1));
+      // The connect's own loc lands before the count starts.
+      await settle();
+      const collected: ChatHubEvent[] = [];
+      const sub = hubB
+        .subscribe(members[0].id)
+        .pipe(filter((e) => e.t === 'loc'))
+        .subscribe((e) => collected.push(e));
+
+      await presence.report(owner.id, conn(1), 'active', d.id);
+      await settle();
+      expect(collected).toEqual([{ t: 'loc', u: owner.id, w: [workspace.id] }]);
+
+      // Unchanged state and document: the fast path, silent.
+      await presence.report(owner.id, conn(1), 'active', d.id);
+      await settle();
+      expect(collected).toHaveLength(1);
+      // A state change that leaves the answer as it was: silent too.
+      await presence.report(owner.id, conn(1), 'away', d.id);
+      await settle();
+      expect(collected).toHaveLength(1);
+
+      await presence.setShowDocument(owner.id, false);
+      await settle();
+      expect(collected).toHaveLength(2);
+
+      await presence.setShowDocument(owner.id, true);
+      await presence.report(owner.id, conn(1), 'away', d.id);
+      await settle();
+      collected.length = 0;
+      await presence.disconnect(owner.id, conn(1));
+      await settle();
+      sub.unsubscribe();
+      expect(collected).toEqual([{ t: 'loc', u: owner.id, w: [workspace.id] }]);
+    });
+
+    it('sends loc when a tab without a document leaves and another speaks', async () => {
+      const { owner, members, workspace } = await team(1);
+      const d = await doc(workspace.id);
+      await presence.connect(owner.id, conn(1), 'away');
+      await presence.report(owner.id, conn(1), 'away', d.id);
+      await presence.connect(owner.id, conn(2), 'active');
+      // The active tab without a document speaks: none.
+      expect(await locationOf(members[0], workspace.id, owner.id)).toEqual({
+        kind: 'none',
+      });
+      const collected: ChatHubEvent[] = [];
+      const sub = hubB
+        .subscribe(members[0].id)
+        .pipe(filter((e) => e.t === 'loc'))
+        .subscribe((e) => collected.push(e));
+      await presence.disconnect(owner.id, conn(2));
+      await new Promise((r) => setTimeout(r, 500));
+      sub.unsubscribe();
+      expect(collected).toEqual([{ t: 'loc', u: owner.id, w: [workspace.id] }]);
+      expect(await locationOf(members[0], workspace.id, owner.id)).toEqual(
+        expect.objectContaining({ id: d.id }),
+      );
+    });
+
+    it('tells no one outside a workspace about moves within it', async () => {
+      const { owner, members, workspace } = await team(1);
+      const elsewhere = await createWorkspace(prisma, owner.id);
+      const [x, y] = [
+        await doc(elsewhere.id, 'X'),
+        await doc(elsewhere.id, 'Y'),
+      ];
+      await presence.connect(owner.id, conn(1), 'active');
+      await presence.report(owner.id, conn(1), 'active', x.id);
+      await new Promise((r) => setTimeout(r, 500));
+      const collected: ChatHubEvent[] = [];
+      const sub = hubB
+        .subscribe(members[0].id)
+        .pipe(filter((e) => e.t === 'loc'))
+        .subscribe((e) => collected.push(e));
+      // Restricted before and after for the shared workspace: silent there.
+      await presence.report(owner.id, conn(1), 'active', y.id);
+      await new Promise((r) => setTimeout(r, 500));
+      sub.unsubscribe();
+      expect(collected).toEqual([]);
+      expect(await locationOf(members[0], workspace.id, owner.id)).toEqual({
+        kind: 'restricted',
+      });
+    });
+
+    it('splits loc across frames for a person in many workspaces', async () => {
+      const { owner, workspace } = await team(1);
+      for (let i = 0; i < LOC_WORKSPACES_PER_FRAME; i++) {
+        await createWorkspace(prisma, owner.id);
+      }
+      await presence.connect(owner.id, conn(1), 'active');
+      await new Promise((r) => setTimeout(r, 500));
+      const collected: ChatHubEvent[] = [];
+      const sub = hubB
+        .subscribe(owner.id)
+        .pipe(filter((e) => e.t === 'loc'))
+        .subscribe((e) => collected.push(e));
+      // Leaving the connection changes the answer in every workspace.
+      await presence.disconnect(owner.id, conn(1));
+      await new Promise((r) => setTimeout(r, 800));
+      sub.unsubscribe();
+      expect(collected).toHaveLength(2);
+      const named = collected.flatMap((e) => (e.t === 'loc' ? e.w : []));
+      expect(new Set(named).size).toBe(LOC_WORKSPACES_PER_FRAME + 1);
+      expect(named).toContain(workspace.id);
+    });
+
+    it('sweeps an expired row on a document with one loc', async () => {
+      const { owner, members, workspace } = await team(1);
+      const d = await doc(workspace.id);
+      await presence.connect(owner.id, conn(1), 'active');
+      await presence.report(owner.id, conn(1), 'active', d.id);
+      await prisma.$executeRaw`
+        UPDATE "ChatPresence" SET "seenAt" = "seenAt" - interval '10 minutes'`;
+      const collected: ChatHubEvent[] = [];
+      const sub = hubB
+        .subscribe(members[0].id)
+        .pipe(filter((e) => e.t === 'loc'))
+        .subscribe((e) => collected.push(e));
+      await Promise.all([presence.sweep(), presenceB.sweep()]);
+      await new Promise((r) => setTimeout(r, 800));
+      sub.unsubscribe();
+      expect(collected).toEqual([{ t: 'loc', u: owner.id, w: [workspace.id] }]);
     });
   });
 

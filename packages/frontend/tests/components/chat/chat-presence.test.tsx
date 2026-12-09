@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { MemoryRouter, useNavigate } from "react-router-dom";
 import type { ChannelSummary } from "@/api/chat";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -33,6 +34,9 @@ import {
   HIDDEN_GRACE_MS,
   IDLE_MS,
   PresenceReporter,
+  documentIdOfPath,
+  setPresenceConnection,
+  usePresenceReporter,
   type ReporterEnv,
 } from "@/components/chat/use-presence-reporter";
 import {
@@ -53,11 +57,13 @@ import {
 import { throwIfBroadcastLimited } from "@/api/chat-live";
 
 const fetchPresenceSpy = vi.fn();
+const putPresenceSpy = vi.fn();
 vi.mock("@/api/chat-live", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/chat-live")>();
   return {
     ...actual,
     fetchPresence: (w: string) => fetchPresenceSpy(w),
+    putPresence: (...args: unknown[]) => putPresenceSpy(...args),
     postTyping: vi.fn().mockResolvedValue(true),
   };
 });
@@ -247,6 +253,11 @@ describe("Composer broadcasts", () => {
 });
 
 describe("PresenceReporter", () => {
+  /** Let an in-flight report settle: reports go one at a time. */
+  async function settle() {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  }
+
   function env(start = 0) {
     let now = start;
     let visible = true;
@@ -288,22 +299,25 @@ describe("PresenceReporter", () => {
     };
   }
 
-  it("goes away only after the hidden grace, and back at once", () => {
+  it("goes away only after the hidden grace, and back at once", async () => {
     const t = env();
     const r = new PresenceReporter(t.env);
     r.setConnection("conn");
-    expect(t.send).toHaveBeenLastCalledWith("conn", "active");
+    await settle();
+    expect(t.send).toHaveBeenLastCalledWith("conn", "active", null);
     t.hide();
     r.visibilityChanged();
     t.advance(HIDDEN_GRACE_MS - 1);
     expect(r.current()).toBe("active");
     t.advance(1);
     expect(r.current()).toBe("away");
-    expect(t.send).toHaveBeenLastCalledWith("conn", "away");
+    await settle();
+    expect(t.send).toHaveBeenLastCalledWith("conn", "away", null);
     t.show();
     r.visibilityChanged();
     expect(r.current()).toBe("active");
-    expect(t.send).toHaveBeenLastCalledWith("conn", "active");
+    await settle();
+    expect(t.send).toHaveBeenLastCalledWith("conn", "active", null);
   });
 
   it("goes away after ten idle minutes while visible; input returns it", () => {
@@ -319,15 +333,131 @@ describe("PresenceReporter", () => {
     const t = env();
     const r = new PresenceReporter(t.env);
     r.setConnection("conn");
+    await settle();
     expect(t.send).toHaveBeenCalledTimes(1);
     t.advance(HEARTBEAT_MS);
+    await settle();
     expect(t.send).toHaveBeenCalledTimes(2);
     t.send.mockResolvedValueOnce(false);
     t.advance(HEARTBEAT_MS);
     await Promise.resolve();
     await Promise.resolve();
     t.advance(HEARTBEAT_MS * 3);
+    await settle();
     expect(t.send).toHaveBeenCalledTimes(3);
+  });
+
+  it("carries the document, reporting a move at once and on each heartbeat", async () => {
+    const t = env();
+    const r = new PresenceReporter(t.env);
+    r.setDocument("doc-1");
+    await settle();
+    expect(t.send).not.toHaveBeenCalled();
+    r.setConnection("conn");
+    await settle();
+    expect(t.send).toHaveBeenLastCalledWith("conn", "active", "doc-1");
+    t.advance(HEARTBEAT_MS / 2);
+    r.setDocument("doc-2");
+    await settle();
+    expect(t.send).toHaveBeenCalledTimes(2);
+    await settle();
+    expect(t.send).toHaveBeenLastCalledWith("conn", "active", "doc-2");
+    r.setDocument("doc-2");
+    await settle();
+    expect(t.send).toHaveBeenCalledTimes(2);
+    // The move restarted the heartbeat.
+    t.advance(HEARTBEAT_MS - 1);
+    await settle();
+    expect(t.send).toHaveBeenCalledTimes(2);
+    t.advance(1);
+    await settle();
+    expect(t.send).toHaveBeenLastCalledWith("conn", "active", "doc-2");
+    r.setDocument(null);
+    await settle();
+    expect(t.send).toHaveBeenLastCalledWith("conn", "active", null);
+  });
+
+  it("sends one report at a time, then the latest", async () => {
+    const t = env();
+    let release: (known: boolean) => void = () => {};
+    t.send.mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => (release = resolve)),
+    );
+    const r = new PresenceReporter(t.env);
+    r.setConnection("conn");
+    r.setDocument("doc-1");
+    r.setDocument("doc-2");
+    await settle();
+    // The first is still in flight: the two moves wait behind it as one.
+    expect(t.send).toHaveBeenCalledTimes(1);
+    release(true);
+    await settle();
+    expect(t.send).toHaveBeenCalledTimes(2);
+    expect(t.send).toHaveBeenLastCalledWith("conn", "active", "doc-2");
+  });
+
+  it("reads the document from every editor and viewer route", () => {
+    const id = "0B6C1F7E-1111-4222-8333-944445555666";
+    for (const letter of ["s", "d", "p", "n", "b", "f"]) {
+      expect(documentIdOfPath(`/${letter}/${id}`)).toBe(id.toLowerCase());
+    }
+    expect(documentIdOfPath("/w/ws1/documents")).toBeNull();
+    expect(documentIdOfPath("/w/ws1/chat/c1")).toBeNull();
+    expect(documentIdOfPath(`/shared/${id}`)).toBeNull();
+  });
+
+  it("reports the route's document when the route changes", async () => {
+    const doc = "0b6c1f7e-1111-4222-8333-944445555666";
+    putPresenceSpy.mockResolvedValue(true);
+    let go: (to: string) => void = () => {};
+    function Host() {
+      usePresenceReporter(true);
+      go = useNavigate();
+      return null;
+    }
+    const view = render(
+      <MemoryRouter initialEntries={["/w/ws1/documents"]}>
+        <Host />
+      </MemoryRouter>,
+    );
+    try {
+      act(() => setPresenceConnection("conn"));
+      await settle();
+      expect(putPresenceSpy).toHaveBeenLastCalledWith("conn", "active", null);
+      act(() => go(`/d/${doc}`));
+      await settle();
+      expect(putPresenceSpy).toHaveBeenLastCalledWith("conn", "active", doc);
+      act(() => go("/w/ws1/chat"));
+      await settle();
+      expect(putPresenceSpy).toHaveBeenLastCalledWith("conn", "active", null);
+    } finally {
+      view.unmount();
+    }
+  });
+
+  it("reports the document of a tab that opens on one", () => {
+    const doc = "0b6c1f7e-1111-4222-8333-944445555666";
+    putPresenceSpy.mockClear();
+    putPresenceSpy.mockResolvedValue(true);
+    function Host() {
+      usePresenceReporter(true);
+      return null;
+    }
+    const view = render(
+      <MemoryRouter initialEntries={[`/s/${doc}`]}>
+        <Host />
+      </MemoryRouter>,
+    );
+    try {
+      // The route is known before the stream names the connection: the
+      // first report already carries the document.
+      expect(putPresenceSpy).not.toHaveBeenCalled();
+      act(() => setPresenceConnection("conn"));
+      expect(putPresenceSpy).toHaveBeenCalledTimes(1);
+      expect(putPresenceSpy).toHaveBeenLastCalledWith("conn", "active", doc);
+    } finally {
+      view.unmount();
+    }
   });
 
   it("sends nothing without a connection (an older backend's ready {})", () => {

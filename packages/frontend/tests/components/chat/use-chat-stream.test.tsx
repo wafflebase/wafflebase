@@ -9,6 +9,10 @@ import {
   setOpenChatChannel,
   useChatStream,
 } from "@/components/chat/use-chat-stream";
+import {
+  parseStreamLocation,
+  personLocationKeys,
+} from "@/components/chat/use-person-location";
 
 const fetchMessagesSpy = vi.fn<
   (
@@ -848,5 +852,30 @@ describe("channel events and public channels the reader has not joined", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("location event", () => {
+  it("refetches that person's location in every workspace, no one else's", () => {
+    const { queryClient, source } = harness();
+    const none = { kind: "none" } as const;
+    queryClient.setQueryData(personLocationKeys.inWorkspace(2, "w1"), none);
+    queryClient.setQueryData(personLocationKeys.inWorkspace(2, "w2"), none);
+    queryClient.setQueryData(personLocationKeys.inWorkspace(3, "w1"), none);
+
+    act(() => source.emit("location", { userId: 2 }));
+
+    const invalidated = (userId: number, w: string) =>
+      queryClient.getQueryState(personLocationKeys.inWorkspace(userId, w))
+        ?.isInvalidated;
+    expect(invalidated(2, "w1")).toBe(true);
+    expect(invalidated(2, "w2")).toBe(true);
+    expect(invalidated(3, "w1")).toBe(false);
+  });
+
+  it("parses a location frame and rejects malformed ones", () => {
+    expect(parseStreamLocation('{"userId":2}')).toEqual({ userId: 2 });
+    expect(parseStreamLocation('{"userId":"2"}')).toBeNull();
+    expect(parseStreamLocation("nope")).toBeNull();
   });
 });

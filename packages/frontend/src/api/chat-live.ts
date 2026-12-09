@@ -28,6 +28,21 @@ export interface StreamPresenceEvent {
   state: PresenceAggregate;
 }
 
+/**
+ * Where a person is, as `GET …/chat/presence/:userId/location` answers it:
+ * the document their tab shows (when the reader may open it and they share
+ * it), one the reader cannot open, or none.
+ */
+export type PresenceLocation =
+  | { kind: "document"; id: string; type: string; title: string }
+  | { kind: "restricted" }
+  | { kind: "none" };
+
+/** The `location` event of `GET /chat/stream`: refetch that person's. */
+export interface StreamLocationEvent {
+  userId: number;
+}
+
 const api = () => import.meta.env.VITE_BACKEND_API_URL;
 const chatBase = (workspaceId: string) =>
   `${api()}/workspaces/${seg(workspaceId)}/chat`;
@@ -65,18 +80,37 @@ export async function postTyping(
 }
 
 /**
- * Report this connection's state; the heartbeat repeats it. Resolves to
- * false when the server no longer knows the connection (its row expired, or
- * a backend without presence), so the caller stops until the next `ready`.
+ * False once the backend has refused `documentId`: one deployed before
+ * document location validates the body strictly and answers 400, and the
+ * frontend can ship ahead of it. Presence then goes on without a document.
+ */
+let documentAccepted = true;
+
+/**
+ * Report this connection's state and the document its tab shows (null for
+ * none); the heartbeat repeats both. Resolves to false when the server no
+ * longer knows the connection (its row expired, or a backend without
+ * presence), so the caller stops until the next `ready`.
  */
 export async function putPresence(
   connectionId: string,
   state: PresenceState,
+  documentId: string | null = null,
 ): Promise<boolean> {
-  const res = await fetchWithAuth(
-    `${api()}/chat/presence`,
-    json("PUT", { connectionId, state }),
+  const url = `${api()}/chat/presence`;
+  let res = await fetchWithAuth(
+    url,
+    json(
+      "PUT",
+      documentAccepted
+        ? { connectionId, state, documentId }
+        : { connectionId, state },
+    ),
   );
+  if (res.status === 400 && documentAccepted) {
+    documentAccepted = false;
+    res = await fetchWithAuth(url, json("PUT", { connectionId, state }));
+  }
   if (res.status === 404) return false;
   await assertOk(res, "Couldn't report presence");
   return true;
@@ -111,6 +145,39 @@ export async function setAway(away: boolean): Promise<boolean> {
   await assertOk(res, "Couldn't change your status");
   const body: { away: boolean } = await res.json();
   return body.away;
+}
+
+/** Where `userId` is, or null on a backend without presence locations. */
+export async function fetchLocation(
+  workspaceId: string,
+  userId: number,
+): Promise<PresenceLocation | null> {
+  const res = await fetchWithAuth(
+    `${chatBase(workspaceId)}/presence/${userId}/location`,
+  );
+  if (res.status === 404) return null;
+  await assertOk(res, "Couldn't load where they are");
+  const body: { location: PresenceLocation | null } = await res.json();
+  return body.location;
+}
+
+/** "Show which document I'm in", or null on a backend without it. */
+export async function fetchShowDocument(): Promise<boolean | null> {
+  const res = await fetchWithAuth(`${api()}/chat/presence/show-document`);
+  if (res.status === 404) return null;
+  await assertOk(res, "Couldn't load your sharing setting");
+  const body: { show: boolean } = await res.json();
+  return body.show;
+}
+
+export async function setShowDocument(show: boolean): Promise<boolean> {
+  const res = await fetchWithAuth(
+    `${api()}/chat/presence/show-document`,
+    json("PUT", { show }),
+  );
+  await assertOk(res, "Couldn't change your sharing setting");
+  const body: { show: boolean } = await res.json();
+  return body.show;
 }
 
 /**

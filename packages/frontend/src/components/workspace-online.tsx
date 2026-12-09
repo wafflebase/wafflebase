@@ -39,6 +39,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import {
   Tooltip,
@@ -337,6 +338,9 @@ const OnlineRow = memo(function OnlineRow({
   onCardOpenChange: (open: boolean) => void;
 }) {
   const userId = Number(member.userId);
+  // On a phone the sidebar is a sheet pinned to the left edge: a card to
+  // its right would run off the screen, so it opens below the row.
+  const { isMobile } = useSidebar();
   // Live even while the order is frozen: a row may sit in a group its
   // person has just left until the pointer moves away.
   const word = presenceWord(usePresence(workspaceId, userId));
@@ -366,7 +370,7 @@ const OnlineRow = memo(function OnlineRow({
           photo: member.photo ?? null,
         }}
         me={meId}
-        side="right"
+        side={isMobile ? "bottom" : "right"}
         onOpenChange={onOpenChange}
       >
         <SidebarMenuButton
