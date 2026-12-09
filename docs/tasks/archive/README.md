@@ -6,12 +6,13 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 720
+Total archived tasks: 721
 
-## 2026/12 (21 tasks)
+## 2026/12 (22 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| ios hangul enter (2026-12-06) | [20261206-ios-hangul-enter-todo.md](./2026/12/20261206-ios-hangul-enter-todo.md) | [20261206-ios-hangul-enter-lessons.md](./2026/12/20261206-ios-hangul-enter-lessons.md) |
 | ci parallel heavy jobs (2026-12-05) | [20261205-ci-parallel-heavy-jobs-todo.md](./2026/12/20261205-ci-parallel-heavy-jobs-todo.md) | [20261205-ci-parallel-heavy-jobs-lessons.md](./2026/12/20261205-ci-parallel-heavy-jobs-lessons.md) |
 | desktop navigation controls (2026-12-05) | [20261205-desktop-navigation-controls-todo.md](./2026/12/20261205-desktop-navigation-controls-todo.md) | [20261205-desktop-navigation-controls-lessons.md](./2026/12/20261205-desktop-navigation-controls-lessons.md) |
 | first run onboarding (2026-12-05) | [20261205-first-run-onboarding-todo.md](./2026/12/20261205-first-run-onboarding-todo.md) | [20261205-first-run-onboarding-lessons.md](./2026/12/20261205-first-run-onboarding-lessons.md) |

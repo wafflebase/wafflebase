@@ -18,7 +18,6 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
-| ios hangul enter (2026-12-06) | [20261206-ios-hangul-enter-todo.md](./active/20261206-ios-hangul-enter-todo.md) | [20261206-ios-hangul-enter-lessons.md](./active/20261206-ios-hangul-enter-lessons.md) |
 | document search (2026-12-05) | [20261205-document-search-todo.md](./active/20261205-document-search-todo.md) | [20261205-document-search-lessons.md](./active/20261205-document-search-lessons.md) |
 | notes preview cursors (2026-12-05) | [20261205-notes-preview-cursors-todo.md](./active/20261205-notes-preview-cursors-todo.md) | [20261205-notes-preview-cursors-lessons.md](./active/20261205-notes-preview-cursors-lessons.md) |
 | release v0.6.23 (2026-12-05) | [20261205-release-v0.6.23-todo.md](./active/20261205-release-v0.6.23-todo.md) | [20261205-release-v0.6.23-lessons.md](./active/20261205-release-v0.6.23-lessons.md) |
@@ -57,7 +56,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 720
+- Archived task count: 721
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: ios hangul enter (2026-12-06)
+Latest active task: document search (2026-12-05)

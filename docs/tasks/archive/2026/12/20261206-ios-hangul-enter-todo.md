@@ -1,7 +1,7 @@
 # iOS Hangul Leaks Into the Next Cell — Task Tracking
 
-Design doc: [sheet.md § primed input](../../design/sheets/sheet.md)
-Status: **In review**
+Design doc: [sheet.md § primed input](../../../../design/sheets/sheet.md)
+Status: **Done** (PR #1259)
 
 ## Problem
 
@@ -44,7 +44,7 @@ the IME, never a commit, so it stays a known gap.
 - [x] Verify on the priority environments (below)
 - [x] Design doc note in `sheet.md`
 - [x] `pnpm verify:fast`, `/self-review` (3 rounds, see lessons)
-- [ ] PR
+- [x] PR [#1259](https://github.com/wafflebase/wafflebase/pull/1259)
 
 ## Verification
 
