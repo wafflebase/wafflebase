@@ -32,8 +32,17 @@
   when the person moved between documents of a workspace they do not
   share, a timing side channel. Fixed: compare the answer per workspace
   and route `loc` to the members of the workspaces whose answer changed.
+- Round 3 (the bound): blocked on correctness (two reports in flight could
+  land out of order and leave the older document stored for a heartbeat)
+  and on blast-radius + security (the round-2 `loc` frame named every
+  changed workspace, unbounded against the 8 kB NOTIFY cap). Fixed both:
+  the reporter keeps one report in flight and sends the latest after it;
+  `loc` is split 100 workspaces per frame. No fourth round (the loop's
+  bound); the PR asks for a human review of these last two fixes.
 - Lesson: when a reader's answer is a *ranking* over rows, notify on any
   change to the ranked inputs, not on the one column that looks like the
   answer.
 - A "refetch" signal still leaks *timing*. Scope it to the audience whose
   answer changed, not to everyone who could ask.
+- A NOTIFY payload that grows with a list (workspaces, members) needs a
+  bound the moment it is introduced; the bus documents 8 kB for a reason.

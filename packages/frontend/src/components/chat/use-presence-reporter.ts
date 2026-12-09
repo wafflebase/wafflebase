@@ -46,6 +46,8 @@ export class PresenceReporter {
   private connectionId: string | null = null;
   private documentId: string | null = null;
   private heartbeat: unknown = null;
+  private sending = false;
+  private resend = false;
   private decay: unknown = null;
   private readonly listeners = new Set<() => void>();
 
@@ -159,8 +161,28 @@ export class PresenceReporter {
   /** Send the state now, then every heartbeat. */
   private report(): void {
     this.stopHeartbeat();
+    if (!this.connectionId) return;
+    this.transmit();
+    this.heartbeat = this.env.setTimeout(() => {
+      this.heartbeat = null;
+      this.report();
+    }, HEARTBEAT_MS);
+  }
+
+  /**
+   * One report in flight at a time: two sent together may land in either
+   * order, and the server would keep the older document until the next
+   * heartbeat. A report asked for meanwhile goes after it, with what is
+   * current then.
+   */
+  private transmit(): void {
+    if (this.sending) {
+      this.resend = true;
+      return;
+    }
     const connectionId = this.connectionId;
     if (!connectionId) return;
+    this.sending = true;
     this.env
       .send(connectionId, this.state, this.documentId)
       .then((known) => {
@@ -171,11 +193,13 @@ export class PresenceReporter {
       })
       .catch(() => {
         // A failed report is retried by the next heartbeat.
+      })
+      .finally(() => {
+        this.sending = false;
+        if (!this.resend) return;
+        this.resend = false;
+        this.transmit();
       });
-    this.heartbeat = this.env.setTimeout(() => {
-      this.heartbeat = null;
-      this.report();
-    }, HEARTBEAT_MS);
   }
 
   private stopHeartbeat(): void {

@@ -8,7 +8,10 @@ import { AppModule } from 'src/app.module';
 import { ChatBus } from 'src/chat/chat-bus';
 import { ChatHub } from 'src/chat/chat-hub';
 import { ChatMessageService } from 'src/chat/chat-message.service';
-import { ChatPresenceService } from 'src/chat/chat-presence.service';
+import {
+  ChatPresenceService,
+  LOC_WORKSPACES_PER_FRAME,
+} from 'src/chat/chat-presence.service';
 import { ChatHubEvent } from 'src/chat/chat.types';
 import { PrismaService } from 'src/database/prisma.service';
 import { NotificationBus } from 'src/notification/notification-bus';
@@ -752,6 +755,28 @@ describeDb('Chat presence integration', () => {
       expect(await locationOf(members[0], workspace.id, owner.id)).toEqual({
         kind: 'restricted',
       });
+    });
+
+    it('splits loc across frames for a person in many workspaces', async () => {
+      const { owner, workspace } = await team(1);
+      for (let i = 0; i < LOC_WORKSPACES_PER_FRAME; i++) {
+        await createWorkspace(prisma, owner.id);
+      }
+      await presence.connect(owner.id, conn(1), 'active');
+      await new Promise((r) => setTimeout(r, 500));
+      const collected: ChatHubEvent[] = [];
+      const sub = hubB
+        .subscribe(owner.id)
+        .pipe(filter((e) => e.t === 'loc'))
+        .subscribe((e) => collected.push(e));
+      // Leaving the connection changes the answer in every workspace.
+      await presence.disconnect(owner.id, conn(1));
+      await new Promise((r) => setTimeout(r, 800));
+      sub.unsubscribe();
+      expect(collected).toHaveLength(2);
+      const named = collected.flatMap((e) => (e.t === 'loc' ? e.w : []));
+      expect(new Set(named).size).toBe(LOC_WORKSPACES_PER_FRAME + 1);
+      expect(named).toContain(workspace.id);
     });
 
     it('sweeps an expired row on a document with one loc', async () => {

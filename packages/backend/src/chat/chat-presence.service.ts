@@ -34,6 +34,12 @@ export const PRESENCE_SWEEP_MS = 30_000;
  */
 const PRESENCE_LOCK_KEY = 0x63687072;
 
+/**
+ * Workspace ids per `loc` frame: 100 uuids are about 3.9 kB of the 8 kB a
+ * NOTIFY payload may carry.
+ */
+export const LOC_WORKSPACES_PER_FRAME = 100;
+
 /** The live-row cutoff, as an SQL expression over UTC-naive timestamps. */
 const LIVE_SINCE = Prisma.sql`(now() AT TIME ZONE 'UTC') - make_interval(secs => ${PRESENCE_TTL_SECONDS})`;
 const NOW = Prisma.sql`(now() AT TIME ZONE 'UTC')`;
@@ -342,8 +348,11 @@ export class ChatPresenceService implements OnModuleInit, OnModuleDestroy {
       const moved = [
         ...new Set([...placedBefore.keys(), ...placedAfter.keys()]),
       ].filter((w) => placedBefore.get(w) !== placedAfter.get(w));
-      if (moved.length > 0) {
-        await tx.$executeRaw`SELECT pg_notify(${CHAT_NOTIFY_CHANNEL}, ${locationPayload(userId, moved)})`;
+      // A NOTIFY payload is capped at 8 kB: a person in many workspaces
+      // gets one frame per slice of them.
+      for (let i = 0; i < moved.length; i += LOC_WORKSPACES_PER_FRAME) {
+        const slice = moved.slice(i, i + LOC_WORKSPACES_PER_FRAME);
+        await tx.$executeRaw`SELECT pg_notify(${CHAT_NOTIFY_CHANNEL}, ${locationPayload(userId, slice)})`;
       }
       return after;
     });
