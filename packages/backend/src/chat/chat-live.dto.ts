@@ -22,10 +22,25 @@ export class ReportPresenceDto {
 
   @IsIn(['active', 'away'], { message: 'state must be one of: active, away' })
   state!: 'active' | 'away';
+
+  /**
+   * The document this tab shows; absent or null off a document route. Sent
+   * on every heartbeat and at once when the tab's route changes.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  documentId?: string | null;
 }
 
 /** `PUT /chat/presence/away`: "Set yourself away" on or off. */
 export class SetAwayDto {
   @IsBoolean()
   away!: boolean;
+}
+
+/** `PUT /chat/presence/show-document`: "Show which document I'm in". */
+export class SetShowDocumentDto {
+  @IsBoolean()
+  show!: boolean;
 }

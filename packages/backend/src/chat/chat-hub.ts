@@ -80,7 +80,7 @@ export class ChatHub implements OnModuleInit, OnModuleDestroy {
   private readonly members = new Map<string, CachedSet>();
   private readonly workspaceMembers = new Map<string, CachedSet>();
   private readonly channels = new Map<string, CachedChannel>();
-  /** Each user's workspaces, for routing `prs` (chat-presence.md). */
+  /** Each user's workspaces, for routing `prs` and `loc` (chat-presence.md). */
   private readonly workspacesOfUser = new Map<number, CachedWorkspaces>();
   /** Bumped by every reset, so a load that straddles one is not trusted. */
   private generation = 0;
@@ -170,7 +170,8 @@ export class ChatHub implements OnModuleInit, OnModuleDestroy {
     if (event.t === 'chn') this.channels.delete(event.c);
     // An idle replica has nobody to deliver to; skip the database.
     if (this.subscribers.size === 0) return;
-    if (event.t === 'prs') return this.routePresence(event);
+    if (event.t === 'prs' || event.t === 'loc')
+      return this.routePresence(event);
     if (event.t === 'typ') return this.routeTyping(event);
 
     let members: Set<number>;
@@ -211,10 +212,11 @@ export class ChatHub implements OnModuleInit, OnModuleDestroy {
   /**
    * A presence frame goes once to every connected user who shares a
    * workspace with its subject, the subject included (their other tabs show
-   * their own state). Nobody else learns it.
+   * their own state). Nobody else learns it. A location signal goes the
+   * same way.
    */
   private async routePresence(
-    event: Extract<ChatBusEvent, { t: 'prs' }>,
+    event: Extract<ChatBusEvent, { t: 'prs' | 'loc' }>,
   ): Promise<void> {
     const reached = new Set<number>();
     for (const workspaceId of await this.workspacesOf(event.u)) {

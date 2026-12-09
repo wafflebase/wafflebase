@@ -5,6 +5,7 @@ import {
   ChatBus,
   memPayload,
   parsePayload,
+  locationPayload,
   presencePayload,
 } from './chat-bus';
 
@@ -150,6 +151,14 @@ describe('parsePayload', () => {
       });
     });
 
+    it('accepts loc without a channel', () => {
+      expect(parsePayload(json({ t: 'loc', u: 7 }))).toEqual({
+        t: 'loc',
+        u: 7,
+      });
+      expect(parsePayload(locationPayload(9))).toEqual({ t: 'loc', u: 9 });
+    });
+
     it.each([
       ['typ with no channel', json({ ...typ, c: undefined })],
       ['typ with no workspace', json({ ...typ, w: undefined })],
@@ -159,6 +168,9 @@ describe('parsePayload', () => {
       ['prs with no user', json({ t: 'prs', s: 'active' })],
       ['prs with a zero user', json({ t: 'prs', u: 0, s: 'active' })],
       ['prs with an unknown state', json({ t: 'prs', u: 7, s: 'busy' })],
+      ['loc with no user', json({ t: 'loc' })],
+      ['loc with a string user', json({ t: 'loc', u: '7' })],
+      ['loc with a negative user', json({ t: 'loc', u: -1 })],
     ])('rejects %s', (_label, raw) => {
       expect(parsePayload(raw)).toBeNull();
     });

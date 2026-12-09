@@ -27,6 +27,7 @@ import { liveChatStreamUrl, liveStreamListeners } from "./chat-live-stream";
 import { refreshWindowRoot, rereadWindow } from "./window-refresh";
 import { parseStreamReaction } from "./reaction-cache";
 import { refreshReactions } from "./reaction-refresh";
+import { parseStreamLocation, personLocationKeys } from "./use-person-location";
 
 /** The channel whose conversation is on screen, if any. */
 export interface OpenChatChannel {
@@ -253,7 +254,8 @@ export async function refreshMessage(
  * The stream carries ids only. A `message` event marks another channel
  * unread, fetches what the open channel is missing, and invalidates a thread.
  * An `update` event (an edit or delete) refetches that one message, and a
- * `channel` event (a rename, topic or archive change) the channel list.
+ * `channel` event (a rename, topic or archive change) the channel list, and
+ * a `location` event that person's location, in every workspace.
  * `ready` arrives on every (re)connect, and again when the server's bus
  * listener reconnected. Anything may have been missed — appends, but also
  * edits and deletes — so it refreshes every channel list, re-reads the open
@@ -394,6 +396,14 @@ export function useChatStream(enabled: boolean): void {
       ["reaction", ((event: MessageEvent<string>) => {
         const e = parseStreamReaction(event.data);
         if (e) refreshReactions(queryClient, e);
+      }) as EventListener],
+      // Someone moved to another document: an open profile card refetches.
+      ["location", ((event: MessageEvent<string>) => {
+        const e = parseStreamLocation(event.data);
+        if (!e) return;
+        void queryClient.invalidateQueries({
+          queryKey: personLocationKeys.person(e.userId),
+        });
       }) as EventListener],
       ["error", (() => onError()) as EventListener],
       ...liveStreamListeners(),

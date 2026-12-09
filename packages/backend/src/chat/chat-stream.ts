@@ -4,6 +4,7 @@ import {
   ChatBusEvent,
   ChatHubEvent,
   StreamChannelEvent,
+  StreamLocationEvent,
   StreamMessageEvent,
   StreamPresenceEvent,
   StreamTypingEvent,
@@ -11,9 +12,9 @@ import {
   StreamUpdateEvent,
 } from './chat.types';
 
-/** `typing` and `presence` (`docs/design/chat-presence.md`). */
+/** `typing`, `presence` and `location` (`docs/design/chat-presence.md`). */
 function liveEvent(
-  e: Extract<ChatBusEvent, { t: 'typ' | 'prs' }>,
+  e: Extract<ChatBusEvent, { t: 'typ' | 'prs' | 'loc' }>,
 ): MessageEvent {
   if (e.t === 'typ') {
     const typing: StreamTypingEvent = {
@@ -23,6 +24,10 @@ function liveEvent(
       userId: e.u,
     };
     return { type: 'typing', data: typing };
+  }
+  if (e.t === 'loc') {
+    const location: StreamLocationEvent = { userId: e.u };
+    return { type: 'location', data: location };
   }
   const presence: StreamPresenceEvent = { userId: e.u, state: e.s };
   return { type: 'presence', data: presence };
@@ -64,7 +69,7 @@ export function chatStream(
   const messages = sources.hub.pipe(
     map((e): MessageEvent => {
       if (e.t === 'ready') return ready();
-      if (e.t === 'typ' || e.t === 'prs') return liveEvent(e);
+      if (e.t === 'typ' || e.t === 'prs' || e.t === 'loc') return liveEvent(e);
       if (e.t === 'upd') {
         const update: StreamUpdateEvent = {
           workspaceId: e.w,

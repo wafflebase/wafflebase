@@ -27,6 +27,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { AwayMenuItem } from "@/components/chat/away-menu-item";
+import { ShowDocumentMenuItem } from "@/components/chat/show-document-menu-item";
 import { ChangeServerMenuItem } from "@/components/change-server-menu-item";
 import { logout } from "@/api/auth";
 import { User } from "@/types/users";
@@ -101,6 +102,7 @@ export function NavUser({ user }: { user: User }) {
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <AwayMenuItem />
+            <ShowDocumentMenuItem />
             {/* The mode lives in Settings → Appearance, with System beside
                 Light and Dark; a two-state toggle here could not show it. */}
             <DropdownMenuSeparator />

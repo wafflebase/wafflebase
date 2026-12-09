@@ -707,6 +707,27 @@ describe('ChatHub', () => {
       expect(stranger.seen).toEqual([]);
     });
 
+    it('routes loc like prs: co-members once, the subject included', async () => {
+      const h = harness();
+      h.workspacesOf.set(1, ['w1', 'w2']);
+      h.workspacesOf.set(2, ['w1', 'w2']);
+      h.workspacesOf.set(3, ['w2']);
+      h.workspacesOf.set(4, ['w3']);
+      const self = h.collect(1);
+      const both = h.collect(2);
+      const one = h.collect(3);
+      const stranger = h.collect(4);
+
+      h.events.next({ t: 'loc', u: 1 });
+      await flush();
+
+      const frame = { t: 'loc', u: 1 };
+      expect(self.seen).toEqual([frame]);
+      expect(both.seen).toEqual([frame]);
+      expect(one.seen).toEqual([frame]);
+      expect(stranger.seen).toEqual([]);
+    });
+
     it("forgets a user's workspaces on mem", async () => {
       const h = harness();
       h.workspacesOf.set(1, ['w1']);

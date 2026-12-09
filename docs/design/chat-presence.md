@@ -779,10 +779,63 @@ section there keeps the answer in view.
   reads as everyone offline. Alone in a workspace: "Only you so far" with an
   "Invite" link to `settings#members`. Nobody else online: "No one else is
   online" above the collapsed Offline disclosure.
-- **Not shown.** Which document a person is in (a privacy step beyond this
-  design, and the editor header already shows a document's own
-  collaborators), last seen, custom status. The section is not drawn in the
-  collapsed (offcanvas) sidebar.
+- **Not shown.** Last seen, custom status. Which document a person is in
+  is not on the row; it is in their card
+  ([Where a person is](#where-a-person-is)). The section is not drawn in
+  the collapsed (offcanvas) sidebar.
+
+### Where a person is
+
+Issues #1220 and #1256 asked the same question from two sides: "which
+document is everyone in?" and "which document is this person in?". The
+answer lives in one place, the person's `ProfileCard`, opened from the
+Online list (or anywhere else the card opens). There is no "Active now"
+page or sidebar entry: the Online list is already the place to look for
+people, and a second list of the same presence would compete with it.
+
+```
+┌ ProfileCard ─────────────────────┐
+│ (M) Minji        ● Active         │
+│     minji@team.dev                │
+│ In · ▦ Q4 budget               ↗  │  ← the whole row is a <Link>
+│ [Message]                         │
+└───────────────────────────────────┘
+```
+
+- **The row stays as it is.** The Online row is 32px, avatar and name; a
+  sidebar click still never navigates away from an editor by itself. The
+  card is the deliberate step, and its "In" row is the jump: a plain link,
+  so Enter opens the document and a modifier-click opens a new tab.
+- **States of the "In" row.**
+
+  | Where the person is | Row |
+  | --- | --- |
+  | A live document of this workspace | `In · {type icon} {title} ↗`, a link |
+  | The document the viewer is on | `In this document`, not a link |
+  | A list, Chat or settings | `Not in a document`, muted |
+  | Another workspace's document, or one in the trash | `In a document you can't open`, no title |
+  | Hidden by their setting, offline, a bot, or the viewer | No row |
+
+- **Several tabs.** One live connection speaks for the person: active
+  before away, then a connection on a document, then the most recent
+  heartbeat.
+- **Live.** While the card is open the row follows the person: a
+  connection whose document changes publishes `{t:'loc',u}`, routed like
+  `prs`, and the stream's `location` event makes the card refetch. The
+  frame carries no document, so nothing about a document reaches anyone
+  the endpoint would not tell.
+- **Privacy.** "Show which document I'm in" in the account menu, beside
+  "Set yourself away", on by default. A workspace member can already see
+  who is in a document from its own avatars, so on by default shows little
+  that was hidden. Off, the server stores no document for that person's
+  connections and the endpoint answers nothing.
+- **Follow is in the document, not the card.** Following a person inside a
+  note stays where it is (`followPeer`, from the editor's collaborator
+  avatars). Following someone across documents was considered and left
+  out: it needs navigation the viewer did not ask for, and the card already
+  makes joining one click.
+- **Actions.** Message is the card's one button. Copy email was dropped:
+  the address is on the card as selectable text.
 
 ### Accessibility
 
@@ -829,6 +882,7 @@ Stream events (`GET /chat/stream`, existing names unchanged: `ready`,
 | `ready` | `{ connectionId }` (was `{}`) | — | the connection |
 | `typing` | `{ workspaceId, channelId, threadRootId, userId }` | `{t:'typ',c,w,u,r}` | channel **members** connected, minus `u` |
 | `presence` | `{ userId, state: 'active'\|'away'\|'offline' }` | `{t:'prs',u,s}` | connected co-members of any shared workspace, `u` included |
+| `location` | `{ userId }` | `{t:'loc',u}` | as `presence` |
 
 `prs` has no `c`. `parsePayload` (`chat-bus.ts:42`) currently requires a
 string `c` for every kind, so `prs` is matched before that check, and
@@ -843,8 +897,10 @@ REST (web, JWT):
 | Method | Route | Purpose |
 | --- | --- | --- |
 | `POST` | `/workspaces/:wid/chat/channels/:cid/typing` | `{ threadRootId? }` → 204. Throttled 20 / 10 s per user |
-| `PUT` | `/chat/presence` | `{ connectionId, state }` → 204. Heartbeat and state change. Throttled 30 / 60 s per user |
+| `PUT` | `/chat/presence` | `{ connectionId, state, documentId? }` → 204. Heartbeat, state change and document change. Throttled 30 / 60 s per user |
 | `PUT` | `/chat/presence/away` | `{ away: boolean }` → `{ away }` |
+| `GET`/`PUT` | `/chat/presence/show-document` | `{ show: boolean }` → `{ show }` |
+| `GET` | `/workspaces/:wid/chat/presence/:userId/location` | `{ location: { kind: 'document', id, type, title } \| { kind: 'restricted' } \| { kind: 'none' } \| null }` |
 | `GET` | `/workspaces/:wid/chat/presence` | `{ users: [{ userId, state }] }`, non-offline members only |
 | `GET` | `/chat/stream?state=active\|away` | New optional query parameter |
 | `POST` | `/workspaces/:wid/chat/channels/:cid/messages` | Unchanged shape. May now answer `429 { code: 'broadcast_rate_limited' }` |

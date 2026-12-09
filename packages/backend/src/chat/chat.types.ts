@@ -242,6 +242,11 @@ export type ChatBusEvent =
   | { t: 'typ'; c: string; w: string; u: number; r: string | null }
   /** A person's aggregate presence changed. No channel. */
   | { t: 'prs'; u: number; s: PresenceAggregate }
+  /**
+   * A person's location (the document a tab shows) may have changed. A
+   * refetch signal only: the truth is `GET …/presence/:userId/location`.
+   */
+  | { t: 'loc'; u: number }
   /** A message's reactions changed: channel, workspace, message, thread root. */
   | { t: 'rct'; c: string; w: string; id: string; r: string | null };
 
@@ -265,6 +270,27 @@ export interface StreamPresenceEvent {
 }
 
 /**
+ * The `location` event of `GET /chat/stream`: refetch this person's
+ * location. Carries no document, so it leaks nothing to a co-member who
+ * could not open it.
+ */
+export interface StreamLocationEvent {
+  userId: number;
+}
+
+/**
+ * `GET /workspaces/:wid/chat/presence/:userId/location`: where a live
+ * person is. `document` only for a live document of this workspace;
+ * `restricted` for any other (another workspace's, trashed, gone), so no
+ * title leaks; `none` off a document route. The endpoint answers null for
+ * a person who is offline, not a member, or hides their document.
+ */
+export type PresenceLocation =
+  | { kind: 'document'; id: string; type: string; title: string }
+  | { kind: 'restricted' }
+  | { kind: 'none' };
+
+/**
  * The bus events `ChatHub` routes to a channel's readers: its members, or
  * for a public channel every member of its workspace.
  */
@@ -280,7 +306,7 @@ export type ChatRoutedEvent = Extract<
 export type ChatHubEvent =
   | ChatRoutedEvent
   | { t: 'ready' }
-  | Extract<ChatBusEvent, { t: 'typ' | 'prs' }>;
+  | Extract<ChatBusEvent, { t: 'typ' | 'prs' | 'loc' }>;
 
 /** The `message` event of `GET /chat/stream`. Carries no body. */
 export interface StreamMessageEvent {

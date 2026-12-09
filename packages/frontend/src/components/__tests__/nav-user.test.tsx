@@ -15,9 +15,12 @@ import { NavUser } from "@/components/nav-user";
 import { AccountSettingsContext } from "@/app/settings/use-account-settings";
 import type { User } from "@/types/users";
 
+const fetchShowDocument = vi.fn(() => Promise.resolve<boolean | null>(null));
 vi.mock("@/api/chat-live", () => ({
   fetchAway: () => Promise.resolve(null),
   setAway: () => Promise.resolve(false),
+  fetchShowDocument: () => fetchShowDocument(),
+  setShowDocument: (show: boolean) => Promise.resolve(show),
 }));
 
 // jsdom ships no matchMedia; `SidebarProvider` reads it via `useIsMobile()`.
@@ -127,5 +130,21 @@ describe("NavUser", () => {
     expect(trigger.getAttribute("data-state")).toBe("open");
     expect(trigger.className).toContain("data-[state=open]:bg-sidebar-hover");
     expect(trigger.className).not.toContain("data-[state=open]:bg-sidebar-accent");
+  });
+
+  // Beside "Set yourself away": whether co-members see which document the
+  // person is in, on by default (docs/design/chat-presence.md § Where a
+  // person is).
+  it("offers 'Show which document I'm in', checked by default", async () => {
+    fetchShowDocument.mockResolvedValueOnce(true);
+    renderAt("/w/team");
+    fireEvent.pointerDown(screen.getByRole("button", { name: /Ada/ }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    const item = await screen.findByRole("menuitemcheckbox", {
+      name: /^Show which document I'm in/,
+    });
+    expect(item.getAttribute("aria-checked")).toBe("true");
   });
 });

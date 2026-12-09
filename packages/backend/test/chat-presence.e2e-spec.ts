@@ -506,6 +506,201 @@ describeDb('Chat presence integration', () => {
     });
   });
 
+  describe('location', () => {
+    const conn = (n: number) => `00000000-0000-4000-8000-00000000010${n}`;
+
+    async function doc(workspaceId: string, title = 'Q4 plan') {
+      return prisma.document.create({
+        data: { workspaceId, title, type: 'doc' },
+      });
+    }
+
+    function locationOf(viewer: TestUser, workspaceId: string, userId: number) {
+      return as(viewer)
+        .get(`${base(workspaceId)}/presence/${userId}/location`)
+        .expect(200)
+        .then((res) => (res.body as { location: unknown }).location);
+    }
+
+    it('names a live document of the workspace, else none', async () => {
+      const { owner, members, workspace } = await team(1);
+      const d = await doc(workspace.id);
+      await presence.connect(owner.id, conn(1), 'active');
+      expect(await locationOf(members[0], workspace.id, owner.id)).toEqual({
+        kind: 'none',
+      });
+      await as(owner)
+        .put('/chat/presence')
+        .send({ connectionId: conn(1), state: 'active', documentId: d.id })
+        .expect(204);
+      expect(await locationOf(members[0], workspace.id, owner.id)).toEqual({
+        kind: 'document',
+        id: d.id,
+        type: 'doc',
+        title: 'Q4 plan',
+      });
+      // Away does not hide it.
+      await presence.setAway(owner.id, true);
+      await presence.report(owner.id, conn(1), 'away', d.id);
+      expect(await locationOf(members[0], workspace.id, owner.id)).toEqual(
+        expect.objectContaining({ kind: 'document', id: d.id }),
+      );
+    });
+
+    it('is restricted for another workspace’s, a trashed or a missing document', async () => {
+      const { owner, members, workspace } = await team(1);
+      const elsewhere = await createWorkspace(prisma, owner.id);
+      const foreign = await doc(elsewhere.id, 'Secret');
+      const trashed = await doc(workspace.id, 'Old');
+      await prisma.document.update({
+        where: { id: trashed.id },
+        data: { deletedAt: new Date() },
+      });
+      await presence.connect(owner.id, conn(1), 'active');
+      for (const id of [foreign.id, trashed.id, 'no-such-document']) {
+        await presence.report(owner.id, conn(1), 'active', id);
+        expect(await locationOf(members[0], workspace.id, owner.id)).toEqual({
+          kind: 'restricted',
+        });
+      }
+    });
+
+    it('picks an active tab, then one on a document, then the freshest', async () => {
+      const { owner, members, workspace } = await team(1);
+      const [a, b] = [
+        await doc(workspace.id, 'A'),
+        await doc(workspace.id, 'B'),
+      ];
+      await presence.connect(owner.id, conn(1), 'away');
+      await presence.report(owner.id, conn(1), 'away', a.id);
+      await presence.connect(owner.id, conn(2), 'active');
+      // The active tab wins although it shows no document.
+      expect(await locationOf(members[0], workspace.id, owner.id)).toEqual({
+        kind: 'none',
+      });
+      await presence.report(owner.id, conn(2), 'away');
+      // Both away: the one on a document wins.
+      expect(await locationOf(members[0], workspace.id, owner.id)).toEqual(
+        expect.objectContaining({ id: a.id }),
+      );
+      await presence.report(owner.id, conn(2), 'away', b.id);
+      // Both away on a document: the freshest wins.
+      expect(await locationOf(members[0], workspace.id, owner.id)).toEqual(
+        expect.objectContaining({ id: b.id }),
+      );
+    });
+
+    it('is null for an offline person, a non-member, or one who hides it', async () => {
+      const { owner, members, workspace } = await team(1);
+      const outsider = await createUser();
+      const d = await doc(workspace.id);
+      expect(await locationOf(members[0], workspace.id, owner.id)).toBeNull();
+      await presence.connect(outsider.id, conn(9), 'active');
+      expect(
+        await locationOf(members[0], workspace.id, outsider.id),
+      ).toBeNull();
+      await presence.connect(owner.id, conn(1), 'active');
+      await presence.report(owner.id, conn(1), 'active', d.id);
+      await as(owner)
+        .put('/chat/presence/show-document')
+        .send({ show: false })
+        .expect(200, { show: false });
+      expect(await locationOf(members[0], workspace.id, owner.id)).toBeNull();
+      // A non-member caller gets the snapshot's 404.
+      await as(outsider)
+        .get(`${base(workspace.id)}/presence/${owner.id}/location`)
+        .expect(404);
+    });
+
+    it('hiding clears every row; reports store null until shown again', async () => {
+      const { owner, workspace } = await team(0);
+      const d = await doc(workspace.id);
+      await presence.connect(owner.id, conn(1), 'active');
+      await presence.connect(owner.id, conn(2), 'active');
+      await presence.report(owner.id, conn(1), 'active', d.id);
+      await presence.report(owner.id, conn(2), 'active', d.id);
+      await presence.setShowDocument(owner.id, false);
+      const rows = () =>
+        prisma.chatPresence.findMany({
+          where: { userId: owner.id },
+          select: { documentId: true },
+        });
+      expect(await rows()).toEqual([
+        { documentId: null },
+        { documentId: null },
+      ]);
+      await presence.report(owner.id, conn(1), 'active', d.id);
+      expect(await rows()).toEqual([
+        { documentId: null },
+        { documentId: null },
+      ]);
+      await as(owner)
+        .get('/chat/presence/show-document')
+        .expect(200, { show: false });
+      await presence.setShowDocument(owner.id, true);
+      await presence.report(owner.id, conn(1), 'active', d.id);
+      expect(
+        await prisma.chatPresence.findUniqueOrThrow({
+          where: { connectionId: conn(1) },
+        }),
+      ).toMatchObject({ documentId: d.id });
+    });
+
+    it('sends loc on a document change, a disconnect and a hide, never on a plain heartbeat', async () => {
+      const { owner, members, workspace } = await team(1);
+      const d = await doc(workspace.id);
+      await connectSeen(owner.id, members[0].id, conn(1));
+      const collected: ChatHubEvent[] = [];
+      const sub = hubB
+        .subscribe(members[0].id)
+        .pipe(filter((e) => e.t === 'loc'))
+        .subscribe((e) => collected.push(e));
+      const settle = () => new Promise((r) => setTimeout(r, 500));
+
+      await presence.report(owner.id, conn(1), 'active', d.id);
+      await settle();
+      expect(collected).toEqual([{ t: 'loc', u: owner.id }]);
+
+      // Unchanged state and document: the fast path, silent.
+      await presence.report(owner.id, conn(1), 'active', d.id);
+      // A state change alone moves no document.
+      await presence.report(owner.id, conn(1), 'away', d.id);
+      await settle();
+      expect(collected).toHaveLength(1);
+
+      await presence.setShowDocument(owner.id, false);
+      await settle();
+      expect(collected).toHaveLength(2);
+
+      await presence.setShowDocument(owner.id, true);
+      await presence.report(owner.id, conn(1), 'away', d.id);
+      await settle();
+      collected.length = 0;
+      await presence.disconnect(owner.id, conn(1));
+      await settle();
+      sub.unsubscribe();
+      expect(collected).toEqual([{ t: 'loc', u: owner.id }]);
+    });
+
+    it('sweeps an expired row on a document with one loc', async () => {
+      const { owner, members, workspace } = await team(1);
+      const d = await doc(workspace.id);
+      await presence.connect(owner.id, conn(1), 'active');
+      await presence.report(owner.id, conn(1), 'active', d.id);
+      await prisma.$executeRaw`
+        UPDATE "ChatPresence" SET "seenAt" = "seenAt" - interval '10 minutes'`;
+      const collected: ChatHubEvent[] = [];
+      const sub = hubB
+        .subscribe(members[0].id)
+        .pipe(filter((e) => e.t === 'loc'))
+        .subscribe((e) => collected.push(e));
+      await Promise.all([presence.sweep(), presenceB.sweep()]);
+      await new Promise((r) => setTimeout(r, 800));
+      sub.unsubscribe();
+      expect(collected).toEqual([{ t: 'loc', u: owner.id }]);
+    });
+  });
+
   describe('typing', () => {
     it('relays a member’s typing to the other members on replica B', async () => {
       const { owner, members, workspace, channel } = await team(1);

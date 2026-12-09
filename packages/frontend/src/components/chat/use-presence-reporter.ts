@@ -1,4 +1,6 @@
 import { useEffect } from "react";
+import { useLocation } from "react-router-dom";
+import { parseDocumentPath } from "@wafflebase/core/document-link";
 
 import { putPresence, type PresenceState } from "@/api/chat-live";
 
@@ -18,7 +20,11 @@ export interface ReporterEnv {
   setTimeout(fn: () => void, ms: number): unknown;
   clearTimeout(handle: unknown): void;
   /** Sends one report; false means the server lost the connection. */
-  send(connectionId: string, state: PresenceState): Promise<boolean>;
+  send(
+    connectionId: string,
+    state: PresenceState,
+    documentId: string | null,
+  ): Promise<boolean>;
 }
 
 /**
@@ -28,7 +34,9 @@ export interface ReporterEnv {
  * ten. Returning is instant, going away waits. A change is reported at once
  * and the state is repeated every 45 s as the heartbeat, for the connection
  * the stream's `ready` named. Without one (an older backend, or the server
- * forgot the connection) nothing is sent until the next `ready`.
+ * forgot the connection) nothing is sent until the next `ready`. Each report
+ * also carries the document the tab shows, and moving to another document is
+ * reported at once.
  */
 export class PresenceReporter {
   private state: PresenceState;
@@ -36,6 +44,7 @@ export class PresenceReporter {
   private hiddenSince: number | null;
   private lastSample = -Infinity;
   private connectionId: string | null = null;
+  private documentId: string | null = null;
   private heartbeat: unknown = null;
   private decay: unknown = null;
   private readonly listeners = new Set<() => void>();
@@ -65,6 +74,13 @@ export class PresenceReporter {
     // The row was created with the state the stream URL carried; report
     // now in case the tab changed while the stream was opening.
     if (connectionId) this.report();
+  }
+
+  /** The document the tab shows now, or null for none. */
+  setDocument(documentId: string | null): void {
+    if (documentId === this.documentId) return;
+    this.documentId = documentId;
+    this.report();
   }
 
   /** `pointerdown`, `keydown`, `wheel`, `touchstart`, sampled. */
@@ -141,7 +157,7 @@ export class PresenceReporter {
     const connectionId = this.connectionId;
     if (!connectionId) return;
     this.env
-      .send(connectionId, this.state)
+      .send(connectionId, this.state, this.documentId)
       .then((known) => {
         if (!known && this.connectionId === connectionId) {
           this.connectionId = null;
@@ -175,14 +191,23 @@ export function setPresenceConnection(connectionId: string | null): void {
   reporter?.setConnection(connectionId);
 }
 
+/**
+ * The id of the document a route shows (`/s/<id>`, `/d/<id>`, … and the
+ * file viewer's `/f/<id>`), or null for any other page.
+ */
+export function documentIdOfPath(pathname: string): string | null {
+  return parseDocumentPath(pathname)?.documentId ?? null;
+}
+
 const INPUT_EVENTS = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
 
 /**
  * Mount this tab's reporter, once per signed-in session (`ChatStreamHost`).
  * Pointer *movement* is not input: a cursor resting on the window is not
- * attention.
+ * attention. The route says which document the tab shows.
  */
 export function usePresenceReporter(enabled: boolean): void {
+  const documentId = documentIdOfPath(useLocation().pathname);
   useEffect(() => {
     if (!enabled || typeof document === "undefined") return;
     const r = new PresenceReporter({
@@ -208,4 +233,8 @@ export function usePresenceReporter(enabled: boolean): void {
       if (reporter === r) reporter = null;
     };
   }, [enabled]);
+  // After the effect above, so a new reporter learns the document at once.
+  useEffect(() => {
+    if (enabled) reporter?.setDocument(documentId);
+  }, [enabled, documentId]);
 }

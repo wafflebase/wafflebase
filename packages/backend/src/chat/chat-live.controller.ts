@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   Param,
+  ParseIntPipe,
   Post,
   Put,
   Req,
@@ -14,10 +15,15 @@ import { AuthenticatedRequest } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { UserThrottlerGuard } from '../notification/user-throttler.guard';
 import { ChatChannelService } from './chat-channel.service';
-import { ReportPresenceDto, SetAwayDto, TypingDto } from './chat-live.dto';
+import {
+  ReportPresenceDto,
+  SetAwayDto,
+  SetShowDocumentDto,
+  TypingDto,
+} from './chat-live.dto';
 import { ChatPresenceService } from './chat-presence.service';
 import { ChatTypingService } from './chat-typing';
-import { PresenceState } from './chat.types';
+import { PresenceLocation, PresenceState } from './chat.types';
 
 /** About three channels typed in at once; a person types in one. */
 const TYPING_THROTTLE = { default: { ttl: 10_000, limit: 20 } };
@@ -69,6 +75,24 @@ export class ChatLiveController {
     return { users: await this.presence.snapshot(id) };
   }
 
+  /**
+   * Where a member is: the document one of their tabs shows, as far as the
+   * caller may see it. Members only, like the snapshot; null for a person
+   * who is not a member, is offline, or hides their document.
+   */
+  @Get('workspaces/:workspaceId/chat/presence/:userId/location')
+  async location(
+    @Param('workspaceId') workspaceId: string,
+    @Param('userId', ParseIntPipe) userId: number,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<{ location: PresenceLocation | null }> {
+    const { workspaceId: id } = await this.channels.assertWorkspaceMember(
+      Number(req.user.id),
+      workspaceId,
+    );
+    return { location: await this.presence.location(id, userId) };
+  }
+
   /** A connection's state change, and its heartbeat. */
   @Put('chat/presence')
   @HttpCode(204)
@@ -82,6 +106,7 @@ export class ChatLiveController {
       Number(req.user.id),
       body.connectionId,
       body.state,
+      body.documentId ?? null,
     );
   }
 
@@ -98,5 +123,20 @@ export class ChatLiveController {
     @Body() body: SetAwayDto,
   ): Promise<{ away: boolean }> {
     return this.presence.setAway(Number(req.user.id), body.away);
+  }
+
+  @Get('chat/presence/show-document')
+  showDocument(@Req() req: AuthenticatedRequest): Promise<{ show: boolean }> {
+    return this.presence.isShowingDocument(Number(req.user.id));
+  }
+
+  @Put('chat/presence/show-document')
+  @UseGuards(UserThrottlerGuard)
+  @Throttle(PRESENCE_THROTTLE)
+  setShowDocument(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: SetShowDocumentDto,
+  ): Promise<{ show: boolean }> {
+    return this.presence.setShowDocument(Number(req.user.id), body.show);
   }
 }
