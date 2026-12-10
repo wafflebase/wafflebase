@@ -8,7 +8,7 @@ type: overview
 
 Every editor opens and edits on a phone, with a layout made for a narrow screen.
 
-The phone layout applies when the window is less than 768 pixels wide, so it also appears in a narrow desktop window. The [iPhone app](/start/ios) uses this layout too. The same account, documents, and share links work on every device.
+The phone layout applies when the window is less than 640 pixels wide, so it also appears in a narrow desktop window. The [iPhone app](/start/ios) uses this layout too. The same account, documents, and share links work on every device.
 
 ## What works on a phone
 

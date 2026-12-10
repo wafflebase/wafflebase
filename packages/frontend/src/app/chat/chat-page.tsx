@@ -70,7 +70,9 @@ import { workspaceDocumentsPath } from "@/app/workspaces/workspace-paths";
 import { isCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { useMarkChannelsRead } from "@/components/chat/use-read-controls";
 import { unreadChannels } from "@/components/chat/chat-cache";
-import { MOBILE_BREAKPOINT, useIsMobile } from "@/hooks/use-mobile";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { PANEL_DOCK_MIN_WIDTH } from "@/lib/breakpoints";
+import { usePanelsDocked } from "@/lib/breakpoints";
 import { cn } from "@/lib/utils";
 import { ChannelList } from "./channel-list";
 import {
@@ -107,7 +109,9 @@ import { MessageSearchResults } from "./message-search-results";
  * `/w/:workspaceId/chat/:channelId?` — channel list, conversation and, with
  * `?thread=<rootId>`, a thread column. `?message=<id>` (a bell deep link)
  * scrolls to that message and opens its thread when it is a reply. On a phone
- * the page shows one level at a time; see `chatLayout`.
+ * — and below `dock`, where the sidebar leaves the page too narrow for the
+ * list beside the conversation — the page shows one level at a time; see
+ * `chatLayout`.
  */
 export default function ChatPage() {
   const { workspaceId: workspaceParam = "", channelId = null } = useParams<{
@@ -119,6 +123,11 @@ export default function ChatPage() {
   const messageId = searchParams.get("message");
   const navigate = useNavigate();
   const isMobile = useIsMobile();
+  // One level at a time: on a phone, and on a 640–767px viewport (an
+  // unfolded foldable) whose sidebar leaves the page ~400px — a 260px list
+  // would leave the conversation ~140px. The site header is still there.
+  const docked = usePanelsDocked();
+  const onePane = isMobile || !docked;
 
   const { data: workspaces } = useQuery<Workspace[]>({
     queryKey: ["workspaces"],
@@ -169,7 +178,7 @@ export default function ChatPage() {
   const documentsHref = workspaceDocumentsPath(workspaceParam);
 
   // Remember the open channel, and on desktop return to it when the page is
-  // opened bare — a phone opens on the list, which is its top level.
+  // opened bare — one pane at a time opens on the list, its top level.
   useEffect(() => {
     if (workspaceId && channelId) writeLastChannel(workspaceId, channelId);
   }, [workspaceId, channelId]);
@@ -180,14 +189,14 @@ export default function ChatPage() {
   useEffect(() => {
     // `useIsMobile` reads false until its own effect runs, and the channel
     // list is often cached already, so ask the viewport directly.
-    const phone = isMobile || window.innerWidth < MOBILE_BREAKPOINT;
-    if (phone || channelId || !workspaceId || !channelsQuery.data) return;
+    const single = onePane || window.innerWidth < PANEL_DOCK_MIN_WIDTH;
+    if (single || channelId || !workspaceId || !channelsQuery.data) return;
     const target = landingChannelId(
       channelsQuery.data,
       readLastChannel(workspaceId),
     );
     if (target) navigate(hrefFor(target), { replace: true });
-  }, [isMobile, channelId, workspaceId, channelsQuery.data, navigate, hrefFor]);
+  }, [onePane, channelId, workspaceId, channelsQuery.data, navigate, hrefFor]);
 
   // A link lands once per navigation (the location key), and takes focus
   // only when followed inside the app — a cold load keeps the composer's.
@@ -239,9 +248,9 @@ export default function ChatPage() {
     const next = new URLSearchParams(searchParams);
     next.delete("thread");
     next.delete("message");
-    // On a phone the thread replaced the channel; Back from a linked reply
-    // steps to the channel at the thread's root.
-    if (isMobile && messageId && threadId) next.set("message", threadId);
+    // One pane at a time, the thread replaced the channel; Back from a
+    // linked reply steps to the channel at the thread's root.
+    if (onePane && messageId && threadId) next.set("message", threadId);
     setSearchParams(next);
   };
 
@@ -383,7 +392,7 @@ export default function ChatPage() {
       },
     );
 
-  const { show } = chatLayout({ isMobile, channelId, threadId });
+  const { show } = chatLayout({ onePane, channelId, threadId });
   // The channel is resolved from the list (an unjoined public channel is in
   // it too), so an id the loaded list lacks is gone or not readable, and a
   // list that failed leaves the channel unknown rather than loading.
@@ -442,8 +451,8 @@ export default function ChatPage() {
         <aside
           className={cn(
             "flex min-h-0 flex-col",
-            isMobile ? "min-w-0 flex-1" : "w-[260px] shrink-0 border-r",
-            !isMobile && sideOpen && "@max-[1100px]/chat:hidden",
+            onePane ? "min-w-0 flex-1" : "w-[260px] shrink-0 border-r",
+            !onePane && sideOpen && "@max-[1100px]/chat:hidden",
           )}
         >
           <ChannelList
@@ -519,7 +528,7 @@ export default function ChatPage() {
               {/* 56px on a phone, the site header's height, which this
                   header stands in for there; 48px under it on desktop. */}
               <header className="@container/channel-header flex h-12 shrink-0 items-center gap-2 border-b px-2 max-md:h-14 md:px-4">
-                {isMobile && (
+                {onePane && (
                   <Button
                     variant="ghost"
                     size="icon"
@@ -726,7 +735,7 @@ export default function ChatPage() {
           aria-label="Message search"
           className={cn(
             "flex min-h-0 flex-col",
-            isMobile
+            onePane
               ? "fixed inset-0 z-40 bg-background pt-[var(--safe-top)] pb-[var(--safe-bottom)]"
               : sidePaneClass(false),
           )}
@@ -741,9 +750,9 @@ export default function ChatPage() {
             }
             // On a phone the results cover the page; following one closes
             // them. Beside the conversation they stay, to try the next.
-            onOpen={isMobile ? () => setSearchQuery(null) : undefined}
+            onOpen={onePane ? () => setSearchQuery(null) : undefined}
             onClose={() => setSearchQuery(null)}
-            isMobile={isMobile}
+            isMobile={onePane}
           />
         </section>
       )}
@@ -752,10 +761,10 @@ export default function ChatPage() {
         <section
           aria-label="Thread"
           onKeyDown={onThreadKeyDown}
-          className={cn("flex min-h-0 flex-col", sidePaneClass(isMobile))}
+          className={cn("flex min-h-0 flex-col", sidePaneClass(onePane))}
         >
           <header className="flex h-12 shrink-0 items-center gap-2 border-b px-2 max-md:h-14 md:px-4">
-            {isMobile && (
+            {onePane && (
               <Button
                 variant="ghost"
                 size="icon"
@@ -769,12 +778,12 @@ export default function ChatPage() {
             <Title className="text-sm font-semibold">Thread</Title>
             {/* On a phone the thread replaces the conversation, so it says
                 where it is; beside the conversation that is already shown. */}
-            {isMobile && label && (
+            {onePane && label && (
               <span className="truncate text-sm text-muted-foreground">
                 {channel?.kind === "dm" ? label : `#${label}`}
               </span>
             )}
-            {!isMobile && (
+            {!onePane && (
               <Button
                 variant="ghost"
                 size="icon"
@@ -879,12 +888,12 @@ export default function ChatPage() {
 }
 
 /**
- * The side column's frame: alone on a phone, else 360px right of the
+ * The side column's frame: alone one pane at a time, else 360px right of the
  * conversation, never more than 45% of the page so a narrow window keeps a
  * readable conversation. Any pane that takes the thread's place shares it.
  */
-function sidePaneClass(isMobile: boolean): string {
-  return isMobile
+function sidePaneClass(onePane: boolean): string {
+  return onePane
     ? "min-w-0 flex-1"
     : "w-[360px] max-w-[45%] shrink-0 border-l";
 }

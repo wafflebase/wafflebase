@@ -115,6 +115,8 @@ function makeFakeSheet(): Record<string, unknown> {
         mobileEditCallback = cb;
       },
     ),
+    // Async on the engine; the view chains `.catch` onto it.
+    setMobileMode: vi.fn(async () => {}),
   };
   return new Proxy(base, {
     get(target, prop) {

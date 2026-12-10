@@ -497,7 +497,7 @@ stays a known limitation.
 **A remount inside a live provider forgets what was pending.** The hook's
 memory of "the user has edited" is per-mount. `SlidesLayout`
 (`app/slides/slides-detail.tsx`) swaps between its mobile and desktop layouts
-on a 768px viewport crossing *inside* one `DocumentProvider`, so crossing that
+on a 640px viewport crossing *inside* one `DocumentProvider`, so crossing that
 width while offline with unpushed edits drops the chip back to `Reconnecting…`
 and disarms the guard until the next keystroke.
 

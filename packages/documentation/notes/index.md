@@ -47,7 +47,7 @@ Click the note's title in the header to rename it. Changes save automatically.
 
 ## On a phone
 
-On a screen narrower than 768 pixels, a note has no Split view. One **Preview** button switches between the source and the rendered note. The toolbar keeps undo, redo, the text style, bold, and italic, and moves the rest into the ⋮ menu (**More formatting options**). See [Use Wafflebase on a phone](/start/phone).
+Split view needs a window at least 768 pixels wide. From 640 to 767 pixels, the toolbar shows only **Editor** and **Preview**. On a screen narrower than 640 pixels, one **Preview** button switches between the source and the rendered note. The toolbar keeps undo, redo, the text style, bold, and italic, and moves the rest into the ⋮ menu (**More formatting options**). See [Use Wafflebase on a phone](/start/phone).
 
 ## Reference
 

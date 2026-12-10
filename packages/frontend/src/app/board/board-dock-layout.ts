@@ -33,7 +33,7 @@ export const MINIMAP_CLEARANCE = 224;
  * label, a 16px chevron and the wider fingertip padding in
  * `board-minimap.ts`), so the clearance is its 12px margin, the coarse
  * width and a 10px gap: 72 used to cut the dock's last tool on a phone.
- * The minimap starts collapsed below 768px (`defaultMinimapVisible`), so
+ * The minimap starts collapsed below 640px (`defaultMinimapVisible`), so
  * this is what a phone shows.
  */
 export const COLLAPSED_MINIMAP_CLEARANCE = 96;

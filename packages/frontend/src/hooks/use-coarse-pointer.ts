@@ -6,7 +6,7 @@ import { useSyncExternalStore } from "react";
  * actually depend on; `useIsMobile()` keys on viewport *width*, which
  * is a different question and gets three common cases wrong: an iPad,
  * an Android tablet, and a phone held in landscape all report a width
- * at or above the 768px breakpoint while still being driven by a
+ * at or above the 640px breakpoint while still being driven by a
  * fingertip.
  */
 const COARSE_POINTER_QUERY = "(pointer: coarse)";

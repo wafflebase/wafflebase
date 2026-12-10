@@ -43,7 +43,7 @@ somebody. This design adds **message reactions** with Slack's shape and a
 - The full Unicode emoji set (skin tones, ZWJ sequences, flags) behind a
   searchable, keyboard-operable picker with a **Recently used** section.
 - Works the same on the Chat page, in the docked editor panel, in threads,
-  and on a phone (below 768px) through the long-press action sheet.
+  and on a phone (below 640px) through the long-press action sheet.
 - Keyboard and screen reader complete: every reaction can be added, toggled
   and inspected without a pointer.
 - No main-chunk growth; the eager script set is unchanged.
@@ -608,7 +608,7 @@ One component tree serves all three (chat.md § Frontend Structure):
   show in the channel log and at the head of its thread (both caches are
   patched); an also-sent reply's in both places.
 
-#### Phone (< 768px) and touch
+#### Phone (< 640px) and touch
 
 The long-press action sheet (`TouchActions`, `message-item.tsx:515-620`,
 opened by `useLongPress` or the tap-revealed ⋯) gains, above its items:

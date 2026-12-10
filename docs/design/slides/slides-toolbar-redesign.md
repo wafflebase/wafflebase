@@ -467,7 +467,7 @@ before novel"). No menu bar was added; the controls gained labels:
   word) beside its play glyph; the options dropdown and shortcuts are
   unchanged. The suite-wide `ShareDialog` trigger reads **Share** in
   every editor, so the document types stay alike. Both labels are
-  `sr-only md:not-sr-only`: below 768px the header belongs to the
+  `sr-only md:not-sr-only`: below 640px the header belongs to the
   mobile shell and keeps its 32px icon buttons.
 - **Panel toggles** (`RightGlobals`) read **Format · Motion ·
   Background · Theme**, text-only like Google's row, keeping their

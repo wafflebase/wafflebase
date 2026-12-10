@@ -266,6 +266,10 @@ export function SheetView({
     cellRef: string;
     value: string;
   } | null>(null);
+  // Mirrors `mobileEditState` for effects that must read the open draft
+  // without re-running whenever it changes (the viewport-switch effect).
+  const mobileEditStateRef = useRef(mobileEditState);
+  mobileEditStateRef.current = mobileEditState;
   const mobileEditValueRef = useRef<string>("");
   const mobileEditOpenedAtRef = useRef<number>(0);
   const isMobileRef = useRef(isMobile);
@@ -838,6 +842,52 @@ export function SheetView({
     ],
   );
 
+  // Phone-only engine chrome and editing: no formula bar or autofill handle,
+  // touch selection handles, and a double-tap that opens `MobileEditPanel`
+  // instead of the inline editor. It follows `isMobile` live — a foldable
+  // crosses the breakpoint on every fold — on the mounted engine, so the
+  // selection, scroll and any half-typed state survive the switch.
+  const applyMobileMode = useCallback(
+    (sheet: Spreadsheet, mobile: boolean) => {
+      sheet.setMobileMode(mobile).catch((error) => {
+        console.error("Failed to switch the sheet's mobile mode", error);
+      });
+      sheet.setMobileEditCallback(
+        mobile && !readOnly
+          ? (cellRef, value) => {
+              mobileEditValueRef.current = value;
+              mobileEditOpenedAtRef.current = Date.now();
+              setMobileEditState({ cellRef, value });
+            }
+          : null,
+      );
+    },
+    [readOnly],
+  );
+
+  useEffect(() => {
+    const sheet = sheetRef.current;
+    if (!sheet) return;
+    // The panel renders only on a phone, so a draft left open would vanish
+    // and then resurface, stale, on the next fold. Commit it the way moving
+    // off the cell does — unless a revision preview is withholding it, where
+    // a commit would write to the live sheet; that branch keeps it as is.
+    // The commit runs here, not in a state updater (StrictMode may call one
+    // twice), and before `setMobileMode`, so it targets the active cell
+    // ahead of the engine's queued finishEditing and re-prime.
+    const draft = mobileEditStateRef.current;
+    if (!isMobile && draft && !previewingRef.current) {
+      const currentValue = mobileEditValueRef.current;
+      if (currentValue !== draft.value) {
+        sheet.commitExternalEdit(currentValue).catch((error) => {
+          console.error("Failed to commit the mobile edit draft", error);
+        });
+      }
+      setMobileEditState(null);
+    }
+    applyMobileMode(sheet, isMobile);
+  }, [applyMobileMode, isMobile]);
+
   const handleMobileEditCommit = useCallback(
     async (value: string) => {
       const sheet = sheetRef.current;
@@ -1221,13 +1271,9 @@ export function SheetView({
         onUndoJumpRef.current?.(selection);
       });
 
-      if (isMobileRef.current && !readOnly) {
-        s.setMobileEditCallback((cellRef, value) => {
-          mobileEditValueRef.current = value;
-          mobileEditOpenedAtRef.current = Date.now();
-          setMobileEditState({ cellRef, value });
-        });
-      }
+      // The options above were read when `initialize` started; the viewport
+      // may have crossed the phone breakpoint while it was awaited.
+      applyMobileMode(s, isMobileRef.current);
 
       // Track sheet render cycles (scroll/selection/edits) so floating chart
       // objects stay aligned with the canvas viewport.
@@ -1541,6 +1587,7 @@ export function SheetView({
       }
     };
   }, [
+    applyMobileMode,
     cancelLinkHoverClose,
     clearPaintFormatState,
     didMount,

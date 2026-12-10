@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
   NoteEditorAPI,
@@ -185,6 +185,23 @@ describe("NotesToolbar on a desktop viewport", () => {
         .getByRole("button", { name: "Editor" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
+  });
+
+  // An unfolded foldable (640–767px) is not a phone, but the sidebar leaves
+  // Split two ~200px panes, and the hosts demote a stored `both` there.
+  it("offers Split only from the dock width", () => {
+    setViewportWidth(700);
+    renderToolbar(stubEditor());
+    let group = within(strip()).getByRole("group", { name: "View mode" });
+    expect(within(group).queryByRole("button", { name: "Split" })).toBeNull();
+    expect(within(group).getByRole("button", { name: "Editor" })).toBeDefined();
+    expect(within(group).getByRole("button", { name: "Preview" })).toBeDefined();
+    cleanup();
+
+    setViewportWidth(800);
+    renderToolbar(stubEditor());
+    group = within(strip()).getByRole("group", { name: "View mode" });
+    expect(within(group).getByRole("button", { name: "Split" })).toBeDefined();
   });
 
   it("reports a picked mode, and not a re-picked one", async () => {

@@ -14,7 +14,7 @@ import {
   type LayoutListPanelHandle,
   type NotesPanelHandle,
 } from "@wafflebase/slides";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useDocument } from "@yorkie-js/react";
 import { toast } from "sonner";
 import { userFacingError } from "@/api/http-error";
@@ -41,10 +41,14 @@ import { mapPresenceToPeerView } from "./peer-view";
 import { FIT_ZOOM, type ZoomController } from "./zoom-controller";
 import { needsForcedRepaintAfterRefit } from "./refit-repaint";
 import { useGoogleFontsLink } from "@/components/text-formatting/font-catalog";
-import type { SlidesAnchor } from "@/components/chat/document-link";
-import { useAnchorParam } from "@/components/chat/use-anchor-param";
 import { useSendToChat } from "@/components/chat/use-send-to-chat";
 import { sendToChatMenuItems } from "./send-to-chat-items";
+import {
+  restoreEditorView,
+  saveEditorView,
+  SlidesMemoryContext,
+  useSlidesAnchor,
+} from "./slides-view-memory";
 
 export type { SlidesEditor } from "@wafflebase/slides";
 
@@ -203,10 +207,21 @@ export function SlidesView({
   // [didMount, doc], so it can't list this prop as a dep).
   const onLayoutEditTargetChangeRef = useRef(onLayoutEditTargetChange);
   onLayoutEditTargetChangeRef.current = onLayoutEditTargetChange;
+  // The route shell's slide/selection memory (see `slides-view-memory.ts`),
+  // through a ref: the mount effect reads it and its cleanup writes it.
+  const viewMemory = useContext(SlidesMemoryContext);
+  const viewMemoryRef = useRef(viewMemory);
+  viewMemoryRef.current = viewMemory;
   const [didMount, setDidMount] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const { doc, loading, error } = useDocument<YorkieSlidesRoot, SlidesPresence>();
   const readOnlyMount = readOnly === true;
+  // The latest permission, for the mount-effect cleanup: render runs before
+  // passive cleanup, so on a viewer downgrade the teardown of the writable
+  // editor already reads `true` here and leaves its open text edit
+  // uncommitted (see `saveEditorView`).
+  const readOnlyRef = useRef(readOnlyMount);
+  readOnlyRef.current = readOnlyMount;
 
   // Capture the resolved (light|dark) app theme into a ref so the mount
   // effect — which doesn't track theme as a dependency — can colour peer
@@ -244,13 +259,13 @@ export function SlidesView({
   const [liveEditor, setLiveEditor] = useState<SlidesEditor | null>(null);
   // A document card's `?at=`: select that slide. One deleted since the link
   // was sent leaves the deck where it opened.
-  useAnchorParam<SlidesAnchor>("slides", !loading && liveEditor !== null, (anchor) => {
+  useSlidesAnchor(!loading && liveEditor !== null, (slideId) => {
     const store = storeRef.current;
     if (!liveEditor || !store) return false;
-    if (!store.read().slides.some((slide) => slide.id === anchor.slideId)) {
+    if (!store.read().slides.some((slide) => slide.id === slideId)) {
       return false;
     }
-    liveEditor.setCurrentSlide(anchor.slideId);
+    liveEditor.setCurrentSlide(slideId);
     return true;
   });
 
@@ -793,6 +808,10 @@ export function SlidesView({
       // text box's `removeLink()`.
     });
     editorRef.current = editor;
+    // Reopen on the slide (and selection) the previous mount — e.g. the
+    // phone layout before a fold crossed the breakpoint — left off on.
+    // Before the thumbnail panel mounts, so it highlights that slide.
+    restoreEditorView(editor, store, viewMemoryRef.current);
     setLiveEditor(editor);
     onEditorReady?.(editor);
     onStoreReady?.(store);
@@ -1215,6 +1234,10 @@ export function SlidesView({
     raf = requestAnimationFrame(tick);
 
     return () => {
+      // First, while the store and every listener are still wired: commit
+      // an in-progress text edit (unless the mount is turning read-only)
+      // and remember where the user stood.
+      saveEditorView(editor, viewMemoryRef.current, readOnlyRef.current);
       resizeObserver.disconnect();
       unsubscribeZoom();
       unsubscribeHeight();

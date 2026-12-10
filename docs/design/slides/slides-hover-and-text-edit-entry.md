@@ -55,7 +55,7 @@ Success criteria:
   preserved; this work only changes how a user transitions between
   states.
 - Changing the underlying model, store, or Yorkie schema.
-- Mobile / touch interactions. The viewport-768 branch keeps its
+- Mobile / touch interactions. The viewport-640 branch keeps its
   bottom-sheet text formatting per
   [`slides-mobile.md`](slides-mobile.md); these changes apply to the
   desktop pointer surface.

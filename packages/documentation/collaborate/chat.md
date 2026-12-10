@@ -137,7 +137,7 @@ Every workspace member can open it, even when you share it in a private channel 
 
 ### On a phone
 
-- The Chat page shows one thing at a time: the channel list, then a conversation, then a thread. Tap the back arrow to go up a level.
+- The Chat page shows one thing at a time: the channel list, then a conversation, then a thread. Tap the back arrow to go up a level. It does this in any window narrower than 768 pixels.
 - There's no hover toolbar. Press and hold a message, or tap it and then **⋯** (**Message actions**), to react, reply, copy a link, edit, or delete.
 - Press and hold a channel in the list for **Mark as read**, **Copy link**, and **Leave channel**.
 
