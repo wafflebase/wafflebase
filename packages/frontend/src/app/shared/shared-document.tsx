@@ -71,7 +71,11 @@ import { setImageUrlResolver as setSheetsImageUrlResolver } from "@/app/spreadsh
 import { appendShareTokenToImageUrl } from "@/api/share-image-url";
 import type { YorkieSlidesStore } from "@/app/slides/yorkie-slides-store";
 import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
-import { createSlidesZoomController } from "@/app/slides/slides-zoom";
+import { usePersistedZoom } from "@/app/shared/zoom/zoom-persistence";
+import {
+  createSlidesZoomController,
+  deviceSlidesZoomRange,
+} from "@/app/slides/slides-zoom";
 import {
   SlidesMemoryContext,
   useSlidesMemory,
@@ -470,7 +474,13 @@ function SharedBoardLayout({ resolved }: { resolved: ResolvedShareLink }) {
   );
 }
 
-function SharedSlidesLayout({ resolved }: { resolved: ResolvedShareLink }) {
+function SharedSlidesLayout({
+  resolved,
+  token,
+}: {
+  resolved: ResolvedShareLink;
+  token?: string;
+}) {
   // The share-link role decides whether the visitor gets the editing
   // toolbar + an interactive canvas, or a viewer-only mount with every
   // pointer/keyboard handler suppressed. Interaction gating lives in
@@ -494,9 +504,17 @@ function SharedSlidesLayout({ resolved }: { resolved: ResolvedShareLink }) {
   return (
     <SlidesMemoryContext.Provider value={viewMemory}>
       {isMobile ? (
-        <SharedMobileSlidesLayout resolved={resolved} readOnly={readOnly} />
+        <SharedMobileSlidesLayout
+          resolved={resolved}
+          readOnly={readOnly}
+          token={token}
+        />
       ) : (
-        <SharedDesktopSlidesLayout resolved={resolved} readOnly={readOnly} />
+        <SharedDesktopSlidesLayout
+          resolved={resolved}
+          readOnly={readOnly}
+          token={token}
+        />
       )}
     </SlidesMemoryContext.Provider>
   );
@@ -505,9 +523,11 @@ function SharedSlidesLayout({ resolved }: { resolved: ResolvedShareLink }) {
 function SharedDesktopSlidesLayout({
   resolved,
   readOnly,
+  token,
 }: {
   resolved: ResolvedShareLink;
   readOnly: boolean;
+  token?: string;
 }) {
   const [editor, setEditor] = useState<SlidesEditor | null>(null);
   const [store, setStore] = useState<YorkieSlidesStore | null>(null);
@@ -519,10 +539,15 @@ function SharedDesktopSlidesLayout({
   const [rightPanel, setRightPanel] = useState<RightPanel>(null);
   // Session-scoped zoom controller shared between SlidesView (drives
   // refitCanvas) and SlidesToolbar (renders the dropdown). useRef keeps
-  // identity stable across the layout's lifetime.
+  // identity stable across the layout's lifetime. Remembered under the
+  // share token: a link visitor has no document id of their own.
   const zoomControllerRef = useRef<ZoomController>(
-    createSlidesZoomController(),
+    createSlidesZoomController(undefined, deviceSlidesZoomRange(false)),
   );
+  usePersistedZoom(zoomControllerRef.current, {
+    docType: "slides",
+    docId: token,
+  });
 
   useEffect(() => {
     if (!store) return;
@@ -640,9 +665,11 @@ const MOBILE_PANEL_META = {
 function SharedMobileSlidesLayout({
   resolved,
   readOnly,
+  token,
 }: {
   resolved: ResolvedShareLink;
   readOnly: boolean;
+  token?: string;
 }) {
   const [editor, setEditor] = useState<SlidesEditor | null>(null);
   const [store, setStore] = useState<YorkieSlidesStore | null>(null);
@@ -652,6 +679,15 @@ function SharedMobileSlidesLayout({
   type RightPanel = "theme" | "format" | "motion" | null;
   const [rightPanel, setRightPanel] = useState<RightPanel>(null);
   const panelMeta = rightPanel ? MOBILE_PANEL_META[rightPanel] : null;
+  // The phone canvas's zoom (pinch, double-tap, Fit chip, the ⋮ menu for
+  // an editor), remembered under the share token.
+  const zoomControllerRef = useRef<ZoomController>(
+    createSlidesZoomController(undefined, deviceSlidesZoomRange(true)),
+  );
+  usePersistedZoom(zoomControllerRef.current, {
+    docType: "slides",
+    docId: token,
+  });
 
   useEffect(() => {
     if (!store) return;
@@ -700,12 +736,14 @@ function SharedMobileSlidesLayout({
                 setRightPanel((p) => (p === "motion" ? null : "motion"))
               }
               motionPanelOpen={rightPanel === "motion"}
+              zoomController={zoomControllerRef.current}
             />
           )}
           <MobileSlidesView
             mode={readOnly ? "view" : "edit"}
             onEditorReady={setEditor}
             onStoreReady={setStore}
+            zoomController={zoomControllerRef.current}
           />
         </Suspense>
       </div>
@@ -1087,7 +1125,7 @@ function SharedDocumentBody({
           initialPresence={presence}
           enableDevtools={import.meta.env.DEV}
         >
-          <SharedSlidesLayout resolved={resolved} />
+          <SharedSlidesLayout resolved={resolved} token={token} />
         </CollabDocumentProvider>
       ) : resolved.type === "note" ? (
         <CollabDocumentProvider<Partial<YorkieNotesRoot>>

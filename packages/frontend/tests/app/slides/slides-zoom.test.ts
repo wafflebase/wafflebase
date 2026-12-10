@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { FIT_ZOOM, ZOOM_RANGES, presetsFor } from '@/app/shared/zoom';
-import { createSlidesZoomController, slidesHostSize } from '@/app/slides/slides-zoom';
+import {
+  PHONE_SLIDES_MIN_ZOOM,
+  TOUCH_CANVAS_MAX_AREA,
+  createSlidesZoomController,
+  slidesHostSize,
+  slidesZoomRange,
+} from '@/app/slides/slides-zoom';
 
 // The generic controller is covered in `app/shared/zoom`; this pins the
 // slides configuration of it.
@@ -47,5 +53,40 @@ describe('slidesHostSize', () => {
   it('at N%, sizes the slide absolutely and still reports the fit scale', () => {
     const s = slidesHostSize(fit, 1.5, 1440, 1600);
     expect(s).toEqual({ w: 2880, h: 2160, fitScale: 860 / 1920 });
+  });
+});
+
+describe('createSlidesZoomController with a range', () => {
+  it('clamps to the range it is given', () => {
+    const c = createSlidesZoomController(undefined, { min: 0.1, max: 0.82 });
+    c.set(2);
+    expect(c.get()).toBe(0.82);
+    expect(c.presets).toEqual([0.1, 0.25, 0.5, 0.67, 0.75]);
+  });
+});
+
+describe('slidesZoomRange', () => {
+  it('is the plain slides range for a mouse', () => {
+    expect(slidesZoomRange({ coarse: false, phone: false, dpr: 2 })).toEqual(
+      ZOOM_RANGES.slides,
+    );
+  });
+
+  // A phone's Fit sits near 20%, under the desktop floor.
+  it('lowers the floor on a phone', () => {
+    expect(slidesZoomRange({ coarse: true, phone: true, dpr: 1 }).min).toBe(
+      PHONE_SLIDES_MIN_ZOOM,
+    );
+  });
+
+  // iOS paints nothing into a canvas past ~16.7M px: on a touch device the
+  // ceiling is the largest zoom whose 4:3 backing store still fits.
+  it('caps the ceiling by the touch canvas budget', () => {
+    const { max } = slidesZoomRange({ coarse: true, phone: true, dpr: 3 });
+    expect(max).toBe(0.82);
+    const w = 1920 * max;
+    expect(w * (w * 3) / 4 * 9).toBeLessThanOrEqual(TOUCH_CANVAS_MAX_AREA);
+    expect(slidesZoomRange({ coarse: true, phone: false, dpr: 2 }).max).toBe(1.23);
+    expect(slidesZoomRange({ coarse: true, phone: false, dpr: 1 }).max).toBe(2.46);
   });
 });

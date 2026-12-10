@@ -15,6 +15,7 @@ import {
   type NotesPanelHandle,
 } from "@wafflebase/slides";
 import { useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useDocument } from "@yorkie-js/react";
 import { toast } from "sonner";
 import { userFacingError } from "@/api/http-error";
@@ -23,6 +24,7 @@ import { useTheme } from "@/components/theme-provider";
 import {
   isCoarsePointer,
   TOUCH_HANDLE_TOLERANCE,
+  useCoarsePointer,
 } from "@/hooks/use-coarse-pointer";
 import type { YorkieSlidesRoot } from "@/types/slides-document";
 import type { SlidesPresence } from "@/types/users";
@@ -40,6 +42,13 @@ import { installSlideRenderHook } from "./slide-render-hook";
 import { mapPresenceToPeerView } from "./peer-view";
 import { FIT_ZOOM, type ZoomController } from "@/app/shared/zoom/zoom-controller";
 import { slidesHostSize } from "./slides-zoom";
+import {
+  attachEditorTouchGuard,
+  attachSlidesZoomInput,
+} from "./slides-zoom-input";
+import { SlidesFitChip } from "./slides-fit-chip";
+import { useZoomShortcuts } from "@/app/shared/zoom/use-zoom-shortcuts";
+import { ZoomToast } from "@/app/shared/zoom/zoom-toast";
 import { needsForcedRepaintAfterRefit } from "./refit-repaint";
 import { useGoogleFontsLink } from "@/components/text-formatting/font-catalog";
 import { useSendToChat } from "@/components/chat/use-send-to-chat";
@@ -215,6 +224,13 @@ export function SlidesView({
   viewMemoryRef.current = viewMemory;
   const [didMount, setDidMount] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  // A layer pinned over the canvas area (built by the mount effect), for
+  // the zoom readout and the touch Fit chip: React renders into it through
+  // a portal because the area itself is imperative DOM.
+  const [zoomUiHost, setZoomUiHost] = useState<HTMLElement | null>(null);
+  const coarse = useCoarsePointer();
+  // Mod+= / Mod+- / Mod+0 zoom the deck while this view is mounted.
+  useZoomShortcuts(zoomController);
   const { doc, loading, error } = useDocument<YorkieSlidesRoot, SlidesPresence>();
   const readOnlyMount = readOnly === true;
   // The latest permission, for the mount-effect cleanup: render runs before
@@ -459,6 +475,10 @@ export function SlidesView({
     // `hidden` so the rulers remain at the viewport edge during scroll
     // — only `scrollHost` (below) gets `overflow: auto`.
     canvasArea.style.overflow = "hidden";
+    // The document zoom surface: ctrl/⌘+wheel and pinch here zoom the
+    // slide, and a zoom shortcut typed into the text-box editor (which
+    // mounts inside) zooms the deck rather than the page.
+    canvasArea.dataset.zoomSurface = "";
 
     // Seed the host dimensions before mounting any DOM that references
     // them. `refitCanvas` will replace these on the first
@@ -637,7 +657,8 @@ export function SlidesView({
     scrollHost.style.alignItems = "safe center";
 
     /**
-     * Hand one-finger drags on the slide surface to the editor.
+     * Hand one-finger drags on the slide surface to the editor; two
+     * fingers are ours.
      *
      * With no `touch-action` at all — the state before this — the
      * browser claimed every touch drag as a scroll of `scrollHost` and
@@ -649,17 +670,18 @@ export function SlidesView({
      * scroll to), applying `pan-x pan-y` there. That is worse than it
      * looks: the press still reaches the editor and starts a drag or a
      * resize, and only THEN does the browser take the gesture and fire
-     * `pointercancel`. The move and lasso loops now abort on that
-     * (`abortCanvasGesture`), but the handle loops — resize, rotate,
-     * adjust, bend — still do not, so a stolen handle drag would leave
-     * document listeners installed and let the next release anywhere
-     * commit a resize the user abandoned.
+     * `pointercancel`. The handle loops — resize, rotate, adjust, bend —
+     * do not abort on that, so a stolen handle drag would leave document
+     * listeners installed and let the next release anywhere commit a
+     * resize the user abandoned.
      *
-     * So: `none` throughout on coarse input. The cost is that past Fit a
-     * finger cannot scroll the slide, and the way back is the zoom
-     * control. It is the same trade the mobile shell already makes, and
-     * the same one every touch mount here makes: never concede a
-     * gesture the editor may already be running.
+     * So: `none` throughout on coarse input, and the browser never scrolls
+     * or zooms this surface by itself. A single finger always stays with
+     * the editor. Two fingers pinch AND pan the scrolled canvas through
+     * `attachSlidesZoomInput` below (the midpoint's travel scrolls
+     * `scrollHost`), with `attachEditorTouchGuard` cancelling whatever the
+     * first finger had started; the on-canvas Fit chip is the one-tap way
+     * back. Never concede a gesture the editor may already be running.
      */
     const applyCanvasTouchAction = (): void => {
       if (!coarsePointer) return;
@@ -725,6 +747,9 @@ export function SlidesView({
     })();
 
     const notesHost = document.createElement("div");
+    // The speaker notes are the deck's own text input too: a zoom
+    // shortcut typed there zooms the deck, never the app chrome.
+    notesHost.dataset.zoomSurface = "";
     notesHost.style.height = `${notesHeight}px`;
     notesHost.style.flexShrink = "0";
     notesHost.style.overflow = "auto";
@@ -1034,6 +1059,35 @@ export function SlidesView({
     const unsubscribeZoom =
       zoomController?.subscribe(() => refitCanvas()) ?? (() => {});
 
+    // Wheel / trackpad / touch zoom about the pointer. The refit above runs
+    // synchronously inside `set()`, so the slide rect measured right after
+    // already has its new size and the scroll can be corrected at once.
+    // On coarse input a two-finger pinch also pans; the guard takes the
+    // first finger's half-started edit back from the editor.
+    const touchGuard = coarsePointer ? attachEditorTouchGuard(canvasArea) : null;
+    const detachZoomInput = zoomController
+      ? attachSlidesZoomInput(
+          canvasArea,
+          zoomController,
+          {
+            scroller: scrollHost,
+            slideRect: () => slideElevation.getBoundingClientRect(),
+          },
+          { pinch: coarsePointer, onPinchStart: () => touchGuard?.suspend() },
+        )
+      : () => {};
+
+    // Pinned over the canvas area, above the rulers and the canvas, for
+    // the portal-rendered zoom readout and Fit chip. Pointer-transparent;
+    // the chip opts back in.
+    const zoomUi = document.createElement("div");
+    zoomUi.style.position = "absolute";
+    zoomUi.style.inset = "0";
+    zoomUi.style.pointerEvents = "none";
+    zoomUi.style.zIndex = "4";
+    canvasArea.appendChild(zoomUi);
+    setZoomUiHost(zoomUi);
+
     // Re-fit when the deck's slide height changes (the "Slide size"
     // control writes meta.slideHeight). No ResizeObserver / zoom event
     // fires for a pure meta edit, so without this the canvas keeps the
@@ -1253,6 +1307,9 @@ export function SlidesView({
       saveEditorView(editor, viewMemoryRef.current, readOnlyRef.current);
       resizeObserver.disconnect();
       unsubscribeZoom();
+      detachZoomInput();
+      touchGuard?.dispose();
+      setZoomUiHost(null);
       unsubscribeHeight();
       scrollHost.removeEventListener("scroll", onScrollHostScroll);
       // Ends a drag the user navigated away in the middle of, which also
@@ -1386,6 +1443,14 @@ export function SlidesView({
   return (
     <>
       <div ref={containerRef} className="relative flex-1 w-full min-h-0" />
+      {zoomUiHost &&
+        createPortal(
+          <>
+            <ZoomToast controller={zoomController} />
+            <SlidesFitChip controller={zoomController} hidden={!coarse} />
+          </>,
+          zoomUiHost,
+        )}
       <SlidesShortcutsHelp open={helpOpen} onOpenChange={setHelpOpen} />
     </>
   );

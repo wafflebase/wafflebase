@@ -19,3 +19,10 @@
   `set()` early-returns on an unchanged value, so every write path (menu,
   step, reset) has to go through the binding's intent function, not just
   `set`.
+- A scroll-based zoom resizes the canvas backing store (CSS size × dpr²).
+  iOS paints nothing past 16,777,216 px, and the slides editor cannot lower
+  its dpr after mount, so a touch host has to cap the zoom range instead
+  (a 3× iPhone tops out near 82% of the 1920-wide slide).
+- "Fit / 200%" on a phone is a 10× jump: Fit there is ~20%. Ranges and
+  double-tap targets read as absolute levels must be checked against the
+  phone's fit scale, not the desktop one.

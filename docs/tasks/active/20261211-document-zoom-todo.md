@@ -40,9 +40,14 @@ Snapshot: `packages/frontend/.impeccable/critique/2026-12-10T18-07-54Z__src-app-
 - [ ] **Docs**: user zoom vs Fit width, desktop opens at 100%, rulers scale,
       overlays follow, phone pinch, persistence, readout, slides text-box
       regression (F5, F12, F14, P-2)
-- [ ] **Slides**: desktop shortcuts / wheel / gesture, coarse two-finger
+- [x] **Slides**: desktop shortcuts / wheel / gesture, coarse two-finger
       pinch + pan, Fit chip, mobile view pinch + menu entry, share-link
-      persistence (F2, F4, F14)
+      persistence (F2, F4, F14) — branch `feat/document-zoom-slides`.
+      Touch hosts cap the ceiling at iOS's 16.7M-px canvas budget
+      (`slidesZoomRange`: 82% on a 3× phone, 123% on a 2× tablet) and a
+      phone's floor drops to 10% (its Fit is ~20%); pinching past the fit
+      scale snaps to Fit. The hunt harness slides surface got the same
+      wheel / shortcut / toast wiring for browser checks.
 - [ ] **Notes + viewers**: notes font zoom; PDF zoom; image viewer sizing,
       Fit vs 100%, input paths; design-doc corrections (F15, F16, F17, P-4)
 
