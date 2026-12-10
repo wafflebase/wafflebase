@@ -34,3 +34,18 @@
 - Past `GridContainer`'s 10M px cap the sheet's scroll offset is remapped
   through the scroll range, so any extent change moves it. A zoom must
   write the scroll back even when nothing anchors it.
+- A scroll-based zoom resizes the canvas backing store (CSS size × dpr²).
+  iOS paints nothing past 16,777,216 px, and the slides editor cannot lower
+  its dpr after mount, so a touch host has to cap the zoom range instead
+  (a 3× iPhone tops out near 82% of the 1920-wide slide).
+- "Fit / 200%" on a phone is a 10× jump: Fit there is ~20%. Ranges and
+  double-tap targets read as absolute levels must be checked against the
+  phone's fit scale, not the desktop one.
+- A ref-reading effect in a view with a loader early return must depend on
+  whatever un-gates the DOM (`loading`): tests that mock `loading: false`
+  pass while the real route, whose first render is the loader, never
+  attaches the listeners. Mock the loader → deck transition in a test.
+- `useZoomShortcuts` is per route, so every layout that can render the
+  editor needs it — the phone layout too (a narrow desktop window gets it)
+  — and every route with a presentation passes `enabled: false` while it
+  owns the screen.

@@ -105,6 +105,7 @@ export function SlidesToolbar({
         onToggleFormatPanel={onToggleFormatPanel}
         onToggleMotionPanel={onToggleMotionPanel}
         onToggleBackgroundPanel={onToggleBackgroundPanel}
+        zoomController={zoomController}
       />
     );
   }

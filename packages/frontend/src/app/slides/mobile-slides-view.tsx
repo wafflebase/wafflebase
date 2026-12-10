@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { IconPlus } from "@tabler/icons-react";
 import {
@@ -36,6 +37,18 @@ import {
   ensureSlidesRoot,
   seedEmptyDeck,
 } from "./yorkie-slides-store";
+import { FIT_ZOOM, type ZoomController } from "@/app/shared/zoom/zoom-controller";
+import { ZoomToast } from "@/app/shared/zoom/zoom-toast";
+import { useZoomShortcuts } from "@/app/shared/zoom/use-zoom-shortcuts";
+import { slidesHostSize } from "./slides-zoom";
+import {
+  attachDoubleTap,
+  attachEditorTouchGuard,
+  attachSlidesZoomInput,
+  zoomSlidesAt,
+  type SlidesZoomSurface,
+} from "./slides-zoom-input";
+import { SlidesFitChip } from "./slides-fit-chip";
 
 // Default 16:9 aspect for the thumbnail box and as the fit fallback. The
 // actual slide fit uses the deck's own aspect (a 4:3 import is taller).
@@ -60,6 +73,27 @@ function computeFitSize(
 /** Deck slide aspect from the store's meta (`SLIDE_WIDTH / height`). */
 function deckAspect(store: YorkieSlidesStore): number {
   return SLIDE_WIDTH / deckSlideHeight(store.read().meta);
+}
+
+/** What a view-mode double-tap zooms to from Fit (clamped to the range). */
+const DOUBLE_TAP_ZOOM = 2;
+
+const noSubscribe = () => () => {};
+
+/**
+ * The slide's CSS size: the fit box at Fit, the slide's logical size × N
+ * at an absolute zoom (the host then scrolls). Rounded to whole px, as
+ * the canvas bitmap needs. No ceiling: the controller's range already
+ * keeps the backing store inside the touch canvas budget.
+ */
+function hostSize(
+  fit: { width: number; height: number },
+  store: YorkieSlidesStore,
+  controller: ZoomController | null,
+): { w: number; h: number; fitScale: number } {
+  const slideH = deckSlideHeight(store.read().meta);
+  const zoom = controller?.get() ?? FIT_ZOOM;
+  return slidesHostSize(fit, zoom, slideH, Number.POSITIVE_INFINITY);
 }
 
 /** Order-sensitive shallow equality for slide-id arrays. */
@@ -96,6 +130,16 @@ interface MobileSlidesViewProps {
    * menu. Omitted (a share-link mount) means no such entry.
    */
   documentId?: string;
+  /**
+   * The phone deck's zoom, shared with the toolbar's ⋮ menu. Omitted, the
+   * deck stays at Fit and ignores zoom gestures.
+   */
+  zoomController?: ZoomController | null;
+  /**
+   * A presentation owns the screen: the zoom shortcuts leave the keys to
+   * it rather than zoom the deck hidden behind.
+   */
+  presenting?: boolean;
 }
 
 /**
@@ -109,12 +153,21 @@ interface MobileSlidesViewProps {
  * tolerance forwarded so fingertips can grab handles. Editing
  * mutations flow through the existing `SlidesStore`, so Yorkie
  * sync and undo/redo are inherited from desktop.
+ *
+ * Zoom (both modes): two fingers pinch about their midpoint and pan the
+ * scrolled slide, pinching back past the fit scale lands on Fit, and an
+ * on-canvas Fit chip returns there in one tap. In `view` mode a
+ * double-tap toggles Fit / 200% and one finger scrolls a zoomed slide
+ * (swipe navigation pauses until the deck is back at Fit); in `edit` mode
+ * one finger stays with the editor.
  */
 export function MobileSlidesView({
   mode = "edit",
   onStoreReady,
   onEditorReady,
   documentId,
+  zoomController = null,
+  presenting = false,
 }: MobileSlidesViewProps) {
   const { doc, loading, error } = useDocument<
     YorkieSlidesRoot,
@@ -267,15 +320,24 @@ export function MobileSlidesView({
   const overlayRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<SlidesEditor | null>(null);
 
-  // Swipe nav is only enabled in `view` mode. In `edit` mode the
-  // editor owns horizontal pointer (drag-to-move), and any tap that
-  // crosses the swipe threshold would compete with the drag.
+  // The zoom level as React state, for the pieces that branch on it
+  // (touch-action, swipe). The canvas sizing below reads the controller.
+  const zoom = useSyncExternalStore(
+    zoomController ? zoomController.subscribe : noSubscribe,
+    () => zoomController?.get() ?? FIT_ZOOM,
+  );
+  const zoomed = zoom !== FIT_ZOOM;
+
+  // Swipe nav is only enabled in `view` mode, and only at Fit. In `edit`
+  // mode the editor owns horizontal pointer (drag-to-move), and any tap
+  // that crosses the swipe threshold would compete with the drag; past
+  // Fit a horizontal drag scrolls the zoomed slide instead.
   const swipeOptions = useMemo(
     () =>
-      mode === "view"
+      mode === "view" && !zoomed
         ? { onSwipeLeft: nextSlide, onSwipeRight: prevSlide }
         : { onSwipeLeft: () => {}, onSwipeRight: () => {} },
-    [mode, nextSlide, prevSlide],
+    [mode, zoomed, nextSlide, prevSlide],
   );
   usePointerSwipe(canvasHostRef, swipeOptions);
 
@@ -325,8 +387,8 @@ export function MobileSlidesView({
       const rect = host!.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
       const fit = computeFitSize(rect.width, rect.height, deckAspect(store));
-      const cssW = Math.round(fit.width);
-      const cssH = Math.round(fit.height);
+      const { w: cssW, h: cssH, fitScale } = hostSize(fit, store!, zoomController);
+      lastFitScale = fitScale;
       canvas!.width = Math.round(cssW * dpr);
       canvas!.height = Math.round(cssH * dpr);
       canvas!.style.width = `${cssW}px`;
@@ -340,16 +402,28 @@ export function MobileSlidesView({
       paint();
     }
 
+    // The fit scale is reported after the resize, never inside it: the
+    // report notifies the controller's subscribers, one of which is the
+    // resize itself (same rule as `SlidesView`'s refit).
+    let lastFitScale: number | null = null;
+    const refit = () => {
+      applyFit();
+      if (lastFitScale !== null) zoomController?.setFitScale(lastFitScale);
+    };
+
     let resizeRaf: number | null = null;
     const ro = new ResizeObserver(() => {
       if (resizeRaf !== null) return;
       resizeRaf = requestAnimationFrame(() => {
         resizeRaf = null;
-        applyFit();
+        refit();
       });
     });
     ro.observe(host);
-    applyFit();
+    refit();
+    // Synchronous, so a gesture that zooms can measure the resized slide
+    // straight away and scroll to keep its anchor in place.
+    const offZoom = zoomController?.subscribe(refit) ?? (() => {});
 
     const unsubscribe = store.onChange(() => {
       lastDoc = store.read();
@@ -358,6 +432,7 @@ export function MobileSlidesView({
 
     return () => {
       ro.disconnect();
+      offZoom();
       unsubscribe();
       cancelled = true;
       // Cancel both pending RAFs so neither an asset-load repaint nor a
@@ -367,7 +442,7 @@ export function MobileSlidesView({
       if (resizeRaf !== null) cancelAnimationFrame(resizeRaf);
       renderer = null;
     };
-  }, [mode, store, currentSlideId]);
+  }, [mode, store, currentSlideId, zoomController]);
 
   // Edit mode — mount the full SlidesEditor. Reuses the desktop
   // editor's programmatic surface (`enterTextEditing`, `setSelection`,
@@ -393,13 +468,16 @@ export function MobileSlidesView({
 
     let hostW = 0;
     let hostH = 0;
+    let lastFitScale: number | null = null;
 
     function applyFit(): boolean {
       const rect = host!.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return false;
       const fit = computeFitSize(rect.width, rect.height, deckAspect(store));
-      hostW = Math.round(fit.width);
-      hostH = Math.round(fit.height);
+      const size = hostSize(fit, store!, zoomController);
+      hostW = size.w;
+      hostH = size.h;
+      lastFitScale = size.fitScale;
       canvas!.width = hostW * dpr;
       canvas!.height = hostH * dpr;
       canvas!.style.width = `${hostW}px`;
@@ -443,30 +521,42 @@ export function MobileSlidesView({
     restoreEditorView(editor, store, viewMemoryRef.current);
     editor.render();
 
+    // Resize to the current column and zoom. The fit-scale report runs
+    // after the resize, never inside it (it re-enters through `subscribe`).
+    const relayout = () => {
+      const rect = host!.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const fit = computeFitSize(rect.width, rect.height, deckAspect(store));
+        const { w: nextW, h: nextH, fitScale } = hostSize(fit, store!, zoomController);
+        lastFitScale = fitScale;
+        if (nextW !== hostW || nextH !== hostH) {
+          hostW = nextW;
+          hostH = nextH;
+          canvas!.width = hostW * dpr;
+          canvas!.height = hostH * dpr;
+          canvas!.style.width = `${hostW}px`;
+          canvas!.style.height = `${hostH}px`;
+          overlay!.style.width = `${hostW}px`;
+          overlay!.style.height = `${hostH}px`;
+          editor.setHostSize(hostW, hostH);
+        }
+      }
+      if (lastFitScale !== null) zoomController?.setFitScale(lastFitScale);
+    };
+
     let rafScheduled = false;
     const ro = new ResizeObserver(() => {
       if (rafScheduled) return;
       rafScheduled = true;
       requestAnimationFrame(() => {
         rafScheduled = false;
-        const rect = host!.getBoundingClientRect();
-        if (rect.width <= 0 || rect.height <= 0) return;
-        const fit = computeFitSize(rect.width, rect.height, deckAspect(store));
-        const nextW = Math.round(fit.width);
-        const nextH = Math.round(fit.height);
-        if (nextW === hostW && nextH === hostH) return;
-        hostW = nextW;
-        hostH = nextH;
-        canvas!.width = hostW * dpr;
-        canvas!.height = hostH * dpr;
-        canvas!.style.width = `${hostW}px`;
-        canvas!.style.height = `${hostH}px`;
-        overlay!.style.width = `${hostW}px`;
-        overlay!.style.height = `${hostH}px`;
-        editor.setHostSize(hostW, hostH);
+        relayout();
       });
     });
     ro.observe(host);
+    if (lastFitScale !== null) zoomController?.setFitScale(lastFitScale);
+    // Synchronous, like the view-mode path, for anchored gesture zoom.
+    const offZoom = zoomController?.subscribe(relayout) ?? (() => {});
 
     // Mirror editor-driven slide changes back into React state so the
     // footer indicator updates if anything other than the arrows
@@ -489,6 +579,7 @@ export function MobileSlidesView({
       // for the layout that mounts next.
       saveEditorView(editor, viewMemoryRef.current, readOnlyRef.current);
       ro.disconnect();
+      offZoom();
       // detach() drops the editor's document-level pointer/key
       // listeners, tears down the text-box editor if mounted, and
       // cancels any in-flight RAF. Without it, every mode='edit'
@@ -503,7 +594,51 @@ export function MobileSlidesView({
     // the editor on every footer-arrow tap. The cross-direction
     // sync from React → editor lives in its own effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, store]);
+  }, [mode, store, zoomController]);
+
+  // Zoom gestures on the slide host. Two fingers pinch and pan in both
+  // modes — the guard first takes back whatever the first finger started
+  // (an editor drag, a swipe). A view-mode double-tap toggles Fit / 200%
+  // about the tap; in edit mode a tap is the editor's. The host only
+  // exists once the loader has given way to the deck, so that re-runs
+  // this effect too.
+  const hostMounted = !loading && !error;
+  useEffect(() => {
+    const host = canvasHostRef.current;
+    if (!host || !zoomController) return;
+    const surface: SlidesZoomSurface = {
+      scroller: host,
+      slideRect: () =>
+        canvasRef.current?.getBoundingClientRect() ?? {
+          left: 0,
+          top: 0,
+          width: 0,
+          height: 0,
+        },
+    };
+    const guard = attachEditorTouchGuard(host);
+    const detachInput = attachSlidesZoomInput(host, zoomController, surface, {
+      pinch: true,
+      onPinchStart: () => guard.suspend(),
+    });
+    const detachDoubleTap =
+      mode === "view"
+        ? attachDoubleTap(host, (at) => {
+            const next =
+              zoomController.get() === FIT_ZOOM ? DOUBLE_TAP_ZOOM : FIT_ZOOM;
+            zoomSlidesAt(zoomController, next, at, surface, "pinch");
+          })
+        : () => {};
+    return () => {
+      detachDoubleTap();
+      detachInput();
+      guard.dispose();
+    };
+  }, [mode, zoomController, hostMounted]);
+
+  // Mod+= / Mod+- / Mod+0 zoom the deck: a desktop window narrower than
+  // the phone breakpoint, or a tablet in split view, gets this layout.
+  useZoomShortcuts(zoomController, { enabled: !presenting });
 
   // Push React-side slide changes (footer arrows) into the editor so
   // the canvas re-paints without an editor teardown.
@@ -532,16 +667,26 @@ export function MobileSlidesView({
       {/* The letterbox around the slide is chrome, so it takes the muted
           tonal step of the theme rather than a pure black that reads as a
           hole in a light UI. The slide keeps its own background. */}
+      {/* Positioned frame for the zoom readout and the Fit chip, which must
+          not scroll with the zoomed slide. The host inside is the
+          scroller; `safe center` centres the slide while it fits and keeps
+          its top-left edge reachable once it overflows. */}
+      <div className="relative flex min-h-0 flex-1">
       <div
         ref={canvasHostRef}
-        className="flex flex-1 items-center justify-center bg-muted"
+        data-zoom-surface=""
+        className="flex min-w-0 flex-1 overflow-auto bg-muted"
         style={{
           minHeight: 0,
-          // edit: canvas owns horizontal pointer (drag-to-move), so
-          // disable all browser touch gestures (pinch, pan, double-tap
-          // zoom). view: allow vertical pan for short pages, but the
-          // canvas-host fills the screen so this rarely matters.
-          touchAction: mode === "edit" ? "none" : "pan-y",
+          justifyContent: "safe center",
+          alignItems: "safe center",
+          // The browser never pinches or double-tap-zooms this host: the
+          // pinch is ours (`attachSlidesZoomInput`). edit: one finger is
+          // the editor's (drag-to-move), so the browser gets nothing.
+          // view: one finger pans vertically at Fit (swipe nav owns the
+          // horizontal), and in both axes once zoomed past Fit.
+          touchAction:
+            mode === "edit" ? "none" : zoomed ? "pan-x pan-y" : "pan-y",
           // iOS long-press callout (text/image preview) is NOT a
           // contextmenu event — onContextMenu can't block it. The
           // CSS combo below is what stops it from appearing on top
@@ -557,7 +702,7 @@ export function MobileSlidesView({
         {mode === "edit" ? (
           // Wrapper holds canvas + overlay aligned by absolute
           // positioning. Editor mount writes both their CSS sizes.
-          <div style={{ position: "relative" }}>
+          <div style={{ position: "relative", flexShrink: 0 }}>
             <canvas
               ref={canvasRef}
               aria-label={`Slide ${Math.max(currentIndex + 1, 0)} of ${snapshot.slideIds.length}`}
@@ -580,8 +725,12 @@ export function MobileSlidesView({
           <canvas
             ref={canvasRef}
             aria-label={`Slide ${Math.max(currentIndex + 1, 0)} of ${snapshot.slideIds.length}`}
+            style={{ flexShrink: 0 }}
           />
         )}
+      </div>
+      <ZoomToast controller={zoomController} />
+      <SlidesFitChip controller={zoomController} />
       </div>
 
       <ThumbnailStrip

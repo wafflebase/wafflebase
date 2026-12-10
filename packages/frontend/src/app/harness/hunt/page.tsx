@@ -76,13 +76,12 @@ import type { BoardGridKind } from "@/app/board/board-grid";
 import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
 import { FIT_ZOOM } from "@/app/shared/zoom/zoom-ladder";
 import { attachWheelZoom } from "@/app/shared/zoom/use-wheel-zoom";
-import { useZoomShortcuts } from "@/app/shared/zoom/use-zoom-shortcuts";
-import { ZoomToast } from "@/app/shared/zoom/zoom-toast";
 import {
   bindSheetZoom,
   createSheetZoomController,
   zoomSheetBy,
 } from "@/app/spreadsheet/sheet-zoom";
+import { attachSlidesZoomInput } from "@/app/slides/slides-zoom-input";
 import type { YorkieBoardRoot } from "@/types/board-document";
 
 import { BOARD_SEED_FRAMES } from "./board-seed";
@@ -448,6 +447,8 @@ export default function HuntHarnessPage() {
     phone: isPhoneViewport(),
   });
   useZoomShortcuts(surface === "doc" ? docZoom : null);
+  // Mod+= / Mod+- / Mod+0, as the slides route has them.
+  useZoomShortcuts(surface === "slides" ? slidesZoom : null);
   // REAL STATE, NOT NO-OPS. `BoardToolbarProps` requires these and says why: the grid dropdown
   // is fully controlled, so "a consumer that omitted these would render a menu that shows a
   // selected mode and silently ignores every click". That is exactly the shape that produced a
@@ -777,7 +778,19 @@ export default function HuntHarnessPage() {
             slidesEditor?.markDirty();
             slidesEditor?.render();
           };
-          uninstallSlidesZoom = zoom.subscribe(applyZoom);
+          // The product's wheel / trackpad zoom about the cursor, on the same
+          // scroller the zoom resizes inside — so a hunter's ctrl+wheel does
+          // what it does on a deck, not a page zoom.
+          container.dataset.zoomSurface = "";
+          const unsubscribeZoom = zoom.subscribe(applyZoom);
+          const detachZoomInput = attachSlidesZoomInput(container, zoom, {
+            scroller: container,
+            slideRect: () => canvas.getBoundingClientRect(),
+          });
+          uninstallSlidesZoom = () => {
+            unsubscribeZoom();
+            detachZoomInput();
+          };
           controller.setSlides({ editor: slidesEditor, store, host: container, slideWidth: SLIDE_WIDTH });
           setSlides(slidesEditor);
           setSlidesStore(store);
@@ -942,6 +955,7 @@ export default function HuntHarnessPage() {
       <section className="relative min-h-0 flex-1 overflow-hidden bg-white">
         <div className="h-full w-full" data-testid="hunt-harness-host" ref={hostRef} />
         {surface === "doc" && <ZoomToast controller={docZoom} fitLabel={DOCS_FIT_LABEL} />}
+        {surface === "slides" && <ZoomToast controller={slidesZoom} />}
         {/* The board's insert tools float over the canvas, as in `BoardView`. Its optional
             callbacks are omitted like the toolbar's: `Sticky note` is inert and `Insert
             image` disabled, and the rubric names both. */}
