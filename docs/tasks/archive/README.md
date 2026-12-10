@@ -6,7 +6,7 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 725
+Total archived tasks: 726
 
 ## 2026/12 (26 tasks)
 
@@ -39,7 +39,7 @@ Total archived tasks: 725
 | chat gap designs (2026-12-02) | [20261202-chat-gap-designs-todo.md](./2026/12/20261202-chat-gap-designs-todo.md) | [20261202-chat-gap-designs-lessons.md](./2026/12/20261202-chat-gap-designs-lessons.md) |
 | chat markdown (2026-12-02) | [20261202-chat-markdown-todo.md](./2026/12/20261202-chat-markdown-todo.md) | [20261202-chat-markdown-lessons.md](./2026/12/20261202-chat-markdown-lessons.md) |
 
-## 2026/11 (68 tasks)
+## 2026/11 (69 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
@@ -106,6 +106,7 @@ Total archived tasks: 725
 | remove eval subsystem (2026-11-13) | [20261113-remove-eval-subsystem-todo.md](./2026/11/20261113-remove-eval-subsystem-todo.md) | [20261113-remove-eval-subsystem-lessons.md](./2026/11/20261113-remove-eval-subsystem-lessons.md) |
 | sheets auto fit reload (2026-11-11) | [20261111-sheets-auto-fit-reload-todo.md](./2026/11/20261111-sheets-auto-fit-reload-todo.md) | [20261111-sheets-auto-fit-reload-lessons.md](./2026/11/20261111-sheets-auto-fit-reload-lessons.md) |
 | sheets link card close (2026-11-11) | [20261111-sheets-link-card-close-todo.md](./2026/11/20261111-sheets-link-card-close-todo.md) | [20261111-sheets-link-card-close-lessons.md](./2026/11/20261111-sheets-link-card-close-lessons.md) |
+| slides visual builders (2026-11-10) | [20261110-slides-visual-builders-todo.md](./2026/11/20261110-slides-visual-builders-todo.md) | [20261110-slides-visual-builders-lessons.md](./2026/11/20261110-slides-visual-builders-lessons.md) |
 | sheet presence jumps (2026-11-09) | [20261109-sheet-presence-jumps-todo.md](./2026/11/20261109-sheet-presence-jumps-todo.md) | [20261109-sheet-presence-jumps-lessons.md](./2026/11/20261109-sheet-presence-jumps-lessons.md) |
 | codepair workspace claims (2026-11-08) | [20261108-codepair-workspace-claims-todo.md](./2026/11/20261108-codepair-workspace-claims-todo.md) | [20261108-codepair-workspace-claims-lessons.md](./2026/11/20261108-codepair-workspace-claims-lessons.md) |
 | release v0.6.14 (2026-11-08) | [20261108-release-v0.6.14-todo.md](./2026/11/20261108-release-v0.6.14-todo.md) | [20261108-release-v0.6.14-lessons.md](./2026/11/20261108-release-v0.6.14-lessons.md) |

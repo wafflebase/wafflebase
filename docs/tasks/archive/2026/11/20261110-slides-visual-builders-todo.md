@@ -35,3 +35,12 @@ Hangul in a monospace chain with no Hangul glyphs.
       `packages/cli/skills/deck-author.md` and the plugin mirror
 - [x] Render a sample deck with `pnpm frontend render:slides`
 - [x] `pnpm verify:fast`
+
+## Merge prep (maintainer)
+
+- [x] Merge main; resolve the PPTX export and `node.ts` export conflicts
+      with #1172's connector labels (keep both `connectorExportFrame` and
+      `connectorLabelTextBox`)
+- [x] Export `ChartKind` / `FreeformCommand` from `src/index.ts` too: the
+      backend (`module: commonjs`) resolves types through `dist/index.d.ts`,
+      so `backend:build` failed with TS2305 while Jest passed
