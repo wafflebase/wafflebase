@@ -54,6 +54,7 @@ rounds. For a brief that should go through the cloud pipeline instead, use
 
 ## 6. Merge
 
-- `main` uses a merge queue. A maintainer squashing someone else's PR uses the
-  `maintainer-merge` skill.
+- `main` has no merge queue: squash-merge with your own subject and body
+  (`gh pr merge --squash --subject … --body-file …`). A maintainer squashing
+  someone else's PR uses the `maintainer-merge` skill.
 - After merge, start a new session for the next task.

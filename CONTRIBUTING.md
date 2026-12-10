@@ -208,12 +208,6 @@ detached.
 6. **Merge.** Once CI is green and review is approved, capture lessons
    in `*-lessons.md`, archive the task, and merge.
 
-The **merge queue** absorbs the rebase loop: click **Merge when ready**
-and GitHub tests your PR merged onto `main`'s current tip, then merges it
-when green — so `main` moving while you wait is no longer your problem.
-See [MAINTAINING.md](MAINTAINING.md#merge-queue) and
-[`docs/design/agent-pipeline/harness-engineering.md`](docs/design/agent-pipeline/harness-engineering.md#merge-queue).
-
 We don't require a per-PR `CHANGELOG` entry — release notes are
 generated from merged PRs at release time
 (`gh release create --generate-notes`). See
