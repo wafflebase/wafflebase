@@ -64,7 +64,6 @@ export const workspacesMock = {
   fetchWorkspaces: vi.fn(async () => [
     { id: WORKSPACE_ID, name: 'Team', slug: 'team', createdAt: '' },
   ]),
-  fetchAnalyticsEnabled: vi.fn(async () => false),
 };
 
 /** `@/api/documents`, answering for document `id` of `type`. */

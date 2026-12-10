@@ -58,6 +58,23 @@ const CHANNELS_REFRESH_MS = 1000;
 const RECOVER_BASE_MS = 1000;
 /** Longest wait between attempts to reopen it. */
 const RECOVER_MAX_MS = 30_000;
+/** Coalesces a burst of presence/location frames into one Realtime refetch. */
+const REALTIME_REFRESH_MS = 1000;
+
+/**
+ * Whether a query is a workspace Analytics Realtime query,
+ * `["workspaces", <id>, "analytics", "realtime"]` (`workspaceRealtimeKey` in
+ * `api/workspace-insights.ts`, not imported so this always-loaded module
+ * does not pull the analytics client along). Presence and location frames
+ * carry no workspace, so every workspace's Realtime query matches; only a
+ * mounted one refetches.
+ */
+export function isWorkspaceRealtimeQuery(query: {
+  queryKey: readonly unknown[];
+}): boolean {
+  const [root, , section, view] = query.queryKey;
+  return root === "workspaces" && section === "analytics" && view === "realtime";
+}
 
 /**
  * Whether the session can open a stream again. A stream the browser gave up
@@ -292,6 +309,19 @@ export function useChatStream(enabled: boolean): void {
       );
     };
 
+    // Someone came, went or moved to another document: the Analytics
+    // Realtime tab, if open, re-reads who is where.
+    let realtimeTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRealtimeRefresh = () => {
+      if (realtimeTimer) return;
+      realtimeTimer = setTimeout(() => {
+        realtimeTimer = null;
+        void queryClient.invalidateQueries({
+          predicate: isWorkspaceRealtimeQuery,
+        });
+      }, REALTIME_REFRESH_MS);
+    };
+
     const onReady = () => {
       setChatConnection("live");
       void queryClient.invalidateQueries({ queryKey: chatKeys.allChannels });
@@ -404,7 +434,9 @@ export function useChatStream(enabled: boolean): void {
         void queryClient.invalidateQueries({
           queryKey: personLocationKeys.person(e.userId),
         });
+        scheduleRealtimeRefresh();
       }) as EventListener],
+      ["presence", (() => scheduleRealtimeRefresh()) as EventListener],
       ["error", (() => onError()) as EventListener],
       ...liveStreamListeners(),
     ];
@@ -490,6 +522,7 @@ export function useChatStream(enabled: boolean): void {
     return () => {
       stopped = true;
       for (const timer of refreshTimers.values()) clearTimeout(timer);
+      if (realtimeTimer) clearTimeout(realtimeTimer);
       if (retryTimer) clearTimeout(retryTimer);
       window.removeEventListener("online", recoverNow);
       document.removeEventListener("visibilitychange", onVisible);

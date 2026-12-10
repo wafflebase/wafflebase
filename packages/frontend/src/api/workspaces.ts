@@ -288,19 +288,21 @@ export interface WorkspaceAnalytics {
      * dashboard. False rows must not be linked — they would 403. */
     canManage: boolean;
   }[];
-}
-
-/**
- * Whether the deployment has analytics configured (a StarRocks warehouse to
- * read from). Used to hide the Analytics nav entry when it is not.
- */
-export async function fetchAnalyticsEnabled(): Promise<boolean> {
-  const res = await fetchWithAuth(
-    `${import.meta.env.VITE_BACKEND_API_URL}/analytics/enabled`,
-  );
-  if (!res.ok) return false;
-  const data = (await res.json()) as { enabled?: boolean };
-  return Boolean(data.enabled);
+  /** The totals above, split by who viewed: members in the editor, or
+   * visitors through a share link. */
+  bySource: {
+    members: { views: number; uniqueVisitors: number };
+    shareLinks: { views: number; uniqueVisitors: number };
+  };
+  viewsByDayBySource: { date: string; members: number; shareLinks: number }[];
+  /** Share-link opens only. */
+  audience: {
+    signedIn: number;
+    anonymous: number;
+    byBrowser: { key: string; views: number }[];
+  };
+  /** Views by document type, both sources. */
+  byDocType: { key: string; views: number }[];
 }
 
 /**

@@ -12,19 +12,31 @@ import type { MetricSeriesPoint } from "@/api/analytics";
  * Dates are treated as UTC calendar days (matching the UTC-bucketed warehouse).
  */
 export function densifyDaily(points: MetricSeriesPoint[]): MetricSeriesPoint[] {
+  return densifyDailyWith(points, (date) => ({ date, value: 0 }));
+}
+
+/**
+ * `densifyDaily` for any per-day row, such as the members / share links
+ * split of `viewsByDayBySource`: `empty` builds the zero row for a day
+ * without data.
+ */
+export function densifyDailyWith<T extends { date: string }>(
+  points: T[],
+  empty: (date: string) => T,
+): T[] {
   if (points.length < 2) return points;
   const sorted = [...points].sort((a, b) => a.date.localeCompare(b.date));
-  const byDate = new Map(sorted.map((p) => [p.date, p.value]));
+  const byDate = new Map(sorted.map((p) => [p.date, p]));
   const cursor = new Date(`${sorted[0].date}T00:00:00Z`);
   const end = new Date(`${sorted[sorted.length - 1].date}T00:00:00Z`);
   if (Number.isNaN(cursor.getTime()) || Number.isNaN(end.getTime())) {
     return sorted; // malformed dates: don't attempt to walk the range
   }
-  const out: MetricSeriesPoint[] = [];
+  const out: T[] = [];
   // Safety cap (~11 years) so a bad range can never spin forever.
   for (let i = 0; cursor <= end && i < 4096; i++) {
     const date = cursor.toISOString().slice(0, 10);
-    out.push({ date, value: byDate.get(date) ?? 0 });
+    out.push(byDate.get(date) ?? empty(date));
     cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
   return out;

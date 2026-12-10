@@ -18,6 +18,10 @@ export interface DocumentAnalytics {
   uniqueVisitors: number;
   returningVisitors: number;
   avgDwellSeconds: number;
+  /** Opens by signed-in workspace members (counted with the totals). */
+  memberViews: number;
+  /** Distinct members who opened it. */
+  memberUniqueViewers: number;
   viewsByDay: MetricSeriesPoint[];
   byShareLink: {
     shareLinkId: string;

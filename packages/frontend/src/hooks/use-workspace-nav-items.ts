@@ -1,5 +1,4 @@
 import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
 import {
   IconChartBar,
   IconFolder,
@@ -8,7 +7,6 @@ import {
   IconSettings,
   IconTrash,
 } from "@tabler/icons-react";
-import { fetchAnalyticsEnabled } from "@/api/workspaces";
 import type { NavItem } from "@/types/nav-items";
 
 export interface NavItems {
@@ -29,17 +27,12 @@ export interface NavItems {
  * workspace-less `/documents` · `/settings` routes, and omits
  * Chat, Templates and Analytics because they exist only under
  * `/w/:workspaceId`.
+ *
+ * Analytics shows in every workspace: its Realtime, Content and Sharing
+ * tabs read Postgres, so only the Overview tab needs a warehouse and it
+ * says so itself (docs/design/workspace-analytics-tabs.md).
  */
 export function useWorkspaceNavItems(workspaceSlug?: string): NavItems {
-  // Hide the Analytics entry when the deployment has no analytics warehouse
-  // configured (StarRocks unset). Shared by react-query key across every
-  // shell, so mounting an editor costs no extra request.
-  const { data: analyticsEnabled = false } = useQuery({
-    queryKey: ["analytics", "enabled"],
-    queryFn: fetchAnalyticsEnabled,
-    staleTime: 5 * 60 * 1000,
-  });
-
   return useMemo(() => {
     if (!workspaceSlug) {
       return {
@@ -61,19 +54,11 @@ export function useWorkspaceNavItems(workspaceSlug?: string): NavItems {
         { title: "Chat", url: at("chat"), icon: IconMessages },
         { title: "Documents", url: at("documents"), icon: IconFolder },
         { title: "Templates", url: at("templates"), icon: IconLayoutGrid },
-        ...(analyticsEnabled
-          ? [
-              {
-                title: "Analytics",
-                url: at("analytics"),
-                icon: IconChartBar,
-              },
-            ]
-          : []),
+        { title: "Analytics", url: at("analytics"), icon: IconChartBar },
         { title: "Trash", url: at("trash"), icon: IconTrash },
         { title: "Settings", url: at("settings"), icon: IconSettings },
       ],
       secondary: [],
     };
-  }, [workspaceSlug, analyticsEnabled]);
+  }, [workspaceSlug]);
 }

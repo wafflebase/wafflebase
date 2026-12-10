@@ -6,9 +6,11 @@ import type { ChannelSummary, ChatMessageDto } from "@/api/chat";
 import { chatKeys } from "@/components/chat/chat-cache";
 import { getChatConnection } from "@/components/chat/chat-connection";
 import {
+  isWorkspaceRealtimeQuery,
   setOpenChatChannel,
   useChatStream,
 } from "@/components/chat/use-chat-stream";
+import { workspaceRealtimeKey } from "@/api/workspace-insights";
 import {
   parseStreamLocation,
   personLocationKeys,
@@ -877,5 +879,41 @@ describe("location event", () => {
     expect(parseStreamLocation('{"userId":2}')).toEqual({ userId: 2 });
     expect(parseStreamLocation('{"userId":"2"}')).toBeNull();
     expect(parseStreamLocation("nope")).toBeNull();
+  });
+});
+
+describe("analytics realtime refresh", () => {
+  it("invalidates every Realtime query once per burst of presence/location", () => {
+    vi.useFakeTimers();
+    try {
+      const { queryClient, source } = harness();
+      queryClient.setQueryData(workspaceRealtimeKey("w1"), {});
+      queryClient.setQueryData(workspaceRealtimeKey("w2"), {});
+      // The Overview query shares the prefix but is not Realtime.
+      const overview = ["workspaces", "w1", "analytics", "30"];
+      queryClient.setQueryData(overview, {});
+      const spy = vi.spyOn(queryClient, "invalidateQueries");
+      const realtimeCalls = () =>
+        spy.mock.calls.filter(
+          ([f]) => f?.predicate === isWorkspaceRealtimeQuery,
+        ).length;
+
+      act(() => {
+        source.emit("presence", { userId: 2, state: "active" });
+        source.emit("location", { userId: 2 });
+        source.emit("presence", { userId: 3, state: "away" });
+      });
+      expect(realtimeCalls()).toBe(0);
+
+      act(() => vi.advanceTimersByTime(1000));
+      expect(realtimeCalls()).toBe(1);
+      const invalidated = (key: readonly unknown[]) =>
+        queryClient.getQueryState(key)?.isInvalidated;
+      expect(invalidated(workspaceRealtimeKey("w1"))).toBe(true);
+      expect(invalidated(workspaceRealtimeKey("w2"))).toBe(true);
+      expect(invalidated(overview)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

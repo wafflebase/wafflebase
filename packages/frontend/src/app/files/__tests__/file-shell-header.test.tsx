@@ -29,7 +29,6 @@ vi.mock("@/api/documents", () => ({
 }));
 vi.mock("@/api/workspaces", () => ({
   fetchWorkspaces: vi.fn(async () => []),
-  fetchAnalyticsEnabled: vi.fn(async () => false),
 }));
 vi.mock("@/components/app-sidebar", () => ({ AppSidebar: () => null }));
 vi.mock("@/components/notifications/notification-bell", () => ({

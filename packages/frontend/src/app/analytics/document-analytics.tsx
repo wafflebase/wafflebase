@@ -89,9 +89,11 @@ export function DocumentAnalyticsPage() {
 
       <ViewsTrendChart data={data.viewsByDay} />
 
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
         <Stat label="Total views" value={data.totalViews} />
         <Stat label="Unique visitors" value={data.uniqueVisitors} />
+        <Stat label="Member views" value={data.memberViews ?? 0} />
+        <Stat label="Members" value={data.memberUniqueViewers ?? 0} />
         <Stat
           label="Returning visitors"
           value={data.returningVisitors}
