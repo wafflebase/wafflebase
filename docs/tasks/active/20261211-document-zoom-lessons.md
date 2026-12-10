@@ -62,3 +62,8 @@
   trigger at the front of a phone toolbar strip pushed Bold/Italic off
   screen in Docs, Sheets and Notes. Look at phone shots before calling a
   toolbar change done.
+- Round 3: PANEL_INFRA_ERROR (usage limit, HTTP 429) — no lens ran; re-run with --force once the limit reset.
+- Round 3 (re-run): blocked on blast-radius (sheet pointer hit tests
+  ignored zoom: header bands, resize/hidden/freeze/fill/edge) and
+  test-adequacy (syncScrollExtent unasserted). Fixed both with tests that
+  fail on the old code / a mutated extent.

@@ -231,7 +231,11 @@ respects `prefers-reduced-motion`.
   remapped through it. Wheel and tablet pinch listen on the box holding the
   grid and the charts, images and popovers over it. A tablet's touch pinch
   uses the kit hook with `touch-action: pan-x pan-y`; the phone keeps its
-  own gesture machine, which pinches through the same controller.
+  own gesture machine, which pinches through the same controller. Every
+  pointer hit test takes CSS px and divides by the zoom (header bands via
+  `headerZoneAt` / `isInsideGrid`, resize edges, hidden-row buttons, freeze
+  handles, the fill handle and the selection edge), with hit tolerances
+  scaled so they stay the same size on screen.
 - **Docs** — engine scale = user zoom when absolute, fit-width factor at
   Fit; the `≤ 1` clamp applies only at Fit. Rulers scale with the page and
   are hidden only at Fit below 1 on phone. Caret, IME textarea, selection,
