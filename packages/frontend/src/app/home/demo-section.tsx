@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { Link } from "react-router-dom";
+import { resolveShareLink } from "@/api/share-links";
 import { useTheme } from "@/components/theme-provider";
 import { cn } from "@/lib/utils";
 import { SectionHead } from "./primitives/section-head";
+import { WbButton } from "./primitives/wb-button";
 
 const DEMO_SHEET_TOKEN =
   import.meta.env.VITE_DEMO_SHARED_TOKEN ??
@@ -19,7 +22,68 @@ type Tab = "sheet" | "doc" | "slides";
 
 const TAB_ORDER: Tab[] = ["sheet", "doc", "slides"];
 
+const TAB_TOKEN: Record<Tab, string> = {
+  sheet: DEMO_SHEET_TOKEN,
+  doc: DEMO_DOC_TOKEN,
+  slides: DEMO_SLIDES_TOKEN,
+};
+
+type Availability = "checking" | "available" | "unavailable";
+
+/**
+ * Whether the demo documents exist on this deployment.
+ *
+ * The default tokens name documents on wafflebase.io, so on a self-hosted
+ * install — or wherever a `VITE_DEMO_*` token went stale — every pane would
+ * open on "Share link not found" inside the brand frame. All three are checked
+ * up front, and any failure hides the section: a demo with a broken pane is
+ * not a demo, and a transient failure costs a section of a marketing page,
+ * not anything the visitor was doing.
+ */
+function useDemoAvailability(): Availability {
+  const [availability, setAvailability] = useState<Availability>("checking");
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all(
+      [DEMO_SHEET_TOKEN, DEMO_DOC_TOKEN, DEMO_SLIDES_TOKEN].map((token) =>
+        resolveShareLink(token),
+      ),
+    ).then(
+      () => {
+        if (!cancelled) setAvailability("available");
+      },
+      () => {
+        if (!cancelled) setAvailability("unavailable");
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return availability;
+}
+
+/**
+ * The live demo, collapsed only once its documents are known not to resolve.
+ *
+ * It renders while checking on purpose. The section sits right under the
+ * hero, so waiting for the check before rendering made every later section
+ * jump down on the deployment where the documents exist — every visit to
+ * wafflebase.io. A deployment without them collapses the section once
+ * instead, which is the case that can afford the shift.
+ */
 export function DemoSection() {
+  const availability = useDemoAvailability();
+  if (availability === "unavailable") return null;
+  return <LiveDemo canCopy={availability === "available"} />;
+}
+
+/**
+ * `canCopy` holds "Copy to my workspace" back until the demo documents are
+ * known to resolve: the frame renders while checking, but copying a document
+ * that does not exist would only end on an error page.
+ */
+function LiveDemo({ canCopy }: { canCopy: boolean }) {
   const { resolvedTheme } = useTheme();
   const sheetIframeRef = useRef<HTMLIFrameElement>(null);
   const docIframeRef = useRef<HTMLIFrameElement>(null);
@@ -87,7 +151,6 @@ export function DemoSection() {
     >
       <div className="max-w-[1200px] mx-auto">
         <SectionHead
-          kicker="Live demo"
           title="Try it live"
           sub="Edit cells, type formulas, see updates instantly. All three panes are real Wafflebase documents running in your browser."
         />
@@ -196,12 +259,30 @@ export function DemoSection() {
               {tab === "sheet"
                 ? "Tip: double-click a cell to edit. Totals recompute on the same engine."
                 : tab === "doc"
-                  ? "Tip: edit any paragraph or heading — changes sync in real time."
-                  : "Tip: arrow keys navigate — ⌘/Ctrl+Enter to present."}
+                  ? "Tip: edit any paragraph or heading. Changes sync in real time."
+                  : "Tip: arrow keys navigate. ⌘/Ctrl+Enter presents."}
             </span>
             <span className="shrink-0">{`wafflebase@${__APP_VERSION__}`}</span>
           </div>
         </div>
+
+        {/* Ghost, not primary: the hero owns the page's one filled call to
+            action. Copies the active tab's document; a signed-out visitor
+            signs in first and comes back through returnTo. */}
+        {canCopy && (
+          <div className="max-w-[960px] mx-auto mt-5 flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-3 text-center">
+            <WbButton asChild variant="ghost">
+              <Link
+                to={`/demo/copy?token=${encodeURIComponent(TAB_TOKEN[tab])}`}
+              >
+                Copy to my workspace
+              </Link>
+            </WbButton>
+            <span className="font-body text-[13.5px] text-[color:var(--wb-sub)]">
+              Sign in and get your own editable copy.
+            </span>
+          </div>
+        )}
       </div>
     </section>
   );

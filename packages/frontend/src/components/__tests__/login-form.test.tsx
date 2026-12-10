@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 import { LoginForm } from "@/components/login-form";
 import LoginPage from "@/app/login/page";
@@ -39,7 +39,7 @@ describe("LoginForm", () => {
       const alert = screen.getByRole("alert");
       expect(alert.textContent).toContain("expired");
       expect(alert.textContent).toContain("another tab");
-      expect(alert.textContent).toContain("try again");
+      expect(alert.textContent).toContain("Sign in again");
       // The retry path has to survive the error, or the message is advice
       // the page cannot take.
       expect(
@@ -47,6 +47,15 @@ describe("LoginForm", () => {
       ).toBeTruthy();
     },
   );
+
+  // A workspace bot's account is never signed in to; the callback refuses it
+  // with `bot_account`, which has to read as that rather than the fallback.
+  it("explains the bot_account refusal", () => {
+    renderForm("bot_account");
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("bot");
+    expect(alert.textContent).not.toContain("could not be completed");
+  });
 
   /**
    * Google OAuth is optional and configured per deployment, so the button
@@ -70,18 +79,69 @@ describe("LoginForm", () => {
 
   // `returnTo` is what carries a template link through the sign-in; it has
   // to survive whichever provider the visitor picks.
-  it("forwards returnTo on both providers", () => {
+  it("forwards returnTo on every provider", () => {
     render(
       <MemoryRouter>
-        <LoginForm returnTo="/t/abc" googleEnabled />
+        <LoginForm returnTo="/t/abc" googleEnabled appleEnabled />
       </MemoryRouter>,
     );
-    for (const name of [/continue with github/i, /continue with google/i]) {
+    for (const name of [
+      /continue with github/i,
+      /continue with google/i,
+      /continue with apple/i,
+    ]) {
       expect(screen.getByRole("link", { name }).getAttribute("href")).toContain(
         "returnTo=%2Ft%2Fabc",
       );
     }
   });
+
+  /**
+   * Sign in with Apple is optional like Google (App Store Guideline 4.8
+   * wants it beside GitHub wherever the deployment has it). Its link is
+   * `/auth/apple`, which the desktop and iOS shells intercept.
+   */
+  it("offers no Apple button by default", () => {
+    renderForm(null, true);
+    expect(
+      screen.queryByRole("link", { name: /continue with apple/i }),
+    ).toBeNull();
+  });
+
+  it("offers Apple when the deployment has it", () => {
+    render(
+      <MemoryRouter>
+        <LoginForm appleEnabled />
+      </MemoryRouter>,
+    );
+    const apple = screen.getByRole("link", { name: /continue with apple/i });
+    expect(apple.getAttribute("href")).toMatch(/\/auth\/apple$/);
+    expect(screen.getByText(/Use your GitHub or Apple account/)).toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: /continue with google/i }),
+    ).toBeNull();
+  });
+
+  it("names every offered provider", () => {
+    render(
+      <MemoryRouter>
+        <LoginForm googleEnabled appleEnabled />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.getByText(/Use your GitHub, Google or Apple account/),
+    ).toBeTruthy();
+  });
+
+  it.each(["oauth_denied", "apple_failed"])(
+    "explains the %s refusal",
+    (code) => {
+      renderForm(code);
+      expect(screen.getByRole("alert").textContent).not.toContain(
+        "could not be completed",
+      );
+    },
+  );
 
   it("falls back to a generic message for an unknown code", () => {
     renderForm("something_new");
@@ -156,6 +216,27 @@ describe("LoginPage", () => {
     );
   });
 
+  it("offers Apple once the backend says the deployment has it", async () => {
+    stubProviders({ github: true, google: false, apple: true });
+    renderPage();
+
+    const apple = await screen.findByRole("link", {
+      name: /continue with apple/i,
+    });
+    expect(apple.getAttribute("href")).toContain("/auth/apple");
+  });
+
+  it("keeps Apple off when the backend does not report it", async () => {
+    const fetchMock = stubProviders({ github: true, google: true });
+    renderPage();
+
+    await screen.findByRole("link", { name: /continue with google/i });
+    expect(fetchMock).toHaveBeenCalled();
+    expect(
+      screen.queryByRole("link", { name: /continue with apple/i }),
+    ).toBeNull();
+  });
+
   it("keeps Google off when the backend says it is not configured", async () => {
     const fetchMock = stubProviders({ github: true, google: false });
     renderPage();
@@ -194,6 +275,25 @@ describe("LoginPage", () => {
     expect(screen.getByRole("alert").textContent).toContain("expired");
   });
 
+  // The docs are a separate site (VitePress under /docs), not a route of this
+  // app. A client-side <Link> rendered nothing at /docs — a blank page on the
+  // web, and one the desktop shell never saw, so it could not send it to the
+  // system browser. It has to be a real page navigation.
+  it("links Docs as a page navigation, not an app route", () => {
+    render(
+      <MemoryRouter initialEntries={["/login"]}>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="*" element={<p>unmatched route</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const docs = screen.getByRole("link", { name: "Docs" });
+    expect(docs.getAttribute("href")).toBe("/docs/");
+    fireEvent.click(docs);
+    expect(screen.queryByText("unmatched route")).toBeNull();
+  });
+
   it("renders no alert on a plain visit", () => {
     render(
       <MemoryRouter initialEntries={["/login"]}>
@@ -201,5 +301,36 @@ describe("LoginPage", () => {
       </MemoryRouter>,
     );
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("LoginForm for an invite link", () => {
+  // `PrivateRoute` sends a signed-out invitee here with the invite as
+  // `returnTo`; the page should say where signing in takes them, and the
+  // invite must ride along on the provider link.
+  it("names the invitation and carries it to the provider", () => {
+    render(
+      <MemoryRouter>
+        <LoginForm returnTo="/invite/tok123" />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.getByRole("heading", { name: "You've been invited" }),
+    ).toBeTruthy();
+    expect(screen.getByText(/join the workspace/)).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: /continue with github/i }).getAttribute("href"),
+    ).toContain(`returnTo=${encodeURIComponent("/invite/tok123")}`);
+  });
+
+  it("keeps the ordinary heading for any other returnTo", () => {
+    render(
+      <MemoryRouter>
+        <LoginForm returnTo="/t/abc" />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.getByRole("heading", { name: "Sign in to Wafflebase" }),
+    ).toBeTruthy();
   });
 });

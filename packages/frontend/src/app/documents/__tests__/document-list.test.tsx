@@ -1,0 +1,305 @@
+import { describe, it, expect, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { DocumentList } from "@/app/documents/document-list";
+import type { ChannelSummary, ChatDiscussedDocument } from "@/api/chat";
+import { chatKeys } from "@/components/chat/chat-cache";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import type { Document } from "@/types/documents";
+
+function doc(id: number, title: string): Document {
+  return {
+    id,
+    title,
+    type: "doc",
+    workspaceId: "ws-1",
+    canManage: true,
+    createdAt: "2026-11-01T00:00:00.000Z",
+    updatedAt: "2026-11-01T00:00:00.000Z",
+  } as unknown as Document;
+}
+
+function renderList(
+  props: Parameters<typeof DocumentList>[0],
+  client = new QueryClient(),
+) {
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <TooltipProvider>
+          <DocumentList {...props} />
+        </TooltipProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+function channel(over: Partial<ChannelSummary> & { id: string }): ChannelSummary {
+  return {
+    kind: "public",
+    name: over.id,
+    topic: null,
+    archived: false,
+    isDefault: false,
+    isMember: true,
+    canManage: false,
+    members: [],
+    lastSeq: 10,
+    lastReadSeq: 10,
+    unreadCount: 0,
+    mentionCount: 0,
+    lastMessageAt: null,
+    ...over,
+  } as ChannelSummary;
+}
+
+/**
+ * A client already holding what the workspace shell has fetched: the
+ * signed-in user, the channel list, and the discussed documents.
+ */
+function chatClient(
+  channels: ChannelSummary[],
+  discussed: ChatDiscussedDocument[],
+): QueryClient {
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity } },
+  });
+  client.setQueryData(["me"], { id: 1 });
+  client.setQueryData(["workspaces"], [
+    { id: "ws-1", name: "Team", slug: "team", createdAt: "" },
+  ]);
+  client.setQueryData(chatKeys.channels("ws-1"), channels);
+  client.setQueryData(chatKeys.discussed("ws-1"), discussed);
+  return client;
+}
+
+const TWO_HOURS_AGO = () => new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+
+describe("DocumentList", () => {
+  it("shows a title exactly as typed, not re-cased", () => {
+    renderList({ data: [doc(1, "Meeting notes")] });
+    const title = screen.getByText("Meeting notes");
+    expect(title.className).not.toContain("capitalize");
+    // The full title stays reachable when the cell truncates it.
+    expect(title.getAttribute("title")).toBe("Meeting notes");
+  });
+
+  it("says the filter matched nothing rather than that nothing exists", () => {
+    renderList({ data: [doc(1, "Budget")] });
+    fireEvent.change(screen.getByLabelText("Search documents by title"), {
+      target: { value: "zzzz" },
+    });
+
+    expect(screen.getByText("No documents match your filters")).toBeTruthy();
+    expect(screen.queryByText("No documents yet")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByText("Budget")).toBeTruthy();
+  });
+
+  it("calls an empty folder empty, and an empty workspace new", () => {
+    const { unmount } = renderList({ data: [], folderId: "f-1" });
+    expect(screen.getByText("This folder is empty")).toBeTruthy();
+    unmount();
+
+    // The root's empty state is the first-run "Start a new…" panel
+    // (docs/design/onboarding.md section 3).
+    renderList({ data: [] });
+    expect(screen.getByText("Nothing here yet")).toBeTruthy();
+  });
+
+  it("keeps Clear selection beside the count, not after the actions", () => {
+    renderList({ data: [doc(1, "Budget"), doc(2, "Roadmap")] });
+    fireEvent.click(screen.getAllByRole("checkbox")[1]);
+
+    const count = screen.getByText("1 selected");
+    const clear = screen.getByRole("button", { name: "Clear selection" });
+    // Same row as the count, so on a phone the ✕ can't wrap onto a line
+    // of its own and push the table down.
+    expect(clear.parentElement).toBe(count.parentElement);
+    // Labels stay announced while a phone shows the actions icon-only.
+    expect(screen.getByRole("button", { name: "Move to Trash" })).toBeTruthy();
+  });
+
+  it("marks active type filters with a neutral badge, not a second accent", async () => {
+    renderList({ data: [doc(1, "Budget")] });
+    fireEvent.pointerDown(screen.getByRole("button", { name: /^Type/ }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: /Docs/ }));
+
+    const badge = screen.getByText("filters active").parentElement!;
+    expect(badge.className).not.toContain("bg-primary");
+  });
+
+  it("shows pagination only when there is a second page", () => {
+    const { unmount } = renderList({ data: [doc(1, "Only one")] });
+    expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+    unmount();
+
+    renderList({
+      data: Array.from({ length: 11 }, (_, i) => doc(i + 1, `Doc ${i + 1}`)),
+    });
+    expect(screen.getByRole("button", { name: "Next" })).toBeTruthy();
+  });
+
+  it("names each row by a real link to the document, not a button row", () => {
+    renderList({ data: [doc(1, "Q3 plan")] });
+    const link = screen.getByRole("link", { name: "Q3 plan" });
+    expect(link.getAttribute("href")).toBe("/d/1");
+    // The row stays a row: it is not itself a button wrapping other controls.
+    expect(link.closest("tr")?.getAttribute("role")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Open / })).toBeNull();
+    // The row menu is named by what it acts on.
+    expect(
+      screen.getByRole("button", { name: "Actions for Q3 plan" }),
+    ).toBeTruthy();
+  });
+
+  describe("discussion chip", () => {
+    const planning = channel({ id: "c-1", name: "q4-planning" });
+    const shared = (over: Partial<ChatDiscussedDocument> = {}) => ({
+      documentId: "1",
+      channelId: "c-1",
+      sharedAt: TWO_HOURS_AGO(),
+      seq: "9",
+      ...over,
+    });
+
+    it("names the channel and opens the document beside it", async () => {
+      renderList(
+        { data: [doc(1, "Q4 plan")], workspaceId: "ws-1" },
+        chatClient([planning], [shared()]),
+      );
+      const chip = await screen.findByRole("link", {
+        name: "Shared in #q4-planning · 2h ago",
+      });
+      expect(chip.textContent).toBe("# q4-planning");
+      expect(chip.getAttribute("href")).toBe("/d/1?chat=c-1");
+      expect(chip.querySelector("[data-unread-dot]")).toBeNull();
+    });
+
+    it("carries the unread dot when the share is past the read position", async () => {
+      renderList(
+        { data: [doc(1, "Q4 plan")], workspaceId: "ws-1" },
+        chatClient(
+          [{ ...planning, lastReadSeq: 5, unreadCount: 4 }],
+          [shared({ seq: "9" })],
+        ),
+      );
+      const chip = await screen.findByRole("link", {
+        name: "Shared in #q4-planning · 2h ago, new messages",
+      });
+      expect(chip.querySelector("[data-unread-dot]")).not.toBeNull();
+      // A dot, never a number.
+      expect(chip.textContent).toBe("# q4-planning");
+    });
+
+    it("names a DM by the other person", async () => {
+      const dm = channel({
+        id: "c-1",
+        kind: "dm",
+        name: null,
+        members: [
+          { id: 1, username: "me" },
+          { id: 2, username: "alice" },
+        ] as ChannelSummary["members"],
+      });
+      renderList(
+        { data: [doc(1, "Q4 plan")], workspaceId: "ws-1" },
+        chatClient([dm], [shared()]),
+      );
+      const chip = await screen.findByRole("link", {
+        name: "Shared with alice · 2h ago",
+      });
+      expect(chip.textContent).toBe("alice");
+    });
+
+    it("reads the chat cache by the workspace id when the URL has its slug", async () => {
+      // The route usually carries the slug, but the stream, the read
+      // controls and the send invalidation all key chat by the id.
+      renderList(
+        { data: [doc(1, "Q4 plan")], workspaceId: "team" },
+        chatClient([planning], [shared()]),
+      );
+      const chip = await screen.findByRole("link", {
+        name: "Shared in #q4-planning · 2h ago",
+      });
+      expect(chip.getAttribute("href")).toBe("/d/1?chat=c-1");
+    });
+
+    it("shows nothing for a channel missing from the list", () => {
+      renderList(
+        { data: [doc(1, "Q4 plan")], workspaceId: "ws-1" },
+        chatClient([], [shared()]),
+      );
+      expect(screen.queryByRole("link", { name: /^Shared / })).toBeNull();
+    });
+
+    it("shows nothing on the cross-workspace list", () => {
+      renderList(
+        { data: [doc(1, "Q4 plan")] },
+        chatClient([planning], [shared()]),
+      );
+      expect(screen.queryByRole("link", { name: /^Shared / })).toBeNull();
+    });
+  });
+
+  it("opens a folder from a keyboard-reachable button", () => {
+    const onNavigateFolder = vi.fn();
+    renderList({
+      data: [],
+      workspaceId: "ws-1",
+      folders: [
+        {
+          id: "f-1",
+          name: "Archive",
+          parentId: null,
+          authorID: null,
+          createdAt: "2026-11-01T00:00:00.000Z",
+        },
+      ],
+      onNavigateFolder,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    expect(onNavigateFolder).toHaveBeenCalledWith("f-1");
+  });
+
+  it("keeps the column layout when a filter empties the body", () => {
+    renderList({ data: [doc(1, "Budget")] });
+    // The widths and breakpoints live on the header cells, not only on the
+    // body cells, so a body with no rows lays the columns out the same way.
+    // Each body cell's width/breakpoint tokens must therefore be on its
+    // column's header too.
+    const sizing = (el: Element) =>
+      el.className
+        .split(/\s+/)
+        .filter((c) => /^(?:[a-z]+:)?(?:w-|min-w-|max-w-|hidden$|table-cell$)/.test(c));
+    const bodyCells = Array.from(
+      screen.getByRole("link", { name: "Budget" }).closest("tr")!.children,
+    );
+    const bodySizing = bodyCells.map(sizing);
+    expect(bodySizing.every((tokens) => tokens.length > 0)).toBe(true);
+
+    fireEvent.change(screen.getByLabelText("Search documents by title"), {
+      target: { value: "zzzz" },
+    });
+    expect(screen.queryByRole("link", { name: "Budget" })).toBeNull();
+    const headerSizing = screen.getAllByRole("columnheader").map(sizing);
+    expect(headerSizing).toEqual(bodySizing);
+  });
+
+  it("hides Owner and Created below md, keeping the row menu column", () => {
+    renderList({ data: [doc(1, "Budget")] });
+    const cells = screen.getByRole("link", { name: "Budget" }).closest("tr")!
+      .children;
+    const classes = Array.from(cells).map((td) => td.className);
+    // select, title, owner, modified, created, actions
+    expect(classes[2]).toContain("hidden");
+    expect(classes[2]).toContain("md:table-cell");
+    expect(classes[4]).toContain("md:table-cell");
+    expect(classes[5]).not.toContain("hidden");
+  });
+});

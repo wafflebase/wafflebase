@@ -38,6 +38,7 @@ Then run `/wafflebase:setup` once to check everything is wired up.
 | Command | Does |
 | --- | --- |
 | `/wafflebase:find <query>` | Search titles; table of matches with links |
+| `/wafflebase:listen <bot-name \| code>` | Host one of your bots in this session: answer its mentions and DMs until you press Esc |
 | `/wafflebase:publish <file> [title]` | `.md` → note, `.csv` → sheet, `.docx` → doc, `.pptx` → deck, anything else → file |
 | `/wafflebase:setup` | Check install, login and workspace |
 
@@ -46,16 +47,18 @@ Then run `/wafflebase:setup` once to check everything is wired up.
 | Command kind | What happens |
 | --- | --- |
 | Read-only (`list`, `get`, `content`, …), as one plain command | Your own Claude Code rules decide (a prompt by default); runs unprompted with **Auto-allow read-only commands** |
-| Any other command that names `wafflebase` — pipes, `&&`, wrappers, prefixes, substitutions | Asks, reads included |
+| Any other command that calls `wafflebase` — pipes, `&&`, wrappers, prefixes, substitutions (merely naming it, e.g. in a commit message or a path, is not a call) | Asks, reads included |
 | Writes (create, rename, set cells, import, …) | Asks first |
 | Deletes, whole-document replaces, `--replace` imports | Always ask |
 | Exports / downloads that write a local file (`-` for stdout does not) | Always ask |
-| Uploads of a local file (`files upload`, `… import <file>`) | Always ask |
-| `login`, `logout`, `ctx switch`, `api-keys create`, `templates publish`, `templates use` | Always ask |
+| Uploads of a local file (`files upload`, `… import <file>`, `agent reply --body-file <path>`) | Always ask |
+| `login`, `logout`, `ctx switch`, `api-keys create`, `templates publish`, `templates use`, `webhooks create`/`update`/`enable`/`reveal-secret`/`rotate-secret`, `bots create`/`pair-code`, `agent pair` | Always ask |
 | Anything run with `--server`, `--api-key`, `--profile`, `--frontend` (slides render), or any `VAR=` prefix (chooses what runs or where your credentials go) | Always ask |
 | A cell batch whose inline `--data` deletes a cell (`null`), or whose payload comes from stdin | Always ask |
-| Anything that touches the plugin's own files (Bash, Edit or Write) | Always ask |
+| Anything that changes the plugin's own files (Bash, Edit or Write); reading them does not ask | Always ask |
 | `wafflebase` commands the plugin does not recognize | Ask |
+| Starting to listen as a bot (the first `agent next` of `/wafflebase:listen`) | Asks once — approving it is the consent |
+| `wafflebase` commands while the session listens — until you submit a message there, 10 minutes pass without a call, or two hours pass | Plain reads and writes run without asking; every "Always ask" or "Ask" row is **denied** instead, and the bot tells you in the thread to do it yourself |
 
 The classification comes from the CLI's own schema
 (`wafflebase schema`), generated into
@@ -83,7 +86,7 @@ above are enforced by the hook rather than left to the model.
 | Setting | Effect |
 | --- | --- |
 | `WAFFLEBASE_WEB_URL` (env) | Web app origin for document links, when the guess from the API server is wrong |
-| `WAFFLEBASE_API_KEY` (env) | Use a workspace API key instead of `wafflebase login` |
+| `WAFFLEBASE_API_KEY` + `WAFFLEBASE_WORKSPACE` (env) | Use a workspace API key instead of `wafflebase login`. Settings → API keys prints both lines when it creates the key |
 | Auto-allow read-only commands (plugin option) | See Safety |
 | Auto-approve document writes (plugin option) | See Safety |
 

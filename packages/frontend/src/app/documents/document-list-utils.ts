@@ -1,7 +1,12 @@
+import {
+  documentRoute,
+  type DocumentRouteType,
+} from "@wafflebase/core/document-link";
 import { formatDistanceToNow } from "date-fns";
 
 import type { DateDisplayFormat } from "@/lib/date-format-preference";
-import type { Document, DocumentType } from "@/types/documents";
+import { splitMatches } from "@/lib/search-matches";
+import type { Document, DocumentType, Folder } from "@/types/documents";
 
 /**
  * Pure search/sort helpers for the documents list. Extracted from the table
@@ -25,6 +30,55 @@ export function matchesSearch(
     .normalize("NFC")
     .toLowerCase();
   return title.includes(search);
+}
+
+/**
+ * `title` split around each occurrence of `query` for highlighting: the
+ * odd-indexed parts are the matches. Both sides are NFC so a title stored
+ * decomposed (a macOS file name) still shows the match the server found.
+ */
+export function titleMatchParts(title: string, query: string): string[] {
+  return splitMatches(
+    String(title ?? "").normalize("NFC"),
+    query.normalize("NFC"),
+  );
+}
+
+/**
+ * A folder path short enough for one line: deep paths keep the root and
+ * the two nearest folders, since the end of the path is what tells
+ * results apart and plain truncation would cut exactly that.
+ */
+export function locationLabel(names: readonly string[]): string {
+  if (names.length <= 4) return names.join(" / ");
+  return [names[0], "…", ...names.slice(-2)].join(" / ");
+}
+
+/**
+ * The ids of `rootId` and every folder under it — the folders a search
+ * narrowed to "In <folder>" covers. Cycle-safe like `folderPath`.
+ */
+export function folderSubtreeIds(
+  folders: readonly Folder[],
+  rootId: string,
+): Set<string> {
+  const children = new Map<string, string[]>();
+  for (const f of folders) {
+    if (!f.parentId) continue;
+    const list = children.get(f.parentId) ?? [];
+    list.push(f.id);
+    children.set(f.parentId, list);
+  }
+  const ids = new Set<string>([rootId]);
+  const stack = [rootId];
+  while (stack.length > 0) {
+    for (const child of children.get(stack.pop()!) ?? []) {
+      if (ids.has(child)) continue;
+      ids.add(child);
+      stack.push(child);
+    }
+  }
+  return ids;
 }
 
 /**
@@ -146,28 +200,24 @@ export function formatListDate(
     : formatRelativeTime(value);
 }
 
-/** Maps a document to its editor/viewer route by type. */
+/**
+ * Maps a document to its editor/viewer route by type. The type → letter
+ * table is `@wafflebase/core/document-link`'s, which the chat's link
+ * grammar on both ends is built from; `satisfies DocumentRouteType` makes a
+ * new type without a route a compile error rather than a sheet link. A
+ * missing type (older rows), or one the server knows and this build does
+ * not, opens as a sheet, the original document type.
+ *
+ * Looked up through `documentRoute`, which reads only the table's own keys:
+ * `type` reaches here from the wire (a chat ref's is a plain string), and a
+ * bare index would answer `"constructor"` with `Object`'s function.
+ */
 export function getDocumentPath(doc: {
   id: number | string;
   type?: DocumentType;
 }): string {
-  switch (doc.type) {
-    case "doc":
-      return `/d/${doc.id}`;
-    case "slides":
-      return `/p/${doc.id}`;
-    case "pdf":
-    case "image":
-    case "file":
-      return `/f/${doc.id}`;
-    case "note":
-      return `/n/${doc.id}`;
-    case "board":
-      return `/b/${doc.id}`;
-    case "sheet":
-    default:
-      return `/s/${doc.id}`;
-  }
+  const type = (doc.type ?? "sheet") satisfies DocumentRouteType;
+  return `/${documentRoute(type) ?? "s"}/${doc.id}`;
 }
 
 /**

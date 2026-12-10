@@ -33,15 +33,16 @@ if (typeof window.matchMedia !== "function") {
 
 const toastError = vi.fn();
 vi.mock("sonner", () => ({ toast: { error: (m: string) => toastError(m) } }));
-vi.mock("@/api/auth", () => ({ isAuthExpiredError: () => false }));
+vi.mock("@/api/auth", () => ({
+  isAuthExpiredError: () => false,
+  fetchMe: vi.fn(async () => ({ id: 1 })),
+}));
 vi.mock("@/api/documents", () => ({
   fetchDocument: vi.fn(),
   renameDocument: vi.fn(async () => {}),
 }));
 vi.mock("@/api/workspaces", () => ({
   fetchWorkspaces: vi.fn(),
-  // The shell's sidebar nav gates its Analytics entry on this.
-  fetchAnalyticsEnabled: vi.fn(async () => false),
 }));
 vi.mock("@/components/app-sidebar", () => ({ AppSidebar: () => null }));
 vi.mock("@/components/notifications/notification-bell", () => ({
@@ -51,6 +52,7 @@ vi.mock("@/components/notifications/notification-bell", () => ({
 import { fetchDocument } from "@/api/documents";
 import { fetchWorkspaces } from "@/api/workspaces";
 import { FileShell } from "@/app/files/file-shell";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 const workspaces = [
   { id: "w1", name: "First", slug: "first", createdAt: "" },
@@ -58,7 +60,7 @@ const workspaces = [
 ];
 
 // The folder rides in the query string, so the probe has to show it — a
-// pathname-only probe reads `/w/second` whether the folder survived or not.
+// pathname-only probe reads `/w/second/documents` whether the folder survived or not.
 function LocationProbe() {
   const { pathname, search } = useLocation();
   return <div data-testid="location">{pathname + search}</div>;
@@ -74,6 +76,8 @@ function renderShell(headerLeading?: React.ReactNode) {
     client,
     ...render(
       <QueryClientProvider client={client}>
+        {/* The app root's; the header's panel toggles need it. */}
+        <TooltipProvider>
         <MemoryRouter initialEntries={["/f/d1"]}>
           <Routes>
             <Route
@@ -81,7 +85,7 @@ function renderShell(headerLeading?: React.ReactNode) {
               element={
                 <FileShell
                   documentId="d1"
-                  headerActions={null}
+                  headerActions={{}}
                   headerLeading={headerLeading}
                 >
                   <div>body</div>
@@ -91,6 +95,7 @@ function renderShell(headerLeading?: React.ReactNode) {
             <Route path="*" element={<LocationProbe />} />
           </Routes>
         </MemoryRouter>
+        </TooltipProvider>
       </QueryClientProvider>,
     ),
   };
@@ -119,7 +124,7 @@ describe("FileShell", () => {
 
     renderShell();
     await waitFor(() =>
-      expect(screen.getByTestId("location").textContent).toBe("/w/first"),
+      expect(screen.getByTestId("location").textContent).toBe("/w/first/documents"),
     );
     expect(toastError).toHaveBeenCalledWith("Document not found");
   });
@@ -158,7 +163,7 @@ describe("FileShell", () => {
     await client.refetchQueries({ queryKey: ["document", "d1"] });
     await waitFor(() =>
       expect(screen.getByTestId("location").textContent).toBe(
-        "/w/second?folder=f1",
+        "/w/second/documents?folder=f1",
       ),
     );
   });

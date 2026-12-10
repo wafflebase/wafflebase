@@ -71,3 +71,23 @@ describe("root error boundary", () => {
     expect(screen.queryByText("Something went wrong")).toBeNull();
   });
 });
+
+// In the iOS app the page is see-through over the native launch screen
+// until the first screen is up; a crash screen is that screen, so it ends
+// the launch at once rather than at its timeout.
+describe("AppCrashFallback and the iOS launch", () => {
+  afterEach(() => {
+    vi.doUnmock("@/lib/launch-overlay");
+  });
+
+  it("ends the launch when it mounts", async () => {
+    vi.resetModules();
+    const dismiss = vi.fn();
+    vi.doMock("@/lib/launch-overlay", () => ({ dismissLaunchOverlay: dismiss }));
+    const { AppCrashFallback: Fresh } = await import(
+      "../src/components/app-crash-fallback"
+    );
+    render(<Fresh error={new Error("x")} />);
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  });
+});

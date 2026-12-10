@@ -16,9 +16,10 @@ import { Sheet } from '../model/worksheet/sheet';
 import { Store, UndoSelection } from '../store/store';
 import { MemStore } from '../store/memory';
 import { defaultAlign } from '../model/worksheet/input';
-import { LinkHoverInfo, Worksheet } from './worksheet';
+import { LinkCardAttribute, LinkHoverInfo, Worksheet } from './worksheet';
 
 export type { LinkHoverInfo };
+export { LinkCardAttribute };
 
 export type Theme = 'light' | 'dark';
 
@@ -152,6 +153,14 @@ export class Spreadsheet {
   }
 
   /**
+   * `getFreezePane` returns how many rows and columns are frozen, so a host
+   * menu can offer "Unfreeze" only when there is something to unfreeze.
+   */
+  public getFreezePane(): { frozenRows: number; frozenCols: number } {
+    return this.sheet?.getFreezePane() ?? { frozenRows: 0, frozenCols: 0 };
+  }
+
+  /**
    * `setFreezePane` sets the freeze pane position and re-renders.
    */
   public async setFreezePane(frozenRows: number, frozenCols: number) {
@@ -251,6 +260,18 @@ export class Spreadsheet {
     if (!this.sheet) return;
     await this.worksheet.focusCell(ref);
     this.notifySelectionChange();
+  }
+
+  /**
+   * `returnFocusToGrid` hands the keyboard back to the grid on the current
+   * selection without moving it — for hosts closing a dialog or panel over
+   * the sheet, which would otherwise leave focus on `<body>` (a dialog with
+   * no trigger has nowhere to restore focus to). An edit in progress is left
+   * alone.
+   */
+  public returnFocusToGrid(): void {
+    if (!this.sheet) return;
+    this.worksheet.returnFocusToGrid();
   }
 
   /**
@@ -451,6 +472,23 @@ export class Spreadsheet {
    */
   public onNotice(callback: (message: string) => void): void {
     this.worksheet.setOnNotice(callback);
+  }
+
+  /**
+   * `releaseLinkCardHover` tells the engine the host has closed its link card,
+   * so a hover kept for the card is forgotten (see `LinkCardAttribute`).
+   */
+  public releaseLinkCardHover(): void {
+    this.worksheet.releaseLinkCardHover();
+  }
+
+  /**
+   * `holdLinkCardHover` tells the engine the pointer entered the host's link
+   * card for `info`'s cell, so it keeps that cell hovered while the pointer
+   * rests in the card (see `LinkCardAttribute`).
+   */
+  public holdLinkCardHover(info: LinkHoverInfo): void {
+    this.worksheet.holdLinkCardHover(info);
   }
 
   /**

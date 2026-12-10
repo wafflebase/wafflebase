@@ -51,9 +51,20 @@ mention source.
 
 - A bell in `SiteHeader` (one insertion point, visible on the documents list
   and in every editor) showing an unread count, with a dropdown of the 20 most
-  recent notifications, per-item read and "mark all read".
-- Four notification types: `comment_mention`, `comment_reply`,
-  `thread_resolved`, `workspace_member_joined`.
+  recent notifications, a "Load more" that pages back through the
+  `(createdAt, id)` cursor, per-item read and "mark all read". "Mark all
+  read" is offered whenever the *badge* is non-zero, not when a loaded row is
+  unread: with more recent read rows than one page holds, every unread row
+  sits on a page not yet fetched, and gating on the loaded rows left a badge
+  nothing could clear.
+- Four notification types in v1: `comment_mention`, `comment_reply`,
+  `thread_resolved`, `workspace_member_joined`. Later features added their
+  own on the same table and stream — `template_approved`,
+  `template_rejected`, `template_removed`, `template_needs_review`,
+  `template_review_queued` ([template-gallery.md](template-gallery.md)),
+  `chat_mention`, `chat_thread_reply`, `chat_dm` ([chat.md](chat.md)), and
+  `webhook_failing`, `webhook_disabled` ([webhooks.md](webhooks.md)) —
+  fourteen in all.
 - Clicking a notification opens the referenced document, routed by document
   type through the existing URL prefixes.
 - Near-real-time delivery over SSE that stays correct under multiple backend
@@ -72,11 +83,17 @@ mention source.
 - **A dedicated `/notifications` page.** The dropdown is the whole surface;
   the list API takes a cursor so a page can be added later without a redesign.
 - **Thread deep-linking.** Clicking opens the document, not the specific
-  comment thread. Scrolling to a thread requires touching all three comment
-  controllers (docs, sheets, pdf) and is deferred.
+  comment thread. Scrolling to a thread requires touching all four comment
+  controllers (docs, sheets, pdf, board) and is deferred.
 - **Content verification of comment events.** See Authorization depth below.
-- **Retention/cleanup.** No age-based cleanup job in v1. Rows *are* deleted,
-  but only by cascade — with their document, workspace, or recipient.
+- **Retention/cleanup.** No age-based cleanup job in v1. Rows are deleted by
+  cascade — with their document, workspace, or recipient — and when a member
+  is removed from a workspace: their rows there that quote content
+  (`comment_mention`, `comment_reply`, `thread_resolved`, `chat_mention`,
+  `chat_thread_reply`, `chat_dm`) go in the removal's transaction, since the person can
+  no longer read what the preview quotes. Rows that quote nothing (a join,
+  their own template decisions, webhook notices) stay. Edits and channel
+  access trim chat rows too; see [chat.md](chat.md) § P2 as built.
 - **"Document shared with you".** No such event exists — see below.
 
 ### Why there is no "shared with you" notification
@@ -105,6 +122,7 @@ model Notification {
   id          String    @id @default(uuid())
   type        String    // comment_mention | comment_reply
                         // thread_resolved | workspace_member_joined
+                        // (later: template_*, chat_*, webhook_*; see Goals)
   recipientId Int
   recipient   User      @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
   actorId     Int?
@@ -228,9 +246,13 @@ thread's first comment, so the item reads as "resolved your comment: …".
 `preview` is optional in the DTO even though every planned event supplies one:
 `thread_resolved` on an empty first comment legitimately produces none.
 
-Callers are the three comment controllers —
+Callers are the four comment controllers —
 `packages/frontend/src/app/docs/comments/docs-comments-controller.ts`,
-`packages/frontend/src/app/files/comments/pdf-comments-controller.ts`, and the sheets comment path.
+`packages/frontend/src/app/files/comments/pdf-comments-controller.ts`,
+`packages/frontend/src/app/board/rituals/board-collab-context.tsx` (boards,
+whose threads live at `root.comments[threadId]` like pdf and docs), and the
+sheets comment path. The endpoint does not look at the document type, so
+boards needed no backend change.
 Each fires the report **after** the CRDT write succeeds, and ignores failures:
 the comment is already saved, so a failed notification must not surface an
 error to the author.
@@ -263,7 +285,7 @@ That verification was considered and rejected for v1. `withDocument()` loads
 the *entire* document — megabytes for a large spreadsheet — on every comment
 post, and the client's write may not have synced to the Yorkie server yet when
 the report arrives, which would require retry logic plus a per-document-type
-adapter (docs and pdf store threads at `root.comments[threadId]`, sheets at
+adapter (docs, pdf and board store threads at `root.comments[threadId]`, sheets at
 `root.worksheets[tab].comments[threadId]`).
 
 The residual risk is narrow: a malicious client can create a notification with
@@ -295,6 +317,15 @@ notification created on another replica arrives within 60 seconds, and a
 client that reconnects mid-gap catches up on its first tick. Best case
 instant, worst case one minute, zero new infrastructure.
 
+*As built ([chat-presence.md](chat-presence.md) § Bell latency):* the best
+case is now instant on every replica, not only the writer's. After a write
+that changes badges (`insert`, `markRead`, a chat edit that drops rows),
+`NotificationService` NOTIFYs the shared `PgBus` channel `notification` with
+`{"u":[recipient ids…]}` (≤ 500 ids per payload), and each replica's
+`NotificationBus` listener publishes a fresh summary to the recipients
+connected there (`subscriberCount > 0`). The NOTIFY is best effort; the 60 s
+poll stays as the backstop, so the worst case is still one minute.
+
 **The stream carries `{ unreadCount, latestId }`, not notification objects.**
 The client refreshes the badge from the event and fetches the actual list only
 when the dropdown opens. So a dropped event costs at most a stale badge that
@@ -324,16 +355,17 @@ Relative times use `date-fns`, already a dependency.
 
 #### Where a click goes
 
-`notificationHref` (`notification-text.ts`) switches on the **type**, because
-the destination follows from what happened and not from which rows the
-notification happens to carry. Most types resolve to the document, routed by
-document type through the existing prefixes (`/s/` sheet, `/d/` doc, `/p/`
-slides, `/f/` file, `/n/` note, `/b/` board) — which is why the list response
-embeds `document: { id, title, type }`. An unrecognized type takes that path
+`notificationHref` (`@wafflebase/core/notification`, shared with the APNs
+push) switches on the **type**, because the destination follows from what
+happened and not from which rows the notification happens to carry. Most
+types resolve to the document, routed by document type through the existing
+prefixes (`/s/` sheet, `/d/` doc, `/p/` slides, `/f/` file, `/n/` note, `/b/`
+board) — which is why the list response embeds
+`document: { id, title, type }`. An unrecognized type takes that path
 too, so a type this client has not learned yet still opens what it is about.
 
-Two are exceptions, and a rule that just opened any attached document got both
-wrong:
+Three are exceptions, and a rule that just opened any attached document got
+them all wrong:
 
 - **`workspace_member_joined` → `/w/:workspaceId/settings`.** It has no
   document at all, so under the old rule it rendered a row that marked itself
@@ -345,6 +377,11 @@ wrong:
   `WAFFLEBASE_TEMPLATE_REVIEWER_IDS` allowlist and belongs to neither the
   publishing workspace nor the document. The queue is the whole reason the
   notification exists.
+- **`webhook_failing` / `webhook_disabled` → `/w/:workspaceId/settings/webhooks/:id`.**
+  Sent to every workspace owner by the webhook delivery worker, with no
+  document and the webhook id in `threadId`; the link opens that webhook's
+  detail page, or the `#webhooks` section when `threadId` is missing
+  ([webhooks.md](webhooks.md)).
 
 The list response therefore also embeds `workspace: { id, name }`. It is what
 identifies a workspace-level notification — a reader belongs to several, and

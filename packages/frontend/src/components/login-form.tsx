@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { WbButton } from "@/app/home/primitives/wb-button";
+import { isInviteReturn } from "@/app/login/login-path";
 
 /**
  * What `?error=` on the login page means.
@@ -26,11 +27,11 @@ import { WbButton } from "@/app/home/primitives/wb-button";
 const LOGIN_ERRORS = new Map<string, string>([
   [
     "oauth_state",
-    "That sign-in link expired or was started in another tab. Please try again.",
+    "That sign-in link expired or was started in another tab. Sign in again.",
   ],
   [
     "login_state",
-    "That sign-in link expired or was started in another tab. Please try again.",
+    "That sign-in link expired or was started in another tab. Sign in again.",
   ],
   // The provider handed back a profile the callback cannot sign in with. It
   // is reported here rather than as a backend 401 for the same reason as the
@@ -48,11 +49,36 @@ const LOGIN_ERRORS = new Map<string, string>([
     "email_conflict",
     "An account already exists for that email address under the other sign-in provider. Sign in with that provider once, and this one will work too.",
   ],
+  // The account is a workspace bot's: it works only through the API keys a
+  // host is paired with, never through a sign-in.
+  [
+    "bot_account",
+    "That account belongs to a workspace bot, which cannot sign in. Sign in with your own account.",
+  ],
+  // The desktop app's handoff could not redeem its one-time code: it expired,
+  // was already used, or came from another sign-in.
+  [
+    "desktop_session",
+    "The desktop app could not finish signing you in. Sign in again.",
+  ],
+  // The person cancelled at the provider (Sign in with Apple's Cancel).
+  ["oauth_denied", "Sign-in was cancelled. Sign in again when you are ready."],
+  // Apple's answer could not be verified or redeemed; nothing was signed in.
+  [
+    "apple_failed",
+    "Apple could not confirm that sign-in. Sign in again.",
+  ],
 ]);
+
+/** "GitHub", "GitHub or Google", "GitHub, Google or Apple". */
+function providerList(names: string[]): string {
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`;
+}
 
 /** Shown for a code this build does not recognise, so none is silent. */
 const GENERIC_LOGIN_ERROR =
-  "That sign-in could not be completed. Please try again.";
+  "That sign-in could not be completed. Sign in again.";
 
 /**
  * Renders the LoginForm component.
@@ -62,9 +88,17 @@ export function LoginForm({
   error,
   returnTo,
   googleEnabled = false,
+  appleEnabled = false,
   ...props
 }: React.ComponentPropsWithoutRef<"form"> & {
   error?: string | null;
+  /**
+   * Whether this deployment offers Sign in with Apple, per
+   * `GET /auth/providers`. Defaults to false for the same reason as Google.
+   * In the desktop and iOS apps the shell takes this link over like the
+   * GitHub one and runs it through the system browser.
+   */
+  appleEnabled?: boolean;
   /**
    * Whether this deployment has a Google OAuth client configured, per
    * `GET /auth/providers`. Defaults to false: Google is optional, and a
@@ -84,11 +118,21 @@ export function LoginForm({
   // prototype chain — see `LOGIN_ERRORS`.
   const message = error ? (LOGIN_ERRORS.get(error) ?? GENERIC_LOGIN_ERROR) : null;
 
-  // Both buttons carry the same `?returnTo=`: it is the backend that stores
-  // and re-validates it, so neither provider needs its own handling.
+  // Every button carries the same `?returnTo=`: it is the backend that stores
+  // and re-validates it, so no provider needs its own handling.
   const query = returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : "";
   const startUrl = (provider: string) =>
     `${import.meta.env.VITE_BACKEND_API_URL}/auth/${provider}${query}`;
+
+  const providers = providerList([
+    "GitHub",
+    ...(googleEnabled ? ["Google"] : []),
+    ...(appleEnabled ? ["Apple"] : []),
+  ]);
+  // Someone who opened an invite link and was sent here to sign in should
+  // see that they are on their way into a workspace, not being offered a
+  // new one of their own.
+  const invited = isInviteReturn(returnTo);
 
   return (
     <form className={cn("flex flex-col gap-7", className)} {...props}>
@@ -97,18 +141,21 @@ export function LoginForm({
           className="font-display font-semibold text-[28px] tracking-[-0.02em] text-[color:var(--wb-ink)] m-0"
           style={{ fontFeatureSettings: "'ss01' on, 'ss02' on" }}
         >
-          Welcome back
+          {invited ? "You've been invited" : "Sign in to Wafflebase"}
         </h1>
         <p className="text-balance text-[14.5px] leading-[1.55] text-[color:var(--wb-sub)] m-0">
-          {googleEnabled
-            ? "Sign in with your GitHub or Google account to get started."
-            : "Sign in with your GitHub account to get started."}
+          {invited
+            ? `Sign in with your ${providers} account to join the workspace.`
+            : `Use your ${providers} account. Signing in for the first time creates your workspace.`}
         </p>
       </div>
       {message && (
         <p
           role="alert"
-          className="text-balance text-center text-[13.5px] leading-[1.5] text-[color:var(--wb-sub)] rounded-lg border border-[color:var(--wb-rule)] px-4 py-3 m-0"
+          // Berry is the brand layer's error hue (DESIGN.md), but at 3.7:1
+          // on paper it is a border and a tint, never the words: the text
+          // stays ink. `rounded-xl` keeps it in the card's rounder family.
+          className="text-balance text-center text-[13.5px] leading-[1.5] text-[color:var(--wb-ink)] rounded-xl border border-[color:var(--wb-berry)]/50 bg-[color:color-mix(in_srgb,var(--wb-berry)_8%,var(--wb-paper))] px-4 py-3 m-0"
         >
           {message}
         </p>
@@ -130,6 +177,27 @@ export function LoginForm({
             Continue with GitHub
           </Link>
         </WbButton>
+        {appleEnabled && (
+          <WbButton asChild variant="ghost" size="lg" className="w-full">
+            <Link to={startUrl("apple")} rel="noopener noreferrer">
+              {/* Apple's mark in the text colour: Apple's guidelines allow
+                  the logo only in black or white, which `currentColor`
+                  gives on either theme. */}
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                className="size-4"
+                aria-hidden="true"
+              >
+                <path
+                  d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"
+                  fill="currentColor"
+                />
+              </svg>
+              Continue with Apple
+            </Link>
+          </WbButton>
+        )}
         {googleEnabled && (
           <WbButton asChild variant="ghost" size="lg" className="w-full">
             <Link to={startUrl("google")} rel="noopener noreferrer">

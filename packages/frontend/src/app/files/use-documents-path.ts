@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { fetchWorkspaces, type Workspace } from "@/api/workspaces";
+import { workspaceDocumentsPath } from "@/app/workspaces/workspace-paths";
 
 /**
  * Resolves the documents list a `/f/:id` file route should return to: the
  * list of the document's own workspace when that workspace is known, else
  * the first workspace the user has, else the workspace-less list. When the
  * document lives in a folder, the destination is that folder's list rather
- * than the workspace root — `/w/:slug` carries the folder as a `?folder`
+ * than the workspace root — the list carries the folder as a `?folder`
  * query parameter (see `workspace-documents.tsx`), not as a path segment,
  * so a path built without it always reads as the root.
  *
@@ -34,14 +35,26 @@ export function useDocumentsPath(
 
   const ownWorkspace = workspaces?.find((w) => w.id === workspaceId);
   if (ownWorkspace) {
-    return folderId
-      ? `/w/${ownWorkspace.slug}?folder=${encodeURIComponent(folderId)}`
-      : `/w/${ownWorkspace.slug}`;
+    return workspaceDocumentsPath(ownWorkspace.slug, folderId);
   }
 
   // A folder id only means something inside its own workspace's tree, so the
   // fallback never carries one — that list would filter on a folder it does
   // not contain and come up empty.
   const fallback = workspaces?.[0]?.slug;
-  return fallback ? `/w/${fallback}` : "/documents";
+  return fallback ? workspaceDocumentsPath(fallback) : "/documents";
+}
+
+/**
+ * The list a loaded document's detail page leaves for — a phone header's
+ * Back (`SiteHeader` `backTo`). `null` until the document itself has loaded:
+ * before then `useDocumentsPath` would already name the first workspace's
+ * root, which on a cold deep link is the wrong list for a document in
+ * another workspace or in a folder.
+ */
+export function useDocumentListPath(
+  doc: { workspaceId?: string; folderId?: string | null } | undefined,
+): string | null {
+  const path = useDocumentsPath(doc?.workspaceId, doc?.folderId);
+  return doc ? path : null;
 }

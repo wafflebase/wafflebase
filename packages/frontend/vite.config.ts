@@ -2,25 +2,31 @@ import {
   cpSync,
   createReadStream,
   existsSync,
+  mkdirSync,
   readFileSync,
   statSync,
+  writeFileSync,
 } from "fs";
 import { createRequire } from "module";
 import path from "path";
-// Imported by relative path, not as `@wafflebase/debug-report/plugin`, and
-// that is load-bearing. Vite's config bundler externalizes every bare
-// specifier — it resolves the id to an absolute path and marks it external —
-// so a bare import here would hand `src/plugin/index.ts` to Node itself.
-// Node can only load TypeScript from 22.18, where type stripping became the
-// default, which silently made 22.14-22.17 unable to run `pnpm dev`,
-// `frontend:test` or `frontend:build` at all. A relative specifier is bundled
-// by esbuild instead, so any Node 22 works.
-import { debugReportPlugin } from "../debug-report/src/plugin/index.ts";
 import { sentryVitePlugin } from "@sentry/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { loadEnv, type Plugin, type Connect } from "vite";
 import { defineConfig } from "vitest/config";
+import { serviceWorker } from "./service-worker/plugin";
+
+/** The pinned `emojibase-data` version; see `emojibaseAssets`. */
+const emojibaseVersion = (
+  JSON.parse(
+    readFileSync(
+      createRequire(path.join(__dirname, "vite.config.ts")).resolve(
+        "emojibase-data/package.json",
+      ),
+      "utf-8",
+    ),
+  ) as { version: string }
+).version;
 
 const utilShimPath = path.resolve(__dirname, "./src/lib/util-shim.js");
 const assertShimPath = path.resolve(__dirname, "./src/lib/assert-shim.cjs");
@@ -171,6 +177,78 @@ function pdfjsAssets(): Plugin {
   };
 }
 
+/**
+ * Self-hosts the emoji picker's dataset (docs/design/chat-reactions.md §
+ * The picker): `emojibase-data`'s English `data.json` and `messages.json`
+ * at `/emoji/<version>/en/`, the layout the picker library's
+ * `emojibaseUrl` expects. Served from the installed package in dev and
+ * copied into the build, so the picker makes no third-party request and the
+ * files are not JavaScript (outside the chunk gate). The version in the path
+ * busts caches on an upgrade, and matches the backend's allowlist pin.
+ */
+function emojibaseAssets(): Plugin {
+  const require = createRequire(path.join(__dirname, "vite.config.ts"));
+  const dir = path.join(
+    path.dirname(require.resolve("emojibase-data/package.json")),
+    "en",
+  );
+  const files = ["data.json", "messages.json", "shortcodes/iamcal.json"];
+  const prefix = `/emoji/${emojibaseVersion}/en/`;
+  // `data.json` carries each emoji's iamcal (Slack) names among its tags,
+  // so the picker's search finds `tada` and `+1` (chat-reactions.md R3).
+  let tagged: string | null = null;
+  const contents = (name: string): string | Buffer => {
+    if (name !== "data.json") return readFileSync(path.join(dir, name));
+    tagged ??= withShortcodeTags(
+      readFileSync(path.join(dir, "data.json"), "utf-8"),
+      readFileSync(path.join(dir, "shortcodes/iamcal.json"), "utf-8"),
+    );
+    return tagged;
+  };
+  let outDir = path.resolve(__dirname, "dist");
+  return {
+    name: "emojibase-assets",
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    configureServer(server) {
+      server.middlewares.use(((req, res, next) => {
+        const url = (req.url ?? "").split("?")[0];
+        const name = url.startsWith(prefix) ? url.slice(prefix.length) : "";
+        if (!files.includes(name)) return next();
+        res.setHeader("Content-Type", "application/json");
+        res.end(contents(name));
+      }) as Connect.NextHandleFunction);
+    },
+    writeBundle() {
+      const out = path.join(outDir, "emoji", emojibaseVersion, "en");
+      for (const name of files) {
+        mkdirSync(path.dirname(path.join(out, name)), { recursive: true });
+        writeFileSync(path.join(out, name), contents(name));
+      }
+    },
+  };
+}
+
+/**
+ * `emojibase-data`'s `data.json` with each emoji's iamcal names appended to
+ * its `tags`, the field the picker searches.
+ */
+function withShortcodeTags(data: string, iamcal: string): string {
+  const names = JSON.parse(iamcal) as Record<string, string | string[]>;
+  const entries = JSON.parse(data) as { hexcode: string; tags?: string[] }[];
+  for (const entry of entries) {
+    const extra = names[entry.hexcode];
+    if (extra === undefined) continue;
+    const tags = entry.tags ?? [];
+    entry.tags = [
+      ...tags,
+      ...(Array.isArray(extra) ? extra : [extra]).filter((n) => !tags.includes(n)),
+    ];
+  }
+  return JSON.stringify(entries);
+}
+
 function manualChunks(id: string): string | undefined {
   const normalizedId = id.replace(/\\/g, "/");
 
@@ -208,9 +286,33 @@ function manualChunks(id: string): string | undefined {
     return "vendor-ui";
   }
 
+  // `@wafflebase/core` (resolved through the workspace symlink to
+  // `packages/core/dist/`) and Vite's own `__vitePreload` helper are tiny
+  // modules that the entry imports AND every engine imports. With no rule
+  // here Rollup parks each one inside whichever engine chunk claims it first,
+  // and the entry then has to statically import that engine to reach it:
+  // `__vitePreload` landed in `slides-editor-engine`, `seg` (core/url) in
+  // `sheet-core`, and `dist/index.html` modulepreloaded the slides, sheet
+  // and formula bundles (~1 MB gzip) on every route, the homepage included.
+  // Giving them a home in the eager `vendor-app` chunk keeps the entry's
+  // static graph free of engines. `verify:frontend:chunks` guards the result
+  // with its eager-bytes budget. The core rule takes all of
+  // `@wafflebase/core`, which is fine while core is small; an engine-only
+  // subpath added later (e.g. `/ooxml`) belongs in its engine's chunk, not
+  // here, or it becomes eager on every route.
+  //
+  // `chat-markdown` is such a subpath: only the lazily loaded chat UI (and,
+  // for its mention-token grammar, the lazy comment surfaces) reach it, so
+  // it is left to Rollup to place with them (docs/design/chat-markdown.md
+  // § Parser).
+  if (normalizedId.includes("/packages/core/dist/chat-markdown/")) {
+    return undefined;
+  }
   if (
     normalizedId.includes("node_modules/@tanstack") ||
-    normalizedId.includes("node_modules/react-router")
+    normalizedId.includes("node_modules/react-router") ||
+    normalizedId.includes("/packages/core/") ||
+    normalizedId.includes("vite/preload-helper")
   ) {
     return "vendor-app";
   }
@@ -307,13 +409,12 @@ function manualChunks(id: string): string | undefined {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
-    // Dev-only: writes confirmed reports into `.wb-reports/` and hosts the
-    // drafting call, so the model credential stays in this process and never
-    // reaches the browser (`docs/design/agent-pipeline/debug-report.md`).
-    debugReportPlugin({ repoRoot: path.resolve(__dirname, "../..") }),
     gaSnippet(),
     antlr4tsAssertShim(),
     pdfjsAssets(),
+    emojibaseAssets(),
+    // The offline app shell (docs/design/frontend.md § Offline app shell).
+    serviceWorker(),
     react(),
     tailwindcss(),
     {
@@ -376,20 +477,6 @@ export default defineConfig({
       "@wafflebase/notes": path.resolve(__dirname, "../notes/src/index.ts"),
       "@wafflebase/slides": path.resolve(__dirname, "../slides/src/index.ts"),
       "@wafflebase/board": path.resolve(__dirname, "../board/src/index.ts"),
-      // The `/react` alias comes FIRST: Vite matches these in order, so the
-      // bare-name entry would otherwise swallow the subpath.
-      "@wafflebase/debug-report/testing": path.resolve(
-        __dirname,
-        "../debug-report/src/testing/index.ts",
-      ),
-      "@wafflebase/debug-report/react": path.resolve(
-        __dirname,
-        "../debug-report/src/ui/index.ts",
-      ),
-      "@wafflebase/debug-report": path.resolve(
-        __dirname,
-        "../debug-report/src/index.ts",
-      ),
       util: utilShimPath,
       assert: assertShimPath,
     },
@@ -397,6 +484,7 @@ export default defineConfig({
   define: {
     "process.env": {},
     __APP_VERSION__: JSON.stringify(rootPkg.version),
+    __EMOJIBASE_VERSION__: JSON.stringify(emojibaseVersion),
   },
   optimizeDeps: {
     esbuildOptions: {

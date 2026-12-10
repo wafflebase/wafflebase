@@ -7,9 +7,8 @@ on:
   # `scripts/changed-areas.mjs`: a `push` to `main` is never path-filtered, so the
   # run this waits on is always the complete suite.
   #
-  # A SIBLING at level 2 of the `workflow_run` chain, not a new link: `ci.yml` →
-  # `agent-review-panel.yml` → `capture-collect.yml` already uses GitHub's
-  # three-level limit with no headroom (see capture-collect.yml). Nothing may be
+  # A SIBLING of `agent-review-panel.yml` at level 2 of the `workflow_run` chain
+  # (`ci.yml` → this), not a new link; GitHub allows three levels. Nothing may be
   # inserted between CI and this workflow.
   #
   # `paths-ignore` is GONE because `workflow_run` supports no path filter. Its
@@ -32,9 +31,17 @@ concurrency:
   group: publish-ghpage
   cancel-in-progress: true
 
+# Nothing by default; the job below names its own grant.
+permissions: {}
+
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    # `contents: write` for the two pushes to `gh-pages`: the Deploy step and
+    # the cleanup step. The site is served from that branch, so no `pages` or
+    # `id-token` scope is needed.
+    permissions:
+      contents: write
     # See docker-publish.yml for why all four clauses are needed — in particular
     # `event == 'push'`, without which a fork PR opened from a branch called
     # `main` (most forks' default) would satisfy the trigger's `branches` filter.
@@ -109,12 +116,12 @@ jobs:
         uses: pnpm/action-setup@v4
         with:
           version: 10.5.2
+      # No `cache:`: main-scoped cache entries are writable by any job on main,
+      # and this job holds SENTRY_AUTH_TOKEN and a token that pushes gh-pages.
+      # scripts/test/trusted-cache.test.mjs pins it.
       - name: Setup Node
         if: steps.affected.outputs.deploy == 'true'
         uses: actions/setup-node@v4
-        with:
-          cache: "pnpm"
-          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install and Build
         if: steps.affected.outputs.deploy == 'true'

@@ -5,8 +5,9 @@ import {
 } from "@/app/spreadsheet/undo-jump";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { lazyWithRetry } from "@/lib/lazy-with-retry";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { CommentDocumentContext } from "@/components/comments/comment-document";
 import { YorkieProvider, useDocument } from "@yorkie-js/react";
 import { toast } from "sonner";
 import {
@@ -17,6 +18,10 @@ import {
 } from "@/api/share-links";
 import { fetchMeOptional, fetchYorkieShareToken } from "@/api/auth";
 import { Loader } from "@/components/loader";
+import { userFacingError } from "@/api/http-error";
+import { MarketingPage } from "@/app/home/marketing-page";
+import { BrandNotice } from "@/app/home/primitives/brand-notice";
+import { WbButton } from "@/app/home/primitives/wb-button";
 import { SharedHeaderStatus } from "@/app/shared/shared-header-status";
 import SheetView from "@/app/spreadsheet/sheet-view";
 import {
@@ -40,6 +45,7 @@ import {
 } from "@/types/board-document";
 import type { UserPresence as UserPresenceType } from "@/types/users";
 import { UserPresence } from "@/components/user-presence";
+import { createBoardFollowBridge } from "@/app/board/board-follow-bridge";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useViewAnalytics } from "@/hooks/use-view-analytics";
 import { DocsView, type EditorAPI } from "@/app/docs/docs-view";
@@ -115,7 +121,7 @@ const DataSourceView = lazyWithRetry(() =>
  */
 function SharedEmptySpreadsheet({ title }: { title: string }) {
   return (
-    <div className="flex h-screen w-full items-center justify-center p-6 text-center">
+    <div className="flex h-app w-full items-center justify-center p-6 text-center">
       <div className="max-w-md space-y-2">
         <h2 className="text-sm font-medium">{title}</h2>
         <p className="text-sm text-muted-foreground">
@@ -310,7 +316,7 @@ function SharedDocumentLayout({
   const activeTab = root.tabs[activeTabId];
 
   return (
-    <div className="flex h-screen w-full flex-col">
+    <div className="flex h-app w-full flex-col">
       <header className="flex h-14 shrink-0 items-center justify-between border-b px-4">
         <div className="flex items-center gap-2">
           <h1 className="text-base font-medium">{resolved.title}</h1>
@@ -386,7 +392,7 @@ function SharedDocsLayout({
   );
 
   return (
-    <div className="flex h-screen w-full flex-col">
+    <div className="flex h-app w-full flex-col">
       <header className="flex h-14 shrink-0 items-center justify-between border-b px-4">
         <div className="flex items-center gap-2">
           <h1 className="text-base font-medium">{resolved.title}</h1>
@@ -434,19 +440,29 @@ function SharedDocsLayout({
  */
 function SharedBoardLayout({ resolved }: { resolved: ResolvedShareLink }) {
   const readOnly = resolved.role === "viewer";
+  // Avatar click → follow that peer. Following is local, so a viewer can
+  // follow too.
+  const [followBridge] = useState(createBoardFollowBridge);
 
   return (
-    <div className="flex h-screen w-full flex-col">
+    <div className="flex h-app w-full flex-col">
       <header className="flex h-14 shrink-0 items-center justify-between border-b px-4">
         <div className="flex items-center gap-2">
           <h1 className="text-base font-medium">{resolved.title}</h1>
           <SharedHeaderStatus readOnly={readOnly} />
         </div>
-        <UserPresence />
+        <UserPresence
+          onSelectPeer={followBridge.selectPeer}
+          getJumpHint={followBridge.jumpHint}
+        />
       </header>
       <div className="flex flex-1 min-h-0 overflow-hidden">
         <Suspense fallback={<Loader />}>
-          <BoardView documentId={resolved.documentId} readOnly={readOnly} />
+          <BoardView
+            documentId={resolved.documentId}
+            readOnly={readOnly}
+            followBridge={followBridge}
+          />
         </Suspense>
       </div>
     </div>
@@ -519,7 +535,7 @@ function SharedDesktopSlidesLayout({
   }, []);
 
   return (
-    <div className="flex h-screen w-full flex-col">
+    <div className="flex h-app w-full flex-col">
       <header className="flex h-14 shrink-0 items-center justify-between border-b px-4">
         <div className="flex items-center gap-2">
           <h1 className="text-base font-medium">{resolved.title}</h1>
@@ -645,7 +661,7 @@ function SharedMobileSlidesLayout({
   }, []);
 
   return (
-    <div className="flex h-screen w-full flex-col">
+    <div className="flex h-app w-full flex-col">
       <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b px-4">
         <div className="flex min-w-0 items-center gap-2">
           <h1 className="truncate text-base font-medium">{resolved.title}</h1>
@@ -691,7 +707,7 @@ function SharedMobileSlidesLayout({
         >
           <SheetContent
             side="bottom"
-            className="max-h-[80vh] gap-0 p-0 pb-[env(safe-area-inset-bottom,8px)]"
+            className="max-h-[80dvh] gap-0 p-0 pb-[env(safe-area-inset-bottom,8px)]"
           >
             <SheetHeader className="border-b">
               <SheetTitle>{panelMeta?.title}</SheetTitle>
@@ -762,7 +778,7 @@ function SharedPdfLayout({
         token={token}
         presenceUser={presenceUser}
       >
-        <div className="flex h-screen w-full flex-col">
+        <div className="flex h-app w-full flex-col">
           <header className="flex h-14 shrink-0 items-center justify-between border-b px-4">
             <div className="flex items-center gap-2">
               <h1 className="text-base font-medium">{resolved.title}</h1>
@@ -818,7 +834,7 @@ function SharedBlobLayout({
   token?: string;
 }) {
   return (
-    <div className="flex h-svh flex-col">
+    <div className="flex h-app flex-col">
       <div className="flex h-12 shrink-0 items-center justify-between border-b px-4">
         <span className="font-medium">{resolved.title}</span>
         <Button asChild variant="ghost" size="icon">
@@ -925,7 +941,31 @@ function useSharedImageTokenResolver(type: string, token?: string): void {
   }, [install, resolver]);
 }
 
+/**
+ * Names the shown document to every comment surface below, since this route
+ * has a share token and no `:id` (docs/design/report-and-block.md): a
+ * signed-in reader's blocks apply here too, and Report goes by the document
+ * id with the token as their proof of access, never the token as the id.
+ */
 function SharedDocumentInner({
+  resolved,
+  token,
+}: {
+  resolved: ResolvedShareLink;
+  token?: string;
+}) {
+  const commentDocument = useMemo(
+    () => ({ documentId: resolved.documentId, shareToken: token }),
+    [resolved.documentId, token],
+  );
+  return (
+    <CommentDocumentContext.Provider value={commentDocument}>
+      <SharedDocumentBody resolved={resolved} token={token} />
+    </CommentDocumentContext.Provider>
+  );
+}
+
+function SharedDocumentBody({
   resolved,
   token,
 }: {
@@ -946,7 +986,7 @@ function SharedDocumentInner({
   const anonUserId = useMemo(() => `anon-${crypto.randomUUID()}`, []);
 
   // Both viewer and editor share-link access count as a view; this mounts
-  // once per SharedDocumentInner render (all document types, including the
+  // once per SharedDocumentBody render (all document types, including the
   // early `pdf` return below), so exactly one session is recorded per visit.
   useViewAnalytics({ shareToken: token ?? "", enabled: Boolean(token) });
 
@@ -1138,16 +1178,27 @@ export function SharedDocumentByToken({ token }: { token?: string }) {
   const fatal = isShareLinkResolveFatal(error, resolved);
 
   if (!token || fatal || !resolved) {
-    const message = !token
-      ? "No share token provided"
-      : (error instanceof Error && error.message) || "Invalid or expired link";
+    // A share link is handed to people who may have no account, so a dead
+    // one is a brand page (logo, sign in, a way home) rather than a bare
+    // sentence on white. The server's verdict ("Share link has expired") is
+    // written for a reader; anything else falls back.
+    const message = token
+      ? userFacingError(error, "This link is invalid or has expired.")
+      : "This link is missing its share token.";
     return (
-      <div className="flex h-screen w-full items-center justify-center">
-        <div className="text-center">
-          <h1 className="text-2xl font-semibold mb-2">Link unavailable</h1>
-          <p className="text-muted-foreground">{message}</p>
-        </div>
-      </div>
+      <MarketingPage>
+        <BrandNotice
+          title="Link unavailable"
+          actions={
+            <WbButton asChild variant="primary">
+              <Link to="/">Go to Wafflebase</Link>
+            </WbButton>
+          }
+        >
+          {/[.!?]$/.test(message) ? message : `${message}.`} Ask whoever
+          shared it for a new link.
+        </BrandNotice>
+      </MarketingPage>
     );
   }
 

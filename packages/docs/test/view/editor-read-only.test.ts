@@ -692,11 +692,19 @@ describe('TextEditor.pasteFormat() read-only guard', () => {
  * peer edits at all.
  */
 describe('read-only store and doc handles', () => {
+  // Every editor mounted here is disposed after its test. A live editor
+  // keeps the spell checker's 300ms debounce armed; if it fires after the
+  // file's environment is torn down, the lazy dictionary import fails with
+  // EnvironmentTeardownError and the whole run reports an unhandled error.
+  let mounted: EditorAPI[] = [];
+
   beforeEach(() => {
     installCanvasShim();
     document.body.innerHTML = String();
   });
   afterEach(() => {
+    for (const editor of mounted) editor.dispose();
+    mounted = [];
     document.body.innerHTML = String();
     HTMLCanvasElement.prototype.getContext = originalGetContext;
     if (originalResizeObserver === undefined) {
@@ -725,6 +733,7 @@ describe('read-only store and doc handles', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const editor = initialize(container, store, undefined, readOnly);
+    mounted.push(editor);
     const text = () => getBlockText(store.getDocument().blocks[0]);
     return { editor, store, text };
   }
@@ -910,7 +919,7 @@ describe('read-only store and doc handles', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
 
-    expect(() => initialize(container, store, undefined, true)).not.toThrow();
+    expect(() => mounted.push(initialize(container, store, undefined, true))).not.toThrow();
 
     // Nothing written, and the header the placeholder would have dropped is
     // still there.
@@ -924,7 +933,7 @@ describe('read-only store and doc handles', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
 
-    initialize(container, store, undefined, false);
+    mounted.push(initialize(container, store, undefined, false));
 
     expect(store.getDocument().blocks).toHaveLength(1);
   });

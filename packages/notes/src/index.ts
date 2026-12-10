@@ -24,8 +24,15 @@ export {
   type NoteViewMode,
   type NoteKeymap,
 } from './view/editor.js';
-export type { NoteInlineFormats } from './view/commands.js';
+export type {
+  NoteInlineFormats,
+  NoteHeadingLevel,
+} from './view/commands.js';
 export type { NoteListKind } from './view/list-commands.js';
+export {
+  PreviewCursors,
+  type PreviewPeerCursor,
+} from './view/preview-cursors.js';
 export type { UploadImage } from './view/image-upload.js';
 export { noteStoreFacet, noteSync } from './view/note-sync.js';
 export {

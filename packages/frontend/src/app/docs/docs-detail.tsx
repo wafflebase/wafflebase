@@ -11,15 +11,10 @@ import { toast } from "sonner";
 import { Loader } from "@/components/loader";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
-import { SiteHeader } from "@/components/site-header";
+import { useDocumentListPath } from "@/app/files/use-documents-path";
+import { HeaderPanelToggle, SiteHeader } from "@/components/site-header";
 import { ShareDialog } from "@/components/share-dialog";
 import { UserPresence } from "@/components/user-presence";
-import { Toggle } from "@/components/ui/toggle";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { usePresenceUpdater } from "@/hooks/use-presence-updater";
 import { IconMessage, IconHistory } from "@tabler/icons-react";
 import { useWorkspaceNavItems } from "@/hooks/use-workspace-nav-items";
@@ -31,11 +26,20 @@ import { DocsView, type EditorAPI, type JumpHandle } from "./docs-view";
 import { DocsExportButton } from "./docs-export-button";
 import { DocsFormattingToolbar } from "./docs-formatting-toolbar";
 import { LazyHistoryPanel as HistoryPanel } from "@/components/history/history-panel-lazy";
+import { useRightPanels } from "@/components/use-right-panels";
+import { ChatPanelProvider } from "@/components/chat/chat-panel-provider";
+import { ChatPanelToggle, LazyChatPanel } from "@/components/chat/chat-panel-slot";
+import { useIsMobile } from "@/hooks/use-mobile";
 import {
   EditingChrome,
   PreviewSurface,
 } from "@/components/history/preview-surface";
 import { CollabDocumentProvider } from "@/components/collab-document-provider";
+import { setPageTitle } from "@/lib/page-title";
+import {
+  workspaceDocumentsPath,
+  workspaceHomePath,
+} from "@/app/workspaces/workspace-paths";
 
 // Lazy for the same reason as the other four editors: `revision-preview.tsx`
 // statically imports every engine it might have to mount (sheets, slides,
@@ -55,12 +59,20 @@ function DocsLayout({ documentId }: { documentId: string }) {
   usePresenceUpdater();
   const [editor, setEditor] = useState<EditorAPI | null>(null);
   const [editContext, setEditContext] = useState<EditContext>('body');
-  const [commentsPanelOpen, setCommentsPanelOpen] = useState(false);
 
   const { doc } = useDocument<YorkieDocsRoot, DocsPresence>();
   const [jumpHandle, setJumpHandle] = useState<JumpHandle | null>(null);
 
-  const [historyOpen, setHistoryOpen] = useState(false);
+  // Comments, history and chat share the right-hand slot; see
+  // `useRightPanels`.
+  const {
+    commentsOpen: commentsPanelOpen,
+    setCommentsOpen: setCommentsPanelOpen,
+    historyOpen,
+    setHistoryOpen,
+    chatOpen,
+    setChatOpen,
+  } = useRightPanels(useIsMobile());
   const [previewRevisionId, setPreviewRevisionId] = useState<string | null>(
     null,
   );
@@ -141,9 +153,11 @@ function DocsLayout({ documentId }: { documentId: string }) {
   const previewing = Boolean(previewRevisionId && currentUser);
 
   useEffect(() => {
-    document.title = documentData?.title
-      ? `${documentData.title} — Wafflebase`
-      : "Wafflebase";
+    setPageTitle(
+      documentData?.title
+        ? `${documentData.title} — Wafflebase`
+        : "Wafflebase",
+    );
   }, [documentData?.title]);
 
   const { data: workspaces = [] } = useQuery<Workspace[]>({
@@ -155,15 +169,18 @@ function DocsLayout({ documentId }: { documentId: string }) {
     (w) => w.id === documentData?.workspaceId,
   );
   const workspaceSlug = currentWorkspace?.slug;
+  // Where a phone's Back goes from a deep link (`SiteHeader` `backTo`).
+  const documentsPath = useDocumentListPath(documentData);
 
   const fallbackSlug = workspaceSlug ?? workspaces[0]?.slug;
 
   useEffect(() => {
     if (isDocumentError) {
       toast.error("Document not found");
-      navigate(fallbackSlug ? `/w/${fallbackSlug}` : "/documents", {
-        replace: true,
-      });
+      navigate(
+        fallbackSlug ? workspaceDocumentsPath(fallbackSlug) : "/documents",
+        { replace: true },
+      );
     }
   }, [isDocumentError, navigate, fallbackSlug]);
 
@@ -171,7 +188,7 @@ function DocsLayout({ documentId }: { documentId: string }) {
 
   const handleWorkspaceChange = useCallback(
     (slug: string) => {
-      navigate(`/w/${slug}`);
+      navigate(workspaceHomePath(slug));
     },
     [navigate],
   );
@@ -179,6 +196,11 @@ function DocsLayout({ documentId }: { documentId: string }) {
   const handleRenameDocument = useDocumentRename(documentId);
 
   return (
+    <ChatPanelProvider
+      open={chatOpen}
+      onOpenChange={setChatOpen}
+      available={!previewing}
+    >
     <SidebarProvider>
       <AppSidebar
         variant="inset"
@@ -193,67 +215,58 @@ function DocsLayout({ documentId }: { documentId: string }) {
             document, and nothing covers or removes this half of the header. */}
         <SiteHeader
           title={documentData?.title ?? "Loading…"}
+          backTo={documentsPath}
           editable={!previewing}
           syncStatus
           onRename={previewing ? undefined : handleRenameDocument}
-        >
-          <div className="flex items-center gap-2">
-            {/* The comments toggle is editing chrome, so a preview removes it
-                like the formatting toolbar — otherwise it is the one control
-                that could re-open the side panel *over* an open preview. */}
-            <EditingChrome previewing={previewing}>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Toggle
-                    size="sm"
-                    className="h-8 w-8 min-w-8 cursor-pointer border p-0"
-                    aria-label={
-                      commentsPanelOpen ? "Hide comments" : "Show comments"
-                    }
-                    pressed={commentsPanelOpen}
-                    onPressedChange={setCommentsPanelOpen}
-                  >
-                    <IconMessage size={16} />
-                  </Toggle>
-                </TooltipTrigger>
-                <TooltipContent>
-                  {commentsPanelOpen ? "Hide comments" : "Show comments"}
-                </TooltipContent>
-              </Tooltip>
-            </EditingChrome>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Toggle
-                  size="sm"
-                  className="h-8 w-8 min-w-8 cursor-pointer border p-0"
-                  aria-label={
-                    historyOpen ? "Hide version history" : "Show version history"
-                  }
-                  pressed={historyOpen}
-                  onPressedChange={setHistoryOpen}
-                >
-                  <IconHistory size={16} />
-                </Toggle>
-              </TooltipTrigger>
-              <TooltipContent>
-                {historyOpen ? "Hide version history" : "Show version history"}
-              </TooltipContent>
-            </Tooltip>
-            <DocsExportButton
-              editor={editor}
-              title={documentData?.title ?? "document"}
-            />
-            <ShareDialog documentId={documentId} />
-            {/* Same as the sheet host: the avatars are read-only and stay,
-                but the jump moves the LIVE editor behind the preview and
-                republishes this user's caret there. Omitting the callbacks
-                disables the trigger and drops the jump hint. */}
-            <UserPresence
-              onSelectPeer={previewing ? undefined : handleSelectPeer}
-              getJumpHint={previewing ? undefined : getJumpHint}
-            />
-          </div>
-        </SiteHeader>
+          actions={{
+            // The comments toggle is editing chrome, so a preview removes it
+            // like the formatting toolbar — otherwise it is the one control
+            // that could re-open the side panel *over* an open preview.
+            comments: (
+              <EditingChrome previewing={previewing}>
+                <HeaderPanelToggle
+                  icon={IconMessage}
+                  label="comments"
+                  pressed={commentsPanelOpen}
+                  onPressedChange={setCommentsPanelOpen}
+                />
+              </EditingChrome>
+            ),
+            history: (
+              <HeaderPanelToggle
+                icon={IconHistory}
+                label="version history"
+                pressed={historyOpen}
+                onPressedChange={setHistoryOpen}
+              />
+            ),
+            // Withheld during a preview like comments: "Send to chat" reads
+            // the live selection the preview is covering.
+            chat: (
+              <EditingChrome previewing={previewing}>
+                <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />
+              </EditingChrome>
+            ),
+            export: (
+              <DocsExportButton
+                editor={editor}
+                title={documentData?.title ?? "document"}
+              />
+            ),
+            share: <ShareDialog documentId={documentId} />,
+            // Same as the sheet host: the avatars are read-only and stay,
+            // but the jump moves the LIVE editor behind the preview and
+            // republishes this user's caret there. Omitting the callbacks
+            // disables the trigger and drops the jump hint.
+            presence: (
+              <UserPresence
+                onSelectPeer={previewing ? undefined : handleSelectPeer}
+                getJumpHint={previewing ? undefined : getJumpHint}
+              />
+            ),
+          }}
+        />
         <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
           {/* Same arrangement as slides and notes, for the same reason: the
               formatting toolbar stays full-width above the panel row, and a
@@ -317,10 +330,17 @@ function DocsLayout({ documentId }: { documentId: string }) {
                 refreshKey={historyResetToken}
               />
             )}
+            {chatOpen && !previewing && documentData && (
+              <LazyChatPanel
+                workspaceId={documentData.workspaceId}
+                documentId={documentId}
+              />
+            )}
           </div>
         </div>
       </SidebarInset>
     </SidebarProvider>
+    </ChatPanelProvider>
   );
 }
 

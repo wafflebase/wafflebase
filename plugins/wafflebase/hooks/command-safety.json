@@ -1,5 +1,5 @@
 {
-  "cliVersion": "0.6.14",
+  "cliVersion": "0.6.23",
   "root": {
     "valueOptions": [
       "--api-key",
@@ -9,6 +9,47 @@
       "--workspace"
     ],
     "children": {
+      "agent": {
+        "children": {
+          "complete": {
+            "safety": "write",
+            "description": "Close a task as done, or as failed with --failed"
+          },
+          "list": {
+            "safety": "read-only",
+            "description": "List bots paired on this host (local; never shows keys)"
+          },
+          "next": {
+            "valueOptions": [
+              "--wait"
+            ],
+            "safety": "read-only",
+            "description": "Claim the bot's oldest queued task (a 10-minute lease), waiting up to --wait seconds for one"
+          },
+          "pair": {
+            "valueOptions": [
+              "--host-name"
+            ],
+            "safety": "write",
+            "description": "Redeem a pairing code and store the bot key in ~/.wafflebase/agents/<bot>.json (0600); the key is never printed",
+            "neverAutoApprove": true
+          },
+          "reply": {
+            "valueOptions": [
+              "--body-file"
+            ],
+            "safety": "write",
+            "description": "Post a message as the bot in the task's thread",
+            "localInputOptions": [
+              "--body-file"
+            ]
+          },
+          "thread": {
+            "safety": "read-only",
+            "description": "Read the chat thread a task came from (root and replies, oldest first)"
+          }
+        }
+      },
       "api-keys": {
         "aliases": [
           "api-key"
@@ -34,9 +75,70 @@
           "boards"
         ],
         "children": {
+          "add-section": {
+            "valueOptions": [
+              "--at",
+              "--color",
+              "--columns",
+              "--frame",
+              "--ids",
+              "--title"
+            ],
+            "safety": "write",
+            "description": "Add a titled section around --ids (optionally laid out as a --grid), or at --frame"
+          },
+          "add-stickies": {
+            "valueOptions": [
+              "--color",
+              "--columns",
+              "--file",
+              "--near",
+              "--text"
+            ],
+            "safety": "write",
+            "description": "Add stickies, laid out as a grid in free space (one per --text, or per line of --file)",
+            "localInputOptions": [
+              "--file"
+            ]
+          },
+          "add-text": {
+            "valueOptions": [
+              "--file",
+              "--font-size",
+              "--near",
+              "--side",
+              "--text",
+              "--width",
+              "--x",
+              "--y"
+            ],
+            "safety": "write",
+            "description": "Add a text box (a summary, a heading) at --x/--y, beside --near, or beside the content",
+            "localInputOptions": [
+              "--file"
+            ]
+          },
           "content": {
             "safety": "read-only",
             "description": "Read board content as JSON"
+          },
+          "elements": {
+            "valueOptions": [
+              "--kind"
+            ],
+            "safety": "read-only",
+            "description": "List a board's elements: kind, plain text, colour, frame, section membership, stamps, votes"
+          },
+          "move": {
+            "valueOptions": [
+              "--data",
+              "--file"
+            ],
+            "safety": "write",
+            "description": "Move / resize elements from a JSON array of { id, x, y, w?, h? } (a moved section carries its contents)",
+            "localInputOptions": [
+              "--file"
+            ]
           },
           "set-content": {
             "valueOptions": [
@@ -44,6 +146,31 @@
             ],
             "safety": "destructive",
             "description": "Replace board content from JSON (stdin or --data)"
+          }
+        }
+      },
+      "bots": {
+        "aliases": [
+          "bot"
+        ],
+        "children": {
+          "create": {
+            "safety": "write",
+            "description": "Create a bot you manage; only you can mention it for now",
+            "neverAutoApprove": true
+          },
+          "delete": {
+            "safety": "destructive",
+            "description": "Delete a bot: revokes its host keys and removes it from the workspace; its messages stay"
+          },
+          "list": {
+            "safety": "read-only",
+            "description": "List bots in workspace, with their owners and connected hosts"
+          },
+          "pair-code": {
+            "safety": "write",
+            "description": "Get a single-use pairing code (valid 10 minutes) to connect a host with `agent pair`",
+            "neverAutoApprove": true
           }
         }
       },
@@ -132,7 +259,7 @@
           },
           "delete": {
             "safety": "destructive",
-            "description": "Delete a document"
+            "description": "Move a document to the trash"
           },
           "export": {
             "valueOptions": [
@@ -1008,6 +1135,90 @@
             ],
             "safety": "write",
             "description": "Start a new document from a template",
+            "neverAutoApprove": true
+          }
+        }
+      },
+      "webhooks": {
+        "aliases": [
+          "webhook"
+        ],
+        "children": {
+          "create": {
+            "valueOptions": [
+              "--document-type",
+              "--event",
+              "--folder"
+            ],
+            "safety": "write",
+            "description": "Register a webhook; a signed webhook.test is sent at once and a failed test does not block saving",
+            "neverAutoApprove": true
+          },
+          "delete": {
+            "safety": "destructive",
+            "description": "Delete a webhook and its delivery log"
+          },
+          "deliveries": {
+            "valueOptions": [
+              "--before",
+              "--before-id",
+              "--limit",
+              "--status"
+            ],
+            "safety": "read-only",
+            "description": "List a webhook's deliveries newest first, or show one (payload and response excerpt) when delivery-id is given"
+          },
+          "disable": {
+            "safety": "write",
+            "description": "Turn a webhook off (reason manual); events are not queued while it is off"
+          },
+          "enable": {
+            "valueOptions": [
+              "--recover-since"
+            ],
+            "safety": "write",
+            "description": "Turn a webhook back on and record the caller as its creator; --recover-since re-queues failed deliveries",
+            "neverAutoApprove": true
+          },
+          "get": {
+            "safety": "read-only",
+            "description": "Show a webhook (owner only; never includes the secret)"
+          },
+          "list": {
+            "safety": "read-only",
+            "description": "List webhooks in workspace (members see hosts only; enabled is false when the server has webhooks off)"
+          },
+          "redeliver": {
+            "safety": "write",
+            "description": "Pull a delivery's next attempt to now (same delivery id, so receivers deduplicate it as a retry)"
+          },
+          "reveal-secret": {
+            "safety": "write",
+            "description": "Show the signing secret, and the previous one while a rotation overlap lasts",
+            "neverAutoApprove": true
+          },
+          "rotate-secret": {
+            "valueOptions": [
+              "--overlap-hours"
+            ],
+            "safety": "write",
+            "description": "Issue a new signing secret; both are signed with until the overlap ends, and rotating again before then is refused (409 rotation_in_progress)",
+            "neverAutoApprove": true
+          },
+          "test": {
+            "safety": "write",
+            "description": "Send a signed webhook.test event to the endpoint and report the response"
+          },
+          "update": {
+            "valueOptions": [
+              "--document-type",
+              "--event",
+              "--folder",
+              "--name",
+              "--url"
+            ],
+            "safety": "write",
+            "description": "Change a webhook; only the options given are sent, and a changed URL is tested",
             "neverAutoApprove": true
           }
         }

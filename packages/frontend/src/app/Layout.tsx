@@ -1,26 +1,15 @@
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { SiteHeader } from "@/components/site-header";
-import { matchPath, Outlet, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Outlet, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { fetchWorkspaces, type Workspace } from "@/api/workspaces";
 import { useEffect } from "react";
 import { useWorkspaceNavItems } from "@/hooks/use-workspace-nav-items";
+import { routeTitle } from "@/app/route-titles";
 import { UploadPanel } from "@/app/documents/upload-panel";
-
-/** Declarative route → title mapping. First match wins. */
-const ROUTE_TITLES: Array<{ path: string; title: string }> = [
-  { path: "/w/:workspaceId/datasources", title: "Data Sources" },
-  { path: "/w/:workspaceId/analytics", title: "Analytics" },
-  { path: "/w/:workspaceId/analytics/:id", title: "Document Analytics" },
-  { path: "/w/:workspaceId/templates", title: "Templates" },
-  { path: "/w/:workspaceId/settings", title: "Settings" },
-  { path: "/w/:workspaceId", title: "Documents" },
-  { path: "/datasources", title: "Data Sources" },
-  { path: "/settings", title: "Settings" },
-  { path: "/documents", title: "Documents" },
-  { path: "/", title: "Documents" },
-];
+import { setPageTitle } from "@/lib/page-title";
+import { workspaceHomePath } from "@/app/workspaces/workspace-paths";
 
 /**
  * Renders the root app layout and providers.
@@ -43,12 +32,14 @@ export default function Layout() {
 
   const items = useWorkspaceNavItems(workspaceSlug);
 
-  const title =
-    ROUTE_TITLES.find((r) => matchPath(r.path, location.pathname))?.title ?? "";
+  const { title, pageOwnsTab, mobileOwnsHeader } = routeTitle(
+    location.pathname,
+  );
 
   useEffect(() => {
-    document.title = title ? `${title} — Wafflebase` : "Wafflebase";
-  }, [title]);
+    if (pageOwnsTab) return;
+    setPageTitle(title ? `${title} — Wafflebase` : "Wafflebase");
+  }, [title, pageOwnsTab]);
 
   // Clean up stale pointer-events style on body when Layout unmounts.
   // Radix UI Sheet (mobile sidebar) sets pointer-events: none on <body>
@@ -62,7 +53,7 @@ export default function Layout() {
   }, []);
 
   const handleWorkspaceChange = (slug: string) => {
-    navigate(`/w/${slug}`);
+    navigate(workspaceHomePath(slug));
   };
 
   return (
@@ -75,14 +66,22 @@ export default function Layout() {
         onWorkspaceChange={handleWorkspaceChange}
       />
       <SidebarInset>
-        <SiteHeader title={title} />
+        {mobileOwnsHeader ? (
+          // CSS rather than `useIsMobile`, which reads false on the first
+          // render and would flash a header the phone then drops.
+          <div className="contents max-md:hidden">
+            <SiteHeader title={title} />
+          </div>
+        ) : (
+          <SiteHeader title={title} />
+        )}
         <div className="flex flex-1 flex-col min-h-0 overflow-y-auto">
           <Outlet />
         </div>
       </SidebarInset>
       {/* The upload queue is an app-scoped module singleton, so its panel
           belongs to the shell, not to any one page. Rendered here it survives
-          navigation between Documents / Data Sources / Analytics / Settings,
+          navigation between Documents / Chat / Analytics / Settings,
           so a background import (a Miro board can run for a minute) stays
           visible while the user works elsewhere — the whole point of moving
           that work off the modal.

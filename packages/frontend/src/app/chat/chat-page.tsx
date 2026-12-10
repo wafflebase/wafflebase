@@ -1,0 +1,890 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import {
+  IconArchive,
+  IconArchiveOff,
+  IconCalendarEvent,
+  IconChevronLeft,
+  IconDots,
+  IconHash,
+  IconLock,
+  IconPencil,
+  IconTextCaption,
+  IconUserPlus,
+  IconLogout,
+  IconX,
+} from "@tabler/icons-react";
+import { toast } from "sonner";
+
+import { fetchMe } from "@/api/auth";
+import type { ChannelSummary } from "@/api/chat";
+import { userFacingError } from "@/api/http-error";
+import { fetchWorkspaces, type Workspace } from "@/api/workspaces";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ShortcutsHelpDialog } from "@/components/shortcuts-help-dialog";
+import { setPageTitle } from "@/lib/page-title";
+import {
+  forgetLastChannel,
+  landingChannelId,
+  readLastChannel,
+  writeLastChannel,
+} from "@/components/chat/last-channel";
+import { Conversation } from "@/components/chat/conversation";
+import { ThreadView } from "@/components/chat/thread-view";
+import {
+  useChannels,
+  useJoinChannel,
+  useLeaveChannel,
+  useUpdateChannel,
+} from "@/components/chat/use-chat";
+import { useWorkspaceMembersQuery } from "@/components/comments/use-workspace-members";
+import { writeLastSection } from "@/app/workspaces/last-section";
+import { workspaceDocumentsPath } from "@/app/workspaces/workspace-paths";
+import { isCoarsePointer } from "@/hooks/use-coarse-pointer";
+import { useMarkChannelsRead } from "@/components/chat/use-read-controls";
+import { unreadChannels } from "@/components/chat/chat-cache";
+import { MOBILE_BREAKPOINT, useIsMobile } from "@/hooks/use-mobile";
+import { cn } from "@/lib/utils";
+import { ChannelList } from "./channel-list";
+import {
+  ChannelSettingsDialog,
+  type ChannelSettingsMode,
+} from "./channel-settings-dialog";
+import { ChannelSwitcher } from "./channel-switcher";
+import {
+  channelMenu,
+  chatLayout,
+  chatTitle,
+} from "./chat-layout";
+import {
+  CHAT_SHORTCUT_CATEGORIES,
+  CHAT_SHORTCUTS,
+  chatShortcut,
+  formatChatCombo,
+  modalSurfaceOpen,
+} from "./chat-shortcuts";
+import { adjacentChannelId, channelLabel } from "./group-channels";
+import { DmPresenceLabel } from "@/components/chat/presence-mark";
+import { LeaveChannelDialog } from "./leave-channel-dialog";
+import { MarkAllReadDialog } from "./mark-all-read-dialog";
+import { NewChannelDialog, type ChannelDialogTab } from "./new-channel-dialog";
+import { ChannelFilesButton } from "./channel-files";
+import {
+  ChannelMembersButton,
+  ChannelMembersDialog,
+} from "./channel-members-dialog";
+import { AddPeopleDialog, NewDmDialog } from "./new-dm-dialog";
+import { MessageSearchResults } from "./message-search-results";
+
+/**
+ * `/w/:workspaceId/chat/:channelId?` — channel list, conversation and, with
+ * `?thread=<rootId>`, a thread column. `?message=<id>` (a bell deep link)
+ * scrolls to that message and opens its thread when it is a reply. On a phone
+ * the page shows one level at a time; see `chatLayout`.
+ */
+export default function ChatPage() {
+  const { workspaceId: workspaceParam = "", channelId = null } = useParams<{
+    workspaceId: string;
+    channelId?: string;
+  }>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const threadId = searchParams.get("thread");
+  const messageId = searchParams.get("message");
+  const navigate = useNavigate();
+  const isMobile = useIsMobile();
+
+  const { data: workspaces } = useQuery<Workspace[]>({
+    queryKey: ["workspaces"],
+    queryFn: fetchWorkspaces,
+  });
+  const workspace = workspaces?.find(
+    (w) => w.slug === workspaceParam || w.id === workspaceParam,
+  );
+  const workspaceId = workspace?.id;
+  const { data: me } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
+  const meId = me?.id ?? -1;
+  const channelsQuery = useChannels(workspaceId);
+  const channels = channelsQuery.data ?? [];
+  const channel = channelId ? channels.find((c) => c.id === channelId) : undefined;
+
+  const base = `/w/${workspaceParam}/chat`;
+  const hrefFor = useCallback((id: string) => `${base}/${id}`, [base]);
+
+  const [newChannelOpen, setNewChannelOpen] = useState(false);
+  const [newChannelTab, setNewChannelTab] =
+    useState<ChannelDialogTab>("create");
+  const openChannelDialog = (tab: ChannelDialogTab) => {
+    setNewChannelTab(tab);
+    setNewChannelOpen(true);
+  };
+  const [newDmOpen, setNewDmOpen] = useState(false);
+  const [addPeopleOpen, setAddPeopleOpen] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [settingsMode, setSettingsMode] = useState<ChannelSettingsMode | null>(
+    null,
+  );
+
+  // The workspace home sends the person back here next time.
+  useEffect(() => {
+    if (workspaceId) writeLastSection(workspaceId, "chat");
+  }, [workspaceId]);
+
+  // The intro of an empty default channel offers the ways forward: the
+  // documents list, and Settings to an owner, the only role that can create
+  // an invite link.
+  const { roles } = useWorkspaceMembersQuery(workspaceId);
+  const isOwner = !!roles?.some(
+    (m) => m.user.id === me?.id && m.role === "owner",
+  );
+  const inviteHref = isOwner
+    ? `/w/${workspaceParam}/settings#members`
+    : undefined;
+  const documentsHref = workspaceDocumentsPath(workspaceParam);
+
+  // Remember the open channel, and on desktop return to it when the page is
+  // opened bare — a phone opens on the list, which is its top level.
+  useEffect(() => {
+    if (workspaceId && channelId) writeLastChannel(workspaceId, channelId);
+  }, [workspaceId, channelId]);
+
+  // The members dialog belongs to one channel; back/forward must not carry
+  // it, open, to the next one.
+  useEffect(() => setMembersOpen(false), [channelId]);
+  useEffect(() => {
+    // `useIsMobile` reads false until its own effect runs, and the channel
+    // list is often cached already, so ask the viewport directly.
+    const phone = isMobile || window.innerWidth < MOBILE_BREAKPOINT;
+    if (phone || channelId || !workspaceId || !channelsQuery.data) return;
+    const target = landingChannelId(
+      channelsQuery.data,
+      readLastChannel(workspaceId),
+    );
+    if (target) navigate(hrefFor(target), { replace: true });
+  }, [isMobile, channelId, workspaceId, channelsQuery.data, navigate, hrefFor]);
+
+  // A link lands once per navigation (the location key), and takes focus
+  // only when followed inside the app — a cold load keeps the composer's.
+  const location = useLocation();
+  const inApp = location.key !== "default";
+
+  // A deep link to a thread-only reply opens that thread: the conversation's
+  // context read says so (`onOpenThreadAt`), with the reply's `seq` for the
+  // thread to read back to.
+  const [threadTarget, setThreadTarget] = useState<{
+    rootId: string;
+    seq: number | null;
+  } | null>(null);
+  const openThreadAt = useCallback(
+    (rootId: string, replyId: string, replySeq: number | null) => {
+      setThreadTarget({ rootId, seq: replySeq });
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set("thread", rootId);
+          next.set("message", replyId);
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+  // Back at the present: a reload must not pull the reader back.
+  const leaveTarget = useCallback(() => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("message");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
+  const [datePickerSignal, setDatePickerSignal] = useState(0);
+
+  const openThread = (rootId: string) => {
+    const next = new URLSearchParams(searchParams);
+    next.set("thread", rootId);
+    next.delete("message");
+    setSearchParams(next);
+  };
+  const closeThread = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete("thread");
+    next.delete("message");
+    // On a phone the thread replaced the channel; Back from a linked reply
+    // steps to the channel at the thread's root.
+    if (isMobile && messageId && threadId) next.set("message", threadId);
+    setSearchParams(next);
+  };
+
+  // Closing a thread from the keyboard hands focus back to where it came
+  // from — the root message's "N replies" link, else the channel composer —
+  // instead of dropping it on <body> as the thread column unmounts.
+  const conversationRef = useRef<HTMLElement>(null);
+  const restoreFocusTo = useRef<string | null>(null);
+  useEffect(() => {
+    const rootId = restoreFocusTo.current;
+    if (threadId || !rootId) return;
+    restoreFocusTo.current = null;
+    const pane = conversationRef.current;
+    if (!pane) return;
+    const root = pane.querySelector<HTMLElement>(
+      `[data-message-id="${rootId}"]`,
+    );
+    const repliesLink = root?.querySelector<HTMLElement>("[data-thread-link]");
+    (repliesLink ?? pane.querySelector<HTMLElement>("textarea"))?.focus();
+  }, [threadId]);
+
+  // Esc closes the thread from anywhere inside its column — but not when a
+  // menu, sheet or the mention list took the key first (they mark it
+  // handled), nor from a portalled layer that only bubbles here through
+  // React.
+  const onThreadKeyDown = (e: ReactKeyboardEvent<HTMLElement>) => {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    if (e.nativeEvent.isComposing) return;
+    if (!e.currentTarget.contains(e.target as Node)) return;
+    e.preventDefault();
+    restoreFocusTo.current = threadId;
+    closeThread();
+  };
+
+  const leave = useLeaveChannel(workspaceId ?? "");
+  const readChannels = useMarkChannelsRead(workspaceId ?? "");
+  const join = useJoinChannel(workspaceId ?? "");
+  // The private channel whose leaving waits on a confirmation.
+  const [confirmLeave, setConfirmLeave] = useState<ChannelSummary | null>(
+    null,
+  );
+  const rejoin = (c: ChannelSummary) =>
+    join.mutate(c.id, {
+      onSuccess: () => navigate(hrefFor(c.id)),
+      onError: (err) =>
+        toast.error(userFacingError(err, `Couldn't rejoin #${c.name}.`)),
+    });
+  const leaveChannel = (c: ChannelSummary) =>
+    leave.mutate(c.id, {
+      onSuccess: () => {
+        setConfirmLeave(null);
+        // A public channel is a Join away, so leaving it is undoable; a
+        // private one was confirmed first.
+        if (c.kind === "public") {
+          toast.success(`Left #${c.name}`, {
+            action: { label: "Undo", onClick: () => rejoin(c) },
+          });
+        } else {
+          toast.success(`Left #${c.name}`);
+        }
+        // Otherwise the bare page would send you straight back.
+        if (workspaceId) forgetLastChannel(workspaceId, c.id);
+        navigate(base);
+      },
+      onError: (err) =>
+        toast.error(userFacingError(err, "Couldn't leave the channel.")),
+    });
+  const requestLeave = (c: ChannelSummary) =>
+    c.kind === "private" ? setConfirmLeave(c) : leaveChannel(c);
+
+  // Alt+↑/↓ walk the list, Alt+Shift+↑/↓ the unread part of it, Mod+K opens
+  // the switcher, Mod+/ the shortcut sheet, Shift+Esc marks everything read
+  // once confirmed. Read through a ref so the listener is bound once.
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  // Message search: the switcher's "Search messages" row opens
+  // the results in the thread column; a thread, when open, takes it.
+  const [searchQuery, setSearchQuery] = useState<string | null>(null);
+  // After a switcher pick that left nothing focused: the composer, else
+  // the conversation's current message (a preview has no composer).
+  const focusConversation = () => {
+    const pane = conversationRef.current;
+    const composer = isCoarsePointer()
+      ? null
+      : pane?.querySelector<HTMLElement>("textarea");
+    (
+      composer ??
+      pane?.querySelector<HTMLElement>('[role="region"] [tabindex="0"]')
+    )?.focus();
+  };
+  // What Shift+Esc found unread, while its confirmation is open.
+  const [readAll, setReadAll] = useState<ChannelSummary[] | null>(null);
+  const keysRef = useRef({ channels, channelId, hrefFor, navigate });
+  keysRef.current = { channels, channelId, hrefFor, navigate };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const action = chatShortcut(e);
+      if (!action) return;
+      // Moving channel would unmount an open message edit and lose it.
+      if (document.querySelector("[data-chat-edit]")) return;
+      const { channels, channelId, hrefFor, navigate } = keysRef.current;
+      if (action === "switcher") {
+        // A second Mod+K closes it, as in Slack; any other dialog keeps it shut.
+        e.preventDefault();
+        setSwitcherOpen((open) => (open ? false : !modalSurfaceOpen()));
+        return;
+      }
+      if (action === "help") {
+        e.preventDefault();
+        setHelpOpen((open) => (open ? false : !modalSurfaceOpen()));
+        return;
+      }
+      if (modalSurfaceOpen()) return;
+      if (action === "mark-all-read") {
+        const unread = unreadChannels(channels);
+        if (unread.length === 0) return;
+        e.preventDefault();
+        setReadAll(unread);
+        return;
+      }
+      const unreadOnly = action === "prev-unread" || action === "next-unread";
+      const step = action === "prev" || action === "prev-unread" ? -1 : 1;
+      e.preventDefault();
+      const target = adjacentChannelId(channels, channelId, step, unreadOnly);
+      if (target) navigate(hrefFor(target));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const update = useUpdateChannel(workspaceId ?? "");
+  const unarchive = (c: ChannelSummary) =>
+    update.mutate(
+      { channelId: c.id, archived: false },
+      {
+        onSuccess: () => toast.success(`Unarchived #${c.name}`),
+        onError: (err) =>
+          toast.error(userFacingError(err, "Couldn't unarchive the channel.")),
+      },
+    );
+
+  const { show } = chatLayout({ isMobile, channelId, threadId });
+  // The channel is resolved from the list (an unjoined public channel is in
+  // it too), so an id the loaded list lacks is gone or not readable, and a
+  // list that failed leaves the channel unknown rather than loading.
+  const unknownChannel =
+    !!channelId && !!channelsQuery.data && !channel;
+  const channelLoadFailed =
+    !!channelId && channelsQuery.isError && !channelsQuery.data;
+  const label = channel ? channelLabel(channel, meId) : "";
+
+  // The tab says where you are. The page owns the title on its routes
+  // (Layout's ROUTE_TITLES leaves them alone), and the next route's title
+  // replaces it on the way out; the "(n)" before it is `ChatStreamHost`'s.
+  useEffect(() => {
+    setPageTitle(chatTitle(channel, label));
+  }, [channel, label]);
+
+  if (!workspaceId) {
+    return (
+      <p className="p-6 text-sm text-muted-foreground">
+        {workspaces ? "This workspace isn't available." : "Loading…"}
+      </p>
+    );
+  }
+
+  const menu = channelMenu(channel);
+  // With a thread open the linked message is a reply in it, which the
+  // channel's log does not hold: the channel lands on the thread's root.
+  const threadHighlight = threadId ? messageId : null;
+  const conversationHighlight = threadId
+    ? messageId
+      ? threadId
+      : null
+    : messageId;
+
+  // The side column (a thread today) sits right of the conversation. The
+  // page is the window less the 16rem app sidebar and its inset (~264px), so
+  // a 1100px window left list + conversation + side at 260 + ~216 + 360. The
+  // list yields while a side column is open on a page under 1100px (260 +
+  // 360 + a 480px conversation); Alt+↑/↓ and Mod+K still switch channels.
+  // Message search takes the thread's column when no thread is open.
+  const searchOpen = searchQuery !== null && !(channelId && threadId);
+  const sideOpen = show.includes("thread") || searchOpen;
+  // The channel header names the page on a phone, where the site header
+  // steps aside for it (`mobileOwnsHeader`); beside it, "Chat" is the h1.
+  const Title = isMobile ? "h1" : "h2";
+
+  return (
+    <div
+      className={cn(
+        "@container/chat flex min-h-0 flex-1 overflow-hidden border-t",
+        // No site header above it on a phone, so no rule either.
+        channelId && "max-md:border-t-0",
+      )}
+    >
+      {show.includes("list") && (
+        <aside
+          className={cn(
+            "flex min-h-0 flex-col",
+            isMobile ? "min-w-0 flex-1" : "w-[260px] shrink-0 border-r",
+            !isMobile && sideOpen && "@max-[1100px]/chat:hidden",
+          )}
+        >
+          <ChannelList
+            workspaceId={workspaceId}
+            channels={channels}
+            isLoading={channelsQuery.isLoading}
+            isError={channelsQuery.isError && !channelsQuery.data}
+            onRetry={() => void channelsQuery.refetch()}
+            activeChannelId={channelId}
+            me={meId}
+            hrefFor={hrefFor}
+            onNewChannel={() => openChannelDialog("create")}
+            onBrowse={() => openChannelDialog("browse")}
+            onNewMessage={() => setNewDmOpen(true)}
+            onJumpTo={() => setSwitcherOpen(true)}
+            onShowShortcuts={() => setHelpOpen(true)}
+            onMarkRead={(c) =>
+              readChannels([c]).catch((err: unknown) =>
+                toast.error(userFacingError(err, "Couldn't mark it read.")),
+              )
+            }
+            onLeave={requestLeave}
+          />
+        </aside>
+      )}
+
+      {show.includes("conversation") && (
+        <section
+          ref={conversationRef}
+          aria-label={label ? `Conversation: ${label}` : "Conversation"}
+          className="flex min-h-0 min-w-0 flex-1 flex-col"
+        >
+          {!channelId ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+              <p className="text-sm font-medium text-foreground">
+                Pick a channel, or start a conversation
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => openChannelDialog("browse")}
+                >
+                  Browse channels
+                </Button>
+                <Button variant="outline" onClick={() => setNewDmOpen(true)}>
+                  New message
+                </Button>
+              </div>
+            </div>
+          ) : channelLoadFailed ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+              <p className="text-sm font-medium text-foreground">
+                Couldn't load this channel.
+              </p>
+              <Button
+                variant="outline"
+                onClick={() => void channelsQuery.refetch()}
+              >
+                Retry
+              </Button>
+            </div>
+          ) : unknownChannel ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+              <p className="text-sm font-medium text-foreground">
+                This channel doesn't exist, or you don't have access to it.
+              </p>
+              <Button variant="outline" asChild>
+                <Link to={base}>Back to chat</Link>
+              </Button>
+            </div>
+          ) : (
+            <>
+              {/* 56px on a phone, the site header's height, which this
+                  header stands in for there; 48px under it on desktop. */}
+              <header className="@container/channel-header flex h-12 shrink-0 items-center gap-2 border-b px-2 max-md:h-14 md:px-4">
+                {isMobile && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="pointer-coarse:size-11"
+                    aria-label="Back to channels"
+                    onClick={() => navigate(base)}
+                  >
+                    <IconChevronLeft />
+                  </Button>
+                )}
+                {!channel ? (
+                  // The list has not answered yet: hold the name's place
+                  // rather than show a header with no name in it.
+                  <>
+                    <Skeleton aria-hidden className="h-4 w-32" />
+                    <span className="sr-only">Loading channel…</span>
+                  </>
+                ) : channel.kind === "private" ? (
+                  <IconLock className="size-[18px] shrink-0 text-muted-foreground" />
+                ) : channel.kind === "public" ? (
+                  <IconHash className="size-[18px] shrink-0 text-muted-foreground" />
+                ) : null}
+                {channel?.topic ? (
+                  // Name over topic on a phone, side by side on desktop,
+                  // where the topic gives way first. It truncates either way,
+                  // so it opens in full on a tap.
+                  <div className="flex min-w-0 flex-col md:flex-row md:items-center md:gap-2">
+                    <Title
+                      title={label}
+                      className="max-w-full truncate text-base font-semibold md:shrink-0"
+                    >
+                      {label}
+                    </Title>
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label={`Topic: ${channel.topic}`}
+                          className="min-w-0 truncate rounded-sm text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 md:border-l md:pl-2 md:text-sm"
+                        >
+                          {channel.topic}
+                        </button>
+                      </PopoverTrigger>
+                      <PopoverContent
+                        align="start"
+                        className="w-80 max-w-[calc(100vw-2rem)] text-sm break-words"
+                      >
+                        <p className="pb-1 text-xs font-medium text-muted-foreground">
+                          Topic
+                        </p>
+                        <p>{channel.topic}</p>
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+                ) : channel ? (
+                  <Title title={label} className="truncate text-base font-semibold">
+                    {label}
+                  </Title>
+                ) : null}
+                <DmPresenceLabel
+                  workspaceId={workspaceId}
+                  channel={channel}
+                  meId={meId}
+                />
+                {channel?.archived && (
+                  <Badge variant="secondary" className="font-normal">
+                    Archived
+                  </Badge>
+                )}
+                {/* Files, members and ⋯ all take the ghost button's
+                    foreground, as Back does: one treatment for the row. */}
+                <div className="ml-auto flex shrink-0 items-center gap-1">
+                  {channel && (
+                    <ChannelFilesButton
+                      workspaceId={workspaceId}
+                      channelId={channel.id}
+                    />
+                  )}
+                  {channel && channel.kind !== "dm" && (
+                    <ChannelMembersButton
+                      workspaceId={workspaceId}
+                      channelId={channel.id}
+                      onClick={() => setMembersOpen(true)}
+                    />
+                  )}
+                  {channel && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 pointer-coarse:size-11"
+                          aria-label="Channel actions"
+                        >
+                          <IconDots />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          onSelect={() => setDatePickerSignal((n) => n + 1)}
+                        >
+                          <IconCalendarEvent />
+                          Jump to date…
+                        </DropdownMenuItem>
+                        {menu.any && <DropdownMenuSeparator />}
+                        {menu.edit && (
+                          <>
+                            <DropdownMenuItem
+                              onSelect={() => setSettingsMode("rename")}
+                            >
+                              <IconPencil />
+                              Rename channel…
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onSelect={() => setSettingsMode("topic")}
+                            >
+                              <IconTextCaption />
+                              Edit topic…
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                        {menu.addPeople && (
+                          <DropdownMenuItem onSelect={() => setAddPeopleOpen(true)}>
+                            <IconUserPlus />
+                            Add people
+                          </DropdownMenuItem>
+                        )}
+                        {menu.archive &&
+                          (channel.archived ? (
+                            <DropdownMenuItem
+                              onSelect={() => unarchive(channel)}
+                              disabled={update.isPending}
+                            >
+                              <IconArchiveOff />
+                              Unarchive channel
+                            </DropdownMenuItem>
+                          ) : (
+                            <DropdownMenuItem
+                              onSelect={() => setSettingsMode("archive")}
+                            >
+                              <IconArchive />
+                              Archive channel…
+                            </DropdownMenuItem>
+                          ))}
+                        {menu.leave && (
+                          <>
+                            {(menu.edit || menu.addPeople || menu.archive) && (
+                              <DropdownMenuSeparator />
+                            )}
+                            <DropdownMenuItem
+                              onSelect={() => requestLeave(channel)}
+                            >
+                              <IconLogout />
+                              {channel.kind === "private"
+                                ? "Leave channel…"
+                                : "Leave channel"}
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                </div>
+              </header>
+              <Conversation
+                key={channelId}
+                workspaceId={workspaceId}
+                channelId={channelId}
+                onOpenThread={openThread}
+                highlightMessageId={conversationHighlight}
+                targetKey={location.key}
+                // The thread takes the reader's attention, not its root.
+                focusTarget={inApp && !threadId}
+                onOpenThreadAt={openThreadAt}
+                onLeaveTarget={leaveTarget}
+                datePickerSignal={datePickerSignal}
+                // The intro at the start of history offers what the ⋯ menu
+                // would, to whoever the menu offers it.
+                onAddPeople={
+                  menu.addPeople ? () => setAddPeopleOpen(true) : undefined
+                }
+                onEditTopic={
+                  menu.edit ? () => setSettingsMode("topic") : undefined
+                }
+                inviteHref={inviteHref}
+                documentsHref={documentsHref}
+                // Until the channel is known the composer says only
+                // "Message", never "Message #" with no name after it.
+                placeholder={
+                  !channel
+                    ? undefined
+                    : channel.kind === "dm"
+                      ? `Message ${label}`
+                      : `Message #${label}`
+                }
+              />
+            </>
+          )}
+        </section>
+      )}
+
+      {searchOpen && (
+        <section
+          aria-label="Message search"
+          className={cn(
+            "flex min-h-0 flex-col",
+            isMobile
+              ? "fixed inset-0 z-40 bg-background pt-[var(--safe-top)] pb-[var(--safe-bottom)]"
+              : sidePaneClass(false),
+          )}
+        >
+          <MessageSearchResults
+            workspaceId={workspaceId}
+            query={searchQuery}
+            channels={channels}
+            me={meId}
+            hrefFor={(r) =>
+              `${hrefFor(r.channelId)}?message=${encodeURIComponent(r.messageId)}`
+            }
+            // On a phone the results cover the page; following one closes
+            // them. Beside the conversation they stay, to try the next.
+            onOpen={isMobile ? () => setSearchQuery(null) : undefined}
+            onClose={() => setSearchQuery(null)}
+            isMobile={isMobile}
+          />
+        </section>
+      )}
+
+      {show.includes("thread") && channelId && threadId && (
+        <section
+          aria-label="Thread"
+          onKeyDown={onThreadKeyDown}
+          className={cn("flex min-h-0 flex-col", sidePaneClass(isMobile))}
+        >
+          <header className="flex h-12 shrink-0 items-center gap-2 border-b px-2 max-md:h-14 md:px-4">
+            {isMobile && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="pointer-coarse:size-11"
+                aria-label="Back to conversation"
+                onClick={closeThread}
+              >
+                <IconChevronLeft />
+              </Button>
+            )}
+            <Title className="text-sm font-semibold">Thread</Title>
+            {/* On a phone the thread replaces the conversation, so it says
+                where it is; beside the conversation that is already shown. */}
+            {isMobile && label && (
+              <span className="truncate text-sm text-muted-foreground">
+                {channel?.kind === "dm" ? label : `#${label}`}
+              </span>
+            )}
+            {!isMobile && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="ml-auto size-8 pointer-coarse:size-11"
+                aria-label="Close thread"
+                onClick={() => {
+                  restoreFocusTo.current = threadId;
+                  closeThread();
+                }}
+              >
+                <IconX />
+              </Button>
+            )}
+          </header>
+          <ThreadView
+            key={threadId}
+            workspaceId={workspaceId}
+            channelId={channelId}
+            rootId={threadId}
+            highlightMessageId={threadHighlight}
+            targetSeq={
+              threadTarget?.rootId === threadId ? threadTarget.seq : null
+            }
+          />
+        </section>
+      )}
+
+      <NewChannelDialog
+        workspaceId={workspaceId}
+        channels={channels}
+        open={newChannelOpen}
+        tab={newChannelTab}
+        onTabChange={setNewChannelTab}
+        onOpenChange={setNewChannelOpen}
+        onOpened={(id) => navigate(hrefFor(id))}
+      />
+      <ChannelSwitcher
+        open={switcherOpen}
+        onOpenChange={setSwitcherOpen}
+        workspaceId={workspaceId}
+        channels={channels}
+        me={meId}
+        activeId={channelId}
+        onPick={(id) => navigate(hrefFor(id))}
+        onSearch={setSearchQuery}
+        restoreFocus={focusConversation}
+      />
+      <ShortcutsHelpDialog
+        open={helpOpen}
+        onOpenChange={setHelpOpen}
+        title="Chat keyboard shortcuts"
+        shortcuts={CHAT_SHORTCUTS}
+        categoryOrder={CHAT_SHORTCUT_CATEGORIES}
+        formatCombo={formatChatCombo}
+      />
+      <MarkAllReadDialog
+        workspaceId={workspaceId}
+        channels={readAll}
+        onClose={() => setReadAll(null)}
+      />
+      <LeaveChannelDialog
+        channel={confirmLeave}
+        pending={leave.isPending}
+        onConfirm={() => confirmLeave && leaveChannel(confirmLeave)}
+        onCancel={() => setConfirmLeave(null)}
+      />
+      <NewDmDialog
+        workspaceId={workspaceId}
+        open={newDmOpen}
+        onOpenChange={setNewDmOpen}
+        onOpened={(id) => navigate(hrefFor(id))}
+      />
+      {channel && channel.canManage && (
+        <ChannelSettingsDialog
+          workspaceId={workspaceId}
+          channel={channel}
+          mode={settingsMode}
+          onClose={() => setSettingsMode(null)}
+        />
+      )}
+      {channel && channel.kind !== "dm" && (
+        <ChannelMembersDialog
+          workspaceId={workspaceId}
+          channel={channel}
+          meId={meId}
+          open={membersOpen}
+          onOpenChange={setMembersOpen}
+          onAddPeople={() => setAddPeopleOpen(true)}
+        />
+      )}
+      {channel && channel.kind !== "dm" && (
+        <AddPeopleDialog
+          workspaceId={workspaceId}
+          channelId={channel.id}
+          channelName={channel.name ?? ""}
+          open={addPeopleOpen}
+          onOpenChange={setAddPeopleOpen}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * The side column's frame: alone on a phone, else 360px right of the
+ * conversation, never more than 45% of the page so a narrow window keeps a
+ * readable conversation. Any pane that takes the thread's place shares it.
+ */
+function sidePaneClass(isMobile: boolean): string {
+  return isMobile
+    ? "min-w-0 flex-1"
+    : "w-[360px] max-w-[45%] shrink-0 border-l";
+}

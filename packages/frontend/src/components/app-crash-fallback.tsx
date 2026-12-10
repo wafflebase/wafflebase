@@ -1,7 +1,11 @@
 // The leaf module, not `lazy-with-retry`: this component's whole premise (see
 // below) is that it imports nothing that can fail with the tree it replaces,
 // and the recovery module drags `@sentry/react` in behind it.
+import { useEffect } from "react";
+
 import { isChunkLoadError } from "@/lib/chunk-load-error";
+// A leaf module too: no imports.
+import { dismissLaunchOverlay } from "@/lib/launch-overlay";
 
 /**
  * What the user sees when a render throw reaches the root error boundary.
@@ -22,8 +26,12 @@ export function AppCrashFallback({ error }: { error?: unknown }) {
   // and the likely cause is the user's connection, which they can act on.
   const chunk = isChunkLoadError(error);
 
+  // In the iOS app, end the launch now rather than at its timeout:
+  // this screen is the one the user needs to see.
+  useEffect(dismissLaunchOverlay, []);
+
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-6 text-center text-foreground">
+    <div className="flex min-h-app flex-col items-center justify-center gap-4 bg-background px-6 text-center text-foreground">
       <h1 className="text-lg font-semibold">
         {chunk ? "Couldn't finish loading" : "Something went wrong"}
       </h1>
@@ -40,7 +48,7 @@ export function AppCrashFallback({ error }: { error?: unknown }) {
       <button
         type="button"
         onClick={() => window.location.reload()}
-        className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+        className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary-hover focus-ring"
       >
         {chunk ? "Try again" : "Reload"}
       </button>

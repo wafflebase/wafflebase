@@ -167,7 +167,7 @@ const registry: CommandSchema[] = [
   },
   {
     name: 'docs.delete',
-    description: 'Delete a document',
+    description: 'Move a document to the trash',
     safety: 'destructive',
     parameters: {
       'doc-id': { type: 'string', required: true, description: 'Document ID' },
@@ -473,6 +473,83 @@ const registry: CommandSchema[] = [
     },
     response: { type: 'object', description: 'The stored board JSON, echoed back by the server' },
     aliases: ['boards.set-content'],
+  },
+  {
+    name: 'board.elements',
+    description: "List a board's elements: kind, plain text, colour, frame, section membership, stamps, votes",
+    safety: 'read-only',
+    parameters: {
+      'doc-id': { type: 'string', required: true, description: 'Document ID' },
+      '--kind': { type: 'string', required: false, description: 'Only this kind: sticky | section | shape | freeform | text | connector | image | group' },
+    },
+    response: {
+      elements:
+        'array of { id, kind, text?, color?, frame: { x, y, w, h, rotation }, section? (innermost containing section id), title?/hidden?/locked? (sections), from?/to? (connectors), stamps?: { kind: count }, votes? (ended votes only), author? }',
+    },
+    aliases: ['boards.elements'],
+  },
+  {
+    name: 'board.add-stickies',
+    description: 'Add stickies, laid out as a grid in free space (one per --text, or per line of --file)',
+    safety: 'write',
+    parameters: {
+      'doc-id': { type: 'string', required: true, description: 'Document ID' },
+      '--text': { type: 'string', required: false, description: 'Sticky text; repeat for several' },
+      '--file': { type: 'string', required: false, description: 'Local file with one sticky per line (- for stdin)' },
+      '--color': { type: 'string', required: false, description: 'yellow | green | blue | pink | orange | purple | #RRGGBB', default: 'yellow' },
+      '--near': { type: 'string', required: false, description: 'Element id to place the grid beside (default: beside the existing content)' },
+      '--columns': { type: 'number', required: false, description: 'Grid columns (default: near-square)' },
+    },
+    response: { ids: 'string[] (new sticky ids, in input order)' },
+    aliases: ['boards.add-stickies', 'board.stickies.add'],
+  },
+  {
+    name: 'board.add-section',
+    description: 'Add a titled section around --ids (optionally laid out as a --grid), or at --frame',
+    safety: 'write',
+    parameters: {
+      'doc-id': { type: 'string', required: true, description: 'Document ID' },
+      '--title': { type: 'string', required: true, description: 'Section title' },
+      '--ids': { type: 'string', required: false, description: 'Comma-separated element ids to wrap' },
+      '--grid': { type: 'boolean', required: false, description: 'Lay the --ids out as a grid in free space (or at --at) first, then wrap them' },
+      '--at': { type: 'string', required: false, description: 'x,y top-left of the section (with --grid, or for an empty section)' },
+      '--columns': { type: 'number', required: false, description: 'Grid columns (with --grid)' },
+      '--frame': { type: 'string', required: false, description: 'x,y,w,h frame to fill instead of wrapping elements' },
+      '--color': { type: 'string', required: false, description: 'gray | yellow | green | blue | pink | purple', default: 'gray' },
+    },
+    response: { id: 'string', frame: '{ x, y, w, h, rotation }', members: 'string[] (element ids inside it)', moved: 'string[] (ids the grid moved)' },
+    aliases: ['boards.add-section', 'board.sections.add'],
+  },
+  {
+    name: 'board.move',
+    description: 'Move / resize elements from a JSON array of { id, x, y, w?, h? } (a moved section carries its contents)',
+    safety: 'write',
+    parameters: {
+      'doc-id': { type: 'string', required: true, description: 'Document ID' },
+      '--file': { type: 'string', required: false, description: 'Local JSON file of moves (- for stdin)' },
+      '--data': { type: 'string', required: false, description: 'The moves as a JSON string' },
+    },
+    response: { moved: 'string[]', carried: 'string[] (section members that moved with their section)' },
+    aliases: ['boards.move', 'board.elements.move'],
+  },
+  {
+    name: 'board.add-text',
+    description: 'Add a text box (a summary, a heading) at --x/--y, beside --near, or beside the content',
+    safety: 'write',
+    parameters: {
+      'doc-id': { type: 'string', required: true, description: 'Document ID' },
+      '--text': { type: 'string', required: false, description: 'The text; newlines become paragraphs' },
+      '--file': { type: 'string', required: false, description: 'Local file holding the text (- for stdin)' },
+      '--near': { type: 'string', required: false, description: 'Element id to place it beside' },
+      '--side': { type: 'string', required: false, description: 'right | left | below | above (with --near)', default: 'right' },
+      '--x': { type: 'number', required: false, description: 'Top-left x (with --y)' },
+      '--y': { type: 'number', required: false, description: 'Top-left y (with --x)' },
+      '--width': { type: 'number', required: false, description: 'Box width', default: '400' },
+      '--font-size': { type: 'number', required: false, description: 'Font size', default: '18' },
+      '--bold': { type: 'boolean', required: false, description: 'Bold text' },
+    },
+    response: { id: 'string', frame: '{ x, y, w, h, rotation }' },
+    aliases: ['boards.add-text', 'board.text.add'],
   },
 
   // Comments — threads live in the CRDT, so these routes are the only way to
@@ -1474,7 +1551,7 @@ const registry: CommandSchema[] = [
     parameters: {
       '--scope': { type: 'string', required: false, description: 'workspace (the active workspace) or public', default: 'workspace' },
       '--type': { type: 'string', required: false, description: 'Document type facet (sheet|doc|slides|note|board)' },
-      '--category': { type: 'string', required: false, description: 'Category facet' },
+      '--category': { type: 'string', required: false, description: 'Category slug; a top also matches its leaves' },
       '--tag': { type: 'string', required: false, description: 'Tag facet (a single tag)' },
       '--query': { type: 'string', required: false, description: 'Free text over title, description, and tags' },
       '--sort': { type: 'string', required: false, description: 'popular or recent' },
@@ -1497,7 +1574,7 @@ const registry: CommandSchema[] = [
       'doc-id': { type: 'string', required: true, description: 'Document ID (manager-gated: workspace owner or document author)' },
       '--title': { type: 'string', required: false, description: 'Listing title', default: 'the document title' },
       '--description': { type: 'string', required: false, description: 'Listing description' },
-      '--category': { type: 'string', required: false, description: 'One of Business|Education|Personal|Project management|Finance|Marketing|Design|Other' },
+      '--category': { type: 'string', required: false, description: 'A category slug: a top (work, finance, education, marketing, people, personal, design, other) or top/leaf, e.g. work/meeting' },
       '--tag': { type: 'string', required: false, description: 'Add a tag (repeatable; at most 10, lowercased on write)' },
       '--visibility': { type: 'string', required: false, description: 'unlisted or workspace; public is reachable only through review', default: 'unlisted on a first publish, otherwise unchanged' },
     },
@@ -1514,6 +1591,256 @@ const registry: CommandSchema[] = [
     },
     response: { id: 'string', title: 'string', type: 'string', workspaceId: 'string' },
     aliases: ['template.use'],
+  },
+
+  // Webhooks namespace (docs/design/webhooks.md). JWT-only workspace routes
+  // like `api-keys`: a session from `wafflebase login`, never an API key.
+  // Owner-only except `list`, which a member reads host-only.
+  {
+    name: 'webhooks.list',
+    description: 'List webhooks in workspace (members see hosts only; enabled is false when the server has webhooks off)',
+    safety: 'read-only',
+    parameters: {},
+    response: { enabled: 'boolean', canManage: 'boolean', webhooks: { type: 'array', items: { id: 'string', name: 'string', host: 'string', url: 'string (owners only)', status: "'active' | 'disabled'", disabledReason: 'string | null', events: 'string[]', lastDeliveryAt: 'string | null', lastDeliveryStatus: 'number | null', createdBy: '{ id, username } | null', createdAt: 'string' } } },
+    aliases: ['webhook.list'],
+  },
+  {
+    name: 'webhooks.get',
+    description: 'Show a webhook (owner only; never includes the secret)',
+    safety: 'read-only',
+    parameters: {
+      'webhook-id': { type: 'string', required: true, description: 'Webhook ID' },
+    },
+    response: { id: 'string', name: 'string', url: 'string', host: 'string', status: 'string', disabledReason: "'failing' | 'gone' | 'creator_removed' | 'manual' | null", events: 'string[]', documentTypes: 'string[]', folderIds: 'string[]', format: 'string', disabledAt: 'string | null', rotationExpiresAt: 'string | null', failingSince: 'string | null', createdBy: '{ id, username } | null' },
+    aliases: ['webhook.get'],
+  },
+  {
+    name: 'webhooks.create',
+    description: 'Register a webhook; a signed webhook.test is sent at once and a failed test does not block saving',
+    safety: 'write',
+    parameters: {
+      name: { type: 'string', required: true, description: 'Webhook name (1-100 characters)' },
+      url: { type: 'string', required: true, description: 'HTTPS endpoint; private addresses are refused unless the server allows them' },
+      '--event': { type: 'string', required: false, description: 'Subscribe to an event type (repeatable): document.created|renamed|moved|trashed|restored|deleted|content_updated, folder.created|updated|deleted, member.joined|removed', default: 'every event' },
+      '--document-type': { type: 'string', required: false, description: 'Only documents of this type (repeatable)', default: 'every type' },
+      '--folder': { type: 'string', required: false, description: 'Only documents filed directly in this folder (repeatable)', default: 'every folder' },
+    },
+    response: { webhook: { id: 'string', name: 'string', url: 'string', host: 'string', status: 'string', disabledReason: "'failing' | 'gone' | 'creator_removed' | 'manual' | null", events: 'string[]', documentTypes: 'string[]', folderIds: 'string[]', format: 'string', disabledAt: 'string | null', rotationExpiresAt: 'string | null', failingSince: 'string | null', createdBy: '{ id, username } | null' }, test: { ok: 'boolean', status: 'number | null', durationMs: 'number | null', error: 'string | null', errorCode: 'string | null', responseExcerpt: 'string | null' } },
+    aliases: ['webhook.create'],
+  },
+  {
+    name: 'webhooks.update',
+    description: 'Change a webhook; only the options given are sent, and a changed URL is tested',
+    safety: 'write',
+    parameters: {
+      'webhook-id': { type: 'string', required: true, description: 'Webhook ID' },
+      '--name': { type: 'string', required: false, description: 'New name' },
+      '--url': { type: 'string', required: false, description: 'New endpoint URL' },
+      '--event': { type: 'string', required: false, description: 'Subscribe to an event type (repeatable): document.created|renamed|moved|trashed|restored|deleted|content_updated, folder.created|updated|deleted, member.joined|removed', default: 'every event' },
+      '--document-type': { type: 'string', required: false, description: 'Only documents of this type (repeatable)', default: 'every type' },
+      '--folder': { type: 'string', required: false, description: 'Only documents filed directly in this folder (repeatable)', default: 'every folder' },
+      '--all-events': { type: 'boolean', required: false, description: 'Subscribe to every event again' },
+      '--all-document-types': { type: 'boolean', required: false, description: 'Drop the document type filter' },
+      '--all-folders': { type: 'boolean', required: false, description: 'Drop the folder filter' },
+    },
+    response: { webhook: 'webhook (as in webhooks.get)', test: 'test result (as in webhooks.test) | null — null unless the URL changed' },
+    aliases: ['webhook.update'],
+  },
+  {
+    name: 'webhooks.delete',
+    description: 'Delete a webhook and its delivery log',
+    safety: 'destructive',
+    parameters: {
+      'webhook-id': { type: 'string', required: true, description: 'Webhook ID' },
+    },
+    response: { ok: 'boolean' },
+    aliases: ['webhook.delete'],
+  },
+  {
+    name: 'webhooks.test',
+    description: 'Send a signed webhook.test event to the endpoint and report the response',
+    safety: 'write',
+    parameters: {
+      'webhook-id': { type: 'string', required: true, description: 'Webhook ID' },
+    },
+    response: { ok: 'boolean', status: 'number | null', durationMs: 'number | null', error: 'string | null', errorCode: 'string | null', responseExcerpt: 'string | null' },
+    aliases: ['webhook.test'],
+  },
+  {
+    name: 'webhooks.reveal-secret',
+    description: 'Show the signing secret, and the previous one while a rotation overlap lasts',
+    safety: 'write',
+    parameters: {
+      'webhook-id': { type: 'string', required: true, description: 'Webhook ID' },
+    },
+    response: { secret: 'string (whsec_…)', previousSecret: 'string | null', previousExpiresAt: 'string | null' },
+    aliases: ['webhook.reveal-secret'],
+  },
+  {
+    name: 'webhooks.rotate-secret',
+    description: 'Issue a new signing secret; both are signed with until the overlap ends, and rotating again before then is refused (409 rotation_in_progress)',
+    safety: 'write',
+    parameters: {
+      'webhook-id': { type: 'string', required: true, description: 'Webhook ID' },
+      '--overlap-hours': { type: 'number', required: false, description: 'Hours the previous secret stays live (1-168)', default: '24' },
+    },
+    response: { secret: 'string (whsec_…)', previousExpiresAt: 'string' },
+    aliases: ['webhook.rotate-secret'],
+  },
+  {
+    name: 'webhooks.enable',
+    description: 'Turn a webhook back on and record the caller as its creator; --recover-since re-queues failed deliveries',
+    safety: 'write',
+    parameters: {
+      'webhook-id': { type: 'string', required: true, description: 'Webhook ID' },
+      '--recover-since': { type: 'string', required: false, description: 'Re-queue failed deliveries created at or after this ISO 8601 instant', default: 'none' },
+    },
+    response: { id: 'string', name: 'string', url: 'string', host: 'string', status: 'string', disabledReason: "'failing' | 'gone' | 'creator_removed' | 'manual' | null", events: 'string[]', documentTypes: 'string[]', folderIds: 'string[]', format: 'string', disabledAt: 'string | null', rotationExpiresAt: 'string | null', failingSince: 'string | null', createdBy: '{ id, username } | null' },
+    aliases: ['webhook.enable'],
+  },
+  {
+    name: 'webhooks.disable',
+    description: 'Turn a webhook off (reason manual); events are not queued while it is off',
+    safety: 'write',
+    parameters: {
+      'webhook-id': { type: 'string', required: true, description: 'Webhook ID' },
+    },
+    response: { id: 'string', name: 'string', url: 'string', host: 'string', status: 'string', disabledReason: "'failing' | 'gone' | 'creator_removed' | 'manual' | null", events: 'string[]', documentTypes: 'string[]', folderIds: 'string[]', format: 'string', disabledAt: 'string | null', rotationExpiresAt: 'string | null', failingSince: 'string | null', createdBy: '{ id, username } | null' },
+    aliases: ['webhook.disable'],
+  },
+  {
+    name: 'webhooks.deliveries',
+    description: 'List a webhook\'s deliveries newest first, or show one (payload and response excerpt) when delivery-id is given',
+    safety: 'read-only',
+    parameters: {
+      'webhook-id': { type: 'string', required: true, description: 'Webhook ID' },
+      'delivery-id': { type: 'string', required: false, description: 'Show this delivery instead of the list' },
+      '--status': { type: 'string', required: false, description: 'failed or all', default: 'all' },
+      '--limit': { type: 'number', required: false, description: 'Page size (1-50)', default: '50' },
+      '--before': { type: 'string', required: false, description: 'Cursor: nextCursor.before of a prior page' },
+      '--before-id': { type: 'string', required: false, description: 'Cursor: nextCursor.beforeId of a prior page' },
+    },
+    response: { deliveries: { type: 'array', items: { id: 'string (the webhook-id header)', eventType: 'string', status: "'pending' | 'in_flight' | 'delivered' | 'failed'", attempts: 'number', lastStatus: 'number | null', lastError: 'string | null', lastDurationMs: 'number | null', nextAttemptAt: 'string', deliveredAt: 'string | null', createdAt: 'string' } }, nextCursor: '{ before, beforeId } | null' },
+    aliases: ['webhook.deliveries'],
+  },
+  {
+    name: 'webhooks.redeliver',
+    description: 'Pull a delivery\'s next attempt to now (same delivery id, so receivers deduplicate it as a retry)',
+    safety: 'write',
+    parameters: {
+      'webhook-id': { type: 'string', required: true, description: 'Webhook ID' },
+      'delivery-id': { type: 'string', required: true, description: 'Delivery ID' },
+    },
+    response: { id: 'string (the webhook-id header)', eventType: 'string', status: "'pending' | 'in_flight' | 'delivered' | 'failed'", attempts: 'number', lastStatus: 'number | null', lastError: 'string | null', lastDurationMs: 'number | null', nextAttemptAt: 'string', deliveredAt: 'string | null', createdAt: 'string' },
+    aliases: ['webhook.redeliver'],
+  },
+
+  // Bots namespace (docs/design/chat.md § Bot Members). JWT workspace routes
+  // like `api-keys`: a session from `wafflebase login`. Deleting and asking
+  // for a pairing code are for the bot's owner or a workspace owner.
+  {
+    name: 'bots.list',
+    description: 'List bots in workspace, with their owners and connected hosts',
+    safety: 'read-only',
+    parameters: {},
+    response: { type: 'array', items: { id: 'number', username: 'string', photo: 'string | null', invokers: "'owner' | 'members'", owner: '{ id, username }', createdAt: 'string', lastSeenAt: 'string | null', hosts: 'Array<{ apiKeyId, name, lastUsedAt }>' } },
+    aliases: ['bot.list'],
+  },
+  {
+    name: 'bots.create',
+    description: 'Create a bot you manage; only you can mention it for now',
+    safety: 'write',
+    parameters: {
+      name: { type: 'string', required: true, description: 'Bot name: 2-32 lowercase letters, digits or hyphens, unique among the workspace\'s bots' },
+    },
+    response: { id: 'number', username: 'string', photo: 'string | null', invokers: "'owner' | 'members'", owner: '{ id, username }', createdAt: 'string', lastSeenAt: 'string | null', hosts: 'Array<{ apiKeyId, name, lastUsedAt }>' },
+    aliases: ['bot.create'],
+  },
+  {
+    name: 'bots.delete',
+    description: 'Delete a bot: revokes its host keys and removes it from the workspace; its messages stay',
+    safety: 'destructive',
+    parameters: {
+      'name-or-id': { type: 'string', required: true, description: 'Bot name or id' },
+    },
+    response: { ok: 'boolean' },
+    aliases: ['bot.delete'],
+  },
+  {
+    name: 'bots.pair-code',
+    description: 'Get a single-use pairing code (valid 10 minutes) to connect a host with `agent pair`',
+    safety: 'write',
+    parameters: {
+      'name-or-id': { type: 'string', required: true, description: 'Bot name or id' },
+    },
+    response: { code: 'string (XXXX-XXXX)', expiresAt: 'string' },
+    aliases: ['bot.pair-code'],
+  },
+
+  // Agent namespace (docs/design/agent-runner.md § 4-5): this host acting as
+  // a bot. `pair` is unauthenticated; the rest authenticate only with the key
+  // in ~/.wafflebase/agents/<bot>.json and ignore --api-key, --server,
+  // --workspace, WAFFLEBASE_API_KEY and the login session.
+  {
+    name: 'agent.pair',
+    description: 'Redeem a pairing code and store the bot key in ~/.wafflebase/agents/<bot>.json (0600); the key is never printed',
+    safety: 'write',
+    parameters: {
+      code: { type: 'string', required: true, description: 'Pairing code (XXXX-XXXX) from Settings → Bots or `bots pair-code`' },
+      '--host-name': { type: 'string', required: false, description: 'Name this host shows under the bot', default: "this machine's hostname" },
+      '--replace': { type: 'boolean', required: false, description: 'Replace a different bot of the same name (another workspace or server) already paired here; without it that pairing is refused', default: 'false' },
+    },
+    response: { botName: 'string', botId: 'number', workspaceId: 'string', server: 'string', pairedAt: 'string', file: 'string' },
+  },
+  {
+    name: 'agent.list',
+    description: 'List bots paired on this host (local; never shows keys)',
+    safety: 'read-only',
+    parameters: {},
+    response: { type: 'array', items: { botName: 'string', botId: 'number', workspaceId: 'string', server: 'string', pairedAt: 'string' } },
+  },
+  {
+    name: 'agent.next',
+    description: "Claim the bot's oldest queued task (a 10-minute lease), waiting up to --wait seconds for one",
+    safety: 'read-only',
+    parameters: {
+      bot: { type: 'string', required: true, description: 'Paired bot name' },
+      '--wait': { type: 'number', required: false, description: 'Seconds to wait for a task (0-240)', default: '0' },
+    },
+    response: { task: '{ id, channelId, channelKind, channelName, threadRootId, triggerMessageId, invoker: { id, username }, body, createdAt } | null' },
+  },
+  {
+    name: 'agent.thread',
+    description: 'Read the chat thread a task came from (root and replies, oldest first)',
+    safety: 'read-only',
+    parameters: {
+      bot: { type: 'string', required: true, description: 'Paired bot name' },
+      'task-id': { type: 'string', required: true, description: 'Task id from agent.next' },
+    },
+    response: { type: 'array', items: 'ChatMessage (author carries kind)' },
+  },
+  {
+    name: 'agent.reply',
+    description: "Post a message as the bot in the task's thread",
+    safety: 'write',
+    parameters: {
+      bot: { type: 'string', required: true, description: 'Paired bot name' },
+      'task-id': { type: 'string', required: true, description: 'Task id from agent.next' },
+      body: { type: 'string', required: false, description: 'Reply text; give this or --body-file' },
+      '--body-file': { type: 'string', required: false, description: 'Read the reply from a file (- for stdin)' },
+    },
+    response: { type: 'ChatMessage' },
+  },
+  {
+    name: 'agent.complete',
+    description: 'Close a task as done, or as failed with --failed',
+    safety: 'write',
+    parameters: {
+      bot: { type: 'string', required: true, description: 'Paired bot name' },
+      'task-id': { type: 'string', required: true, description: 'Task id from agent.next' },
+      '--failed': { type: 'boolean', required: false, description: 'Mark the task failed instead of done' },
+    },
+    response: { ok: 'boolean' },
   },
 ];
 

@@ -26,6 +26,7 @@ import {
   rewriteImageRefs,
   workspaceImageUrl,
 } from './document-image-refs';
+import { assertLiveDocument } from './live-document';
 
 /**
  * Document types whose Yorkie root holds only plain JSON (no `Tree` / `Text`
@@ -78,6 +79,12 @@ export interface CopyDestination {
    * this one is a singleton serving concurrent requests.
    */
   onImages?: (report: CopyImageReport) => void;
+  /**
+   * The template listing this copy is a use of. Only names the webhook
+   * `document.created` source (`template` rather than `copy`); it authorizes
+   * nothing.
+   */
+  templateId?: string;
 }
 
 /** What a copy did with the source's workspace-scoped images. */
@@ -168,6 +175,10 @@ export class DocumentCopyService {
     userId: number,
     dest?: CopyDestination,
   ): Promise<DocumentModel> {
+    // Defense in depth: every caller reads `source` through a live-only path
+    // already, but a copy is the one action that spreads content further, so
+    // a trashed source is refused here too (see live-document.ts).
+    assertLiveDocument(source);
     const workspaceId = dest?.workspaceId ?? source.workspaceId;
     const folderId = dest ? (dest.folderId ?? null) : source.folderId;
     const siblings = await this.documentService.documents({
@@ -202,22 +213,27 @@ export class DocumentCopyService {
 
     let created: DocumentModel;
     try {
-      created = await this.documentService.createDocument({
-        title,
-        type: source.type,
-        ...(fileId
-          ? {
-              fileId,
-              // The copied bytes are the source's bytes, so its blob metadata
-              // describes them exactly.
-              fileSize: source.fileSize,
-              mimeType: source.mimeType,
-            }
-          : {}),
-        author: { connect: { id: userId } },
-        workspace: { connect: { id: workspaceId } },
-        ...(folderId ? { folder: { connect: { id: folderId } } } : {}),
-      });
+      created = await this.documentService.createDocument(
+        {
+          title,
+          type: source.type,
+          ...(fileId
+            ? {
+                fileId,
+                // The copied bytes are the source's bytes, so its blob metadata
+                // describes them exactly.
+                fileSize: source.fileSize,
+                mimeType: source.mimeType,
+              }
+            : {}),
+          author: { connect: { id: userId } },
+          workspace: { connect: { id: workspaceId } },
+          ...(folderId ? { folder: { connect: { id: folderId } } } : {}),
+          // `document.created` waits for the content below: a copy whose content
+          // write fails is rolled back, and must not have been announced.
+        },
+        null,
+      );
     } catch (err) {
       await this.discardBlob(fileId);
       throw err;
@@ -275,6 +291,20 @@ export class DocumentCopyService {
       throw err;
     }
 
+    // Best-effort, like the template's use counter: the document the caller
+    // asked for exists, so a failed outbox insert must not fail the request.
+    await this.documentService
+      .emitDocumentCreated(created, {
+        actorId: userId,
+        source: dest?.templateId
+          ? { kind: 'template', id: dest.templateId }
+          : { kind: 'copy', id: source.id },
+      })
+      .catch((err) => {
+        this.logger.warn(
+          `document.created webhook event failed for ${created.id}: ${err}`,
+        );
+      });
     return created;
   }
 
@@ -516,7 +546,15 @@ export class DocumentCopyService {
     // write, and the copy's editor seeds it on first open exactly as it would
     // for a brand-new document.
     if (Object.keys(snapshot).length === 0) return rehost ? report : null;
-    const stripped = stripComments(snapshot);
+    // A sticky's author tag names a member of the source workspace. Kept for
+    // a copy that stays inside it (the same people read both), stripped when
+    // the copy crosses into another — which is exactly when `rehost` is set.
+    const stripped =
+      type === 'board'
+        ? stripBoardRituals(stripComments(snapshot), {
+            stripAuthors: rehost !== undefined,
+          })
+        : stripComments(snapshot);
     // Re-hosting happens between reading the source and writing the target, on
     // the snapshot rather than on the live document: the source is somebody
     // else's and must not be touched, and the target does not exist yet.
@@ -575,6 +613,61 @@ export function stripComments(snapshot: JsonRoot): JsonRoot {
   }
   out.sheets = sheets;
   return out;
+}
+
+/**
+ * Drop a board's facilitation state from a whole-root snapshot: the stamps
+ * (each one a participant's reaction), the dot-voting session (its per-user
+ * ballots and results) and the countdown timer. A copy, and a document started
+ * from a template, is a new board for a new audience — the source's reactions,
+ * votes and running clock describe a session that board never held, and a
+ * vote's ballots name the source's participants.
+ *
+ * `stamps` is emptied rather than deleted, for the reason `stripComments`
+ * empties its maps: the board seeds `stamps: {}` so two users' first stamps
+ * merge instead of one LWW-clobbering the other. `voting` and `timer` are
+ * optional keys a board without them already handles, so they are removed.
+ */
+export function stripBoardRituals(
+  snapshot: JsonRoot,
+  opts: { stripAuthors?: boolean } = {},
+): JsonRoot {
+  const out: JsonRoot = { ...snapshot };
+  if (isPlainObject(out.stamps)) out.stamps = {};
+  delete out.voting;
+  delete out.timer;
+  if (opts.stripAuthors) stripStickyAuthors(out.elements);
+  return out;
+}
+
+/**
+ * Remove every sticky's creator name (`data.author`) and its display toggle
+ * (`data.showAuthor`) from a board's `elements`, inside groups too.
+ *
+ * Run when a board copy crosses a workspace boundary (a template used in
+ * another workspace): the names are the source workspace's members, and the
+ * copy's readers are not that audience. A same-workspace "Make a copy" keeps
+ * them. See docs/design/document-copy.md.
+ *
+ * Mutates in place — the input is the freshly parsed snapshot nobody else
+ * holds — and walks with an explicit stack rather than recursion, because the
+ * group tree is stored content a collaborator wrote and may be nested deeper
+ * than the call stack. Every element is visited once, so a cycle-free JSON
+ * tree costs O(elements).
+ */
+export function stripStickyAuthors(elements: unknown): void {
+  if (!Array.isArray(elements)) return;
+  const stack: unknown[] = (elements as unknown[]).slice();
+  while (stack.length > 0) {
+    const el = stack.pop();
+    if (!isPlainObject(el) || !isPlainObject(el.data)) continue;
+    if (el.type === 'shape') {
+      delete el.data.author;
+      delete el.data.showAuthor;
+    } else if (el.type === 'group' && Array.isArray(el.data.children)) {
+      for (const child of el.data.children as unknown[]) stack.push(child);
+    }
+  }
 }
 
 const INT32_MIN = -2147483648;

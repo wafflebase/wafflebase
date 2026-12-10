@@ -3,14 +3,193 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- No maximum-scale / user-scalable=no: pinch zoom must stay available
+         (WCAG 1.4.4). Double-tap zoom, which used to steal a sheet cell's
+         double-tap-to-edit, is turned off by `touch-action: manipulation` in
+         the base layer of src/index.css, and every editor surface that runs
+         its own pinch or pan declares `touch-action: none` on itself. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Wafflebase</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    <meta
+      name="description"
+      content="Sheets, Docs, Slides, Notes and Boards, edited together in real time, with chat beside every document. Run it on your own servers and script it with the REST API and CLI."
     />
+    <!-- The app's own background token per scheme (tokens.css --background). -->
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#09090b" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Wafflebase" />
+    <meta property="og:title" content="Wafflebase — the open-source office suite you can own" />
+    <meta
+      property="og:description"
+      content="Sheets, Docs, Slides, Notes and Boards, edited together in real time, with chat beside every document. Run it on your own servers and script it with the REST API and CLI."
+    />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Wafflebase — the open-source office suite you can own" />
+    <meta
+      name="twitter:description"
+      content="Sheets, Docs, Slides, Notes and Boards, edited together in real time, with chat beside every document. Run it on your own servers and script it with the REST API and CLI."
+    />
+    <!-- No font stylesheet here on purpose: the brand faces load only on the
+         brand routes, from script (src/lib/brand-fonts.ts), so no route waits
+         on a third-party stylesheet before first paint. -->
+    <!-- Pre-paint theme: the mode class and the color theme applied before the
+         bundle loads, so a dark or colored sidebar does not flash from the
+         light Maple default. src/components/theme-provider.tsx stays the
+         source of truth once React mounts; this mirrors its keys and
+         validation. It cannot import, so the id list is hardcoded and
+         tests/index-html-theme.test.ts keeps it equal to COLOR_THEME_IDS. -->
+    <script type="text/javascript">
+      (function () {
+        // Storage can throw (private mode, blocked storage, a sandboxed
+        // iframe); a blocked read must still let the system mode apply.
+        function read(key) {
+          try {
+            return localStorage.getItem(key);
+          } catch (e) {
+            return null;
+          }
+        }
+        try {
+          var root = document.documentElement;
+          var urlMode = new URLSearchParams(window.location.search).get("theme");
+          var mode =
+            urlMode === "light" || urlMode === "dark"
+              ? urlMode
+              : read("vite-ui-theme");
+          if (mode !== "light" && mode !== "dark") {
+            mode = window.matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light";
+          }
+          root.classList.add(mode);
+          // Embeds always render Maple (no attribute).
+          if (window.self !== window.top) return;
+          var colorThemeIds = ["maple", "plum", "blueberry", "lagoon", "matcha", "mint", "honey", "cinnamon", "strawberry", "lavender", "espresso", "earl-grey", "midnight"];
+          var colorTheme = read("wb-color-theme");
+          if (colorTheme !== "maple" && colorThemeIds.indexOf(colorTheme) !== -1) {
+            root.setAttribute("data-color-theme", colorTheme);
+          }
+        } catch (e) {
+          // Anything else (no matchMedia): the provider applies the theme on
+          // mount, as it did before this script existed.
+        }
+      })();
+    </script>
+    <!-- The pour loop: the one definition, for the boot splash below and
+         every in-app WaffleLogo motion="pour" (src/components/waffle-mark.ts,
+         WAFFLE_POUR_PERIOD_MS). It lives here, not in index.css, because the
+         splash animates before any stylesheet loads. Rows of pockets light
+         top to bottom; `--waffle-phase` puts every mark on one wave.
+         Under prefers-reduced-motion the mark holds still and the label
+         carries the state: a fade once is fine, a pulse forever is not. The splash's
+         colors are tokens.css's background, muted-foreground and wb-syrup
+         per scheme, written out because tokens.css has not loaded yet. -->
+    <style>
+      .waffle-pour .waffle-pocket {
+        animation: waffle-pour 1600ms ease-in-out infinite;
+        animation-delay: calc(
+          var(--waffle-row) * 130ms + var(--waffle-phase, 0ms)
+        );
+      }
+      @keyframes waffle-pour {
+        0%,
+        100% {
+          opacity: 0.2;
+        }
+        28% {
+          opacity: 1;
+        }
+        62% {
+          opacity: 0.2;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .waffle-pour .waffle-pocket {
+          animation: none;
+        }
+      }
+      .boot-splash {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        /* index.css's min-h-app: #root is inset by the safe area. */
+        min-height: calc(
+          100svh - env(safe-area-inset-top, 0px) -
+            env(safe-area-inset-bottom, 0px)
+        );
+        background: #ffffff;
+        color: #71717a;
+        fill: #b8651a;
+        font: 14px/20px ui-sans-serif, system-ui, -apple-system, sans-serif;
+      }
+      .boot-splash p {
+        margin: 0;
+      }
+      .dark .boot-splash {
+        background: #09090b;
+        color: #9f9fa9;
+        fill: #e08a3a;
+      }
+      /* The iOS app's launch: the shell draws the launch screen natively
+         (packages/desktop, LaunchScreen.storyboard) behind a clear webview,
+         so this page draws no logo of its own and stays see-through while
+         it loads: no background and #root invisible (the script after #root
+         sets .launch-ios). src/lib/launch-overlay.ts then crossfades the
+         first screen in over the lockup: #root and a backdrop in the page's
+         background fade in together (.launch-leaving), with body still
+         clear, so no frame shows the background without the screen, and
+         the classes drop once both are opaque. The backdrop's padding is
+         also the probe that tells it the safe-area insets have resolved. */
+      .launch-ios,
+      .launch-ios body {
+        background: transparent;
+      }
+      .launch-ios #root {
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 250ms ease-out;
+      }
+      .launch-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: -1;
+        opacity: 0;
+        pointer-events: none;
+        padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+          env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+        background: var(--background, #ffffff);
+        transition: opacity 250ms ease-out;
+      }
+      .dark .launch-backdrop {
+        background: var(--background, #09090b);
+      }
+      .launch-leaving #root,
+      .launch-leaving .launch-backdrop {
+        opacity: 1;
+      }
+      .launch-leaving #root {
+        pointer-events: auto;
+      }
+      .launch-status {
+        position: fixed;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .launch-ios #root,
+        .launch-backdrop {
+          transition-duration: 100ms;
+        }
+      }
+    </style>
     <!-- Start Single Page Apps for GitHub Pages -->
     <script type="text/javascript">
       // Single Page Apps for GitHub Pages
@@ -44,7 +223,99 @@
     <!--GA_SNIPPET-->
   </head>
   <body>
-    <div id="root"></div>
+    <!-- Boot splash: the Facet mark pouring, shown from first paint until
+         React's first render replaces #root's children. It mirrors
+         src/components/loader.tsx (40px mark, 16px gap, 14px muted label) so
+         the Loader that takes over looks like the same screen;
+         tests/index-html-splash.test.ts pins the pockets and the period.
+         In the iOS app the script below removes it instead: the shell's
+         native launch screen shows through until the first screen. -->
+    <div id="root">
+      <div class="boot-splash" role="status" aria-live="polite">
+        <svg class="waffle-pour" width="40" height="40" viewBox="0 0 32 32" aria-hidden="true">
+          <rect x="13.20" y="3.30" width="5.6" height="5.6" rx="1" transform="rotate(45 16.00 6.10)" class="waffle-pocket" style="--waffle-row: 0" />
+          <rect x="8.25" y="8.25" width="5.6" height="5.6" rx="1" transform="rotate(45 11.05 11.05)" class="waffle-pocket" style="--waffle-row: 1" />
+          <rect x="3.30" y="13.20" width="5.6" height="5.6" rx="1" transform="rotate(45 6.10 16.00)" class="waffle-pocket" style="--waffle-row: 2" />
+          <rect x="18.15" y="8.25" width="5.6" height="5.6" rx="1" transform="rotate(45 20.95 11.05)" class="waffle-pocket" style="--waffle-row: 1" />
+          <rect x="13.20" y="13.20" width="5.6" height="5.6" rx="1" transform="rotate(45 16.00 16.00)" class="waffle-pocket" style="--waffle-row: 2" />
+          <rect x="8.25" y="18.15" width="5.6" height="5.6" rx="1" transform="rotate(45 11.05 20.95)" class="waffle-pocket" style="--waffle-row: 3" />
+          <rect x="23.10" y="13.20" width="5.6" height="5.6" rx="1" transform="rotate(45 25.90 16.00)" class="waffle-pocket" style="--waffle-row: 2" />
+          <rect x="18.15" y="18.15" width="5.6" height="5.6" rx="1" transform="rotate(45 20.95 20.95)" class="waffle-pocket" style="--waffle-row: 3" />
+          <rect x="13.20" y="23.10" width="5.6" height="5.6" rx="1" transform="rotate(45 16.00 25.90)" class="waffle-pocket" style="--waffle-row: 4" />
+        </svg>
+        <p>Loading…</p>
+      </div>
+    </div>
+    <script type="text/javascript">
+      (function () {
+        var splash = document.querySelector("#root > .boot-splash");
+        var mark = splash && splash.querySelector(".waffle-pour");
+        if (!mark) return;
+        // Join the document-clock wave, as pourPhase() in src/components/waffle-mark.ts does, so
+        // the Loader that replaces this splash continues the same pour.
+        function joinWave() {
+          if (window.performance) {
+            mark.style.setProperty(
+              "--waffle-phase",
+              -Math.round(performance.now() % 1600) + "ms"
+            );
+          }
+        }
+        // In the iOS app the shell's native launch screen shows through
+        // this page while it loads (see the .launch-ios style), so the
+        // splash goes: #root stays empty and invisible until React's first
+        // screen crossfades in. A visually hidden status stands in for it,
+        // the one "Loading" a screen reader hears, with #root hidden from
+        // it meanwhile. The shell defines this marker before any page script
+        // runs. src/lib/launch-overlay.ts takes it from here, keyed on the
+        // .launch-ios class this sets.
+        // `launchScreen` says the shell draws its launch screen behind the
+        // webview; an older iOS app does not, and this page deploys apart
+        // from it, so there the boot splash stays.
+        var shell = window.__WAFFLEBASE_DESKTOP__;
+        if (shell && shell.platform === "ios" && shell.launchScreen === true) {
+          var root = document.getElementById("root");
+          root.removeChild(splash);
+          root.setAttribute("aria-hidden", "true");
+          var backdrop = document.createElement("div");
+          backdrop.id = "launch-backdrop";
+          backdrop.className = "launch-backdrop";
+          var status = document.createElement("div");
+          status.id = "launch-status";
+          status.className = "launch-status";
+          status.setAttribute("role", "status");
+          status.textContent = "Loading Wafflebase";
+          document.body.appendChild(backdrop);
+          document.body.appendChild(status);
+          var html = document.documentElement;
+          html.classList.add("launch-ios");
+          // Only the bundle ends the launch, so a bundle that never runs (a
+          // chunk gone after a deploy, a throw before main.tsx starts the
+          // launch) would leave the app on the launch screen for good. After
+          // the module's own bound (LAUNCH_OVERLAY_TIMEOUT_MS), put the boot
+          // splash back as a browser has it. startLaunchOverlay() cancels
+          // this once the module takes over.
+          window.__WAFFLEBASE_LAUNCH_WATCHDOG__ = setTimeout(function () {
+            if (
+              !html.classList.contains("launch-ios") ||
+              html.classList.contains("launch-leaving")
+            ) {
+              return;
+            }
+            html.classList.remove("launch-ios");
+            backdrop.remove();
+            status.remove();
+            root.removeAttribute("aria-hidden");
+            if (!root.firstElementChild) {
+              root.appendChild(splash);
+              joinWave();
+            }
+          }, 10000);
+          return;
+        }
+        joinWave();
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

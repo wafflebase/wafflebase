@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import * as q from "@/app/documents/upload-queue";
+import { uploadFailureReason } from "@/app/documents/upload-queue";
+import { HttpError } from "@/api/http-error";
 import { hasUnsavedWork } from "@/lib/unsaved-work";
 
 function file(name: string, size = 1): File {
@@ -17,9 +19,9 @@ describe("upload-queue store", () => {
   });
 
   it("fails an over-cap file at enqueue time without pinning its blob", () => {
-    const [item] = q.enqueue([file("huge.zip", 60 * 1024 * 1024)]);
+    const [item] = q.enqueue([file("huge.zip", 110 * 1024 * 1024)]);
     expect(item.status).toBe("error");
-    expect(item.reason).toBe("File is larger than the 50 MB limit");
+    expect(item.reason).toBe("File is larger than the 100 MB limit");
     expect(item.file).toBeUndefined();
     expect(q.isRetryable(item)).toBe(false);
   });
@@ -171,10 +173,50 @@ describe("upload-queue unsaved-work probe", () => {
   it("does not count a failure whose blob is already gone", () => {
     // Over the size cap: rejected at enqueue time and the File is dropped
     // there, so Retry is not offered and a reload costs nothing.
-    const [item] = q.enqueue([file("huge.zip", 60 * 1024 * 1024)]);
+    const [item] = q.enqueue([file("huge.zip", 110 * 1024 * 1024)]);
 
     expect(item.status).toBe("error");
     expect(q.isRetryable(item)).toBe(false);
     expect(hasUnsavedWork()).toBe(false);
+  });
+});
+
+describe("uploadFailureReason", () => {
+  it("keeps an importer's own message", () => {
+    expect(uploadFailureReason(new Error("Invalid NDJSON at line 2"))).toBe(
+      "Invalid NDJSON at line 2",
+    );
+  });
+
+  it("keeps a 4xx refusal but hides a 5xx body", () => {
+    expect(uploadFailureReason(new HttpError("Quota exceeded", 413))).toBe(
+      "Quota exceeded",
+    );
+    expect(uploadFailureReason(new HttpError("stack trace", 500))).toBe(
+      "Couldn't upload this file. Check your connection and retry.",
+    );
+  });
+
+  it("asks for a reload when a lazily loaded importer's chunk is gone", () => {
+    expect(
+      uploadFailureReason(
+        new TypeError(
+          "Failed to fetch dynamically imported module: /assets/docx-actions.js",
+        ),
+      ),
+    ).toBe("Couldn't load the importer. Reload the page, then retry.");
+  });
+
+  it("hides developer text from fetch and parser failures", () => {
+    for (const err of [
+      new TypeError("Failed to fetch"),
+      new TypeError("Cannot read properties of undefined (reading 'x')"),
+      new SyntaxError("Unexpected end of JSON input"),
+      "boom",
+    ]) {
+      expect(uploadFailureReason(err)).toBe(
+        "Couldn't upload this file. Check your connection and retry.",
+      );
+    }
   });
 });

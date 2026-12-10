@@ -1,6 +1,7 @@
 import {
   ArrayNotEmpty,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -12,7 +13,7 @@ import {
 } from 'class-validator';
 import { VALID_FILE_ID_PATTERN } from '../file/file.constants';
 
-const DOCUMENT_TYPES = [
+export const DOCUMENT_TYPES = [
   'sheet',
   'doc',
   'slides',
@@ -126,4 +127,10 @@ export class DeleteDocumentsDto {
   @ArrayNotEmpty()
   @IsUUID('all', { each: true })
   ids: string[];
+
+  // Omitted / false moves the documents to the trash; true deletes them for
+  // good (and their blobs). See docs/design/document-trash.md.
+  @IsOptional()
+  @IsBoolean()
+  permanent?: boolean;
 }

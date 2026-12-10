@@ -1,109 +1,146 @@
 import { useState } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { getWorkspaceAnalytics } from "@/api/workspaces";
+
+import { fetchMe, isAuthExpiredError } from "@/api/auth";
+import { HttpError } from "@/api/http-error";
+import { fetchWorkspaces, type Workspace } from "@/api/workspaces";
+import { useWorkspaceMembersQuery } from "@/components/comments/use-workspace-members";
+import { LoadErrorState } from "@/components/load-error-state";
 import { Loader } from "@/components/loader";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { DateRangePicker } from "@/app/analytics/date-range";
-import {
-  DEFAULT_PRESET,
-  rangeForPreset,
-  type RangePreset,
-} from "@/app/analytics/presets";
-import { Stat } from "@/app/analytics/stat";
-import { ViewsTrendChart } from "@/app/analytics/views-trend-chart";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ContentTab } from "@/app/analytics/content-tab";
+import { OverviewTab } from "@/app/analytics/overview-tab";
+import { DEFAULT_PRESET, type RangePreset } from "@/app/analytics/presets";
+import { RealtimeTab } from "@/app/analytics/realtime-tab";
+import { SharingTab } from "@/app/analytics/sharing-tab";
+
+const TABS = ["overview", "realtime", "content", "sharing"] as const;
+type AnalyticsTab = (typeof TABS)[number];
+
+function parseTab(raw: string | null): AnalyticsTab {
+  return TABS.find((t) => t === raw) ?? "overview";
+}
 
 /**
- * Workspace-level view-analytics dashboard: aggregate totals across the
- * workspace's documents plus a per-document ranking. Each row links to that
- * document's detailed analytics (`/w/:workspaceId/analytics/:id`).
+ * Workspace Analytics (docs/design/workspace-analytics-tabs.md): Overview,
+ * Realtime, Content and Sharing tabs, the active one in `?tab=` so a link
+ * opens it. Sharing lists link creators and is shown to owners only.
+ *
+ * The tabs are plain imports of this one lazy route rather than lazy chunks
+ * of their own: the frontend build sits at its chunk-count budget.
  */
 export function WorkspaceAnalyticsPage() {
-  const { workspaceId } = useParams<{ workspaceId: string }>();
+  const { workspaceId: workspaceParam } = useParams<{ workspaceId: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Overview and Content share one range, so switching tabs keeps it.
   const [preset, setPreset] = useState<RangePreset>(DEFAULT_PRESET);
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["workspaces", workspaceId, "analytics", preset],
-    queryFn: () => getWorkspaceAnalytics(workspaceId!, rangeForPreset(preset)),
-    enabled: Boolean(workspaceId),
-    retry: false,
-  });
 
-  if (isLoading) return <Loader />;
-  if (error) return <div className="p-6">Failed to load analytics.</div>;
-  if (!data) return null;
-  if (!data.enabled) {
-    return (
-      <div className="p-6 text-muted-foreground">
-        Analytics is not enabled for this deployment. Start the local stack with{" "}
-        <code>docker compose --profile analytics up -d</code> and set the
-        <code> WAFFLEBASE_KAFKA_ADDRESSES</code> /
-        <code> WAFFLEBASE_STARROCKS_DSN</code> backend env vars.
-      </div>
+  // The URL may carry the slug; Realtime's query key must use the id.
+  const {
+    data: workspaces,
+    isPending: workspacesPending,
+    error: workspacesError,
+    refetch: refetchWorkspaces,
+    isFetching: workspacesFetching,
+  } = useQuery<Workspace[]>({
+    queryKey: ["workspaces"],
+    queryFn: fetchWorkspaces,
+  });
+  const workspaceId = workspaces?.find(
+    (w) => w.slug === workspaceParam || w.id === workspaceParam,
+  )?.id;
+  const { data: me, isPending: mePending } = useQuery({
+    queryKey: ["me"],
+    queryFn: fetchMe,
+  });
+  const { roles, query: membersQuery } = useWorkspaceMembersQuery(workspaceId);
+  // Settled, or failed: a failed member list or `me` reads as "not an
+  // owner", so a Sharing link falls back to Overview instead of spinning.
+  const rolesKnown = !membersQuery.isPending && !mePending;
+  const isOwner = !!roles?.some(
+    (m) => m.user.id === me?.id && m.role === "owner",
+  );
+
+  const requested = parseTab(searchParams.get("tab"));
+  // A non-owner who follows a Sharing link lands on Overview.
+  const tab: AnalyticsTab =
+    requested === "sharing" && rolesKnown && !isOwner ? "overview" : requested;
+
+  const selectTab = (next: string) => {
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        if (next === "overview") params.delete("tab");
+        else params.set("tab", next);
+        return params;
+      },
+      { replace: true },
     );
-  }
+  };
+
+  if (!workspaceParam) return null;
+  // Until the workspace list resolves the URL's slug to an id; a failed
+  // list, or a slug that never resolves, is an error, not a spinner. A list
+  // that loaded without this slug reads as a 404: no retry, the no-access
+  // message instead.
+  const unresolved = workspacesPending ? (
+    <Loader />
+  ) : isAuthExpiredError(workspacesError) ? null : (
+    <LoadErrorState
+      title="Couldn't find this workspace."
+      error={workspacesError ?? new HttpError("Workspace not found", 404)}
+      onRetry={() => void refetchWorkspaces()}
+      isRetrying={workspacesFetching}
+      noAccessMessage="This workspace doesn't exist, or you no longer have access to it."
+    />
+  );
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex items-center justify-end">
-        <DateRangePicker value={preset} onChange={setPreset} />
-      </div>
+    // The workspace pages' gutter (p-4, p-6 from lg), and a measure: a
+    // chart stretched across a wide monitor flattens every trend.
+    <div className="max-w-5xl p-4 lg:p-6">
+      <Tabs value={tab} onValueChange={selectTab} className="gap-6">
+        <TabsList aria-label="Analytics">
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="realtime">Realtime</TabsTrigger>
+          <TabsTrigger value="content">Content</TabsTrigger>
+          {isOwner && <TabsTrigger value="sharing">Sharing</TabsTrigger>}
+        </TabsList>
 
-      <ViewsTrendChart data={data.viewsByDay} />
-
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
-        <Stat label="Total views" value={data.totalViews} />
-        <Stat label="Unique visitors" value={data.uniqueVisitors} />
-        <Stat label="Documents tracked" value={data.byDocument.length} />
-      </div>
-
-      <section>
-        <h2 className="mb-2 font-medium">Most viewed documents</h2>
-        {data.byDocument.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No views yet.</p>
-        ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Document</TableHead>
-                <TableHead className="text-right">Views</TableHead>
-                <TableHead className="text-right">Unique</TableHead>
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {data.byDocument.map((r) => (
-                <TableRow key={r.documentId}>
-                  <TableCell>{r.title || r.documentId}</TableCell>
-                  <TableCell className="text-right">{r.views}</TableCell>
-                  <TableCell className="text-right">
-                    {r.uniqueVisitors}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {/* The detail dashboard is manager-gated (workspace owner
-                        or document author), while this list is member-gated —
-                        linking a row the caller cannot manage would 403. */}
-                    {r.canManage && (
-                      <Link
-                        className="text-primary hover:underline"
-                        to={`/w/${workspaceId}/analytics/${r.documentId}`}
-                      >
-                        Details
-                      </Link>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </section>
+        <TabsContent value="overview">
+          <OverviewTab
+            workspaceParam={workspaceParam}
+            preset={preset}
+            onPresetChange={setPreset}
+          />
+        </TabsContent>
+        <TabsContent value="realtime">
+          {workspaceId ? <RealtimeTab workspaceId={workspaceId} /> : unresolved}
+        </TabsContent>
+        <TabsContent value="content">
+          {workspaceId ? (
+            <ContentTab
+              workspaceId={workspaceId}
+              preset={preset}
+              onPresetChange={setPreset}
+            />
+          ) : (
+            unresolved
+          )}
+        </TabsContent>
+        <TabsContent value="sharing">
+          {!workspaceId ? (
+            unresolved
+          ) : isOwner ? (
+            <SharingTab workspaceId={workspaceId} />
+          ) : (
+            // Only reachable while the roles load: a known non-owner is
+            // sent to Overview above.
+            <Loader />
+          )}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

@@ -83,6 +83,24 @@ export function apiKeysUrl(config: CliConfig, keyId?: string): string {
 }
 
 /**
+ * The webhook management URLs (`workspaces/:id/webhooks/…`). JWT-only browser
+ * routes like the API-key ones, for the same reason: a leaked API key must not
+ * be able to register an exfiltration endpoint, so nothing about webhooks
+ * hangs off `/api/v1`. `segments` are escaped one by one; `query` is appended
+ * as given.
+ */
+export function webhooksUrl(
+  config: CliConfig,
+  segments: string[] = [],
+  query?: URLSearchParams,
+): string {
+  const base = `${origin(config)}/workspaces/${workspaceSeg(config)}/webhooks`;
+  const path = segments.map((s) => `/${seg(s)}`).join('');
+  const qs = query?.toString();
+  return `${base}${path}${qs ? `?${qs}` : ''}`;
+}
+
+/**
  * The template gallery URLs. Like the API-key ones above these are the
  * *browser* routes rather than anything under `/api/v1/workspaces/:id`: a
  * listing is workspace-scoped through its document, not through the path, and
@@ -146,4 +164,33 @@ export function documentTemplateUrl(
 /** `POST /templates/:id/use` — start a new document from a listing. */
 export function templateUseUrl(config: CliConfig, templateId: string): string {
   return `${origin(config)}/templates/${seg(templateId)}/use`;
+}
+
+/**
+ * The bot management URLs (`workspaces/:id/bots/…`). JWT workspace routes the
+ * browser's Settings → Bots uses, like the API-key ones: managing a bot —
+ * above all asking for a pairing code, which mints a credential — needs the
+ * member's own session. `segments` are escaped one by one.
+ */
+export function botsUrl(config: CliConfig, segments: string[] = []): string {
+  const base = `${origin(config)}/workspaces/${workspaceSeg(config)}/bots`;
+  return `${base}${segments.map((s) => `/${seg(s)}`).join('')}`;
+}
+
+/** `POST /auth/pair` — exchange a pairing code for a host's bot key. */
+export function pairUrl(config: CliConfig): string {
+  return `${origin(config)}/auth/pair`;
+}
+
+/**
+ * A bot's task route, relative to the v1 base (`/agent/tasks/…`), so the
+ * request and the `--dry-run` preview (`printDryRun`) share one path.
+ */
+export function agentTasksPath(
+  segments: string[],
+  query?: URLSearchParams,
+): string {
+  const path = segments.map((s) => `/${seg(s)}`).join('');
+  const qs = query?.toString();
+  return `/agent/tasks${path}${qs ? `?${qs}` : ''}`;
 }

@@ -50,21 +50,23 @@ vi.mock("@/api/documents", () => ({
 }));
 vi.mock("@/api/workspaces", () => ({
   fetchWorkspaces: vi.fn(),
-  // The shell's sidebar nav gates its Analytics entry on this.
-  fetchAnalyticsEnabled: vi.fn(async () => false),
 }));
 vi.mock("@/api/download-file", () => ({
   downloadDocumentFile: vi.fn(async () => {}),
 }));
 
 // Chrome the layout mounts but this test is not about: the sidebar, the
-// notification bell (SSE), the share dialog, and the PDF collab stack (only
-// imported, never rendered for an image).
+// notification bell (SSE), the share dialog, the chat panel, and the PDF
+// collab stack (only imported, never rendered for an image).
 vi.mock("@/components/app-sidebar", () => ({ AppSidebar: () => null }));
 vi.mock("@/components/notifications/notification-bell", () => ({
   NotificationBell: () => null,
 }));
 vi.mock("@/components/share-dialog", () => ({ ShareDialog: () => null }));
+vi.mock("@/components/chat/chat-panel-slot", () => ({
+  ChatPanelToggle: () => null,
+  LazyChatPanel: () => null,
+}));
 vi.mock("@/app/files/pdf-collab", () => ({
   PdfCollabProvider: ({ children }: { children: React.ReactNode }) => children,
   PdfHeaderActions: () => null,
@@ -84,6 +86,7 @@ import { fetchDocument } from "@/api/documents";
 import { fetchWorkspaces } from "@/api/workspaces";
 import type { Document } from "@/types/documents";
 import { FileDetail } from "@/app/files/file-detail";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 const workspaces = [
   { id: "w1", name: "First", slug: "first", createdAt: "" },
@@ -115,12 +118,16 @@ function renderDetail() {
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/f/d1"]}>
-        <Routes>
-          <Route path="/f/:id" element={<FileDetail />} />
-          <Route path="*" element={<LocationProbe />} />
-        </Routes>
-      </MemoryRouter>
+      {/* The phone header's More menu wears a tooltip, as the app shell
+          provides. */}
+      <TooltipProvider>
+        <MemoryRouter initialEntries={["/f/d1"]}>
+          <Routes>
+            <Route path="/f/:id" element={<FileDetail />} />
+            <Route path="*" element={<LocationProbe />} />
+          </Routes>
+        </MemoryRouter>
+      </TooltipProvider>
     </QueryClientProvider>,
   );
 }
@@ -150,7 +157,7 @@ describe("FileDetail image layout back navigation", () => {
     await userEvent.click(back);
     // w2 is the document's own workspace, not merely the first one.
     await waitFor(() =>
-      expect(screen.getByTestId("location").textContent).toBe("/w/second"),
+      expect(screen.getByTestId("location").textContent).toBe("/w/second/documents"),
     );
   });
 
@@ -158,7 +165,7 @@ describe("FileDetail image layout back navigation", () => {
     renderDetail();
     await userEvent.click(await screen.findByText("viewer-esc"));
     await waitFor(() =>
-      expect(screen.getByTestId("location").textContent).toBe("/w/second"),
+      expect(screen.getByTestId("location").textContent).toBe("/w/second/documents"),
     );
   });
 
@@ -173,7 +180,7 @@ describe("FileDetail image layout back navigation", () => {
     );
     await waitFor(() =>
       expect(screen.getByTestId("location").textContent).toBe(
-        "/w/second?folder=f1",
+        "/w/second/documents?folder=f1",
       ),
     );
   });
@@ -204,7 +211,58 @@ describe("FileDetail image layout back navigation", () => {
     await userEvent.click(await screen.findByText("viewer-esc"));
     await waitFor(() =>
       expect(screen.getByTestId("location").textContent).toBe(
-        "/w/second?folder=f1",
+        "/w/second/documents?folder=f1",
+      ),
+    );
+  });
+});
+
+// On a phone the header itself leads with Back (`SiteHeader` `backTo`, wired
+// through `FileShell`), so the image layout drops its own arrow rather than
+// showing two side by side.
+describe("FileDetail image layout on a phone", () => {
+  const wideWidth = window.innerWidth;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(fetchDocument).mockResolvedValue(imageDoc("f1"));
+    vi.mocked(fetchWorkspaces).mockResolvedValue(workspaces);
+    window.innerWidth = 393;
+    return () => {
+      window.innerWidth = wideWidth;
+      window.history.replaceState(null, "");
+    };
+  });
+
+  it("shows one Back in place of the sidebar trigger, up to the folder", async () => {
+    renderDetail();
+    const back = await screen.findByRole("button", { name: "Back" });
+
+    expect(screen.queryByRole("button", { name: "Back to documents" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Toggle Sidebar" })).toBeNull();
+
+    // `/f/d1` is the first entry: a deep link, so Back goes up, not back.
+    await waitFor(() => expect(back).toBeEnabled());
+    await userEvent.click(back);
+    await waitFor(() =>
+      expect(screen.getByTestId("location").textContent).toBe(
+        "/w/second/documents?folder=f1",
+      ),
+    );
+  });
+
+  // Prev and next push an entry per image, so retracing history would step
+  // back through every image seen. Back closes the viewer instead, as Esc
+  // and the wide header's "Back to documents" do.
+  it("closes the viewer even with images behind it in history", async () => {
+    window.history.replaceState({ idx: 4 }, "");
+    renderDetail();
+    const back = await screen.findByRole("button", { name: "Back" });
+
+    await waitFor(() => expect(back).toBeEnabled());
+    await userEvent.click(back);
+    await waitFor(() =>
+      expect(screen.getByTestId("location").textContent).toBe(
+        "/w/second/documents?folder=f1",
       ),
     );
   });

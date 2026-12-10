@@ -324,7 +324,7 @@ function InsertImageDropdown({
                 placeholder="https://…"
                 value={urlInput}
                 onChange={(ev) => setUrlInput(ev.target.value)}
-                className="h-7 rounded border border-border bg-background px-2 text-sm outline-none focus:border-primary"
+                className="h-7 rounded border border-input-border bg-background px-2 text-base md:text-sm focus-ring"
               />
               <div className="flex items-center justify-end gap-1">
                 <button
@@ -339,7 +339,7 @@ function InsertImageDropdown({
                 </button>
                 <button
                   type="submit"
-                  className="cursor-pointer rounded bg-primary px-2 py-1 text-xs text-primary-foreground hover:opacity-90"
+                  className="cursor-pointer rounded bg-primary px-2 py-1 text-xs text-primary-foreground hover:bg-primary-hover focus-ring"
                 >
                   Insert
                 </button>
@@ -382,6 +382,26 @@ interface DocsFormattingToolbarProps {
   uploadImage?: DocsImageUpload;
 }
 
+/**
+ * On a phone, the formatting controls scroll sideways in their own inner
+ * strip so the controls after it (the overflow menu) stay pinned on
+ * screen. Elsewhere it renders its children straight into the toolbar.
+ */
+function ScrollingStrip({
+  enabled,
+  children,
+}: {
+  enabled: boolean;
+  children: React.ReactNode;
+}) {
+  if (!enabled) return <>{children}</>;
+  return (
+    <Toolbar className="min-w-0 flex-1 border-b-0 bg-transparent p-0 pointer-coarse:py-0">
+      {children}
+    </Toolbar>
+  );
+}
+
 export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImage }: DocsFormattingToolbarProps) {
   const isMobile = useIsMobile();
   // Controlled open state for the header/footer slim color palettes — the
@@ -413,7 +433,7 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
       await saveMyDocStyles(editor.getDocStyles());
       toast.success("Saved as your default styles");
     } catch {
-      toast.error("Failed to save default styles");
+      toast.error("Couldn't save default styles");
     }
   }, [editor]);
 
@@ -424,7 +444,7 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
       editor.setDocStyles(styles);
       toast.success("Applied your default styles");
     } catch {
-      toast.error("Failed to load default styles");
+      toast.error("Couldn't load default styles");
     }
   }, [editor]);
 
@@ -695,19 +715,19 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
           >
             <DropdownMenuCheckboxItem checked={slimAlignment === "left"} className="flex items-center justify-between" onClick={() => { pendingSlimAlignRef.current = "left"; }}>
               <span className="flex items-center"><IconAlignLeft size={16} className="mr-2" />Left</span>
-              <span className="text-[11px] text-muted-foreground">{modKey}+⇧L</span>
+              <span className="text-xs text-muted-foreground">{modKey}+⇧L</span>
             </DropdownMenuCheckboxItem>
             <DropdownMenuCheckboxItem checked={slimAlignment === "center"} className="flex items-center justify-between" onClick={() => { pendingSlimAlignRef.current = "center"; }}>
               <span className="flex items-center"><IconAlignCenter size={16} className="mr-2" />Center</span>
-              <span className="text-[11px] text-muted-foreground">{modKey}+⇧E</span>
+              <span className="text-xs text-muted-foreground">{modKey}+⇧E</span>
             </DropdownMenuCheckboxItem>
             <DropdownMenuCheckboxItem checked={slimAlignment === "right"} className="flex items-center justify-between" onClick={() => { pendingSlimAlignRef.current = "right"; }}>
               <span className="flex items-center"><IconAlignRight size={16} className="mr-2" />Right</span>
-              <span className="text-[11px] text-muted-foreground">{modKey}+⇧R</span>
+              <span className="text-xs text-muted-foreground">{modKey}+⇧R</span>
             </DropdownMenuCheckboxItem>
             <DropdownMenuCheckboxItem checked={slimAlignment === "justify"} className="flex items-center justify-between" onClick={() => { pendingSlimAlignRef.current = "justify"; }}>
               <span className="flex items-center"><IconAlignJustified size={16} className="mr-2" />Justify</span>
-              <span className="text-[11px] text-muted-foreground">{modKey}+⇧J</span>
+              <span className="text-xs text-muted-foreground">{modKey}+⇧J</span>
             </DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -752,7 +772,8 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
   };
 
   return (
-    <Toolbar>
+    <Toolbar className={isMobile ? "overflow-hidden" : undefined}>
+      <ScrollingStrip enabled={isMobile}>
       {/* ── Undo / Redo ── */}
       <Tooltip>
         <TooltipTrigger asChild>
@@ -844,7 +865,11 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
         </>
       )}
 
-      {/* ── Mobile overflow menu ── */}
+      </ScrollingStrip>
+
+      {/* ── Mobile overflow menu ── pinned outside the scrolling strip so
+          the entry to everything the phone toolbar leaves out is always on
+          screen, not a sideways swipe away. */}
       {isMobile && (
         <>
           <ToolbarSeparator />

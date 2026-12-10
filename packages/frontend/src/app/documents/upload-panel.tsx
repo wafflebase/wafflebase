@@ -78,7 +78,10 @@ export function UploadPanel() {
   ).length;
 
   return (
-    <div className="fixed bottom-4 right-4 z-50 w-80 rounded-lg border bg-background shadow-lg">
+    // Fixed to the viewport, so it steps in by the safe area itself (the
+    // `#root` inset doesn't reach it), and capped at the screen width less
+    // its 16px gutters so a narrow phone never clips it.
+    <div className="fixed right-[calc(1rem+var(--safe-right))] bottom-[calc(1rem+var(--safe-bottom))] z-50 w-80 max-w-[calc(100vw-2rem-var(--safe-left)-var(--safe-right))] rounded-lg border bg-background shadow-lg">
       <div className="flex items-center justify-between border-b px-3 py-2">
         <span className="text-sm font-medium">
           {active > 0 ? `Uploading ${active} item${active > 1 ? "s" : ""}…` : "Uploads"}
@@ -133,7 +136,7 @@ export function UploadPanel() {
                 // absence of a retry control just reads as a missing feature.
                 <p className="mt-0.5 text-xs text-destructive">
                   {item.reason}
-                  {!isRetryable(item) && " — start the import again to retry."}
+                  {!isRetryable(item) && ". Start the import again to retry."}
                 </p>
               )}
               {item.warning && (

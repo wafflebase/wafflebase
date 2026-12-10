@@ -211,6 +211,93 @@ the prefix.
 - **Presence peer cursors** — Yorkie presence via `@yorkie-js/react`,
   `usePresenceUpdater`, `UserPresence`.
 
+### Editing chrome
+
+The source pane and the toolbar follow the rest of the suite rather than a
+code editor's conventions (product principle 2, *familiar before novel*):
+
+- **Shortcuts are Google Docs'.** `formattingBindings` in `view/editor.ts`
+  binds Mod-B / Mod-I / Mod-Shift-X / Mod-K, Mod-Shift-7 / 8 / 9 for
+  numbered / bulleted / checkbox lists and Mod-Alt-0…6 for Normal text and
+  Heading 1–6, each running the toolbar's own command. They sit at
+  `Prec.high` because `basicSetup` binds Mod-I to "select parent syntax". A
+  read-only mount gets none. Vim mode binds them under `mac` only: off the
+  Mac, `Mod` is Ctrl, and Ctrl-B / Ctrl-I / Ctrl-K are vim's own keys. The
+  toolbar's tooltips and `aria-keyshortcuts` name a shortcut only where it
+  is bound.
+- **Headings are a set, not a toggle.** `setHeading(level)` rewrites the
+  `#` marker after a line's container prefix (quote, indent, list marker,
+  task box), so styling a quoted or listed line keeps it there. The toolbar
+  shows the caret line's level (`NoteInlineFormats.heading`) in a Normal
+  text / Heading 1–6 picker, the docs style picker's list minus Title and
+  Subtitle, which markdown has no syntax for.
+- **The pane wears the app's tokens.** `view/theme.ts` replaces the bundled
+  Xcode palette with an `EditorView.theme` over `--background` /
+  `--foreground` / `--muted-foreground` / `--border` / `--ring` /
+  `--selected` / `--link`, so light and dark follow the chrome and syrup is
+  the caret, never markup. The parser is GFM (`markdownLanguage`), matching
+  the preview, so task boxes, tables and strikethrough highlight as such.
+- **Source and preview read as different things.** A first all-muted pass
+  made the split look like one page twice: both panes on paper, markup
+  faded to grey. Now the source pane (and the divider's leading half, so
+  the tint meets the hairline) sits on a work surface,
+  `NOTE_SOURCE_SURFACE` — `--muted` mixed 65% into `--background` — while
+  the preview stays on paper. Markup carries hues from the preview's own
+  GitHub highlight.js palette: headings blue, list/task marks red, quotes
+  green, inline code blue-ink; inline punctuation (`**`, `` ` ``, `[`)
+  stays muted so prose does not read as a listing. The block marks need
+  their own highlight tags for that — lezer tags `#`, `-` and `>` all as
+  `processingInstruction` — so `noteMarkdownTags` gives them sub-tags,
+  which still fall back to the parent anywhere the theme is not loaded.
+  Fenced and indented code is one full-width band (`code-block-band.ts`,
+  line decorations over the visible ranges), not a wash behind each span.
+- **Split-view scroll sync ignores its own echo by value.** The panes
+  follow each other by scroll ratio. Echo suppression used to be a lock
+  released on `requestAnimationFrame`, but a programmatic `scrollTop` write
+  reaches the other pane's `scroll` listener a frame later, after the lock
+  had lifted: the echo dragged the pane being scrolled back one frame and
+  its lock swallowed the next real frame, so the source jerked and the
+  preview moved at half rate (measured: 39 of 80 frames overwritten). The
+  sync now records the `scrollTop` it wrote (read back after the browser
+  snaps it) and skips a `scroll` that lands there; anything else is a user
+  scroll and drives the other pane. Pending echoes are dropped on every
+  view-mode change, since a pane hidden before its echo fired never fires it.
+- **Fenced code is highlighted by language.** Until now only the preview
+  coloured code (highlight.js); the source pane never passed
+  `codeLanguages`. `code-languages.ts` now does, with a curated set —
+  JS/TS/JSX/TSX, JSON, Python, CSS, HTML, SQL, YAML and, through
+  `legacy-modes`, shell, Go, Rust, C, C++ and Java — under the aliases
+  highlight.js accepts, matched exactly on the info string's first word
+  (lang-markdown's default lookup is fuzzy — it parsed ```graphql as SQL).
+  The descriptions are eager; every grammar lives in
+  one module (`code-language-packs.ts`) behind a dynamic `import()`, so
+  the first known fence loads one ~105 kB lazy chunk. Not
+  `@codemirror/language-data`: one chunk per language would break the
+  frontend chunk-count gate, and JS/CSS/HTML already ride in the editor
+  engine because `lang-markdown` depends on `lang-html`. `legacy-modes` is
+  pinned to 6.4.x — 6.5 types its parsers against
+  `@codemirror/streamparser`, which `@codemirror/language` 6.12 does not
+  use yet. Token colours take the preview's highlight.js roles (keyword,
+  title, number, string, built_in), each ≥4.5:1 on the band.
+  Every hue clears 4.5:1 on its mode's surface; the light red and green
+  are GitHub's deeper shades because the preview's measured 4.3:1 on the
+  tint. Headings still read by hue and weight, not size, so the monospace
+  grid holds.
+- **View modes are visible toggles** (Editor / Split / Preview), with the
+  keyboard mode and the blame gutter in one "Editor settings" menu.
+- **Preview alone is a reading surface.** In `view` mode the preview steps
+  up from `prose-sm` to `prose-base` (`note-preview-reading`) and centres in
+  a ~75-character column; the padding is a `max()` against the pane's width
+  so the scrollbar stays at the pane edge. Every preview-only mount reads
+  this way — the revision-history preview and a share-link viewer included.
+  Links take the `link` token, and a task item's checkbox replaces its bullet
+  (on the item only: a plain item in the same list keeps its bullet).
+- **Headings skip code.** A `#` inside a fenced or indented code block is
+  code, so heading state ignores it and `setHeading` leaves the line alone,
+  read from the GFM syntax tree.
+- **An empty, writable note says what to do**: a placeholder in the source
+  pane names the markdown it accepts.
+
 ### Mobile
 
 Below the shared 768px breakpoint (`useIsMobile`), two things change. Both
@@ -218,16 +305,17 @@ are frontend-only — the `@wafflebase/notes` engine has no viewport branch.
 
 - **Toolbar.** The strip holds 19 controls and `Toolbar` is
   `overflow-x-auto`, so on a phone nothing was clipped — it scrolled
-  sideways, carrying the right-pinned view-mode and keymap dropdowns off
-  screen. `NotesToolbar` now keeps undo / redo / bold / italic /
-  strikethrough inline and moves the list and insert controls into a `⋮`
-  overflow menu, the same split the docs toolbar uses
+  sideways, carrying the right-pinned view-mode and keymap controls off
+  screen. `NotesToolbar` now keeps undo / redo / the text style picker
+  (shortened to `Text` / `H1`…) / bold / italic / strikethrough inline,
+  collapses the view modes to a single Preview toggle, and moves the list
+  and insert controls into a `⋮` overflow menu, the same split the docs toolbar uses
   (`docs-formatting-toolbar.tsx`). Table is a fixed 3×3 insert there:
   `TableGridPicker` sizes by hovering across a grid and has no touch
   equivalent.
 - **No Split.** `both` is a fixed 50/50 pane layout
   (`packages/notes/src/view/editor.ts`), so it is two ~187px panes on a
-  375px screen. The view menu drops the mode, and `notes-detail` demotes a
+  375px screen. The toolbar does not offer the mode, and `notes-detail` demotes a
   stored `both` to `edit` for the render only — never written back, so the
   per-user desktop preference survives and a wider window gets split again.
   A mode picked *on* a phone is session-local for the same reason: persisting

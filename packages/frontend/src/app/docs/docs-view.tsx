@@ -1,4 +1,5 @@
 import {
+  getTheme,
   initialize,
   type EditorAPI,
   type ThemeMode,
@@ -8,7 +9,6 @@ import { getPeerCursorColor } from "@wafflebase/sheets";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useDocument, Tree } from "@yorkie-js/react";
 import { useQuery } from "@tanstack/react-query";
-import { registerDebugSurface } from "@/debug/surface-registry";
 import { Loader } from "@/components/loader";
 import { useTheme } from "@/components/theme-provider";
 import type { YorkieDocsRoot } from "@/types/docs-document";
@@ -26,11 +26,16 @@ import { DocsFindBar } from "./docs-find-bar";
 import { DocsShortcutsHelp } from "./docs-shortcuts-help";
 import { DocsTableContextMenu } from "./docs-table-context-menu";
 import { DocsContextMenu } from "./docs-context-menu";
+import type { DocAnchor } from "@/components/chat/document-link";
+import { docsSendToChatAnchor } from "./docs-chat-anchor";
+import { useAnchorParam } from "@/components/chat/use-anchor-param";
+import { useSendToChat } from "@/components/chat/use-send-to-chat";
 import { DocsCommentPopover } from "./comments/DocsCommentPopover";
 import { useDocsComments } from "./comments/docs-comments-controller";
 import {
   captureFromContainer,
   registerThumbnailSource,
+  withTheme,
 } from "@/lib/thumbnail-capture";
 import { clearPendingImport, peekPendingImport } from "./pending-imports";
 import { insertImageFromFile, type DocsImageUpload } from "./image-insert";
@@ -237,6 +242,38 @@ export function DocsView({
     onPanelOpenChange: onCommentsPanelOpenChange,
   });
 
+  // "Send to chat": the selection's first block, or the block right-clicked
+  // (`docs-chat-anchor.ts`).
+  const sendToChat = useSendToChat("doc", documentId);
+  const handleSendToChat = useCallback(
+    (point: { x: number; y: number }) => {
+      const editor = mountedEditor;
+      if (!sendToChat || !editor) return;
+      sendToChat(docsSendToChatAnchor(editor, point));
+    },
+    [sendToChat, mountedEditor],
+  );
+
+  // A document card's `?at=`: caret at the start of its block, scrolled into
+  // view. Presence follows, as for any caret move. A block deleted since the
+  // link was sent (still missing after the retry window) leaves the editor
+  // where it opened. The caret is placed without focusing the editor, which
+  // would pull focus from the chat panel the same link opens.
+  useAnchorParam<DocAnchor>("doc", !loading && !!mountedEditor && !previewing, (anchor) => {
+    const editor = mountedEditor;
+    if (!editor || !editor.getDoc().findBlock(anchor.blockId)) return false;
+    const pos = { blockId: anchor.blockId, offset: 0 };
+    editor.restoreLocalCursor(pos, null);
+    editor.render();
+    storeRef.current?.updateCursorPos(pos, null);
+    // `scrollToPosition` is a no-op until the first paint has measured the
+    // canvas, which a freshly mounted editor may not have done yet.
+    requestAnimationFrame(() => {
+      if (!editor.isDisposed()) editor.scrollToPosition(pos);
+    });
+    return true;
+  });
+
   const peerLabelTimers = useRef<Map<string, number>>(new Map());
   const prevPeerCursorPos = useRef<Map<string, string>>(new Map());
   const visiblePeerLabels = useRef<Set<string>>(new Set());
@@ -389,16 +426,6 @@ export function DocsView({
     const editor: EditorAPI = initialize(container, store, theme, readOnly);
     editorRef.current = editor;
 
-    // DEV only: the debug-report overlay asks this for the block and offset
-    // under a point, so a report can say which paragraph rather than which
-    // pixels. See `docs/design/agent-pipeline/debug-report.md`.
-    const unregisterDebugSurface = import.meta.env.DEV
-      ? registerDebugSurface({
-          kind: "doc",
-          positionAtClientPoint: (x, y) => editor.positionAtClientPoint(x, y),
-          host: container,
-        })
-      : undefined;
     setMountedEditor(editor);
     onEditorReady?.(editor);
 
@@ -593,7 +620,6 @@ export function DocsView({
       container.removeEventListener("mouseleave", handleMouseLeave);
       unsubPresence();
       editor.dispose();
-      unregisterDebugSurface?.();
       editorRef.current = null;
       setMountedEditor(null);
       // Release the store's `doc.subscribe` before dropping the reference.
@@ -694,11 +720,31 @@ export function DocsView({
   // (docs/design/template-gallery.md). The paginated page renderer is private
   // to the mounted editor, so the capture reads the canvas it already painted
   // — the same pixels, framed at wherever the author is scrolled.
+  //
+  // Painted in the light theme whatever the author's app theme is: a
+  // published template is a white page to everyone who opens it, and a card
+  // captured from a dark-mode session showed a black one. Spell-check
+  // squiggles are switched off for the same frame — they mark the author's
+  // session, not the document — and come back on the next recheck.
   useEffect(() => {
     if (!documentId) return;
-    return registerThumbnailSource(documentId, () =>
-      captureFromContainer(containerRef.current),
-    );
+    return registerThumbnailSource(documentId, () => {
+      const editor = editorRef.current;
+      const container = containerRef.current;
+      if (!editor) return captureFromContainer(container);
+      const current: ThemeMode =
+        themeRef.current === "dark" ? "dark" : "light";
+      editor.setSpellCheckEnabled(false);
+      try {
+        return withTheme(current, "light", editor.setTheme, () =>
+          captureFromContainer(container, {
+            background: getTheme().canvasBackground,
+          }),
+        );
+      } finally {
+        editor.setSpellCheckEnabled(true);
+      }
+    });
   }, [documentId]);
 
   if (loading) {
@@ -708,7 +754,7 @@ export function DocsView({
   if (error) {
     return (
       <div className="flex h-full w-full items-center justify-center">
-        <div className="text-red-500">{error.message}</div>
+        <div className="text-destructive">{error.message}</div>
       </div>
     );
   }
@@ -746,6 +792,7 @@ export function DocsView({
           onInsertComment={() => {
             comments.beginCompose();
           }}
+          onSendToChat={sendToChat ? handleSendToChat : undefined}
         />
       )}
       {!previewing && (
@@ -757,6 +804,7 @@ export function DocsView({
           onInsertComment={() => {
             comments.beginCompose();
           }}
+          onSendToChat={sendToChat ? handleSendToChat : undefined}
         />
       )}
       {comments.active && !previewing && (
@@ -823,7 +871,7 @@ export function DocsView({
                         type="button"
                         variant="ghost"
                         size="sm"
-                        className="h-6 text-[10px]"
+                        className="h-6 text-2xs"
                         onClick={() => {
                           void comments.toggleResolved(t);
                         }}

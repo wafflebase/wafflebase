@@ -18,11 +18,13 @@ import {
   submitTemplateForReview,
   unpublishTemplate,
   updateTemplate,
-  TEMPLATE_CATEGORIES,
   type TemplateListing,
   type TemplateVisibility,
 } from "@/api/templates";
 import { isAuthExpiredError } from "@/api/auth";
+import { resolveCategory } from "@wafflebase/core/templates";
+import { TemplateCategoryItems } from "@/components/template-category-items";
+import { userFacingError } from "@/api/http-error";
 import { imageUrl, postSharedImage } from "@/api/images";
 import { captureThumbnail, hasThumbnailSource } from "@/lib/thumbnail-capture";
 
@@ -148,7 +150,10 @@ export function TemplateShareSection({
       .catch((error) => {
         if (cancelled || isAuthExpiredError(error)) return;
         toast.error(
-          error instanceof Error ? error.message : "Failed to load template",
+          userFacingError(
+            error,
+            "Couldn't load the template settings. Close and reopen Share to try again.",
+          ),
         );
       })
       .finally(() => {
@@ -166,7 +171,7 @@ export function TemplateShareSection({
   /**
    * Clipboard failures are reported separately from the mutation that preceded
    * them. A denied clipboard permission after a successful publish would
-   * otherwise surface as "Failed to publish template" while the listing is
+   * otherwise surface as "Couldn't publish the template" while the listing is
    * already live — telling the user the opposite of what happened.
    */
   const copyToClipboard = async (url: string, ok: string): Promise<void> => {
@@ -174,7 +179,7 @@ export function TemplateShareSection({
       await navigator.clipboard.writeText(url);
       toast.success(ok);
     } catch {
-      toast.error("Could not copy the link. Copy it from the address bar.");
+      toast.error("Couldn't copy the link. Copy it from the address bar.");
     }
   };
 
@@ -205,7 +210,10 @@ export function TemplateShareSection({
     } catch (error) {
       if (isAuthExpiredError(error)) return;
       toast.error(
-        error instanceof Error ? error.message : "Failed to publish template",
+        userFacingError(
+          error,
+          "Couldn't publish the template. Check your connection and try again.",
+        ),
       );
     } finally {
       setBusy(false);
@@ -228,11 +236,13 @@ export function TemplateShareSection({
       // Every refusal here is something the publisher can act on — the tier is
       // not open yet, the deployment has not enabled the Yorkie auth webhook,
       // the listing is already under review — so the server's own sentence is
-      // more useful than a generic one.
+      // more useful than a generic one. `userFacingError` keeps those (they
+      // are 4xx) and drops only developer text.
       toast.error(
-        error instanceof Error
-          ? error.message
-          : "Failed to submit this template",
+        userFacingError(
+          error,
+          "Couldn't submit this template for review. Check your connection and try again.",
+        ),
       );
     } finally {
       setBusy(false);
@@ -249,7 +259,10 @@ export function TemplateShareSection({
     } catch (error) {
       if (isAuthExpiredError(error)) return;
       toast.error(
-        error instanceof Error ? error.message : "Failed to unpublish template",
+        userFacingError(
+          error,
+          "Couldn't unpublish the template. Check your connection and try again.",
+        ),
       );
     } finally {
       setBusy(false);
@@ -275,7 +288,7 @@ export function TemplateShareSection({
                     : `used ${listing.useCount} times`}
                 </span>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex shrink-0 items-center gap-1">
                 <Button
                   variant="ghost"
                   size="icon"
@@ -312,7 +325,7 @@ export function TemplateShareSection({
               <div className="bg-muted/50 rounded-md border px-3 py-2 text-xs">
                 <p className="font-medium">
                   {listing.status === "pending"
-                    ? "Submitted to the public gallery — awaiting review"
+                    ? "Submitted to the public gallery, awaiting review"
                     : listing.status === "rejected"
                       ? "Not accepted into the public gallery"
                       : "Removed from the gallery by a reviewer"}
@@ -388,7 +401,7 @@ export function TemplateShareSection({
                 disabled={!canManage}
               />
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Select
                 value={publishVisibility}
                 onValueChange={(v) =>
@@ -397,7 +410,7 @@ export function TemplateShareSection({
                 disabled={!canManage}
               >
                 <SelectTrigger
-                  className="flex-1"
+                  className="min-w-0 flex-1 basis-48"
                   aria-label="Template visibility"
                 >
                   <SelectValue />
@@ -451,7 +464,15 @@ function TemplateMetaEditor({
   const [visibility, setVisibility] = useState<TemplateVisibility>(
     listing.visibility,
   );
-  const [category, setCategory] = useState(listing.category ?? NO_CATEGORY);
+  // A stored v1 label (a row the slug migration has not reached yet) is shown
+  // as the slug it maps to, so the picker selects something real. It is only
+  // ever *sent* if the user changes it: echoing a non-slug back would make the
+  // whole save 400 on a field nobody touched.
+  const initialCategory =
+    listing.category === null
+      ? NO_CATEGORY
+      : (resolveCategory(listing.category) ?? listing.category);
+  const [category, setCategory] = useState(initialCategory);
   const [tags, setTags] = useState(listing.tags.join(", "));
   const [description, setDescription] = useState(listing.description ?? "");
   const [saving, setSaving] = useState(false);
@@ -468,7 +489,9 @@ function TemplateMetaEditor({
     try {
       const thumbnailId = await captureThumbnailId(documentId);
       if (!thumbnailId) {
-        toast.error("Could not capture a preview of this document");
+        toast.error(
+          "Couldn't capture a preview of this document. Wait for it to finish loading and try again.",
+        );
         return;
       }
       onSaved(await updateTemplate(listing.id, { thumbnailId }));
@@ -476,42 +499,61 @@ function TemplateMetaEditor({
     } catch (error) {
       if (isAuthExpiredError(error)) return;
       toast.error(
-        error instanceof Error ? error.message : "Failed to update the preview",
+        userFacingError(
+          error,
+          "Couldn't update the preview. Check your connection and try again.",
+        ),
       );
     } finally {
       setCapturing(false);
     }
   };
 
-  const dirty =
-    visibility !== listing.visibility ||
-    (category === NO_CATEGORY ? null : category) !== listing.category ||
-    tags !== listing.tags.join(", ") ||
+  const visibilityChanged = visibility !== listing.visibility;
+  const categoryChanged = category !== initialCategory;
+  const tagsChanged = tags !== listing.tags.join(", ");
+  const descriptionChanged =
     description.trim() !== (listing.description ?? "");
+  const dirty =
+    visibilityChanged || categoryChanged || tagsChanged || descriptionChanged;
 
   const handleSave = async () => {
     setSaving(true);
     try {
+      // Only the fields the user changed: anything else is left alone by the
+      // backend, and re-sending a stored value it no longer accepts (a v1
+      // category label) would fail an unrelated edit.
       const saved = await updateTemplate(listing.id, {
-        visibility,
+        ...(visibilityChanged ? { visibility } : {}),
         // Explicit null clears it; undefined would mean "leave alone". Same
         // reason the description below is nulled rather than sent empty:
         // clearing the field has to actually clear the column.
-        description: description.trim() || null,
-        category: category === NO_CATEGORY ? null : category,
+        ...(descriptionChanged
+          ? { description: description.trim() || null }
+          : {}),
+        ...(categoryChanged
+          ? { category: category === NO_CATEGORY ? null : category }
+          : {}),
         // Split on commas and let the backend normalize — it is the enforcing
         // copy of the rule (trim / lowercase / de-duplicate / cap at 10).
-        tags: tags
-          .split(",")
-          .map((t) => t.trim())
-          .filter(Boolean),
+        ...(tagsChanged
+          ? {
+              tags: tags
+                .split(",")
+                .map((t) => t.trim())
+                .filter(Boolean),
+            }
+          : {}),
       });
       onSaved(saved);
       toast.success("Template updated");
     } catch (error) {
       if (isAuthExpiredError(error)) return;
       toast.error(
-        error instanceof Error ? error.message : "Failed to update template",
+        userFacingError(
+          error,
+          "Couldn't save the template. Check your connection and try again.",
+        ),
       );
     } finally {
       setSaving(false);
@@ -532,7 +574,7 @@ function TemplateMetaEditor({
               className="h-full w-full object-contain"
             />
           ) : (
-            <div className="text-muted-foreground flex h-full w-full items-center justify-center text-[10px]">
+            <div className="text-muted-foreground flex h-full w-full items-center justify-center text-2xs">
               No preview
             </div>
           )}
@@ -588,11 +630,7 @@ function TemplateMetaEditor({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={NO_CATEGORY}>None</SelectItem>
-              {TEMPLATE_CATEGORIES.map((c) => (
-                <SelectItem key={c} value={c}>
-                  {c}
-                </SelectItem>
-              ))}
+              <TemplateCategoryItems />
             </SelectContent>
           </Select>
         </div>

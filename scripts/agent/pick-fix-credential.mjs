@@ -34,19 +34,15 @@
 //     strictly worse than pausing and saying so.
 //
 // THE PROBE (`--probe`). The pool state knows only what the PANEL's sessions
-// saw. On yorkie-js-sdk#1426 it named CLAUDE_CODE_OAUTH_TOKEN ("live-slot", "0
-// retired") and the fixer died 0.5 s after init at $0, having already been
-// charged a round. A slot the panel never touched, or one whose window closed
-// after the panel finished, reads as live. So with `--probe` each candidate
-// gets a one-word query before the round is recorded, and the first that
-// answers is the one handed out. Same two fail directions as above: every
-// candidate REFUSED (a closed usage window or a rejected credential) is a
-// known-dead pool and `available=false`; anything inconclusive — a transient
-// overload, an unclassified error, a timeout, an SDK that will not load —
-// proceeds.
-//
-// The refusal vocabulary is auth-smoke.mjs's (`classifyRefusal`, the narrow form
-// of the pre-arm check's `classifyFailure`), not a copy of it.
+// saw. On #1426 it named CLAUDE_CODE_OAUTH_TOKEN ("live-slot", "0 retired") and
+// the fixer died 0.5 s after init at $0, having already been charged a round. A
+// slot the panel never touched, or one whose window closed after the panel
+// finished, reads as live. So with `--probe` each candidate gets a one-word query
+// before the round is recorded, and the first that answers is the one handed
+// out. Same two fail directions as above: every candidate REFUSED (a closed
+// usage window or a rejected credential) is a known-dead pool and
+// `available=false`; anything inconclusive — a transient overload, an
+// unclassified error, a timeout, an SDK that will not load — proceeds.
 //
 // It runs before the branch checkout, so the pool secrets it needs are never in
 // a process that has branch code on disk.
@@ -59,10 +55,10 @@
 import { readFileSync, existsSync, statSync, appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { MAX_SLOTS, TOKEN_ENV, slotSuffix, readPoolSlots } from "./token-pool.mjs";
-import { classifyRefusal } from "./auth-smoke.mjs";
+import { SESSION_LIMIT_RE } from "./redact.mjs";
 import { classifyFixResult } from "./metrics.mjs";
+import { isDirectRun } from "./direct-run.mjs";
 
 // Re-exported, not redefined: `token-pool.mjs` owns the slot naming, and a second
 // copy of this mapping is exactly the drift its docblock warns about.
@@ -149,13 +145,62 @@ export function candidateNames(state, configuredNames) {
   return configured.filter((n) => live.has(n));
 }
 
+// The vocabulary of wafflebase's pre-arm check (`auth-smoke.mjs`), NARROWED:
+// its transient-capacity list and its auth list, which that check keeps for
+// the WIDE form. Exported so a repo that keeps its own copy can hold the two to
+// one vocabulary pattern for pattern; an adopter's copy cannot import this one,
+// because the jobs run it from a staged copy of the core only.
+export const TRANSIENT = [
+  /rate[ _-]?limit/i,
+  /\b429\b/,
+  /overloaded/i,
+  /quota/i,
+  /capacity/i,
+  /too many requests/i,
+];
+export const AUTH = [
+  /\b401\b/,
+  /\b403\b/,
+  /unauthorized/i,
+  /authentication[ _-]?(error|failed)/i,
+  /invalid[ _-]?(api[ _-]?key|token|credential)/i,
+  /expired[ _-]?(token|credential)/i,
+  /not[ _-]?authenticated/i,
+  // Not a filesystem error. A failed probe is classified from the CLI's stderr
+  // tail, where the runner's own EACCES/EPERM ("EACCES: permission denied,
+  // mkdir …") or a shell's "/path: Permission denied" can appear; read as auth,
+  // a passing fault there would refuse every slot and page the PR.
+  /(?<!(?:E(?:ACCES|PERM)|\/[^\s:]*): )permission[ _-]?denied/i,
+  // What an unauthenticated Agent SDK says: "Not logged in · Please run /login".
+  /not[ _-]?logged[ _-]?in/i,
+  /please run \/login/i,
+  // The bare command only: not a URL's or a file's path (`…/oauth/login`,
+  // `/app/login.js`), which a network error or a stack frame can carry.
+  /(?<![\w./-])\/login(?![\w/-]|\.\w)/,
+];
+
 /**
- * "quota" | "auth" | "unknown" for a probe that did not answer. auth-smoke's
- * narrow classifier: a "refused" here pauses the PR behind the paged latch, so
- * a transient 429 or overload must read as `unknown` (see `classifyRefusal`).
+ * "quota" | "auth" | "unknown" for a probe that did not answer.
+ *
+ * A "refused" answer from every slot pages the PR and pauses it until
+ * loop-sweep retries NO_LIVE_CREDENTIAL (60 minutes at the earliest) or a
+ * human reruns it, so only a refusal that STAYS refused counts: a closed usage window
+ * (until it resets) or a rejected credential. A plain 429, "rate limit",
+ * "overloaded" or "capacity" is transient — on an API-wide blip every slot would
+ * read as dead and the PR would latch for nothing — so it is `unknown`, which
+ * proceeds. The same line the panel's own failover draws: `isAccountLimit` keys
+ * on USAGE_LIMIT, not on RATE_LIMITED.
+ *
+ * Order: a closed usage window first (it often arrives worded as auth, and with
+ * a 429); then any transient capacity signal, which wins over auth words so a
+ * 429 that also says "403" or "unauthorized" cannot latch a PR; then auth.
  */
 export function classifyProbeFailure(message) {
-  return classifyRefusal(message);
+  const text = String(message ?? "");
+  if (SESSION_LIMIT_RE.test(text)) return "quota";
+  if (TRANSIENT.some((re) => re.test(text))) return "unknown";
+  if (AUTH.some((re) => re.test(text))) return "auth";
+  return "unknown";
 }
 
 /**
@@ -189,19 +234,18 @@ export async function probeCredentials({ names, check, log = console.log }) {
  * One credential, one word, no tools, a hard timeout.
  *
  * The child gets ONLY the token under test, PATH, and a throwaway HOME and
- * CLAUDE_CONFIG_DIR. Not `process.env` — unlike auth-smoke.mjs, which runs where
- * nothing else is at stake: this step holds every pool secret, and the CLI it
- * starts would otherwise inherit all nine. And not the real HOME: the CLI
- * writes state there, on the runner the fixer later gets a shell on.
+ * CLAUDE_CONFIG_DIR. Not `process.env`: this step holds every pool secret, and
+ * the CLI it starts would otherwise inherit all nine. And not the real HOME: the
+ * CLI writes state there, on the runner the fixer later gets a shell on.
  *
  * 30 s, serial. Nine dead slots cost at most 4.5 minutes of the fix job's
- * 90-minute wall; a healthy pool answers on the first.
+ * 55-minute wall; a healthy pool answers on the first.
  */
 export function probeEnv(token, home) {
   return { PATH: process.env.PATH ?? "", HOME: home, CLAUDE_CONFIG_DIR: home, CLAUDE_CODE_OAUTH_TOKEN: token };
 }
 
-function sdkCheck(query, model, token, timeoutMs = 30_000) {
+export function sdkCheck(query, model, token, timeoutMs = 30_000) {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), timeoutMs);
   const home = mkdtempSync(path.join(tmpdir(), "probe-"));
@@ -224,7 +268,10 @@ function sdkCheck(query, model, token, timeoutMs = 30_000) {
         failure = `${m.subtype ?? ""} ${m.api_error_status ?? ""} ${m.result ?? ""}`;
       }
     } catch (err) {
-      failure = abort.signal.aborted ? "timeout" : String(err?.message ?? err);
+      // Keep a result message the session already sent: the CLI can exit
+      // non-zero after it, and the exit error alone carries only stderr.
+      const thrown = abort.signal.aborted ? "timeout" : String(err?.message ?? err);
+      failure = failure === "(no result message)" ? thrown : `${failure} ${thrown}`;
     } finally {
       clearTimeout(timer);
       rmSync(home, { recursive: true, force: true });
@@ -305,10 +352,9 @@ async function main(argv) {
   }
 }
 
-// `path.resolve` + `fileURLToPath`, not the `file://${argv[1]}` template this
-// replaces: that compared a percent-encoded URL against a raw path, so the
-// script did nothing at all when run from a path with a space or `%` in it.
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Same guard, same reasons, as `pick-credential.mjs`: this runs from the
+// staged `$RUNNER_TEMP/agent-tools` copy.
+if (isDirectRun(import.meta.url)) {
   // Fail OPEN on a crash, like every other doubt here: no `available=` written
   // reads as "proceed" in the workflow.
   main(process.argv.slice(2)).catch((err) => console.log(`pick-fix-credential: crashed (${err.message}); proceeding as before`));

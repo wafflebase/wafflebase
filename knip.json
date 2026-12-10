@@ -2,6 +2,7 @@
   "$schema": "https://unpkg.com/knip@latest/schema.json",
   "ignore": [
     "scripts/**",
+    ".github/**",
     ".claude/**",
     "plugins/**"
   ],
@@ -31,23 +32,13 @@
       "entry": ["src/bin.ts", "test/**/*.test.ts"],
       "project": ["src/**/*.ts", "test/**/*.ts"]
     },
+    "packages/desktop": {
+      "entry": ["src/*.js"],
+      "project": ["src/**/*.js"]
+    },
     "packages/slides": {
       "entry": ["src/index.ts", "src/node.ts", "src/**/*.test.ts", "demo.ts"],
       "project": ["src/**/*.ts"]
-    },
-    "packages/design-editor": {
-      "entry": [
-        "src/plugin/index.ts",
-        "vite.shell.config.ts",
-        "src/shell/main.tsx",
-        "src/scenes/scene-entry.tsx",
-        "test/**/*.test.{ts,mts,mjs}"
-      ],
-      "project": ["src/**/*.{ts,tsx,mts,mjs}", "test/**/*.{ts,mts,mjs}"]
-    },
-    "packages/design-sandbox": {
-      "entry": ["vite.config.ts", "scripts/*.mjs", "test/**/*.test.ts"],
-      "project": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.mjs"]
     },
     "packages/core": {
       "entry": [

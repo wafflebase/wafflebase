@@ -1,6 +1,6 @@
 {
   "name": "@wafflebase/backend",
-  "version": "0.6.14",
+  "version": "0.6.23",
   "description": "",
   "private": true,
   "license": "Apache-2.0",
@@ -15,7 +15,7 @@
     "start:prod": "node dist/main",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
     "lint:check": "eslint \"{src,apps,libs,test}/**/*.ts\"",
-    "lint:arch": "eslint -c eslint.arch.config.mjs \"src/**/*.ts\"",
+    "lint:arch": "eslint -c eslint.arch.config.mjs src",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
@@ -28,7 +28,10 @@
     "migrate:yorkie:worksheet-shape": "tsx scripts/migrate-yorkie-worksheet-shape.ts",
     "migrate:yorkie:cf-ranges": "tsx scripts/migrate-yorkie-cf-ranges.ts",
     "register:templates": "node dist/template/seed/register-templates.js",
-    "register:templates:build": "nest build && node dist/template/seed/register-templates.js"
+    "register:templates:build": "nest build && node dist/template/seed/register-templates.js",
+    "sync:templates": "node dist/template/seed/sync-templates.js",
+    "sync:templates:build": "nest build && node dist/template/seed/sync-templates.js",
+    "template:dump": "tsx src/template/seed/template-dump.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1028.0",
@@ -45,14 +48,17 @@
     "@sentry/nestjs": "^10.75.0",
     "@types/passport-github2": "^1.2.9",
     "@types/passport-google-oauth20": "^2.0.16",
+    "@wafflebase/board": "workspace:*",
+    "@wafflebase/core": "workspace:*",
     "@wafflebase/docs": "workspace:^",
     "@wafflebase/sheets": "workspace:^",
     "@wafflebase/slides": "workspace:*",
-    "@yorkie-js/sdk": "0.7.27",
+    "@yorkie-js/sdk": "0.7.30",
     "body-parser": "^1.20.3",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "cookie-parser": "^1.4.7",
+    "emojibase-data": "18.0.0",
     "express-session": "^1.18.1",
     "jsonwebtoken": "^9.0.3",
     "kafkajs": "^2.2.4",
@@ -124,8 +130,8 @@
       "^@wafflebase/sheets$": "<rootDir>/../../sheets/src/index.ts",
       "^@wafflebase/docs$": "<rootDir>/../../docs/src/node.ts",
       "^@wafflebase/slides$": "<rootDir>/../../slides/src/node.ts",
-      "^@wafflebase/core/tokens$": "<rootDir>/../../core/src/tokens/index.ts",
-      "^@wafflebase/core/url$": "<rootDir>/../../core/src/url/index.ts",
+      "^@wafflebase/board$": "<rootDir>/../../board/src/node.ts",
+      "^@wafflebase/core/(.*)$": "<rootDir>/../../core/src/$1/index.ts",
       "^(\\.{1,2}/.*)\\.js$": "$1"
     },
     "collectCoverageFrom": [

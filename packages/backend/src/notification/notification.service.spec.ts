@@ -1,7 +1,9 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from 'src/database/prisma.service';
 import { NotificationHub } from './notification-hub';
 import { NotificationService } from './notification.service';
+import { PushService } from '../push/push.service';
 
 const WORKSPACE = 'ws-1';
 const DOCUMENT = 'doc-1';
@@ -14,12 +16,25 @@ function createMockPrisma() {
     workspaceMember: {
       findMany: jest.fn(),
     },
+    chatChannel: {
+      findUnique: jest.fn(),
+    },
+    chatChannelMember: {
+      findMany: jest.fn(),
+    },
+    chatMessage: {
+      findUnique: jest.fn(),
+      findMany: jest.fn(),
+    },
     notification: {
-      createMany: jest.fn(),
+      createManyAndReturn: jest.fn(),
       findMany: jest.fn(),
       count: jest.fn(),
       updateMany: jest.fn(),
+      deleteMany: jest.fn(),
+      upsert: jest.fn(),
     },
+    $executeRaw: jest.fn(),
   };
 }
 
@@ -44,17 +59,23 @@ describe('NotificationService', () => {
   let service: NotificationService;
   let prisma: ReturnType<typeof createMockPrisma>;
   let hub: NotificationHub;
+  let push: { notifyCreated: jest.Mock };
 
   beforeEach(() => {
     prisma = createMockPrisma();
     hub = new NotificationHub();
-    service = new NotificationService(prisma as unknown as PrismaService, hub);
+    push = { notifyCreated: jest.fn().mockResolvedValue(undefined) };
+    service = new NotificationService(
+      prisma as unknown as PrismaService,
+      hub,
+      push as unknown as PushService,
+    );
     prisma.document.findUnique.mockResolvedValue({
       id: DOCUMENT,
       workspaceId: WORKSPACE,
     });
     prisma.workspaceMember.findMany.mockResolvedValue(members(1, 2, 3));
-    prisma.notification.createMany.mockResolvedValue({ count: 1 });
+    prisma.notification.createManyAndReturn.mockResolvedValue([{ id: 'n-1' }]);
     prisma.notification.count.mockResolvedValue(1);
     prisma.notification.findMany.mockResolvedValue([]);
   });
@@ -65,8 +86,8 @@ describe('NotificationService', () => {
 
   /** The rows the service asked Prisma to insert. */
   function insertedRows(): Array<Record<string, unknown>> {
-    expect(prisma.notification.createMany).toHaveBeenCalledTimes(1);
-    const [arg] = prisma.notification.createMany.mock.calls[0] as [
+    expect(prisma.notification.createManyAndReturn).toHaveBeenCalledTimes(1);
+    const [arg] = prisma.notification.createManyAndReturn.mock.calls[0] as [
       { data: Array<Record<string, unknown>> },
     ];
     return arg.data;
@@ -103,14 +124,14 @@ describe('NotificationService', () => {
         at: new Date('2026-09-02T10:00:00Z'),
       });
       const morning = insertedRows()[0].dedupeKey;
-      prisma.notification.createMany.mockClear();
+      prisma.notification.createManyAndReturn.mockClear();
       await service.createTemplateNeedsReview({
         listing: LISTING,
         at: new Date('2026-09-02T23:59:00Z'),
       });
       expect(insertedRows()[0].dedupeKey).toBe(morning);
 
-      prisma.notification.createMany.mockClear();
+      prisma.notification.createManyAndReturn.mockClear();
       await service.createTemplateNeedsReview({
         listing: LISTING,
         at: new Date('2026-09-03T00:01:00Z'),
@@ -136,7 +157,7 @@ describe('NotificationService', () => {
         ['reject', 'template_rejected'],
         ['takedown', 'template_removed'],
       ] as const) {
-        prisma.notification.createMany.mockClear();
+        prisma.notification.createManyAndReturn.mockClear();
         await service.createTemplateReviewed({
           listing: LISTING,
           reviewerId: 9,
@@ -173,7 +194,7 @@ describe('NotificationService', () => {
         decidedAt: new Date('2026-09-02T00:00:00Z'),
       });
       const first = insertedRows()[0].dedupeKey;
-      prisma.notification.createMany.mockClear();
+      prisma.notification.createManyAndReturn.mockClear();
       await service.createTemplateReviewed({
         listing: LISTING,
         reviewerId: 9,
@@ -190,11 +211,24 @@ describe('NotificationService', () => {
         decision: 'approve',
         decidedAt: new Date('2026-09-02T00:00:00Z'),
       });
-      expect(prisma.notification.createMany).not.toHaveBeenCalled();
+      expect(prisma.notification.createManyAndReturn).not.toHaveBeenCalled();
     });
   });
 
   describe('createFromComment', () => {
+    it('reads the document live-only, so a trashed one is NotFound', async () => {
+      prisma.document.findUnique.mockResolvedValue(null);
+
+      await expect(service.createFromComment(1, commentDto())).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(prisma.document.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: DOCUMENT, deletedAt: null },
+        }),
+      );
+    });
+
     it('throws NotFound when the document does not exist', async () => {
       prisma.document.findUnique.mockResolvedValue(null);
 
@@ -240,7 +274,7 @@ describe('NotificationService', () => {
       );
 
       expect(result).toEqual({ created: 0 });
-      expect(prisma.notification.createMany).not.toHaveBeenCalled();
+      expect(prisma.notification.createManyAndReturn).not.toHaveBeenCalled();
       expect(publish).not.toHaveBeenCalled();
     });
 
@@ -271,7 +305,7 @@ describe('NotificationService', () => {
     it('lets the unique index absorb a duplicate report', async () => {
       await service.createFromComment(1, commentDto());
 
-      expect(prisma.notification.createMany).toHaveBeenCalledWith(
+      expect(prisma.notification.createManyAndReturn).toHaveBeenCalledWith(
         expect.objectContaining({ skipDuplicates: true }),
       );
     });
@@ -355,13 +389,47 @@ describe('NotificationService', () => {
     it('publishes nothing when every row was an absorbed duplicate', async () => {
       const seen: unknown[] = [];
       const sub = hub.subscribe(2).subscribe((s) => seen.push(s));
-      prisma.notification.createMany.mockResolvedValue({ count: 0 });
+      prisma.notification.createManyAndReturn.mockResolvedValue([]);
 
       const result = await service.createFromComment(1, commentDto());
 
       expect(result).toEqual({ created: 0 });
       expect(seen).toEqual([]);
       sub.unsubscribe();
+    });
+
+    it('pushes exactly the rows that were written', async () => {
+      // Two recipients, one absorbed as a duplicate: only the new row's id
+      // reaches the push fan-out, so a retried report does not push twice.
+      prisma.notification.createManyAndReturn.mockResolvedValue([
+        { id: 'n-7' },
+      ]);
+
+      const result = await service.createFromComment(
+        1,
+        commentDto({ recipientUserIds: [2, 3] }),
+      );
+
+      expect(result).toEqual({ created: 1 });
+      expect(push.notifyCreated).toHaveBeenCalledWith(['n-7']);
+    });
+
+    it('pushes nothing when every row was an absorbed duplicate', async () => {
+      prisma.notification.createManyAndReturn.mockResolvedValue([]);
+
+      await service.createFromComment(1, commentDto());
+
+      expect(push.notifyCreated).not.toHaveBeenCalled();
+    });
+
+    it('does not wait on the push to answer', async () => {
+      // A push that never settles must not hold the request that created
+      // the notification.
+      push.notifyCreated.mockReturnValue(new Promise(() => {}));
+
+      await expect(service.createFromComment(1, commentDto())).resolves.toEqual(
+        { created: 1 },
+      );
     });
 
     it('stores the document and workspace the comment belongs to', async () => {
@@ -417,7 +485,58 @@ describe('NotificationService', () => {
       });
 
       expect(result).toEqual({ created: 0 });
-      expect(prisma.notification.createMany).not.toHaveBeenCalled();
+      expect(prisma.notification.createManyAndReturn).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('createWebhookAlert', () => {
+    it('notifies every owner, keyed on the webhook and the streak', async () => {
+      prisma.workspaceMember.findMany.mockResolvedValue([
+        { userId: 10 },
+        { userId: 13 },
+      ]);
+      const since = new Date('2026-11-20T00:00:00.000Z');
+
+      await service.createWebhookAlert({
+        workspaceId: WORKSPACE,
+        webhook: { id: 'wh1', name: 'Zapier' },
+        type: 'webhook_failing',
+        reason: 'Last response: 502',
+        since,
+      });
+
+      expect(prisma.workspaceMember.findMany).toHaveBeenCalledWith({
+        where: { workspaceId: WORKSPACE, role: 'owner' },
+        select: { userId: true },
+      });
+      expect(
+        insertedRows()
+          .map((r) => r.recipientId)
+          .sort(),
+      ).toEqual([10, 13]);
+      expect(insertedRows()[0]).toMatchObject({
+        type: 'webhook_failing',
+        actorId: null,
+        documentId: null,
+        threadId: 'wh1',
+        dedupeKey: 'wh1:webhook_failing:2026-11-20T00:00:00.000Z',
+        preview: 'Zapier: Last response: 502',
+      });
+    });
+
+    it('does not notify the owner who disabled it themselves', async () => {
+      prisma.workspaceMember.findMany.mockResolvedValue([{ userId: 10 }]);
+
+      const result = await service.createWebhookAlert({
+        workspaceId: WORKSPACE,
+        webhook: { id: 'wh1', name: 'Zapier' },
+        type: 'webhook_disabled',
+        reason: 'Turned off',
+        since: new Date(),
+        actorId: 10,
+      });
+
+      expect(result).toEqual({ created: 0 });
     });
   });
 
@@ -520,6 +639,582 @@ describe('NotificationService', () => {
       // Still no internal bookkeeping: the unique index shape stays server-side.
       expect(select.dedupeKey).toBeUndefined();
       expect(select.recipientId).toBeUndefined();
+    });
+  });
+
+  describe('syncChatMessage', () => {
+    function edit(over: Partial<Record<string, unknown>> = {}) {
+      return {
+        workspaceId: WORKSPACE,
+        actorId: 1,
+        channelId: 'ch-1',
+        messageId: 'msg-1',
+        threadRootId: null,
+        recipients: [2],
+        preview: 'now @[bob](2)',
+        ...over,
+      } as Parameters<NotificationService['syncChatMessage']>[0];
+    }
+
+    it('rewrites the preview of every row quoting the message', async () => {
+      await service.syncChatMessage(edit());
+
+      expect(prisma.notification.updateMany).toHaveBeenCalledWith({
+        where: {
+          workspaceId: WORKSPACE,
+          threadId: 'ch-1',
+          commentId: 'msg-1',
+          type: { in: ['chat_mention', 'chat_thread_reply', 'chat_dm'] },
+        },
+        data: { preview: 'now @bob' },
+      });
+    });
+
+    it('drops the mention rows of people edited out of the message', async () => {
+      prisma.notification.findMany.mockResolvedValue([
+        { id: 'n-3', recipientId: 3 },
+      ]);
+
+      await service.syncChatMessage(edit({ recipients: [2] }));
+
+      expect(prisma.notification.findMany).toHaveBeenCalledWith({
+        where: {
+          workspaceId: WORKSPACE,
+          threadId: 'ch-1',
+          commentId: 'msg-1',
+          type: 'chat_mention',
+          recipientId: { notIn: [2] },
+        },
+        select: { id: true, recipientId: true },
+      });
+      expect(prisma.notification.deleteMany).toHaveBeenCalledWith({
+        where: { id: { in: ['n-3'] } },
+      });
+    });
+
+    it('drops every mention row when the edit leaves no mention', async () => {
+      prisma.notification.findMany.mockResolvedValue([
+        { id: 'n-2', recipientId: 2 },
+      ]);
+
+      await service.syncChatMessage(edit({ recipients: [] }));
+
+      // No `notIn: []`: the filter is left out rather than trusted to
+      // match everything.
+      expect(prisma.notification.findMany).toHaveBeenCalledWith({
+        where: {
+          workspaceId: WORKSPACE,
+          threadId: 'ch-1',
+          commentId: 'msg-1',
+          type: 'chat_mention',
+        },
+        select: { id: true, recipientId: true },
+      });
+      expect(prisma.notification.deleteMany).toHaveBeenCalledWith({
+        where: { id: { in: ['n-2'] } },
+      });
+    });
+
+    it('notifies people the edit mentions, keyed so existing rows stay', async () => {
+      await service.syncChatMessage(edit({ recipients: [2, 3] }));
+
+      // `skipDuplicates` on the message key leaves an existing row (and its
+      // read state) alone; only a new recipient gets a new row.
+      expect(prisma.notification.createManyAndReturn).toHaveBeenCalledWith({
+        data: [
+          expect.objectContaining({ recipientId: 2, dedupeKey: 'msg-1' }),
+          expect.objectContaining({ recipientId: 3, dedupeKey: 'msg-1' }),
+        ],
+        skipDuplicates: true,
+        select: { id: true },
+      });
+    });
+
+    it('refreshes the badge of somebody edited out of the message', async () => {
+      const seen: unknown[] = [];
+      const sub = hub.subscribe(3).subscribe((s) => seen.push(s));
+      // The mention lookup answers with the dropped row first; later reads
+      // are the recipient's fresh summary, which no longer counts it.
+      prisma.notification.findMany
+        .mockResolvedValueOnce([{ id: 'n-3', recipientId: 3 }])
+        .mockResolvedValue([{ id: 'n-older' }]);
+      prisma.notification.count.mockResolvedValue(0);
+
+      await service.syncChatMessage(edit({ recipients: [2] }));
+
+      expect(seen).toEqual([{ unreadCount: 0, latestId: 'n-older' }]);
+      sub.unsubscribe();
+    });
+
+    it('deletes nothing when every mention is still there', async () => {
+      await service.syncChatMessage(edit());
+
+      expect(prisma.notification.deleteMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('createChatMention', () => {
+    function mention(over: Partial<Record<string, unknown>> = {}) {
+      return {
+        workspaceId: WORKSPACE,
+        actorId: 1,
+        channelId: 'ch-1',
+        messageId: 'msg-1',
+        threadRootId: null,
+        recipients: [2],
+        preview: 'hi @[bob](2)',
+        ...over,
+      } as Parameters<NotificationService['createChatMention']>[0];
+    }
+
+    it('writes one chat_mention row keyed on the message', async () => {
+      await service.createChatMention(mention());
+
+      expect(insertedRows()).toEqual([
+        {
+          type: 'chat_mention',
+          recipientId: 2,
+          actorId: 1,
+          workspaceId: WORKSPACE,
+          documentId: null,
+          // The existing opaque columns carry the chat location, so the
+          // schema needs no chat-specific fields.
+          threadId: 'ch-1',
+          commentId: 'msg-1',
+          dedupeKey: 'msg-1',
+          // The raw mention token must not leak into the dropdown line.
+          preview: 'hi @bob',
+        },
+      ]);
+    });
+
+    it('drops markdown from the preview', async () => {
+      await service.createChatMention(
+        mention({
+          preview:
+            '## Plan\n*ship* `npm i` @[bob](2)\n- [docs](https://x.test)',
+        }),
+      );
+
+      expect(insertedRows()[0].preview).toBe('Plan ship npm i @bob • docs');
+    });
+
+    it('notifies every authorized recipient, as in a group DM', async () => {
+      await service.createChatMention(mention({ recipients: [2, 3] }));
+
+      expect(insertedRows().map((r) => r.recipientId)).toEqual([2, 3]);
+    });
+
+    it('never notifies the actor about mentioning themselves', async () => {
+      const result = await service.createChatMention(
+        mention({ recipients: [1] }),
+      );
+
+      expect(result).toEqual({ created: 0 });
+      expect(prisma.notification.createManyAndReturn).not.toHaveBeenCalled();
+    });
+
+    // Defense in depth: the caller authorized these through mentionOutcome,
+    // but a workspace membership revoked since must still be honoured here.
+    it('drops a recipient who is not a workspace member', async () => {
+      prisma.workspaceMember.findMany.mockResolvedValue(members(1, 2));
+
+      await service.createChatMention(mention({ recipients: [2, 9] }));
+
+      expect(insertedRows().map((r) => r.recipientId)).toEqual([2]);
+    });
+
+    it('writes nothing when no recipient was authorized', async () => {
+      const result = await service.createChatMention(
+        mention({ recipients: [] }),
+      );
+
+      expect(result).toEqual({ created: 0 });
+      expect(prisma.notification.createManyAndReturn).not.toHaveBeenCalled();
+    });
+
+    it('caps one message at 20 recipients', async () => {
+      const ids = Array.from({ length: 30 }, (_, i) => i + 2);
+      prisma.workspaceMember.findMany.mockResolvedValue(members(1, ...ids));
+
+      await service.createChatMention(mention({ recipients: ids }));
+
+      expect(insertedRows()).toHaveLength(20);
+    });
+  });
+
+  describe('createChatThreadReply', () => {
+    function reply(over: Partial<Record<string, unknown>> = {}) {
+      return {
+        workspaceId: WORKSPACE,
+        actorId: 1,
+        channelId: 'ch-1',
+        messageId: 'msg-9',
+        threadRootId: 'root-1',
+        preview: 'agreed',
+        excludeUserIds: [],
+        ...over,
+      } as Parameters<NotificationService['createChatThreadReply']>[0];
+    }
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2026-11-21T09:41:00.000Z') });
+      prisma.chatChannel.findUnique.mockResolvedValue({ kind: 'public' });
+      prisma.chatChannelMember.findMany.mockResolvedValue([]);
+      prisma.chatMessage.findUnique.mockResolvedValue({ authorId: 2 });
+      prisma.chatMessage.findMany.mockResolvedValue([
+        { authorId: 1 },
+        { authorId: 3 },
+      ]);
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('notifies the root author and prior repliers, never the actor', async () => {
+      await service.createChatThreadReply(reply());
+
+      const rows = insertedRows();
+      expect(rows.map((r) => r.recipientId)).toEqual([2, 3]);
+      expect(rows[0]).toEqual({
+        type: 'chat_thread_reply',
+        recipientId: 2,
+        actorId: 1,
+        workspaceId: WORKSPACE,
+        documentId: null,
+        threadId: 'ch-1',
+        commentId: 'msg-9',
+        dedupeKey: 'root-1:2026-11-21T09',
+        preview: 'agreed',
+      });
+    });
+
+    it('reads repliers of this thread only', async () => {
+      await service.createChatThreadReply(reply());
+
+      expect(prisma.chatMessage.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'root-1' } }),
+      );
+      const [arg] = prisma.chatMessage.findMany.mock.calls[0] as [
+        { where: { threadRootId: string } },
+      ];
+      expect(arg.where.threadRootId).toBe('root-1');
+    });
+
+    // A mentioned user already has a chat_mention row for this message; a
+    // second row about the same reply would be noise.
+    it('skips users the caller already notified by mention', async () => {
+      await service.createChatThreadReply(reply({ excludeUserIds: [3] }));
+
+      expect(insertedRows().map((r) => r.recipientId)).toEqual([2]);
+    });
+
+    it('keys a second reply in the same hour onto the same row', async () => {
+      await service.createChatThreadReply(reply({ messageId: 'msg-9' }));
+      jest.setSystemTime(new Date('2026-11-21T09:59:00.000Z'));
+      await service.createChatThreadReply(reply({ messageId: 'msg-10' }));
+      jest.setSystemTime(new Date('2026-11-21T10:00:00.000Z'));
+      await service.createChatThreadReply(reply({ messageId: 'msg-11' }));
+
+      const calls = prisma.notification.createManyAndReturn.mock.calls as Array<
+        [{ data: Array<Record<string, unknown>> }]
+      >;
+      const keys = calls.map(([arg]) => arg.data[0].dedupeKey);
+      // Same key → the unique index absorbs the second insert.
+      expect(keys).toEqual([
+        'root-1:2026-11-21T09',
+        'root-1:2026-11-21T09',
+        'root-1:2026-11-21T10',
+      ]);
+    });
+
+    it('drops a participant who has left the workspace', async () => {
+      prisma.workspaceMember.findMany.mockResolvedValue(members(1, 3));
+
+      await service.createChatThreadReply(reply());
+
+      expect(insertedRows().map((r) => r.recipientId)).toEqual([3]);
+    });
+
+    // A participant who left a private channel must not keep receiving its
+    // content as previews.
+    it('drops a participant who can no longer read a private channel', async () => {
+      prisma.chatChannel.findUnique.mockResolvedValue({ kind: 'private' });
+      prisma.chatChannelMember.findMany.mockResolvedValue([{ userId: 3 }]);
+
+      await service.createChatThreadReply(reply());
+
+      expect(insertedRows().map((r) => r.recipientId)).toEqual([3]);
+    });
+
+    it('writes nothing for a reply to a root the actor wrote alone', async () => {
+      prisma.chatMessage.findUnique.mockResolvedValue({ authorId: 1 });
+      prisma.chatMessage.findMany.mockResolvedValue([{ authorId: 1 }]);
+
+      const result = await service.createChatThreadReply(reply());
+
+      expect(result).toEqual({ created: 0 });
+      expect(prisma.notification.createManyAndReturn).not.toHaveBeenCalled();
+    });
+
+    it('survives a root whose author was deleted', async () => {
+      prisma.chatMessage.findUnique.mockResolvedValue({ authorId: null });
+
+      await service.createChatThreadReply(reply());
+
+      expect(insertedRows().map((r) => r.recipientId)).toEqual([3]);
+    });
+
+    it('writes nothing when the channel is gone', async () => {
+      prisma.chatChannel.findUnique.mockResolvedValue(null);
+
+      const result = await service.createChatThreadReply(reply());
+
+      expect(result).toEqual({ created: 0 });
+    });
+  });
+
+  describe('createChatDm', () => {
+    function dm(over: Partial<Record<string, unknown>> = {}) {
+      return {
+        workspaceId: WORKSPACE,
+        actorId: 1,
+        channelId: 'dm-1',
+        messageId: 'msg-7',
+        preview: 'lunch?\nat noon',
+        excludeUserIds: [],
+        ...over,
+      } as Parameters<NotificationService['createChatDm']>[0];
+    }
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2026-12-03T09:00:00.000Z') });
+      prisma.chatChannelMember.findMany.mockResolvedValue([
+        { userId: 2 },
+        { userId: 3 },
+      ]);
+      prisma.notification.upsert.mockImplementation(
+        ({ create }: { create: { recipientId: number } }) =>
+          Promise.resolve({ id: `n-${create.recipientId}` }),
+      );
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('raises one row per DM per recipient, keyed on the channel', async () => {
+      const result = await service.createChatDm(dm());
+
+      expect(result).toEqual({ created: 2 });
+      expect(prisma.chatChannelMember.findMany).toHaveBeenCalledWith({
+        where: {
+          channelId: 'dm-1',
+          userId: { notIn: [1] },
+          // A bot reads its DMs through its inbox, not a bell.
+          user: { kind: 'person' },
+        },
+        select: { userId: true },
+      });
+      expect(prisma.notification.upsert).toHaveBeenCalledTimes(2);
+      expect(prisma.notification.upsert).toHaveBeenCalledWith({
+        where: {
+          recipientId_type_dedupeKey: {
+            recipientId: 2,
+            type: 'chat_dm',
+            dedupeKey: 'dm-1',
+          },
+        },
+        create: {
+          type: 'chat_dm',
+          recipientId: 2,
+          actorId: 1,
+          workspaceId: WORKSPACE,
+          documentId: null,
+          threadId: 'dm-1',
+          commentId: 'msg-7',
+          dedupeKey: 'dm-1',
+          preview: 'lunch? at noon',
+        },
+        // A later message folds into the same row: it quotes the newest
+        // message, is unread again and moves to the top of the bell.
+        update: {
+          actorId: 1,
+          commentId: 'msg-7',
+          preview: 'lunch? at noon',
+          readAt: null,
+          createdAt: new Date('2026-12-03T09:00:00.000Z'),
+        },
+        select: { id: true },
+      });
+    });
+
+    it('pushes every raised row, so the phone hears of a DM', async () => {
+      await service.createChatDm(dm());
+
+      expect(push.notifyCreated).toHaveBeenCalledWith(['n-2', 'n-3']);
+    });
+
+    it('skips people this message already reached by mention', async () => {
+      await service.createChatDm(dm({ excludeUserIds: [3] }));
+
+      expect(prisma.chatChannelMember.findMany).toHaveBeenCalledWith({
+        where: {
+          channelId: 'dm-1',
+          userId: { notIn: [1, 3] },
+          user: { kind: 'person' },
+        },
+        select: { userId: true },
+      });
+    });
+
+    // Two posts racing to create one DM's row: the loser's insert hits the
+    // unique key; asked again, it finds the row and folds into it.
+    it('retries an upsert that lost the race to create the row', async () => {
+      const race = new Prisma.PrismaClientKnownRequestError('dup', {
+        code: 'P2002',
+        clientVersion: 'test',
+      });
+      prisma.notification.upsert
+        .mockRejectedValueOnce(race)
+        .mockImplementation(({ create }: { create: { recipientId: number } }) =>
+          Promise.resolve({ id: `n-${create.recipientId}` }),
+        );
+
+      const result = await service.createChatDm(dm());
+
+      expect(result).toEqual({ created: 2 });
+      expect(prisma.notification.upsert).toHaveBeenCalledTimes(3);
+    });
+
+    it('drops a member who has left the workspace', async () => {
+      prisma.workspaceMember.findMany.mockResolvedValue(members(1, 3));
+
+      await service.createChatDm(dm());
+
+      const upserted = (
+        prisma.notification.upsert.mock.calls as [
+          { create: { recipientId: number } },
+        ][]
+      ).map(([arg]) => arg.create.recipientId);
+      expect(upserted).toEqual([3]);
+    });
+
+    it('writes nothing when nobody else is in the DM', async () => {
+      prisma.chatChannelMember.findMany.mockResolvedValue([]);
+
+      const result = await service.createChatDm(dm());
+
+      expect(result).toEqual({ created: 0 });
+      expect(prisma.notification.upsert).not.toHaveBeenCalled();
+      expect(push.notifyCreated).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('readChatDm', () => {
+    it('marks the DM row read once the reader reached the message it quotes', async () => {
+      prisma.$executeRaw.mockResolvedValue(1);
+      const publish = jest.spyOn(service as never, 'publishAll' as never);
+
+      await service.readChatDm(2, 'dm-1');
+
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+      const [strings, ...values] = prisma.$executeRaw.mock.calls[0] as [
+        TemplateStringsArray,
+        ...unknown[],
+      ];
+      const text = strings.join('?');
+      expect(text).toContain(`n.type = 'chat_dm'`);
+      expect(text).toContain('x.seq <= m."lastReadSeq"');
+      expect(values).toEqual([2, 'dm-1', 'dm-1', 2]);
+      expect(publish).toHaveBeenCalledWith([2]);
+    });
+
+    it('refreshes no badge when nothing changed', async () => {
+      prisma.$executeRaw.mockResolvedValue(0);
+      const publish = jest.spyOn(service as never, 'publishAll' as never);
+
+      await service.readChatDm(2, 'dm-1');
+
+      expect(publish).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('broadcasts and the bell bus (chat-presence.md)', () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => i + 2);
+    function mention(over: Partial<Record<string, unknown>> = {}) {
+      return {
+        workspaceId: WORKSPACE,
+        actorId: 1,
+        channelId: 'ch-1',
+        messageId: 'msg-1',
+        threadRootId: null,
+        recipients: many(1200),
+        preview: '@[channel](!channel) hello',
+        ...over,
+      } as Parameters<NotificationService['createChatMention']>[0];
+    }
+
+    beforeEach(() => {
+      prisma.workspaceMember.findMany.mockResolvedValue(members(...many(1200)));
+    });
+
+    it('caps a hand-written list at 20 but a broadcast at 1,000, in chunks', async () => {
+      await service.createChatMention(mention({ recipients: many(30) }));
+      const direct = prisma.notification.createManyAndReturn.mock.calls[0] as [
+        { data: unknown[] },
+      ];
+      expect(direct[0].data).toHaveLength(20);
+
+      prisma.notification.createManyAndReturn.mockClear();
+      await service.createChatMention(mention({ broadcast: true }));
+      const sizes = (
+        prisma.notification.createManyAndReturn.mock.calls as [
+          { data: unknown[] },
+        ][]
+      ).map(([arg]) => arg.data.length);
+      expect(sizes).toEqual([500, 500]);
+    });
+
+    it('keeps every row of an edit that keeps its broadcast', async () => {
+      await service.syncChatMessage({
+        ...mention({ recipients: [] }),
+        keepExisting: true,
+      });
+      expect(prisma.notification.findMany).not.toHaveBeenCalled();
+      expect(prisma.notification.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('announces changed badges to the other replicas and refreshes on theirs', async () => {
+      const announce = jest.fn().mockResolvedValue(undefined);
+      const { Subject } = jest.requireActual<typeof import('rxjs')>('rxjs');
+      const changed = new Subject<number[]>();
+      const bus = { announce, changed$: changed };
+      const withBus = new NotificationService(
+        prisma as unknown as PrismaService,
+        hub,
+        push as unknown as PushService,
+        bus as never,
+      );
+      withBus.onModuleInit();
+
+      await withBus.createChatMention(mention({ recipients: [2, 3] }));
+      expect(announce).toHaveBeenCalledWith([2, 3]);
+      await withBus.markRead(2);
+      expect(announce).toHaveBeenLastCalledWith([2]);
+
+      // A NOTIFY from another replica pushes a summary to a local subscriber
+      // only.
+      const seen: unknown[] = [];
+      const sub = hub.subscribe(3).subscribe((s) => seen.push(s));
+      prisma.notification.count.mockClear();
+      changed.next([3, 4]);
+      await new Promise((r) => setImmediate(r));
+      expect(seen).toHaveLength(1);
+      expect(prisma.notification.count).toHaveBeenCalledTimes(1);
+      sub.unsubscribe();
+      withBus.onModuleDestroy();
     });
   });
 });

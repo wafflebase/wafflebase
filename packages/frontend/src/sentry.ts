@@ -1,6 +1,6 @@
 import * as Sentry from "@sentry/react";
 import { backendOrigin } from "@/api/images";
-import { redactCapabilityTokens } from "@/lib/redact-url";
+import { redactCapabilityTokens, redactUrlsInText } from "@/lib/redact-url";
 
 /**
  * Default share of transactions sampled for tracing. Deliberately not 1.0 —
@@ -99,6 +99,69 @@ function initClient(origin: string, dsn: string): void {
 }
 
 /**
+ * Span attributes that hold a whole URL or a path. `browserTracingIntegration`
+ * sets `http.url` on every `http.client` span and the `url.*` set on the
+ * pageload span, and this app deliberately puts the raw share token in a query
+ * string — `?token=` on share-scoped image and file requests — so these carry
+ * the credential on an ordinary sampled transaction.
+ *
+ * The bare `url` is in here because the SDK's fetch and XHR instrumentation set
+ * it ALONGSIDE `http.url`, holding the URL as the caller passed it. Redacting
+ * only the namespaced spelling leaves the raw `?token=` one attribute over on
+ * exactly the spans this app's share-scoped image and file requests produce.
+ */
+const URL_SPAN_ATTRIBUTES = [
+  "http.url",
+  "url",
+  "url.full",
+  "url.path",
+  "http.fragment",
+  "url.fragment",
+];
+
+/** The same, for attributes holding a bare `?a=b` query string. */
+const QUERY_SPAN_ATTRIBUTES = ["http.query", "url.query"];
+
+/**
+ * Redacts a bare query string. `redactCapabilityTokens` parses URLs, so hang
+ * it off a root path and take the path back off again.
+ *
+ * The leading `?` is OPTIONAL on the way in and preserved on the way out: the
+ * SDK writes `http.query` with it, while the OpenTelemetry spelling of
+ * `url.query` is the bare `token=x`. A value without one used to fall through
+ * to the free-text pass, which matches URL-shaped runs and so left
+ * `token=<secret>` completely untouched.
+ */
+function redactQueryString(query: string): string {
+  if (!query) return query;
+  const leading = query.startsWith("?");
+  const bareIn = leading ? query.slice(1) : query;
+  const redacted = redactCapabilityTokens(`/?${bareIn}`);
+  const mark = redacted.indexOf("?");
+  const bare = mark === -1 ? "" : redacted.slice(mark + 1);
+  return leading ? `?${bare}` : bare;
+}
+
+/**
+ * Redacts the URL- and query-shaped attributes of one span's attribute bag.
+ *
+ * Shared by `event.spans[]` and `event.contexts.trace.data`, which is where the
+ * ROOT span's attributes land — a pageload or navigation transaction has no
+ * entry in `spans` for itself, so scrubbing only the children misses the one
+ * span every sampled transaction carries.
+ */
+function redactSpanAttributes(data: Record<string, unknown>): void {
+  for (const key of URL_SPAN_ATTRIBUTES) {
+    const value = data[key];
+    if (typeof value === "string") data[key] = redactCapabilityTokens(value);
+  }
+  for (const key of QUERY_SPAN_ATTRIBUTES) {
+    const value = data[key];
+    if (typeof value === "string") data[key] = redactQueryString(value);
+  }
+}
+
+/**
  * Strips share/invite/template tokens out of every event before it is sent.
  *
  * `sendDefaultPii: false` does NOT cover this — it governs IPs, cookies and
@@ -147,7 +210,107 @@ export function scrubCapabilityTokens<T extends Sentry.Event>(event: T): T {
         crumb.data![key] = redactCapabilityTokens(value);
       }
     }
+
+    // Console instrumentation records the joined `message` AND the raw
+    // argument array beside it: `{ message: safeJoin(args, " "), data: {
+    // arguments: args, logger: "console" } }`. Both carry whatever a
+    // `console.error`/`console.warn` was handed, and several of this app's URLs
+    // carry a capability as `?token=` — `fileUrl()` in `api/files.ts`, the
+    // share-link image resolver in `spreadsheet/image-cache.ts`. So either
+    // field alone ships the token with the next event, and `message` is the one
+    // the Sentry UI actually displays. Every crumb's message goes through the
+    // same scan: a `navigation` or `ui.click` message costs nothing to check
+    // and there is no reason to trust it either.
+    if (typeof crumb.message === "string") {
+      crumb.message = redactUrlsInText(crumb.message);
+    }
+
+    const args = crumb.data?.arguments;
+    if (Array.isArray(args)) {
+      crumb.data!.arguments = redactValue(args, MAX_DEPTH);
+    }
+  }
+
+  // The child spans of a transaction, and the half the transaction NAME does
+  // not cover. A share-scoped image (`?token=`) or file download becomes a
+  // `resource`/`http.client` span whose description IS the URL and whose
+  // attributes repeat it, and those ride out through `beforeSendTransaction`
+  // on every sampled transaction — the same leak as `event.transaction`, one
+  // field over.
+  for (const span of event.spans ?? []) {
+    if (typeof span.description === "string") {
+      span.description = redactUrlsInText(span.description);
+    }
+    if (span.data) redactSpanAttributes(span.data);
+  }
+
+  // The ROOT span of a transaction, which is not in `spans` at all: its
+  // attributes are serialized into the trace context instead. On a pageload
+  // transaction that bag holds the `url.*` set for `location.href`.
+  const trace = event.contexts?.trace;
+  if (trace?.data) redactSpanAttributes(trace.data);
+
+  // The free-text fields. A thrown `Error` whose message quotes the URL it was
+  // given — `Failed to fetch /images/x?token=y` — reaches Sentry as
+  // `exception.values[].value`, and `captureMessage` as `event.message`;
+  // neither is a URL field, so each URL-shaped run inside is redacted.
+  if (typeof event.message === "string") {
+    const redacted = redactUrlsInText(event.message);
+    // Only on a change: `message` may be a ParameterizedString carrying
+    // template properties a plain reassignment would drop.
+    if (redacted !== event.message) event.message = redacted;
+  }
+  for (const value of event.exception?.values ?? []) {
+    if (typeof value.value === "string") {
+      value.value = redactUrlsInText(value.value);
+    }
   }
 
   return event;
+}
+
+/**
+ * How deep the console-argument walk goes. The SDK runs `normalizeEvent` over
+ * every breadcrumb's `data` BEFORE `beforeSend` (`@sentry/core`'s
+ * `prepareEvent`), so what arrives here is a plain clone at `normalizeDepth`
+ * 3 — an `Error` argument has already become `{ message, name, stack }`, and
+ * anything below that depth is already the literal string `"[Object]"`. One
+ * level of slack over that, and the cap is also what makes the walk safe on a
+ * structure the normalizer did not in fact flatten.
+ */
+const MAX_DEPTH = 4;
+
+/**
+ * Redacts one console argument, in place, down to `MAX_DEPTH`.
+ *
+ * Every string reachable within that depth is rewritten — including the
+ * elements of an array argument, which normalization leaves as strings: Sentry's
+ * `normalize()` returns primitives early, before it ever looks at the depth it
+ * has reached, so `console.error("failed", [url])` arrives here with the URL
+ * intact at depth 1. Non-strings are returned as they came: serializing
+ * arbitrary values inside a send hook is not this function's job, and the SDK's
+ * own normalizer has already decided what of them survives.
+ *
+ * There is no budget on breadth. One that passed over-budget entries through
+ * would fail open — the argument holding the token is as likely to be the
+ * seventeenth as the first — and the normalizer has already bounded how much
+ * there is to walk (`normalizeMaxBreadth`), so the cost here is one scan of
+ * data that is about to be JSON-serialized anyway.
+ */
+function redactValue(value: unknown, depth: number): unknown {
+  if (typeof value === "string") return redactUrlsInText(value);
+  if (value === null || typeof value !== "object" || depth <= 0) return value;
+
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      value[i] = redactValue(value[i], depth - 1);
+    }
+    return value;
+  }
+
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    record[key] = redactValue(record[key], depth - 1);
+  }
+  return record;
 }
