@@ -484,6 +484,9 @@ function PdfPageView({
     renderTaskRef.current?.cancel();
 
     const page = await pdf.getPage(pageNumber);
+    // The page may have left range while pdf.js loaded it, and the release
+    // effect has already freed its bitmap; drawing now would undo that.
+    if (!nearRef.current) return;
     const base = page.getViewport({ scale: 1 });
     const viewport = page.getViewport({ scale: (cssWidth * dpr) / base.width });
     const ctx = canvas.getContext("2d");

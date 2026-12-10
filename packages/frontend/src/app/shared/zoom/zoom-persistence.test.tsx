@@ -29,8 +29,21 @@ afterEach(() => {
 
 describe("zoomStorageKey", () => {
   it("keys per type, document and device class", () => {
-    expect(zoomStorageKey("slides", "abc", "desktop")).toBe("wafflebase:zoom:v1:slides:abc:desktop");
-    expect(zoomStorageKey("doc", "tok", "phone")).toBe("wafflebase:zoom:v1:doc:tok:phone");
+    const key = zoomStorageKey("slides", "abc", "desktop");
+    expect(key).toMatch(/^wafflebase:zoom:v2:slides:[0-9a-z]+:desktop$/);
+    expect(zoomStorageKey("slides", "abc", "desktop")).toBe(key);
+    expect(zoomStorageKey("slides", "abd", "desktop")).not.toBe(key);
+    expect(zoomStorageKey("slides", "abc", "phone")).not.toBe(key);
+    expect(zoomStorageKey("doc", "abc", "desktop")).not.toBe(key);
+  });
+
+  // A share-link viewer keys its zoom by the link's token, which is a bearer
+  // credential: it must not sit in localStorage where any script on the
+  // origin, or anyone at the device, can read it back.
+  it("never stores the id itself", () => {
+    const token = "s3cr3t-share-token-0123456789abcdef";
+    expect(zoomStorageKey("doc", token, "desktop")).not.toContain(token);
+    expect(zoomStorageKey("doc", token, "desktop")).not.toContain("s3cr3t");
   });
 });
 
@@ -67,7 +80,7 @@ describe("read/writePersistedZoom", () => {
 
 describe("usePersistedZoom", () => {
   it("restores the saved zoom on mount with source `restore`", () => {
-    localStorage.setItem("wafflebase:zoom:v1:slides:d1:desktop", "1.5");
+    localStorage.setItem(zoomStorageKey("slides", "d1", "desktop"), "1.5");
     const c = slides();
     renderHook(() => usePersistedZoom(c, { docType: "slides", docId: "d1" }));
     expect(c.get()).toBe(1.5);
@@ -76,8 +89,8 @@ describe("usePersistedZoom", () => {
 
   it("uses the phone key below the mobile breakpoint", () => {
     setWidth(390);
-    localStorage.setItem("wafflebase:zoom:v1:slides:d1:desktop", "1.5");
-    localStorage.setItem("wafflebase:zoom:v1:slides:d1:phone", "0.5");
+    localStorage.setItem(zoomStorageKey("slides", "d1", "desktop"), "1.5");
+    localStorage.setItem(zoomStorageKey("slides", "d1", "phone"), "0.5");
     const c = slides();
     renderHook(() => usePersistedZoom(c, { docType: "slides", docId: "d1" }));
     expect(c.get()).toBe(0.5);
@@ -87,7 +100,7 @@ describe("usePersistedZoom", () => {
     vi.useFakeTimers();
     const c = slides();
     const { unmount } = renderHook(() => usePersistedZoom(c, { docType: "slides", docId: "d1" }));
-    const key = "wafflebase:zoom:v1:slides:d1:desktop";
+    const key = zoomStorageKey("slides", "d1", "desktop");
     c.set(2, "menu");
     c.set(1.5, "menu");
     expect(localStorage.getItem(key)).toBeNull();

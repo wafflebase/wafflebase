@@ -172,11 +172,13 @@ keeps its own press-time gesture machine, which already pinches.
 
 `usePersistedZoom(controller, { docType, docId })` restores on mount and saves
 on change (debounced 300ms) under
-`wafflebase:zoom:v1:<docType>:<docId>:<phone|desktop>` (`useIsMobile`'s
+`wafflebase:zoom:v2:<docType>:<digest(docId)>:<phone|desktop>` (`useIsMobile`'s
 breakpoint, read synchronously at mount: the hook reports `false` on its
 first render). Every
 storage access is wrapped in try/catch; failure means "no saved zoom". Fit is
-stored as `fit`. Shared-link viewers use the share token as `docId`.
+stored as `fit`. Shared-link viewers use the share token as `docId`; the key
+carries only a one-way digest of it, because the token is a bearer credential
+and localStorage outlives the visit.
 
 ### Readout (`zoom-toast.tsx`)
 

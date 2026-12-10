@@ -15,6 +15,13 @@ import { ZOOM_SAVE_DEBOUNCE_MS, zoomStorageKey } from "@/app/shared/zoom";
 const render = (ui: ReactElement) =>
   rtlRender(ui, { wrapper: TooltipProvider });
 
+// Holds `getPage` open when set, so a test can move a page out of range
+// while its raster is still waiting on pdf.js.
+const pageGate = vi.hoisted(() => ({
+  wait: null as Promise<void> | null,
+  renders: 0,
+}));
+
 const streamTextContent = vi.fn();
 const textLayerRender = vi.fn();
 const textLayerCancel = vi.fn();
@@ -36,13 +43,22 @@ vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => {
   };
   const page = {
     getViewport: () => viewport,
-    render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
+    render: () => {
+      pageGate.renders += 1;
+      return { promise: Promise.resolve(), cancel: vi.fn() };
+    },
     streamTextContent,
   };
   return {
     GlobalWorkerOptions: { workerSrc: "" },
     getDocument: () => ({
-      promise: Promise.resolve({ numPages: 2, getPage: async () => page }),
+      promise: Promise.resolve({
+        numPages: 2,
+        getPage: async () => {
+          if (pageGate.wait) await pageGate.wait;
+          return page;
+        },
+      }),
       destroy: () => Promise.resolve(),
     }),
     TextLayer: class {
@@ -422,5 +438,30 @@ describe("PdfViewer page bitmap lifetime", () => {
     // Back in range: drawn again, not left blank.
     await act(async () => pageObserver(0).cb([{ isIntersecting: true }]));
     await waitFor(() => expect(canvas.width).toBeGreaterThan(0));
+  });
+
+  // The release effect runs while a raster may still be awaiting pdf.js;
+  // the raster must not then re-allocate the bitmap just freed.
+  it("does not draw a page that left range while its raster was pending", async () => {
+    render(<PdfViewer fileUrl="/f/1" />);
+    await waitFor(() =>
+      expect(document.querySelectorAll("[data-pdf-page]")).toHaveLength(2),
+    );
+    const before = pageGate.renders;
+    let open!: () => void;
+    pageGate.wait = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    try {
+      await act(async () => pageObserver(0).cb([{ isIntersecting: true }]));
+      await act(async () => pageObserver(0).cb([{ isIntersecting: false }]));
+      await act(async () => {
+        open();
+        await pageGate.wait;
+      });
+      expect(pageGate.renders).toBe(before);
+    } finally {
+      pageGate.wait = null;
+    }
   });
 });

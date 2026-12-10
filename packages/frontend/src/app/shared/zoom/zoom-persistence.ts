@@ -16,8 +16,27 @@ export const ZOOM_SAVE_DEBOUNCE_MS = 300;
 /** Fit's stored form; anything else is a decimal factor. */
 const FIT_TOKEN = "fit";
 
+/**
+ * A short one-way digest of a document id (cyrb53, base 36). A share-link
+ * viewer's id is the link's token, a bearer credential, so the key must not
+ * carry it: localStorage is readable by any script on the origin and
+ * outlives the visit. Collisions only mean two documents share a zoom.
+ */
+function digestId(id: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < id.length; i++) {
+    const ch = id.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+
 export function zoomStorageKey(docType: string, docId: string, device: ZoomDeviceClass): string {
-  return `wafflebase:zoom:v1:${docType}:${docId}:${device}`;
+  return `wafflebase:zoom:v2:${docType}:${digestId(docId)}:${device}`;
 }
 
 /**
