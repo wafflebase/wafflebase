@@ -9,7 +9,7 @@ import {
   type RulerUnit,
   type GridConfig,
 } from './unit.js';
-import { drawTicks } from './tick-renderer.js';
+import { drawTicks, type TickDensity } from './tick-renderer.js';
 
 export { detectUnit, getGridConfig, snapToGrid, drawTicks };
 export type { RulerUnit, GridConfig };
@@ -49,6 +49,10 @@ export class Ruler {
   private cachedBlockStyle: BlockStyle | null = null;
   private cachedVContentTop = 0;
   private cachedVContentBottom = 0;
+  // Document zoom of the last render: screen px per document px. Cached
+  // values above stay in document px; hit tests and drags convert.
+  private scale = 1;
+  private cachedScrollY = 0;
 
   // Event handler references for cleanup
   private boundHandlers: Array<[EventTarget, string, EventListener]> = [];
@@ -116,11 +120,18 @@ export class Ruler {
     viewportHeight: number,
     cursorBlockStyle: BlockStyle | null,
     cursorPageIndex: number = 0,
+    scale: number = 1,
+    scrollLeft: number = 0,
   ): void {
     if (paginatedLayout.pages.length === 0) return;
 
     // Update corner background for theme changes
     this.corner.style.background = marginBg();
+
+    // `scrollY` and `canvasWidth` are in document px; everything drawn is
+    // in screen px, `scale` times larger.
+    this.scale = scale;
+    this.cachedScrollY = scrollY;
 
     const page = paginatedLayout.pages[cursorPageIndex] ?? paginatedLayout.pages[0];
     const pageX = getPageXOffset(paginatedLayout, canvasWidth);
@@ -132,19 +143,45 @@ export class Ruler {
     this.cachedPageHeight = page.height;
     this.cachedBlockStyle = cursorBlockStyle;
 
-    this.resizeH(canvasWidth);
+    this.resizeH(canvasWidth * scale);
     this.renderHorizontal(pageX, page.width, margins, cursorBlockStyle);
 
     // Position vCanvas to simulate sticky behavior (absolute + manual top).
     // Clamp height so the absolute element doesn't extend past the document
     // content — otherwise it grows scrollHeight, creating a feedback loop
     // where each scroll event adds RULER_SIZE px of extra scroll range.
-    const vTop = scrollY + RULER_SIZE;
-    const totalHeight = getTotalHeight(paginatedLayout);
+    // `left` follows the horizontal scroll the same way, so a page zoomed
+    // wider than the viewport keeps its vertical ruler at the left edge.
+    const vTop = scrollY * scale + RULER_SIZE;
+    const totalHeight = getTotalHeight(paginatedLayout) * scale;
     const vHeight = Math.max(0, Math.min(viewportHeight, totalHeight - vTop));
     this.vCanvas.style.top = `${vTop}px`;
+    this.vCanvas.style.left = `${scrollLeft}px`;
     this.resizeV(vHeight);
     this.renderVertical(scrollY, paginatedLayout, cursorPageIndex);
+  }
+
+  /**
+   * Tick density for a page drawn at `scale`: every tick at 100% and up,
+   * fewer as the page shrinks so the marks never smear together. Also the
+   * test seam for the band the renderer picks.
+   */
+  densityFor(scale: number): TickDensity {
+    if (scale >= 1) return 'full';
+    const majorOnScreen = this.grid.majorStepPx * scale;
+    if (majorOnScreen >= 60) return 'full';
+    if (majorOnScreen >= 30) return 'half-only';
+    if (majorOnScreen >= 15) return 'major';
+    return 'major-thinned';
+  }
+
+  /** The grid in screen px at the current scale. */
+  private scaledGrid(): GridConfig {
+    return {
+      subdivisions: this.grid.subdivisions,
+      majorStepPx: this.grid.majorStepPx * this.scale,
+      minorStepPx: this.grid.minorStepPx * this.scale,
+    };
   }
 
   private renderHorizontal(
@@ -160,9 +197,10 @@ export class Ruler {
     ctx.fillStyle = marginBg();
     ctx.fillRect(0, 0, totalWidth, RULER_SIZE);
 
-    // 2. Fill content area with white background
-    const contentLeft = pageX + margins.left;
-    const contentRight = pageX + pageWidth - margins.right;
+    // 2. Fill content area with white background (inputs are document px)
+    const s = this.scale;
+    const contentLeft = (pageX + margins.left) * s;
+    const contentRight = (pageX + pageWidth - margins.right) * s;
     ctx.fillStyle = contentBg();
     ctx.fillRect(contentLeft, 0, contentRight - contentLeft, RULER_SIZE);
 
@@ -170,17 +208,18 @@ export class Ruler {
     drawTicks({
       ctx,
       axis: 'h',
-      start: pageX,
-      length: pageWidth,
-      grid: this.grid,
+      start: pageX * s,
+      length: pageWidth * s,
+      grid: this.scaledGrid(),
       color: tickColor(),
       rulerSize: RULER_SIZE,
+      density: this.densityFor(s),
     });
 
     // 4. Draw indent handles if blockStyle is available
     if (blockStyle !== null) {
-      const firstLineX = contentLeft + blockStyle.textIndent;
-      const leftIndentX = contentLeft + blockStyle.marginLeft;
+      const firstLineX = contentLeft + blockStyle.textIndent * s;
+      const leftIndentX = contentLeft + blockStyle.marginLeft * s;
       // ▽ text-indent at top half of ruler
       this.drawDownTriangle(ctx, firstLineX, 6);
       // △ margin-left at bottom half of ruler
@@ -240,12 +279,14 @@ export class Ruler {
     const pageY = getPageYOffset(paginatedLayout, focusedPage.pageIndex);
     const margins = paginatedLayout.pageSetup.margins;
 
-    // Map to viewport-relative coordinates (matches doc canvas coordinate system)
-    const pageTopInViewport = pageY - scrollY;
-    const contentTop = pageTopInViewport + margins.top;
-    const contentBottom = pageTopInViewport + focusedPage.height - margins.bottom;
+    // Map to viewport-relative screen px (matches the doc canvas, which
+    // draws `(y - scrollY) * scale`)
+    const s = this.scale;
+    const pageTopInViewport = (pageY - scrollY) * s;
+    const contentTop = pageTopInViewport + margins.top * s;
+    const contentBottom = pageTopInViewport + (focusedPage.height - margins.bottom) * s;
 
-    // Cache for vertical hit testing
+    // Cache for vertical hit testing (screen px)
     this.cachedVContentTop = contentTop;
     this.cachedVContentBottom = contentBottom;
 
@@ -258,10 +299,11 @@ export class Ruler {
       ctx: this.vCtx,
       axis: 'v',
       start: pageTopInViewport,
-      length: focusedPage.height,
-      grid: this.grid,
+      length: focusedPage.height * s,
+      grid: this.scaledGrid(),
       color: tickColor(),
       rulerSize: RULER_SIZE,
+      density: this.densityFor(s),
     });
 
     this.vCtx.restore();
@@ -278,13 +320,16 @@ export class Ruler {
 
   private getHitTarget(x: number, y: number, source: 'h' | 'v'): typeof this.dragging {
     if (source === 'h') {
-      const leftMarginX = this.cachedPageX + this.cachedMargins.left;
-      const rightMarginX = this.cachedPageX + this.cachedPageWidth - this.cachedMargins.right;
+      // `x` is screen px; the cached geometry is document px.
+      const s = this.scale;
+      const leftMarginX = (this.cachedPageX + this.cachedMargins.left) * s;
+      const rightMarginX =
+        (this.cachedPageX + this.cachedPageWidth - this.cachedMargins.right) * s;
 
       // Check indent handles first (higher priority)
       if (this.cachedBlockStyle) {
-        const indentX = leftMarginX + (this.cachedBlockStyle.textIndent ?? 0);
-        const marginLeftX = leftMarginX + (this.cachedBlockStyle.marginLeft ?? 0);
+        const indentX = leftMarginX + (this.cachedBlockStyle.textIndent ?? 0) * s;
+        const marginLeftX = leftMarginX + (this.cachedBlockStyle.marginLeft ?? 0) * s;
         if (Math.abs(x - indentX) < HIT_ZONE && y < RULER_SIZE / 2) return 'text-indent';
         if (Math.abs(x - marginLeftX) < HIT_ZONE && y >= RULER_SIZE / 2) return 'margin-left';
       }
@@ -349,16 +394,17 @@ export class Ruler {
         const rect = this.hCanvas.getBoundingClientRect();
         this.dragCurrentPx = e.clientX - rect.left;
       }
-      // Notify guideline callback
+      // Notify guideline callback, in document coordinates (logical canvas
+      // x, document y) — the space the table border drag reports in too.
       if (
         this.dragging === 'left-margin' ||
         this.dragging === 'right-margin' ||
         this.dragging === 'text-indent' ||
         this.dragging === 'margin-left'
       ) {
-        this.dragGuidelineCb?.({ x: this.dragCurrentPx });
+        this.dragGuidelineCb?.({ x: this.dragCurrentPx / this.scale });
       } else if (this.dragging === 'top-margin' || this.dragging === 'bottom-margin') {
-        this.dragGuidelineCb?.({ y: this.dragCurrentPx });
+        this.dragGuidelineCb?.({ y: this.cachedScrollY + this.dragCurrentPx / this.scale });
       }
     };
 
@@ -391,7 +437,11 @@ export class Ruler {
   }
 
   private applyDrag(): void {
-    const delta = snapToGrid(this.dragCurrentPx - this.dragStartPx, this.grid.minorStepPx);
+    // The drag is measured in screen px; margins and indents are document px.
+    const delta = snapToGrid(
+      (this.dragCurrentPx - this.dragStartPx) / this.scale,
+      this.grid.minorStepPx,
+    );
     if (Math.abs(delta) < 1) return;
 
     if (
@@ -440,7 +490,8 @@ export class Ruler {
   }
 
   /**
-   * Hide all ruler elements (used when zoom-to-fit is active).
+   * Hide all ruler elements (a phone's Fit width that shrinks the page;
+   * see `rulersVisible`).
    */
   hide(): void {
     this.hCanvas.style.display = 'none';

@@ -112,4 +112,22 @@ describe("createZoomController", () => {
     c.zoomIn();
     expect(c.get()).toBe(4);
   });
+
+  it("zoomOut never zooms in when Fit sits below the range floor", () => {
+    // A phone document: Fit width is 44%, the doc range starts at 50%.
+    // Stepping out from Fit used to clamp up to 50%; from 50% it stuck.
+    const c = createZoomController({
+      range: ZOOM_RANGES.doc,
+      supportsFit: true,
+      resetTo: FIT_ZOOM,
+    });
+    c.setFitScale(0.44);
+    c.zoomOut("menu");
+    expect(c.get()).toBe(FIT_ZOOM);
+    c.zoomIn("menu");
+    expect(c.get()).toBe(0.5);
+    // At the floor, the only way further out is Fit.
+    c.zoomOut("menu");
+    expect(c.get()).toBe(FIT_ZOOM);
+  });
 });

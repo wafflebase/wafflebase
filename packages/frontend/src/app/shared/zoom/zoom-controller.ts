@@ -112,7 +112,18 @@ export function createZoomController(opts: ZoomControllerOptions): ZoomControlle
     },
     effective,
     zoomIn: (src = "program") => controller.set(stepZoom(effective(), 1, range), src),
-    zoomOut: (src = "program") => controller.set(stepZoom(effective(), -1, range), src),
+    zoomOut: (src = "program") => {
+      // A Fit below the range floor (a phone document at 44% against a
+      // 50% floor) makes the clamped step land *above* the current scale:
+      // zooming out must never zoom in, and from the floor Fit is the
+      // only way further out.
+      const current = effective();
+      const next = stepZoom(current, -1, range);
+      if (next < current - EPS) controller.set(next, src);
+      else if (supportsFit && fitScale !== null && fitScale < current - EPS) {
+        controller.set(FIT_ZOOM, src);
+      }
+    },
     reset: (src = "program") => controller.set(resetTo, src),
     subscribe: (cb) => {
       listeners.add(cb);
