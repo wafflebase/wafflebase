@@ -168,3 +168,5 @@ were in in-memory Yorkie and need re-seeding.
 - Side finding (not fixed, ships in the native app): in the iOS server
   picker, **Use wafflebase.io** sits flush against the card's left edge
   (`packages/desktop/src/index.html`).
+- PR #1262: self-review round 1 clean (4 non-blocking fixed); Before → After
+  pairs of the retaken phone images published to `assets/pr-1262`.

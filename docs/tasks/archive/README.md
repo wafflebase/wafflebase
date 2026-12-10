@@ -6,12 +6,13 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 723
+Total archived tasks: 724
 
-## 2026/12 (24 tasks)
+## 2026/12 (25 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| docs chat ios (2026-12-10) | [20261210-docs-chat-ios-todo.md](./2026/12/20261210-docs-chat-ios-todo.md) | [20261210-docs-chat-ios-lessons.md](./2026/12/20261210-docs-chat-ios-lessons.md) |
 | homepage chat ios (2026-12-10) | [20261210-homepage-chat-ios-todo.md](./2026/12/20261210-homepage-chat-ios-todo.md) | [20261210-homepage-chat-ios-lessons.md](./2026/12/20261210-homepage-chat-ios-lessons.md) |
 | presence document location (2026-12-09) | [20261209-presence-document-location-todo.md](./2026/12/20261209-presence-document-location-todo.md) | [20261209-presence-document-location-lessons.md](./2026/12/20261209-presence-document-location-lessons.md) |
 | ios hangul enter (2026-12-06) | [20261206-ios-hangul-enter-todo.md](./2026/12/20261206-ios-hangul-enter-todo.md) | [20261206-ios-hangul-enter-lessons.md](./2026/12/20261206-ios-hangul-enter-lessons.md) |
