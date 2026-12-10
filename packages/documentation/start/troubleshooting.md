@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: Fix common problems with signing in, saving, share links, uploads, templates, version history, sheets, docs, and the desktop app, by the message you see.
+description: Fix common problems with signing in, saving, share links, uploads, templates, version history, sheets, docs, chat, and the desktop and iPhone apps, by the message you see.
 type: troubleshooting
 ---
 
@@ -15,6 +15,7 @@ Find the message or symptom you see, then work through the fixes in order.
 - Sheets: [chart needs 2 rows and 2 columns](#select-at-least-2-rows-and-2-columns), [query refused](#only-select-queries-are-allowed), [local lakehouse paths disabled](#local-lakehouse-paths-are-disabled-on-this-server)
 - Docs: [image upload failed](#couldn-t-upload-the-image), [image URL refused](#image-url-must-start-with-http-or-https), [margins refused](#margins-must-be-zero-or-a-positive-number-of-inches), [link edit refused](#the-cursor-left-this-link-click-it-again-to-edit-it)
 - Desktop app: [server too old](#this-server-is-too-old-for-desktop-sign-in), [sign-in turned off](#this-server-has-desktop-sign-in-turned-off), [sign-in timed out](#sign-in-timed-out-try-again), [can't reach the server](#can-t-reach-appears-in-the-desktop-app), [Mac warning](#a-mac-says-wafflebase-is-damaged-or-can-t-be-opened)
+- iPhone and iPad app: [sign-in from the app turned off](#this-server-has-sign-in-from-the-wafflebase-app-turned-off)
 - Chat: [channel not found](#this-channel-doesn-t-exist-or-you-don-t-have-access-to-it), [can't message someone](#you-can-t-message-this-person), [channel name taken](#that-channel-name-is-taken), [notified twice](#you-ve-notified-a-channel-twice-in-10-minutes), [new messages don't appear](#chat-says-reconnecting)
 - Other: [Template not found](#template-not-found), [no version history](#version-history-is-missing), [restore in progress](#a-restore-is-already-in-progress), [workspace settings](#couldn-t-update-the-workspace)
 
@@ -369,6 +370,21 @@ The Mac app is signed and notarized by Apple, so a copy downloaded from the offi
 
 1. Move the Wafflebase app you installed to the Trash.
 2. Download it again from the link in [Install on a Mac](/start/desktop#install-on-a-mac), and install it.
+
+## `This server has sign-in from the Wafflebase app turned off` {#this-server-has-sign-in-from-the-wafflebase-app-turned-off}
+
+### What it means
+
+The iPhone and iPad app shows this under **Sign-in did not finish**. The server you connected the app to doesn't allow sign-in from the app. Two related messages mean much the same:
+
+- `This server is too old for mobile sign-in`: the server runs a Wafflebase version from before the app.
+- `This server does not offer Sign in with Apple to the Wafflebase app`: the server isn't set up for Apple. GitHub may still work.
+
+### Try this
+
+1. Sign in from a web browser for now.
+2. Ask your server's administrator to follow [Allow sign-in from the iOS app](/developers/self-hosting/sign-in#allow-sign-in-from-the-ios-app).
+3. If you meant to use the official server, tap **Change server…**, then **Use wafflebase.io**. See [Connect to your team's server](/start/ios#connect-to-your-team-s-server).
 
 ## **This channel doesn't exist, or you don't have access to it.**
 

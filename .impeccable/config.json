@@ -103,6 +103,24 @@
         ],
         "createdAt": "2026-12-10T04:04:20.928Z",
         "reason": "lead agent: tab underline (border-b-2 + rounded-t-lg) copies the incumbent demo-section.tsx:394 tab style; bottom-only border does not touch the rounded top corners"
+      },
+      {
+        "rule": "overused-font",
+        "value": "fraunces",
+        "files": [
+          "packages/frontend/public/support.html"
+        ],
+        "createdAt": "2026-12-10T07:18:11.877Z",
+        "reason": "lead agent: DESIGN.md pins Fraunces (display) and Inter (brand body) as the brand faces; support.html is a brand page that predates this session"
+      },
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "files": [
+          "packages/frontend/public/support.html"
+        ],
+        "createdAt": "2026-12-10T07:18:11.893Z",
+        "reason": "lead agent: DESIGN.md pins Fraunces (display) and Inter (brand body) as the brand faces; support.html is a brand page that predates this session"
       }
     ]
   },

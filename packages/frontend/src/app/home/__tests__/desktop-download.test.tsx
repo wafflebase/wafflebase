@@ -20,6 +20,7 @@ import {
   desktopDownloadsPublished,
   detectDesktopPlatform,
   FIRST_DESKTOP_RELEASE,
+  IOS_GUIDE_PATH,
   MAC_DOWNLOAD_URL,
 } from "../desktop-download";
 import { AppsSection } from "../apps-section";
@@ -198,6 +199,50 @@ describe("AppsSection", () => {
     // would route `/docs` into the SPA instead of the separate docs site.
     expect(notes.tagName).toBe("A");
     expect(notes).toHaveAttribute("href", "/docs/start/desktop");
+  });
+
+  function guides() {
+    const ios = screen.getByRole("link", { name: "iPhone and iPad guide →" });
+    const mac = screen.getByRole("link", { name: "Mac install notes →" });
+    return { ios, mac };
+  }
+  const SYRUP = "--wb-syrup-deep";
+
+  it("links the iPhone and iPad guide to the docs site, after the Mac notes", () => {
+    stubNavigator({ userAgent: MAC_UA, platform: "MacIntel" });
+    renderSection();
+    const { ios, mac } = guides();
+    expect(IOS_GUIDE_PATH).toBe("/docs/start/ios");
+    expect(ios.tagName).toBe("A");
+    expect(ios).toHaveAttribute("href", "/docs/start/ios");
+    // Only the visitor's own guide carries the accent.
+    expect(mac.className).toContain(SYRUP);
+    expect(ios.className).not.toContain(SYRUP);
+    expect(
+      mac.compareDocumentPosition(ios) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it.each([
+    ["an iPhone", { userAgent: IPHONE_UA, platform: "iPhone" }],
+    ["an iPad", { userAgent: MAC_UA, platform: "MacIntel", maxTouchPoints: 5 }],
+  ])("leads with the iPhone and iPad guide on %s", (_label, probe) => {
+    stubNavigator(probe);
+    renderSection();
+    const { ios, mac } = guides();
+    expect(ios.className).toContain(SYRUP);
+    expect(mac.className).not.toContain(SYRUP);
+    expect(
+      ios.compareDocumentPosition(mac) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("accents neither guide on Android, where neither app runs", () => {
+    stubNavigator({ userAgent: ANDROID_UA, platform: "Linux armv81" });
+    renderSection();
+    const { ios, mac } = guides();
+    expect(ios.className).not.toContain(SYRUP);
+    expect(mac.className).not.toContain(SYRUP);
   });
 
   it.each([

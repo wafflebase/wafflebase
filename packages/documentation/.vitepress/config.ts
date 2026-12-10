@@ -240,6 +240,10 @@ export default defineConfig({
               link: "/start/desktop"
             },
             {
+              text: "Use the iPhone and iPad app",
+              link: "/start/ios"
+            },
+            {
               text: "Troubleshooting",
               link: "/start/troubleshooting"
             }

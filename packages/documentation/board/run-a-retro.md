@@ -82,7 +82,7 @@ The **Results** card ranks the notes by votes. Click a row to jump to that note.
 
 ## 8. Download the result
 
-1. Click **Download** (the download icon) in the top-right corner of the canvas.
+1. Click **Download** (the download icon) in the header.
 2. Select **Download as PDF**.
 
 The PDF has the whole board on one page. Your board should look like this:

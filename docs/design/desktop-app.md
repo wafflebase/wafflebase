@@ -813,10 +813,10 @@ initiator's callback, and here the attacker is the initiator.
 **Off unless a deployment opts in.** Because that residual risk cannot be
 closed from the server, mobile sign-in is not on by default: a deployment
 accepts it only with `WAFFLEBASE_MOBILE_SIGNIN=true` (the literal, trimmed,
-case-insensitive; anything else is off). No iOS app ships yet, so every
-deployment would otherwise carry the impersonation path for users who
-cannot have the real app; an operator turns it on once their users run the
-iOS app. Off, `/auth/providers` reports `mobile.github: false`, the
+case-insensitive; anything else is off). Not every deployment's users run
+the iOS app (live on the App Store since 0.6.22), so on by default would
+make every deployment carry the impersonation path for users who may never
+install it; an operator turns it on once their users run the app. Off, `/auth/providers` reports `mobile.github: false`, the
 confirmation page is not shown, the guard answers a `mode=mobile` start
 with a 400 that names the variable, and `POST /auth/desktop/session` stops
 accepting `mobile` codes, so turning it off also strands any code minted

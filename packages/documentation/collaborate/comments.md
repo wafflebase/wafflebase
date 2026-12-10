@@ -105,6 +105,8 @@ You're notified when:
 
 Starting a thread notifies nobody unless it mentions someone. You're never notified about your own actions.
 
+In the [iPhone and iPad app](/start/ios), every bell notification also arrives as a push notification.
+
 ## Known limitations
 
 - People on a share link can't be mentioned and have no bell.

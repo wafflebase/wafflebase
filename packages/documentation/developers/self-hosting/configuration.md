@@ -47,6 +47,7 @@ Set `BACKEND_TRUST_PROXY` only when a proxy really is in front. At `0` behind a 
 | `JWT_REFRESH_COOKIE_MAX_AGE_MS` | No | `604800000` | Refresh cookie lifetime |
 | `COOKIE_SECURE` | No | derived | `true`/`1` or `false`/`0` forces `Secure` cookies on or off. Unset, it follows the scheme of `GITHUB_CALLBACK_URL`, then `NODE_ENV=production` |
 | `WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN` | No | accepted | `false` stops accepting sign-in from the Windows build of the desktop app (`http://tauri.localhost`), which isn't released yet. Anything else keeps it. See [Allow desktop app sign-in](/developers/self-hosting/sign-in#allow-desktop-app-sign-in) |
+| `WAFFLEBASE_MOBILE_SIGNIN` | To use the iOS app | off | Only `true` (any case, surrounding spaces ignored) turns on sign-in from the [iPhone and iPad app](/start/ios). Anything else, unset included, leaves it off. Also needs an https server, as CLI sign-in does. Turning it on accepts a client-impersonation risk; read [Allow sign-in from the iOS app](/developers/self-hosting/sign-in#allow-sign-in-from-the-ios-app) |
 
 ## Backend: GitHub Enterprise
 
@@ -68,6 +69,20 @@ Set all three to show **Continue with Google**. With any one missing, Google sig
 | `GOOGLE_CLIENT_ID` | No | none | Google OAuth client ID |
 | `GOOGLE_CLIENT_SECRET` | No | none | Google OAuth client secret |
 | `GOOGLE_CALLBACK_URL` | No | none | `https://<backend>/auth/google/callback`. Required, unlike GitHub's |
+
+## Backend: Sign in with Apple
+
+Set all five, with an `https://` callback URL, to show **Continue with Apple**. Otherwise `/auth/apple` answers `404`, and a partial or `http://` setup logs `Sign in with Apple is disabled:` with what is wrong. See [Set up Sign in with Apple](/developers/self-hosting/sign-in#set-up-sign-in-with-apple).
+
+| Variable | Required | Default | What it does |
+|----------|----------|---------|--------------|
+| `APPLE_SIGNIN_CLIENT_ID` | No | none | Identifier of your Apple Services ID |
+| `APPLE_SIGNIN_TEAM_ID` | No | none | Your Apple developer team ID |
+| `APPLE_SIGNIN_KEY_ID` | No | none | Key ID of your Sign in with Apple key |
+| `APPLE_SIGNIN_PRIVATE_KEY` | No | none | PEM text of the `.p8` key. Literal `\n`s are accepted for one-line env files |
+| `APPLE_SIGNIN_CALLBACK_URL` | No | none | `https://<backend>/auth/apple/callback`, registered as a return URL on the Services ID. Must be `https://` |
+
+Each Apple sign-in keeps Apple's refresh token, encrypted with `WAFFLEBASE_SECRETS_ENCRYPTION_KEY` (or `DATASOURCE_ENCRYPTION_KEY`), so deleting the account can revoke the sign-in at Apple. With neither key set, nothing is kept, deletion cannot revoke it, and each Apple sign-in logs a warning.
 
 ## Backend: Yorkie
 
@@ -122,7 +137,7 @@ Webhooks stay off until `WAFFLEBASE_WEBHOOKS_ENABLED` is `true`. See [Webhooks](
 | Variable | Required | Default | What it does |
 |----------|----------|---------|--------------|
 | `WAFFLEBASE_WEBHOOKS_ENABLED` | To use webhooks | off | Only the exact value `true` turns webhooks on. Off, nothing is recorded or sent and owners see a muted **Webhooks** section |
-| `WAFFLEBASE_SECRETS_ENCRYPTION_KEY` | With webhooks, unless `DATASOURCE_ENCRYPTION_KEY` is set | `DATASOURCE_ENCRYPTION_KEY` | 64 hex characters (`openssl rand -hex 32`). Encrypts webhook signing secrets. Changing it makes existing webhooks unable to sign; delete and re-create them |
+| `WAFFLEBASE_SECRETS_ENCRYPTION_KEY` | With webhooks, unless `DATASOURCE_ENCRYPTION_KEY` is set | `DATASOURCE_ENCRYPTION_KEY` | 64 hex characters (`openssl rand -hex 32`). Encrypts webhook signing secrets and [Apple refresh tokens](#backend-sign-in-with-apple). Changing it makes existing webhooks unable to sign; delete and re-create them |
 | `WAFFLEBASE_WEBHOOK_ALLOWED_CIDRS` | No | empty | Comma-separated exact CIDRs, such as `10.0.4.0/24`, that webhooks may reach although they are private addresses. Entries that do not parse are ignored |
 | `WAFFLEBASE_WEBHOOK_ALLOW_HTTP` | No | off | Only the exact value `true` allows `http://` endpoints |
 | `WAFFLEBASE_WEBHOOK_QUIET_MS` | No | `60000` | `document.content_updated` is sent once a document has had no edits for this long |
@@ -148,6 +163,10 @@ Webhooks stay off until `WAFFLEBASE_WEBHOOKS_ENABLED` is `true`. See [Webhooks](
 | `APNS_TOPIC` | No | `io.wafflebase.app` | Bundle ID of the iOS app that pushes are addressed to |
 
 Set all three of `APNS_KEY_ID`, `APNS_TEAM_ID`, and `APNS_PRIVATE_KEY` to send push notifications to the iOS app. With any of them unset, nothing is pushed and the boot log says so once. The in-app bell works either way.
+
+::: info
+The App Store build of the [iOS app](/start/ios) gives its push token only to `https://wafflebase.io`, so a self-hosted server never receives one. These variables matter only if you build and sign the app yourself, with your server's origin in `WAFFLEBASE_PUSH_ORIGINS` at build time.
+:::
 
 ## Backend: share-link analytics
 
