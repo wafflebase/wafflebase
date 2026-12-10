@@ -29,7 +29,7 @@ transient size (678×368 → 594×368).
 - [x] Inputs keep 16px unless the pointer is fine (iOS zooms on focus)
 - [x] Document list columns by container width; fixed sidebar respects
       the side safe areas
-- [ ] Design doc note, PR
+- [x] Design doc note, PR
 
 ## Out of scope (follow-ups)
 
