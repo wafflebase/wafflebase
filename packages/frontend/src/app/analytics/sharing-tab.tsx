@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 
+import { isAuthExpiredError } from "@/api/auth";
 import { getWorkspaceSharing } from "@/api/workspace-insights";
+import { LoadErrorState } from "@/components/load-error-state";
 import { Loader } from "@/components/loader";
 import {
   Table,
@@ -14,7 +16,8 @@ import {
   formatExactDate,
   formatFullDateTime,
 } from "@/app/documents/document-list-utils";
-import { DocumentLink, EmptyNote, Section } from "./insight-parts";
+import { formatCount } from "./format";
+import { DocumentLink, EmptyNote, ListNote, Section } from "./insight-parts";
 import { Stat } from "./stat";
 
 /** "viewer" → "Viewer links". */
@@ -27,22 +30,32 @@ function roleLabel(role: string): string {
  * with what role, and when they expire.
  */
 export function SharingTab({ workspaceId }: { workspaceId: string }) {
-  const { data, isLoading, error } = useQuery({
+  const { data, error, refetch, isFetching } = useQuery({
     queryKey: ["workspaces", workspaceId, "analytics", "sharing"],
     queryFn: () => getWorkspaceSharing(workspaceId),
     retry: false,
   });
 
-  if (isLoading) return <Loader />;
-  if (error) return <p>Couldn't load share links.</p>;
-  if (!data) return null;
+  if (error && !data) {
+    if (isAuthExpiredError(error)) return null;
+    return (
+      <LoadErrorState
+        title="Couldn't load share links."
+        error={error}
+        onRetry={() => void refetch()}
+        isRetrying={isFetching}
+        noAccessMessage="This workspace doesn't exist, or you no longer have access to it."
+      />
+    );
+  }
+  if (!data) return <Loader />;
 
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <Stat label="Share links" value={data.totalLinks} />
         <Stat label="Never expiring" value={data.neverExpiring} />
-        <Stat label="Expiring in 7 days" value={data.expiringSoon} />
+        <Stat label="Expire within 7 days" value={data.expiringSoon} />
         {data.byRole.map((r) => (
           <Stat key={r.role} label={roleLabel(r.role)} value={r.count} />
         ))}
@@ -52,11 +65,12 @@ export function SharingTab({ workspaceId }: { workspaceId: string }) {
         {data.links.length === 0 ? (
           <EmptyNote>No share links yet.</EmptyNote>
         ) : (
+          <>
           <div className="rounded-md border">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Document</TableHead>
+                  <TableHead className="w-full">Document</TableHead>
                   <TableHead>Role</TableHead>
                   <TableHead className="hidden sm:table-cell">
                     Created by
@@ -68,7 +82,7 @@ export function SharingTab({ workspaceId }: { workspaceId: string }) {
               <TableBody>
                 {data.links.map((link) => (
                   <TableRow key={link.id}>
-                    <TableCell className="max-w-40 sm:max-w-72">
+                    <TableCell className="max-w-0">
                       <DocumentLink doc={link.document} />
                     </TableCell>
                     <TableCell className="capitalize">{link.role}</TableCell>
@@ -95,6 +109,13 @@ export function SharingTab({ workspaceId }: { workspaceId: string }) {
               </TableBody>
             </Table>
           </div>
+          {data.totalLinks > data.links.length && (
+            <ListNote>
+              Showing the {formatCount(data.links.length)} most recent of{" "}
+              {formatCount(data.totalLinks)} links.
+            </ListNote>
+          )}
+          </>
         )}
       </Section>
     </div>

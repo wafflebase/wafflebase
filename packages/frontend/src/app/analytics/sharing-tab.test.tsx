@@ -81,7 +81,7 @@ describe("SharingTab", () => {
     expect(getWorkspaceSharing).toHaveBeenCalledWith("ws-1");
     expect(stat("Share links")).toBe("3");
     expect(stat("Never expiring")).toBe("2");
-    expect(stat("Expiring in 7 days")).toBe("1");
+    expect(stat("Expire within 7 days")).toBe("1");
     expect(stat("Viewer links")).toBe("2");
     expect(stat("Editor links")).toBe("1");
   });
@@ -110,6 +110,20 @@ describe("SharingTab", () => {
     expect(within(budget).queryByText("Never")).toBeNull();
     const expires = within(budget).getByText(formatExactDate(EXPIRES));
     expect(expires.textContent).toMatch(/2030/);
+  });
+
+  it("says when the list is capped below the total", async () => {
+    renderTab({ ...SHARING, totalLinks: 150 });
+    await screen.findByText("Roadmap");
+    expect(
+      screen.getByText("Showing the 2 most recent of 150 links."),
+    ).toBeTruthy();
+  });
+
+  it("adds no cap note when every link is listed", async () => {
+    renderTab({ ...SHARING, totalLinks: 2 });
+    await screen.findByText("Roadmap");
+    expect(screen.queryByText(/most recent of/)).toBeNull();
   });
 
   it("says when there are no links", async () => {

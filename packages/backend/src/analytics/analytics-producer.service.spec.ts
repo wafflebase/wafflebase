@@ -43,6 +43,10 @@ describe('AnalyticsProducerService', () => {
     const svc = make({ JWT_SECRET: 'secret' });
     expect(svc.memberVisitorId(42)).toBe(memberVisitorId(42, 'secret'));
   });
+  it('prefers ANALYTICS_PSEUDONYM_KEY over JWT_SECRET', () => {
+    const svc = make({ JWT_SECRET: 'secret', ANALYTICS_PSEUDONYM_KEY: 'k' });
+    expect(svc.memberVisitorId(42)).toBe(memberVisitorId(42, 'k'));
+  });
   it('yields no member pseudonym when JWT_SECRET is unset', () => {
     expect(make({}).memberVisitorId(42)).toBeNull();
   });

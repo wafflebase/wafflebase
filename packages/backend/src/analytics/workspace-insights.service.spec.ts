@@ -181,6 +181,16 @@ describe('WorkspaceInsightsService', () => {
       const staleArgs = firstArgs(prisma.document.findMany);
       expect(staleArgs.orderBy[0]).toEqual({ updatedAt: 'asc' });
       expect(staleArgs.take).toBe(20);
+      // `to` is a UTC midnight from a date preset: its whole day counts, as
+      // in the warehouse's exclusive `to + 1 day` bound.
+      const counts = prisma.document.count.mock.calls as unknown as [
+        { where: { updatedAt?: unknown } },
+      ][];
+      const edited = counts.find(([a]) => a.where.updatedAt)![0];
+      expect(edited.where.updatedAt).toEqual({
+        gte: at('2026-11-10T00:00:00.000Z'),
+        lt: at('2026-12-11T00:00:00.000Z'),
+      });
     });
   });
 

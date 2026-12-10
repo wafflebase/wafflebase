@@ -707,11 +707,8 @@ describe('AnalyticsController member ingest', () => {
 
 describe('AnalyticsController record-views setting', () => {
   function setup(stored: boolean | null) {
-    const update = jest.fn(
-      (args: { data: { analyticsRecordViews: boolean } }) =>
-        Promise.resolve({
-          analyticsRecordViews: args.data.analyticsRecordViews,
-        }),
+    const update = jest.fn(() =>
+      Promise.resolve({ count: stored === null ? 0 : 1 }),
     );
     const prisma = {
       user: {
@@ -719,7 +716,7 @@ describe('AnalyticsController record-views setting', () => {
           Promise.resolve(
             stored === null ? null : { analyticsRecordViews: stored },
           ),
-        update,
+        updateMany: update,
       },
     } as unknown as PrismaService;
     const controller = new AnalyticsController(
@@ -753,6 +750,13 @@ describe('AnalyticsController record-views setting', () => {
         data: { analyticsRecordViews: false },
       }),
     );
+  });
+
+  it('answers 404, not 500, when the account is gone', async () => {
+    const { controller } = setup(null);
+    await expect(
+      controller.setRecordViews(req, { recordViews: false }),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it.each([['yes'], [1], [null], [undefined]])(

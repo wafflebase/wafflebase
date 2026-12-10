@@ -44,6 +44,7 @@ interface OpenSession {
   key: string;
   sessionId: string;
   visitorId: string;
+  send: ViewSessionSender;
 }
 
 /**
@@ -68,6 +69,7 @@ export function useViewSession({
       key: sessionKey,
       sessionId: newSessionId(),
       visitorId: getVisitorId(),
+      send,
     };
     sessionRef.current = session;
     lastTarget.current = target;
@@ -107,7 +109,9 @@ export function useViewSession({
     if (!enabled || !session) return;
     if (target === lastTarget.current) return;
     lastTarget.current = target;
-    send(session.key, {
+    // The sender the session opened with, so one session never reports
+    // through two senders.
+    session.send(session.key, {
       sessionId: session.sessionId,
       visitorId: session.visitorId,
       eventType: "tabchange",
@@ -129,7 +133,11 @@ interface Options {
 }
 
 /** Records a share-link viewing session against the public ingest. */
-export function useViewAnalytics({ shareToken, enabled, target }: Options): void {
+export function useViewAnalytics({
+  shareToken,
+  enabled,
+  target,
+}: Options): void {
   useViewSession({
     sessionKey: shareToken,
     enabled,

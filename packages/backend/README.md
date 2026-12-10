@@ -954,7 +954,18 @@ ranking), reusing the same StarRocks warehouse.
 |--------|-------|------|-------------|
 | `POST` | `/internal/analytics/view-events` | Optional JWT (share token) | Ingest a batch of client view events (`{ shareToken, events }`) |
 | `GET` | `/documents/:id/analytics` | JWT (manager) | Get document view analytics (`?from=&to=`, defaults to last 30 days) |
-| `GET` | `/workspaces/:wid/analytics` | JWT (member) | Workspace-aggregate analytics: totals + per-document ranking (`?from=&to=`) |
+| `GET` | `/workspaces/:wid/analytics` | JWT (member) | Workspace-aggregate analytics: totals, members vs share links, audience, by type, per-document ranking (`?from=&to=`) |
+| `POST` | `/internal/analytics/member-view-events` | JWT | Ingest a signed-in member's editor view events (`{ documentId, events }`); stored under a keyed pseudonym, dropped when the member opted out |
+| `GET` / `PUT` | `/analytics/record-views` | JWT | Read / set the caller's "Record my document views" setting (`{ recordViews }`) |
+| `GET` | `/workspaces/:wid/analytics/realtime` | JWT (member) | Who is in which document now, edited in the last 30 min, live share viewers (Postgres; no warehouse needed) |
+| `GET` | `/workspaces/:wid/analytics/content` | JWT (member) | Document counts, by type, created/edited in range, stale, most discussed in chat (`?from=&to=`) |
+| `GET` | `/workspaces/:wid/analytics/sharing` | JWT (owner) | Live share links: totals, by role, never/soon expiring, newest 100 |
+
+Member view pseudonyms are keyed by `ANALYTICS_PSEUDONYM_KEY`, falling back to
+`JWT_SECRET`; with neither, member views are not recorded. Rotating the key
+counts every member as a new unique viewer from then on. Non-members get 404
+on the workspace analytics routes. See
+[workspace-analytics-tabs.md](../../docs/design/workspace-analytics-tabs.md).
 
 #### Local smoke test
 

@@ -1,10 +1,12 @@
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
+import { isAuthExpiredError } from "@/api/auth";
 import {
   getWorkspaceAnalytics,
   type WorkspaceAnalytics,
 } from "@/api/workspaces";
+import { LoadErrorState } from "@/components/load-error-state";
 import { Loader } from "@/components/loader";
 import {
   Table,
@@ -15,6 +17,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { typeMeta } from "@/app/documents/document-type-meta";
+import { formatCount } from "./format";
 import { EmptyNote, RangeHeader, Section } from "./insight-parts";
 import { rangeForPreset, type RangePreset } from "./presets";
 import { Stat } from "./stat";
@@ -37,22 +40,34 @@ export function OverviewTab({
   preset: RangePreset;
   onPresetChange: (preset: RangePreset) => void;
 }) {
-  const { data, isLoading, error } = useQuery({
+  const { data, error, refetch, isFetching } = useQuery({
     queryKey: ["workspaces", workspaceParam, "analytics", preset],
-    queryFn: () => getWorkspaceAnalytics(workspaceParam, rangeForPreset(preset)),
+    queryFn: () =>
+      getWorkspaceAnalytics(workspaceParam, rangeForPreset(preset)),
     retry: false,
+    // A range change keeps the last range on screen, picker included, until
+    // the new one arrives.
+    placeholderData: keepPreviousData,
   });
 
-  if (isLoading) return <Loader />;
-  if (error) return <p>Couldn't load analytics.</p>;
-  if (!data) return null;
+  if (error && !data) {
+    if (isAuthExpiredError(error)) return null;
+    return (
+      <LoadErrorState
+        title="Couldn't load view analytics."
+        error={error}
+        onRetry={() => void refetch()}
+        isRetrying={isFetching}
+        noAccessMessage="This workspace doesn't exist, or you no longer have access to it."
+      />
+    );
+  }
+  if (!data) return <Loader />;
   if (!data.enabled) {
     return (
       <p className="text-muted-foreground">
-        View analytics is not enabled for this deployment. Start the local
-        stack with <code>docker compose --profile analytics up -d</code> and
-        set the <code>WAFFLEBASE_KAFKA_ADDRESSES</code> /{" "}
-        <code>WAFFLEBASE_STARROCKS_DSN</code> backend env vars.
+        View counts aren't set up on this server. Realtime, Content and Sharing
+        still work — your server admin can turn view counts on.
       </p>
     );
   }
@@ -72,10 +87,10 @@ export function OverviewTab({
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <Stat label="Total views" value={data.totalViews} />
         <Stat label="Unique visitors" value={data.uniqueVisitors} />
-        <Stat label="Member views" value={data.bySource?.members.views ?? 0} />
+        <Stat label="Member views" value={data.bySource?.members?.views ?? 0} />
         <Stat
           label="Share link views"
-          value={data.bySource?.shareLinks.views ?? 0}
+          value={data.bySource?.shareLinks?.views ?? 0}
         />
       </div>
 
@@ -114,12 +129,16 @@ function MostViewed({
             <TableBody>
               {data.byDocument.map((r) => (
                 <TableRow key={r.documentId}>
-                  <TableCell className="max-w-48 truncate sm:max-w-none">
-                    {r.title || r.documentId}
+                  <TableCell className="w-full max-w-0">
+                    <div className="truncate" title={r.title || "Untitled"}>
+                      {r.title || "Untitled"}
+                    </div>
                   </TableCell>
-                  <TableCell className="text-right">{r.views}</TableCell>
-                  <TableCell className="text-right">
-                    {r.uniqueVisitors}
+                  <TableCell className="text-right tabular-nums">
+                    {formatCount(r.views)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {formatCount(r.uniqueVisitors)}
                   </TableCell>
                   <TableCell className="text-right">
                     {/* The detail dashboard is manager-gated (workspace owner
@@ -129,6 +148,7 @@ function MostViewed({
                       <Link
                         className="text-primary hover:underline"
                         to={`/w/${workspaceParam}/analytics/${r.documentId}`}
+                        aria-label={`View analytics for ${r.title || "Untitled"}`}
                       >
                         Details
                       </Link>
@@ -146,7 +166,7 @@ function MostViewed({
 
 function ByDocType({ rows }: { rows: WorkspaceAnalytics["byDocType"] }) {
   return (
-    <Section title="By document type">
+    <Section title="By type">
       {rows.length === 0 ? (
         <EmptyNote>No views yet.</EmptyNote>
       ) : (
@@ -169,7 +189,9 @@ function ByDocType({ rows }: { rows: WorkspaceAnalytics["byDocType"] }) {
                         {label}
                       </span>
                     </TableCell>
-                    <TableCell className="text-right">{r.views}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatCount(r.views)}
+                    </TableCell>
                   </TableRow>
                 );
               })}
@@ -193,7 +215,9 @@ function Audience({
   return (
     <Section title="Audience">
       <div className="space-y-4 rounded-lg border p-4 text-sm">
-        <p className="text-muted-foreground">Share link views, by who opened them</p>
+        <p className="text-muted-foreground">
+          Share link views, by who opened them
+        </p>
         <dl className="grid grid-cols-2 gap-4">
           <div>
             <dt className="text-muted-foreground">Signed in</dt>

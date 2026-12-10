@@ -50,7 +50,7 @@ describe("RecordViewsMenuItem", () => {
     const el = await item();
     expect(el.getAttribute("aria-checked")).toBe("true");
     expect(el.textContent).toContain(
-      "Counted in workspace Analytics, never by name.",
+      "Adds your opens to workspace view counts. Your name is never shown.",
     );
   });
 

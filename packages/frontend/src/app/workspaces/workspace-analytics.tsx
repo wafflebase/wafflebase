@@ -2,9 +2,11 @@ import { useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 
-import { fetchMe } from "@/api/auth";
+import { fetchMe, isAuthExpiredError } from "@/api/auth";
+import { HttpError } from "@/api/http-error";
 import { fetchWorkspaces, type Workspace } from "@/api/workspaces";
 import { useWorkspaceMembersQuery } from "@/components/comments/use-workspace-members";
+import { LoadErrorState } from "@/components/load-error-state";
 import { Loader } from "@/components/loader";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ContentTab } from "@/app/analytics/content-tab";
@@ -35,9 +37,13 @@ export function WorkspaceAnalyticsPage() {
   const [preset, setPreset] = useState<RangePreset>(DEFAULT_PRESET);
 
   // The URL may carry the slug; Realtime's query key must use the id.
-  const { data: workspaces, isPending: workspacesPending } = useQuery<
-    Workspace[]
-  >({
+  const {
+    data: workspaces,
+    isPending: workspacesPending,
+    error: workspacesError,
+    refetch: refetchWorkspaces,
+    isFetching: workspacesFetching,
+  } = useQuery<Workspace[]>({
     queryKey: ["workspaces"],
     queryFn: fetchWorkspaces,
   });
@@ -75,11 +81,19 @@ export function WorkspaceAnalyticsPage() {
 
   if (!workspaceParam) return null;
   // Until the workspace list resolves the URL's slug to an id; a failed
-  // list, or a slug that never resolves, is an error, not a spinner.
+  // list, or a slug that never resolves, is an error, not a spinner. A list
+  // that loaded without this slug reads as a 404: no retry, the no-access
+  // message instead.
   const unresolved = workspacesPending ? (
     <Loader />
-  ) : (
-    <p>Couldn't load analytics.</p>
+  ) : isAuthExpiredError(workspacesError) ? null : (
+    <LoadErrorState
+      title="Couldn't find this workspace."
+      error={workspacesError ?? new HttpError("Workspace not found", 404)}
+      onRetry={() => void refetchWorkspaces()}
+      isRetrying={workspacesFetching}
+      noAccessMessage="This workspace doesn't exist, or you no longer have access to it."
+    />
   );
 
   return (

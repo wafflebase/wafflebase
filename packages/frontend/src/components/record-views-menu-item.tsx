@@ -20,7 +20,10 @@ export function RecordViewsMenuItem() {
   const record = useRecordViews();
   const toggle = useMutation({
     mutationFn: (next: boolean) => setRecordViews(next),
-    onMutate: (next) => {
+    onMutate: async (next) => {
+      // An in-flight read of the setting must not land on top of the
+      // optimistic value.
+      await queryClient.cancelQueries({ queryKey: RECORD_VIEWS_KEY });
       const previous = queryClient.getQueryData<boolean | null>(
         RECORD_VIEWS_KEY,
       );
@@ -50,7 +53,7 @@ export function RecordViewsMenuItem() {
       <span className="grid gap-0.5">
         <span>Record my document views</span>
         <span className="text-xs text-muted-foreground">
-          Counted in workspace Analytics, never by name.
+          Adds your opens to workspace view counts. Your name is never shown.
         </span>
       </span>
     </DropdownMenuCheckboxItem>

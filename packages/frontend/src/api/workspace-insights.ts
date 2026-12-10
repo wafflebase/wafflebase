@@ -12,6 +12,15 @@ import { seg } from "./url";
 const base = (workspaceId: string) =>
   `${import.meta.env.VITE_BACKEND_API_URL}/workspaces/${seg(workspaceId)}/analytics`;
 
+/*
+ * How many rows the server returns at most. They mirror the backend's caps
+ * (`RECENTLY_EDITED_LIMIT` and `STALE_LIMIT` in
+ * packages/backend/src/analytics/workspace-insights.service.ts) so a full
+ * list can say it is cut off; change them together.
+ */
+export const RECENTLY_EDITED_LIMIT = 20;
+export const STALE_LIMIT = 20;
+
 /** A document as these endpoints list it. */
 export interface InsightDocument {
   id: string;

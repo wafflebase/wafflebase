@@ -12,7 +12,11 @@ import type { MetricSeriesPoint } from "@/api/analytics";
  * Dates are treated as UTC calendar days (matching the UTC-bucketed warehouse).
  */
 export function densifyDaily(points: MetricSeriesPoint[]): MetricSeriesPoint[] {
-  return densifyDailyWith(points, (date) => ({ date, value: 0 }));
+  // Fresh points, so the chart never holds the query cache's own objects.
+  return densifyDailyWith(
+    points.map(({ date, value }) => ({ date, value })),
+    (date) => ({ date, value: 0 }),
+  );
 }
 
 /**

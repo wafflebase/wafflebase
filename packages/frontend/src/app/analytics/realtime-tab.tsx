@@ -1,15 +1,17 @@
 import { useMemo, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { IconUsers } from "@tabler/icons-react";
 
+import { isAuthExpiredError } from "@/api/auth";
 import { fetchFolders } from "@/api/folders";
 import {
   getWorkspaceRealtime,
+  RECENTLY_EDITED_LIMIT,
   workspaceRealtimeKey,
   type InsightDocument,
 } from "@/api/workspace-insights";
 import { AvatarStack, type AvatarStackUser } from "@/components/avatar-stack";
 import { useWorkspaceMembersQuery } from "@/components/comments/use-workspace-members";
+import { LoadErrorState } from "@/components/load-error-state";
 import { Loader } from "@/components/loader";
 import {
   Tooltip,
@@ -17,10 +19,9 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { formatRelativeTime } from "@/app/documents/document-list-utils";
-import { ListEmptyState } from "@/app/documents/list-empty-state";
 import type { Folder } from "@/types/documents";
 import { folderLabel } from "./folder-label";
-import { DocumentLink, EmptyNote, Section } from "./insight-parts";
+import { DocumentLink, EmptyNote, ListNote, Section } from "./insight-parts";
 import { Stat } from "./stat";
 
 /** How often the tab re-reads while it is on screen. */
@@ -35,7 +36,7 @@ const REALTIME_POLL_MS = 20_000;
  * invalidations find this query.
  */
 export function RealtimeTab({ workspaceId }: { workspaceId: string }) {
-  const { data, isLoading, error } = useQuery({
+  const { data, error, refetch, isFetching } = useQuery({
     queryKey: workspaceRealtimeKey(workspaceId),
     queryFn: () => getWorkspaceRealtime(workspaceId),
     refetchInterval: REALTIME_POLL_MS,
@@ -52,9 +53,21 @@ export function RealtimeTab({ workspaceId }: { workspaceId: string }) {
     [members],
   );
 
-  if (isLoading) return <Loader />;
-  if (error) return <p>Couldn't load realtime activity.</p>;
-  if (!data) return null;
+  // A failed poll keeps the last snapshot on screen (with a note below);
+  // only a first load that fails replaces the tab.
+  if (error && !data) {
+    if (isAuthExpiredError(error)) return null;
+    return (
+      <LoadErrorState
+        title="Couldn't load who's online."
+        error={error}
+        onRetry={() => void refetch()}
+        isRetrying={isFetching}
+        noAccessMessage="This workspace doesn't exist, or you no longer have access to it."
+      />
+    );
+  }
+  if (!data) return <Loader />;
 
   const inDocument = new Set(data.documents.flatMap((d) => d.userIds)).size;
 
@@ -71,23 +84,17 @@ export function RealtimeTab({ workspaceId }: { workspaceId: string }) {
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <Stat label="Others online" value={data.othersOnline} />
+        <Stat label="Online now" value={data.othersOnline} />
         <Stat label="In a document" value={inDocument} />
-        <Stat label="Elsewhere" value={data.othersElsewhere} />
+        <Stat label="Online, not in a document" value={data.othersElsewhere} />
         {data.shareViewersNow !== null && (
-          <Stat label="Share viewers now" value={data.shareViewersNow} />
+          <Stat label="Share link viewers" value={data.shareViewersNow} />
         )}
       </div>
 
       <Section title="In documents now">
         {data.documents.length === 0 ? (
-          <div className="rounded-md border border-dashed">
-            <ListEmptyState
-              icon={IconUsers}
-              title="No one else is in a document right now."
-              className="py-6"
-            />
-          </div>
+          <EmptyNote>No one else has a document open right now.</EmptyNote>
         ) : (
           <ul className="divide-y rounded-md border">
             {data.documents.map((doc) => (
@@ -106,26 +113,39 @@ export function RealtimeTab({ workspaceId }: { workspaceId: string }) {
         {data.recentlyEdited.length === 0 ? (
           <EmptyNote>Nothing was edited in the last 30 minutes.</EmptyNote>
         ) : (
-          <ul className="divide-y rounded-md border">
-            {data.recentlyEdited.map((doc) => (
-              <DocumentRow
-                key={doc.id}
-                doc={doc}
-                folders={folders}
-                aside={
-                  <span className="shrink-0 text-sm text-muted-foreground">
-                    {formatRelativeTime(doc.updatedAt)}
-                  </span>
-                }
-              />
-            ))}
-          </ul>
+          <>
+            <ul className="divide-y rounded-md border">
+              {data.recentlyEdited.map((doc) => (
+                <DocumentRow
+                  key={doc.id}
+                  doc={doc}
+                  folders={folders}
+                  aside={
+                    <span className="shrink-0 text-sm text-muted-foreground">
+                      {formatRelativeTime(doc.updatedAt)}
+                    </span>
+                  }
+                />
+              ))}
+            </ul>
+            {data.recentlyEdited.length >= RECENTLY_EDITED_LIMIT && (
+              <ListNote>
+                Showing the {RECENTLY_EDITED_LIMIT} most recent.
+              </ListNote>
+            )}
+          </>
         )}
       </Section>
 
-      <p className="text-xs text-muted-foreground">
-        Updates every 20 seconds. You are not counted.
-      </p>
+      <div className="space-y-1 text-xs text-muted-foreground">
+        <p>Updates every 20 seconds. You are not counted.</p>
+        {error && (
+          <p role="status">
+            Couldn't refresh. Showing data from{" "}
+            {formatRelativeTime(data.generatedAt)}.
+          </p>
+        )}
+      </div>
     </div>
   );
 }

@@ -1,6 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
-import { getWorkspaceContent } from "@/api/workspace-insights";
+import { isAuthExpiredError } from "@/api/auth";
+import { getWorkspaceContent, STALE_LIMIT } from "@/api/workspace-insights";
+import { LoadErrorState } from "@/components/load-error-state";
 import { Loader } from "@/components/loader";
 import {
   Table,
@@ -12,7 +14,7 @@ import {
 } from "@/components/ui/table";
 import { formatRelativeTime } from "@/app/documents/document-list-utils";
 import { typeMeta } from "@/app/documents/document-type-meta";
-import { formatBytes } from "./format";
+import { formatBytes, formatCount } from "./format";
 import { DocumentLink, EmptyNote, RangeHeader, Section } from "./insight-parts";
 import { rangeForPreset, type RangePreset } from "./presets";
 import { Stat } from "./stat";
@@ -32,15 +34,28 @@ export function ContentTab({
   preset: RangePreset;
   onPresetChange: (preset: RangePreset) => void;
 }) {
-  const { data, isLoading, error } = useQuery({
+  const { data, error, refetch, isFetching } = useQuery({
     queryKey: ["workspaces", workspaceId, "analytics", "content", preset],
     queryFn: () => getWorkspaceContent(workspaceId, rangeForPreset(preset)),
     retry: false,
+    // A range change keeps the last range on screen, picker included, until
+    // the new one arrives.
+    placeholderData: keepPreviousData,
   });
 
-  if (isLoading) return <Loader />;
-  if (error) return <p>Couldn't load content analytics.</p>;
-  if (!data) return null;
+  if (error && !data) {
+    if (isAuthExpiredError(error)) return null;
+    return (
+      <LoadErrorState
+        title="Couldn't load content analytics."
+        error={error}
+        onRetry={() => void refetch()}
+        isRetrying={isFetching}
+        noAccessMessage="This workspace doesn't exist, or you no longer have access to it."
+      />
+    );
+  }
+  if (!data) return <Loader />;
 
   return (
     <div className="space-y-6">
@@ -51,10 +66,10 @@ export function ContentTab({
       />
 
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <Stat label="Total documents" value={data.totalDocuments} />
-        <Stat label="Created" value={data.createdInRange} />
-        <Stat label="Edited" value={data.editedInRange} />
-        <Stat label="Storage" value={formatBytes(data.storageBytes)} />
+        <Stat label="All documents" value={data.totalDocuments} />
+        <Stat label="Created in range" value={data.createdInRange} />
+        <Stat label="Edited in range" value={data.editedInRange} />
+        <Stat label="Storage used" value={formatBytes(data.storageBytes)} />
       </div>
 
       <Section title="Created per day">
@@ -89,7 +104,9 @@ export function ContentTab({
                             {label}
                           </span>
                         </TableCell>
-                        <TableCell className="text-right">{r.count}</TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {formatCount(r.count)}
+                        </TableCell>
                       </TableRow>
                     );
                   })}
@@ -120,7 +137,10 @@ export function ContentTab({
         </Section>
       </div>
 
-      <Section title="Not edited in 90 days">
+      <Section
+        title="Longest without an edit"
+        description={`Not edited in the last 90 days, oldest first. Up to ${STALE_LIMIT} shown.`}
+      >
         {data.stale.length === 0 ? (
           <EmptyNote>Every document was edited in the last 90 days.</EmptyNote>
         ) : (

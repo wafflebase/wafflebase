@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -18,6 +24,8 @@ import {
   getWorkspaceContent,
   getWorkspaceRealtime,
   getWorkspaceSharing,
+  RECENTLY_EDITED_LIMIT,
+  workspaceRealtimeKey,
   type WorkspaceRealtime,
 } from "@/api/workspace-insights";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -192,7 +200,7 @@ function renderPage(
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <TooltipProvider>
         <MemoryRouter initialEntries={[path]}>
@@ -211,6 +219,7 @@ function renderPage(
       </TooltipProvider>
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 
 /** The `<tr>` / `<li>` holding the given document, anchored by its title. */
@@ -226,7 +235,7 @@ describe("WorkspaceAnalytics tabs", () => {
   it("opens Overview by default and the tab named in ?tab", async () => {
     renderPage("/w/acme/analytics?tab=content");
     expect(
-      await screen.findByText("Total documents", undefined, { timeout: 3000 }),
+      await screen.findByText("All documents", undefined, { timeout: 3000 }),
     ).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Content" }).dataset.state).toBe(
       "active",
@@ -263,12 +272,25 @@ describe("WorkspaceAnalytics tabs", () => {
 
   // react-query leaves `data` undefined on error as well as while pending,
   // so keying on it would spin forever.
-  it("shows an error, not a spinner, when the workspace list fails", async () => {
+  it("shows an error with a retry, not a spinner, when the workspace list fails", async () => {
     renderPage("/w/acme/analytics?tab=realtime", {
       failing: ["workspaces", "me"],
     });
-    expect(await screen.findByText("Couldn't load analytics.")).toBeTruthy();
+    expect(
+      await screen.findByText("Couldn't find this workspace."),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     expect(getWorkspaceRealtime).not.toHaveBeenCalled();
+  });
+
+  it("says the workspace is gone when the slug matches none of the caller's", async () => {
+    renderPage("/w/elsewhere/analytics?tab=realtime");
+    expect(
+      await screen.findByText(
+        "This workspace doesn't exist, or you no longer have access to it.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("drops a Sharing link to Overview when the caller can't be loaded", async () => {
@@ -288,11 +310,25 @@ describe("WorkspaceAnalytics Overview", () => {
     renderPage();
     await screen.findByText("Mine");
 
-    const mine = within(row("Mine")).getByRole("link", { name: "Details" });
+    const mine = within(row("Mine")).getByRole("link", {
+      name: "View analytics for Mine",
+    });
     expect(mine.getAttribute("href")).toBe("/w/acme/analytics/d1");
+    expect(within(row("Theirs")).queryByRole("link")).toBeNull();
+  });
+
+  it("names an untitled document Untitled, not by its id", async () => {
+    renderPage("/w/acme/analytics", {
+      overview: {
+        ...OVERVIEW,
+        byDocument: [{ ...OVERVIEW.byDocument[0], title: "" }],
+      },
+    });
+    expect(await screen.findByText("Untitled")).toBeTruthy();
+    expect(screen.queryByText("d1")).toBeNull();
     expect(
-      within(row("Theirs")).queryByRole("link", { name: "Details" }),
-    ).toBeNull();
+      screen.getByRole("link", { name: "View analytics for Untitled" }),
+    ).toBeTruthy();
   });
 
   it("splits views by source, type and audience", async () => {
@@ -316,10 +352,10 @@ describe("WorkspaceAnalytics Overview", () => {
     renderPage("/w/acme/analytics", {
       overview: { ...OVERVIEW, enabled: false },
     });
-    expect(await screen.findByText(/not enabled/i)).toBeTruthy();
+    expect(await screen.findByText(/aren't set up on this server/)).toBeTruthy();
     await user.click(screen.getByRole("tab", { name: "Content" }));
-    expect(await screen.findByText("Total documents")).toBeTruthy();
-    expect(screen.queryByText(/not enabled/i)).toBeNull();
+    expect(await screen.findByText("All documents")).toBeTruthy();
+    expect(screen.queryByText(/aren't set up on this server/)).toBeNull();
   });
 });
 
@@ -359,7 +395,7 @@ describe("WorkspaceAnalytics Realtime", () => {
       "4",
     );
     // No warehouse: no share-viewer tile rather than a zero.
-    expect(screen.queryByText("Share viewers now")).toBeNull();
+    expect(screen.queryByText("Share link viewers")).toBeNull();
     // The server leaves the viewer out; nothing here adds them back.
     expect(screen.queryByText("me")).toBeNull();
   });
@@ -380,10 +416,58 @@ describe("WorkspaceAnalytics Realtime", () => {
       },
     });
     expect(
-      await screen.findByText("No one else is in a document right now."),
+      await screen.findByText("No one else has a document open right now."),
     ).toBeTruthy();
     expect(
-      screen.getByText("Share viewers now").previousSibling?.textContent,
+      screen.getByText("Share link viewers").previousSibling?.textContent,
     ).toBe("2");
+  });
+
+  it("keeps the last snapshot on screen when a refresh fails", async () => {
+    const { client } = renderPage("/w/acme/analytics?tab=realtime", {
+      realtime: {
+        ...REALTIME,
+        generatedAt: new Date(Date.now() - 2 * 60_000).toISOString(),
+      },
+    });
+    await screen.findByText("Roadmap");
+
+    vi.mocked(getWorkspaceRealtime).mockRejectedValue(new Error("down"));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: workspaceRealtimeKey("ws-1") });
+    });
+
+    expect(
+      await screen.findByText("Couldn't refresh. Showing data from 2 minutes ago."),
+    ).toBeTruthy();
+    expect(screen.getByText("Roadmap")).toBeTruthy();
+    expect(screen.queryByText("Couldn't load who's online.")).toBeNull();
+  });
+
+  it("replaces the tab with a retry when the first load fails", async () => {
+    renderPage("/w/acme/analytics?tab=realtime");
+    vi.mocked(getWorkspaceRealtime).mockRejectedValue(new Error("down"));
+    expect(
+      await screen.findByText("Couldn't load who's online."),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("says when the recently edited list is at the server's cap", async () => {
+    renderPage("/w/acme/analytics?tab=realtime", {
+      realtime: {
+        ...REALTIME,
+        recentlyEdited: Array.from({ length: RECENTLY_EDITED_LIMIT }, (_, i) => ({
+          id: `e${i}`,
+          type: "doc",
+          title: `Edited ${i}`,
+          folderId: null,
+          updatedAt: new Date(Date.now() - i * 60_000).toISOString(),
+        })),
+      },
+    });
+    expect(
+      await screen.findByText("Showing the 20 most recent."),
+    ).toBeTruthy();
   });
 });

@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
+
+import { HttpError } from "@/api/http-error";
 
 import {
   getWorkspaceContent,
@@ -48,13 +50,19 @@ function renderTab(data: WorkspaceContent = content()) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const tree = (preset: "30" | "90") => (
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <ContentTab workspaceId="ws-1" preset="30" onPresetChange={() => {}} />
+        <ContentTab
+          workspaceId="ws-1"
+          preset={preset}
+          onPresetChange={() => {}}
+        />
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(tree("30"));
+  return { ...view, setPreset: (p: "30" | "90") => view.rerender(tree(p)) };
 }
 
 /** The `<tr>` / `<li>` holding the given text. */
@@ -74,17 +82,24 @@ describe("ContentTab", () => {
 
   it("shows the totals with storage in readable units", async () => {
     renderTab();
-    await screen.findByText("Total documents");
+    await screen.findByText("All documents");
 
-    expect(stat("Total documents")).toBe("15");
-    expect(stat("Created")).toBe("4");
-    expect(stat("Edited")).toBe("6");
-    expect(stat("Storage")).toBe("2.0 KB");
+    expect(stat("All documents")).toBe("15");
+    expect(stat("Created in range")).toBe("4");
+    expect(stat("Edited in range")).toBe("6");
+    // A pre-formatted string passes through Stat unchanged.
+    expect(stat("Storage used")).toBe("2.0 KB");
+  });
+
+  it("formats large counts with the locale's group separators", async () => {
+    renderTab({ ...content(), totalDocuments: 12345 });
+    await screen.findByText("All documents");
+    expect(stat("All documents")).toBe(new Intl.NumberFormat().format(12345));
   });
 
   it("lists documents by type", async () => {
     renderTab();
-    await screen.findByText("Total documents");
+    await screen.findByText("All documents");
 
     expect(within(row("Sheets")).getByText("12")).toBeTruthy();
     expect(within(row("Docs")).getByText("3")).toBeTruthy();
@@ -107,6 +122,15 @@ describe("ContentTab", () => {
   it("lists stale documents with how long ago they were edited", async () => {
     renderTab();
     await screen.findByText("Old minutes");
+
+    expect(
+      screen.getByRole("heading", { name: "Longest without an edit" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Not edited in the last 90 days, oldest first. Up to 20 shown.",
+      ),
+    ).toBeTruthy();
 
     const stale = row("Old minutes", "li");
     expect(
@@ -134,5 +158,61 @@ describe("ContentTab", () => {
     expect(
       screen.getByText("No documents created in this range."),
     ).toBeTruthy();
+  });
+
+  it("keeps the range picker and last data on screen while a new range loads", async () => {
+    const { setPreset } = renderTab();
+    await screen.findByText("Old minutes");
+
+    // The next range never answers, so the tab stays in its loading state.
+    vi.mocked(getWorkspaceContent).mockReturnValue(new Promise(() => {}));
+    setPreset("90");
+
+    await waitFor(() => expect(getWorkspaceContent).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("combobox", { name: "Date range" })).toBeTruthy();
+    expect(screen.getByText("Old minutes")).toBeTruthy();
+  });
+
+  it("offers a retry when the first load fails", async () => {
+    vi.mocked(getWorkspaceContent).mockRejectedValue(new Error("down"));
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ContentTab workspaceId="ws-1" preset="30" onPresetChange={() => {}} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(
+      await screen.findByText("Couldn't load content analytics."),
+    ).toBeTruthy();
+
+    vi.mocked(getWorkspaceContent).mockResolvedValue(content());
+    screen.getByRole("button", { name: "Try again" }).click();
+    expect(await screen.findByText("All documents")).toBeTruthy();
+  });
+
+  it("says the workspace is gone instead of offering a retry on a 404", async () => {
+    vi.mocked(getWorkspaceContent).mockRejectedValue(
+      new HttpError("Not found", 404),
+    );
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ContentTab workspaceId="ws-1" preset="30" onPresetChange={() => {}} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(
+      await screen.findByText(
+        "This workspace doesn't exist, or you no longer have access to it.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 });

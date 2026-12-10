@@ -19,7 +19,14 @@ export class AnalyticsProducerService implements OnModuleDestroy {
   private readonly memberSecret: string;
 
   constructor(private readonly config: ConfigService) {
-    this.memberSecret = this.config.get<string>('JWT_SECRET') ?? '';
+    // Its own key when set, so rotating JWT_SECRET (which signs sessions)
+    // does not re-key every member's pseudonym; JWT_SECRET otherwise, so a
+    // deployment needs no new setting. Rotating either one starts members
+    // over as new unique viewers.
+    this.memberSecret =
+      this.config.get<string>('ANALYTICS_PSEUDONYM_KEY') ||
+      this.config.get<string>('JWT_SECRET') ||
+      '';
     this.topic =
       this.config.get<string>('WAFFLEBASE_KAFKA_TOPIC') ??
       'wafflebase-view-events';

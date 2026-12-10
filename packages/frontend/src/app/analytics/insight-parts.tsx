@@ -13,17 +13,24 @@ import type { RangePreset } from "./presets";
  * link.
  */
 
-/** A titled block of a tab. */
+/** A titled block of a tab, with an optional muted line under the title. */
 export function Section({
   title,
+  description,
   children,
 }: {
   title: string;
+  description?: string;
   children: ReactNode;
 }) {
   return (
     <section className="min-w-0 space-y-3">
-      <h2 className="text-lg font-semibold">{title}</h2>
+      <div className="space-y-1">
+        <h2 className="text-lg font-semibold">{title}</h2>
+        {description && (
+          <p className="text-sm text-muted-foreground">{description}</p>
+        )}
+      </div>
       {children}
     </section>
   );
@@ -47,6 +54,11 @@ export function RangeHeader({
   );
 }
 
+/** A muted line under a list, e.g. saying the list is capped. */
+export function ListNote({ children }: { children: ReactNode }) {
+  return <p className="text-xs text-muted-foreground">{children}</p>;
+}
+
 /** The dashboards' empty note. */
 export function EmptyNote({ children }: { children: ReactNode }) {
   return (
@@ -62,10 +74,10 @@ export function DocumentLink({
 }: {
   doc: { id: string; type: string; title: string };
 }) {
-  const { Icon, color, label } = typeMeta(doc.type);
+  const { Icon, color } = typeMeta(doc.type);
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <Icon className={`size-4 shrink-0 ${color}`} aria-label={label} />
+      <Icon className={`size-4 shrink-0 ${color}`} aria-hidden="true" />
       <Link
         to={getDocumentPath({ id: doc.id, type: doc.type as DocumentType })}
         className="truncate hover:underline"

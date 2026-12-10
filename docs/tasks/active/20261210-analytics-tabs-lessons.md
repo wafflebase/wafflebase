@@ -25,3 +25,19 @@
   bot filter, visitorId off the member wire, record-views fetched only on
   document routes, stale comments. Deferred: opt-in default (product
   call), broad `["workspaces"]` invalidations, 403 on legacy Overview.
+- Round 2: blocked by correctness (Content's window compared `<= to` on a
+  UTC-midnight bound, dropping today → whole UTC days, `< to + 1 day`, as
+  the warehouse does; test fails without it). Minors fixed: record-views
+  PUT 500 on a gone account → 404, per-user throttle on member ingest,
+  `ANALYTICS_PSEUDONYM_KEY` separate from `JWT_SECRET`, README routes,
+  traversal registry, one sender per session, partial-response guard,
+  fresh densified points. Deferred: placement SQL living in analytics
+  rather than ChatPresenceService, duplicated byte/folder helpers (chunk
+  budget), the realtime key inlined in the chat stream (keeps the
+  always-loaded module off the analytics client).
+- Impeccable harden + clarify (findings by a subagent, fixes applied):
+  stale data kept on a failed refetch, `keepPreviousData` so the range
+  picker survives a change, `LoadErrorState` with retry, no developer
+  setup steps on Overview, notes where lists are capped, locale numbers,
+  clearer Realtime/Content labels, accessible Details links. Phone width
+  was not checked in a browser (window would not resize).

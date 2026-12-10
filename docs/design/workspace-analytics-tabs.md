@@ -58,11 +58,12 @@ do, unless the member turned "Record my document views" off.
 - **Aggregate only for member views, under a pseudonym.** A member row
   stores no user id (`user_id = ''`). Its `visitor_id` is a keyed
   pseudonym — `m:` + the first 32 hex chars of
-  HMAC-SHA256(`JWT_SECRET`, `analytics-member:<userId>`) — stable per
-  person so unique viewers count people, but not reversible or
-  recomputable without the server's secret. No endpoint returns per-user
-  view data. With `JWT_SECRET` unset, no member event is recorded rather
-  than hashing with an empty key.
+  HMAC-SHA256(key, `analytics-member:<userId>`), where key is
+  `ANALYTICS_PSEUDONYM_KEY` or, unset, `JWT_SECRET` — stable per person so
+  unique viewers count people, but not reversible or recomputable without
+  the server's secret. Rotating the key starts every member over as a new
+  unique viewer. No endpoint returns per-user view data. With neither key
+  set, no member event is recorded rather than hashing with an empty key.
 - **Opt-out.** `User.analyticsRecordViews` (default `true`), toggled from
   the account menu beside "Show which document I'm in". Off: the client
   sends no member events and the server drops any a stale tab still
@@ -106,9 +107,11 @@ body (text/plain JSON): { documentId: string, events: ViewEventInput[] }   // 1.
 - Producer disabled → `{ok:true}` before any lookup (same as share ingest).
 - Document must be live and the caller a member of its workspace, else 404.
 - `User.analyticsRecordViews = false` → `{ok:true}`, nothing produced.
-- `JWT_SECRET` unset → `{ok:true}`, nothing produced.
+- No pseudonym key (`ANALYTICS_PSEUDONYM_KEY`, else `JWT_SECRET`) →
+  `{ok:true}`, nothing produced.
+- Throttled per user (120 per minute), not only per IP.
 - Server-derived fields: `share_link_id = ''`, `role = 'member'`,
-  `user_id = ''`, `visitor_id = memberVisitorId(userId, JWT_SECRET)` (the
+  `user_id = ''`, `visitor_id = memberVisitorId(userId, key)` (the
   keyed pseudonym of § Privacy; unique viewers count people, not
   browsers), `doc_type`, `user_agent`, `timestamp`. Client supplies
   `sessionId`, `eventType`, `target`; a `visitorId` is neither sent nor

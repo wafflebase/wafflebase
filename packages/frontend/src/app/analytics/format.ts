@@ -1,5 +1,12 @@
 /** Shared formatting helpers for the analytics dashboards. */
 
+const COUNT_FORMAT = new Intl.NumberFormat();
+
+/** A count with the viewer's locale's group separators: `12,345`. */
+export function formatCount(n: number): string {
+  return COUNT_FORMAT.format(n);
+}
+
 /**
  * Format a dwell duration (seconds) as `2m 03s`, or `43s` under a minute.
  * Negative/NaN inputs clamp to `0s`.

@@ -45,6 +45,13 @@ interface PlacementRow {
  * The Postgres-backed Analytics tabs (`docs/design/workspace-analytics-tabs.md`).
  * Callers gate on membership; every method takes a resolved workspace id.
  */
+/** Midnight UTC of the day `d` falls on. */
+function utcDayStart(d: Date): Date {
+  return new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()),
+  );
+}
+
 @Injectable()
 export class WorkspaceInsightsService {
   private readonly logger = new Logger(WorkspaceInsightsService.name);
@@ -147,7 +154,9 @@ export class WorkspaceInsightsService {
   }
 
   /**
-   * What the workspace holds and how it moves within `[from, to]`. Live
+   * What the workspace holds and how it moves within the whole UTC days
+   * `from` through `to` — the warehouse's window, so `to`'s own day ("today"
+   * in the default range) counts. Live
    * documents only. `mostDiscussed` counts links posted in public channels
    * — archived ones included, since the discussion did happen in the
    * window — and never private channels or DMs, whose existence a member
@@ -158,6 +167,8 @@ export class WorkspaceInsightsService {
     from: Date,
     to: Date,
   ): Promise<WorkspaceContent> {
+    const lo = utcDayStart(from);
+    const hi = new Date(utcDayStart(to).getTime() + DAY_MS);
     const live = { workspaceId, ...LIVE_DOCUMENT };
     const staleBefore = new Date(Date.now() - STALE_AFTER_MS);
     const [
@@ -184,11 +195,11 @@ export class WorkspaceInsightsService {
           count(*)::int AS value
         FROM "Document" d
         WHERE d."workspaceId" = ${workspaceId} AND d."deletedAt" IS NULL
-          AND d."createdAt" >= ${from} AND d."createdAt" <= ${to}
+          AND d."createdAt" >= ${lo} AND d."createdAt" < ${hi}
         GROUP BY 1
         ORDER BY 1`,
       this.prisma.document.count({
-        where: { ...live, updatedAt: { gte: from, lte: to } },
+        where: { ...live, updatedAt: { gte: lo, lt: hi } },
       }),
       this.prisma.document.findMany({
         where: { ...live, updatedAt: { lt: staleBefore } },
@@ -210,7 +221,7 @@ export class WorkspaceInsightsService {
           AND m."deletedAt" IS NULL
           AND d."workspaceId" = ${workspaceId}
           AND d."deletedAt" IS NULL
-          AND r."createdAt" >= ${from} AND r."createdAt" <= ${to}
+          AND r."createdAt" >= ${lo} AND r."createdAt" < ${hi}
         GROUP BY d.id, d.type, d.title
         ORDER BY mentions DESC, d.title, d.id
         LIMIT ${MOST_DISCUSSED_LIMIT}`,

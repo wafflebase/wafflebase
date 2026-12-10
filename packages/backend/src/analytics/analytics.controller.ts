@@ -56,6 +56,9 @@ const MAX_EVENTS_PER_BATCH = 50;
 
 /** Same budget as "Show which document I'm in": a settings toggle. */
 const SETTING_THROTTLE = { default: { ttl: 60_000, limit: 60 } };
+// Per member, not per IP: a tab beats once per 30 s, so this covers many open
+// documents and fast navigation while capping forged views from one account.
+const MEMBER_INGEST_THROTTLE = { default: { ttl: 60_000, limit: 120 } };
 
 /**
  * Beacons are sent as text/plain — a CORS-safelisted content type — so
@@ -212,7 +215,8 @@ export class AnalyticsController {
    * JWT_SECRET to key it, nothing is recorded.
    */
   @Post('internal/analytics/member-view-events')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, UserThrottlerGuard)
+  @Throttle(MEMBER_INGEST_THROTTLE)
   async ingestMember(
     @Body() rawBody: MemberIngestBody | string,
     @Req() req: Request,
@@ -301,12 +305,14 @@ export class AnalyticsController {
       throw new BadRequestException('recordViews must be a boolean');
     }
     const userId = Number((req as unknown as { user: { id: number } }).user.id);
-    const user = await this.prisma.user.update({
+    // updateMany, not update: a token outliving its deleted account would
+    // make update throw P2025, a 500, where the row is simply gone.
+    const { count } = await this.prisma.user.updateMany({
       where: { id: userId },
       data: { analyticsRecordViews: body.recordViews },
-      select: { analyticsRecordViews: true },
     });
-    return { recordViews: user.analyticsRecordViews };
+    if (count === 0) throw new NotFoundException('User not found');
+    return { recordViews: body.recordViews };
   }
 
   /** Whether the analytics dashboards have a warehouse to read from. The
