@@ -96,6 +96,10 @@ These work on a selected chart or image.
 |---|---|
 | Find | `⌘+F` / `Ctrl+F` |
 | Show or hide the comments panel | `⌘+Option+Shift+M` / `Ctrl+Alt+Shift+M` |
+| Zoom in | `⌘+=` / `Ctrl+=` |
+| Zoom out | `⌘+-` / `Ctrl+-` |
+| Reset the zoom to 100% | `⌘+0` / `Ctrl+0` |
+| Zoom at the pointer | Hold `⌘` / `Ctrl` and scroll or pinch |
 | Show keyboard shortcuts | `⌘+/` / `Ctrl+/` |
 
 ## Known limitations

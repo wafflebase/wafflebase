@@ -122,6 +122,10 @@ To indent a plain paragraph, use `⌘+]` / `Ctrl+]`.
 | Close the find bar | `Escape` |
 | Insert comment on the selection | `⌘+Option+M` / `Ctrl+Alt+M` |
 | Show or hide the comments panel | `⌘+Option+Shift+M` / `Ctrl+Alt+Shift+M` |
+| Zoom in | `⌘+=` / `Ctrl+=` |
+| Zoom out | `⌘+-` / `Ctrl+-` |
+| Reset the zoom to 100% (**Fit width** on a phone) | `⌘+0` / `Ctrl+0` |
+| Zoom at the pointer | Hold `⌘` / `Ctrl` and scroll or pinch |
 | Show keyboard shortcuts | `⌘+/` / `Ctrl+/` |
 
 ## In a view-only document
@@ -132,6 +136,7 @@ When you can only view a document, for example through a viewer share link, thes
 - `⌘+A` / `Ctrl+A` to select all, and `⌘+C` / `Ctrl+C` to copy
 - `⌘+F` / `Ctrl+F` to find (there is no replace)
 - `⌘+/` / `Ctrl+/` to show the shortcut list
+- `⌘+=`, `⌘+-`, and `⌘+0` / `Ctrl+=`, `Ctrl+-`, and `Ctrl+0` to zoom
 - `⌘+Option+Shift+M` / `Ctrl+Alt+Shift+M` to show or hide comments, which you can read but not reply to
 
 ## Related

@@ -15,6 +15,7 @@ const CATEGORY_ORDER: ReadonlyArray<ShortcutCategory> = [
   "Z-order",
   "Format",
   "Present",
+  "View",
   "Help",
 ];
 

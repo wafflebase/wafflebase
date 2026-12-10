@@ -27,6 +27,7 @@ export type ShortcutCategory =
   | 'Nudge'
   | 'Format'
   | 'Present'
+  | 'View'
   | 'Help'
   | 'Drag';
 
@@ -78,6 +79,12 @@ export const SHORTCUTS: ReadonlyArray<ShortcutEntry> = [
   // Present --------------------------------------------------------------
   { category: 'Present', keys: ['Mod+Enter'],       description: 'Start presentation from the current slide' },
   { category: 'Present', keys: ['Mod+Shift+Enter'], description: 'Start presentation from the first slide' },
+
+  // View -----------------------------------------------------------------
+  // Bound by the frontend zoom kit (`useZoomShortcuts`), not keyboard.ts.
+  { category: 'View', keys: ['Mod+='], description: 'Zoom in' },
+  { category: 'View', keys: ['Mod+-'], description: 'Zoom out' },
+  { category: 'View', keys: ['Mod+0'], description: 'Zoom to fit' },
 
   // History --------------------------------------------------------------
   { category: 'Help', keys: ['Mod+Z'],          description: 'Undo' },

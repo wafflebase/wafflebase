@@ -32,13 +32,13 @@ Click the board's title in the header to rename it. Changes save automatically.
 
 - **Pan**: scroll or swipe with two fingers on a trackpad. Hold `Shift` and scroll to pan sideways. To pan by dragging, hold `Space` and drag, drag with the middle mouse button, or pick the **Hand** tool (`H`) in the dock.
 - **Zoom**: hold `⌘` / `Ctrl` and scroll, or pinch on a trackpad. The point under the pointer stays in place.
-- **Zoom to a level**: open **Zoom ▾** in the top toolbar and pick **Fit**, 10%, 25%, 50%, 100%, 200%, 400%, or 800%. **Fit** frames everything on the board. Zoom ranges from 10% to 800%.
+- **Zoom to a level**: open **Zoom ▾** in the top toolbar and pick **Zoom in**, **Zoom out**, **Fit**, or 10%, 25%, 50%, 67%, 75%, 90%, 100%, 125%, 150%, 200%, 300%, 400%, or 800%. **Fit** frames everything on the board. Zoom ranges from 10% to 800%.
 - **Use the minimap**: the minimap in the bottom-right corner shows the whole board. Drag inside it to move to another area. Click **Map** to hide or show it.
 - **Jump to a section**: click **Sections** in the top toolbar and pick a section.
 - **Frame everything**: right-click empty canvas and select **Fit to content**, or press `Shift+1`.
 - **Find text**: press `⌘+F` / `Ctrl+F`, type, and press `Enter` for the next match or `Shift+Enter` for the previous one. Find searches sticky notes, shapes, text boxes, and connector labels.
 
-A board opens framed on its content. For every zoom and navigation key, see [Keyboard shortcuts](/board/keyboard-shortcuts#navigation).
+A board opens framed on its content. Press `⌘+0` / `Ctrl+0` to return to that view. For every zoom and navigation key, see [Keyboard shortcuts](/board/keyboard-shortcuts#navigation).
 
 ### Change the grid
 

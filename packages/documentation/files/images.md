@@ -23,10 +23,12 @@ Open the image from your documents list. A spinner shows while it loads, then th
 
 Use the zoom bar at the bottom of the viewer:
 
-- Click the plus magnifier (**Zoom in**) or the minus magnifier (**Zoom out**). Each click changes the zoom by 25%.
-- The percentage between the buttons shows the current zoom, from 25% to 500%.
+- Click the plus magnifier (**Zoom in**) or the minus magnifier (**Zoom out**) to step through 10%, 25%, 50%, 67%, 75%, 90%, 100%, 125%, 150%, 200%, 300%, 400%, and 800%.
+- The label between the buttons shows the current zoom. It reads **Fit** while the image is fitted to the window. Click it to switch between **Fit** and 100%, the image's actual size.
 
-Opening another image starts again at 100%.
+You can also press `⌘+=` / `Ctrl+=` or `⌘+-` / `Ctrl+-`, hold `⌘` / `Ctrl` and scroll, or pinch on a trackpad or touch screen. Press `⌘+0` / `Ctrl+0` to fit the image again.
+
+Each image opens fitted to the window, or at the zoom you last used for it on this device.
 
 ## Page through a folder
 
@@ -56,7 +58,7 @@ A share link shows one image. The person who opens it can zoom and download it w
 
 ## On a phone
 
-The image fits the screen, and the zoom bar and arrows work the same. Tap the arrows to page through the folder. See [Use Wafflebase on a phone](/start/phone).
+The image fits the screen, and the zoom bar and arrows work the same. Pinch with two fingers to zoom. Tap the arrows to page through the folder. See [Use Wafflebase on a phone](/start/phone).
 
 ## Known limitations
 

@@ -17,6 +17,11 @@ describe('sheets shortcuts catalog', () => {
     }
   });
 
+  it('lists the zoom chords the frontend zoom kit binds', () => {
+    const view = SHORTCUTS.filter((s) => s.category === 'View').flatMap((s) => s.keys);
+    expect(view).toEqual(['Mod+=', 'Mod+-', 'Mod+0']);
+  });
+
   it('renders a literal Ctrl as the control key on macOS', () => {
     expect(formatCombo('Ctrl+Space', true)).toBe('⌃Space');
     expect(formatCombo('Ctrl+Space', false)).toBe('Ctrl+Space');

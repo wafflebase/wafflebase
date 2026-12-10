@@ -50,6 +50,10 @@ To learn the basics in one sitting, follow [Build a budget](/sheets/build-a-budg
 - [Connect a database](/sheets/connect-a-database): run a SQL query into a tab
 - [Lakehouse tables](/sheets/lakehouse): read an Iceberg or Delta table into a tab
 
+## Zoom
+
+Hold `⌘` / `Ctrl` and scroll, or pinch on a trackpad, to zoom at the pointer. You can also press `⌘+=` / `Ctrl+=` or `⌘+-` / `Ctrl+-` to zoom in or out, and `⌘+0` / `Ctrl+0` to return to 100%. Zoom ranges from 50% to 200%, and the level shows briefly while it changes. Wafflebase remembers your zoom for each sheet on this device.
+
 ## On a phone
 
 You can view and edit a sheet on a phone. Double-tap a cell to edit it in a panel at the bottom of the screen, pinch to zoom, and touch and hold a cell for its menu. Tools that don't fit the toolbar, such as number formats, borders, and charts, are in the ⋮ (**More formatting options**) menu. See [Use Wafflebase on a phone](/start/phone).

@@ -27,6 +27,7 @@ export type ShortcutCategory =
   | 'Find'
   | 'Comments'
   | 'History'
+  | 'View'
   | 'Help';
 
 export interface ShortcutEntry {
@@ -88,6 +89,12 @@ export const SHORTCUTS: ReadonlyArray<ShortcutEntry> = [
   // History ------------------------------------------------------------
   { category: 'History', keys: ['Mod+Z'],               description: 'Undo' },
   { category: 'History', keys: ['Mod+Shift+Z', 'Mod+Y'], description: 'Redo' },
+
+  // View ---------------------------------------------------------------
+  // Bound by the frontend zoom kit (`useZoomShortcuts`), not text-editor.ts.
+  { category: 'View', keys: ['Mod+='],                  description: 'Zoom in' },
+  { category: 'View', keys: ['Mod+-'],                  description: 'Zoom out' },
+  { category: 'View', keys: ['Mod+0'],                  description: 'Reset zoom (100%; Fit width on a phone)' },
 
   // Help ---------------------------------------------------------------
   { category: 'Help', keys: ['Mod+/'],                  description: 'Show keyboard shortcuts' },

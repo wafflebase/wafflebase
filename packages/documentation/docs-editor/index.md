@@ -48,6 +48,10 @@ New to the editor? Follow [Write a project proposal](/docs-editor/write-a-propos
 - [Version history](/collaborate/version-history): see and restore earlier versions
 - [Import and export](/files/import-export): open a Word file, or download as Word (.docx), PDF (.pdf), Markdown (.md), or Plain text (.txt) from the **Export** (download icon) menu in the header
 
+## Zoom
+
+Click the zoom menu in the toolbar (it shows the current level, such as **100%**) and pick **Zoom in**, **Zoom out**, **Fit width**, or a level from 50% to 300%. **Fit width** sizes the page to the window. You can also press `⌘+=` / `Ctrl+=` or `⌘+-` / `Ctrl+-`, hold `⌘` / `Ctrl` and scroll, or pinch on a trackpad or touch screen. Press `⌘+0` / `Ctrl+0` to return to 100%, or to **Fit width** on a phone. Wafflebase remembers your zoom for each doc on this device.
+
 ## On a phone
 
 You can write and format on a phone. The toolbar keeps undo, redo, **Format painter**, bold, italic, underline, colors, and **Clear formatting**; on a narrow screen, swipe the toolbar sideways to reach the colors and **Clear formatting**. Everything else is in the ⋮ menu at the right end of the toolbar (**More formatting options**), which stays in view. Comments, version history, and export move to the header's **More** menu. The ruler is hidden, and find, replace, and keyboard shortcuts need a hardware keyboard. See [Use Wafflebase on a phone](/start/phone).
