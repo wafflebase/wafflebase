@@ -19,7 +19,7 @@ const MAC_FILE = "Wafflebase_universal.dmg";
 
 /** The one visitor told something the rows below do not already say. */
 const ANDROID_NOTE =
-  "There is no Android app yet. Wafflebase works in your phone's browser.";
+  "There is no app for this phone yet. Wafflebase works in its browser.";
 
 const ROW = "flex flex-wrap text-left items-center gap-x-6 gap-y-3 py-5";
 const ROW_TITLE = "text-[17px] font-semibold text-[color:var(--wb-ink)]";

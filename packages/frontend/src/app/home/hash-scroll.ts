@@ -1,6 +1,13 @@
 import { scrollBehavior } from "@/lib/scroll-behavior";
 
 /**
+ * Fragments that outlived their section. `#desktop` named the macOS-only
+ * section before it became the Apps section (`#apps`); links to it are
+ * already out in the world, so it still lands there.
+ */
+const HASH_ALIASES: Record<string, string> = { desktop: "apps" };
+
+/**
  * Scroll to the element a `/#<id>` link names, if it is on this page.
  *
  * The marketing nav and footer link `/#features` as a router `Link` rather
@@ -23,17 +30,10 @@ import { scrollBehavior } from "@/lib/scroll-behavior";
  * freshly-mounted landing page measures every section at y=0 and nothing
  * moves.
  */
-/**
- * Fragments that outlived their section. `#desktop` named the macOS-only
- * section before it became the Apps section (`#apps`); links to it are
- * already out in the world, so it still lands there.
- */
-const HASH_ALIASES: Record<string, string> = { desktop: "apps" };
-
 export function scrollToHashTarget(id: string) {
   // Own keys only: the fragment is untrusted, and `#constructor` must not
   // resolve through Object.prototype.
-  const target = Object.hasOwn(HASH_ALIASES, id) ? HASH_ALIASES[id] : id;
+  const target = Object.prototype.hasOwnProperty.call(HASH_ALIASES, id) ? HASH_ALIASES[id] : id;
   requestAnimationFrame(() => {
     document.getElementById(target)?.scrollIntoView({ behavior: scrollBehavior() });
   });

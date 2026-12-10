@@ -102,8 +102,15 @@ export function ChatSection() {
   useEffect(() => {
     const el = scrollers.current[active];
     if (!el) return;
-    el.scrollLeft = el.scrollWidth;
-    const measure = () => setPans(el.scrollWidth > el.clientWidth);
+    // Re-measured on resize too: a frame that becomes pannable (rotating to
+    // portrait, narrowing a window) also opens at the conversation.
+    let wasPanning = false;
+    const measure = () => {
+      const panning = el.scrollWidth > el.clientWidth;
+      if (panning && !wasPanning) el.scrollLeft = el.scrollWidth;
+      wasPanning = panning;
+      setPans(panning);
+    };
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);

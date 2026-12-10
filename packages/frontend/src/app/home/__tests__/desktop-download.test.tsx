@@ -131,7 +131,7 @@ describe("AppsSection", () => {
   function appStore() {
     return screen.getByRole("link", { name: "Download on the App Store" });
   }
-  const ANDROID_NOTE = /no Android app yet/;
+  const ANDROID_NOTE = /no app for this phone yet/;
 
   it("fills the macOS download on a Mac, App Store beside it", () => {
     stubNavigator({ userAgent: MAC_UA, platform: "MacIntel" });
@@ -314,5 +314,13 @@ describe("the old #desktop fragment", () => {
     scrollToHashTarget("desktop");
     await new Promise((resolve) => requestAnimationFrame(resolve));
     expect(scroll).toHaveBeenCalled();
+  });
+
+  it("does not resolve inherited keys such as #constructor", async () => {
+    const getById = vi.spyOn(document, "getElementById");
+    scrollToHashTarget("constructor");
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(getById).toHaveBeenCalledWith("constructor");
+    getById.mockRestore();
   });
 });
