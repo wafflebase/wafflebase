@@ -42,6 +42,7 @@ import {
 import { uploadImageFile } from "@/app/spreadsheet/image-upload";
 import { NotesView } from "./notes-view";
 import { NotesToolbar } from "./notes-toolbar";
+import { useNotesZoom } from "./notes-zoom";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useRightPanels } from "@/components/use-right-panels";
 import { usePanelsDocked } from "@/lib/breakpoints";
@@ -103,6 +104,8 @@ function NotesLayout({ documentId }: { documentId: string }) {
   // Participants' cursors in the preview. On unless the reader turns them off
   // — see `readShowCursors` for why this one defaults the other way.
   const [showCursors, setShowCursors] = useState<boolean>(readShowCursors);
+  // Text zoom, per viewer and per note (never written to the document).
+  const zoomController = useNotesZoom(documentId);
   const isMobile = useIsMobile();
   // Split needs the width that docks a side panel: below `dock` (768px) the
   // 256px sidebar leaves a 640–767px viewport two ~200px panes.
@@ -358,6 +361,7 @@ function NotesLayout({ documentId }: { documentId: string }) {
               showCursors={showCursors}
               onShowCursorsChange={handleShowCursorsChange}
               editor={editor}
+              zoomController={zoomController}
             />
           </EditingChrome>
           <div className="flex flex-1 min-h-0 overflow-hidden">
@@ -385,6 +389,7 @@ function NotesLayout({ documentId }: { documentId: string }) {
                 onEditorReady={setEditor}
                 uploadImage={handleUploadImage}
                 documentId={documentId}
+                zoomController={zoomController}
               />
             </PreviewSurface>
             {historyOpen && currentUser && (

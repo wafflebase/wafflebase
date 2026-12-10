@@ -32,6 +32,9 @@
  */
 .note-preview {
   @apply prose prose-sm max-w-none;
+  /* Text zoom (`setZoom` in packages/notes `editor.ts`): prose sizes every
+     element in `em`, so scaling the root scales the whole note. */
+  font-size: calc(0.875rem * var(--note-zoom, 1));
 }
 .dark .note-preview {
   @apply prose-invert;
@@ -43,6 +46,7 @@
  */
 .note-preview.note-preview-reading {
   @apply prose-base;
+  font-size: calc(1rem * var(--note-zoom, 1));
 }
 
 @theme inline {

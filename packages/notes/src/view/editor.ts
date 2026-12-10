@@ -26,6 +26,7 @@ import {
 import { noteCodeLanguage } from './code-languages.js';
 import {
   NOTE_SOURCE_SURFACE,
+  noteEditorFontSize,
   noteEditorTheme,
   noteMarkdownTags,
 } from './theme.js';
@@ -203,6 +204,16 @@ export interface NoteEditorAPI {
   /** Whether the preview's participant cursors are shown. */
   getShowCursors(): boolean;
   /**
+   * Scale the note's text: the source font (14px × `zoom`) and the rendered
+   * preview's type together, so either pane, or both, reads at the level the
+   * host's zoom control shows. A font size rather than a transform, so text
+   * re-wraps to the pane. Ignores anything but a finite positive number;
+   * clamping to a range is the host's business.
+   */
+  setZoom(zoom: number): void;
+  /** The current text zoom (1 = 100%). */
+  getZoom(): number;
+  /**
    * Scroll the preview to the block a peer's caret sits in ("follow the
    * presenter"). False when the preview is not on screen, or that peer has no
    * position in it.
@@ -311,7 +322,13 @@ export interface NoteEditorOptions {
    * and the markers are what let the audience see where anyone is.
    */
   showCursors?: boolean;
+  /** Text zoom to mount at (see `setZoom`). Defaults to 1. */
+  zoom?: number;
 }
+
+/** A zoom `setZoom` accepts. */
+const isZoom = (z: number | undefined): z is number =>
+  typeof z === 'number' && Number.isFinite(z) && z > 0;
 
 export function initialize(
   container: HTMLElement,
@@ -456,6 +473,15 @@ export function initialize(
   const blameGutterCompartment = new Compartment();
   const blameTrackerCompartment = new Compartment();
   let showAuthors = options.showAuthors ?? false;
+  // Text zoom: the source font in its own compartment (so a level change
+  // keeps the view state, as a theme switch does) and the preview's type
+  // through `--note-zoom`, which the host stylesheet multiplies into the
+  // preview's font size.
+  const zoomCompartment = new Compartment();
+  let zoom = isZoom(options.zoom) ? options.zoom : 1;
+  const applyPreviewZoom = () =>
+    preview.el.style.setProperty('--note-zoom', String(zoom));
+  applyPreviewZoom();
 
   // Undo/redo live in the store (Yorkie `doc.history`), not in CodeMirror, so
   // that undo reverts only this client's ops and leaves a peer's concurrent
@@ -577,6 +603,7 @@ export function initialize(
     // `[ ]` at the start of a line becomes a task item as the user types.
     noteCheckboxInput,
     themeCompartment.of(themeExt(mode)),
+    zoomCompartment.of(noteEditorFontSize(zoom)),
     EditorView.lineWrapping,
     // `EditorView.editable` only drops `contenteditable`, so it stops typing
     // and nothing else: a command, a toolbar call, or any other programmatic
@@ -834,6 +861,15 @@ export function initialize(
       cursors.setEnabled(show);
     },
     getShowCursors: () => showCursors,
+    setZoom: (next: number) => {
+      if (!isZoom(next) || next === zoom) return;
+      zoom = next;
+      view.dispatch({
+        effects: zoomCompartment.reconfigure(noteEditorFontSize(zoom)),
+      });
+      applyPreviewZoom();
+    },
+    getZoom: () => zoom,
     followPeer: (clientID: string) => {
       // Nothing to scroll to while the preview is not on screen.
       if (currentViewMode === 'edit') return false;
