@@ -3,7 +3,10 @@ import type { ReactNode } from "react";
 import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { useDocumentsPath } from "@/app/files/use-documents-path";
+import {
+  useDocumentListPath,
+  useDocumentsPath,
+} from "@/app/files/use-documents-path";
 import { fetchWorkspaces } from "@/api/workspaces";
 
 vi.mock("@/api/workspaces", () => ({ fetchWorkspaces: vi.fn() }));
@@ -28,7 +31,7 @@ describe("useDocumentsPath", () => {
   it("returns the document's own workspace list", async () => {
     vi.mocked(fetchWorkspaces).mockResolvedValue(workspaces);
     const { result } = renderHook(() => useDocumentsPath("w2"), { wrapper });
-    await waitFor(() => expect(result.current).toBe("/w/second"));
+    await waitFor(() => expect(result.current).toBe("/w/second/documents"));
   });
 
   it("falls back to the first workspace for an unknown workspace", async () => {
@@ -36,7 +39,7 @@ describe("useDocumentsPath", () => {
     const { result } = renderHook(() => useDocumentsPath(undefined), {
       wrapper,
     });
-    await waitFor(() => expect(result.current).toBe("/w/first"));
+    await waitFor(() => expect(result.current).toBe("/w/first/documents"));
   });
 
   it("falls back to the workspace-less list when there are none", async () => {
@@ -54,7 +57,7 @@ describe("useDocumentsPath", () => {
     const { result } = renderHook(() => useDocumentsPath("w2", "f1"), {
       wrapper,
     });
-    await waitFor(() => expect(result.current).toBe("/w/second?folder=f1"));
+    await waitFor(() => expect(result.current).toBe("/w/second/documents?folder=f1"));
   });
 
   it("treats a null folder as the workspace root", async () => {
@@ -62,7 +65,7 @@ describe("useDocumentsPath", () => {
     const { result } = renderHook(() => useDocumentsPath("w2", null), {
       wrapper,
     });
-    await waitFor(() => expect(result.current).toBe("/w/second"));
+    await waitFor(() => expect(result.current).toBe("/w/second/documents"));
   });
 
   // Folder ids are scoped to one workspace's tree, so carrying one into the
@@ -73,7 +76,7 @@ describe("useDocumentsPath", () => {
     const { result } = renderHook(() => useDocumentsPath("gone", "f1"), {
       wrapper,
     });
-    await waitFor(() => expect(result.current).toBe("/w/first"));
+    await waitFor(() => expect(result.current).toBe("/w/first/documents"));
   });
 
   // An empty list and a list that has not arrived are otherwise the same
@@ -96,7 +99,32 @@ describe("useDocumentsPath", () => {
       wrapper,
     });
     await waitFor(() =>
-      expect(result.current).toBe("/w/second?folder=a%26b%3Dc"),
+      expect(result.current).toBe("/w/second/documents?folder=a%26b%3Dc"),
+    );
+  });
+});
+
+describe("useDocumentListPath", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  // A cold deep link: the workspace list often lands before the document,
+  // and resolving then would name the first workspace's root — the wrong
+  // list for a document in another workspace or a folder.
+  it("names no list until the document itself has loaded", async () => {
+    vi.mocked(fetchWorkspaces).mockResolvedValue(workspaces);
+    const { result, rerender } = renderHook(
+      ({ doc }: { doc?: { workspaceId?: string; folderId?: string | null } }) =>
+        useDocumentListPath(doc),
+      { wrapper, initialProps: {} },
+    );
+    await waitFor(() => expect(fetchWorkspaces).toHaveBeenCalled());
+    // Give the settled workspace query a render to (wrongly) show through.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(result.current).toBeNull();
+
+    rerender({ doc: { workspaceId: "w2", folderId: "f1" } });
+    await waitFor(() =>
+      expect(result.current).toBe("/w/second/documents?folder=f1"),
     );
   });
 });

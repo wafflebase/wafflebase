@@ -1,11 +1,25 @@
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "react-router-dom";
-import { fetchWorkspaceDocuments } from "@/api/workspaces";
+import {
+  fetchWorkspaceDocuments,
+  fetchWorkspaces,
+  type Workspace,
+} from "@/api/workspaces";
+import { writeLastSection } from "@/app/workspaces/last-section";
 import { fetchFolders } from "@/api/folders";
 import { isAuthExpiredError } from "@/api/auth";
 import { Document, Folder } from "@/types/documents";
 import { DocumentList } from "@/app/documents/document-list";
+import {
+  openFolder,
+  readSearchParams,
+  setQuery,
+  setScope,
+  type ParamsEdit,
+} from "@/app/documents/search-params";
 import { Skeleton } from "@/components/ui/skeleton";
+import { LoadErrorState } from "@/components/load-error-state";
 
 /**
  * Renders the workspace-scoped documents page.
@@ -13,7 +27,30 @@ import { Skeleton } from "@/components/ui/skeleton";
 export default function WorkspaceDocuments() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
-  const folderId = searchParams.get("folder");
+  const {
+    folderId,
+    query: searchQuery,
+    scope: searchScope,
+  } = readSearchParams(searchParams);
+  // The edits are pure: `replace` is read off this render's params, the
+  // new params are built from the latest ones.
+  const applyParams = (edit: (params: URLSearchParams) => ParamsEdit) =>
+    setSearchParams((prev) => edit(prev).next, {
+      replace: edit(searchParams).replace,
+    });
+
+  // The workspace home sends the person back here next time. The memory is
+  // keyed by id, and the URL may carry the slug.
+  const { data: workspaces } = useQuery<Workspace[]>({
+    queryKey: ["workspaces"],
+    queryFn: fetchWorkspaces,
+  });
+  const resolvedId = workspaces?.find(
+    (w) => w.slug === workspaceId || w.id === workspaceId,
+  )?.id;
+  useEffect(() => {
+    if (resolvedId) writeLastSection(resolvedId, "documents");
+  }, [resolvedId]);
 
   const { data: folders = [] } = useQuery<Array<Folder>>({
     queryKey: ["workspaces", workspaceId, "folders"],
@@ -26,6 +63,8 @@ export default function WorkspaceDocuments() {
     isLoading,
     isError,
     error,
+    refetch,
+    isFetching,
   } = useQuery<Array<Document>>({
     queryKey: ["workspaces", workspaceId, "documents", folderId ?? "root"],
     queryFn: () => fetchWorkspaceDocuments(workspaceId!, folderId),
@@ -59,10 +98,13 @@ export default function WorkspaceDocuments() {
       return null;
     }
     return (
-      <div className="flex flex-col items-center justify-center h-64">
-        <p className="text-destructive text-lg">Failed to load documents.</p>
-        <p className="text-sm text-muted-foreground">Please try again later.</p>
-      </div>
+      <LoadErrorState
+        title="Couldn't load documents."
+        error={error}
+        onRetry={() => void refetch()}
+        isRetrying={isFetching}
+        noAccessMessage="This workspace doesn't exist, or you no longer have access to it."
+      />
     );
   }
 
@@ -74,18 +116,16 @@ export default function WorkspaceDocuments() {
         folders={folders}
         folderId={folderId}
         onNavigateFolder={(id) =>
-          setSearchParams(
-            (prev) => {
-              // Merge rather than replace so any unrelated future query param
-              // on this route survives folder navigation.
-              const next = new URLSearchParams(prev);
-              if (id) next.set("folder", id);
-              else next.delete("folder");
-              return next;
-            },
-            { replace: false },
-          )
+          // From the breadcrumb, a folder row or a result's location.
+          applyParams((params) => openFolder(params, id))
         }
+        search={{
+          query: searchQuery,
+          onQueryChange: (q) => applyParams((params) => setQuery(params, q)),
+          scope: searchScope,
+          onScopeChange: (scope) =>
+            applyParams((params) => setScope(params, scope)),
+        }}
       />
     </div>
   );

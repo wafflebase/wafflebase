@@ -1,7 +1,7 @@
 {
   "name": "@wafflebase/board",
   "private": true,
-  "version": "0.6.14",
+  "version": "0.6.23",
   "license": "Apache-2.0",
   "description": "Infinite canvas engine for Wafflebase",
   "type": "module",
@@ -10,6 +10,12 @@
   "types": "dist/index.d.ts",
   "exports": {
     ".": {
+      "node": {
+        "types": "./dist/node.d.ts",
+        "import": "./dist/node.js",
+        "require": "./dist/node.cjs",
+        "default": "./dist/node.js"
+      },
       "types": "./dist/index.d.ts",
       "import": "./dist/wafflebase-board.es.js",
       "require": "./dist/wafflebase-board.cjs",

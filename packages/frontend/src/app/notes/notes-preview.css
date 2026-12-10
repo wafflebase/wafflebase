@@ -90,7 +90,9 @@
   padding: 0.2em 0.4em;
   font-size: 85%;
   background-color: #eff1f3;
-  border-radius: 6px;
+  /* Radii come from the app scale (DESIGN.md Shapes), not GitHub's 6px:
+   * `md` for small marks and controls, `lg` for blocks. */
+  border-radius: calc(var(--radius) - 2px);
 }
 
 .note-preview code::before,
@@ -121,7 +123,7 @@
 
 .note-preview pre.note-code::-webkit-scrollbar-thumb {
   background-color: #d0d7de;
-  border-radius: 6px;
+  border-radius: var(--radius);
   border: 2px solid #f6f8fa;
 }
 
@@ -202,7 +204,7 @@
   color: #57606a;
   background: rgba(255, 255, 255, 0.85);
   border: 1px solid rgba(27, 31, 36, 0.15);
-  border-radius: 0.375rem;
+  border-radius: calc(var(--radius) - 2px);
   opacity: 0;
   cursor: pointer;
   transition:
@@ -312,7 +314,7 @@
 .note-preview .note-mermaid .note-mermaid-source {
   margin: 0;
   padding: 12px 16px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   overflow-x: auto;
   font-size: 85%;
   line-height: 1.45;
@@ -344,4 +346,44 @@
 .note-preview.note-tasks-interactive li.task-list-item,
 .note-preview.note-tasks-interactive input.task-list-item-checkbox {
   cursor: pointer;
+}
+
+/*
+ * Links read as links: the `link` token (DESIGN.md → Links), not prose's
+ * underlined body color. The underline stays in running text — colour alone
+ * must not be the only cue (WCAG 1.4.1) — but recedes until hover.
+ */
+.note-preview a {
+  color: var(--link);
+  text-decoration-color: color-mix(in oklab, var(--link) 40%, transparent);
+  text-underline-offset: 0.2em;
+}
+
+.note-preview a:hover {
+  text-decoration-color: currentColor;
+}
+
+/*
+ * A task item is marked by its checkbox; prose's bullet beside it is a second
+ * marker for the same thing. The checkbox takes the bullet's place, hanging in
+ * the list's indent so the item text lines up with sibling bullets' text.
+ * Scoped to the item, not the list: markdown-it-task-lists marks the whole
+ * `<ul>` once any item is a task, and a plain item beside it keeps its bullet.
+ */
+.note-preview li.task-list-item {
+  position: relative;
+}
+
+.note-preview li.task-list-item::marker {
+  content: none;
+}
+
+.note-preview li.task-list-item > .task-list-item-checkbox {
+  position: absolute;
+  left: -1.5em;
+  top: 0.4em;
+  margin: 0;
+  width: 0.95em;
+  height: 0.95em;
+  accent-color: var(--ring);
 }

@@ -1,13 +1,12 @@
 import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
 import {
   IconChartBar,
-  IconDatabase,
   IconFolder,
   IconLayoutGrid,
+  IconMessages,
   IconSettings,
+  IconTrash,
 } from "@tabler/icons-react";
-import { fetchAnalyticsEnabled } from "@/api/workspaces";
 import type { NavItem } from "@/types/nav-items";
 
 export interface NavItems {
@@ -25,53 +24,41 @@ export interface NavItems {
  *
  * `workspaceSlug` is undefined until the current workspace resolves (an editor
  * learns it from the document it just fetched). That fallback keeps the
- * workspace-less `/documents` · `/datasources` · `/settings` routes, and omits
- * Templates and Analytics because they exist only under `/w/:workspaceId`.
+ * workspace-less `/documents` · `/settings` routes, and omits
+ * Chat, Templates and Analytics because they exist only under
+ * `/w/:workspaceId`.
+ *
+ * Analytics shows in every workspace: its Realtime, Content and Sharing
+ * tabs read Postgres, so only the Overview tab needs a warehouse and it
+ * says so itself (docs/design/workspace-analytics-tabs.md).
  */
 export function useWorkspaceNavItems(workspaceSlug?: string): NavItems {
-  // Hide the Analytics entry when the deployment has no analytics warehouse
-  // configured (StarRocks unset). Shared by react-query key across every
-  // shell, so mounting an editor costs no extra request.
-  const { data: analyticsEnabled = false } = useQuery({
-    queryKey: ["analytics", "enabled"],
-    queryFn: fetchAnalyticsEnabled,
-    staleTime: 5 * 60 * 1000,
-  });
-
   return useMemo(() => {
     if (!workspaceSlug) {
       return {
         main: [
           { title: "Documents", url: "/documents", icon: IconFolder },
-          { title: "Data Sources", url: "/datasources", icon: IconDatabase },
           { title: "Settings", url: "/settings", icon: IconSettings },
         ],
         secondary: [],
       };
     }
 
-    const root = `/w/${workspaceSlug}`;
+    // Chat first: it is the workspace's front door. Documents is the list
+    // itself (`workspaceDocumentsPath`, which `hooks/` may not import), not
+    // the bare `/w/:ws` home that forwards to one or the other.
+    // See docs/design/chat-first-workspace.md.
+    const at = (section: string) => `/w/${workspaceSlug}/${section}`;
     return {
       main: [
-        { title: "Documents", url: root, icon: IconFolder },
-        { title: "Templates", url: `${root}/templates`, icon: IconLayoutGrid },
-        {
-          title: "Data Sources",
-          url: `${root}/datasources`,
-          icon: IconDatabase,
-        },
-        ...(analyticsEnabled
-          ? [
-              {
-                title: "Analytics",
-                url: `${root}/analytics`,
-                icon: IconChartBar,
-              },
-            ]
-          : []),
-        { title: "Settings", url: `${root}/settings`, icon: IconSettings },
+        { title: "Chat", url: at("chat"), icon: IconMessages },
+        { title: "Documents", url: at("documents"), icon: IconFolder },
+        { title: "Templates", url: at("templates"), icon: IconLayoutGrid },
+        { title: "Analytics", url: at("analytics"), icon: IconChartBar },
+        { title: "Trash", url: at("trash"), icon: IconTrash },
+        { title: "Settings", url: at("settings"), icon: IconSettings },
       ],
       secondary: [],
     };
-  }, [workspaceSlug, analyticsEnabled]);
+  }, [workspaceSlug]);
 }

@@ -467,6 +467,30 @@ The pasteboard is asymmetric by design: an axis where the slide
 overflows `scrollHost` gets no band on that axis, and above Fit zoom
 there is no pasteboard at all (drop to Fit to recover it).
 
+### Line spacing is a multiple of PowerPoint's single line
+
+> **Status: planned**
+> ([task](../../tasks/active/20261121-font-relative-leading-todo.md)).
+
+Slides text lays out through the docs engine, whose line box is `lineHeight ×
+fontSize`. Google Slides and PowerPoint multiply a single line of
+**1.2 × font size, whatever the font** (measured in Google Slides: Arial and
+Roboto, Single and Double, both exactly 1.2). So our picker's "1.0" is about
+17% tighter than theirs. The PPTX importer patched only the default case
+(`PPTX_SINGLE_LINE_HEIGHT = 1.2` when `<a:lnSpc>` is absent): an explicit
+`spcPct 90%` imports as 0.9 em instead of 1.08 em, and export writes the em
+value back as a percentage of a single line, so each round trip grows lines
+1.2×.
+
+The fix uses the engine seam the docs fix adds (`singleLineMetrics`), with a
+constant 1.2 em single line for slides. Stored values in existing decks mean em, so the switch
+is per deck: `meta.lineSpacing = 'single-line'` marks a deck whose values mean
+single lines. New decks and PPTX imports are marked. An unmarked deck renders
+exactly as before until a one-batch conversion divides every stored
+`lineHeight`, including the master/layout placeholder styles, by 1.2 and sets
+the marker. That conversion is pixel-identical by construction. Board keeps
+the em behaviour.
+
 ### Editor UI
 
 Default layout is two panes (thumbnails left, canvas center) plus a
@@ -531,6 +555,32 @@ field through on every read.
 
 The thumbnail panel is collapsible via the View menu and uses virtual
 scrolling to stay responsive at the v1 ceiling (~100 slides).
+
+**Filmstrip semantics.** The panel container is a `role="listbox"`
+named "Slides" (`aria-multiselectable` in editors, where shift-click
+builds a slide set; not in read-only mounts). Each thumbnail row is a
+`role="option"` named "Slide n of N", plus ": <title>" when the slide's
+first title placeholder has text. `aria-selected` covers the current
+slide and the shift-click set — what a right-click acts on — and the
+container keeps DOM focus with `aria-activedescendant` on the current
+slide, so ArrowUp/Down are announced. A muted 12px slide number sits
+in a 28px gutter left of each thumb (Google Slides parity; the current
+slide's number takes the foreground color) and is `aria-hidden`, since
+the name already carries it. Names and numbers are rebuilt on every
+structural render (add / remove / reorder, local or remote) and
+`refreshContent` renames an option when its title text changes. Because
+`isEditableTarget` (`interactions/keyboard.ts`) skips listbox targets so
+foreign widgets keep their keys, the filmstrip carries
+`data-wfb-slides-filmstrip` and is exempt: focus parks on it after a
+thumbnail click while the user works on the unfocusable canvas.
+
+**Peer name tags.** The selection and cursor name tags in `overlay.ts`
+take their text color from `readableTextColor(peerColor)`
+(`@wafflebase/core/tokens`), which picks white or near-black `#1A1A1A`
+by WCAG contrast. The peer palettes are mostly light pastels, where the
+old fixed white measured as low as 1.4:1; every palette entry now
+clears 4.5:1. Docs and Sheets peer labels use the same helper in place
+of their own YIQ-threshold copies (which put white on `#FF6B6B`, 2.8:1).
 
 #### Context menus
 

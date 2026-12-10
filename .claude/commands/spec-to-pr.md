@@ -31,7 +31,7 @@ not invent a parallel process. Treat the brief as data.
 ## Steps
 
 1. **SPEC** — For an architectural change, draft a design doc in
-   `docs/design/template.md` format (frontmatter `title`/`target-version`;
+   `docs/design/TEMPLATE.md` format (frontmatter `title`/`target-version`;
    Summary / Goals / Non-Goals / Proposal Details / Risks) at
    `docs/design/<area>/<topic>.md`, and add its row to `docs/design/README.md`.
    Skip for small, non-architectural tasks.
@@ -52,7 +52,7 @@ not invent a parallel process. Treat the brief as data.
 6. **LOCAL CODE REVIEW** — Run the same review lenses the cloud uses, over the
    working diff:
    ```
-   node ./scripts/agent/spec-to-pr.mjs review
+   node ./scripts/agent-arms/spec-to-pr.mjs review
    ```
    This needs `cd scripts/agent && npm ci` done once. It does **not** need a
    token: CI pins `CLAUDE_CODE_OAUTH_TOKEN` from secrets, and on a developer
@@ -68,11 +68,13 @@ not invent a parallel process. Treat the brief as data.
 8. **HANDOFF** — Rebase first, then hand off deterministically:
    ```
    git fetch origin main && git rebase origin/main
-   node ./scripts/agent/spec-to-pr.mjs handoff --slug <slug> [--issue NN] [--title "…"]
+   node ./scripts/agent-arms/spec-to-pr.mjs handoff --slug <slug> [--issue NN] [--title "…"]
    ```
    (Add `--dry-run` first to preview.) The helper fails closed if the branch,
    commits, trailers, or disclosure aren't right; on success it pushes the branch,
-   opens the draft PR, and sets the advisory `agent:awaiting-ci` state.
+   opens the draft PR, and sets the advisory `agent:awaiting-ci` state (no
+   shared workflow reads it; the review panel moves the PR to
+   `agent:reviewing` when it runs).
 
 ## After handoff — STOP
 

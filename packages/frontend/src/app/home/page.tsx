@@ -5,12 +5,17 @@ import { NavBar } from "./nav-bar";
 import { HeroSection } from "./hero-section";
 import { DemoSection } from "./demo-section";
 import { FeaturesSection } from "./features-section";
+import { ChatSection } from "./chat-section";
 import { UseCasesSection } from "./use-cases-section";
 import { InteropSection } from "./interop-section";
 import { WhySection } from "./why-section";
 import { DeveloperSection } from "./developer-section";
+import { AppsSection } from "./apps-section";
 import { OpenSourceSection } from "./opensource-section";
 import { Footer } from "./footer";
+import { useBrandFonts } from "@/lib/brand-fonts";
+import { useBrandGround } from "./brand-ground";
+import { setPageTitle } from "@/lib/page-title";
 
 export default function HomePage({
   workspacePath,
@@ -18,9 +23,11 @@ export default function HomePage({
   workspacePath: string | null;
 }) {
   const { hash } = useLocation();
+  useBrandFonts();
+  useBrandGround();
 
   useEffect(() => {
-    document.title = "Wafflebase — The Open-Source Office Suite You Can Own";
+    setPageTitle("Wafflebase — the open-source office suite you can own");
   }, []);
 
   // Arriving from `/templates` at `/#features`: the browser resolved the hash
@@ -30,17 +37,23 @@ export default function HomePage({
   }, [hash]);
 
   return (
-    <main className="scroll-smooth bg-[color:var(--wb-bg)]">
+    // Nav and footer sit beside `<main>`, not inside it, so they keep their
+    // navigation and contentinfo landmarks (the same shape as MarketingPage).
+    <div className="bg-[color:var(--wb-bg)]">
       <NavBar workspacePath={workspacePath} />
-      <HeroSection workspacePath={workspacePath} />
-      <DemoSection />
-      <FeaturesSection />
-      <UseCasesSection />
-      <InteropSection />
-      <WhySection />
-      <DeveloperSection />
-      <OpenSourceSection />
+      <main>
+        <HeroSection workspacePath={workspacePath} />
+        <DemoSection />
+        <FeaturesSection />
+        <ChatSection />
+        <UseCasesSection />
+        <InteropSection />
+        <WhySection />
+        <DeveloperSection />
+        <AppsSection />
+        <OpenSourceSection />
+      </main>
       <Footer />
-    </main>
+    </div>
   );
 }

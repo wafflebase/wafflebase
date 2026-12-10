@@ -178,7 +178,7 @@ test("ci-report.yml's inlined glob matcher cannot drift", async (t) => {
     "docs/**",
     "*.md",
     "**/*.ts",
-    "packages/design-editor/**",
+    "packages/documentation/**",
     "a.b+c(d)",
   ];
   const paths = [
@@ -201,7 +201,7 @@ test("ci-report.yml's inlined glob matcher cannot drift", async (t) => {
     "README.md",
     "packages/README.md",
     "docs/design/README.md",
-    "packages/design-editor/src/plugin/index.ts",
+    "packages/documentation/.vitepress/config.ts",
     "a.b+c(d)",
   ];
 
@@ -497,6 +497,56 @@ test("ci-report.yml interpolates no artifact field raw", () => {
           `Route it through \`clean\`, or coerce it if it is a count.\n  ${line.trim()}`,
       );
     }
+  }
+});
+
+test("the heavy jobs do not wait for verify-self", () => {
+  // None of them reads anything verify-self produces, so a `needs` edge to it
+  // only puts the two longest jobs end to end: verify-self (~15-20 min) and
+  // then verify-browser (~10-12 min). Parallel, the critical path is the longer.
+  const jobs = readJobs();
+  for (const name of ["verify-browser", "verify-integration", "verify-backend-image"]) {
+    const job = jobs.find((j) => j.name === name);
+    assert.ok(job, `${name} not found`);
+    // The `needs:` line plus any block-sequence items under it.
+    const at = job.lines.findIndex((l) => /^ {4}needs:/.test(l));
+    assert.ok(at >= 0, `${name} has no needs`);
+    let end = at + 1;
+    while (end < job.lines.length && /^ {6}- /.test(job.lines[end])) end++;
+    const needs = job.lines.slice(at, end).join(" ");
+    assert.ok(
+      !/verify-self/.test(needs),
+      `${name} waits for verify-self again, serialising the two longest jobs.\n  ${needs.trim()}`,
+    );
+  }
+});
+
+test("verify-self runs each coverage suite once", () => {
+  // The lanes collect coverage under WAFFLEBASE_COVERAGE, so a `Collect coverage`
+  // step may only run when its package's lane was filtered and left no report.
+  // Backend is the exception: its coverage is a tolerated step, not a lane.
+  const job = readJobs().find((j) => j.name === "verify-self");
+  assert.ok(job, "verify-self not found");
+  assert.ok(
+    job.lines.some((l) => /^ {10}WAFFLEBASE_COVERAGE:/.test(l)),
+    "verify:self no longer receives WAFFLEBASE_COVERAGE, so its lanes skip coverage",
+  );
+
+  const steps = job.lines
+    .map((l, i) => [l, i])
+    .filter(([l]) => /^ {6}- name: Collect coverage \(/.test(l));
+  assert.equal(steps.length, 4, "expected the four Collect coverage steps");
+  for (const [line, at] of steps) {
+    const pkg = line.match(/\((\w+)\)/)[1];
+    if (pkg === "backend") continue;
+    const body = [];
+    for (let i = at + 1; i < job.lines.length && !/^ {6}- /.test(job.lines[i]); i++) {
+      body.push(job.lines[i]);
+    }
+    assert.ok(
+      body.join(" ").includes(`hashFiles('packages/${pkg}/coverage/lcov.info') == ''`),
+      `Collect coverage (${pkg}) re-runs the suite even when its lane wrote the report`,
+    );
   }
 });
 

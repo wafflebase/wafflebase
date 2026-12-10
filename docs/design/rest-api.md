@@ -190,7 +190,8 @@ POST   /api/v1/workspaces/:wid/documents              Create document
 GET    /api/v1/workspaces/:wid/documents/:did         Get document metadata
 PATCH  /api/v1/workspaces/:wid/documents/:did         Update document (title, folderId)
 POST   /api/v1/workspaces/:wid/documents/:did/copy    Duplicate as `<title> (copy)`
-DELETE /api/v1/workspaces/:wid/documents/:did         Delete document
+DELETE /api/v1/workspaces/:wid/documents/:did         Move to the trash (?permanent=true: delete for good)
+POST   /api/v1/workspaces/:wid/documents/:did/restore Restore a trashed document
 ```
 
 These delegate to the existing `DocumentService` for Prisma operations.
@@ -207,6 +208,16 @@ manager-only (workspace owner or the document's author), matching the web
 surface. An API-key caller is held to that same bar, resolved against the
 membership of the user who minted the key **as it stands now** — as it is on
 `DELETE`.
+
+`DELETE` moves the document to the trash rather than destroying it, the same
+contract as the web delete ([document-trash.md](document-trash.md)): a
+trashed document answers `404` on every v1 route — metadata, content, tabs,
+cells, comments, files — because they all resolve it through
+`DocumentService`'s live-only reads. Only the literal `?permanent=true` deletes
+the row and its blob, and only once it is in the trash — a live document is a
+`404`, so a permanent delete is always the second of two `DELETE`s. `POST .../restore` brings a trashed
+document back and is a `404` for one that is live. Both are manager-gated like
+`DELETE`. There is no v1 trash listing yet.
 
 `POST .../copy` runs `DocumentCopyService` — the same engine the web "Make a
 copy" uses, so every document type is covered by one implementation (see
@@ -520,11 +531,13 @@ spreadsheet.
 
 `GET` reuses `fileResponseHeaders()`, so it inherits the derived-not-echoed
 `Content-Type` rule from [generic-file-upload.md](generic-file-upload.md)
-rather than introducing a second serving policy. Caps are unchanged: 50 MB,
+rather than introducing a second serving policy. Caps: 100 MB,
 or 25 MB for image extensions.
 
-`DELETE /api/v1/workspaces/:wid/documents/:did` deletes the stored blob
-alongside the document row, matching the JWT delete.
+`DELETE /api/v1/workspaces/:wid/documents/:did?permanent=true` deletes the
+stored blob alongside the (already trashed) document row, matching the JWT
+delete. A plain
+`DELETE` only trashes the document, so its blob is kept for a restore.
 
 #### 5.8 Folders (workspace tree)
 
@@ -582,9 +595,76 @@ earlier gate.
 
 The application registers a global NestJS `ThrottlerGuard` via
 `ThrottlerModule.forRoot` (default bucket: 120 requests / 60 s). Selected
-routes tighten or relax it with `@Throttle`: the CLI auth endpoints cap
-at 10/min and the image endpoints raise to 600/min. This is coarse
+routes tighten or relax it with `@Throttle`: the OAuth callbacks
+(`GET /auth/github/callback`, `GET /auth/google/callback`), `POST
+/auth/cli/exchange`, `POST /auth/desktop/session` and `POST /auth/refresh`
+cap at 10/min, and the image endpoints raise to 600/min. Starting a sign-in
+(`GET /auth/github`, any `mode`) and `GET /auth/providers` keep the default
+bucket. This is coarse
 request throttling, not per-key usage metering or quotas.
+
+#### 5.10 Board (granular editing for agents)
+
+A board's whole content is `GET`/`PUT .../content`, but a `PUT` replaces every
+element, losing whatever a collaborator changed in between. These routes are
+what an agent runs the AI half of a brainstorm with — read the stickies,
+cluster them by theme into sections, write a summary — instead of a model
+built into the app (PRODUCT.md principle 4: agents and people edit the same
+thing; a self-hosted deployment depends on no AI vendor). Implemented by
+`api/v1/board.controller.ts`.
+
+| Method | Route | Body | Response |
+|--------|-------|------|----------|
+| `GET` | `.../documents/:did/board/elements` | — | `{ elements: [{ id, kind, text?, color?, frame, section?, title?, hidden?, locked?, from?, to?, stamps?, votes?, author? }] }` |
+| `POST` | `.../documents/:did/board/stickies` | `[{ text, color?, x?, y? }]` or `{ texts, color?, near?, columns? }` | `{ ids }` |
+| `POST` | `.../documents/:did/board/sections` | `{ title, elementIds?, layout?: 'wrap' \| 'grid', at?, columns?, frame?, color? }` | `{ id, frame, members, moved }` |
+| `PATCH` | `.../documents/:did/board/elements` | `[{ id, x, y, w?, h? }]` or `{ moves }` | `{ moved, carried }` |
+| `POST` | `.../documents/:did/board/text` | `{ text, x?, y?, w?, fontSize?, bold?, near?, side? }` | `{ id, frame }` |
+
+- **Authorization** is the content endpoints': `WorkspaceScopeGuard`,
+  `getDocumentOrThrow` (another workspace or the trash → `404`, never
+  `403`), `ApiKeyWriteScopeGuard` on the four writes. A non-board document is
+  a `400`, checked before Yorkie is opened.
+- **Same elements as the canvas.** Stickies come from `buildStickyInit`
+  (`role: 'sticky'`, author stamped unless `meta.anonymous`), sections from
+  `buildSectionInit` inserted at `sectionInsertIndex`, text boxes are the text
+  tool's `autofit: 'grow'` box. All live in `@wafflebase/board`'s node entry
+  (`src/node.ts`), which the backend imports — so an agent's sticky and a
+  person's are indistinguishable.
+- **One `doc.update` of granular writes per request**: `push` / `splice` for a
+  new element, a `frame` (and a connector's `start` / `end`) assignment for a
+  moved one, never an array or whole-element assignment. Planning runs on a
+  plain snapshot first, so a refused batch writes nothing.
+- **Kinds** reported by `elements`: `sticky`, `section`, `shape`, `freeform`,
+  `text`, `connector`, `image`, `group`, `table`, `chart`. `section` is the
+  innermost section the element lies in, by the board's own geometric
+  membership; `votes` appear only once a dot vote has ended (the UI hides open
+  ballots too); `author` is omitted on an anonymous board. Hidden sections'
+  contents are reported — the API is a member's view, like `content`.
+- **Placement without coordinates.** A batch with no position is laid out as a
+  near-square grid and put in free space: beside `near` (an element id, or
+  centred on `{ x, y }`) or beside the existing content, then stepped by
+  `findFreeRect` off anything it would cover. `layout: 'grid'` on a section
+  does the same with the given elements and wraps the grid — the one-call
+  "cluster these".
+- **Moves are section-aware**, as a drag is: a moved section carries what was
+  inside it (read before the move), a resized one carries nothing, and glued
+  connectors' cached frames are recomputed. All-or-nothing: unknown id `404`,
+  connector `400` (its frame follows its ends), locked section or anything in
+  one `409`.
+- **Limits**: 500 entries per batch, 10,000 characters per text, coordinates
+  within ±10⁷, sizes in (0, 10⁵].
+- **Board size.** `PUT .../content` does not cap a board, and every endpoint
+  here walks all of it on a single-threaded server, so each one bounds its
+  own work (`@wafflebase/board` `agent/membership.ts`). Past 50,000 top-level
+  elements a request is a `400`. Section membership is computed from a
+  uniform grid over element centres, so a section only checks the elements
+  near it. The result is exact, because a member's centre always lies in its
+  section. A board whose sections stack over thousands of elements can still
+  force a long walk, so membership work is capped at 2,000,000 checks per
+  request, also a `400`. Free-space placement marks each box once on the
+  candidate lattice with a 2D difference array, O(boxes + candidates), where
+  it used to test every candidate against every box.
 
 ### 6. Module Structure
 
@@ -609,6 +689,7 @@ packages/backend/src/
       cells.controller.ts
       worksheet-structure.controller.ts
       docs-content.controller.ts
+      board.controller.ts
       images.controller.ts
       files.controller.ts
       workspace-scope.guard.ts
@@ -690,6 +771,22 @@ backend surface is:
   (`?challenge=`, PKCE S256). A CLI login that registered no challenge is
   refused at the callback rather than issued a weaker code, so the pair
   is a **backend + CLI contract** in both directions.
+- **`GET /auth/github?mode=desktop&…`** and
+  **`POST /auth/desktop/session`** — the desktop app's sign-in, which
+  reuses the start and callback above unchanged under `mode=desktop`
+  (confirmation page worded for the desktop app) and redeems the code
+  differently: its bundled handoff page form-POSTs `code`, `verifier` to
+  `/auth/desktop/session`, which sets the session cookies on that webview
+  and answers `303 FRONTEND_URL` (a failed redemption is `303
+  FRONTEND_URL/login?error=desktop_session`). Codes record their mode, so
+  `cli/exchange` refuses a desktop code and `desktop/session` a CLI code,
+  each as an invalid code. The session endpoint answers `403`, before
+  touching the code, unless `Origin` is `tauri://localhost` or
+  `http://tauri.localhost`. An optional `returnTo` is re-validated with
+  `safeReturnPath` and appended to the redirect. `GET
+  /auth/providers` reports `desktop: { github, google }`. Design and
+  rationale in [desktop-app.md](desktop-app.md) §3; endpoint detail in
+  [backend.md](backend.md).
 - **`POST /auth/refresh`** — body fallback added: if there is no
   `wafflebase_refresh` cookie, the controller reads
   `{ refreshToken }` from the body and returns
@@ -717,5 +814,6 @@ exchanged server-to-server.
 | CSRF into a CLI login (`?mode=cli&port=…`) | The endpoint is unauthenticated and the port comes off the query string, so a bare navigation is not enough: the backend answers with a confirmation page and only its Continue link — a one-time secret paired with an httpOnly cookie, framing blocked by `X-Frame-Options: DENY` — starts the OAuth redirect. `GitHubAuthGuard` mints CLI state only for a request the middleware confirmed, so an unwired gate degrades to a browser login instead of failing open. |
 | Login secrets in access logs | The `req` serializer replaces the query string of any `/auth` URL with `?<redacted>`. `/auth` query strings carry single-use login material — the CLI's `nonce` and `challenge` outbound, GitHub's `code` and `state` inbound — and every 4xx there is logged at `warn`, so an unredacted line would park a replayable login in the access log. Other paths keep their query, which is what distinguishes two calls. |
 | Authorization-code injection at the CLI's loopback port (RFC 8252 §8.9) | The CLI's `nonce` is echoed back as `state` and compared constant-time before any code is redeemed, so a code pushed at the guessable port is refused. `--allow-unbound-callback` is the one documented downgrade, and it is the operator's explicit choice. |
-| A CLI login another *site* navigated the browser into | `GitHubAuthGuard` refuses `Sec-Fetch-Site: cross-site` on `?mode=cli` with a `400` before any state is minted; `none` (the CLI's OS opener), `same-origin` (the confirmation click), `same-site`, and a client that sends no such header are served. Neither state mechanism covers this direction on its own — the navigation carrying the attack is also the one that mints the state and sets its cookie. The check is deliberately not applied to browser logins: the login link points at `VITE_BACKEND_API_URL` from the frontend origin, which is `cross-site` on any split-domain deployment, and the double-submit state cookie (set and read on the backend's own origin) already covers that flow. |
+| A CLI login another *site* navigated the browser into | `GitHubAuthGuard` refuses `Sec-Fetch-Site: cross-site` on `?mode=cli` (and `?mode=desktop`) with a `400` before any state is minted — but `CliLoginConfirmMiddleware` answers an unconfirmed start with its page first, so in practice the check sees only the request after the confirmation click (see the Risks table in [desktop-app.md](desktop-app.md)); `none` (the CLI's OS opener), `same-origin` (the confirmation click), `same-site`, and a client that sends no such header are served. Neither state mechanism covers this direction on its own — the navigation carrying the attack is also the one that mints the state and sets its cookie. The check is deliberately not applied to browser logins: the login link points at `VITE_BACKEND_API_URL` from the frontend origin, which is `cross-site` on any split-domain deployment, and the double-submit state cookie (set and read on the backend's own origin) already covers that flow. |
+| Login CSRF through `POST /auth/desktop/session` | The endpoint signs in the browser that posts, so a page could auto-submit an attacker's own desktop code and verifier and sign the visitor into the attacker's account. It answers `403` unless `Origin` is one of the Tauri webview origins, checked before the code is touched; `null` and a missing header are refused. See [desktop-app.md](desktop-app.md) §3. |
 | A CLI authorization code observed on the plaintext loopback hop | The code is proof-of-possession, not bearer: `login` registers `sha256(verifier)` as `?challenge=` and `POST /auth/cli/exchange` requires `{ code, verifier }`. The verifier never leaves the CLI process, and a login that registered no challenge is refused at the callback rather than issued a weaker code. |

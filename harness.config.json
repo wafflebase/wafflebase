@@ -4,12 +4,13 @@
     "inert": [
       {
         "paths": [
-          "scripts/agent/**"
+          "scripts/agent/**",
+          "scripts/agent-arms/**"
         ],
         "tags": [
           "agent"
         ],
-        "reason": "The agent pipeline. Safe to isolate for two independent reasons: knip.json ignores `scripts/**` entirely, so it cannot affect the dead-code gate, and nothing under packages/ imports it (it is a standalone npm package outside the pnpm workspace, which is why `verify:fast` never reaches it)."
+        "reason": "The agent pipeline: the shared harness core (`scripts/agent`) and wafflebase's own arms beside it (`scripts/agent-arms`). Safe to isolate for two independent reasons: knip.json ignores `scripts/**` entirely, so it cannot affect the dead-code gate, and nothing under packages/ imports the core (it is a standalone npm package outside the pnpm workspace, which is why `verify:fast` never reaches it). Two hunter scripts in packages/frontend/scripts do import arm modules; `verify:hunt:oracles` exercises them in the browser lane, which an agent-only change skips, as it did before the arms moved out of scripts/agent."
       },
       {
         "paths": [
@@ -35,17 +36,7 @@
         "tags": [
           "documentation"
         ],
-        "reason": "The VitePress docs site. A workspace package, but a leaf one: nothing imports @wafflebase/documentation, so it cannot reach the engines, the frontend, or the browser/integration jobs. It is called out explicitly because it is one of the two packages/ entries that are genuinely inert, and because publish-ghpage.yml builds it at deploy time — the `documentation:build` lane exists so a broken docs build fails CI rather than the deploy."
-      },
-      {
-        "paths": [
-          "packages/design-editor/**",
-          "packages/design-sandbox/**"
-        ],
-        "tags": [
-          "designEditor"
-        ],
-        "reason": "The dev-only design-system editor Vite plugin, and wafflebase's own instance of it. Both are leaf packages: packages/frontend's vite.config.ts registers neither, so nothing they do can change what verify-browser renders or what verify-integration serves — both are `private: true` and neither enters a production bundle. NOTE, changed by the PR that added design-sandbox: it is no longer true that nothing in the workspace depends on @wafflebase/design-editor — design-sandbox does, which is the dogfood that proves the package boundary holds. That edge is inert-to-inert and does not reach the frontend, so the conclusion is unchanged, but the old wording read as evidence rather than as a claim about leaves. Both are analysed by knip (design-editor since #819), so the `designEditor` tag is claimed by four lanes: `design-editor:build`, `design-editor:check`, `design-sandbox:check` (the latter two tsc --noEmit + vitest) and `verify:entropy`, which carries the dead-code gate a change here can genuinely fail. Skipping entropy would have hidden dead code until main's push run. Both check lanes are tagged, because design-sandbox consumes design-editor through its `exports` map: a change to either can break the other's typecheck. `design-editor:build` is tagged for the reverse reason — since #966 that map names `dist/plugin/index.js`, so the sandbox's typecheck AND knip (which loads the sandbox's vite.config.ts) need the build, and both reach it through a `needs` edge on any package change. An inert entry whose tag no lane claims is strictly worse than not listing the path at all, so check the claimants when editing this."
+        "reason": "The VitePress docs site. A workspace package, but a leaf one: nothing imports @wafflebase/documentation, so it cannot reach the engines, the frontend, or the browser/integration jobs. It is called out explicitly because it is the one packages/ entry that is genuinely inert, and because publish-ghpage.yml builds it at deploy time — the `documentation:build` lane exists so a broken docs build fails CI rather than the deploy. The tag also selects `core:test`, whose docs-site-theme test reads this package's VitePress theme and pins its copied brand colors to the palette."
       }
     ],
     "ciConfigReason": "The gating surface itself. A change to any of these forces a full run, so a PR can never use the filter to grade its own homework — the reduced-run decision is always made by the version of the mapping already on main. It also drives the loud `ci-config-changed` label and job-summary warning, because CODEOWNERS only binds when branch protection has 'Require review from Code Owners' switched on.",
@@ -64,7 +55,19 @@
   "frontend": {
     "chunkBudgets": {
       "maxChunkKb": 710,
-      "maxChunkCount": 228,
+      "maxChunkCount": 299,
+      "maxEagerKb": 1300,
+      "maxEagerKbReason": "Sum of the entry script and every modulepreload in dist/index.html — the JavaScript every route, the homepage included, downloads before first render. Measured at 1166 kB raw / 331 kB gzip (vendor-react, vendor-app, vendor-ui, vendor-yorkie and the entry) once `@wafflebase/core` and `vite/preload-helper` got a manualChunks home in vendor-app; before that the entry statically imported slides-editor-engine, sheet-core, sheet-formula-parser and sheet-formula-eval to reach tiny helpers parked inside them, and the eager total was 4239 kB raw / 1389 kB gzip. The per-chunk cap could not see that regression, since each of those chunks is within its own limit. 1300 leaves ~11% headroom for ordinary shell growth while still failing on any engine chunk (the smallest, sheet-formula-parser, is well over 130 kB) re-entering the eager set. Override with FRONTEND_EAGER_LIMIT_KB.",
+    "maxChunkCountBrandedLoaderReason": "Bumped from 290 -> 299 for the branded loader and the account settings dialog (docs/tasks/archive/2026/12/20261204-branded-loader-todo.md), measured at 294 against 289 on its base origin/main e7f7a5dc9 with a before/after build diff of chunk names. Five new, one folded: `use-account-settings` (the settings context, read by the always-mounted provider in the PrivateRoute chunk and by the account menu in the sidebar's chunk); `IconPalette`, `IconCalendar` and `IconExternalLink` (the settings list icons and the new-tab mark, each gaining a second lazy importer); `IconDots` and `theme-toggle` (hoisted when `waffle-logo`, its own chunk on main, joined the entry because `Loader` now draws the mark). The dialog, the panel and the section ids were first three more chunks; the dialog now loads through the `/settings` page module and the provider imports no runtime code from it, so all of them share the page chunk. None is in the eager set (index.html preloads the same vendor-react, vendor-app and vendor-ui). 299 keeps the usual ~5 chunks of headroom.",
+    "maxChunkCountChatSlackPolishReason": "Bumped to 290 (from report-and-block's 280) after merging main, measured at 285 on the merged tree, the same five over its base as below. Bumped from 277 -> 287 for the second chat Slack-gap pass (docs/tasks/archive/2026/12/20261203-chat-slack-polish-todo.md), measured at 282 against 277 on its base origin/main 246b83936 with a before/after build diff of chunk names. `group-channels` (the chat UI shared by the Chat page and the editor panel) is now named `thread-view` (119 kB, the same shared chunk grown by this pass), and `draft-store` folds into it. Small modules hoist because another lazy surface now imports them: `page-title` (0.2 kB, the shared tab-title prefix every editor and Layout use for the chat unread count), `use-chat-badge` (0.5 kB, the unread total read by the stream host for the tab title and by the editor Chat toggle), `upload-kind` (0.3 kB, shared by the documents upload queue and the composer's paste/drop sharing), `context-menu` (1.9 kB, the Radix menu wrapper, gaining the channel-row menu as a third importer after the tab bar and the sheet context menu) and `IconLoader2` (0.3 kB, the composer upload spinner, joining the docs/slides export buttons and the site header). `collab-document-provider` (8 kB) is imported by no chat code; it already served the six editor routes and left the chunk it shared before when this pass made those routes import `page-title`, which was not traced further. None is in the eager set: index.html preloads the same vendor-react, vendor-app and vendor-ui as before. A manualChunks home for small chat helpers was rejected in chat P2 (one is entry-reachable, so the group went eager); 290 keeps the usual ~5 chunks of headroom.",
+    "maxChunkCountColorThemesReason": "Bumped from 276 -> 277 for color themes (docs/design/color-themes.md), measured at 277 against 276 on its base 2ff913f03 with a before/after build diff. Exactly one chunk is new, and it is not code this branch adds: `IconDotsVertical` (1.1 kB), a Tabler icon already imported by five editor toolbars, now hoisted into its own chunk because the branch reshapes the module graph (the provider and settings page import `@wafflebase/core/tokens` themes, and settings gains two pickers). The pickers, `lib/theme-mode` and the theme data fold into existing chunks. The eager set is unchanged (index.html still preloads only vendor-react, vendor-app and vendor-ui).",
+    "maxChunkCountReportBlockReason": "Bumped from 277 -> 280 for Report and Block (docs/design/report-and-block.md), measured at 280 after merging main (color themes, 277); first measured at 279 over a 276 base. The new chunks are small shared helpers: `report-dialog` (2.6 kB), `use-moderation` (2.2 kB) and `moderation` (the API client, 1.7 kB), plus the lazy `/admin/reports` route `report-queue` (3.9 kB). They are split because their importer sets differ: the chat log (`group-channels`), every editor's comment card, account Settings and the moderators' queue each import a different subset. None is in the eager set. The base already sat at the 276 cap.",
+    "maxChunkCountChatReactionsReason": "Bumped from 275 -> 276 for chat reactions R1/R2 (docs/design/chat-reactions.md § R1/R2 as built), measured at 276 on chat-impl/reactions over its base 2f0e7ad63. Exactly one chunk is new: `emoji-picker` (30 kB raw), the lazy picker and the only importer of frimousse, reached only through `emoji-picker-loader.ts`. Every other new module folds into an existing chunk (the chip row and hover-bar code into `group-channels`, `api/chat-reactions` into `use-chat-stream`, `@wafflebase/core/emoji` into `vendor-app`), checked by locating each in the built assets. The emojibase dataset (data.json, messages.json) ships as non-JS files under dist/emoji/<version>/en/, outside both this count and the eager set (index.html preloads the same scripts). The base already sat at the 275 cap, so whichever chat branch merges last re-measures.",
+    "maxChunkCountChatP2Reason": "Bumped from 265 -> 275 for chat P2 and the chat review pass (docs/design/chat.md \u00a7 P2 as built), measured at 270 against 263 on its base origin/main 0511b5349 with a before/after build diff (11 new, 4 folded into others). The deliberate deferral is `chat-panel` (6.4 kB), the editor chat panel behind `LazyChatPanel`. `chat-panel-slot` (17.1 kB: toggle, lazy wrapper and the conversation glue it shares with the Chat page) and `group-channels` (42.9 kB, the chat UI now shared by the Chat page and the panel) are second-importer hoists across the editor pages. The rest are sub-10 kB shared helpers: `chat-panel-context`, `chat-anchor`, `document-link`, `send-to-chat`, `send-to-chat-items`, `use-send-to-chat`, `use-right-panels`, `draft-store`. None is in the eager set (index.html preloads the same four scripts as before). A manualChunks home for the small helpers was tried and rejected: one of them is reachable from the entry, so the group went eager and dragged ~200 kB plus vendor-yorkie into every route. 275 keeps the usual ~5 chunks of headroom.",
+    "maxChunkCountChatReason": "Bumped from 257 -> 265 for workspace chat P1 (docs/design/chat.md), measured at 260 against 253 on its base origin/main ce8788327 with a before/after build diff. One new chunk is a deliberate deferral: `chat-page` (37.8 kB) is the lazy /w/:workspaceId/chat route. `use-chat` (9.8 kB, the chat React Query hooks) is hoisted because the sidebar reads the channel list for its unread badge on every signed-in route while the chat route also imports it; it stays out of the eager set (not a modulepreload in index.html). The other five are second-importer hoists of modules the chat page now shares with the comments UI and the mobile shells: `AuthorAvatar`, `mentions`, `use-mobile`, `IconChevronUp`, `IconDots`, each under 1.1 kB. 265 keeps the usual ~5 chunks of headroom.",
+    "maxChunkCountBoardFigjamPass3Reason": "Bumped from 244 -> 257 for the board FigJam third pass (sections, stamps/voting/comments, polish, presence, ink, connectors; docs/design/board/board-figjam-parity.md), measured at 252 against 241 on its base commit 65f2d87bf with a before/after build diff. `section` is the old `sticky` chunk renamed: `@wafflebase/board`'s sticky and section model now share one chunk. Of the eleven genuinely new chunks, one is a deliberate deferral: `board-export` is the board's PNG/PDF export, loaded with `import()` from the Download menu. The other ten are small modules that Rollup hoists into shared chunks because a new board feature made a second lazy route import them: `pdf-actions` and `yield` (export progress, now shared by the slides and board exports), `connector-label-yorkie` (connector labels on both the slides and the board Yorkie stores), `board-follow-bridge` (board-detail and the share-link mount), and six tabler icons (`IconCut`, `IconDownload`, `IconEye`, `IconHash`, `IconLock`, `IconMessagePlus`). Each of them is under 5 kB, and none joins the eager set. 257 keeps the usual ~5 chunks of headroom.",
+    "maxChunkCountImpeccableAuditFixesReason": "Bumped from 238 -> 244 for the Impeccable audit fixes (docs/tasks/active/20261115-impeccable-audit-fixes-todo.md), measured at 239. Every new chunk is a deferral: `PrivateRoute` is lazy so the Yorkie SDK leaves the eager entry of the public pages (eager entry 1168 -> 720 kB), and the upload queue loads `sheet-import-actions`, `docx-actions`, `pptx-actions` and `apply-imported-content` with `import()` because the queue is mounted in the signed-in Layout, which statically pulled every editor engine onto the documents list and file viewers (Layout closure 1457 -> 350 kB gzip). Merging the four importers into one lazy module would make a CSV upload download the docs and slides engines, so they stay separate. 244 keeps the usual ~5 chunks of headroom.",
+    "maxChunkCountImpeccableSweepReason": "Bumped from 228 -> 238 for the Impeccable frontend sweep (docs/tasks/active/20261114-impeccable-frontend-sweep-todo.md), measured at 233 with every stream of the sweep in the tree. Each new chunk is a deferral or a second-importer hoist, not eager growth (the eager set is guarded separately by maxEagerKb): `trash-page` is the new lazy `/w/:id/trash` route; it is the second separately-split importer of `date-cell` (extracted from document-list.tsx so both lists render dates the same way), `alert-dialog` and `load-error-state`, so Rollup hoists each into its own chunk; `share-links` is hoisted because the homepage demo section now calls `resolveShareLink` alongside the share routes; `avatar-size` is a new shared module read by the sidebar, notification items and the avatar stack; and a few Tabler icon chunks (`IconCopy`, `IconArrowUp`, `IconRowInsertTop`) are the same hoist on icons that gained another lazy importer. Folding them under manualChunks would co-locate them with one importer and drag that importer into the other route (see the templates-marketing-skin entry). 238 keeps the usual ~5 chunks of headroom.",
     "maxChunkCountTemplatesMarketingSkinReason": "Bumped from 222 -> 228 for the public template surfaces adopting the landing page's skin (docs/tasks/active/20260904-templates-gallery-marketing-skin-todo.md), measured at 223. `/templates` and `/t/:id` now mount `app/home/marketing-page.tsx` (the shared `NavBar` + `Footer` chrome) and reuse `SectionHead`, `RulerBackdrop`, `WbButton` and `typeMeta`, which makes the two lazy template routes second separately-split importers of modules previously reached only through the landing page or the documents list. Rollup responds with the usual second-importer hoist: six new chunks — `marketing-page`, `footer`, `section-head`, `theme-toggle`, `wb-button`, `document-type-meta` — totalling well under 20 kB of source between them, measured 217 -> 223. Grouping them under `manualChunks` was tried first and is the WORSE option, which is why vite.config.ts carries a note against it rather than a rule: naming the four chrome modules as one chunk co-located `waffle-logo` with them, and because `components/app-sidebar` imports that logo, `Layout` / `sheet-view` / `docs-detail` and ~80 other chunks ended up importing a 44 kB `marketing-chrome` to get one SVG — the whole app paying for the marketing nav and footer. Rollup's per-module hoist keeps each of the six behind the route that needs it, and the landing page pays for them either way. Cap set to 228 rather than 223 for the same reason the revision-history entry gives: the count is emergent from the hoist heuristic, not authored, so rebasing onto a main that adds a second importer of any shared module pushes it over with no code change here — and main uses a merge queue, where that failure surfaces in the queue rather than on the PR. The per-chunk KB cap is unchanged.",
     "maxChunkCountRevisionHistoryReason": "Bumped from 220 -> 222 for the revision-history panel (docs/design/revision-history.md), measured at 219 chunks. Two of those are new here, and both are deferrals rather than growth. `HistoryPanel` is now lazy like `RevisionPreviewOverlay` already was, through one shared `history-panel-lazy.tsx` so the five editor routes share a single chunk instead of five. That alone moved only the panel's own ~7 kB: `manualChunks` in vite.config.ts sends every `@radix-ui` module to `vendor-ui`, which the shell loads eagerly for sidebar/dialog/tooltip/toggle, so the two Radix packages the panel alone uses shipped on every route regardless — measured, `vendor-ui` was byte-identical (283.2 kB) with the panel static and with it lazy. Hence the second chunk, `vendor-ui-history`: `@radix-ui/react-alert-dialog` and `@radix-ui/react-scroll-area` have exactly one consumer in src (`ui/alert-dialog.tsx` / `ui/scroll-area.tsx`, imported by `history-panel.tsx` and nothing else), so they are split out of `vendor-ui` ahead of the catch-all. Measured: `vendor-ui` 283.2 -> 269.0 kB, `vendor-ui-history` 14.5 kB, `history-panel` 7.0 kB — 21.5 kB moved off the eager payload of every editor route for a panel most visits never open. The headroom (219 of 222) is the point of bumping past the measurement: the count is emergent from Rollup's hoist heuristic, not authored, so rebasing onto a main that adds a second importer of any shared module pushes it over with no code change here — and main uses a merge queue, where that failure would surface in the queue rather than on the PR.",
     "maxChunkCountRevisionPreviewReason": "No bump needed for the revision-history preview surface (docs/tasks), settled with an actual before/after build diff (git 76187ca32, the commit immediately before this feature, vs. the commit that added revision-preview.tsx) rather than assumed — an initial draft of this entry guessed the cause without measuring and was corrected on review. `revision-preview.tsx` mounts whichever read-only engine a previewed revision needs, so it statically imports @wafflebase/sheets, @wafflebase/slides and @wafflebase/notes and is itself lazy-loaded from each of the four wired `*-detail.tsx` routes (sheet/slides/board/note — docs is out of scope, see snapshot-adapters.ts). The build diff shows two chunks appear only once `revision-preview.tsx` exists: the slides canvas editor (previously reached via slides-view.tsx/board-view.tsx alone, each already reachable from more than one lazy route via shared-document.tsx's share-link mounts without hoisting) and the notes editor (previously reached via notes-view.tsx alone). Adding revision-preview.tsx as a further importer of both is what crosses Rollup's hoist heuristic, pulling each out of its route chunk into its own shared chunk — see the `^slides-editor-engine-`/`^notes-editor-engine-` overrides below, and the matching `manualChunks` entries in vite.config.ts that give them stable names instead of a generic content-hashed `editor-<hash>.js` (which would otherwise also match a small, unrelated same-basename `editor.ts` chunk from a third package). Net effect on chunk COUNT was negative, not positive: 218 (baseline) -> 213 (measured with this feature), because content that used to be duplicated inline into two-to-three separate route chunks is now each downloaded once and shared. The per-chunk KB cap needed two overrides instead, since sharing means the KB tally for that content is now concentrated in one file rather than spread under several already-overridden route chunks. Still true of the preview surface itself; the later bump to 222 is a separate change to the same feature and is explained under `maxChunkCountRevisionHistoryReason` above.",
@@ -122,8 +125,44 @@
       "advisoryReason": "Two shapes, both requiring a `reason`. `pattern` downgrades every finding in the design docs whose relative path it matches — for a spec whose whole subject is unbuilt. `doc` + `ref` downgrades one named reference and is the shape to prefer, because the rest of that doc keeps blocking: a doc carrying a planned-file name today still fails on real drift tomorrow. Nothing here is silent — every advisory finding is printed on every run, prefixed `(advisory)`. These are not refs anyone forgot to fix: a design doc that names a file in order to say it does NOT exist (\"there is no `mixed-controls.tsx`\") is doing its job, and rewriting it to satisfy the checker would delete accurate documentation.",
       "advisory": [
         {
-          "pattern": "^design-editor/",
-          "reason": "The design-editor docs specify an editor UI that is still unwritten. `packages/design-editor` now holds the server core (`src/server/{extract,inject,stamp,jsx-nodes}.mjs`), the plugin host (`src/plugin/**`) and the token seam (`src/tokens/**`); `packages/design-sandbox` now exists and holds the `@wafflebase/core` token adapter, the scene manifest and the live-server smoke script. What is still spec-only is the shell UI and the scene runtime — `src/editor/**`, `src/scenes/**`, `providers.tsx`, the fixtures and the canvas shims — which PRs 10-12 create. So the remaining references name files the spec intends to create, and a spec for unbuilt work is not a stale doc; failing on it would repeat the false positive this check was fixed for. Narrow this to `doc` + `ref` entries as the UI fills in, and drop it once the refs resolve."
+          "doc": "README.md",
+          "ref": "provenance.json",
+          "reason": "Planned file named by the template catalog scaling design (Phase 1 pipeline or Phase 3 import); it does not exist until that phase ships. Remove this entry when it lands."
+        },
+        {
+          "doc": "template-catalog-scaling.md",
+          "ref": "review.json",
+          "reason": "Planned file named by the template catalog scaling design (Phase 1 pipeline or Phase 3 import); it does not exist until that phase ships. Remove this entry when it lands."
+        },
+        {
+          "doc": "template-catalog-scaling.md",
+          "ref": "near-duplicate.spec.ts",
+          "reason": "Planned file named by the template catalog scaling design (Phase 1 pipeline or Phase 3 import); it does not exist until that phase ships. Remove this entry when it lands."
+        },
+        {
+          "doc": "template-catalog-scaling.md",
+          "ref": "near-duplicate-allow.ts",
+          "reason": "Planned file named by the template catalog scaling design (Phase 1 pipeline or Phase 3 import); it does not exist until that phase ships. Remove this entry when it lands."
+        },
+        {
+          "doc": "template-catalog-scaling.md",
+          "ref": "reference/rubric.md",
+          "reason": "Planned file named by the template catalog scaling design (Phase 1 pipeline or Phase 3 import); it does not exist until that phase ships. Remove this entry when it lands."
+        },
+        {
+          "doc": "template-catalog-scaling.md",
+          "ref": "reference/reviewer.md",
+          "reason": "Planned file named by the template catalog scaling design (Phase 1 pipeline or Phase 3 import); it does not exist until that phase ships. Remove this entry when it lands."
+        },
+        {
+          "doc": "template-catalog-scaling.md",
+          "ref": "provenance.json",
+          "reason": "Planned file named by the template catalog scaling design (Phase 1 pipeline or Phase 3 import); it does not exist until that phase ships. Remove this entry when it lands."
+        },
+        {
+          "doc": "template-catalog-scaling.md",
+          "ref": "provenance.spec.ts",
+          "reason": "Planned file named by the template catalog scaling design (Phase 1 pipeline or Phase 3 import); it does not exist until that phase ships. Remove this entry when it lands."
         },
         {
           "doc": "slides/slides-image-crop.md",
@@ -229,6 +268,71 @@
           "doc": "ocr.md",
           "ref": "tesseract.js",
           "reason": "An npm package name that happens to end in `.js`, in the table comparing candidate OCR engines. It is a dependency under evaluation, never a file in this repository."
+        },
+        {
+          "doc": "chat-reactions.md",
+          "ref": "en/compact.json",
+          "reason": "A file inside the emojibase-data npm package (or a package the doc compares it with), not a repo path: the doc names it to pin which dataset file the picker and the backend read."
+        },
+        {
+          "doc": "chat-reactions.md",
+          "ref": "en/data.json",
+          "reason": "A file inside the emojibase-data npm package (or a package the doc compares it with), not a repo path: the doc names it to pin which dataset file the picker and the backend read."
+        },
+        {
+          "doc": "chat-reactions.md",
+          "ref": "en/shortcodes/iamcal.json",
+          "reason": "A file inside the emojibase-data npm package (or a package the doc compares it with), not a repo path: the doc names it to pin which dataset file the picker and the backend read."
+        },
+        {
+          "doc": "chat-reactions.md",
+          "ref": "sets/15/native.json",
+          "reason": "A file inside the emojibase-data npm package (or a package the doc compares it with), not a repo path: the doc names it to pin which dataset file the picker and the backend read."
+        },
+        {
+          "doc": "chat-reactions.md",
+          "ref": "data-by-emoji.json",
+          "reason": "A file inside the emojibase-data npm package (or a package the doc compares it with), not a repo path: the doc names it to pin which dataset file the picker and the backend read."
+        },
+        {
+          "doc": "chat-reactions.md",
+          "ref": "compact.json",
+          "reason": "A file inside the emojibase-data npm package (or a package the doc compares it with), not a repo path: the doc names it to pin which dataset file the picker and the backend read."
+        },
+        {
+          "doc": "chat-reactions.md",
+          "ref": "emojibase-data/en/compact.json",
+          "reason": "A file inside the emojibase-data npm package (or a package the doc compares it with), not a repo path: the doc names it to pin which dataset file the picker and the backend read."
+        },
+        {
+          "doc": "chat-reactions.md",
+          "ref": "emojibase-data/en/data.json",
+          "reason": "A file inside the emojibase-data npm package (or a package the doc compares it with), not a repo path: the doc names it to pin which dataset file the picker and the backend read."
+        },
+        {
+          "doc": "chat-reactions.md",
+          "ref": "messages.json",
+          "reason": "A file inside the emojibase-data npm package (or a package the doc compares it with), not a repo path: the doc names it to pin which dataset file the picker and the backend read."
+        },
+        {
+          "doc": "chat-reactions.md",
+          "ref": "emojibase-data/en/shortcodes/iamcal.json",
+          "reason": "A file inside the emojibase-data npm package (or a package the doc compares it with), not a repo path: the doc names it to pin which dataset file the picker and the backend read."
+        },
+        {
+          "doc": "chat-reactions.md",
+          "ref": "data.json",
+          "reason": "A file inside the emojibase-data npm package (or a package the doc compares it with), not a repo path: the doc names it to pin which dataset file the picker and the backend read."
+        },
+        {
+          "doc": "chat-reactions.md",
+          "ref": "ko/compact.json",
+          "reason": "A file inside the emojibase-data npm package (or a package the doc compares it with), not a repo path: the doc names it to pin which dataset file the picker and the backend read."
+        },
+        {
+          "doc": "chat-reactions.md",
+          "ref": "shortcodes/iamcal.json",
+          "reason": "A file inside the emojibase-data npm package (or a package the doc compares it with), not a repo path: the doc names it to pin which dataset file the picker and the backend read."
         }
       ]
     },

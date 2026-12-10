@@ -21,9 +21,10 @@ As of 2026-03-11, phases 1 through 20, 22, and 23 are completed, and the
 agent-oriented pipeline (Phases 24–27) has since shipped: the autonomous
 contribution loop, the local Spec→PR front door, Tier-1 autonomous issue
 hunting, and the panel feedback corpus all live in the `.github/workflows/`
-`agent-*` workflows (e.g. `.github/workflows/agent-review-panel.yml`) and under
-`scripts/agent/` (e.g. `scripts/agent/review-panel.mjs`, `scripts/agent/hunt.mjs`,
-`scripts/agent/harvest.mjs`). Browser
+`agent-*` workflows (e.g. `.github/workflows/agent-review-panel.yml`), under
+`scripts/agent/` (e.g. `scripts/agent/review-panel.mjs`) and under
+`scripts/agent-arms/` (e.g. `scripts/agent-arms/hunt.mjs`,
+`scripts/agent-arms/harvest.mjs`). Browser
 visual and interaction lanes are integrated into `verify:self` with graceful
 Chromium skip. Docker-based browser testing ensures consistent font rendering
 across macOS and CI (Ubuntu). Structured JSON lane reports are generated per
@@ -33,6 +34,14 @@ automated via CI artifact upload and auto-comment on PRs. Remaining work
 is the rest of Phase 21's agent observability stack (structured backend
 logging, per-branch observability context) and autonomous issue-filing
 (Phase 26 Tier 2).
+
+Since 2026-11-15 `scripts/agent/` and every `agent-*.yml` are a copy of
+yorkie-team/yorkie's shared harness core, written by its `sync.mjs`; what is
+wafflebase's own lives in `.github/agent-harness/` (configuration, its tests,
+and the list of what changed at the switch) and `.github/actions/agent-toolchain/`.
+The phases below record how wafflebase's own harness was built; where one names
+a script or a step the shared core does differently, `.github/agent-harness/README.md`
+says what took its place.
 
 ## Principles
 
@@ -137,7 +146,15 @@ systematically.
 
 Git hooks provide local defense layers in addition to CI. All hooks live in
 `.githooks/` and are activated automatically via `core.hooksPath` (set by the
-`postinstall` script — no manual setup required).
+`postinstall` script — no manual setup required). Under CI (`CI` set) the
+`postinstall` leaves them unwired: an agent job that runs `pnpm install` itself
+would otherwise arm a pre-push hook that runs `pnpm verify:self` on its next
+push, which outlasts the agent's tool timeout. The issue-to-PR job relied on
+the wiring, and each check it lost has a home: the `docs/` layout check
+(`scripts/verify-docs-paths.mjs`) and everything in `verify:fast` run as
+`verify:self` lanes in CI on the pull request; the commit-message format
+(`.githooks/commit-msg`) is checked nowhere else, which is accepted because the
+squash merge writes the message that lands.
 
 ### Pre-Commit Hook
 
@@ -175,6 +192,7 @@ Hook scripts live in `scripts/hooks/`.
 |---|---|---|
 | `scripts/hooks/guard-generated-files.sh` | PreToolUse(Edit\|Write) | Blocks editing generated files: ANTLR output in `packages/sheets/antlr/` (`.g4` allowed) and the Claude Code plugin's mirror of `packages/cli` (`plugins/wafflebase/references/`, `hooks/command-safety.json`) |
 | `scripts/hooks/check-arch-boundary.sh` | PostToolUse(Write) | Runs arch lint after new files in frontend/backend (informational) |
+| `scripts/hooks/require-ai-disclosure.sh` | PreToolUse(Bash) | Local-only. When `WAFFLEBASE_AGENT_AUTONOMOUS=true`, which `/spec-to-pr` exports, blocks an inline-message `git commit` without the `Assisted-by: Claude Code (autonomous)` trailer. No CI workflow sets the variable |
 
 ### Adding New Hooks
 
@@ -250,8 +268,8 @@ tsconfig `paths` (so sheets/docs/slides/board/cli resolve through `dist/`); the
 frontend aliases the five engines to `src/` in `packages/frontend/vite.config.ts` and does *not*
 alias core (so its lanes need only `core:build`); the backend's jest
 `moduleNameMapper` maps every workspace import, core included, to `src/` (so
-`backend:test` needs no build, while `backend:build` does); and `notes` and
-`design-editor` declare no workspace dependency at all.
+`backend:test` needs no build, while `backend:build` does); and `notes` declares
+no workspace dependency at all.
 
 `pnpm verify:fast` is unchanged and remains the `pre-commit` gate. `verify:self`
 no longer shells out to it — the duplicated `pnpm core build` in that chain is
@@ -297,11 +315,25 @@ reached a public PR as a diff appearing to delete every file in the repo.
 - `changes` job runs first and decides what the change can affect (see
   [Path-aware CI](#path-aware-ci)). Every gate reads its outputs.
 - `verify-self` job depends on `changes` (no external services).
-- `verify-browser` job depends on `verify-self` and runs browser visual +
+- `verify-browser` job depends on `changes` and runs browser visual +
   interaction tests inside a Docker container for font-rendering consistency.
-- `verify-integration` job depends on `verify-self` and provisions PostgreSQL.
-- Harness reports (`.harness-reports/`) are uploaded as CI artifacts (14-day
-  retention).
+- `verify-integration` job depends on `changes` and provisions PostgreSQL.
+- The heavy jobs (`verify-browser`, `verify-integration`,
+  `verify-backend-image`) do **not** wait for `verify-self`: none reads its
+  output, and the edge stacked the two longest jobs end to end (~15–20 min, then
+  ~10–12 min). Run in parallel, the critical path is the longer of the two. The
+  cost is runner time when `verify-self` fails, since the heavy jobs still finish.
+  `scripts/test/ci-workflow.test.mjs` pins that the edge stays gone.
+- Coverage is collected **inside** the lanes. With `WAFFLEBASE_COVERAGE=1` (set on
+  `heavy` runs) the sheets, docs and cli lanes run their `coverageCmd`,
+  which is the lane's `cmd` plus only the coverage flag. The `Collect coverage`
+  steps for those three run only when the lane was filtered and left no
+  `lcov.info`, so Codecov still receives all four reports. Backend keeps its own
+  `continue-on-error` coverage step: its lane is a verdict and its coverage is
+  not, so neither may decide the other.
+- Harness reports (`.harness-reports/`) are uploaded as one CI artifact,
+  `ci-lane-reports` (14-day retention), which `ci-report.yml` and the shared
+  CI-fix job both download.
 - **`.github/workflows/ci.yml` itself is read-only** (`permissions: contents: read`). Every write to
   a pull request happens in `.github/workflows/ci-report.yml`; see
   [Reporting onto a fork PR](#reporting-onto-a-fork-pr).
@@ -459,9 +491,10 @@ name that exists. `scripts/test/ci-workflow.test.mjs` fails if either job regain
 a job-level `if:` referencing the filter decision, or if a step loses its gate.
 
 A matrix job *may* still carry an `if:` that can only be false when the run is
-already doomed: `needs.verify-self.result == 'success'` is fine, because a failed
-`verify-self (22.x)` reports the failure and the entry is dequeued rather than
-stranded.
+already doomed: `needs.verify-self.result == 'success'` would be fine, because a
+failed `verify-self (22.x)` reports the failure and the entry is dequeued rather
+than stranded. The heavy jobs no longer use it: they do not wait for
+`verify-self` at all (see [CI Contract](#ci-contract)).
 
 **The mapping is an allow-list.** `harness.config.json`'s `ci.inert` lists the
 only paths permitted to shrink a run; a changed path matching nothing forces the
@@ -469,11 +502,10 @@ full suite. A new package, a new top-level directory, or a file nobody classifie
 is therefore covered by default, with no catch-all rule to remember. Never invert
 this into a list of paths that *do* trigger things.
 
-**Two workspace packages are inert, and listing one takes a second edit.**
-`packages/documentation` (the VitePress site) and `packages/design-editor` (the
-dev-only Vite plugin) are leaves: no manifest in the workspace depends on either,
-and `packages/frontend/vite.config.ts` does not register the plugin, so neither
-can reach the engines, the frontend, or the heavy jobs.
+**One workspace package is inert, and listing one takes a second edit.**
+`packages/documentation` (the VitePress site) is a leaf: no manifest in the
+workspace depends on it, so it cannot reach the engines, the frontend, or the
+heavy jobs.
 
 The second edit is the trap. An inert match **short-circuits** the `packages/`
 classification in `classify`, so an inert package never enters `changedPkgs`,
@@ -482,37 +514,20 @@ lane selecting on `pkgs` alone becomes **unreachable**, and so does `anyPkg`.
 Left there, the entry would make the package skippable *and* untested, which is
 strictly worse than not listing it: the lane still exists, still looks like
 coverage, and never runs. So each inert package's entry carries a tag its lanes
-also claim, and `scripts/test/verify-self-lanes.test.mjs` asserts that every tag
-in `ci.inert` is claimed by some lane.
+also claim — `documentation` is claimed by `documentation:build` — and
+`scripts/test/verify-self-lanes.test.mjs` asserts that every tag in `ci.inert` is
+claimed by some lane.
 
-**How many lanes have to claim the tag is a per-package question**, and the
-answer differs for these two:
-
-| Package | In `knip.json`? | Tag claimed by |
-| --- | --- | --- |
-| `documentation` | no | `documentation:build` |
-| `design-editor` | **yes** (added by #819) | `design-editor:build`, `design-editor:check`, `design-sandbox:check` **and** `verify:entropy` |
-
-`design-editor` needs the second claimant because knip analyses it, so its
-dead-code pass is a gate a change there can genuinely fail — and `anyPkg`, which
-is how `verify:entropy` normally gets selected, cannot see an inert package. With
-only `design-editor:check` claiming the tag, dead code added under
-`packages/design-editor/` would pass its PR and first fail on `main`'s push run.
-That cost the four engine builds in entropy's `needs`; a design-editor change
-selects 8 of 32 lanes and still skips both heavy jobs — checkable against the
-lane graph, which is the point of stating it as a number.
-
-`design-editor:build` is a claimant of the same tag for a different reason, and
-the reason runs the OTHER way: since #966 the package's `exports["."]` names its
-built plugin entry under `dist/plugin/`, so every consumer needs that build —
-including
-knip, which loads `packages/design-sandbox/vite.config.ts` to discover its
-plugins. Entropy therefore `needs` it on **any** package change, not only on a
-tagged one, and the tag is what lets a design-editor-only change reach it at all.
-A `needs` edge into an inert package's build lane is the shape to reach for
-whenever an inert package starts publishing a built entry: the general rule when
-listing a package inert: **enumerate every gate that can currently fail on it,
-and check each one's route in is a tag rather than `pkgs` or `anyPkg`.**
+**How many lanes have to claim the tag is a per-package question.** A package
+`knip.json` analyses has a dead-code gate a change there can genuinely fail, and
+`anyPkg` — how `verify:entropy` is normally selected — cannot see an inert
+package, so entropy has to claim its tag too; a package that publishes a built
+entry other gates load needs a `needs` edge into its build lane. `documentation`
+is in neither position. The general rule when listing a package inert:
+**enumerate every gate that can currently fail on it, and check each one's route
+in is a tag rather than `pkgs` or `anyPkg`.** (The design-editor package was the
+second inert package, and the worked example of both cases, until it was removed
+on 2026-11-13; see `git log`.)
 
 **Five unrelated failures all mean "run everything"** — no diff base, an
 unreadable event payload, a failed `git diff`, an empty diff, a corrupt
@@ -613,7 +628,7 @@ some unrelated merge the branch happens to end on.
 | --- | --- | --- |
 | `full` | whether filtering happens at all | `true` disables selection entirely: every `verify:self` lane runs. Set by a `push` to `main`, a `ciConfig` change, and every fail-safe route |
 | `packages` | which lanes run **when `full` is false** | reverse-dependency closure of the changed workspace packages |
-| `heavy` | `verify-browser`, `verify-integration`, the coverage steps | **any** workspace package changed — or the scope was never resolved, below |
+| `heavy` | `verify-browser`, `verify-integration`, coverage collection | **any** workspace package changed — or the scope was never resolved, below |
 
 `full` and `packages` are separate because they answer different questions —
 "is selection on?" and "select what?" — and conflating them is how a fail-safe
@@ -653,11 +668,10 @@ Filtered lanes render as `⊘` and skipped-after-failure as `⏭️`, because co
 the two would let a real failure read as a deliberate omission.
 
 **`filtered` is a distinct lane status, not a reuse of `skip`.**
-`scripts/agent/summarize-ci.mjs` renders `skip` as "an earlier lane failed, so
-this never got its turn". An unrecognised status is merely absent from that
-tool's counts; a reused one would have made it state something untrue about
-every filtered lane. Teaching it to render `filtered` is an outstanding
-follow-up.
+`scripts/ci/summarize-ci.mjs`, which the CI-fix job runs on the lane reports,
+renders `skip` as "an earlier lane failed, so this never got its turn" and
+`filtered` as "not applicable to this change"; a reused status would have made
+it state something untrue about every filtered lane.
 
 `overall` is `some(fail)`, not `every(pass)`: the two were equivalent only while
 `skip` could not appear without a `fail` ahead of it, which is exactly what
@@ -690,9 +704,8 @@ What makes the gate meaningful rather than ceremonial:
   and a fork's default branch is usually also called `main`, so a fork PR opened
   from its own `main` would otherwise satisfy the trigger filter.
 - **Chain depth is unchanged.** GitHub allows three levels of `workflow_run`
-  chaining and `.github/workflows/ci.yml` → `.github/workflows/agent-review-panel.yml` → `.github/workflows/capture-collect.yml`
-  already uses all three with no headroom. These are **siblings** at level 2, not
-  new links. Nothing may be inserted between CI and them.
+  chaining. These are **siblings** of `.github/workflows/agent-review-panel.yml`
+  at level 2, not new links. Nothing may be inserted between CI and them.
 - **`concurrency` with `cancel-in-progress` answers "deploy every few PRs?"**
   without a policy: a burst of merges queues several deploys, all but the newest
   are cancelled, and one deploy publishes the newest CI-verified tree. Safe
@@ -772,8 +785,8 @@ longer sitting in a rebase-and-wait loop.
   the speculative merge.
 - Runner cost rises by roughly one CI run per queue entry, on top of the runs a
   PR's own pushes already trigger — with no grouping discount, per the settings
-  above. At ~18 minutes wall clock (`verify-self` ≤9.3 min, then
-  `verify-browser` ≤9.3 and `verify-integration` ≤4.4 in parallel) a 60-minute
+  above. With every verify job in parallel after `changes`, wall clock is the
+  longest of them — `verify-self` at ~15–20 min as of 2026-12 — so a 60-minute
   status-check timeout leaves ~3x headroom. Build concurrency is the only lever
   on the cost *spike*; the total is what it is.
 
@@ -980,7 +993,7 @@ Detailed task records:
 | A | Fail on breakage by default | Mechanical Enforcement | Completed | Maintain zero-warning, zero-drift baseline |
 | B | Two-lane verification split | Mechanical Enforcement | Completed | Stable; improve integration determinism |
 | C | Frontend regression harness | Visual Feedback | Completed | Browser lanes in verify:self; Docker-based CI provisioning delivered (Phase 23) |
-| D | Agent-oriented contracts | Information Accessibility | In progress | Lane reports + PR auto-evidence (Phases 19-20); failure-summary digest delivered (`scripts/agent/summarize-ci.mjs`); autonomous contribution loop shipped (Phases 24-27); remaining: Phase 21 structured logging/observability context + autonomous issue-filing |
+| D | Agent-oriented contracts | Information Accessibility | In progress | Lane reports + PR auto-evidence (Phases 19-20); failure-summary digest delivered (`scripts/ci/summarize-ci.mjs`); autonomous contribution loop shipped (Phases 24-27); remaining: Phase 21 structured logging/observability context + autonomous issue-filing |
 | E | Entropy cleanup loop | Entropy Management | Completed | Dead-code + doc-staleness + dependency freshness delivered |
 
 ## Agent-Oriented Phases (21, 24-27)
@@ -1002,8 +1015,8 @@ Deliverables:
 - Structured logging format for backend services (JSON, correlation IDs).
 - Per-branch or per-PR observability context (log grouping by change).
 - Agent-queryable failure summaries from lane report artifacts.
-  **Delivered** by `scripts/agent/summarize-ci.mjs`, which reads the
-  `.harness-reports/` reports (the summary + per-lane files that `verify:self`
+  **Delivered** by `scripts/ci/summarize-ci.mjs`, which reads the
+  `.harness-reports/` reports (uploaded by `ci.yml` as `ci-lane-reports`) (the summary + per-lane files that `verify:self`
   already emits) and prints a ranked root-cause digest (failing lane + its
   failure summary, downstream skips noted). Consumed by the autonomous
   contribution loop below.
@@ -1138,7 +1151,7 @@ already computes:
   smuggle a live paged latch into a comment posted by a trusted identity. The fixer-prompt cut
   contract is preserved: every new section arrives via the same `\n###`
   marker (followed by a space, the exact delimiter the cut splits on), and
-  `scripts/agent/harvest.mjs`'s corpus reader round-trips the
+  `scripts/agent-arms/harvest.mjs`'s corpus reader round-trips the
   enriched rows (pinned by a cross-module test against the real renderer).
 
 - **Per-session ledger** (`scripts/agent/metrics.mjs::renderLedger`). The
@@ -1281,10 +1294,25 @@ Components:
   `@claude fix` mention on an issue (or manual dispatch) runs Claude Code headless,
   which follows the standard task workflow and opens a **draft** PR from an
   `agent/<issue#>-<slug>` branch. Structured spec via
-  `.github/ISSUE_TEMPLATE/agent-task.yml`.
+  `.github/ISSUE_TEMPLATE/agent-task.yml`. It runs in four jobs. `prepare`
+  makes every App call before the agent (the write-access gate, branch
+  protection, the duplicate-branch pre-flight, the acknowledgement, the issue
+  text) and records the base commit. `implement` runs the agent with the
+  Claude credentials and a token that reads only; no App secret is referenced
+  there, because a runner is sent every secret its job references. The agent
+  commits and does not push. `finish`, on a fresh runner and a sparse
+  checkout of main that persists no credential, checks the agent's commits
+  with `scripts/agent/bundle-handoff.mjs` (one `agent/<issue>-` branch, built
+  on the recorded base, no `.github/workflows` change), mints a token that can
+  push only after they pass and never on a cancelled run, pushes them and
+  opens the draft PR. `report` posts the comments that must not depend on the
+  App. `finish` and `report` run only for a commenter the write-access gate
+  admitted. `scripts/test/agent-workflow-guards.test.mjs` holds that shape,
+  every agent job to the same rule after its agent step, and every job that
+  reads the agent's output to running main's scripts only.
 - **Develop-review loop (CI)** — `.github/workflows/agent-iterate-ci.yml`: on CI
   failure for an agent-managed branch (an `agent/` branch, or a human PR labelled
-  `agent:managed` via `@claude loop`), `scripts/agent/summarize-ci.mjs` (Phase 21)
+  `agent:managed` via `@claude loop`), `scripts/ci/summarize-ci.mjs` (Phase 21)
   feeds the diagnosis back to the agent, which pushes a fix. A bounded attempts counter
   pages a human instead of looping forever.
 - **Develop-review loop (review)** — `.github/workflows/agent-review-reply.yml`:
@@ -1610,7 +1638,7 @@ Components:
   class (`docs`, prose-only) keeps its own slice and shares with nobody, as before.
   On a mixed PR at the shipped one-sample manifest this takes the projected
   prompt-input saving from `~23%` to `~50%` (five lenses on one warm-up instead of
-  three); `scripts/agent/cache-report.mjs` renders the projection offline from the
+  three); `scripts/agent-arms/cache-report.mjs` renders the projection offline from the
   real prompt builders. Note the API matches a cacheable prefix as a *leading byte
   run* and the SDK exposes a single boundary, so nesting shorter slices inside longer
   ones would need multiple cache breakpoints and does not work here — sharing
@@ -1696,9 +1724,8 @@ Components:
     or surface gate demoted to `backlog`, reach no tool: `proseOnly` strips finding
     sections out of the markdown bodies, and carry-forward reads `output.text`.
     They are not lost — `.agent-review/<lens>/verdict.json` keeps every finding with
-    the `lane` and `novelty` that explain each decision, and the stage-detail capture
-    keeps the raw per-sample ones — but nothing on the pull request is addressed to a
-    reader.
+    the `lane` and `novelty` that explain each decision — but nothing on the pull
+    request is addressed to a reader.
 
     So the panel writes a **second, advisory check run**, once per round, aggregated
     across lenses (`scripts/agent/deferred-findings.mjs`), whose `output.text` is a
@@ -2044,25 +2071,9 @@ Components:
     green. `docker-publish.yml` / `publish-ghpage.yml` need no clause — their
     `head_branch == 'main'` gate means a forgery would have to be merged first.
 
-    **`capture-collect.yml` is the same class and is now guarded too.** It is
-    the consumer that needed it most and the one a search for CI's consumers
-    misses, because it consumes the PANEL rather than CI — by display name
-    (`workflows: ["Agent Review Panel", "Agent Review On-Demand"]`) — while
-    holding `secrets.EVAL_STORE_TOKEN`, a PAT with `Contents: write` on the
-    separate eval repository. A second file calling itself `Agent Review Panel`
-    therefore reached a job that pushes to another repository. Its `if:` now
-    asserts `github.event.workflow_run.path` is one of the two producer FILES
-    and that `head_repository` is this one; the `event_name` half is unchanged,
-    since `schedule` and `workflow_dispatch` carry no `workflow_run` object at
-    all. `collect-captures.test.mjs` evaluates the condition rather than pinning
-    its text — it used to compare against one exact string, which broke the day
-    the expression grew clauses that change WHICH PRODUCERS are trusted while
-    leaving WHICH CONCLUSIONS are collected exactly as asserted.
-
-    What that guard does not change: the blast radius was always bounded by
-    design — the workflow's own `permissions:` block is read-only, the token is
-    scoped to one public data repository, and write-once keys mean a forged run
-    could only add junk under `captures/`, never overwrite a real capture.
+    (The capture collector, which consumed the PANEL by display name while
+    holding a cross-repository write PAT, carried the same clause until it was
+    removed with the eval rig — #1131.)
 
     The panel's **concurrency group must carry the same clause as its gate**,
     which is easy to miss because the two are written far apart. `concurrency`
@@ -2113,9 +2124,15 @@ Components:
   check runs / CI conclusion / job results / the paged-comment latch). `set-state
   reconcile` re-derives the state from those unforgeable signals and overwrites
   drift; it runs on the stalled path and can be invoked manually.
-- **Provenance** — `scripts/hooks/require-ai-disclosure.sh` (PreToolUse Bash,
-  gated on `WAFFLEBASE_AGENT_AUTONOMOUS`) enforces an
-  `Assisted-by: Claude Code (autonomous)` commit trailer on autonomous runs.
+- **Provenance** — once an agent has pushed to a pull request, the shared
+  report jobs write an AI-authorship disclosure into its body
+  (`scripts/agent/disclose-pr.mjs`), and the ready gate (`mark-ready.mjs`)
+  refuses a body without one. The `Assisted-by: Claude Code (autonomous)`
+  commit trailer is not checked in CI. Locally, `/spec-to-pr` exports
+  `WAFFLEBASE_AGENT_AUTONOMOUS=true`, so `scripts/hooks/require-ai-disclosure.sh`
+  (PreToolUse Bash) refuses an inline-message commit without the trailer, and
+  `spec-to-pr.mjs handoff` refuses a branch with any commit missing it. No
+  workflow sets the variable.
 
 - **Convergence detection (early exit from the fix loop).** `MAX_REVIEW_ROUNDS`
   is a blunt backstop — PR #521 burned all five rounds re-litigating overlapping
@@ -2299,8 +2316,9 @@ moves to the approving human reviewer.
   the Claude auth secret (`ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` for
   a `claude setup-token` subscription token) + the write-capable App token, held by the code-executing
   agent jobs (`agent-implement`, `agent-iterate-ci`, the review `fix` job) which
-  run `pnpm install` (branch `postinstall`) and an unrestricted-`Bash` agent on
-  the branch. An adversarially prompt-injected author agent could exfiltrate
+  run an unrestricted-`Bash` agent on the branch. (The dependency install that
+  precedes the agent no longer runs anything from the branch — see
+  [agent-install.md](agent-install.md).) An adversarially prompt-injected author agent could exfiltrate
   them there. This is inherent to running an autonomous coding agent with an API
   key; it is NOT defended by the review gate. Mitigations: the protected `agent`
   environment (optional per-run human approval), the enablement switch, fork-
@@ -2311,10 +2329,8 @@ moves to the approving human reviewer.
   once. `scripts/agent/token-pool.mjs` reads `CLAUDE_CODE_OAUTH_TOKEN` plus
   `CLAUDE_CODE_OAUTH_TOKEN_1..8` from the `agent` environment, selects one per
   **job** from `GITHUB_RUN_ID` + `GITHUB_RUN_ATTEMPT` (so a re-run of a job that
-  died on exhaustion does not immediately re-pick the closed account) plus
-  `CLAUDE_POOL_SHARD` where jobs of one run would otherwise collide — every leg
-  of `eval-replay`'s matrix shares a run id — and replaces it only when that
-  account's window closes. Per job rather than per
+  died on exhaustion does not immediately re-pick the closed account), and
+  replaces it only when that account's window closes. Per job rather than per
   call because prompt caches are scoped to the account that wrote them, and
   `createWarmupGate()` exists to pay for the panel's shared diff prefix once; per-call
   rotation would pay that warm-up once per token instead.
@@ -2381,7 +2397,7 @@ the agent to reach `main`.
 A second front door to the same back half, run on the developer's machine via the
 Claude Code CLI instead of an `@claude` issue comment. `.claude/commands/spec-to-pr.md`
 (slash command) drives spec → human gate → task → branch → implement → local review →
-`verify:self` → draft PR; `scripts/agent/spec-to-pr.mjs handoff` is the deterministic
+`verify:self` → draft PR; `scripts/agent-arms/spec-to-pr.mjs handoff` is the deterministic
 last mile. The key insight: the back half (`.github/workflows/agent-iterate-ci.yml` +
 `.github/workflows/agent-review-panel.yml`) is triggered purely by CI `workflow_run` on same-repo
 `agent/*` branches — it is **not** coupled to issues — so a locally-produced
@@ -2397,7 +2413,7 @@ the back half changes; only this local front half is new.
   filtered to `main`), which is the same trigger the cloud front half relies on.
 - **Single source of truth for the disclosure gate:** `scripts/agent/disclosure.mjs`
   exports `disclosesAiAuthorship`, imported by BOTH `scripts/agent/mark-ready.mjs`
-  (the gate) and `scripts/agent/spec-to-pr.mjs` (the local self-check) — so the
+  (the gate) and `scripts/agent-arms/spec-to-pr.mjs` (the local self-check) — so the
   local body can never drift from the gate it must pass.
 - **Runner split:** local machine for spec→…→draft-PR (verify runs locally, a
   deliberate divergence from the cloud front half, which defers to CI); existing
@@ -2438,7 +2454,7 @@ outcome (~20% of submissions AI slop, zero genuine vulnerabilities in six years 
 monitoring, bug bounty discontinued 2026-02-01).
 
 That inversion makes every review-panel helper actively unsafe here, and
-`scripts/agent/hunt-gate.mjs` documents each rejection in its header:
+`scripts/agent-arms/hunt-gate.mjs` documents each rejection in its header:
 `normalizeSeverity` maps unknown → `major` (reportable → invents a report);
 `coerceFindings` turns junk into a synthetic blocking finding; `dedupeFindings`
 escalates severity on collision; `unionSamples` needs only one lucky sample; and
@@ -2451,7 +2467,7 @@ Components:
 
 - **The hunter never gets `Bash`.** `scripts/agent/ask.mjs` refuses it outright, so
   the model emits a probe PLAN — `argv` arrays plus a predicted observation — and
-  `scripts/agent/hunt-probe.mjs` executes it via `spawnSync` with no shell. Three
+  `scripts/agent-arms/hunt-probe.mjs` executes it via `spawnSync` with no shell. Three
   consequences: no shell string is ever built from model output; the clean room is
   enforceable because trusted code owns env/cwd/timeouts; and **replay is exact**,
   because re-running the same argv IS the replay, so the "repro doesn't match what
@@ -2460,7 +2476,7 @@ Components:
   newlines and embedded quotes.
 - **Charters carry their own oracle.** "Look for bugs" produces slop;
   "behavior contradicts this cited documented promise" produces evidence.
-  Data-driven in `scripts/agent/charters/charters.json` + one `.md` rubric each,
+  Data-driven in `scripts/agent-arms/charters/charters.json` + one `.md` rubric each,
   mirroring `lenses/`. Tier 1 ships `contract` and `crash`, both
   `needsBackend: false` — no docker lifecycle, the single largest source of flake.
 - **Clean room.** `buildProbeEnv` **replaces** the environment rather than
@@ -2488,14 +2504,14 @@ Components:
   `true`. **A null verdict DROPS**, the inverse of `applyVerifications` — the most
   heavily commented line in the file, because a reviewer skimming for symmetry with
   the panel reads it as a bug.
-- **Duplicate suppression, two corpora** (`scripts/agent/hunt-corpus.mjs`). Issues
+- **Duplicate suppression, two corpora** (`scripts/agent-arms/hunt-corpus.mjs`). Issues
   are handed over whole — 56 issues with bodies, ~37 KB — so no embeddings and no
   similarity threshold. Deferrals need a DETERMINISTIC digest because
   `docs/design/**` is ~375K tokens: plain section-slicing and grep, scoped to the
   charter's `docsScope`, with no model in the loop. A model summarising the
   deferrals would be one more place for a hallucination to enter the one input
   whose job is to prevent hallucinated findings.
-- **Novelty ledger** (`scripts/agent/hunt-fingerprint.mjs`). Exploration is
+- **Novelty ledger** (`scripts/agent-arms/hunt-fingerprint.mjs`). Exploration is
   unbounded, unlike review. Entries are keyed on the defect, carry
   `LEDGER_KEY_VERSION`, and expire once the code in scope changes so the ledger
   cannot blind the hunter to a regression. Two rules learned live: a corrupt ledger
@@ -2503,7 +2519,7 @@ Components:
   exact noise the ledger exists to suppress), and a candidate the panel never
   JUDGED — a verifier that errored or hit a run limit — is never recorded, or an
   infrastructure blip becomes a permanent blind spot.
-- **Local front door** — `.claude/commands/hunt.md` + `node scripts/agent/hunt.mjs
+- **Local front door** — `.claude/commands/hunt.md` + `node scripts/agent-arms/hunt.mjs
   <preflight|run|report>`. `preflight` returns before the SDK is imported, so it
   reports what is missing without `npm ci`.
 
@@ -2552,7 +2568,7 @@ executable interface — and made surprise impossible, which is the product.
 The propose/execute split survives where it earns its keep. It is correct for
 **reporting** (exact replay, no shell injection) and wrong for **exploration**
 (blindness is the problem). So exploration now runs through one in-process MCP tool
-(`scripts/agent/hunt-tool.mjs`): `argv` arrays only, no shell, `assertSafeArgv` plus
+(`scripts/agent-arms/hunt-tool.mjs`): `argv` arrays only, no shell, `assertSafeArgv` plus
 the CLI's own `schema` safety annotations, an environment `buildProbeEnv`
 **replaces**, and an enforced probe budget. Verifiers keep the read-only grant —
 handing them execution would let a verifier confirm a finding with evidence of its
@@ -2586,7 +2602,7 @@ silent: the report renders **Charters that did NOT run** immediately after the
 funnel, because "found nothing" and "never executed" are otherwise the same zero and
 only one of them means the code is fine.
 
-`scripts/agent/hunt-workspace.mjs` is the whole guarantee. `WAFFLEBASE_HUNT_WORKSPACE`
+`scripts/agent-arms/hunt-workspace.mjs` is the whole guarantee. `WAFFLEBASE_HUNT_WORKSPACE`
 must be set explicitly — there is no default and no inference from the developer's
 config, because a workspace a mutating run may destroy has to be something a human
 typed. It is refused if it is an obviously-real name, if it equals
@@ -2619,7 +2635,7 @@ Everything else in the pipeline measures effort
 process (`scripts/agent/rounds.mjs`). Nothing records **outcomes**. So each of
 the panel's tuning decisions — severity thresholds, `samples: 2`, file-class
 routing, the novelty gate, unanimity in the verifier — was argued from intuition
-and two or three remembered incidents. `scripts/agent/misses.jsonl` is the ledger that
+and two or three remembered incidents. `scripts/agent-arms/misses.jsonl` is the ledger that
 makes those arguments settleable.
 
 **Record shape.** Strict JSONL, one object per line, stable field order (no comment
@@ -2639,7 +2655,7 @@ progress. `fileClasses` and `origin` were added to the original plan shape once 
 (file-class routing) and #583 (novelty origins) shipped — they turn "we missed four
 bugs" into a sliceable claim about *which* population the panel is weak on.
 
-**`verifiedBy: ""` is the load-bearing field.** `scripts/agent/harvest.mjs`
+**`verifiedBy: ""` is the load-bearing field.** `scripts/agent-arms/harvest.mjs`
 proposes candidates from two independent signatures; a human confirms. Nothing
 may consume a record
 until someone has put their name there, and the harvester cannot set it even by
@@ -2916,7 +2932,7 @@ Three notes on the shape:
   failure mode of losing it is this lint silently not running — the exact shape of
   the gap it closes.
 
-The config is itself under test (`scripts/agent/lint-config.test.mjs`). That is not
+The config is itself under test (`scripts/test/lint-config.test.mjs`). That is not
 belt-and-braces: the first version spread `js.configs.recommended` and then set
 `rules`, which **replaced** the recommended set and left `no-undef` disabled.
 `eslint scripts` still exited 0. A config that lints nothing reports success, so
@@ -3370,7 +3386,7 @@ resolves `readers["toString"]` through the prototype chain and would have invoke
 from `scripts/agent` (separate installs), and duplicating it would duplicate the version
 `scripts/run-browser-tests-docker.sh` pins against `Dockerfile.playwright`. Spawning
 `packages/frontend/scripts/hunt-ui-runner.mjs` also keeps the async browser behind a
-synchronous call, so `scripts/agent/hunt-probe.mjs`'s `replay()` is reused unchanged.
+synchronous call, so `scripts/agent-arms/hunt-probe.mjs`'s `replay()` is reused unchanged.
 
 **Free oracles first, run after every action at zero model cost:** `pageerror`,
 `console-error`, `network-fail`, and Crawljax/ATUSA-style DOM invariants (duplicate ids,
@@ -3431,7 +3447,7 @@ it: a 1-action plan takes 6095ms and a 3-action plan 6103ms, so Vite plus Chromi
 ~6.1s and each subsequent action ~4ms. At `maxActions: 80` a spawn-per-action tool would
 spend ~8 minutes on boot alone, against a whole-run probing budget of ~15 minutes. So
 `packages/frontend/scripts/hunt-ui-runner.mjs` gained a `--serve` mode — newline-delimited
-JSON, one response per request, one page for the session — and `scripts/agent/hunt-ui-session.mjs`
+JSON, one response per request, one page for the session — and `scripts/agent-arms/hunt-ui-session.mjs`
 is the client (measured through it: ready 856ms, first action 5.4s, later actions 33-44ms).
 Both modes share one `observeAction`, extracted rather than duplicated.
 
@@ -3446,7 +3462,7 @@ over one bad line discards the boot this mode exists to amortise.
 **The tool description is the map.** PR 1's readers were reachable but undiscoverable:
 nothing told a model that `doc.fontSizes` existed, so an agent asked about formatting would
 reach for the snapshot and read an almost-empty a11y tree off a canvas.
-`scripts/agent/hunt-ui-tool.mjs` therefore lists the readers, with arity, SCOPED TO THE
+`scripts/agent-arms/hunt-ui-tool.mjs` therefore lists the readers, with arity, SCOPED TO THE
 RUN'S SURFACE. That list is a second copy of the bridge registry, so a test parses
 `packages/frontend/src/app/harness/hunt/bridge.ts` and fails on any divergence — a stale
 copy is silent, because a reader never called is indistinguishable from an area with no
@@ -3547,93 +3563,10 @@ different mechanism.
 
 ### Phase 32: Human-Reported Defects (Debug Report)
 
-Phases 26 and 31 built hunters that generate their own candidates. This phase adds the
-channel they cannot cover: **the defect a person noticed**. Full design in
-[debug-report.md](debug-report.md); what belongs to the harness is below.
-
-**The reporter is not asked to translate.** Phase 24's intake expects a brief with
-reproduction steps and a location; producing one costs more than noticing the defect did,
-which is why most noticed defects are never filed. Here the reporter supplies a point on
-the screen and one sentence, and an agent produces the issue text — drafted at PREVIEW
-time, so what the person confirms is the text that will be filed. The three additions to
-`scripts/agent/` are an intake step (redact → dedupe → route), a verification step
-(two-way delegation) and a PR-assembly step (grouping, one item per commit, size
-disclosure); they arrive with the pipeline itself, later in the rollout.
-
-**Nothing is filed without confirmation, and `hunt-ui` still files nothing.** The
-`report-*` scripts act only on items a person confirmed in the panel; the hunters'
-autonomous findings do not enter this path. That keeps the rule
-[hunter-usage.md](hunter-usage.md) states — no filing stage on the hunters — intact
-while giving confirmed human reports a filing route.
-
-**Verification splits by what the report can support, and failure lowers the
-destination rather than discarding the report.** A report with reproduction steps
-becomes a synthesised plan for `hunt-ui.mjs replay`; an appearance report has neither
-prediction nor plan, so it skips replay and is gated by a new `visual-intent` lens
-instead — one `lenses.json` row plus one prompt, whose inputs are the reporter's
-sentence and the baseline / actual / diff PNGs `verify-visual-browser.mjs` already emits.
-It judges whether the after state satisfies the sentence AND whether the diff exceeded
-the report's scope; the second fires more often. When replay says "not reproduced" the
-report is filed as an issue carrying BOTH the expectation and the failed replay — the
-documented failure mode where a reader's scope is wider than the action means a failed
-replay is not proof the observation was wrong, and resolving that discrepancy is a
-person's job, not the pipeline's.
-
-**Grouping is governed by homogeneity, not count.** Two padding fixes pass or fail
-together; a padding fix and a formula-engine bug do not. Items touching one file are
-forced into one PR (separate PRs would conflict), items of one `kind` and risk class are
-electively grouped, and `logic` items are never grouped. The pipeline may SPLIT a
-proposed group and may never MERGE across kinds — splitting is always safe.
-
-**Isolation outranks same-file merging**, which matters because the two rules
-genuinely conflict: two `logic` items in one file satisfy both. Independent review of a
-behaviour change is the stronger guarantee, so they stay separate and the file overlap
-is REPORTED as a conflict — land one, rebase the other — rather than silently merged
-into a PR the isolation rule forbids. Caps: 8 items per group, 5 PRs per session, with
-overflow queued and visible rather than dropped.
-
-**The grouping proposal is made without repository access, so the delta must be
-reported.** Elective coupling needs only the items; forced coupling needs a checkout. A
-PR shaped differently from what the person approved, with no stated reason, breaks trust
-before it breaks anything else — so the results round-trip records
-`proposed 2 PRs → actual 3 (reason)`, and a silent adjustment is a defect in this phase,
-not an implementation detail.
-
-**Credentials split by blast radius, not by convenience.** Drafting is tool-free and
-output-only, so its key can live with the app (worst case: wasted tokens and a rejected
-draft — no privileged action for an injection to reach). Verification, code location and
-PR authorship need a checkout and the `verify:*` lanes, so that credential stays with the
-repository and the repository PULLS reports with a read-only `ApiKey`. The app never
-pushes; a compromised app cannot create a commit.
-
-**`agent:candidate` cannot be granted by this path, and is not.** The gate requires the
-label AND a non-Bot author, so an Actions-opened issue does not open it even when
-labelled. The checkbox records intent: a local run applies the label, Actions mode
-renders a checklist in the issue body. Intent conveyed, gate unweakened.
-
-**The intake lane files nothing by itself, and the separation is structural.**
-`report-intake.mjs` emits a plan; `report-verify.mjs` prints the lane commands rather
-than running them; `report-to-pr.mjs` assembles branches, commits and bodies and spawns
-no process at all — a test asserts that rather than trusting it. Opening a PR stays
-`spec-to-pr.mjs handoff`, taken after a person has read the assembly. The payoff is that
-`--dry-run` is the SAME code path as a real run, not a second one that drifts from it.
-
-`report-bundle.mjs` re-validates a bundle at the disk boundary and cannot share code
-with the browser's parser — `scripts/agent/` is a separate npm install, the same
-constraint behind the UI hunter's subprocess runner. Shared fixtures under
-`scripts/agent/fixtures/debug-report/`, loaded by both suites, are what keep the two
-from drifting.
-
-Status: SP0 spike run 2026-08-21 (throwaway; four findings recorded in
-[debug-report.md](debug-report.md), three of which changed the capture design). Shipped
-as a four-PR stack: 1a core model/session/store/`HostAdapter`; 1b capture, engine
-locators and the overlay; 2 the preview panel, drafting and the dev transport; 3 the
-`scripts/agent/` intake lane and the `visual-intent` lens. Each stage took one
-`/code-review` round, and both of the first two rounds found real defects in the path
-that had just been wired — including a drafting endpoint that could never have
-succeeded, which its own unit tests could not see because they tested the
-implementation rather than the wiring. Still to come: SP1.5 auto-detection and the SP2
-deployed mailbox.
+Shipped 2026-08-24 → 2026-08-25 as an in-app reporter (the debug-report package)
+plus a report-* intake lane under scripts/agent, then **removed on 2026-11-13** together
+with the design editor, in favour of Impeccable. The heading stays so phase numbers
+remain stable; the design and its reasoning are in `git log`.
 
 ### Phase 33: The review loop converges on what it already judged
 
@@ -3668,7 +3601,8 @@ task record is `docs/tasks/active/20261001-harness-convergence-port-todo.md`.
   a review.
 - **Probe before dispatch.** The fixer's credential is proven with a one-word
   query before the round is recorded (`pick-fix-credential.mjs --probe`). The
-  refusal vocabulary is `auth-smoke.mjs`'s, through its narrow `classifyRefusal`:
+  refusal vocabulary is `auth-smoke.mjs`'s, narrowed in the picker's own copy
+  (`classifyProbeFailure`; `auth-smoke.test.mjs` keeps the two lists alike):
   only a closed usage window or a rejected credential counts, so a transient 429
   or overload proceeds instead of latching the PR. The probe holds every pool
   secret, so it runs before the App token, the branch checkout and the install,
@@ -3699,15 +3633,15 @@ task record is `docs/tasks/active/20261001-harness-convergence-port-todo.md`.
 - **Both directions are observed.** The effort summary counts clean→blocking
   escalations beside blocking→clean flips.
 
-**Where the new post-fixer work runs.** yorkie-js-sdk runs every step after the
-agent in a separate job, because the agent's shell can write `$GITHUB_ENV`,
-`~/.gitconfig` and `.git/config` for the rest of its own job. This pipeline still
-runs its existing reporting steps inside `fix`, after the agent. The infra page and
-the removal record do not join them: they run in a new `fix-evidence` job (one in
-each fixer workflow) on a fresh runner, from trusted main, reading the branch head
-through the API. Moving the existing steps is a separate change. `fix-evidence`
-failing on its own does not page — it is evidence plus one page, and a failed
-fixer it did not page still reaches `stalled`.
+**Where the post-fixer work runs.** Every step after the agent runs in a separate
+job, because the agent's shell can write `$GITHUB_ENV`, `~/.gitconfig` and
+`.git/config` for the rest of its own job: `report` in `agent-fix.yml` and
+`fix-report` in the panel, each on a fresh runner from trusted main, reading the
+branch head through the API. The removal record is posted from both jobs with
+the rest of the report; the infra page exists only in the panel's `fix-report`.
+wafflebase's own copy of the pipeline, before
+the switch to yorkie's shared core (#1159), kept its reporting steps inside `fix`
+and ran only these two in a `fix-evidence` job.
 
 **Measured choices.** The carry key is `--verbatim`, not `--stable`: `--stable`
 discards whitespace, so an indentation-only change that alters behaviour carried
@@ -3738,7 +3672,7 @@ panel workflow starts on CI's `requested` event, and that run supersedes this on
 it reads fix reports after its gate, `deps`, checkout and the steps up to "Read
 fix-agent reports", about 1–3 minutes after the push. A record posted later is
 never used. Whether a `fix` job cancelled by that supersede still publishes the
-outputs `fix-evidence` reads is unverified here and in yorkie-js-sdk.
+outputs its report job reads is unverified.
 
 Not yet run on a real wafflebase PR: the structural tests (`carry-wiring`,
 `infra-wiring`, `evidence-wiring`) pin step order and conditions, and the probe was
@@ -3768,6 +3702,7 @@ Harness policy is managed in `harness.config.json`:
 Frontend chunk environment overrides:
 - `FRONTEND_CHUNK_LIMIT_KB`
 - `FRONTEND_CHUNK_COUNT_LIMIT`
+- `FRONTEND_EAGER_LIMIT_KB` (entry + modulepreloaded bytes from `dist/index.html`)
 
 Entropy detectors default to enabled; set `"enabled": false` to disable
 individually for debugging. Dependency freshness `failOnCritical` fails the

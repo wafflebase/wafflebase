@@ -7,8 +7,8 @@ import {
 } from '@wafflebase/docs';
 import type { SpreadsheetDocument } from '@wafflebase/sheets';
 import type { Element, SlidesDocument } from '@wafflebase/slides';
-import { bandSlidesDocumentNumerics } from '@wafflebase/slides';
-import { boardToSlidesDocument } from '@wafflebase/board';
+import { bandSlidesDocumentNumerics, decodeFreeformElements } from '@wafflebase/slides';
+import { boardToSlidesDocument, withStickyDefaultsDeep } from '@wafflebase/board';
 import type { YorkieBoardRoot } from '@/types/board-document';
 import { unwrapYsonScalars } from './unwrap-yson';
 
@@ -84,7 +84,13 @@ export function parseBoardSnapshot(snapshot: string): SlidesDocument {
     },
     // Unwrapped above, so these are already the plain `Element` objects the
     // model wants — every `frame` number a number, no proxy left to detach.
-    elements: (root.elements ?? []) as unknown as Element[],
+    // Ink paths are stored packed (`YorkieBoardStore`); decode them as the
+    // live store does, so a preview paints them.
+    // Stickies stored before the preset pinned a radius and padding get
+    // them here as well, so a preview matches the live board beside it.
+    elements: withStickyDefaultsDeep(
+      decodeFreeformElements((root.elements ?? []) as unknown as Element[]),
+    ),
   }));
 }
 

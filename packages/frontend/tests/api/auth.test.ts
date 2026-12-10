@@ -11,15 +11,14 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 describe('fetchWithAuth 401 eviction', () => {
   let assigned: Array<string>;
 
-  beforeEach(async () => {
-    vi.resetModules();
-    vi.useFakeTimers();
-    assigned = [];
-
+  function stubLocation(pathname = '/', search = '', hash = '') {
     // jsdom refuses a real navigation, so the href setter is what is observed.
     Object.defineProperty(window, 'location', {
       configurable: true,
       value: {
+        pathname,
+        search,
+        hash,
         set href(value: string) {
           assigned.push(value);
         },
@@ -28,6 +27,13 @@ describe('fetchWithAuth 401 eviction', () => {
         },
       },
     });
+  }
+
+  beforeEach(async () => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    assigned = [];
+    stubLocation();
   });
 
   afterEach(() => {
@@ -64,5 +70,27 @@ describe('fetchWithAuth 401 eviction', () => {
 
     await expect(fetchWithAuth('/api/b')).rejects.toThrow(/Session expired/);
     expect(assigned).toEqual(['/login', '/login']);
+  });
+
+  test('carries a signed-in route along as returnTo', async () => {
+    // A cold load of an invite link hits this 401 before PrivateRoute can
+    // redirect; losing the path here would drop the invite token.
+    stubLocation('/invite/abc', '?x=1');
+    const { fetchWithAuth } = await loadWithAlways401();
+
+    await expect(fetchWithAuth('/api/a')).rejects.toThrow(/Session expired/);
+
+    expect(assigned).toEqual([
+      `/login?returnTo=${encodeURIComponent('/invite/abc?x=1')}`,
+    ]);
+  });
+
+  test('sends a public page to plain /login', async () => {
+    stubLocation('/templates');
+    const { fetchWithAuth } = await loadWithAlways401();
+
+    await expect(fetchWithAuth('/api/a')).rejects.toThrow(/Session expired/);
+
+    expect(assigned).toEqual(['/login']);
   });
 });

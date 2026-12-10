@@ -3,11 +3,19 @@ import { Link } from "react-router-dom";
 import { Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { scrollToHashTarget } from "./hash-scroll";
-import { WaffleLogo } from "./primitives/waffle-logo";
+import { WaffleLogo } from "@/components/waffle-logo";
 import { ThemeToggle } from "./primitives/theme-toggle";
 import { WbButton } from "./primitives/wb-button";
 
 const SCROLL_BORDER_THRESHOLD = 8;
+
+/**
+ * A row of the phone menu: 15px brand-small text in a 48px row (12px above
+ * and below a 24px line), so every link clears the 44px touch floor rather
+ * than being a 20px line of text in a 12px gap.
+ */
+const MOBILE_LINK =
+  "py-3 text-[15px] leading-6 text-[color:var(--wb-sub)] no-underline hover:text-[color:var(--wb-ink)]";
 
 export function NavBar({
   workspacePath,
@@ -46,7 +54,7 @@ export function NavBar({
       <div className="flex justify-between items-center max-w-[1200px] mx-auto">
         <Link
           to="/"
-          className="flex items-center gap-2.5 text-[19px] font-display font-semibold text-[color:var(--wb-ink)] tracking-[-0.01em] no-underline"
+          className="wordmark flex items-center gap-2.5 text-[19px] text-[color:var(--wb-ink)] no-underline"
         >
           <WaffleLogo size={28} />
           Wafflebase
@@ -96,14 +104,15 @@ export function NavBar({
           <ThemeToggle className="hidden md:inline-flex" />
           <WbButton asChild variant="primary" className="hidden md:inline-flex">
             <Link to={workspacePath ?? signInTo}>
-              {workspacePath ? "Go to Workspace" : "Get Started"}
+              {workspacePath ? "Go to workspace" : "Sign in"}
             </Link>
           </WbButton>
           {/* Mobile hamburger */}
           <button
             type="button"
             onClick={() => setOpen(!open)}
-            className="md:hidden p-1.5 text-[color:var(--wb-ink)] cursor-pointer"
+            // 44px on a touch screen, the floor every phone control keeps.
+            className="md:hidden -mr-1.5 pointer-coarse:-mr-2 inline-flex size-9 pointer-coarse:size-11 items-center justify-center rounded-full text-[color:var(--wb-ink)] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--wb-syrup)]/40"
             aria-label="Toggle menu"
             aria-expanded={open}
             aria-controls="mobile-menu"
@@ -117,7 +126,7 @@ export function NavBar({
       {open && (
         <div
           id="mobile-menu"
-          className="md:hidden mt-4 pb-2 flex flex-col gap-3 border-t border-[color:var(--wb-rule)] pt-4"
+          className="md:hidden mt-3 pb-2 flex flex-col border-t border-[color:var(--wb-rule)] pt-2"
         >
           <Link
             to="/#features"
@@ -125,21 +134,21 @@ export function NavBar({
               setOpen(false);
               scrollToHashTarget("features");
             }}
-            className="text-sm text-[color:var(--wb-sub)] no-underline hover:text-[color:var(--wb-ink)]"
+            className={MOBILE_LINK}
           >
             Features
           </Link>
           <Link
             to="/templates"
             onClick={() => setOpen(false)}
-            className="text-sm text-[color:var(--wb-sub)] no-underline hover:text-[color:var(--wb-ink)]"
+            className={MOBILE_LINK}
           >
             Templates
           </Link>
           <a
             href="/docs"
             onClick={() => setOpen(false)}
-            className="text-sm text-[color:var(--wb-sub)] no-underline hover:text-[color:var(--wb-ink)]"
+            className={MOBILE_LINK}
           >
             Documentation
           </a>
@@ -148,18 +157,22 @@ export function NavBar({
             target="_blank"
             rel="noopener noreferrer"
             onClick={() => setOpen(false)}
-            className="text-sm text-[color:var(--wb-sub)] no-underline hover:text-[color:var(--wb-ink)]"
+            className={MOBILE_LINK}
           >
             GitHub
           </a>
-          <div className="flex items-center gap-3 pt-2">
-            <ThemeToggle />
-            <WbButton asChild variant="primary" className="flex-1">
+          <div className="flex items-center gap-3 pt-3">
+            <ThemeToggle className="pointer-coarse:size-11" />
+            <WbButton
+              asChild
+              variant="primary"
+              className="flex-1 pointer-coarse:min-h-11"
+            >
               <Link
                 to={workspacePath ?? signInTo}
                 onClick={() => setOpen(false)}
               >
-                {workspacePath ? "Go to Workspace" : "Get Started"}
+                {workspacePath ? "Go to workspace" : "Sign in"}
               </Link>
             </WbButton>
           </div>

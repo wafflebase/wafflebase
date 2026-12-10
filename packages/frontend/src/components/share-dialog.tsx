@@ -30,13 +30,24 @@ import {
   deleteShareLink,
   ShareLinkListItem,
   ShareLinkPermissions,
+  shareLinkUrl,
 } from "@/api/share-links";
 import { isAuthExpiredError } from "@/api/auth";
+import { userFacingError } from "@/api/http-error";
 import { TemplateShareSection } from "@/components/template-share-section";
+import { QrCodePopover } from "@/components/qr-code";
 
 const DEFAULT_PERMISSIONS: ShareLinkPermissions = {
   canCreateEditorLink: false,
 };
+
+/**
+ * A link row's Copy / QR / Revoke buttons: 28px for a cursor, inside a
+ * row that is itself a compact control. `Button`'s coarse-pointer floor
+ * still grows each to 44×44 on a phone (`min-h-11` / `min-w-11` outrank
+ * the `size-7` box), so no fingertip variant is needed here.
+ */
+const LINK_ACTION_CLASS = "size-7";
 
 const EXPIRATION_OPTIONS = [
   { value: "none", label: "No limit" },
@@ -94,7 +105,10 @@ export function ShareDialog({ documentId }: { documentId: string }) {
         // their viewer-only default and the backend remains the real gate, so
         // the user can retry rather than facing a permanently disabled button.
         toast.error(
-          error instanceof Error ? error.message : "Failed to load share links",
+          userFacingError(
+            error,
+            "Couldn't load share links. Close and reopen Share to try again.",
+          ),
         );
       })
       .finally(() => {
@@ -112,8 +126,22 @@ export function ShareDialog({ documentId }: { documentId: string }) {
     }
   }, [loaded, permissions.canCreateEditorLink, role]);
 
+  /**
+   * A denied clipboard permission is reported on its own, so a link that was
+   * created is never announced as a failed creation.
+   */
+  const copyToClipboard = async (url: string, ok: string): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success(ok);
+    } catch {
+      toast.error("Couldn't copy the link. Use the copy button to try again.");
+    }
+  };
+
   const handleCreate = async () => {
     setLoading(true);
+    let url: string;
     try {
       const link = await createShareLink(
         documentId,
@@ -122,23 +150,25 @@ export function ShareDialog({ documentId }: { documentId: string }) {
       );
       // The creator can always revoke a link they just made.
       setLinks((prev) => [{ ...link, canDelete: true }, ...prev]);
-      const url = `${window.location.origin}/shared/${link.token}`;
-      await navigator.clipboard.writeText(url);
-      toast.success("Link created and copied to clipboard");
+      url = shareLinkUrl(link.token);
     } catch (error) {
-      if (isAuthExpiredError(error)) return;
-      toast.error(
-        error instanceof Error ? error.message : "Failed to create share link",
-      );
+      if (!isAuthExpiredError(error)) {
+        toast.error(
+          userFacingError(
+            error,
+            "Couldn't create the share link. Check your connection and try again.",
+          ),
+        );
+      }
+      return;
     } finally {
       setLoading(false);
     }
+    await copyToClipboard(url, "Link created and copied to clipboard");
   };
 
   const handleCopy = async (token: string) => {
-    const url = `${window.location.origin}/shared/${token}`;
-    await navigator.clipboard.writeText(url);
-    toast.success("Link copied to clipboard");
+    await copyToClipboard(shareLinkUrl(token), "Link copied to clipboard");
   };
 
   const handleDelete = async (id: string) => {
@@ -148,22 +178,38 @@ export function ShareDialog({ documentId }: { documentId: string }) {
       toast.success("Share link revoked");
     } catch (error) {
       if (isAuthExpiredError(error)) return;
-      toast.error("Failed to revoke share link");
+      toast.error(
+        userFacingError(
+          error,
+          "Couldn't revoke the share link. Check your connection and try again.",
+        ),
+      );
     }
   };
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
+      {/* Labelled from md up in every editor (one trigger, so every
+          document type matches): an icon-only share glyph is not what
+          Google suite users look for. Below md the label is
+          screen-reader-only and the 32px icon button stays, which keeps
+          the mobile headers' fit.
+          `aria-label` stays too: the template seed script clicks
+          `[aria-label="Share"]`.
+          It wears the header's one bordered treatment (a 1px rule,
+          transparent, the zinc wash on hover) like More, Export and
+          Slideshow beside it, not the outline button's fill and lift. */}
       <Tooltip>
         <TooltipTrigger asChild>
           <DialogTrigger asChild>
             <Button
               variant="outline"
               size="sm"
-              className="h-8 w-8 cursor-pointer p-0"
+              className="h-8 min-w-8 cursor-pointer bg-transparent shadow-none hover:bg-muted dark:border-border dark:bg-transparent dark:hover:bg-muted pointer-coarse:min-w-11 has-[>svg]:px-2 md:has-[>svg]:px-2.5"
               aria-label="Share"
             >
-              <IconShare className="h-4 w-4" />
+              <IconShare className="h-4 w-4" aria-hidden="true" />
+              <span className="sr-only md:not-sr-only">Share</span>
             </Button>
           </DialogTrigger>
         </TooltipTrigger>
@@ -171,9 +217,9 @@ export function ShareDialog({ documentId }: { documentId: string }) {
       </Tooltip>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Share Document</DialogTitle>
+          <DialogTitle>Share document</DialogTitle>
           <DialogDescription>
-            Create a link to share this document with others.
+            Anyone with the link can open this document without signing in.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-2">
@@ -217,6 +263,14 @@ export function ShareDialog({ documentId }: { documentId: string }) {
               </Select>
             </div>
           </div>
+          {/* Directly under the fields it reads: below the Template section
+              it sat a full screen away from them on a phone, and read as
+              that section's action. */}
+          <div className="flex justify-end">
+            <Button onClick={handleCreate} disabled={loading || !loaded}>
+              {loading ? "Creating..." : "Create link"}
+            </Button>
+          </div>
           {links.length > 0 && (
             <>
               <Separator />
@@ -240,17 +294,22 @@ export function ShareDialog({ documentId }: { documentId: string }) {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7"
+                          className={LINK_ACTION_CLASS}
                           aria-label="Copy link"
                           onClick={() => handleCopy(link.token)}
                         >
                           <IconCopy className="h-3.5 w-3.5" />
                         </Button>
+                        <QrCodePopover
+                          url={shareLinkUrl(link.token)}
+                          fileName={`share-link-${link.token.slice(0, 8)}`}
+                          triggerClassName={LINK_ACTION_CLASS}
+                        />
                         {link.canDelete && (
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-7 w-7 text-destructive"
+                            className={`${LINK_ACTION_CLASS} text-destructive`}
                             aria-label="Revoke link"
                             onClick={() => handleDelete(link.id)}
                           >
@@ -274,11 +333,6 @@ export function ShareDialog({ documentId }: { documentId: string }) {
             canManage={permissions.canCreateEditorLink}
             ready={loaded}
           />
-        </div>
-        <div className="flex justify-end">
-          <Button onClick={handleCreate} disabled={loading || !loaded}>
-            {loading ? "Creating..." : "Create Link"}
-          </Button>
         </div>
       </DialogContent>
     </Dialog>

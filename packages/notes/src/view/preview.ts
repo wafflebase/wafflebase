@@ -20,8 +20,15 @@ import {
 
 /** Class `markdown-it-task-lists` puts on a task `<li>`. */
 const TASK_ITEM_CLASS = 'task-list-item';
-/** Attribute carrying a task item's 0-based source line. */
+/** Attribute carrying a block's (or task item's) 0-based source line. */
 const TASK_LINE_ATTR = 'data-source-line';
+/**
+ * The same attribute, under the name the presence overlay reads it by: there
+ * it identifies a *block*, not a task (`preview-cursors.ts`).
+ */
+export const BLOCK_LINE_ATTR = TASK_LINE_ATTR;
+/** Attribute carrying a block's 0-based last source line (inclusive). */
+export const BLOCK_END_LINE_ATTR = 'data-source-line-end';
 const TASK_CHECKBOX_SELECTOR = 'input.task-list-item-checkbox';
 
 const md: MarkdownIt = new MarkdownIt({
@@ -56,17 +63,40 @@ const md: MarkdownIt = new MarkdownIt({
 md.use(taskLists, { enabled: true });
 
 // Tag every task item with the source line its `- [ ]` sits on, so a click in
-// the preview knows which line to flip. `list_item_open.map` is the item's
-// source range and its first entry is that line (0-based).
+// the preview knows which line to flip, and every TOP-LEVEL block with the
+// source range it was rendered from, so a peer's caret line can be resolved to
+// the block that contains it (`preview-cursors.ts`). `token.map` is the
+// token's source range, `[startLine, endLineExclusive)`, 0-based.
+//
+// Top-level only: the markers are a left-gutter affordance for a whole block,
+// and tagging nested blocks as well would resolve a caret to the innermost
+// one — a list item inside a quote inside a list — whose left edge is indented
+// away from the gutter the markers are drawn in. Nesting depth is tracked by
+// counting `_open`/`_close` tokens rather than read off the token, which
+// carries only `level` relative to the inline parser.
 md.core.ruler.push('note-task-source-line', (state) => {
+  let depth = 0;
   for (const token of state.tokens) {
+    const opening = token.nesting === 1;
     if (
       token.type === 'list_item_open' &&
       token.attrGet('class')?.includes(TASK_ITEM_CLASS) &&
       token.map
     ) {
       token.attrSet(TASK_LINE_ATTR, String(token.map[0]));
+    } else if (depth === 0 && token.map && token.nesting !== -1) {
+      // `nesting === 0` is a self-contained block (`fence`, `hr`, `html_block`)
+      // and `1` opens one; a closing token carries no map worth tagging.
+      token.attrSet(TASK_LINE_ATTR, String(token.map[0]));
+      // `map[1]` is exclusive and can also be the line AFTER the block when a
+      // blank line follows it, so the end never goes below the start.
+      token.attrSet(
+        BLOCK_END_LINE_ATTR,
+        String(Math.max(token.map[0], token.map[1] - 1)),
+      );
     }
+    if (opening) depth++;
+    else if (token.nesting === -1) depth--;
   }
 });
 
@@ -116,9 +146,20 @@ md.renderer.rules.fence = (tokens, idx, options) => {
       md.utils.escapeHtml(token.content)
     : md.utils.escapeHtml(token.content);
   const langClass = lang ? ` language-${md.utils.escapeHtml(lang)}` : '';
+  // This rule builds its HTML by hand instead of going through
+  // `renderToken`, so the source-line attributes the core rule above wrote
+  // have to be carried over explicitly — otherwise a fence is the one block a
+  // preview cursor could never land on. Both values are stringified numbers.
+  const start = token.attrGet(TASK_LINE_ATTR);
+  const end = token.attrGet(BLOCK_END_LINE_ATTR);
+  const lineAttrs =
+    start === null
+      ? ''
+      : ` ${TASK_LINE_ATTR}="${md.utils.escapeHtml(start)}"` +
+        (end === null ? '' : ` ${BLOCK_END_LINE_ATTR}="${md.utils.escapeHtml(end)}"`);
 
   return (
-    `<div class="note-code-wrapper">` +
+    `<div class="note-code-wrapper"${lineAttrs}>` +
     `<button class="note-copy-btn" type="button" aria-label="Copy code">Copy</button>` +
     `<pre class="hljs note-code">` +
     `<code class="hljs${langClass}">${highlighted}</code>` +

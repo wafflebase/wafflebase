@@ -1,9 +1,19 @@
-import { IconDotsVertical, IconLogout, IconSun, IconMoon } from "@tabler/icons-react";
+import {
+  IconBook,
+  IconDotsVertical,
+  IconExternalLink,
+  IconLogout,
+  IconUserCog,
+} from "@tabler/icons-react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
+  AVATAR_INITIALS_CLASS,
+  AVATAR_SIZE_CLASS,
+  avatarInitials,
+} from "@/components/avatar-size";
+import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
@@ -16,27 +26,24 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { useTheme } from "@/components/theme-provider";
+import { AwayMenuItem } from "@/components/chat/away-menu-item";
+import { ShowDocumentMenuItem } from "@/components/chat/show-document-menu-item";
+import { ChangeServerMenuItem } from "@/components/change-server-menu-item";
+import { RecordViewsMenuItem } from "@/components/record-views-menu-item";
 import { logout } from "@/api/auth";
 import { User } from "@/types/users";
+import { useOpenAccountSettings } from "@/app/settings/use-account-settings";
+import { DOCUMENTATION_URL } from "@/app/home/site-pages";
 
 /**
  * Renders the NavUser component.
  */
-function getInitials(name: string): string {
-  return name
-    .split(/[\s_-]+/)
-    .slice(0, 2)
-    .map((w) => w[0])
-    .join("")
-    .toUpperCase();
-}
-
 export function NavUser({ user }: { user: User }) {
-  const { isMobile } = useSidebar();
-  const { resolvedTheme, setTheme } = useTheme();
-  const isDark = resolvedTheme === "dark";
-  const initials = getInitials(user.username);
+  const { isMobile, setOpenMobile } = useSidebar();
+  const openSettings = useOpenAccountSettings();
+  // The same circle and initials rule as the editor presence stack, so the
+  // signed-in user reads as one person across the sidebar and the header.
+  const initials = avatarInitials(user.username);
   const handleLogout = async () => {
     await logout();
   };
@@ -46,17 +53,24 @@ export function NavUser({ user }: { user: User }) {
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
+            {/* Open is the hover wash, not the butter `sidebar-accent`:
+                butter marks the chosen page, and an open menu is not a
+                second chosen row. */}
             <SidebarMenuButton
               size="lg"
-              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground cursor-pointer"
+              className="data-[state=open]:bg-sidebar-hover data-[state=open]:text-sidebar-foreground cursor-pointer"
             >
-              <Avatar className="h-8 w-8 rounded-lg">
-                <AvatarImage src={user.photo} alt={user.username} />
-                <AvatarFallback className="rounded-lg">{initials}</AvatarFallback>
+              <Avatar className={AVATAR_SIZE_CLASS[32]}>
+                {user.photo && (
+                  <AvatarImage src={user.photo} alt={user.username} />
+                )}
+                <AvatarFallback className={AVATAR_INITIALS_CLASS[32]}>
+                  {initials}
+                </AvatarFallback>
               </Avatar>
               <div className="grid flex-1 text-left text-sm leading-tight">
                 <span className="truncate font-medium">{user.username}</span>
-                <span className="text-muted-foreground truncate text-xs">
+                <span className="text-sidebar-muted-foreground truncate text-xs">
                   {user.email}
                 </span>
               </div>
@@ -71,9 +85,13 @@ export function NavUser({ user }: { user: User }) {
           >
             <DropdownMenuLabel className="p-0 font-normal">
               <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-                <Avatar className="h-8 w-8 rounded-lg">
-                  <AvatarImage src={user.photo} alt={user.username} />
-                  <AvatarFallback className="rounded-lg">{initials}</AvatarFallback>
+                <Avatar className={AVATAR_SIZE_CLASS[32]}>
+                  {user.photo && (
+                    <AvatarImage src={user.photo} alt={user.username} />
+                  )}
+                  <AvatarFallback className={AVATAR_INITIALS_CLASS[32]}>
+                    {initials}
+                  </AvatarFallback>
                 </Avatar>
                 <div className="grid flex-1 text-left text-sm leading-tight">
                   <span className="truncate font-medium">{user.username}</span>
@@ -84,18 +102,48 @@ export function NavUser({ user }: { user: User }) {
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuCheckboxItem
-              checked={isDark}
-              onCheckedChange={(checked) => setTheme(checked ? "dark" : "light")}
-              onSelect={(e) => e.preventDefault()}
+            <AwayMenuItem />
+            <ShowDocumentMenuItem />
+            <RecordViewsMenuItem />
+            {/* The mode lives in Settings → Appearance, with System beside
+                Light and Dark; a two-state toggle here could not show it. */}
+            <DropdownMenuSeparator />
+            {/* Inside a workspace the sidebar's Settings is the workspace's;
+                the account's own settings (profile, Delete account) are only
+                reachable from here, which App Review 5.1.1(v) requires. They
+                open over the current page, so an open document stays open. */}
+            <DropdownMenuItem
               className="cursor-pointer"
+              onSelect={() => {
+                if (isMobile) setOpenMobile(false);
+                openSettings();
+              }}
             >
-              {isDark ? <IconMoon className="size-4" /> : <IconSun className="size-4" />}
-              Dark mode
-            </DropdownMenuCheckboxItem>
+              <IconUserCog />
+              Account settings
+            </DropdownMenuItem>
+            {/* Help, not a setting, and the one used often: kept here, two
+                clicks from anywhere. The settings footer repeats it beside
+                Support, Terms and Privacy. */}
+            <DropdownMenuItem asChild className="cursor-pointer">
+              <a
+                href={DOCUMENTATION_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <IconBook />
+                Documentation
+                <IconExternalLink
+                  aria-hidden="true"
+                  className="ml-auto opacity-50"
+                />
+              </a>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <ChangeServerMenuItem />
             <DropdownMenuItem onClick={handleLogout} className="cursor-pointer">
               <IconLogout />
-              Log out
+              Sign out
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

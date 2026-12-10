@@ -11,19 +11,21 @@ import { toast } from "sonner";
 import { Loader } from "@/components/loader";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
-import { SiteHeader } from "@/components/site-header";
+import { useDocumentListPath } from "@/app/files/use-documents-path";
+import { HeaderPanelToggle, SiteHeader } from "@/components/site-header";
+import {
+  restoreChatPanel,
+  useRememberChatPanel,
+} from "@/components/use-right-panels";
 import { ShareDialog } from "@/components/share-dialog";
 import { UserPresence } from "@/components/user-presence";
-import { Toggle } from "@/components/ui/toggle";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { usePresenceUpdater } from "@/hooks/use-presence-updater";
 import { useWorkspaceNavItems } from "@/hooks/use-workspace-nav-items";
 import { fetchWorkspaces, type Workspace } from "@/api/workspaces";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { ChatPanelProvider } from "@/components/chat/chat-panel-provider";
+import { ChatPanelToggle, LazyChatPanel } from "@/components/chat/chat-panel-slot";
+import { useAutoCollapseSidebar } from "@/hooks/use-auto-collapse-sidebar";
 import { IconHistory } from "@tabler/icons-react";
 import type { Theme } from "@wafflebase/slides";
 import type { YorkieSlidesRoot } from "@/types/slides-document";
@@ -59,6 +61,11 @@ import {
   type ZoomController,
 } from "./zoom-controller";
 import { CollabDocumentProvider } from "@/components/collab-document-provider";
+import { setPageTitle } from "@/lib/page-title";
+import {
+  workspaceDocumentsPath,
+  workspaceHomePath,
+} from "@/app/workspaces/workspace-paths";
 
 // Lazy: `revision-preview.tsx` statically imports all three of
 // @wafflebase/sheets, @wafflebase/slides and @wafflebase/notes (it mounts
@@ -161,9 +168,10 @@ function SlidesLayout({ documentId }: { documentId: string }) {
   useEffect(() => {
     if (isDocumentError) {
       toast.error("Document not found");
-      navigate(fallbackSlug ? `/w/${fallbackSlug}` : "/documents", {
-        replace: true,
-      });
+      navigate(
+        fallbackSlug ? workspaceDocumentsPath(fallbackSlug) : "/documents",
+        { replace: true },
+      );
     }
   }, [isDocumentError, navigate, fallbackSlug]);
 
@@ -192,11 +200,32 @@ function SlidesLayout({ documentId }: { documentId: string }) {
  */
 function DesktopSlidesLayout({ documentId }: { documentId: string }) {
   usePresenceUpdater();
+  // Below 1280px the app sidebar would leave the slide ~295px between the
+  // thumbnail rail and the Format panel; Google Slides has no app sidebar.
+  const sidebar = useAutoCollapseSidebar();
   const doc = useSlidesDocSelector((s) => s.doc);
   const [editor, setEditor] = useState<SlidesEditor | null>(null);
   const [store, setStore] = useState<YorkieSlidesStore | null>(null);
-  type RightPanel = "theme" | "format" | "motion" | "background" | "history" | null;
-  const [rightPanel, setRightPanel] = useState<RightPanel>(null);
+  // One panel at a time on the right, chat included: a union already gives
+  // chat the slot to itself, which is what `useRightPanels` does for the
+  // editors that dock comments and history side by side.
+  type RightPanel =
+    | "theme"
+    | "format"
+    | "motion"
+    | "background"
+    | "history"
+    | "chat"
+    | null;
+  const [rightPanel, setRightPanel] = useState<RightPanel>(() =>
+    restoreChatPanel(false) ? "chat" : null,
+  );
+  useRememberChatPanel(rightPanel === "chat");
+  const setChatOpen = useCallback(
+    (open: boolean) =>
+      setRightPanel((p) => (open ? "chat" : p === "chat" ? null : p)),
+    [],
+  );
   const [previewRevisionId, setPreviewRevisionId] = useState<string | null>(null);
   // Bumped on restore to remount SlidesView, dropping its local selection
   // state. `doc.clearHistory()` (below) separately drops the Yorkie undo
@@ -316,9 +345,11 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
   });
 
   useEffect(() => {
-    document.title = documentData?.title
-      ? `${documentData.title} — Wafflebase`
-      : "Wafflebase";
+    setPageTitle(
+      documentData?.title
+        ? `${documentData.title} — Wafflebase`
+        : "Wafflebase",
+    );
   }, [documentData?.title]);
 
   const { data: workspaces = [] } = useQuery<Workspace[]>({
@@ -340,11 +371,13 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
     (w) => w.id === documentData?.workspaceId,
   );
   const workspaceSlug = currentWorkspace?.slug;
+  // Where a phone's Back goes from a deep link (`SiteHeader` `backTo`).
+  const documentsPath = useDocumentListPath(documentData);
 
   const items = useWorkspaceNavItems(workspaceSlug);
 
   const handleWorkspaceChange = useCallback(
-    (slug: string) => navigate(`/w/${slug}`),
+    (slug: string) => navigate(workspaceHomePath(slug)),
     [navigate],
   );
 
@@ -384,14 +417,22 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
         await insertImageOnSlide({ store, slideId, file, upload: uploadFn });
       } catch (err) {
         console.error("Failed to insert image", err);
-        toast.error("Failed to insert image");
+        toast.error("Couldn't insert the image. Try again.");
       }
     };
     input.click();
   }, [store, editor, uploadFn, workspaceId]);
 
   return (
-    <SidebarProvider>
+    <ChatPanelProvider
+      open={rightPanel === "chat"}
+      onOpenChange={setChatOpen}
+      available={!previewing}
+    >
+    <SidebarProvider
+      open={sidebar.open}
+      onOpenChange={sidebar.onOpenChange}
+    >
       <AppSidebar
         variant="inset"
         items={items}
@@ -406,48 +447,41 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
             this half of the header. */}
         <SiteHeader
           title={documentData?.title ?? "Loading…"}
+          backTo={documentsPath}
           editable={!previewing}
           syncStatus
           onRename={previewing ? undefined : handleRenameDocument}
-        >
-          <div className="flex items-center gap-2">
-            <PresentButton
-              disabled={!store || slideCount === 0}
-              onStart={handleStartPresentation}
-            />
-            <SlidesExportButton
-              store={store}
-              title={documentData?.title ?? "presentation"}
-              disabled={!store || slideCount === 0}
-            />
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Toggle
-                  size="sm"
-                  className="h-8 w-8 min-w-8 cursor-pointer border p-0"
-                  aria-label={
-                    rightPanel === "history"
-                      ? "Hide version history"
-                      : "Show version history"
-                  }
-                  pressed={rightPanel === "history"}
-                  onPressedChange={() =>
-                    setRightPanel((p) => (p === "history" ? null : "history"))
-                  }
-                >
-                  <IconHistory size={16} />
-                </Toggle>
-              </TooltipTrigger>
-              <TooltipContent>
-                {rightPanel === "history"
-                  ? "Hide version history"
-                  : "Show version history"}
-              </TooltipContent>
-            </Tooltip>
-            <ShareDialog documentId={documentId} />
-            <UserPresence />
-          </div>
-        </SiteHeader>
+          actions={{
+            primary: (
+              <PresentButton
+                disabled={!store || slideCount === 0}
+                onStart={handleStartPresentation}
+              />
+            ),
+            history: (
+              <HeaderPanelToggle
+                icon={IconHistory}
+                label="version history"
+                pressed={rightPanel === "history"}
+                onPressedChange={() =>
+                  setRightPanel((p) => (p === "history" ? null : "history"))
+                }
+              />
+            ),
+            // Withheld during a preview, as the panel is: "Send to chat"
+            // reads the live selection the preview is covering.
+            chat: previewing ? null : <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />,
+            export: (
+              <SlidesExportButton
+                store={store}
+                title={documentData?.title ?? "presentation"}
+                disabled={!store || slideCount === 0}
+              />
+            ),
+            share: <ShareDialog documentId={documentId} />,
+            presence: <UserPresence />,
+          }}
+        />
         <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
           {/* The toolbar stays full-width above the panel row — pulling it
               into the covered surface would narrow it by the panel's 288px
@@ -481,13 +515,13 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
             {layoutEditTarget && (
               <div className="flex items-center justify-between gap-2 border-b bg-muted/50 px-4 py-1.5 text-xs">
                 <span className="text-muted-foreground">
-                  Editing layout placeholders — drag to reposition. Changes
+                  Editing layout placeholders. Drag to reposition. Changes
                   apply to slides using that layout.
                 </span>
                 <button
                   type="button"
                   onClick={() => setLayoutEditTarget(null)}
-                  className="shrink-0 rounded border bg-background px-2 py-1 font-medium hover:bg-muted"
+                  className="focus-ring shrink-0 rounded border bg-background px-2 py-1 font-medium hover:bg-muted"
                 >
                   Done
                 </button>
@@ -562,6 +596,12 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
                 refreshKey={historyResetToken}
               />
             )}
+            {rightPanel === "chat" && !previewing && documentData && (
+              <LazyChatPanel
+                workspaceId={documentData.workspaceId}
+                documentId={documentId}
+              />
+            )}
           </div>
         </div>
       </SidebarInset>
@@ -599,6 +639,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
           );
         })()}
     </SidebarProvider>
+    </ChatPanelProvider>
   );
 }
 
@@ -646,9 +687,19 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
   // Which design/format panel is open as a bottom sheet. Mirrors the
   // desktop `rightPanel` side-drawer state machine, but the panels render
   // inside a `Sheet` instead of docking next to the canvas.
-  type RightPanel = "theme" | "format" | "motion" | "background" | null;
+  // Chat joins the union so it shares the bottom of the screen with the
+  // design sheets one at a time; it draws its own sheet (`ChatPanel`).
+  type RightPanel = "theme" | "format" | "motion" | "background" | "chat" | null;
   const [rightPanel, setRightPanel] = useState<RightPanel>(null);
-  const panelMeta = rightPanel ? MOBILE_PANEL_META[rightPanel] : null;
+  // Recorded but never restored: on a phone chat is a sheet over the deck.
+  useRememberChatPanel(rightPanel === "chat");
+  const setChatOpen = useCallback(
+    (open: boolean) =>
+      setRightPanel((p) => (open ? "chat" : p === "chat" ? null : p)),
+    [],
+  );
+  const panelMeta =
+    rightPanel && rightPanel !== "chat" ? MOBILE_PANEL_META[rightPanel] : null;
   // Mirror the active theme so the Format sheet's theme-bound pickers
   // (shape fill, text color, font family) get a non-null Theme to
   // resolve against. Without this they are gated behind a `!theme`
@@ -710,9 +761,11 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
   });
 
   useEffect(() => {
-    document.title = documentData?.title
-      ? `${documentData.title} — Wafflebase`
-      : "Wafflebase";
+    setPageTitle(
+      documentData?.title
+        ? `${documentData.title} — Wafflebase`
+        : "Wafflebase",
+    );
   }, [documentData?.title]);
 
   const { data: workspaces = [] } = useQuery<Workspace[]>({
@@ -724,11 +777,13 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
     (w) => w.id === documentData?.workspaceId,
   );
   const workspaceSlug = currentWorkspace?.slug;
+  // Where a phone's Back goes from a deep link (`SiteHeader` `backTo`).
+  const documentsPath = useDocumentListPath(documentData);
 
   const items = useWorkspaceNavItems(workspaceSlug);
 
   const handleWorkspaceChange = useCallback(
-    (slug: string) => navigate(`/w/${slug}`),
+    (slug: string) => navigate(workspaceHomePath(slug)),
     [navigate],
   );
 
@@ -766,13 +821,14 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
         await insertImageOnSlide({ store, slideId, file, upload: uploadFn });
       } catch (err) {
         console.error("Failed to insert image", err);
-        toast.error("Failed to insert image");
+        toast.error("Couldn't insert the image. Try again.");
       }
     };
     input.click();
   }, [store, editor, uploadFn, workspaceId]);
 
   return (
+    <ChatPanelProvider open={rightPanel === "chat"} onOpenChange={setChatOpen}>
     <SidebarProvider>
       <AppSidebar
         variant="inset"
@@ -787,24 +843,29 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
             behind this header. */}
         <SiteHeader
           title={documentData?.title ?? "Loading…"}
+          backTo={documentsPath}
           editable
           syncStatus
           onRename={handleRenameDocument}
-        >
-          <div className="flex items-center gap-2">
-            <PresentButton
-              disabled={!store || slideCount === 0}
-              onStart={handleStartPresentation}
-            />
-            <SlidesExportButton
-              store={store}
-              title={documentData?.title ?? "presentation"}
-              disabled={!store || slideCount === 0}
-            />
-            <ShareDialog documentId={documentId} />
-            <UserPresence />
-          </div>
-        </SiteHeader>
+          actions={{
+            primary: (
+              <PresentButton
+                disabled={!store || slideCount === 0}
+                onStart={handleStartPresentation}
+              />
+            ),
+            export: (
+              <SlidesExportButton
+                store={store}
+                title={documentData?.title ?? "presentation"}
+                disabled={!store || slideCount === 0}
+              />
+            ),
+            chat: <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />,
+            share: <ShareDialog documentId={documentId} />,
+            presence: <UserPresence />,
+          }}
+        />
         <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
           <SlidesToolbar
             editor={editor}
@@ -831,19 +892,20 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
           />
           <MobileSlidesView
             mode="edit"
+            documentId={documentId}
             onStoreReady={setStore}
             onEditorReady={setEditor}
           />
         </div>
         <Sheet
-          open={rightPanel !== null}
+          open={panelMeta !== null}
           onOpenChange={(o) => {
             if (!o) setRightPanel(null);
           }}
         >
           <SheetContent
             side="bottom"
-            className="max-h-[80vh] gap-0 p-0 pb-[env(safe-area-inset-bottom,8px)]"
+            className="max-h-[80dvh] gap-0 p-0 pb-(--safe-bottom)"
           >
             <SheetHeader className="border-b">
               <SheetTitle>{panelMeta?.title}</SheetTitle>
@@ -887,6 +949,12 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
             )}
           </SheetContent>
         </Sheet>
+        {rightPanel === "chat" && documentData && (
+          <LazyChatPanel
+            workspaceId={documentData.workspaceId}
+            documentId={documentId}
+          />
+        )}
       </SidebarInset>
       {presentingFrom &&
         store &&
@@ -911,6 +979,7 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
           );
         })()}
     </SidebarProvider>
+    </ChatPanelProvider>
   );
 }
 

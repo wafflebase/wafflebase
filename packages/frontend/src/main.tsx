@@ -7,6 +7,9 @@ import { ErrorBoundary } from "@sentry/react";
 import { backendOrigin } from "@/api/images";
 import { initSentry } from "./sentry.ts";
 import { AppCrashFallback } from "@/components/app-crash-fallback";
+import { loadBrandFontsForPath } from "@/lib/brand-fonts";
+import { isDesktopShell, setUpServiceWorker } from "@/lib/service-worker";
+import { startLaunchOverlay } from "@/lib/launch-overlay";
 
 // First statement to run in the module, so a throw anywhere below is still
 // reported. A no-op unless `VITE_SENTRY_DSN` is set for this build — see
@@ -19,6 +22,28 @@ initSentry();
 // because the engine packages that load the images have no `import.meta.env`
 // of their own; anything not on this origin loads exactly as it always has.
 setCredentialedImageOrigins([backendOrigin()]);
+
+// Brand faces only for a cold load of a brand route, started before the
+// route chunk is fetched; see `brand-fonts.ts`.
+loadBrandFontsForPath(window.location.pathname);
+
+// The offline app shell, in the desktop app only for now. After `load`, so
+// installing it (which downloads the boot chunks a second time, mostly from
+// the HTTP cache) never competes with the first render.
+window.addEventListener("load", () => {
+  void setUpServiceWorker({
+    production: import.meta.env.PROD,
+    setting: import.meta.env.VITE_SERVICE_WORKER,
+    desktop: isDesktopShell(),
+    base: import.meta.env.BASE_URL,
+    container: navigator.serviceWorker,
+  });
+});
+
+// The iOS app's launch ends on its own once the first screen is up; this
+// starts its safe-area check and bounds it in case none ever settles
+// (`launch-overlay.ts`).
+startLaunchOverlay();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

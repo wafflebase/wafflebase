@@ -124,12 +124,18 @@ function pushWord(word: string, tokens: Token[]) {
 }
 
 const TOKEN_CLASSES: Record<TokenType, string> = {
+  // Upright: JetBrains Mono's italic is not loaded, and the 50% tone alone
+  // already sets a comment apart from the command it annotates. 50% is the
+  // floor: 4.97:1 on the terminal background (38% was 3.4:1).
   comment:
-    "italic text-[color:color-mix(in_srgb,var(--wb-terminal-fg)_38%,transparent)]",
+    "text-[color:color-mix(in_srgb,var(--wb-terminal-fg)_50%,transparent)]",
   string: "text-[color:var(--wb-butter)]",
-  flag: "text-[color:var(--wb-leaf)]",
-  cmd: "text-[color:var(--wb-berry)] font-semibold",
-  method: "text-[color:var(--wb-berry)] font-semibold",
+  // The terminal's own locked hues, not `--wb-leaf` / `--wb-berry`: those
+  // flip with the theme, and their light stops are 3.65:1 / 3.69:1 on this
+  // roast. The bright stops are 8.80:1 / 6.25:1 in both themes.
+  flag: "text-[color:var(--wb-terminal-flag)]",
+  cmd: "text-[color:var(--wb-terminal-keyword)] font-semibold",
+  method: "text-[color:var(--wb-terminal-keyword)] font-semibold",
   prompt:
     "text-[color:color-mix(in_srgb,var(--wb-terminal-fg)_55%,transparent)]",
   text: "text-[color:color-mix(in_srgb,var(--wb-terminal-fg)_90%,transparent)]",
@@ -165,7 +171,7 @@ const TABS: {
     key: "rest",
     label: "REST API",
     file: "rest-api.sh",
-    href: "/docs/developers/rest-api",
+    href: "/docs/developers/api/",
     hrefLabel: "View full API documentation →",
     code: restApiCode,
   },
@@ -173,9 +179,28 @@ const TABS: {
     key: "cli",
     label: "CLI",
     file: "wafflebase.sh",
-    href: "/docs/developers/cli",
+    href: "/docs/developers/cli/",
     hrefLabel: "View CLI documentation →",
     code: cliCode,
+  },
+];
+
+/**
+ * Beyond scripting: the two ways the workspace reaches out on its own. Only
+ * what ships; there is no chat API, so nothing here promises one.
+ */
+const INTEGRATIONS: { title: string; description: string; href: string }[] = [
+  {
+    title: "Bots in chat",
+    description:
+      "@mention a bot in a channel and your Claude Code session answers in the thread",
+    href: "/docs/developers/bots",
+  },
+  {
+    title: "Outbound webhooks",
+    description:
+      "Get a signed request when a document, folder or member changes, then fetch what changed",
+    href: "/docs/developers/webhooks",
   },
 ];
 
@@ -202,12 +227,12 @@ export function DeveloperSection() {
     >
       <div className="max-w-[1200px] mx-auto">
         <SectionHead
-          kicker="Developers"
-          title="Built for Developers"
-          sub="Automate your workflow with REST API and CLI."
+          title="Script it with the REST API and CLI"
+          sub="The wafflebase CLI and the /api/v1 endpoints edit the same documents your team has open, so a script or an agent works alongside people."
         />
 
         <div
+          data-selection="dark"
           className="max-w-[880px] mx-auto rounded-2xl overflow-hidden bg-[color:var(--wb-terminal-bg)]"
           style={{
             boxShadow:
@@ -250,8 +275,9 @@ export function DeveloperSection() {
                   style={{
                     background:
                       "color-mix(in srgb, var(--wb-terminal-fg) 8%, transparent)",
+                    // 58%: 5.3:1 on the chip over the tab bar (50% was 4.3:1).
                     color:
-                      "color-mix(in srgb, var(--wb-terminal-fg) 50%, transparent)",
+                      "color-mix(in srgb, var(--wb-terminal-fg) 58%, transparent)",
                   }}
                 >
                   {t.file}
@@ -261,12 +287,17 @@ export function DeveloperSection() {
             <span className="flex-1" />
           </div>
 
-          {/* Code body */}
+          {/* Code body. It scrolls sideways rather than wrapping (a wrapped
+              shell command reads as two), so on a phone the lines run off
+              the right edge; the fade there, over the 24px gutter, says the
+              line goes on instead of cutting a word in half. The gutter is
+              the fade's width, so a line scrolled to its end sits clear of
+              it. */}
           <pre
             role="tabpanel"
             id={`dev-panel-${active.key}`}
             aria-labelledby={`dev-tab-${active.key}`}
-            className="m-0 px-6 md:px-8 py-7 overflow-x-auto font-code text-[14px] leading-7 whitespace-pre"
+            className="m-0 px-6 md:px-8 py-7 overflow-x-auto font-code text-[14px] leading-7 whitespace-pre [mask-image:linear-gradient(to_right,#000_calc(100%-1.5rem),transparent)] md:[mask-image:none]"
           >
             {highlightCode(active.code)}
           </pre>
@@ -287,6 +318,32 @@ export function DeveloperSection() {
             </a>
           </div>
         </div>
+
+        <ul className="max-w-[880px] mx-auto mt-10 md:mt-12 grid grid-cols-1 md:grid-cols-2 md:gap-x-10 list-none p-0 border-b border-[color:var(--wb-rule)]">
+          {INTEGRATIONS.map(({ title, description, href }) => (
+            <li key={title} className="border-t border-[color:var(--wb-rule)]">
+              <a
+                href={href}
+                className="group flex items-baseline justify-between gap-4 py-4 no-underline focus-ring"
+              >
+                <span className="min-w-0">
+                  <span className="block font-body font-semibold text-[15px] text-[color:var(--wb-ink)] transition-colors group-hover:text-[color:var(--wb-syrup-deep)]">
+                    {title}
+                  </span>
+                  <span className="block font-body text-[14px] leading-[1.5] text-[color:var(--wb-sub)] mt-1 text-pretty">
+                    {description}
+                  </span>
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="shrink-0 text-[color:var(--wb-sub)] transition-colors group-hover:text-[color:var(--wb-syrup-deep)]"
+                >
+                  →
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );

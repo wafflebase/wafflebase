@@ -146,7 +146,7 @@ function IconButton({ kind, label, active, onSelect }: IconButtonProps) {
       title={label}
       data-active={active || undefined}
       onClick={() => onSelect(kind)}
-      className="flex h-8 cursor-pointer items-center gap-2 rounded px-2 text-foreground hover:bg-accent data-[active=true]:bg-accent"
+      className="focus-ring flex h-8 cursor-pointer items-center gap-2 rounded px-2 text-foreground hover:bg-accent data-[active=true]:bg-selected"
     >
       <canvas ref={ref} className="size-6 shrink-0" />
       <span className="text-sm whitespace-nowrap">{label}</span>
@@ -170,6 +170,20 @@ export interface LinePickerProps {
    * (forwarded refs + event handlers); `ReactNode` would allow text
    * nodes or fragments that the slot can't bind to. */
   trigger?: React.ReactElement;
+  /**
+   * Per-kind label overrides, for a host whose users speak a different
+   * vocabulary (the board calls Scribble "Marker"). Kinds not listed keep
+   * the Google Slides label from `LINE_PICKER_ENTRIES`.
+   */
+  labels?: Partial<Record<LineToolKind, string>>;
+  /**
+   * Kinds left out of the menu, for a host that offers them elsewhere
+   * (the board's dedicated Marker tool owns Scribble). Omitted: every
+   * entry in `LINE_PICKER_ENTRIES`.
+   */
+  exclude?: readonly LineToolKind[];
+  /** The trigger's tooltip. Omitted: "Line". */
+  tooltip?: string;
 }
 
 /**
@@ -186,6 +200,9 @@ export function LinePicker({
   onSelect,
   disabled,
   trigger,
+  labels,
+  exclude,
+  tooltip = "Line",
 }: LinePickerProps) {
   // Controlled open state so we can close the dropdown as soon as the
   // user picks an entry. Mirrors the pattern in `<ShapePicker />`.
@@ -198,7 +215,7 @@ export function LinePicker({
       // visual matches the sibling Shape / Text / Select toggles.
       data-state={activeKind !== null ? "on" : "off"}
       disabled={disabled}
-      className="inline-flex h-8 min-w-8 cursor-pointer items-center justify-center rounded-md px-1.5 text-sm hover:bg-muted hover:text-muted-foreground data-[state=on]:bg-accent data-[state=on]:text-accent-foreground disabled:pointer-events-none disabled:opacity-50"
+      className="focus-ring inline-flex h-8 min-w-8 cursor-pointer items-center justify-center rounded-md px-1.5 text-sm hover:bg-muted hover:text-muted-foreground data-[state=on]:bg-selected data-[state=on]:text-selected-foreground disabled:pointer-events-none disabled:opacity-50"
     >
       <IconLine size={16} />
     </button>
@@ -212,20 +229,21 @@ export function LinePicker({
           <TooltipTrigger asChild>
             <DropdownMenuTrigger asChild>{defaultTrigger}</DropdownMenuTrigger>
           </TooltipTrigger>
-          <TooltipContent>Line</TooltipContent>
+          <TooltipContent>{tooltip}</TooltipContent>
         </Tooltip>
       )}
       <DropdownMenuContent
         align="start"
         sideOffset={6}
+        collisionPadding={8}
         className="z-50 w-[200px] p-1"
       >
         <div className="flex flex-col gap-0.5">
-          {LINE_PICKER_ENTRIES.map((entry) => (
+          {LINE_PICKER_ENTRIES.filter((entry) => !exclude?.includes(entry.kind)).map((entry) => (
             <IconButton
               key={entry.kind}
               kind={entry.kind}
-              label={entry.label}
+              label={labels?.[entry.kind] ?? entry.label}
               active={entry.kind === activeKind}
               onSelect={(k) => {
                 onSelect(k);

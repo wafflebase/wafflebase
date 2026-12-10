@@ -1,4 +1,5 @@
 import { useDocument } from "@yorkie-js/react";
+import { scrollBehavior } from "@/lib/scroll-behavior";
 import {
   useCallback,
   useEffect,
@@ -17,14 +18,18 @@ import {
   type SlidesEditor,
 } from "@wafflebase/slides";
 import { Loader } from "@/components/loader";
-import { useTheme } from "@/components/theme-provider";
 import { usePointerSwipe } from "@/hooks/use-pointer-swipe";
 import { TOUCH_HANDLE_TOLERANCE } from "@/hooks/use-coarse-pointer";
 import type { YorkieSlidesRoot } from "@/types/slides-document";
 import type { SlidesPresence } from "@/types/users";
+import type { SlidesAnchor } from "@/components/chat/document-link";
+import { useAnchorParam } from "@/components/chat/use-anchor-param";
+import { useSendToChat } from "@/components/chat/use-send-to-chat";
+import { sendToChatMenuItems } from "./send-to-chat-items";
 import {
   YorkieSlidesStore,
   ensureSlidesRoot,
+  seedEmptyDeck,
 } from "./yorkie-slides-store";
 
 // Default 16:9 aspect for the thumbnail box and as the fit fallback. The
@@ -81,6 +86,11 @@ interface MobileSlidesViewProps {
    * — view mode mounts a `SlideRenderer` directly, not an editor.
    */
   onEditorReady?: (editor: SlidesEditor | null) => void;
+  /**
+   * The deck's document id, for "Send to chat" in the editor's long-press
+   * menu. Omitted (a share-link mount) means no such entry.
+   */
+  documentId?: string;
 }
 
 /**
@@ -99,28 +109,12 @@ export function MobileSlidesView({
   mode = "edit",
   onStoreReady,
   onEditorReady,
+  documentId,
 }: MobileSlidesViewProps) {
   const { doc, loading, error } = useDocument<
     YorkieSlidesRoot,
     SlidesPresence
   >();
-
-  // Read the resolved (light|dark) theme through a ref so the store-mount
-  // effect can seed a brand-new deck with the matching theme without
-  // re-running when the user later toggles dark mode. The `didMount`
-  // gate below pushes the seed read out by one render — without it,
-  // child-before-parent effect ordering would let this effect fire
-  // before `ThemeProvider`'s effect flips `resolvedTheme` from the
-  // matchMedia-only initial value to the localStorage-corrected one,
-  // which would silently seed a light deck for a user whose explicit
-  // dark preference disagrees with their OS setting.
-  const { resolvedTheme } = useTheme();
-  const resolvedThemeRef = useRef(resolvedTheme);
-  resolvedThemeRef.current = resolvedTheme;
-  const [didMount, setDidMount] = useState(false);
-  useEffect(() => {
-    setDidMount(true);
-  }, []);
 
   // Stash the lifted-state callbacks behind refs so the effects below
   // don't re-run whenever the parent renders with a fresh closure for
@@ -143,17 +137,18 @@ export function MobileSlidesView({
   // cleanup. Disposed in cleanup either way.
   const [store, setStore] = useState<YorkieSlidesStore | null>(null);
   useEffect(() => {
-    if (!didMount || !doc) return;
+    if (!doc) return;
     // `mode="view"` is the share-link viewer path, which must not write the
     // CRDT root: the seed/backfill `doc.update()` inside `ensureSlidesRoot`
     // is refused by the Yorkie auth webhook (enforcing by default) and takes
     // the viewer's sync down with it. See `slides-view.tsx` for the desktop
     // twin and why skipping the write still renders an unmigrated deck.
-    ensureSlidesRoot(doc, {
-      initialThemePreference: resolvedThemeRef.current,
-      readOnly: mode === "view",
-    });
+    ensureSlidesRoot(doc, { readOnly: mode === "view" });
     const s = new YorkieSlidesStore(doc);
+    // A brand-new deck first opened on a phone gets the same Title slide
+    // the desktop mount seeds. Edit mode only: `view` is the share-link
+    // viewer, which must never write.
+    if (mode === "edit") seedEmptyDeck(s);
     setStore(s);
     onStoreReadyRef.current?.(s);
     return () => {
@@ -161,7 +156,7 @@ export function MobileSlidesView({
       setStore(null);
       onStoreReadyRef.current?.(null);
     };
-  }, [didMount, doc, mode]);
+  }, [doc, mode]);
 
   // Snapshot of the slide list the mobile shell renders. Refreshed
   // whenever the store fires `onChange` so the footer indicator and
@@ -192,6 +187,24 @@ export function MobileSlidesView({
       snapshot.slideIds.includes(id) ? id : snapshot.slideIds[0],
     );
   }, [snapshot.slideIds]);
+
+  // A document card's `?at=`: show that slide. Declared after the effect
+  // above so its pick of the first slide cannot override this one.
+  useAnchorParam<SlidesAnchor>(
+    "slides",
+    !loading && snapshot.slideIds.length > 0,
+    (anchor) => {
+      if (!snapshot.slideIds.includes(anchor.slideId)) return false;
+      setCurrentSlideId(anchor.slideId);
+      return true;
+    },
+  );
+
+  // "Send to chat" in the editor's long-press menu; read when the menu
+  // opens, through a ref, like the desktop view.
+  const sendToChat = useSendToChat("slides", documentId);
+  const sendToChatRef = useRef(sendToChat);
+  sendToChatRef.current = sendToChat;
 
   const currentIndex = useMemo(
     () => snapshot.slideIds.indexOf(currentSlideId),
@@ -376,6 +389,12 @@ export function MobileSlidesView({
     // for share-link *editors*; read-only viewers get `mode="view"`
     // (the read-only `SlideRenderer` path above), so this editor mount
     // is never read-only and needs no `readOnly` plumbing here.
+    const chatItems = () =>
+      sendToChatMenuItems(
+        editorRef.current,
+        () => store.read().slides.map((slide) => slide.id),
+        sendToChatRef.current,
+      );
     const editor = initializeEditor({
       canvas,
       overlay,
@@ -384,6 +403,8 @@ export function MobileSlidesView({
       hostHeight: hostH,
       dpr,
       touchHandleTolerance: TOUCH_HANDLE_TOLERANCE,
+      hostCanvasMenuItems: () => chatItems(),
+      hostElementMenuItems: () => chatItems(),
     });
     editorRef.current = editor;
     onEditorReadyRef.current?.(editor);
@@ -466,16 +487,19 @@ export function MobileSlidesView({
   if (error) {
     return (
       <div role="alert" className="p-4 text-sm text-destructive">
-        Failed to load deck.
+        Couldn't load deck.
       </div>
     );
   }
 
   return (
     <>
+      {/* The letterbox around the slide is chrome, so it takes the muted
+          tonal step of the theme rather than a pure black that reads as a
+          hole in a light UI. The slide keeps its own background. */}
       <div
         ref={canvasHostRef}
-        className="flex flex-1 items-center justify-center bg-black"
+        className="flex flex-1 items-center justify-center bg-muted"
         style={{
           minHeight: 0,
           // edit: canvas owns horizontal pointer (drag-to-move), so
@@ -628,7 +652,7 @@ function ThumbnailStrip({
     const el = itemRefs.current.get(currentSlideId);
     if (!el) return;
     el.scrollIntoView({
-      behavior: "smooth",
+      behavior: scrollBehavior(),
       inline: "center",
       block: "nearest",
     });
@@ -664,7 +688,7 @@ function ThumbnailStrip({
               className="block bg-white"
               style={{ width: THUMB_W, height: thumbH }}
             />
-            <span className="text-[10px] tabular-nums text-muted-foreground">
+            <span className="text-2xs tabular-nums text-muted-foreground">
               {idx + 1}
             </span>
           </button>
@@ -684,7 +708,7 @@ function ThumbnailStrip({
           >
             <IconPlus size={20} />
           </div>
-          <span className="text-[10px] tabular-nums text-muted-foreground">
+          <span className="text-2xs tabular-nums text-muted-foreground">
             +
           </span>
         </button>

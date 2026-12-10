@@ -1,6 +1,8 @@
 import { Link } from "react-router-dom";
+import { offerDesktopDownload } from "./desktop-download";
 import { scrollToHashTarget } from "./hash-scroll";
-import { WaffleLogo } from "./primitives/waffle-logo";
+import { SITE_PAGES } from "./site-pages";
+import { WaffleLogo } from "@/components/waffle-logo";
 
 const GITHUB_URL = "https://github.com/wafflebase/wafflebase";
 
@@ -14,9 +16,12 @@ const columns = [
       // `<a href="/#features">` would miss it. Everything else here is a real
       // anchor: `/docs` is a separate VitePress site and the rest is GitHub.
       { label: "Features", href: "/#features", route: true },
+      // Hidden inside the app shells, like the section it points at.
+      { label: "Apps", href: "/#apps", route: true, web: true },
+      { label: "Chat", href: "/docs/collaborate/chat" },
       { label: "Documentation", href: "/docs" },
-      { label: "REST API", href: "/docs/developers/rest-api" },
-      { label: "CLI", href: "/docs/developers/cli" },
+      { label: "REST API", href: "/docs/developers/api/" },
+      { label: "CLI", href: "/docs/developers/cli/" },
     ],
   },
   {
@@ -50,6 +55,8 @@ const columns = [
 ] as const;
 
 export function Footer() {
+  // No "Apps" entry until a release carries the desktop app, or inside a shell.
+  const desktop = !offerDesktopDownload();
   return (
     <footer
       className="bg-[color:var(--wb-bg)] border-t border-[color:var(--wb-rule)] px-6 md:px-8 pt-14 pb-8"
@@ -60,15 +67,15 @@ export function Footer() {
           <div className="flex flex-col gap-3">
             <a
               href="/"
-              className="inline-flex items-center gap-2.5 font-display font-semibold text-[19px] tracking-[-0.01em] text-[color:var(--wb-ink)] no-underline"
+              className="wordmark inline-flex items-center gap-2.5 text-[19px] text-[color:var(--wb-ink)] no-underline"
             >
               <WaffleLogo size={28} />
               Wafflebase
             </a>
             <p className="text-[14px] leading-[1.55] text-[color:var(--wb-sub)] max-w-[280px] m-0">
               Self-hosted collaborative spreadsheets, documents, presentations,
-              notes, and boards, with real-time editing and a REST API for
-              automation.
+              notes, and boards, with team chat, real-time editing and a REST
+              API for automation.
             </p>
           </div>
 
@@ -80,7 +87,9 @@ export function Footer() {
                   {col.title}
                 </h4>
                 <ul className="space-y-2 list-none p-0 m-0">
-                  {col.links.map((link) => (
+                  {col.links
+                    .filter((link) => !(desktop && "web" in link && link.web))
+                    .map((link) => (
                     <li key={link.label}>
                       {"route" in link && link.route ? (
                         <Link
@@ -115,9 +124,20 @@ export function Footer() {
 
         {/* Bottom bar */}
         <div className="border-t border-[color:var(--wb-rule)] pt-6 flex flex-col sm:flex-row gap-2 justify-between items-start sm:items-center">
-          <span className="font-code text-[12px] text-[color:var(--wb-sub)]">
-            © {new Date().getFullYear()} Wafflebase · Apache-2.0
-          </span>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="font-code text-[12px] text-[color:var(--wb-sub)]">
+              © {new Date().getFullYear()} Wafflebase
+            </span>
+            {SITE_PAGES.map((page) => (
+              <a
+                key={page.href}
+                href={page.href}
+                className="font-code text-[12px] text-[color:var(--wb-sub)] hover:text-[color:var(--wb-ink)] no-underline transition-colors"
+              >
+                {page.label}
+              </a>
+            ))}
+          </div>
           <a
             href={GITHUB_URL}
             target="_blank"

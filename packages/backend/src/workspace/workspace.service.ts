@@ -6,8 +6,33 @@ import {
   GoneException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { announceMembershipRaw } from '../chat/chat-bus';
+import {
+  createDefaultChannel,
+  joinDefaultChannel,
+} from '../chat/default-channel';
 import { PrismaService } from '../database/prisma.service';
+import { SampleSeedService } from '../sample/sample-seed.service';
 import { NotificationService } from '../notification/notification.service';
+import { WebhookEventService } from '../webhook/webhook-event.service';
+import { removeMemberInTx } from './member-teardown';
+
+export { WORKSPACE_CONTENT_NOTIFICATION_TYPES } from './bot-teardown';
+
+/**
+ * The `User` columns every member of a workspace receives about every other
+ * member: what the member list and the @-mention picker render. An allowlist,
+ * not a denylist, so a column added to `User` later (a provider subject, a
+ * stored refresh token, a bot's management fields) stays private until it is
+ * deliberately added here. `kind` is included so the UI can badge a bot.
+ */
+export const MEMBER_USER_SELECT = {
+  id: true,
+  username: true,
+  email: true,
+  photo: true,
+  kind: true,
+} as const satisfies Prisma.UserSelect;
 
 @Injectable()
 export class WorkspaceService {
@@ -16,17 +41,41 @@ export class WorkspaceService {
   constructor(
     private prisma: PrismaService,
     private readonly notifications: NotificationService,
+    private readonly webhookEvents: WebhookEventService,
+    private readonly samples: SampleSeedService,
   ) {}
 
   async create(userId: number, data: { name: string }) {
     const slug = await this.generateUniqueSlug(data.name);
-    const workspace = await this.prisma.workspace.create({
-      data: { name: data.name, slug },
+    const created = await this.prisma.$transaction(async (tx) => {
+      const workspace = await tx.workspace.create({
+        data: { name: data.name, slug },
+      });
+      await tx.workspaceMember.create({
+        data: { workspaceId: workspace.id, userId, role: 'owner' },
+      });
+      await createDefaultChannel(tx, workspace.id, userId);
+      // A brand-new workspace has no webhook yet, so this reaches nobody
+      // today. Emitted anyway: every path that creates a membership emits,
+      // so none can be the one that silently does not.
+      await this.webhookEvents.emitMemberEvent(tx, {
+        type: 'member.joined',
+        workspaceId: workspace.id,
+        actor: userId,
+        userId,
+        role: 'owner',
+      });
+      return workspace;
     });
-    await this.prisma.workspaceMember.create({
-      data: { workspaceId: workspace.id, userId, role: 'owner' },
-    });
-    return workspace;
+    // After commit: the sample writes a Yorkie document, which no Prisma
+    // transaction can hold. Never throws (docs/design/onboarding.md).
+    try {
+      await this.samples.seedWelcome(created.id);
+    } catch (error) {
+      // `seedWelcome` swallows its own errors; this is the second wall.
+      this.logger.warn(`welcome sample seed threw: ${String(error)}`);
+    }
+    return created;
   }
 
   async findAllByUser(userId: number) {
@@ -58,7 +107,7 @@ export class WorkspaceService {
     const workspace = await this.prisma.workspace.findUnique({
       where: isUUID ? { id: idOrSlug } : { slug: idOrSlug },
       include: {
-        members: { include: { user: true } },
+        members: { include: { user: { select: MEMBER_USER_SELECT } } },
       },
     });
     if (!workspace) throw new NotFoundException('Workspace not found');
@@ -106,22 +155,26 @@ export class WorkspaceService {
     if (member.role === 'owner' && requesterId === targetUserId) {
       throw new ForbiddenException('Owner cannot leave their own workspace');
     }
-    // Removing somebody also revokes every API key they minted here. The live
-    // membership check in `WorkspaceScopeGuard` already refuses such a key at
-    // request time, but that is a *suspension*: re-adding the user later would
-    // silently reactivate keys nobody re-issued. Revoking the rows makes the
-    // removal permanent, and keeps the two halves in one transaction so a key
-    // can never survive a committed removal.
-    return this.prisma.$transaction(async (tx) => {
-      const deleted = await tx.workspaceMember.delete({
-        where: { workspaceId_userId: { workspaceId, userId: targetUserId } },
-      });
-      await tx.apiKey.updateMany({
-        where: { workspaceId, createdBy: targetUserId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
-      return deleted;
-    });
+    const { deleted, announce } = await this.prisma.$transaction((tx) =>
+      removeMemberInTx(tx, this.webhookEvents, {
+        workspaceId,
+        actor: requesterId,
+        userId: targetUserId,
+        role: member.role,
+      }),
+    );
+    await this.announceChatMembership(announce);
+    return deleted;
+  }
+
+  /**
+   * Tells every replica's chat hub that these channels' member sets changed,
+   * so a removed member's open stream stops receiving them at once — and a
+   * new one's starts. A raw `pg_notify` keeps `WorkspaceModule` from
+   * depending on the chat module's providers.
+   */
+  private announceChatMembership(channelIds: string[]): Promise<void> {
+    return announceMembershipRaw(this.prisma, channelIds, this.logger);
   }
 
   async createInvite(
@@ -181,13 +234,26 @@ export class WorkspaceService {
     if (existing) {
       return { workspaceId: invite.workspaceId };
     }
+    // Joining the workspace joins its default channel in the same
+    // transaction, so nobody is a member without being in #general.
+    let defaultChannelId: string | null;
     try {
-      await this.prisma.workspaceMember.create({
-        data: {
+      defaultChannelId = await this.prisma.$transaction(async (tx) => {
+        await tx.workspaceMember.create({
+          data: {
+            workspaceId: invite.workspaceId,
+            userId,
+            role: invite.role,
+          },
+        });
+        await this.webhookEvents.emitMemberEvent(tx, {
+          type: 'member.joined',
           workspaceId: invite.workspaceId,
+          actor: userId,
           userId,
           role: invite.role,
-        },
+        });
+        return joinDefaultChannel(tx, invite.workspaceId, userId);
       });
     } catch (err) {
       // A concurrent accept (double-click, two tabs) can create the row
@@ -200,6 +266,9 @@ export class WorkspaceService {
         return { workspaceId: invite.workspaceId };
       }
       throw err;
+    }
+    if (defaultChannelId) {
+      await this.announceChatMembership([defaultChannelId]);
     }
 
     // Only a genuinely new membership notifies — both idempotent paths above

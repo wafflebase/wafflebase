@@ -1,0 +1,23 @@
+{
+  "name": "@wafflebase/desktop",
+  "version": "0.6.23",
+  "private": true,
+  "description": "Desktop shell (Tauri 2) that opens a Wafflebase deployment in a native window",
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:debug": "tauri build --debug --bundles app",
+    "ios:dev": "tauri ios dev",
+    "ios:build:sim": "tauri ios build --debug --target aarch64-sim",
+    "icon": "tauri icon app-icon.svg --ios-color \"#FFF8F0\" && rm -rf src-tauri/icons/android && swift scripts/flatten-ios-icons.swift src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset \"#FFF8F0\"",
+    "launch-assets": "node scripts/launch-assets.mjs",
+    "check": "for f in src/*.js src-tauri/src/*.js; do node --check \"$f\" || exit 1; done && node --test test/*.test.mjs && node -e \"for (const f of ['src-tauri/tauri.conf.json', 'src-tauri/tauri.release.conf.json', 'src-tauri/tauri.ios.conf.json', 'src-tauri/capabilities/local.json']) JSON.parse(require('fs').readFileSync(f, 'utf8'))\"",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "lint": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.6"
+  }
+}

@@ -9,15 +9,26 @@ import { JwtModule } from '@nestjs/jwt';
 import { UserModule } from '../user/user.module';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import type ms from 'ms';
+import { PrismaService } from '../database/prisma.service';
+import { OnboardingController } from '../onboarding/onboarding.controller';
+import { OnboardingService } from '../onboarding/onboarding.service';
+import { AccountController } from './account.controller';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { CliAuthStore } from './cli-auth.store';
-import { CliLoginConfirmMiddleware } from './cli-login-confirm.middleware';
+import {
+  AppleLoginConfirmMiddleware,
+  CliLoginConfirmMiddleware,
+} from './cli-login-confirm.middleware';
+import { AppleAuthGuard } from './apple-auth.guard';
+import { AppleSignInService } from './apple-signin';
 import { GitHubAuthGuard } from './github-auth.guard';
 import { GitHubStrategy } from './github.strategy';
 import { GoogleStrategy } from './google.strategy';
 import { JwtStrategy } from './jwt.strategy';
 import {
+  appleAuthMisconfigured,
+  appleAuthProblems,
   googleAuthConfigured,
   googleAuthPartiallyConfigured,
   missingGoogleAuthVars,
@@ -75,11 +86,17 @@ const googleStrategyProvider = {
     }),
     UserModule,
   ],
-  controllers: [AuthController],
+  // Onboarding sits here with the other `users/me` routes
+  // (docs/design/onboarding.md §4).
+  controllers: [AuthController, AccountController, OnboardingController],
   providers: [
     AuthService,
+    OnboardingService,
+    PrismaService,
     CliAuthStore,
     GitHubAuthGuard,
+    AppleAuthGuard,
+    AppleSignInService,
     JwtStrategy,
     GitHubStrategy,
     googleStrategyProvider,
@@ -102,6 +119,14 @@ export class AuthModule implements NestModule {
           'GOOGLE_CALLBACK_URL to enable it.',
       );
     }
+    if (appleAuthMisconfigured()) {
+      new Logger(AuthModule.name).warn(
+        `Sign in with Apple is disabled: ${appleAuthProblems().join(', ')}. ` +
+          'Set all of APPLE_SIGNIN_CLIENT_ID, APPLE_SIGNIN_TEAM_ID, ' +
+          'APPLE_SIGNIN_KEY_ID, APPLE_SIGNIN_PRIVATE_KEY and an https ' +
+          'APPLE_SIGNIN_CALLBACK_URL to enable it.',
+      );
+    }
   }
 
   /**
@@ -113,5 +138,9 @@ export class AuthModule implements NestModule {
     consumer
       .apply(CliLoginConfirmMiddleware)
       .forRoutes({ path: 'auth/github', method: RequestMethod.GET });
+    // The same consent page in front of a native Apple start.
+    consumer
+      .apply(AppleLoginConfirmMiddleware)
+      .forRoutes({ path: 'auth/apple', method: RequestMethod.GET });
   }
 }

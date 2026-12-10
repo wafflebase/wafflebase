@@ -203,6 +203,38 @@ describe('schema registry', () => {
     expect(getCommandSchema('docs.move')!.safety).toBe('write');
     expect(getCommandSchema('folders.list')!.safety).toBe('read-only');
     expect(getCommandSchema('folders.delete')!.safety).toBe('destructive');
+    // docs/design/webhooks.md § CLI: reads are read-only, revealing a secret
+    // is a write (it hands out a credential), deleting is destructive.
+    for (const read of ['list', 'get', 'deliveries']) {
+      expect(getCommandSchema(`webhooks.${read}`)!.safety).toBe('read-only');
+    }
+    for (const write of [
+      'create',
+      'update',
+      'test',
+      'reveal-secret',
+      'rotate-secret',
+      'redeliver',
+      'enable',
+      'disable',
+    ]) {
+      expect(getCommandSchema(`webhooks.${write}`)!.safety).toBe('write');
+    }
+    expect(getCommandSchema('webhooks.delete')!.safety).toBe('destructive');
+    expect(getCommandSchema('webhook.delete')?.name).toBe('webhooks.delete');
+    // docs/tasks/active/20261128-workspace-bots-todo.md § CLI contract.
+    expect(getCommandSchema('bots.list')!.safety).toBe('read-only');
+    expect(getCommandSchema('bots.create')!.safety).toBe('write');
+    expect(getCommandSchema('bots.delete')!.safety).toBe('destructive');
+    expect(getCommandSchema('bots.pair-code')!.safety).toBe('write');
+    expect(getCommandSchema('bot.delete')?.name).toBe('bots.delete');
+    expect(getCommandSchema('agent.pair')!.safety).toBe('write');
+    for (const read of ['list', 'next', 'thread']) {
+      expect(getCommandSchema(`agent.${read}`)!.safety).toBe('read-only');
+    }
+    for (const write of ['reply', 'complete']) {
+      expect(getCommandSchema(`agent.${write}`)!.safety).toBe('write');
+    }
   });
 
   describe('alias resolution', () => {

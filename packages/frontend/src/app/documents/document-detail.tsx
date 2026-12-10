@@ -17,7 +17,8 @@ import { useDocumentRename } from "@/hooks/use-document-rename";
 import { Loader } from "@/components/loader";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
-import { SiteHeader } from "@/components/site-header";
+import { useDocumentListPath } from "@/app/files/use-documents-path";
+import { HeaderPanelToggle, SiteHeader } from "@/components/site-header";
 import { UserPresence } from "@/components/user-presence";
 import { ShareDialog } from "@/components/share-dialog";
 import { usePresenceUpdater } from "@/hooks/use-presence-updater";
@@ -36,10 +37,15 @@ import {
 } from "@/components/ui/dialog";
 import { TabBar } from "@/components/tab-bar";
 import {
+  SHEET_TAB_PANEL_ID,
+  sheetTabElementId,
+} from "@/components/tab-bar-ids";
+import {
   SpreadsheetDocument,
   createWorksheet,
   TabType,
   TabMeta,
+  Worksheet,
   initialSpreadsheetDocument,
 } from "@/types/worksheet";
 import type { UserPresence as UserPresenceType } from "@/types/users";
@@ -54,6 +60,7 @@ import {
   normalizeTabName,
 } from "./tab-name";
 import { createLakehouseTabMeta } from "./lakehouse-tab";
+import { resolveActiveTabId } from "./active-tab";
 import {
   clearPendingImport,
   peekPendingImport,
@@ -63,7 +70,7 @@ import type {
   CommentAnchor,
   UndoSelection,
 } from "@wafflebase/sheets";
-import { cellAnchorToSref } from "@wafflebase/sheets";
+import { cellAnchorToSref, duplicateTab } from "@wafflebase/sheets";
 import {
   isJumpableSheetTab,
   type UndoJumpTarget,
@@ -73,10 +80,25 @@ import { CommentSidePanel } from "@/components/comments/components/CommentSidePa
 import type { SheetCellAnchor } from "@/types/comments";
 import { copyThread } from "@/app/spreadsheet/yorkie-worksheet-comments";
 import { LazyHistoryPanel as HistoryPanel } from "@/components/history/history-panel-lazy";
+import { useRightPanels } from "@/components/use-right-panels";
+import { ChatPanelProvider } from "@/components/chat/chat-panel-provider";
+import type { SheetAnchor } from "@/components/chat/document-link";
+import { useAnchorParam } from "@/components/chat/use-anchor-param";
+import {
+  resolveSheetChatAnchor,
+  sheetAnchorSelectionType,
+} from "@/app/spreadsheet/chat-anchor";
+import { ChatPanelToggle, LazyChatPanel } from "@/components/chat/chat-panel-slot";
+import { useIsMobile } from "@/hooks/use-mobile";
 import {
   EditingChrome,
   PreviewSurface,
 } from "@/components/history/preview-surface";
+import { setPageTitle } from "@/lib/page-title";
+import {
+  workspaceDocumentsPath,
+  workspaceHomePath,
+} from "@/app/workspaces/workspace-paths";
 
 const SheetView = lazyWithRetry(() => import("@/app/spreadsheet/sheet-view"));
 // Lazy: `revision-preview.tsx` statically imports all three of
@@ -133,7 +155,11 @@ function DocumentLayout({ documentId }: { documentId: string }) {
     };
   }, []);
 
-  const { doc, root: docRoot } = useDocument<SpreadsheetDocument, UserPresenceType>();
+  const {
+    doc,
+    root: docRoot,
+    loading: docLoading,
+  } = useDocument<SpreadsheetDocument, UserPresenceType>();
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [showDsSelector, setShowDsSelector] = useState(false);
   const [showLakehouseSelector, setShowLakehouseSelector] = useState(false);
@@ -144,7 +170,16 @@ function DocumentLayout({ documentId }: { documentId: string }) {
   const [peerJumpTarget, setPeerJumpTarget] = useState<PeerJumpTarget | null>(
     null,
   );
-  const [commentsPanelOpen, setCommentsPanelOpen] = useState(false);
+  // Comments, history and chat share the right-hand slot; see
+  // `useRightPanels`.
+  const {
+    commentsOpen: commentsPanelOpen,
+    setCommentsOpen: setCommentsPanelOpen,
+    historyOpen,
+    setHistoryOpen,
+    chatOpen,
+    setChatOpen,
+  } = useRightPanels(useIsMobile());
   const [commentJumpTarget, setCommentJumpTarget] = useState<CommentJumpTarget | null>(null);
   const [undoJumpTarget, setUndoJumpTarget] = useState<UndoJumpTarget | null>(null);
   const commentJumpSeq = useRef(0);
@@ -168,7 +203,6 @@ function DocumentLayout({ documentId }: { documentId: string }) {
     [doc],
   );
 
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [previewRevisionId, setPreviewRevisionId] = useState<string | null>(null);
   // Bumped on restore to remount the active tab's view, dropping its local
   // selection/caret state. `doc.clearHistory()` (below) separately drops the
@@ -223,9 +257,11 @@ function DocumentLayout({ documentId }: { documentId: string }) {
   const previewing = Boolean(previewRevisionId && currentUser);
 
   useEffect(() => {
-    document.title = documentData?.title
-      ? `${documentData.title} — Wafflebase`
-      : "Wafflebase";
+    setPageTitle(
+      documentData?.title
+        ? `${documentData.title} — Wafflebase`
+        : "Wafflebase",
+    );
   }, [documentData?.title]);
 
   useEffect(() => {
@@ -251,8 +287,8 @@ function DocumentLayout({ documentId }: { documentId: string }) {
       console.error("Failed to apply pending XLSX import", error);
       toast.error(
         error instanceof Error
-          ? `Failed to load imported workbook: ${error.message}`
-          : "Failed to load imported workbook.",
+          ? `Couldn't load the imported workbook: ${error.message}`
+          : "Couldn't load the imported workbook",
       );
     } finally {
       clearPendingImport(documentId);
@@ -268,15 +304,18 @@ function DocumentLayout({ documentId }: { documentId: string }) {
     (w) => w.id === documentData?.workspaceId,
   );
   const workspaceSlug = currentWorkspace?.slug;
+  // Where a phone's Back goes from a deep link (`SiteHeader` `backTo`).
+  const documentsPath = useDocumentListPath(documentData);
 
   const fallbackSlug = workspaceSlug ?? workspaces[0]?.slug;
 
   useEffect(() => {
     if (isDocumentError) {
       toast.error("Document not found");
-      navigate(fallbackSlug ? `/w/${fallbackSlug}` : "/documents", {
-        replace: true,
-      });
+      navigate(
+        fallbackSlug ? workspaceDocumentsPath(fallbackSlug) : "/documents",
+        { replace: true },
+      );
     }
   }, [isDocumentError, navigate, fallbackSlug]);
 
@@ -284,7 +323,7 @@ function DocumentLayout({ documentId }: { documentId: string }) {
 
   const handleWorkspaceChange = useCallback(
     (slug: string) => {
-      navigate(`/w/${slug}`);
+      navigate(workspaceHomePath(slug));
     },
     [navigate],
   );
@@ -332,13 +371,60 @@ function DocumentLayout({ documentId }: { documentId: string }) {
     [doc, activeTabId],
   );
 
+  // Re-evaluated on every root change (`docRoot`), not only while nothing is
+  // selected: a peer's delete or a revision restore can remove the tab being
+  // viewed, and the stale id would leave the store reading a missing sheet.
   useEffect(() => {
-    if (!doc) return;
-    const root = doc.getRoot();
-    if (root.tabOrder && root.tabOrder.length > 0 && !activeTabId) {
-      setActiveTabId(root.tabOrder[0]);
-    }
-  }, [doc, activeTabId]);
+    if (!docRoot) return;
+    const next = resolveActiveTabId(
+      docRoot.tabOrder,
+      docRoot.tabs,
+      activeTabId,
+    );
+    if (next !== activeTabId) setActiveTabId(next);
+  }, [docRoot, activeTabId]);
+
+  // A document card's `?at=`: switch to its tab and select its range, through
+  // the same two-step hand-off an undo into another tab uses (the target
+  // tab's engine does not exist until the switch has rendered). Waits for the
+  // document to finish loading — before that the root is still the empty
+  // initial one, with no tab to find — and for the first tab to be resolved
+  // so that resolution cannot overwrite the switch.
+  // A tab, row or column deleted since the link was sent leaves the editor
+  // where it opened.
+  // Not while a revision preview is open, either: `SheetView` drops (and
+  // marks handled) a jump that arrives then, which is right for an undo step
+  // the preview may outlive but would lose an anchor that still names a
+  // place in the live document. Held back here, it is resolved against the
+  // document the preview closes onto — including one a restore replaced.
+  useAnchorParam<SheetAnchor>(
+    "sheet",
+    !docLoading && !!docRoot && activeTabId !== null && !previewing,
+    (anchor) => {
+      const root = doc?.getRoot();
+      if (!root || !isJumpableSheetTab(root.tabs?.[anchor.tabId])) return false;
+      const ws = root.sheets?.[anchor.tabId];
+      if (!ws) return false;
+      const range = resolveSheetChatAnchor(
+        anchor,
+        Array.from(ws.rowOrder ?? []) as string[],
+        Array.from(ws.colOrder ?? []) as string[],
+      );
+      if (!range) return false;
+      undoJumpSeq.current += 1;
+      setActiveTabId(anchor.tabId);
+      setUndoJumpTarget({
+        selection: {
+          tabId: anchor.tabId,
+          otherTab: false,
+          selectionType: sheetAnchorSelectionType(anchor),
+          range,
+        },
+        requestId: undoJumpSeq.current,
+      });
+      return true;
+    },
+  );
 
   // Backfill old documents that may already contain duplicate tab names.
   useEffect(() => {
@@ -366,7 +452,11 @@ function DocumentLayout({ documentId }: { documentId: string }) {
     normalizeTabNames();
 
     return doc.subscribe((event) => {
-      if (event.type === "local-change" || event.type === "remote-change") {
+      if (
+        event.type === "local-change" ||
+        event.type === "remote-change" ||
+        event.type === "snapshot"
+      ) {
         normalizeTabNames();
       }
     });
@@ -434,7 +524,7 @@ function DocumentLayout({ documentId }: { documentId: string }) {
       const tabName = getUniqueTabName(
         root.tabs,
         ds.name,
-        "DataSource",
+        "Data source",
       );
 
       doc.update((r) => {
@@ -614,6 +704,35 @@ function DocumentLayout({ documentId }: { documentId: string }) {
     [doc],
   );
 
+  // The same copy the v1 `.../tabs/:tabId/duplicate` route makes, via the
+  // shared `duplicateTab`. The worksheet is detached from the CRDT proxy
+  // first: assigning a proxy into another key would store Yorkie's `toJSON`
+  // string rather than a grid.
+  const handleDuplicateTab = useCallback(
+    (tabId: string) => {
+      if (!doc) return;
+      const worksheet = doc.getRoot().sheets?.[tabId];
+      if (!worksheet) return;
+      let snapshot: Worksheet;
+      try {
+        const toJS = (worksheet as { toJS?: () => Worksheet }).toJS;
+        snapshot =
+          typeof toJS === "function"
+            ? toJS.call(worksheet)
+            : structuredClone(worksheet);
+      } catch {
+        toast.error("Could not duplicate this sheet.");
+        return;
+      }
+      let newTabId: string | undefined;
+      doc.update((r) => {
+        newTabId = duplicateTab(r, tabId, snapshot).id;
+      });
+      if (newTabId) setActiveTabId(newTabId);
+    },
+    [doc],
+  );
+
   const handleSelectPeer = useCallback(
     (clientID: string) => {
       if (!doc) return;
@@ -680,6 +799,11 @@ function DocumentLayout({ documentId }: { documentId: string }) {
   const activeTab = root && activeTabId ? root.tabs[activeTabId] : undefined;
 
   return (
+    <ChatPanelProvider
+      open={chatOpen}
+      onOpenChange={setChatOpen}
+      available={!previewing}
+    >
     <SidebarProvider>
       <AppSidebar
         variant="inset"
@@ -700,56 +824,59 @@ function DocumentLayout({ documentId }: { documentId: string }) {
             open when the preview opened. */}
         <SiteHeader
           title={documentData?.title ?? "Loading…"}
+          backTo={documentsPath}
           editable={!previewing}
           syncStatus
           onRename={previewing ? undefined : handleRenameDocument}
-        >
-          <div className="flex items-center gap-2">
-            {/* The toggle goes with the panel, as it does in docs. Left
-                rendered it would still report `aria-pressed` for a panel that
-                is not there, and clicking it would flip `commentsPanelOpen`
-                to false with nothing on screen to show for it — so closing
-                the preview would NOT give the panel back, which is the whole
-                promise of withholding it rather than closing it. */}
-            <EditingChrome previewing={previewing}>
-              <button
-                type="button"
-                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border text-sm hover:bg-muted ${
-                  commentsPanelOpen ? "bg-muted" : ""
-                }`}
-                aria-label={commentsPanelOpen ? "Hide comments" : "Show comments"}
-                aria-pressed={commentsPanelOpen}
-                onClick={() => setCommentsPanelOpen((v) => !v)}
-              >
-                <IconMessage size={16} />
-              </button>
-            </EditingChrome>
-            <button
-              type="button"
-              className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border text-sm hover:bg-muted ${
-                historyOpen ? "bg-muted" : ""
-              }`}
-              aria-label={historyOpen ? "Hide version history" : "Show version history"}
-              aria-pressed={historyOpen}
-              onClick={() => setHistoryOpen((v) => !v)}
-            >
-              <IconHistory size={16} />
-            </button>
-            <ShareDialog documentId={documentId} />
-            {/* Who is here is read-only, so the avatars stay. The *jump* is
-                not: it moves the LIVE grid behind the preview and publishes
-                this user's selection from a document they are not looking
-                at — the same live `doc.update()` the comments panel was
-                withheld for. Omitting the two callbacks is what
-                `UserPresence` documents as "non-clickable" (it disables the
-                trigger and drops the "Click to jump to…" hint), so the
-                control is not reachable rather than merely inert. */}
-            <UserPresence
-              onSelectPeer={previewing ? undefined : handleSelectPeer}
-              getJumpHint={previewing ? undefined : getJumpHint}
-            />
-          </div>
-        </SiteHeader>
+          actions={{
+            // The toggle goes with the panel, as it does in docs. Left
+            // rendered it would still report `aria-pressed` for a panel that
+            // is not there, and clicking it would flip `commentsPanelOpen`
+            // to false with nothing on screen to show for it — so closing
+            // the preview would NOT give the panel back, which is the whole
+            // promise of withholding it rather than closing it.
+            comments: (
+              <EditingChrome previewing={previewing}>
+                <HeaderPanelToggle
+                  icon={IconMessage}
+                  label="comments"
+                  pressed={commentsPanelOpen}
+                  onPressedChange={setCommentsPanelOpen}
+                />
+              </EditingChrome>
+            ),
+            history: (
+              <HeaderPanelToggle
+                icon={IconHistory}
+                label="version history"
+                pressed={historyOpen}
+                onPressedChange={setHistoryOpen}
+              />
+            ),
+            // Withheld during a preview like comments: "Send to chat" reads
+            // the live selection the preview is covering.
+            chat: (
+              <EditingChrome previewing={previewing}>
+                <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />
+              </EditingChrome>
+            ),
+            share: <ShareDialog documentId={documentId} />,
+            // Who is here is read-only, so the avatars stay. The *jump* is
+            // not: it moves the LIVE grid behind the preview and publishes
+            // this user's selection from a document they are not looking
+            // at — the same live `doc.update()` the comments panel was
+            // withheld for. Omitting the two callbacks is what
+            // `UserPresence` documents as "non-clickable" (it disables the
+            // trigger and drops the "Click to jump to…" hint), so the
+            // control is not reachable rather than merely inert.
+            presence: (
+              <UserPresence
+                onSelectPeer={previewing ? undefined : handleSelectPeer}
+                getJumpHint={previewing ? undefined : getJumpHint}
+              />
+            ),
+          }}
+        />
         <div className="flex flex-1 overflow-hidden">
           {/* The tab bar lives INSIDE the preview surface. A preview that
               covered only the grid left it live below, so "Delete sheet"
@@ -778,7 +905,14 @@ function DocumentLayout({ documentId }: { documentId: string }) {
             }
           >
             <div className="@container/main flex flex-1 flex-col gap-2">
-              <div className="relative flex flex-col h-full">
+              <div
+                className="relative flex flex-col h-full"
+                role="tabpanel"
+                id={SHEET_TAB_PANEL_ID}
+                aria-labelledby={
+                  activeTabId ? sheetTabElementId(activeTabId) : undefined
+                }
+              >
                 <Suspense fallback={<Loader />}>
                   {!ready || !activeTabId ? (
                     <Loader />
@@ -822,6 +956,7 @@ function DocumentLayout({ documentId }: { documentId: string }) {
                 onRenameTab={handleRenameTab}
                 onDeleteTab={handleDeleteTab}
                 onMoveTab={handleMoveTab}
+                onDuplicateTab={handleDuplicateTab}
               />
             )}
           </PreviewSurface>
@@ -859,6 +994,12 @@ function DocumentLayout({ documentId }: { documentId: string }) {
               onPreview={setPreviewRevisionId}
               onRestored={handleHistoryRestored}
               refreshKey={historyResetToken}
+            />
+          )}
+          {chatOpen && !previewing && documentData && (
+            <LazyChatPanel
+              workspaceId={documentData.workspaceId}
+              documentId={documentId}
             />
           )}
         </div>
@@ -918,6 +1059,7 @@ function DocumentLayout({ documentId }: { documentId: string }) {
         </ChunkBoundary>
       )}
     </SidebarProvider>
+    </ChatPanelProvider>
   );
 }
 

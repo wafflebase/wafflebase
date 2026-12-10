@@ -17,6 +17,13 @@ export type NavigationGuard = () => NavigationPrompt | null;
 export interface GuardRegistry {
   /** Returns the function that unregisters. */
   register: (guard: NavigationGuard) => () => void;
+  /**
+   * Moves `delta` entries through the session history, asking the guards
+   * first. For the Back and Forward controls the app draws itself (the
+   * desktop app's header and mouse side buttons); the browser's own buttons
+   * never reach it.
+   */
+  traverse: (delta: number) => void;
 }
 
 /**
@@ -28,6 +35,7 @@ export interface GuardRegistry {
  */
 export const GuardRegistryContext = createContext<GuardRegistry>({
   register: () => () => {},
+  traverse: (delta) => window.history.go(delta),
 });
 
 /**

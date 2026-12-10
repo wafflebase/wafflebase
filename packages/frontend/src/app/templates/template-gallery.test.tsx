@@ -78,3 +78,60 @@ describe("TemplateGallery skins", () => {
     expect(control.textContent).toContain("Weekly Report");
   });
 });
+
+describe("TemplateGallery initial type facet", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(browseTemplates).mockResolvedValue({ items: [], nextCursor: null });
+  });
+
+  function renderWithType(initialType: string | null) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <TemplateGallery
+          scope="public"
+          selectLabel="Use"
+          onSelect={() => {}}
+          initialType={initialType}
+        />
+      </QueryClientProvider>,
+    );
+  }
+
+  // The empty board's "Start from a template" links here with `?type=board`.
+  it("fills the marketing empty state so the ruler backdrop stays out", async () => {
+    vi.mocked(browseTemplates).mockResolvedValue({ items: [], nextCursor: null });
+    renderGallery("marketing");
+    const title = await screen.findByText("No templates yet");
+    expect(title.parentElement!.className).toContain("bg-[color:var(--wb-paper)]");
+  });
+
+  it("opens filtered to a known type", async () => {
+    renderWithType("board");
+    await waitFor(() => expect(browseTemplates).toHaveBeenCalled());
+    expect(vi.mocked(browseTemplates).mock.calls[0][0]).toMatchObject({ type: "board" });
+  });
+
+  it("ignores a type it does not know", async () => {
+    renderWithType("spaceship");
+    await waitFor(() => expect(browseTemplates).toHaveBeenCalled());
+    expect(vi.mocked(browseTemplates).mock.calls[0][0]).not.toHaveProperty("type");
+  });
+});
+
+describe("TemplateGallery category", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("shows a card's category by its label, not its slug", async () => {
+    vi.mocked(browseTemplates).mockResolvedValue({
+      items: [{ ...CARD, category: "work/meeting" }],
+      nextCursor: null,
+    });
+    renderGallery();
+    await waitFor(() => expect(screen.getByText("Meeting & 1:1")).toBeTruthy());
+    expect(screen.queryByText("work/meeting")).toBeNull();
+  });
+});

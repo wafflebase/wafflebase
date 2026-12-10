@@ -19,6 +19,7 @@ import {
 } from "@/app/notes/notes-settings";
 import { shareTokenImageUploader } from "@/app/docs/image-insert";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { setPageTitle } from "@/lib/page-title";
 
 // The notes toolbar pulls the shared toolbar/dropdown primitives and ~20
 // tabler icons. Lazy-load it for the same reason `shared-document.tsx` does
@@ -104,9 +105,11 @@ export function SharedNotesLayout({
   }, [token, readOnly]);
 
   useEffect(() => {
-    document.title = resolved.title
-      ? `${resolved.title} — Wafflebase`
-      : "Wafflebase";
+    setPageTitle(
+      resolved.title
+        ? `${resolved.title} — Wafflebase`
+        : "Wafflebase",
+    );
   }, [resolved.title]);
 
   const handleModeChange = useCallback((next: NoteViewMode) => {
@@ -114,7 +117,7 @@ export function SharedNotesLayout({
   }, []);
 
   return (
-    <div className="flex h-screen w-full flex-col">
+    <div className="flex h-app w-full flex-col">
       <header className="flex h-14 shrink-0 items-center justify-between border-b px-4">
         <div className="flex items-center gap-2">
           <h1 className="text-base font-medium">{resolved.title}</h1>

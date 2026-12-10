@@ -4,7 +4,9 @@ import * as mysql from 'mysql2/promise';
 import {
   DocumentAnalytics,
   DocumentBreakdown,
+  KeyedViews,
   MetricSeriesPoint,
+  SourceSeriesPoint,
   ShareLinkBreakdown,
   TargetBreakdown,
   WorkspaceAnalytics,
@@ -45,25 +47,51 @@ function sql(value: string): string {
 function day(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
+/** StarRocks DATETIME literal body, UTC — the shape ingest stamps events
+ * with, so a cutoff compares like for like regardless of session time zone. */
+function dateTime(d: Date): string {
+  return d.toISOString().slice(0, 19).replace('T', ' ');
+}
 
-const EMPTY: DocumentAnalytics = {
+/** mysql2's per-query timeout for the Realtime live count, and the deadline
+ * for the whole call (pool acquisition included) a little past it. */
+const LIVE_QUERY_TIMEOUT_MS = 2000;
+const LIVE_CALL_DEADLINE_MS = 2500;
+
+/** A member's editor open carries no share link; a share-link open always
+ * does. This one predicate is the source split everywhere. */
+const MEMBER = "share_link_id = ''";
+const SHARE = "share_link_id != ''";
+
+// Factories, not shared constants: the shapes nest arrays and objects, and
+// a caller that mutated a shared one would corrupt every later response.
+const emptyDocument = (): DocumentAnalytics => ({
   enabled: false,
   totalViews: 0,
   uniqueVisitors: 0,
   returningVisitors: 0,
   avgDwellSeconds: 0,
   viewsByDay: [],
+  memberViews: 0,
+  memberUniqueViewers: 0,
   byShareLink: [],
   byTarget: [],
-};
+});
 
-const WS_EMPTY: WorkspaceAnalytics = {
+const emptyWorkspace = (): WorkspaceAnalytics => ({
   enabled: false,
   totalViews: 0,
   uniqueVisitors: 0,
   viewsByDay: [],
   byDocument: [],
-};
+  bySource: {
+    members: { views: 0, uniqueVisitors: 0 },
+    shareLinks: { views: 0, uniqueVisitors: 0 },
+  },
+  viewsByDayBySource: [],
+  audience: { signedIn: 0, anonymous: 0, byBrowser: [] },
+  byDocType: [],
+});
 
 @Injectable()
 export class AnalyticsWarehouseService implements OnModuleDestroy {
@@ -105,7 +133,11 @@ export class AnalyticsWarehouseService implements OnModuleDestroy {
       // exclude them rather than report a misleadingly low mean.
       dwell: `SELECT AVG(dwell) AS c FROM (SELECT session_id, TIMESTAMPDIFF(SECOND, MIN(timestamp), MAX(timestamp)) AS dwell FROM view_events WHERE ${where} GROUP BY session_id HAVING COUNT(*) > 1) t;`,
       viewsByDay: `SELECT DATE(timestamp) AS d, COUNT(*) AS c FROM view_events WHERE ${where} AND event_type = 'open' GROUP BY d ORDER BY d ASC;`,
-      byShareLink: `SELECT share_link_id AS k, COUNT(*) AS v, COUNT(DISTINCT visitor_id) AS u FROM view_events WHERE ${where} AND event_type = 'open' GROUP BY share_link_id ORDER BY v DESC;`,
+      memberViews: `SELECT COUNT(*) AS c FROM view_events WHERE ${where} AND event_type = 'open' AND ${MEMBER};`,
+      // Member visitor_id is a server-derived per-person pseudonym
+      // (member-visitor-id.ts), so this counts people.
+      memberUniqueViewers: `SELECT COUNT(DISTINCT visitor_id) AS c FROM view_events WHERE ${where} AND event_type = 'open' AND ${MEMBER};`,
+      byShareLink: `SELECT share_link_id AS k, COUNT(*) AS v, COUNT(DISTINCT visitor_id) AS u FROM view_events WHERE ${where} AND event_type = 'open' AND ${SHARE} GROUP BY share_link_id ORDER BY v DESC;`,
       byTarget: `SELECT target AS k, COUNT(*) AS v FROM view_events WHERE ${where} AND event_type = 'tabchange' GROUP BY target ORDER BY v DESC LIMIT 50;`,
     };
   }
@@ -115,7 +147,7 @@ export class AnalyticsWarehouseService implements OnModuleDestroy {
     from: Date,
     to: Date,
   ): Promise<DocumentAnalytics> {
-    if (!this.pool) return EMPTY;
+    if (!this.pool) return emptyDocument();
     const q = this.buildQueries(documentId, from, to);
     try {
       const [
@@ -124,6 +156,8 @@ export class AnalyticsWarehouseService implements OnModuleDestroy {
         returningVisitors,
         dwell,
         viewsByDay,
+        memberViews,
+        memberUniqueViewers,
         byShareLink,
         byTarget,
       ] = await Promise.all([
@@ -132,6 +166,8 @@ export class AnalyticsWarehouseService implements OnModuleDestroy {
         this.count(q.returningVisitors),
         this.count(q.dwell),
         this.series(q.viewsByDay),
+        this.count(q.memberViews),
+        this.count(q.memberUniqueViewers),
         this.shareLinkRows(q.byShareLink),
         this.targetRows(q.byTarget),
       ]);
@@ -143,12 +179,14 @@ export class AnalyticsWarehouseService implements OnModuleDestroy {
         returningVisitors,
         avgDwellSeconds,
         viewsByDay,
+        memberViews,
+        memberUniqueViewers,
         byShareLink,
         byTarget,
       };
     } catch (err) {
       this.logger.error(`warehouse query failed: ${String(err)}`);
-      return { ...EMPTY, enabled: true };
+      return { ...emptyDocument(), enabled: true };
     }
   }
 
@@ -159,11 +197,21 @@ export class AnalyticsWarehouseService implements OnModuleDestroy {
     const lo = sql(day(from));
     const hi = sql(day(new Date(to.getTime() + 86400000)));
     const where = `document_id IN (${ids}) AND timestamp >= ${lo} AND timestamp < ${hi}`;
+    const opens = `${where} AND event_type = 'open'`;
     return {
       totalViews: `SELECT COUNT(*) AS c FROM view_events WHERE ${where} AND event_type = 'open';`,
       uniqueVisitors: `SELECT COUNT(DISTINCT visitor_id) AS c FROM view_events WHERE ${where} AND event_type = 'open';`,
       viewsByDay: `SELECT DATE(timestamp) AS d, COUNT(*) AS c FROM view_events WHERE ${where} AND event_type = 'open' GROUP BY d ORDER BY d ASC;`,
       byDocument: `SELECT document_id AS k, COUNT(*) AS v, COUNT(DISTINCT visitor_id) AS u FROM view_events WHERE ${where} AND event_type = 'open' GROUP BY document_id ORDER BY v DESC LIMIT 200;`,
+      memberViews: `SELECT COUNT(*) AS c FROM view_events WHERE ${opens} AND ${MEMBER};`,
+      memberUniqueVisitors: `SELECT COUNT(DISTINCT visitor_id) AS c FROM view_events WHERE ${opens} AND ${MEMBER};`,
+      shareViews: `SELECT COUNT(*) AS c FROM view_events WHERE ${opens} AND ${SHARE};`,
+      shareUniqueVisitors: `SELECT COUNT(DISTINCT visitor_id) AS c FROM view_events WHERE ${opens} AND ${SHARE};`,
+      viewsByDayBySource: `SELECT DATE(timestamp) AS d, SUM(IF(${MEMBER}, 1, 0)) AS m, SUM(IF(${SHARE}, 1, 0)) AS s FROM view_events WHERE ${opens} GROUP BY d ORDER BY d ASC;`,
+      signedIn: `SELECT COUNT(*) AS c FROM view_events WHERE ${opens} AND ${SHARE} AND user_id != '';`,
+      anonymous: `SELECT COUNT(*) AS c FROM view_events WHERE ${opens} AND ${SHARE} AND user_id = '';`,
+      byBrowser: `SELECT user_agent AS k, COUNT(*) AS v FROM view_events WHERE ${opens} AND ${SHARE} GROUP BY user_agent ORDER BY v DESC LIMIT 20;`,
+      byDocType: `SELECT doc_type AS k, COUNT(*) AS v FROM view_events WHERE ${opens} GROUP BY doc_type ORDER BY v DESC LIMIT 20;`,
     };
   }
 
@@ -178,32 +226,118 @@ export class AnalyticsWarehouseService implements OnModuleDestroy {
   ): Promise<WorkspaceAnalytics> {
     // No warehouse → disabled. A configured warehouse with an empty workspace
     // is *enabled* with genuine zero metrics (not "analytics off").
-    if (!this.pool) return WS_EMPTY;
-    if (documentIds.length === 0) return { ...WS_EMPTY, enabled: true };
+    if (!this.pool) return emptyWorkspace();
+    if (documentIds.length === 0) return { ...emptyWorkspace(), enabled: true };
     const q = this.buildWorkspaceQueries(documentIds, from, to);
     try {
-      const [totalViews, uniqueVisitors, viewsByDay, byDocument] =
-        await Promise.all([
-          this.count(q.totalViews),
-          this.count(q.uniqueVisitors),
-          this.series(q.viewsByDay),
-          this.documentRows(q.byDocument),
-        ]);
+      const [
+        totalViews,
+        uniqueVisitors,
+        viewsByDay,
+        byDocument,
+        memberViews,
+        memberUniqueVisitors,
+        shareViews,
+        shareUniqueVisitors,
+        viewsByDayBySource,
+        signedIn,
+        anonymous,
+        byBrowser,
+        byDocType,
+      ] = await Promise.all([
+        this.count(q.totalViews),
+        this.count(q.uniqueVisitors),
+        this.series(q.viewsByDay),
+        this.documentRows(q.byDocument),
+        this.count(q.memberViews),
+        this.count(q.memberUniqueVisitors),
+        this.count(q.shareViews),
+        this.count(q.shareUniqueVisitors),
+        this.sourceSeries(q.viewsByDayBySource),
+        this.count(q.signedIn),
+        this.count(q.anonymous),
+        this.keyedRows(q.byBrowser),
+        this.keyedRows(q.byDocType),
+      ]);
       return {
         enabled: true,
         totalViews,
         uniqueVisitors,
         viewsByDay,
         byDocument,
+        bySource: {
+          members: { views: memberViews, uniqueVisitors: memberUniqueVisitors },
+          shareLinks: {
+            views: shareViews,
+            uniqueVisitors: shareUniqueVisitors,
+          },
+        },
+        viewsByDayBySource,
+        audience: { signedIn, anonymous, byBrowser },
+        byDocType,
       };
     } catch (err) {
       this.logger.error(`workspace warehouse query failed: ${String(err)}`);
-      return { ...WS_EMPTY, enabled: true };
+      return { ...emptyWorkspace(), enabled: true };
     }
   }
 
-  private async count(query: string): Promise<number> {
-    const [rows] = await this.pool!.query(query);
+  /** Pure builder for the Realtime tab's live share-viewer count: distinct
+   * share sessions with any event since `now - sinceSeconds` and no `close`
+   * in that window. The cutoff is computed here, in UTC, rather than with
+   * `NOW()`, whose value follows the StarRocks session time zone. Sessions
+   * are keyed with their document so a reused client session id on two
+   * documents counts twice, as two open views would. */
+  buildLiveShareViewersQuery(
+    documentIds: string[],
+    sinceSeconds: number,
+    now: Date,
+  ): string {
+    const ids = documentIds.map(sql).join(', ');
+    const seconds = Math.max(0, Math.floor(sinceSeconds));
+    const cutoff = sql(dateTime(new Date(now.getTime() - seconds * 1000)));
+    return `SELECT COUNT(*) AS c FROM (SELECT document_id, session_id FROM view_events WHERE document_id IN (${ids}) AND ${SHARE} AND timestamp >= ${cutoff} GROUP BY document_id, session_id HAVING SUM(IF(event_type = 'close', 1, 0)) = 0) t;`;
+  }
+
+  /** Share-link viewers on these documents right now; `null` when there is
+   * no warehouse to ask, or it does not answer in time (the Realtime tab then
+   * hides the number). Bounded twice: the query itself carries a server-side
+   * timeout, and the whole call — pool acquisition included — races a timer,
+   * so a StarRocks that stops answering cannot stall the Realtime response. */
+  async getLiveShareViewers(
+    documentIds: string[],
+    sinceSeconds = 120,
+  ): Promise<number | null> {
+    if (!this.pool) return null;
+    if (documentIds.length === 0) return 0;
+    const query = this.count(
+      this.buildLiveShareViewersQuery(documentIds, sinceSeconds, new Date()),
+      LIVE_QUERY_TIMEOUT_MS,
+    ).catch((err: unknown) => {
+      this.logger.error(`live share viewers query failed: ${String(err)}`);
+      return null;
+    });
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        this.logger.warn(
+          `live share viewers query timed out after ${LIVE_CALL_DEADLINE_MS}ms`,
+        );
+        resolve(null);
+      }, LIVE_CALL_DEADLINE_MS);
+    });
+    try {
+      return await Promise.race([query, deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async count(query: string, timeout?: number): Promise<number> {
+    const [rows] =
+      timeout === undefined
+        ? await this.pool!.query(query)
+        : await this.pool!.query({ sql: query, timeout });
     const r = (rows as Array<{ c: number | null }>)[0];
     return r && r.c != null ? Number(r.c) : 0;
   }
@@ -212,6 +346,23 @@ export class AnalyticsWarehouseService implements OnModuleDestroy {
     return (rows as Array<{ d: string; c: number }>).map((r) => ({
       date: String(r.d).slice(0, 10),
       value: Number(r.c),
+    }));
+  }
+  private async sourceSeries(query: string): Promise<SourceSeriesPoint[]> {
+    const [rows] = await this.pool!.query(query);
+    return (
+      rows as Array<{ d: string; m: number | null; s: number | null }>
+    ).map((r) => ({
+      date: String(r.d).slice(0, 10),
+      members: Number(r.m ?? 0),
+      shareLinks: Number(r.s ?? 0),
+    }));
+  }
+  private async keyedRows(query: string): Promise<KeyedViews[]> {
+    const [rows] = await this.pool!.query(query);
+    return (rows as Array<{ k: string; v: number }>).map((r) => ({
+      key: String(r.k ?? ''),
+      views: Number(r.v),
     }));
   }
   private async shareLinkRows(query: string): Promise<ShareLinkBreakdown[]> {

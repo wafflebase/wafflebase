@@ -20,4 +20,18 @@ describe('palette', () => {
     expect(palette.butterRgb).toMatch(/^\d+,\s*\d+,\s*\d+$/);
     expect(palette.syrupRgb).toMatch(/^\d+,\s*\d+,\s*\d+$/);
   });
+
+  it('locks the terminal syntax hues to the bright brand stops', () => {
+    expect(palette.terminal.keyword).toBe(palette.berryBright);
+    expect(palette.terminal.flag).toBe(palette.leafBright);
+  });
+
+  it('keeps the board stamp discs on brand and chart hues, never purple', () => {
+    for (const hex of Object.values(palette.stamps)) {
+      expect(hex).toMatch(/^#[0-9A-Fa-f]{6}$/);
+    }
+    expect(palette.stamps.check).toBe(palette.leaf);
+    expect(palette.stamps.cross).toBe(palette.berry);
+    expect(Object.values(palette.stamps)).not.toContain('#8B5CF6');
+  });
 });

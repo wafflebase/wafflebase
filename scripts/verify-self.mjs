@@ -23,13 +23,12 @@ const LANES = [
   //
   // RECURSIVE, and single-quoted so NODE expands the pattern rather than `sh`.
   // Both halves are load-bearing. The glob used to be a flat `*.test.mjs`, which
-  // silently matched nothing in any subdirectory — `scripts/agent/eval/`'s suites
-  // would have been written, passed locally and then never run again, with green
-  // CI as the only evidence. And node's own globber skips `node_modules`, which
-  // `sh` does not: the `deps` job runs `npm ci` inside `scripts/agent`, so an
-  // sh-expanded `**` would start running third-party test files.
-  // `eval/test-lane.test.mjs` reads this line back and asserts every suite under
-  // `eval/` is matched by it, at every depth.
+  // silently matched nothing in any subdirectory. And node's own globber skips
+  // `node_modules`, which `sh` does not: the `deps` job runs `npm ci` inside
+  // `scripts/agent`, so an sh-expanded `**` would start running third-party
+  // test files. `scripts/test/test-lane.test.mjs` runs this line's invocation
+  // in a fixture tree and asserts it reaches every depth and skips
+  // `node_modules`.
   //
   // WHY A TIMEOUT FLAG. On 2026-08-06 run 31073290840 printed `ok 1` .. `ok 305`,
   // went silent 2.3s in, and sat there for 31.5 minutes until a human with write
@@ -45,11 +44,17 @@ const LANES = [
   // fires, because a hung test never "finishes". Both flags shipped together for
   // that reason; only the timeout survives, for the reason below.
   //
-  //   --test-timeout=60000  cancels a test that hangs WHILE RUNNING and NAMES it
-  //     with its file and line, so the next one diagnoses itself. 60s is ~8x the
-  //     slowest single test measured here (7.7s, a CLI-spawning test, macOS) and
-  //     ~17x the lane's whole CI duration (3.5s). Deliberately loose: a flaky
-  //     timeout on a loaded runner would be worse than the hang it guards.
+  //   --test-timeout=180000  cancels a test that hangs WHILE RUNNING and NAMES
+  //     it with its file and line, so the next one diagnoses itself.
+  //     Deliberately loose: a flaky timeout on a loaded runner would be worse
+  //     than the hang it guards. The budget is per FILE, not per case: `--test`
+  //     runs each file in its own process and that process is one test to the
+  //     timeout. It was 60s when the slowest file took a few seconds.
+  //     `install-deps.test.mjs` (#1142) spawns the install a few dozen times
+  //     and takes ~75s on an idle macOS machine, longer under load, so 60s
+  //     failed local pre-push runs while CI on Linux passed. 180s is ~2.4x
+  //     that file and still names a hang well inside `ci.yml`'s
+  //     `timeout-minutes`.
   //
   //   --test-force-exit  WAS here and has been REMOVED, because it truncated the
   //     very reports this lane exists to produce. It exits the runner once every
@@ -61,10 +66,10 @@ const LANES = [
   //     1460, 1411 and 1434 tests — up to 58 missing, and on one run every test
   //     in `harvest.test.mjs`, a file unrelated to anything being changed. When
   //     the same truncation landed mid-message instead of between files it
-  //     surfaced as `eval/run.test.mjs` dying with "Unable to deserialize cloned
-  //     data": that is the CI failure seen on #736 and twice on #742, each time
-  //     cleared by a re-run, each time costing a maintainer the question "is this
-  //     my change?".
+  //     surfaced as the since-removed `eval/run.test.mjs` dying with "Unable
+  //     to deserialize cloned data": that is the CI failure seen on #736 and
+  //     twice on #742, each time cleared by a re-run, each time costing a
+  //     maintainer the question "is this my change?".
   //
   //     Removing it costs nothing measurable. Without the flag the same glob
   //     completes in 8-13s and reports the full 1468 every time (6/6 runs, exit
@@ -77,88 +82,33 @@ const LANES = [
   //     bounds that one"), which is the case it was reached for and the one case
   //     it never covered. `reapLaneGroup` below still cleans up orphans.
   //
-  // THE REMAINING FLAG GOES BEFORE `--test`. `eval/test-lane.test.mjs` captures
-  // everything after `--test ` in each invocation and expands it with `sh`; put
-  // the flag after and it is read back as a FILE to run, which node then fails to
-  // find. That is now a loud failure rather than the silent one this note used to
-  // describe: the check no longer matches globs by hand, it runs the command
-  // substitution and compares its real output against the files on disk.
+  // THE REMAINING FLAG GOES BEFORE `--test`. Put it after and node reads it
+  // as a FILE to run. `scripts/test/test-lane.test.mjs` asserts the order.
   //
-  // WHY THIS LANE INVOKES NODE TWICE. `eval/run.test.mjs` runs in a process of
-  // its own, and that is the whole fix for a failure this lane has been red with
-  // since #750: the file dies with `Unable to deserialize cloned data` thrown by
-  // the RUNNER's `#processRawBuffer`, never by a test — a partial frame on the
-  // v8-serialized channel a test file reports its results over. It always takes
-  // some of that file's trailing tests with it, so the run also goes SHORT.
-  //
-  // Measured on ubuntu-latest across 180 lane runs on a fork, counting the
-  // string:
-  //
-  //   in one invocation with the rest of the suite   6 / 60
-  //   alone, in its own invocation                   0 / 60   (p = 0.027)
-  //
-  // What that measurement also rules out, each on its own arm of 20-40 runs:
-  // node 22 vs node 24 (5/40 vs 4/40, p = 1.000 — not a runtime bug to wait
-  // out); `--test-concurrency=1` (still 1/20, and it doubles the lane); CPU
-  // pressure and OOM (`cancelled 0`, no kernel OOM line, 10.9 GB free, and the
-  // corrupted runs finish EARLY — 6.7s against a 9.6s median — which is the
-  // shape of a process that stopped, not one that struggled).
-  //
-  // THE CAUSE IS NOW KNOWN, and it was never really about sharing a runner. A
-  // test file reports over its own STDOUT, as v8 frames (`0xFF 0x0F`, 4-byte
-  // big-endian length, payload). `#processRawBuffer` looks for that magic only at
-  // the TOP of a call: having consumed one frame it takes whatever follows in the
-  // same read chunk as the next frame's header and length without re-checking, so
-  // plain text behind a frame becomes a length — a large one stalls the stream and
-  // loses that file's remaining results, a small one deserializes garbage and
-  // throws. `eval/run.mjs`'s progress heartbeat was the only writer of such text
-  // in this lane (`runCli` redirects `console.log`, which the heartbeat never
-  // used), and it now goes to stderr, which the runner reads as lines.
-  //
-  // Measured on a real `eval/run.test.mjs` child's captured result stream,
-  // randomized chunk boundaries, same frames in both arms: with its 931 bytes,
-  // 30/30 reproduce the exact error; with the text removed, 0/30. Sharing a runner
-  // was a proxy for load — a busy runner drains each socket later, so a frame and
-  // the text behind it coalesce into one read far more often, which is why the
-  // arms above moved without ever naming a cause.
-  //
-  // ISOLATION IS KEPT ANYWAY, and deliberately not claimed as the fix. The parser
-  // behaviour is upstream and still there, so this bounds the blast radius of any
-  // future stdout write from this file. Removing it is a separate change and wants
-  // its own measurement, not a rider on this one. What has not changed is why it is
-  // written this way: nothing is skipped, no result is dropped,
-  // and the two invocations together report the SAME total one invocation reports
-  // when it is not corrupted — 1556 + 55 = 1611 as measured at `7dbeb61ce`, a
-  // number that moves with every test added, so it is the equality that is the
-  // claim here and not the figure. Compare
-  // `--test-force-exit` below, which also made this lane green and did so by
-  // losing up to 58 tests without saying so.
-  //
-  // The cost is +5s on a lane that is 0.9% of `verify-self` (#692 measured 3.5s
-  // of 412s), against a failure that was costing a re-run on roughly one PR in
-  // eight.
-  //
-  // SEQUENCED, NOT `&&`. Joining the two invocations with `&&` would skip
-  // `eval/run.test.mjs` entirely whenever anything in the first list failed — the
-  // lane reporting less than it ran, on the exact failure path where a second
-  // failure is most worth seeing. That is the defect #750 was about, reintroduced
-  // by the fix for it, so both invocations run and the first non-zero status is
-  // what the lane exits with.
-  //
-  // `-prune` rather than `! -path './node_modules/*'`: that form only excludes the
-  // TOP-LEVEL install, so a nested `node_modules` anywhere under `scripts/agent`
-  // would still have its vendored suites run. `-prune` drops the directory at any
-  // depth, and `eval/test-lane.test.mjs` plants a file in a nested one to prove it.
-  //
-  // `find` rather than a second glob because node's `--test` has no exclusion
-  // syntax, and an ENUMERATED list would silently stop covering a file someone
-  // adds later — the exact failure `eval/test-lane.test.mjs` exists to prevent.
-  // That test now runs this command substitution and checks its real output, so
-  // the two invocations are proven to partition the suite rather than asserted to.
+  // `npm ci` FIRST, from the committed lockfile and with lifecycle scripts off:
+  // the shared core's suites may import its own packages (`trusted-cache.test.mjs`
+  // parses workflows with `yaml`, a devDependency), the way yorkie's
+  // `agent-scripts.yml` installs before it runs them. Without it the lane fails
+  // in CI, where nothing else installs `scripts/agent`, while passing on any
+  // machine that happens to have `scripts/agent/node_modules`.
   {
     name: "agent:tests",
-    cmd: "cd scripts/agent && node --test-timeout=60000 --test $(find . -type d -name node_modules -prune -o -name '*.test.mjs' ! -path './eval/run.test.mjs' -print | cut -c3- | sort) ; rest=$? ; node --test-timeout=60000 --test 'eval/run.test.mjs' ; iso=$? ; if [ $rest -ne 0 ] ; then exit $rest ; fi ; exit $iso",
+    cmd: "cd scripts/agent && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && node --test-timeout=180000 --test '**/*.test.mjs'",
     tags: ["agent"],
+  },
+  // wafflebase's own agent arms (hunters, harvest, spec-to-pr, …),
+  // which live beside the core rather than in it: `scripts/agent` is a
+  // byte-identical copy of yorkie's shared harness core, whose sync deletes any
+  // file the upstream lacks. The same invocation for the same reasons as above,
+  // It runs AFTER `agent:tests`: the arms load the core's packages through
+  // `core-deps.mjs`, and that lane's `npm ci` replaces
+  // `scripts/agent/node_modules` while it runs.
+  // `scripts/test/test-lane.test.mjs` holds both lanes to the shape above.
+  {
+    name: "agent-arms:tests",
+    cmd: "cd scripts/agent-arms && node --test-timeout=180000 --test '**/*.test.mjs'",
+    tags: ["agent"],
+    needs: ["agent:tests"],
   },
   // Top-level harness scripts (`scripts/*.mjs`), whose suites live in
   // `scripts/test/`. NOTHING RAN THESE BEFORE THIS LANE. `agent:tests` above
@@ -178,7 +128,7 @@ const LANES = [
   // A new `scripts/foo.mjs` is unclassified, which also forces one.
   {
     name: "scripts:tests",
-    cmd: "node --test-timeout=60000 --test 'scripts/test/**/*.test.mjs'",
+    cmd: "node --test-timeout=180000 --test 'scripts/test/**/*.test.mjs'",
   },
   // Repo-wide lint of `scripts/`, which is what `verify:fast` used to reach
   // first. Kept first here for the same reason: it is seconds long and catches
@@ -198,6 +148,16 @@ const LANES = [
     anyPkg: true,
     tags: ["docsProse"],
   },
+  // What may live under `docs/` at all: design documents and task records.
+  // It was a block of `.githooks/pre-commit` alone, so CI never ran it and an
+  // agent job, which does not wire the hooks, never did either. Same shape as
+  // the gate above: reads git's index, builds nothing.
+  {
+    name: "verify:docs-paths",
+    cmd: "pnpm verify:docs-paths",
+    anyPkg: true,
+    tags: ["docsProse"],
+  },
   // The third direction on the same subject. `verify:doc-index` asks whether a
   // file was ever introduced; `verify:entropy` walks links out of the design
   // docs; this one walks the whole graph from CLAUDE.md and asks whether the
@@ -210,6 +170,17 @@ const LANES = [
     anyPkg: true,
     tags: ["docsProse"],
   },
+  // What every Claude Code session is made to load: CLAUDE.md, its @imports
+  // and unscoped `.claude/rules/`. Past 150k characters Claude Code drops
+  // files, so this caps it well below. `docsProse` because CLAUDE.md is
+  // root-level prose; a `.claude/**`-only change runs no lane by design, so a
+  // new unscoped rule is caught by the pre-commit `verify:fast` instead.
+  {
+    name: "verify:instruction-budget",
+    cmd: "pnpm verify:instruction-budget",
+    anyPkg: true,
+    tags: ["docsProse"],
+  },
   // Import-boundary rules. Neither arch config sets `parserOptions.project`, so
   // both are pure syntactic lints and need no `dist/` — which is why they sit
   // above the builds rather than after them.
@@ -219,8 +190,16 @@ const LANES = [
   // `@wafflebase/core` (geometry, tokens) from its gitignored `dist/`.
   { name: "core:build", cmd: "pnpm core build", pkgs: ["core"] },
   // Vitest over `src/`; nothing here imports the `dist/` this package produces,
-  // so it declares no `needs`.
-  { name: "core:test", cmd: "pnpm core test", pkgs: ["core"] },
+  // so it declares no `needs`. Tagged `documentation` because
+  // `test/tokens/docs-site-theme.test.ts` reads the docs site's theme and pins
+  // its hand-copied brand colors to the palette: a theme-only edit is exactly
+  // the change that test exists to catch.
+  {
+    name: "core:test",
+    cmd: "pnpm core test",
+    pkgs: ["core"],
+    tags: ["documentation"],
+  },
   {
     name: "sheets:build",
     cmd: "pnpm sheets build",
@@ -277,12 +256,15 @@ const LANES = [
   {
     name: "sheets:check",
     cmd: "pnpm sheets typecheck && pnpm sheets test",
+    coverageCmd: "pnpm sheets typecheck && pnpm sheets test --coverage",
     pkgs: ["sheets"],
     needs: ["core:build"],
   },
   {
     name: "docs:check",
     cmd: "pnpm --filter @wafflebase/docs typecheck && pnpm --filter @wafflebase/docs test",
+    coverageCmd:
+      "pnpm --filter @wafflebase/docs typecheck && pnpm --filter @wafflebase/docs test --coverage",
     pkgs: ["docs"],
     needs: ["core:build"],
   },
@@ -293,89 +275,11 @@ const LANES = [
     needs: ["core:build", "docs:build"],
   },
   // notes reaches no BUILT workspace output, so this is the lane that can run
-  // against a tree with nothing built. design-editor used to sit here too; it no
-  // longer does — see `design-editor:build` below.
+  // against a tree with nothing built.
   {
     name: "notes:check",
     cmd: "pnpm --filter @wafflebase/notes typecheck && pnpm --filter @wafflebase/notes test",
     pkgs: ["notes"],
-  },
-  // `@wafflebase/design-editor` is now a BUILT workspace output like the engines,
-  // and this lane exists because that changed. Its `exports["."]` used to name
-  // `src/plugin/index.ts`; #966 pointed it at `dist/plugin/index.js`, because Node
-  // refuses to strip types under `node_modules` and the entry Node loads has to be
-  // loadable by an installed copy. Every consumer of the package therefore needs
-  // its `dist/` present — `packages/design-sandbox`'s typecheck resolves the
-  // package through that map, and so does knip when it LOADS that package's
-  // `vite.config.ts` to discover its plugins. Without this lane, an unbuilt
-  // checkout failed verify:entropy with `Could not parse knip output as JSON`,
-  // whose real cause was `Cannot find module …/dist/plugin/index.js` — the same
-  // class of failure `core:build` exists to prevent, one package later.
-  //
-  // The shell build rides along. `dist/` is gitignored, so nothing else in CI
-  // would ever run it — and a broken shell build is not cosmetic: `shellServer`
-  // serves `dist/shell`, so the whole editor 404s without it. ~3s total.
-  {
-    name: "design-editor:build",
-    cmd: "pnpm --filter @wafflebase/design-editor build",
-    pkgs: ["design-editor"],
-    // `pkgs` alone would never select this lane: harness.config.json lists
-    // packages/design-editor/** as inert, and an inert match short-circuits the
-    // packages/ classification, so the package never reaches `packages`. The tag
-    // is what keeps the lane reachable — same shape as documentation:build. The
-    // `needs` edges below are what select it on a change that never mentions the
-    // package at all.
-    tags: ["designEditor"],
-  },
-  {
-    name: "design-editor:check",
-    // `lint` runs FIRST, and because of what its absence cost: this package carried
-    // ~17 React files with no ESLint config at all, so `react-hooks` never saw it
-    // and a `useState` below an early return reached main. A lint error is the
-    // cheapest failure here, and finding it after a 1000-test suite wastes the
-    // difference.
-    //
-    // BUILD BEFORE TEST, since the publish contract asserts on what a consumer
-    // would actually install — `exports` resolves to `dist/plugin/index.js`, and a
-    // suite run against an unbuilt checkout could only check that the manifest
-    // names a path. That build is `design-editor:build` above rather than a step in
-    // this command, so the packages that merely CONSUME the output can depend on it
-    // without dragging this lane's lint and suite along.
-    cmd: "pnpm --filter @wafflebase/design-editor lint && pnpm --filter @wafflebase/design-editor typecheck && pnpm --filter @wafflebase/design-editor test",
-    pkgs: ["design-editor"],
-    tags: ["designEditor"],
-    needs: ["design-editor:build"],
-  },
-  {
-    name: "design-sandbox:check",
-    cmd: "pnpm --filter @wafflebase/design-sandbox typecheck && pnpm --filter @wafflebase/design-sandbox test",
-    // Tagged on the same `designEditor` tag as the lane above, deliberately: this
-    // package imports design-editor through its `exports` map, so its typecheck
-    // program contains that package's files and a change to either can break the
-    // other. Two separate tags would let a design-editor-only change skip the lane
-    // that would have caught it.
-    pkgs: ["design-sandbox"],
-    tags: ["designEditor"],
-    // Two `dist/` trees, both one step removed and both easy to miss.
-    // `design-editor:build` is the one this package resolves DIRECTLY: since #966
-    // `exports["."]` names `dist/plugin/index.js`, so without it `tsc` reports
-    // "Cannot find module '@wafflebase/design-editor'" against `vite.config.ts`,
-    // `core-adapter.ts` and `preview-worker.ts` at once.
-    // `core:build` is reached transitively: `vitest.config.ts` aliases the ENGINES
-    // to their `src/` (the canvas seed tests must load the same copy the scenes
-    // do), and engine source imports `@wafflebase/core` through its `exports` map —
-    // `packages/sheets/src/view/theme.ts` pulls `@wafflebase/core/tokens`. Without
-    // core built that is an ERR_MODULE_NOT_FOUND inside sheets, reported against a
-    // design-sandbox test.
-    needs: ["core:build", "design-editor:build"],
-  },
-  {
-    name: "debug-report:check",
-    cmd: "pnpm --filter @wafflebase/debug-report typecheck && pnpm --filter @wafflebase/debug-report test",
-    pkgs: ["debug-report"],
-    // Geometry comes from `@wafflebase/core/geometry`, whose exports map points
-    // at `dist` — so the declarations have to exist before this typechecks.
-    needs: ["core:build"],
   },
   {
     name: "board:check",
@@ -386,9 +290,28 @@ const LANES = [
   {
     name: "cli:check",
     cmd: "pnpm cli typecheck && pnpm cli test",
+    coverageCmd: "pnpm cli typecheck && pnpm cli test --coverage",
     pkgs: ["cli"],
     needs: ["core:build", "docs:build", "slides:build"],
   },
+  // The Rust crate is NOT built here: compiling Tauri needs the WebKit/GTK
+  // development libraries (`webkit2gtk-4.1`, `javascriptcoregtk-4.1`), which
+  // the Ubuntu runner does not have — a toolchain alone is not enough. So
+  // this lane checks only what Node can see (the bundled page scripts and the
+  // Tauri JSON config). The crate's own suite — the listener, the navigation
+  // policy and the sign-in state machine — runs in `ci.yml`'s
+  // `verify-desktop` jobs instead (macOS and Windows), where the webview is
+  // the system's own and a toolchain is all the build needs.
+  {
+    name: "desktop:check",
+    cmd: "pnpm --filter @wafflebase/desktop check",
+    pkgs: ["desktop"],
+  },
+  // No `coverageCmd`, unlike the sheets/docs/cli lanes: backend coverage is
+  // not a verdict (its `ci.yml` step carries `continue-on-error`), and this lane
+  // is. Running coverage here would make it one; falling back to the plain
+  // suite on failure would retry flaky tests until they pass. So `ci.yml` keeps
+  // its own tolerated backend coverage step.
   { name: "backend:test", cmd: "pnpm backend test", pkgs: ["backend"] },
   { name: "frontend:lint", cmd: "pnpm frontend lint", pkgs: ["frontend"] },
   {
@@ -409,11 +332,26 @@ const LANES = [
     pkgs: ["frontend"],
     needs: ["frontend:build"],
   },
+  // The backend imports `@wafflebase/board` (the agent board endpoints and
+  // the board template seeds) through its `node` entry, so tsc needs board's
+  // `dist/` the same way it needs slides'.
+  {
+    name: "board:build",
+    cmd: "pnpm --filter @wafflebase/board build",
+    pkgs: ["board"],
+    needs: ["core:build", "docs:build", "slides:build"],
+  },
   {
     name: "backend:build",
     cmd: "pnpm backend build",
     pkgs: ["backend"],
-    needs: ["core:build", "docs:build", "sheets:build", "slides:build"],
+    needs: [
+      "core:build",
+      "docs:build",
+      "sheets:build",
+      "slides:build",
+      "board:build",
+    ],
   },
   {
     name: "cli:build",
@@ -442,25 +380,13 @@ const LANES = [
     name: "verify:entropy",
     cmd: "pnpm verify:entropy",
     anyPkg: true,
-    // `designEditor` is here because `anyPkg` cannot reach it. An inert package
-    // never lands in `packages`, so the one gate a design-editor change CAN fail
-    // — knip's dead-code pass, which analyses packages/design-editor since #819
-    // added it to knip.json's `workspaces` — would otherwise be skipped on the PR
-    // and first fail on main's push run. It costs the four engine builds in
-    // `needs`; the heavy jobs and the frontend/backend suites still skip.
-    tags: ["docsProse", "designEditor"],
-    // `design-editor:build` is in here for a reason that is invisible from the
-    // knip config: knip EXECUTES `packages/design-sandbox/vite.config.ts` to
-    // discover its plugins, and that config imports `@wafflebase/design-editor`,
-    // whose `exports["."]` names `dist/plugin/index.js` since #966. An unbuilt
-    // checkout made knip exit before emitting any JSON, which this lane reported as
-    // `Could not parse knip output as JSON` — a failure that names neither package.
+    tags: ["docsProse"],
     needs: [
       "core:build",
       "sheets:build",
       "docs:build",
       "slides:build",
-      "design-editor:build",
+      "board:build",
     ],
   },
 ];
@@ -648,14 +574,30 @@ if (orderProblems.length > 0) {
   process.exit(2);
 }
 
+// ONE TEST PASS, NOT TWO. `ci.yml` uploads coverage for the packages whose
+// lanes carry a `coverageCmd`, and it used to get it by re-running those suites
+// after this script — about two and a half minutes of tests that had just passed.
+// With `WAFFLEBASE_COVERAGE=1` the lane runs its suite with coverage instead.
+// Only the flag changes; the tests and the pass/fail verdict are the same. A
+// filtered lane writes no report, so `ci.yml` collects what is still missing.
+//
+// Decided here, ahead of `--print-lanes`, so the lane test can run this exact
+// switch under both settings of the variable.
+const collectCoverage = process.env.WAFFLEBASE_COVERAGE === "1";
+const laneCommand = ({ cmd, coverageCmd }) =>
+  collectCoverage && coverageCmd ? coverageCmd : cmd;
+
 // The lane graph, for `scripts/test/verify-self-lanes.test.mjs`. A flag rather
 // than an export because importing this module runs the suite; the test gets the
 // real array as the runner sees it, not a copy that could drift from it.
 if (process.argv.includes("--print-lanes")) {
   console.log(
     JSON.stringify(
-      LANES.map(({ name, pkgs, tags, needs, anyPkg }) => ({
+      LANES.map(({ name, cmd, coverageCmd, pkgs, tags, needs, anyPkg }) => ({
         name,
+        cmd,
+        coverageCmd: coverageCmd ?? null,
+        run: laneCommand({ cmd, coverageCmd }),
         pkgs: pkgs ?? [],
         tags: tags ?? [],
         needs: needs ?? [],
@@ -687,19 +629,21 @@ if (!resolved.full) {
   console.log(`  running ${selected.size} of ${LANES.length} lanes`);
 }
 
+if (collectCoverage) console.log("verify:self: collecting coverage in the test lanes");
+
 const results = [];
 const totalStart = Date.now();
 const headBefore = readHead();
 let failed = false;
 
-for (const { name, cmd } of LANES) {
+for (const lane of LANES) {
+  const { name } = lane;
   // Checked before the `failed` cascade below, because the two mean different
   // things and must not be conflated: `filtered` is "no changed path can reach
   // this lane", `skip` is "an earlier lane failed, so this never got its turn".
-  // `scripts/agent/summarize-ci.mjs` renders `skip` as the latter in prose, so
+  // `scripts/ci/summarize-ci.mjs` renders `skip` as the latter in prose, so
   // reusing `skip` would have made it state, confidently, something untrue about
-  // every filtered lane. An unrecognised status is instead simply absent from
-  // its counts, which is the safe direction to be wrong in.
+  // every filtered lane; it counts `filtered` on its own.
   if (!selected.has(name)) {
     const filteredReport = {
       lane: name,
@@ -729,7 +673,7 @@ for (const { name, cmd } of LANES) {
   const start = Date.now();
   console.log(`\n▸ ${name}`);
 
-  const { exitCode, output } = await runCommand(cmd, repoRoot);
+  const { exitCode, output } = await runCommand(laneCommand(lane), repoRoot);
   const durationMs = Date.now() - start;
 
   // Checked after the exitCode split so a lane that genuinely failed keeps its

@@ -10,6 +10,18 @@ model User {
   // `UserService.findOrCreateUser`): the email is the shared identity, and an
   // unverified GitHub primary address could have squatted somebody else's.
   emailVerifiedAt DateTime?
+  /// Sign in with Apple's stable user id (`sub`) for this app's team. Apple
+  /// may hand out a private-relay address and is not obliged to repeat the
+  /// email on later sign-ins, so an Apple sign-in resolves the user by this
+  /// first and by email only when no user carries it yet. Null for every
+  /// user that never signed in with Apple.
+  appleSub String? @unique
+  /// The latest Sign in with Apple refresh token, encrypted at rest
+  /// (`sealAppleRefreshToken`). Never sent to a client. Deleting the account
+  /// revokes it at Apple (`AppleSignInService.revoke`), as Apple requires of
+  /// apps offering Sign in with Apple. Null when the user never signed in
+  /// with Apple, or when no secrets encryption key was configured then.
+  appleRefreshToken String?
   documents Document[]
   shareLinks ShareLink[]
   datasources DataSource[]
@@ -24,6 +36,56 @@ model User {
   notificationsActed    Notification[] @relation("NotificationActor")
   templateListings      TemplateListing[]
   templateReports       TemplateReport[]
+  chatMemberships       ChatChannelMember[]
+  chatMessages          ChatMessage[]
+  chatReactions         ChatMessageReaction[]
+  chatEmojiRecents      ChatEmojiRecent[]
+  webhooksCreated       Webhook[]
+  /// "person" | "bot". A bot is a member only an agent host can drive (see
+  /// `docs/design/agent-runner.md`); it never signs in through OAuth.
+  kind           String     @default("person")
+  /// Bot only: the member who manages it. Null once that member is deleted.
+  botOwnerId     Int?
+  botOwner       User?      @relation("BotOwner", fields: [botOwnerId], references: [id], onDelete: SetNull)
+  ownedBots      User[]     @relation("BotOwner")
+  /// Bot only: the one workspace it is in.
+  botWorkspaceId String?
+  botWorkspace   Workspace? @relation(fields: [botWorkspaceId], references: [id], onDelete: SetNull)
+  /// Bot only: who may hand it a task — "owner" (MVP) | "members".
+  botInvokers    String?
+  /// Bot only: the last `agent/tasks/next` poll from any of its hosts.
+  botLastSeenAt  DateTime?
+  botPairingCodes        BotPairingCode[] @relation("BotPairingCodeBot")
+  botPairingCodesCreated BotPairingCode[] @relation("BotPairingCodeCreator")
+  agentTasks             AgentTask[]      @relation("AgentTaskBot")
+  agentTasksInvoked      AgentTask[]      @relation("AgentTaskInvoker")
+  /// "Set yourself away": overrides every connection to away. Survives
+  /// reloads and devices; cleared only by the person.
+  presenceAway           Boolean          @default(false)
+  /// "Show which document I'm in": when false, presence stores no document
+  /// and co-members see no location for this person.
+  presenceShowDocument   Boolean          @default(true)
+  /// "Record my document views": when false, the member view ingest drops
+  /// this person's editor opens (the client sends none) and their share-link
+  /// views are recorded anonymously, with no user id.
+  analyticsRecordViews   Boolean          @default(true)
+  chatPresence           ChatPresence[]
+  pushDevices            PushDevice[]
+  contentReportsFiled    ContentReport[] @relation("ContentReporter")
+  contentReportsAbout    ContentReport[] @relation("ContentReportTargetAuthor")
+  blocksMade             UserBlock[]     @relation("UserBlockBlocker")
+  blockedBy              UserBlock[]     @relation("UserBlockBlocked")
+  /// First-run onboarding (docs/design/onboarding.md). "team" | "class" |
+  /// "personal" | "other"; null until answered.
+  onboardingUseCase              String?
+  /// When the use-case prompt was answered or skipped. Null shows it.
+  onboardingPromptedAt           DateTime?
+  /// When the get-started checklist was dismissed. Null shows it.
+  onboardingChecklistDismissedAt DateTime?
+  /// The first time this user started a document from a template.
+  onboardingTemplateUsedAt       DateTime?
+
+  @@index([botWorkspaceId])
 }
 
 model UserDocStyles {
@@ -130,8 +192,25 @@ model Document {
 
   notifications Notification[]
   templateListing TemplateListing?
+  templateSeedRecord TemplateSeedRecord?
+  webhookContentPending WebhookContentPending?
+  chatRefs  ChatDocumentRef[]
+
+  // Trash. Null = live; set = moved to the trash at that time. A trashed
+  // document is invisible everywhere a live one is visible — reads go through
+  // `LIVE_DOCUMENT` / `DocumentService`, see docs/design/document-trash.md.
+  // Restoring clears it; a permanent delete removes the row.
+  deletedAt DateTime?
+  /// Set on a document Wafflebase seeded as a sample ("welcome"); null for
+  /// everything people create. Unique per workspace: the seed's idempotency
+  /// key. See docs/design/onboarding.md.
+  sampleKey String?
 
   @@index([workspaceId, folderId])
+  @@index([workspaceId, deletedAt])
+  @@unique([workspaceId, sampleKey])
+  // Title search (docs/design/document-search.md): serves `title ILIKE '%q%'`.
+  @@index([title(ops: raw("gin_trgm_ops"))], type: Gin)
 }
 
 model Folder {
@@ -185,6 +264,11 @@ model Workspace {
   notifications Notification[]
   templateListings TemplateListing[]
   claim       WorkspaceClaim?
+  chatChannels ChatChannel[]
+  webhooks     Webhook[]
+  bots         User[]
+  agentTasks   AgentTask[]
+  contentReports ContentReport[]
 }
 
 model WorkspaceMember {
@@ -260,7 +344,11 @@ model ApiKey {
 /// `workspace_member_joined` is created server-side in `acceptInvite`.
 model Notification {
   id          String    @id @default(uuid())
-  /// comment_mention | comment_reply | thread_resolved | workspace_member_joined
+  /// comment_mention | comment_reply | thread_resolved |
+  /// workspace_member_joined | template_approved | template_rejected |
+  /// template_removed | template_needs_review | template_review_queued |
+  /// chat_mention | chat_thread_reply | chat_dm | webhook_failing |
+  /// webhook_disabled
   type        String
 
   recipientId Int
@@ -407,6 +495,43 @@ model TemplateListing {
   reports     TemplateReport[]
 }
 
+/// What `pnpm backend sync:templates` last applied to one seeded template
+/// (docs/design/template-catalog-scaling.md §3).
+///
+/// Seed-only state kept off `TemplateListing`, so the listing stays exactly
+/// what a person's publish produces and the command is idempotent without
+/// becoming a second writer of listing columns. Keyed on the seeded document,
+/// whose id is derived from the slug.
+model TemplateSeedRecord {
+  documentId       String    @id
+  document         Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  slug             String    @unique
+  /// sha256 of the catalogue content this command last wrote and saw land;
+  /// empty until it has.
+  contentHash      String
+  /// sha256 of the document's whole root (Yorkie's sorted JSON) right after
+  /// this command's last write. Approval re-reads the document and refuses
+  /// unless it still hashes to this — so an edit by anyone else, even one
+  /// whose event was mistaken for ours, is never attested. Empty until a write.
+  writtenHash      String    @default("")
+  /// sha256 of the thumbnail bytes last uploaded. Identical bytes skip the
+  /// upload, so a deterministic renderer causes no card churn.
+  thumbnailHash    String
+  /// The image id those bytes were uploaded as. A listing whose
+  /// `thumbnailId` is anything else had its thumbnail replaced elsewhere (the
+  /// Share dialog's "Update preview"), and is re-synced. Card text is NOT
+  /// mirrored here: drift is read from the listing's own columns.
+  thumbnailId      String?
+  /// The content watermark this command attests to: the listing's
+  /// `contentChangedAt` its own last write produced, as observed when that
+  /// write's `DocumentRootChanged` event landed. A Yorkie-issued instant,
+  /// never this host's clock. Null until a write of ours has been observed,
+  /// and nothing is approved while it is null. Any other `contentChangedAt`
+  /// means somebody else edited the document, and the command refuses.
+  appliedAt        DateTime?
+  updatedAt        DateTime  @updatedAt
+}
+
 /// Someone flagging a listing for a reviewer — see
 /// docs/design/template-gallery.md.
 ///
@@ -450,4 +575,396 @@ datasource db {
 
 generator client {
   provider = "prisma-client-js"
+}
+
+/// A workspace chat conversation: a public or private channel, or a DM.
+/// See `docs/design/chat.md`.
+model ChatChannel {
+  id            String    @id @default(uuid())
+  workspaceId   String
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// public | private | dm
+  kind          String
+  /// Null for a DM, which is labelled by its members.
+  name          String?
+  topic         String?
+  createdBy     Int?
+  archivedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  /// The last allocated `ChatMessage.seq`. Bumped under the row lock inside
+  /// the insert transaction, so ordering is total per channel and never
+  /// depends on a replica's clock.
+  lastSeq       BigInt    @default(0)
+  /// DM only: `<workspaceId>:<sorted member ids>`. The unique index is what
+  /// makes two people opening the same DM at once land in one channel.
+  dmKey         String?   @unique
+  /// The workspace's default channel (#general) carries its `workspaceId`
+  /// here; null on every other channel. Unique, so a workspace has at most
+  /// one. Every member belongs to it, and it cannot be left or archived.
+  defaultKey    String?   @unique
+  lastMessageAt DateTime?
+  members       ChatChannelMember[]
+  messages      ChatMessage[]
+  agentTasks    AgentTask[]
+
+  @@unique([workspaceId, name])
+  @@index([workspaceId, kind])
+}
+
+/// One open chat stream (one tab or device) and what it last reported.
+/// Ephemeral: losing every row only shows everyone offline until their
+/// next heartbeat. The table is UNLOGGED (raw SQL in its migration). See
+/// docs/design/chat-presence.md.
+model ChatPresence {
+  connectionId String   @id
+  userId       Int
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// active | away
+  state        String
+  /// Last heartbeat or state change. Rows older than PRESENCE_TTL are dead.
+  seenAt       DateTime @default(now())
+  /// The document this tab is showing; null off a document route, and
+  /// always null while the person's presenceShowDocument is off.
+  documentId   String?
+  /// When this tab's document or state last changed: of two tabs alike,
+  /// the one touched last speaks for the person. A heartbeat leaves it.
+  movedAt      DateTime @default(now())
+
+  @@index([userId])
+  @@index([seenAt])
+}
+
+model ChatChannelMember {
+  channelId   String
+  channel     ChatChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  userId      Int
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Unread = top-level messages with `seq` above this.
+  lastReadSeq BigInt      @default(0)
+  joinedAt    DateTime    @default(now())
+
+  @@id([channelId, userId])
+  @@index([userId])
+}
+
+model ChatMessage {
+  id            String      @id @default(uuid())
+  channelId     String
+  channel       ChatChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  /// Per-channel monotonic; the pagination and "after" cursor.
+  seq           BigInt
+  /// Null once the author is deleted — the message survives them.
+  authorId      Int?
+  author        User?       @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  /// Set when posted with an API key.
+  apiKeyId      String?
+  /// Plain text; mentions as `@[username](userId)`. Cleared on soft delete.
+  body          String
+  /// Null = top-level.
+  threadRootId  String?
+  alsoInChannel Boolean     @default(false)
+  replyCount    Int         @default(0)
+  lastReplyAt   DateTime?
+  editedAt      DateTime?
+  deletedAt     DateTime?
+  createdAt     DateTime    @default(now())
+  refs          ChatDocumentRef[]
+  reactions     ChatMessageReaction[]
+  /// The poster's own id for this send. A retry carrying the same one gets
+  /// the message back instead of a second copy.
+  clientId      String?
+  /// Set on messages a bot posts while working a task. Null once the task
+  /// is gone — the message survives it.
+  agentTaskId   String?
+  agentTask     AgentTask?  @relation(fields: [agentTaskId], references: [id], onDelete: SetNull)
+  /// Null for a message a person or bot wrote. "welcome" for the one-time
+  /// message a new workspace's #general starts with (docs/design/onboarding.md).
+  systemKind    String?
+
+  @@unique([channelId, seq])
+  @@unique([channelId, authorId, clientId])
+  @@index([threadRootId, seq])
+  @@index([channelId, threadRootId, seq])
+  @@index([agentTaskId])
+  /// Jump to date: the first message at or after an instant.
+  @@index([channelId, createdAt])
+  /// Message search: `ILIKE '%q%'` over bodies (`pg_trgm`, created by the
+  /// migration that adds this index).
+  @@index([body(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+/// One person's reaction to one message with one emoji. See
+/// `docs/design/chat-reactions.md`.
+model ChatMessageReaction {
+  messageId String
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  /// A reaction is a vote, not authored content: it goes with its user.
+  userId    Int
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The canonical fully-qualified sequence (`@wafflebase/core/emoji`),
+  /// e.g. "❤️", "👍🏽". At most 10 code points.
+  emoji     String
+  createdAt DateTime    @default(now())
+
+  @@id([messageId, emoji, userId])
+  @@index([userId])
+}
+
+/// The emoji a user reacted with, newest first: the picker's Recently used
+/// and the hover bar's quick reactions. Per user, across workspaces.
+model ChatEmojiRecent {
+  userId Int
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emoji  String
+  usedAt DateTime @default(now())
+
+  @@id([userId, emoji])
+  @@index([userId, usedAt])
+}
+
+/// A document card: a Wafflebase document URL in a message body that names a
+/// live document of the channel's workspace. Written on post and edit from
+/// the body, cleared on delete. Title and type are read from the document at
+/// read time, so a rename shows and a trashed document drops out.
+/// `channelId` is denormalized off the message so the channel's Files list is
+/// one index range. See `docs/design/chat.md` § Document Cards and Anchors.
+model ChatDocumentRef {
+  messageId  String
+  message    ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  documentId String
+  document   Document    @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  channelId  String
+  /// The parsed `?at=` anchor, or null for a document-level link.
+  anchor     Json?
+  createdAt  DateTime    @default(now())
+
+  @@id([messageId, documentId])
+  @@index([documentId, createdAt])
+  @@index([channelId, createdAt])
+}
+
+/// Owner-managed outbound subscription for one workspace. Disabled, never
+/// deleted, on failure. See `docs/design/webhooks.md`.
+model Webhook {
+  id                  String            @id @default(uuid())
+  workspaceId         String
+  workspace           Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Null once the creating user is deleted. Re-enabling records the owner
+  /// who did it here, which is how a remaining owner takes a webhook over.
+  createdBy           Int?
+  creator             User?             @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+  name                String
+  url                 String
+  /// standard
+  format              String            @default("standard")
+  /// Event types; empty = all.
+  events              String[]
+  /// Document types; empty = all. Only applied to events about a document.
+  documentTypes       String[]
+  /// Folder ids; empty = all. Matches a document whose `folderId` is listed.
+  folderIds           String[]
+  /// AES-256-GCM, see `webhook-secret.ts`. Must be decryptable to sign.
+  secretEnc           String
+  /// The secret being rotated out, still signed with until it expires.
+  prevSecretEnc       String?
+  prevSecretExpiresAt DateTime?
+  /// active | disabled
+  status              String            @default("active")
+  disabledAt          DateTime?
+  /// failing | gone | creator_removed | manual
+  disabledReason      String?
+  /// Set by a disable: the creation time of the oldest row it stopped, or
+  /// `disabledAt` when it stopped none. The default "recover since", so
+  /// re-enabling re-sends exactly what the disable cut off.
+  recoverFrom         DateTime?
+  /// First failure of the current unbroken failure streak; cleared on a
+  /// success. Drives the warning and the auto-disable.
+  failingSince        DateTime?
+  /// When `webhook_failing` was sent for the current streak.
+  warnedAt            DateTime?
+  lastDeliveryAt      DateTime?
+  lastDeliveryStatus  Int?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+  deliveries          WebhookDelivery[]
+
+  @@index([workspaceId])
+}
+
+/// Outbox: one row per (webhook, event). `id` is the `webhook-id` header and
+/// is reused by every retry and manual redeliver.
+model WebhookDelivery {
+  id              String    @id @default(uuid())
+  webhookId       String
+  webhook         Webhook   @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+  eventType       String
+  /// The envelope body: `{ type, timestamp, data }`.
+  payload         Json
+  /// pending | in_flight | delivered | failed
+  status          String    @default("pending")
+  attempts        Int       @default(0)
+  nextAttemptAt   DateTime  @default(now())
+  /// While `in_flight`; an expired lease returns the row to `pending`.
+  leaseUntil      DateTime?
+  lastStatus      Int?
+  lastError       String?
+  lastDurationMs  Int?
+  /// First 1 KB of the last response body.
+  responseExcerpt String?
+  deliveredAt     DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([status, nextAttemptAt])
+  @@index([webhookId, createdAt])
+  /// The claim's per-webhook pick and in-flight count.
+  @@index([webhookId, status, nextAttemptAt])
+}
+
+/// Coalescing state for `document.content_updated`: one row per document
+/// however many webhooks subscribe. Upserted by the Yorkie event webhook,
+/// flushed by the delivery worker once quiet or past the max wait.
+model WebhookContentPending {
+  documentId   String   @id
+  document     Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  workspaceId  String
+  firstSeenAt  DateTime @default(now())
+  lastIssuedAt DateTime @default(now())
+  /// `[{ api_key_id, user_id, at }]` — `/api/v1` writes inside the window.
+  apiWriters   Json     @default("[]")
+}
+
+/// A one-time code that pairs an agent host with a bot. Redeemed by
+/// `POST /auth/pair`, which mints the host's API key. See
+/// `docs/design/agent-runner.md`.
+model BotPairingCode {
+  id        String    @id @default(uuid())
+  /// "XXXX-XXXX" from A-Z2-9 without 0/O/1/I.
+  code      String    @unique
+  botId     Int
+  bot       User      @relation("BotPairingCodeBot", fields: [botId], references: [id], onDelete: Cascade)
+  /// The member who asked for the code.
+  createdBy Int
+  creator   User      @relation("BotPairingCodeCreator", fields: [createdBy], references: [id], onDelete: Cascade)
+  /// Ten minutes after creation.
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([botId])
+}
+
+/// One unit of work for a bot: a chat message that addressed it. Hosts
+/// claim tasks with `agent/tasks/next` under a lease and finish them with
+/// `agent/tasks/:id/complete`. See `docs/design/agent-runner.md`.
+model AgentTask {
+  id               String        @id @default(uuid())
+  workspaceId      String
+  workspace        Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  botId            Int
+  bot              User          @relation("AgentTaskBot", fields: [botId], references: [id], onDelete: Cascade)
+  invokerId        Int
+  invoker          User          @relation("AgentTaskInvoker", fields: [invokerId], references: [id], onDelete: Cascade)
+  triggerMessageId String
+  channelId        String
+  channel          ChatChannel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  /// `trigger.threadRootId ?? trigger.id`: the thread the bot answers in.
+  threadRootId     String
+  /// queued | claimed | done | failed
+  status           String        @default("queued")
+  claimedAt        DateTime?
+  /// The ApiKey (host) holding the claim; only it may reply or complete.
+  claimedByKeyId   String?
+  /// A claimed task past its lease is re-queued on the next poll.
+  leaseExpiresAt   DateTime?
+  createdAt        DateTime      @default(now())
+  finishedAt       DateTime?
+  messages         ChatMessage[]
+
+  @@index([botId, status, createdAt])
+  @@index([workspaceId])
+  @@index([channelId])
+}
+
+/// A user's report of a chat message or a document comment
+/// (docs/design/report-and-block.md). App Store Guideline 1.2 asks an app
+/// with user-generated content for a report path the developer acts on, and
+/// this row is what the moderators' queue (`/admin/reports`) works.
+model ContentReport {
+  id             String    @id @default(uuid())
+  /// The workspace the content belongs to.
+  workspaceId    String
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  reporterId     Int
+  reporter       User      @relation("ContentReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  /// chat_message | comment
+  targetType     String
+  /// `ChatMessage.id`, or the comment's id inside the document's CRDT.
+  targetId       String
+  /// chat_message only: the message's channel.
+  channelId      String?
+  /// comment only: the document and thread the comment is in.
+  documentId     String?
+  threadId       String?
+  /// Who wrote the content. Null once their account is deleted, so the
+  /// report outlives its subject.
+  targetAuthorId Int?
+  targetAuthor   User?     @relation("ContentReportTargetAuthor", fields: [targetAuthorId], references: [id], onDelete: SetNull)
+  /// spam | harassment | hate | sexual | violence | other
+  reason         String
+  note           String?
+  /// The reported text as it was. Read from the stored body for a chat
+  /// message; reporter-supplied for a comment, which lives only in the CRDT.
+  snapshot       String
+  /// open | reviewed | actioned
+  status         String    @default("open")
+  resolvedBy     Int?
+  resolvedAt     DateTime?
+  resolutionNote String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  /// One report per person per item, as `TemplateReport`: a re-report updates
+  /// the reason and never stacks the queue.
+  @@unique([reporterId, targetType, targetId])
+  /// The moderators' queue: open reports, oldest first.
+  @@index([status, createdAt])
+  /// Closing every report about one item when it is removed.
+  @@index([targetType, targetId])
+}
+
+/// `blockerId` blocked `blockedId` (docs/design/report-and-block.md). Between
+/// people, not inside a workspace: their DMs to the blocker are refused and
+/// their messages collapse for the blocker wherever the two meet.
+model UserBlock {
+  blockerId Int
+  blocker   User     @relation("UserBlockBlocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockedId Int
+  blocked   User     @relation("UserBlockBlocked", fields: [blockedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+/// A phone that receives this user's notifications as pushes. Registered by
+/// the frontend when the iOS app hands it an APNs device token; removed on
+/// sign-out, when APNs reports the token dead, or with the user. See
+/// `src/push/` and "Push devices" in the backend README.
+model PushDevice {
+  id          String   @id @default(uuid())
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Lowercase hex, as APNs issued it. Unique: a token names one install of
+  /// the app on one device, so whoever registered it last is who it serves.
+  token       String   @unique
+  /// "ios" — the only platform today.
+  platform    String
+  /// "sandbox" (a debug build) | "production". Picks the APNs host; a token
+  /// sent to the other one is refused as `BadDeviceToken`.
+  environment String
+  createdAt   DateTime @default(now())
+  /// The last registration. The app re-registers on every page load.
+  lastSeenAt  DateTime @default(now())
+
+  @@index([userId, lastSeenAt])
 }

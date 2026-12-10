@@ -2,6 +2,19 @@ import { fetchWithAuth } from "./auth";
 import { assertOk, HttpError } from "./http-error";
 import { seg } from "./url";
 
+/**
+ * The URL a share token resolves to. One definition, so the Copy button and
+ * the QR code cannot hand out different links.
+ */
+export function shareLinkUrl(
+  token: string,
+  basename: string = import.meta.env.VITE_FRONTEND_BASENAME ?? "",
+): string {
+  // The router is mounted under the basename (`App.tsx`), so a link without
+  // it 404s on a sub-path deployment — and a printed QR cannot be re-copied.
+  return `${window.location.origin}${basename.replace(/\/$/, "")}/shared/${token}`;
+}
+
 export type ShareLink = {
   id: string;
   token: string;
@@ -65,7 +78,7 @@ export async function createShareLink(
       body: JSON.stringify({ role, expiration }),
     }
   );
-  await assertOk(response, "Failed to create share link");
+  await assertOk(response, "Couldn't create the share link");
   return response.json();
 }
 
@@ -78,7 +91,7 @@ export async function getShareLinks(
   const response = await fetchWithAuth(
     `${import.meta.env.VITE_BACKEND_API_URL}/documents/${seg(documentId)}/share-links`
   );
-  await assertOk(response, "Failed to fetch share links");
+  await assertOk(response, "Couldn't load share links");
   return response.json();
 }
 
@@ -90,7 +103,7 @@ export async function deleteShareLink(id: string): Promise<void> {
     `${import.meta.env.VITE_BACKEND_API_URL}/share-links/${seg(id)}`,
     { method: "DELETE" }
   );
-  await assertOk(response, "Failed to delete share link");
+  await assertOk(response, "Couldn't revoke the share link");
 }
 
 /**
