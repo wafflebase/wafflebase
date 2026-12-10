@@ -132,6 +132,16 @@ export class CellInput {
     return this.input;
   }
 
+  /**
+   * `setZoom` sizes the editor's text to the grid's zoom, so the value being
+   * typed matches the painted cell it sits over. The frame already arrives
+   * in screen px through `updatePlacement`.
+   */
+  public setZoom(zoom: number): void {
+    this.input.style.fontSize = CellFontSize * zoom + 'px';
+    if (this.isShown()) this.adjustSize();
+  }
+
   public show(
     left: number,
     top: number,

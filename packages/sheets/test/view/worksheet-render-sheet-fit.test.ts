@@ -56,6 +56,7 @@ const createContext = (options?: {
     ],
     rowDim: new DimensionIndex(DefaultCellHeight),
     gridContainer: { updateDummySize: vi.fn() },
+    syncScrollExtent: proto.syncScrollExtent,
     gridCanvas: { render: vi.fn() },
     takeRowAxis: proto.takeRowAxis,
     syncHiddenRowsFromSheet: vi.fn(() => options?.hiddenRows ?? false),

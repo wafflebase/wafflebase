@@ -2,6 +2,22 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { CellInput, EnterAnswerWindowMs } from '../../src/view/cellinput';
+import { CellFontSize } from '../../src/view/layout';
+
+describe('CellInput zoom', () => {
+  it('scales the editor font with the grid', () => {
+    const input = new CellInput();
+    expect(input.getInput().style.fontSize).toBe(`${CellFontSize}px`);
+
+    input.setZoom(2);
+    expect(input.getInput().style.fontSize).toBe(`${CellFontSize * 2}px`);
+
+    input.setZoom(0.5);
+    expect(input.getInput().style.fontSize).toBe(`${CellFontSize * 0.5}px`);
+
+    input.cleanup();
+  });
+});
 
 describe('CellInput primed placement', () => {
   it('keeps pointer events disabled while primed after placement updates', () => {
