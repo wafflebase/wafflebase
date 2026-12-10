@@ -168,7 +168,7 @@ describe('NotesView zoom', () => {
     const controller = notesController();
     const { getByRole } = render(<NotesView zoomController={controller} />);
     act(() => controller.set(1.25, 'shortcut'));
-    expect(getByRole('status').textContent).toBe('125%');
+    expect(getByRole('status').textContent).toBe('Zoom 125%');
   });
 });
 

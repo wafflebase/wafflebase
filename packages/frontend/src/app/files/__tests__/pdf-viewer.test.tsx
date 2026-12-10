@@ -252,7 +252,7 @@ describe("PdfViewer zoom", () => {
     expect(wheel.defaultPrevented).toBe(true);
     const level = `${Math.round(FIT * Math.exp(-0.1) * 100)}%`;
     expect(screen.getByRole("button", { name: `Zoom, ${level}` })).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toBe(level);
+    expect(screen.getByRole("status").textContent).toBe(`Zoom ${level}`);
   });
 
   it("zooms on a two-finger pinch over the pages", async () => {

@@ -366,7 +366,7 @@ describe("ImageViewer zoom", () => {
     });
     expect(wheel.defaultPrevented).toBe(true);
     expect(pill().textContent).toBe("55%");
-    expect(screen.getByRole("status").textContent).toBe("55%");
+    expect(screen.getByRole("status").textContent).toBe("Zoom 55%");
   });
 
   it("follows Mod+= and returns to Fit on Mod+0", async () => {

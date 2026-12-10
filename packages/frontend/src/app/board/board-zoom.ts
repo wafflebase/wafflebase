@@ -228,6 +228,7 @@ export function createBoardZoomBinding(
       get: () => controller.get(),
       getSource: () => controller.getSource(),
       getFitScale: () => controller.getFitScale(),
+      getLimit: () => controller.getLimit(),
       setFitScale: (scale) => controller.setFitScale(scale),
       effective: () => controller.effective(),
       subscribe: (cb) => controller.subscribe(cb),

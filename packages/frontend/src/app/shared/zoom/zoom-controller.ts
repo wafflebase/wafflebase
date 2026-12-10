@@ -58,6 +58,12 @@ export interface ZoomController {
   zoomOut(source?: ZoomSource): void;
   /** Back to the opening view (`resetTo`). */
   reset(source?: ZoomSource): void;
+  /**
+   * The range end the last step ran into, when a `zoomIn` / `zoomOut`
+   * changed nothing; cleared by any real change. A step that moves nothing
+   * still notifies, so the readout can say why the key did nothing.
+   */
+  getLimit(): "max" | "min" | null;
   /** Called on every value or fit-scale change; returns an unsubscribe. */
   subscribe(cb: () => void): () => void;
 }
@@ -94,6 +100,12 @@ export function createZoomController(opts: ZoomControllerOptions): ZoomControlle
   }
 
   const effective = () => (value === FIT_ZOOM ? (fitScale ?? 1) : value);
+  let limit: "max" | "min" | null = null;
+  const hitLimit = (end: "max" | "min", src: ZoomSource) => {
+    limit = end;
+    source = src;
+    notify();
+  };
 
   const controller: ZoomController = {
     range,
@@ -106,6 +118,7 @@ export function createZoomController(opts: ZoomControllerOptions): ZoomControlle
       if (next === null || next === value) return;
       value = next;
       source = src;
+      limit = null;
       notify();
     },
     getSource: () => source,
@@ -115,10 +128,15 @@ export function createZoomController(opts: ZoomControllerOptions): ZoomControlle
       if (next === fitScale) return;
       if (next !== null && fitScale !== null && Math.abs(next - fitScale) < EPS) return;
       fitScale = next;
+      limit = null;
       notify();
     },
     effective,
-    zoomIn: (src = "program") => controller.set(stepZoom(effective(), 1, range), src),
+    zoomIn: (src = "program") => {
+      const before = value;
+      controller.set(stepZoom(effective(), 1, range), src);
+      if (value === before) hitLimit("max", src);
+    },
     zoomOut: (src = "program") => {
       // A Fit below the range floor (a phone document at 44% against a
       // 50% floor) makes the clamped step land *above* the current scale:
@@ -129,8 +147,9 @@ export function createZoomController(opts: ZoomControllerOptions): ZoomControlle
       if (next < current - EPS) controller.set(next, src);
       else if (supportsFit && fitScale !== null && fitScale < current - EPS) {
         controller.set(FIT_ZOOM, src);
-      }
+      } else hitLimit("min", src);
     },
+    getLimit: () => limit,
     reset: (src = "program") => controller.set(resetTo, src),
     subscribe: (cb) => {
       listeners.add(cb);

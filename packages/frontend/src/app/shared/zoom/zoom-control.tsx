@@ -90,14 +90,14 @@ export function ZoomControl({ controller, fitLabel = "Fit" }: ZoomControlProps) 
           onSelect={() => controller?.zoomIn("menu")}
         >
           Zoom in
-          <DropdownMenuShortcut>{zoomShortcutHint("in")}</DropdownMenuShortcut>
+          <DropdownMenuShortcut className="pointer-coarse:hidden">{zoomShortcutHint("in")}</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuItem
           disabled={!range || effective <= range.min + EPS}
           onSelect={() => controller?.zoomOut("menu")}
         >
           Zoom out
-          <DropdownMenuShortcut>{zoomShortcutHint("out")}</DropdownMenuShortcut>
+          <DropdownMenuShortcut className="pointer-coarse:hidden">{zoomShortcutHint("out")}</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuRadioGroup value={checked}>

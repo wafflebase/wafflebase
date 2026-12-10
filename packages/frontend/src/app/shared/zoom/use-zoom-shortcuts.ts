@@ -64,6 +64,9 @@ export function useZoomShortcuts(
       if (e.defaultPrevented) return;
       const action = zoomShortcutAction(e, isApple);
       if (!action || !isZoomShortcutTarget(e.target)) return;
+      // Nothing of ours to reset: let the browser reset a page zoom (a
+      // ctrl+scroll over the toolbar zooms the whole app).
+      if (action === "reset" && controller.get() === controller.resetTo) return;
       e.preventDefault();
       if (action === "in") controller.zoomIn("shortcut");
       else if (action === "out") controller.zoomOut("shortcut");

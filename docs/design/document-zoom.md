@@ -147,7 +147,9 @@ It ignores an event whose target is a text-entry element (`input`,
 element, so a title field, comment box or chat composer keeps the browser
 behaviour, while the editors' own hidden inputs (docs IME textarea, sheet
 cell input, CodeMirror) sit inside the surface and zoom. Handled keys call
-`preventDefault()`. `Mod` is ⌘ on Apple platforms, Ctrl elsewhere;
+`preventDefault()`, except `Mod+0` when the document is already at its
+opening view: there is nothing of ours to reset, so the browser gets the key
+and can reset a page zoom (a ctrl+scroll over the toolbar zooms the app). `Mod` is ⌘ on Apple platforms, Ctrl elsewhere;
 `Mod+Shift+=` and numpad `+`/`-` are accepted.
 
 ### Wheel and trackpad pinch (`use-wheel-zoom.ts`)
@@ -159,7 +161,10 @@ imports it. `useWheelZoom(ref, onZoom, { enabled })` attaches a
 (`preventDefault()` + `onZoom(factor, { clientX, clientY })`), and Safari /
 WKWebView `gesturestart` / `gesturechange` / `gestureend` (the Tauri macOS
 app's trackpad pinch, which never sends ctrl+wheel) as incremental
-`scale / lastScale` factors anchored at the gesture point.
+`scale / lastScale` factors anchored at the gesture point. Mobile Safari and
+the iOS app also report a two-finger *touch* pinch as gesture events; the
+gesture stream ignores them while any finger is down, so the touch pinch
+alone applies it instead of every frame zooming twice.
 
 ### Touch pinch (`use-pinch-zoom.ts`)
 
@@ -194,8 +199,12 @@ change whose source is `shortcut`, `wheel`, `pinch` or `tap` (a double-tap
 toggle). A fit-scale report alone (a relayout) never starts it, and a menu,
 restore or program change clears a showing readout so it cannot contradict
 the trigger. It is a `role="status"`
-`aria-live="polite"` region, so keyboard zooms are announced. It is
-pointer-transparent and respects `prefers-reduced-motion`.
+`aria-live="polite"` region, so keyboard zooms are announced, as "Zoom
+125%" (a visually hidden prefix; a bare percentage reads as data in a
+sheet). A shortcut, wheel or pinch step stopped by the range end changes
+nothing but still notifies (`getLimit()`), and the readout says `400% · max`
+or `25% · min`, so the key does not look dead. It is pointer-transparent and
+respects `prefers-reduced-motion`.
 
 ### Per-type integration
 

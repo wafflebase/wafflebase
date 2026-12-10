@@ -165,7 +165,7 @@ describe('DocsView zoom surface', () => {
     });
     expect(zoom.get()).toBe(1.25);
     expect(setZoomCalls.at(-1)).toEqual([1.25, undefined]);
-    expect(container.querySelector('[role="status"]')?.textContent).toBe('125%');
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('Zoom 125%');
   });
 
   it('leaves zoom alone while a revision preview covers the view', () => {

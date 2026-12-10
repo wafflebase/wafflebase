@@ -162,7 +162,7 @@ describe('SheetView zoom', () => {
     const [level, anchor] = setZoom().mock.calls.at(-1)!;
     expect(level).toBeGreaterThan(1);
     expect(anchor).toEqual({ clientX: 320, clientY: 240 });
-    expect(screen.getByRole('status').textContent).toMatch(/^1\d\d%$/);
+    expect(screen.getByRole('status').textContent).toMatch(/^Zoom 1\d\d%$/);
   });
 
   it('zooms the grid on ctrl+wheel over an object drawn above it', async () => {

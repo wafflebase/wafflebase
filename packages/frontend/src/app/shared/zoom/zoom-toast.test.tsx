@@ -89,6 +89,28 @@ describe("ZoomToast", () => {
     expect(screen.getByRole("status")).toHaveTextContent("200%");
   });
 
+  // A step past the range end changes nothing; without a word the key
+  // looks dead.
+  it("says when a shortcut step is stopped by the range end", () => {
+    const c = slides();
+    c.set(4);
+    render(<ZoomToast controller={c} />);
+    act(() => c.zoomIn("shortcut"));
+    expect(screen.getByRole("status")).toHaveTextContent("400% · max");
+    act(() => vi.advanceTimersByTime(ZOOM_TOAST_MS));
+    c.set(0.25);
+    act(() => c.zoomOut("wheel"));
+    expect(screen.getByRole("status")).toHaveTextContent("25% · min");
+  });
+
+  // A bare "125%" in a live region reads as data in a sheet.
+  it("names what the announced percentage is", () => {
+    const c = slides();
+    render(<ZoomToast controller={c} />);
+    act(() => c.set(1.25, "shortcut"));
+    expect(screen.getByRole("status").textContent).toBe("Zoom 125%");
+  });
+
   it("shows Fit with its scale after a reset to Fit", () => {
     const c = slides();
     c.set(2);

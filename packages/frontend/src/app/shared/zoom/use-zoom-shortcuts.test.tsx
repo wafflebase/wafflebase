@@ -108,6 +108,17 @@ describe("useZoomShortcuts", () => {
     expect(c.get()).toBe(FIT_ZOOM);
   });
 
+  // A ctrl+scroll over the toolbar page-zooms the whole app, and the reflex
+  // to undo it is Mod+0. When the document is already at its opening view
+  // there is nothing of ours to reset, so the key reaches the browser.
+  it("lets Mod+0 through to the browser when already at the opening view", () => {
+    const c = controller();
+    renderHook(() => useZoomShortcuts(c, { isApple: true }));
+    const e = press(document.body, { key: "0", code: "Digit0", metaKey: true });
+    expect(e.defaultPrevented).toBe(false);
+    expect(c.get()).toBe(FIT_ZOOM);
+  });
+
   it("does not consume a chord aimed at a title field", () => {
     const c = controller();
     document.body.innerHTML = `<input id="title" />`;

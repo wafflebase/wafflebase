@@ -47,13 +47,28 @@ export function ZoomToast({ controller, fitLabel = "Fit", className }: ZoomToast
       timer = null;
       setText("");
     };
+    const show = (readout: string) => {
+      setText(readout);
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        setText("");
+      }, ZOOM_TOAST_MS);
+    };
     const off = controller.subscribe(() => {
       const next = controller.get();
       const moved = next !== level;
       level = next;
-      // A fit-scale report (a relayout) keeps the last change's source but
-      // is nothing the viewer did: refresh a showing readout, never start one.
+      // A step stopped by the range end moves nothing but did something:
+      // say why. A fit-scale report (a relayout) keeps the last change's
+      // source but is nothing the viewer did: refresh a showing readout,
+      // never start one.
       if (!moved) {
+        const end = controller.getLimit();
+        if (end && TOAST_SOURCES.has(controller.getSource())) {
+          show(`${zoomReadout(controller, fitLabel)} · ${end}`);
+          return;
+        }
         setText((shown) => (shown ? zoomReadout(controller, fitLabel) : shown));
         return;
       }
@@ -63,12 +78,7 @@ export function ZoomToast({ controller, fitLabel = "Fit", className }: ZoomToast
         clear();
         return;
       }
-      setText(zoomReadout(controller, fitLabel));
-      if (timer !== null) clearTimeout(timer);
-      timer = setTimeout(() => {
-        timer = null;
-        setText("");
-      }, ZOOM_TOAST_MS);
+      show(zoomReadout(controller, fitLabel));
     });
     return () => {
       off();
@@ -88,6 +98,8 @@ export function ZoomToast({ controller, fitLabel = "Fit", className }: ZoomToast
         className,
       )}
     >
+      {/* Spoken "Zoom 125%": a bare percentage reads as data in a sheet. */}
+      {text && <span className="sr-only">Zoom </span>}
       {text}
     </div>
   );
