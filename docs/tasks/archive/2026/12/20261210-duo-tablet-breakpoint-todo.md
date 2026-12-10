@@ -38,3 +38,9 @@ transient size (678×368 → 594×368).
 - Fold region (viewport segments) — flag-gated in Safari
 
 ## Review
+
+PR #1264. Self-review ran 3 rounds (round 2 lost to the usage limit); every
+blocking finding was fixed except sheet touch gestures above 640 (deferred,
+matches iPad). CodeRabbit's 16 comments: 14 fixed, test-location request
+withdrawn for existing suites, board minimap clearance deferred (pre-existing
+on main). CI green on 4cc1922fd.
