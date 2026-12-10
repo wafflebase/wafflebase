@@ -19,7 +19,8 @@
  * - the left inset only when every text paragraph is left-aligned
  *   (or justified) — centered text moves with its width.
  * Text with no visible glyphs or a rotated frame has no measurable ink
- * (`inkBox` would fall back to the frame, an inset of 0) and is skipped.
+ * (`inkBox` would fall back to the frame, an inset of 0) and is skipped,
+ * as is text painted before the card — the card covers it.
  *
  * `info`: whether uneven padding is wrong is a judgment for a human.
  */
@@ -74,12 +75,13 @@ function measuredInk(p: PlacedElement, ctx: DeckContext): Box | undefined {
 }
 
 function collectCards(placed: PlacedElement[], ctx: DeckContext): Card[] {
+  // `placed` is in paint order (groups expand in place), so the index says
+  // which of a card and a text paints on top.
   const texts = placed
-    .filter((p) => hasText(p.el))
-    .map((p) => ({ p, ink: measuredInk(p, ctx) }))
-    .filter((t): t is { p: PlacedElement; ink: Box } => !!t.ink);
+    .map((p, order) => ({ p, order, ink: hasText(p.el) ? measuredInk(p, ctx) : undefined }))
+    .filter((t): t is { p: PlacedElement; order: number; ink: Box } => !!t.ink);
   const cards: Card[] = [];
-  for (const p of placed) {
+  for (const [order, p] of placed.entries()) {
     if (p.el.type !== 'shape' && p.el.type !== 'text') continue;
     if (!paintsBox(p.el) || p.world.rotation) continue;
     if (hasText(p.el)) {
@@ -94,7 +96,9 @@ function collectCards(placed: PlacedElement[], ctx: DeckContext): Card[] {
       continue;
     }
     if (isBackground(p.el, p.box, ctx)) continue;
-    const inside = texts.filter((t) => t.p !== p && !paintsBox(t.p.el) && encloses(p.box, t.ink));
+    const inside = texts.filter(
+      (t) => t.order > order && !paintsBox(t.p.el) && encloses(p.box, t.ink),
+    );
     if (inside.length === 0) continue;
     const first = inside.reduce((a, b) => (b.ink.y < a.ink.y ? b : a));
     cards.push({

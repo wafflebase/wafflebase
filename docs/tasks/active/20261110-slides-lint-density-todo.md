@@ -38,4 +38,8 @@ From the review panel on #1128:
       CJK/URL, `[...]`, bare ratio, the message cap and a blank card.
 - [x] Barrel comments in `index.ts` / `node.ts` list all nine rules.
 - [x] Seed gate unchanged: the catalogue stays clean with the new rules.
-
+- [x] CodeRabbit follow-ups: `token-wrap` ignores spans inside URLs
+      (`https://example.com/2024/12`), starts `RATIO` only at a number's
+      head and bounds the word scan at 16 characters (16k-character runs:
+      ~1.5 s → ~5 ms); `inset-inconsistent` ignores text painted before
+      the card that covers it.

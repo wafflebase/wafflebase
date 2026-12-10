@@ -15,6 +15,9 @@
  *   spaces, so a long URL or an unspaced Chinese/Japanese sentence is one
  *   "word" whose wrap is unavoidable.
  *
+ * Nothing inside a URL counts — `https://example.com/2024/12` has no legal
+ * break point, so its wrap is unavoidable too.
+ *
  * Found building a real deck: "(58 / 174)" wrapped between "(58 /" and
  * "174)". `warning`: the fix (widen the box, shorten the line, or keep the
  * group on one line) is always cheap. An explicit line break (`\n`) is
@@ -36,7 +39,11 @@ const BRACKETED = [
   new RegExp(`\\([^()\\[\\]\\n]{1,${MAX_BRACKET_CONTENT}}\\)`, 'g'),
   new RegExp(`\\[[^()\\[\\]\\n]{1,${MAX_BRACKET_CONTENT}}\\]`, 'g'),
 ];
-const RATIO = /\d[\d.,]*[ \t]*\/[ \t]*\d[\d.,]*/g;
+// The lookbehind starts a match only at the head of a number, so a long
+// digit run with no `/` is scanned once instead of retried at every digit.
+const RATIO = /(?<![\d.,])\d[\d.,]*[ \t]*\/[ \t]*\d[\d.,]*/g;
+// Anchored at a word start so an unspaced run is not retried per character.
+const URL = /(?<!\S)(?:\S*:\/\/|www\.)\S*/g;
 /** Longest whitespace-free word still read as one token. */
 const MAX_DIGIT_WORD = 16;
 /** Han and kana: scripts written without spaces between words. */
@@ -57,30 +64,39 @@ function blockLines(lines: { runs: { text: string }[] }[]): { text: string; brea
   return { text, breaks };
 }
 
-function tokenSpans(text: string): Span[] {
-  const spans: Span[] = [];
-  for (const re of [...BRACKETED, RATIO]) {
-    for (const m of text.matchAll(re)) {
-      spans.push({ start: m.index, end: m.index + m[0].length });
-    }
-  }
-  return spans;
+function matchSpans(text: string, re: RegExp): Span[] {
+  return [...text.matchAll(re)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
 }
 
-/** The whitespace-free word around offset `at`, when `at` falls inside one. */
+function tokenSpans(text: string): Span[] {
+  const urls = matchSpans(text, URL);
+  return [...BRACKETED, RATIO]
+    .flatMap((re) => matchSpans(text, re))
+    .filter((s) => !urls.some((u) => s.start < u.end && u.start < s.end));
+}
+
+/**
+ * The whitespace-free word around offset `at`, when `at` falls inside one
+ * of at most `MAX_DIGIT_WORD` characters. The scan stops past that length,
+ * so an unspaced paragraph is not rescanned whole at every wrapped line.
+ */
 function wordAround(text: string, at: number): Span | undefined {
   if (at <= 0 || at >= text.length) return undefined;
   if (/\s/.test(text[at - 1]) || /\s/.test(text[at])) return undefined;
   let start = at;
   let end = at;
-  while (start > 0 && !/\s/.test(text[start - 1])) start--;
-  while (end < text.length && !/\s/.test(text[end])) end++;
+  while (start > 0 && !/\s/.test(text[start - 1])) {
+    if (end - --start > MAX_DIGIT_WORD) return undefined;
+  }
+  while (end < text.length && !/\s/.test(text[end])) {
+    if (++end - start > MAX_DIGIT_WORD) return undefined;
+  }
   return { start, end };
 }
 
 /** A short digit-bearing word in a spaced script — `1,234`, `87건`, `v0.7.26`. */
 function isDigitWord(word: string): boolean {
-  return word.length <= MAX_DIGIT_WORD && /\d/.test(word) && !UNSPACED_SCRIPT.test(word);
+  return /\d/.test(word) && !UNSPACED_SCRIPT.test(word) && !/:\/\/|^www\./.test(word);
 }
 
 /** The longest token a line break at `at` splits, if any. */

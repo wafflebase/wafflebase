@@ -414,6 +414,15 @@ describe('token-wrap', () => {
     expect(rules(url, 'token-wrap')).toEqual([]);
   });
 
+  it('leaves a numeric URL path alone but still flags a ratio beside it', () => {
+    for (const w of [200, 340, 400]) {
+      const d = deck([[text('t', frame(200, 200, w, 400), 'See https://example.com/2024/12/report')]]);
+      expect(rules(d, 'token-wrap')).toEqual([]);
+    }
+    const both = deck([[text('t', frame(200, 200, 260, 400), 'www.example.com/2024/12 rate 58 / 174')]]);
+    expect(rules(both, 'token-wrap')[0].message).toContain('"58 / 174"');
+  });
+
   it('flags a split square-bracket group and a bare ratio', () => {
     const bracket = deck([[text('t', frame(200, 200, 260, 200), 'Sample size [n = 12]')]]);
     const ratio = deck([[text('t', frame(200, 200, 260, 200), 'Hit rate 58 / 174')]]);
@@ -523,6 +532,13 @@ describe('inset-inconsistent', () => {
     expect(rules(top, 'inset-inconsistent').map((f) => f.elementId)).toEqual(['b']);
     const mid = deck([[own('a', 100, 24, 'middle'), own('b', 600, 2, 'middle'), own('c', 1100, 24, 'middle')]]);
     expect(rules(mid, 'inset-inconsistent')).toEqual([]);
+  });
+
+  it('ignores text the card paints over', () => {
+    // Unfilled text at +4 px sits under card0, painted before it: hidden.
+    const hidden = text('hidden', frame(130, 304, 340, 60), 'Hidden');
+    const d = deck([[hidden, ...card(0, 30), ...card(1, 30), ...card(2, 30)]]);
+    expect(rules(d, 'inset-inconsistent')).toEqual([]);
   });
 
   it('skips a card whose own text is blank', () => {
