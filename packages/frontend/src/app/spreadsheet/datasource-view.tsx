@@ -12,6 +12,8 @@ import type { SpreadsheetDocument } from "@/types/worksheet";
 import type { UserPresence } from "@/types/users";
 import type { QueryResult } from "@/types/datasource";
 import { useMobileSheetGestures } from "@/hooks/use-mobile-sheet-gestures";
+import { ZoomToast } from "@/app/shared/zoom";
+import { bindSheetZoom, useSheetZoom } from "./sheet-zoom";
 
 /**
  * Renders the DataSourceView component.
@@ -35,7 +37,15 @@ export function DataSourceView({
   const [executing, setExecuting] = useState(false);
   const [result, setResult] = useState<QueryResult | null>(null);
   const [queryError, setQueryError] = useState<string | null>(null);
-  useMobileSheetGestures({ containerRef, sheetRef });
+  // Zooms like a sheet tab. Results are not a document of their own, so the
+  // level is not remembered.
+  const zoomController = useSheetZoom({
+    surfaceRef: containerRef,
+    sheetRef,
+    docId: null,
+    enabled: didMount,
+  });
+  useMobileSheetGestures({ containerRef, sheetRef, zoomController });
 
   // Prevent double initialization in dev
   useEffect(() => {
@@ -58,6 +68,7 @@ export function DataSourceView({
     if (!didMount || !container) return;
 
     let sheet: Spreadsheet | undefined;
+    let unbindZoom: (() => void) | undefined;
     let cancelled = false;
 
     initialize(container, {
@@ -71,16 +82,18 @@ export function DataSourceView({
       }
       sheet = s;
       sheetRef.current = s;
+      unbindZoom = bindSheetZoom(s, zoomController);
     });
 
     return () => {
       cancelled = true;
+      unbindZoom?.();
       if (sheet) {
         sheet.cleanup();
       }
       sheetRef.current = undefined;
     };
-  }, [didMount, theme]);
+  }, [didMount, theme, zoomController]);
 
   const handleExecute = useCallback(async () => {
     if (!doc || !query.trim() || readOnly) return;
@@ -186,11 +199,17 @@ export function DataSourceView({
       </div>
 
       {/* Grid */}
-      <div
-        ref={containerRef}
-        className="flex-1 w-full"
-        style={{ touchAction: "manipulation" }}
-      />
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={containerRef}
+          data-zoom-surface=""
+          className="flex-1 w-full"
+          // One finger scrolls natively; a pinch is the grid's
+          // (`useSheetZoom`), never the page's.
+          style={{ touchAction: "pan-x pan-y" }}
+        />
+        <ZoomToast controller={zoomController} />
+      </div>
     </div>
   );
 }
