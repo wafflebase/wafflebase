@@ -65,6 +65,10 @@ model User {
   /// "Show which document I'm in": when false, presence stores no document
   /// and co-members see no location for this person.
   presenceShowDocument   Boolean          @default(true)
+  /// "Record my document views": when false, the member view ingest drops
+  /// this person's editor opens (the client sends none) and their share-link
+  /// views are recorded anonymously, with no user id.
+  analyticsRecordViews   Boolean          @default(true)
   chatPresence           ChatPresence[]
   pushDevices            PushDevice[]
   contentReportsFiled    ContentReport[] @relation("ContentReporter")

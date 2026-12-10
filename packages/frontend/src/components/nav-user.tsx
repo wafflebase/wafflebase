@@ -29,6 +29,7 @@ import {
 import { AwayMenuItem } from "@/components/chat/away-menu-item";
 import { ShowDocumentMenuItem } from "@/components/chat/show-document-menu-item";
 import { ChangeServerMenuItem } from "@/components/change-server-menu-item";
+import { RecordViewsMenuItem } from "@/components/record-views-menu-item";
 import { logout } from "@/api/auth";
 import { User } from "@/types/users";
 import { useOpenAccountSettings } from "@/app/settings/use-account-settings";
@@ -103,6 +104,7 @@ export function NavUser({ user }: { user: User }) {
             <DropdownMenuSeparator />
             <AwayMenuItem />
             <ShowDocumentMenuItem />
+            <RecordViewsMenuItem />
             {/* The mode lives in Settings → Appearance, with System beside
                 Light and Dark; a two-state toggle here could not show it. */}
             <DropdownMenuSeparator />

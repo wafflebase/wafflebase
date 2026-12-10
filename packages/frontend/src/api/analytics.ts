@@ -18,6 +18,10 @@ export interface DocumentAnalytics {
   uniqueVisitors: number;
   returningVisitors: number;
   avgDwellSeconds: number;
+  /** Opens by signed-in workspace members (counted with the totals). */
+  memberViews: number;
+  /** Distinct members who opened it. */
+  memberUniqueViewers: number;
   viewsByDay: MetricSeriesPoint[];
   byShareLink: {
     shareLinkId: string;
@@ -74,37 +78,30 @@ interface SendInput {
   beacon?: boolean;
 }
 
-const endpoint = () =>
-  `${import.meta.env.VITE_BACKEND_API_URL}/internal/analytics/view-events`;
+const api = () => import.meta.env.VITE_BACKEND_API_URL;
 
-/** Fire-and-forget; never throws into the render path. */
-export function sendViewEvents(input: SendInput): void {
-  const payload = JSON.stringify({
-    shareToken: input.shareToken,
-    events: [
-      {
-        sessionId: input.sessionId,
-        visitorId: input.visitorId,
-        eventType: input.eventType,
-        target: input.target,
-      },
-    ],
-  });
-  // Send as text/plain: a CORS-safelisted content type, so both sendBeacon and
-  // keepalive fetch skip the cross-origin preflight (which sendBeacon cannot
-  // perform and which would otherwise reject the request). The backend parses
-  // the string body as JSON.
+/**
+ * Posts one ingest payload, fire-and-forget; never throws into the render
+ * path. Sent as text/plain: a CORS-safelisted content type, so both
+ * sendBeacon and keepalive fetch skip the cross-origin preflight (which
+ * sendBeacon cannot perform and which would otherwise reject the request).
+ * The backend parses the string body as JSON. Both transports carry the
+ * session cookie, which is how the member ingest's JwtAuthGuard knows the
+ * viewer.
+ */
+function postEvents(url: string, body: unknown, beacon?: boolean): void {
   try {
-    if (input.beacon && navigator.sendBeacon) {
+    const payload = JSON.stringify(body);
+    if (beacon && navigator.sendBeacon) {
       const queued = navigator.sendBeacon(
-        endpoint(),
+        url,
         new Blob([payload], { type: "text/plain" }),
       );
       // sendBeacon returns false when the browser refused to queue the beacon
       // (e.g. queue full); fall through to fetch in that case.
       if (queued) return;
     }
-    void fetch(endpoint(), {
+    void fetch(url, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "text/plain" },
@@ -114,6 +111,81 @@ export function sendViewEvents(input: SendInput): void {
   } catch {
     // analytics must never break a view
   }
+}
+
+/** One share-link viewing event. Fire-and-forget. */
+export function sendViewEvents(input: SendInput): void {
+  postEvents(
+    `${api()}/internal/analytics/view-events`,
+    {
+      shareToken: input.shareToken,
+      events: [
+        {
+          sessionId: input.sessionId,
+          visitorId: input.visitorId,
+          eventType: input.eventType,
+          target: input.target,
+        },
+      ],
+    },
+    input.beacon,
+  );
+}
+
+interface MemberSendInput {
+  documentId: string;
+  sessionId: string;
+  eventType: ViewEventType;
+  target?: string;
+  /** Use sendBeacon on unload so the request survives page teardown. */
+  beacon?: boolean;
+}
+
+/**
+ * One signed-in member's viewing event (docs/design/workspace-analytics-
+ * tabs.md § Member view ingest). The server derives the viewer from the
+ * session, so no `visitorId` is sent: it would tie this browser's
+ * anonymous share-link visitor id to the signed-in person on the wire.
+ * Fire-and-forget.
+ */
+export function sendMemberViewEvents(input: MemberSendInput): void {
+  postEvents(
+    `${api()}/internal/analytics/member-view-events`,
+    {
+      documentId: input.documentId,
+      events: [
+        {
+          sessionId: input.sessionId,
+          eventType: input.eventType,
+          target: input.target,
+        },
+      ],
+    },
+    input.beacon,
+  );
+}
+
+/**
+ * "Record my document views". Null against a backend without the setting:
+ * the menu hides it and nothing is recorded.
+ */
+export async function fetchRecordViews(): Promise<boolean | null> {
+  const res = await fetchWithAuth(`${api()}/analytics/record-views`);
+  if (res.status === 404) return null;
+  await assertOk(res, "Couldn't load your analytics setting");
+  const body: { recordViews: boolean } = await res.json();
+  return body.recordViews;
+}
+
+export async function setRecordViews(recordViews: boolean): Promise<boolean> {
+  const res = await fetchWithAuth(`${api()}/analytics/record-views`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ recordViews }),
+  });
+  await assertOk(res, "Couldn't change your analytics setting");
+  const body: { recordViews: boolean } = await res.json();
+  return body.recordViews;
 }
 
 export async function getDocumentAnalytics(

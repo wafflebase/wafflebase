@@ -1,10 +1,15 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { AnalyticsController } from './analytics.controller';
 import { AnalyticsProducerService } from './analytics-producer.service';
 import { AnalyticsWarehouseService } from './analytics-warehouse.service';
 import { ShareLinkService } from '../share-link/share-link.service';
 import { PrismaService } from '../database/prisma.service';
 import { WorkspaceService } from '../workspace/workspace.service';
+import { memberVisitorId } from './member-visitor-id';
 
 describe('AnalyticsController ingest', () => {
   const link = {
@@ -13,8 +18,9 @@ describe('AnalyticsController ingest', () => {
     documentId: 'doc-1',
     document: { type: 'sheet' },
   };
-  function setup() {
+  function setup(opts: { recordViews?: boolean; noUserRow?: boolean } = {}) {
     const produced: unknown[] = [];
+    const userLookups: unknown[] = [];
     const producer = {
       produce: (e: unknown[]) => produced.push(...e),
       isEnabled: () => true,
@@ -23,15 +29,40 @@ describe('AnalyticsController ingest', () => {
       findByToken: () => Promise.resolve(link),
     } as unknown as ShareLinkService;
     const warehouse = {} as AnalyticsWarehouseService;
+    const prisma = {
+      user: {
+        findUnique: (args: unknown) => {
+          userLookups.push(args);
+          return Promise.resolve(
+            opts.noUserRow
+              ? null
+              : { analyticsRecordViews: opts.recordViews ?? true },
+          );
+        },
+      },
+    } as unknown as PrismaService;
     const controller = new AnalyticsController(
       producer,
       warehouse,
       shareLink,
-      {} as PrismaService,
+      prisma,
       {} as WorkspaceService,
     );
-    return { controller, produced };
+    return { controller, produced, userLookups };
   }
+
+  it('records no user id for a token whose account row is gone', async () => {
+    const { controller, produced } = setup({ noUserRow: true });
+    const req = { headers: {}, user: { id: 42 } } as never;
+    await controller.ingest(
+      {
+        shareToken: 'tok',
+        events: [{ sessionId: 's1', visitorId: 'v1', eventType: 'open' }],
+      },
+      req,
+    );
+    expect((produced[0] as Record<string, unknown>).user_id).toBe('');
+  });
 
   it('enriches events with server-derived fields and produces them', async () => {
     const { controller, produced } = setup();
@@ -88,7 +119,7 @@ describe('AnalyticsController ingest', () => {
   });
 
   it('records anonymous visitor (no user) with empty user_id', async () => {
-    const { controller, produced } = setup();
+    const { controller, produced, userLookups } = setup();
     const req = { headers: {}, user: null } as never;
     await controller.ingest(
       {
@@ -98,7 +129,35 @@ describe('AnalyticsController ingest', () => {
       req,
     );
     expect((produced[0] as Record<string, unknown>).user_id).toBe('');
+    // No user, no settings lookup.
+    expect(userLookups).toHaveLength(0);
   });
+
+  it.each([
+    ['opted in', true, '42'],
+    ['opted out', false, ''],
+  ])(
+    'records a signed-in viewer who %s of recording views',
+    async (_name, recordViews, userId) => {
+      const { controller, produced, userLookups } = setup({ recordViews });
+      const req = { headers: {}, user: { id: 42 } } as never;
+      await controller.ingest(
+        {
+          shareToken: 'tok',
+          events: [{ sessionId: 's1', visitorId: 'v1', eventType: 'open' }],
+        },
+        req,
+      );
+      expect(userLookups).toEqual([
+        { where: { id: 42 }, select: { analyticsRecordViews: true } },
+      ]);
+      expect(produced[0]).toMatchObject({
+        user_id: userId,
+        // The client visitor id is kept, as for any share-link viewer.
+        visitor_id: 'v1',
+      });
+    },
+  );
 
   it('rejects an unknown event type', async () => {
     const { controller } = setup();
@@ -139,6 +198,23 @@ describe('AnalyticsController ingest', () => {
           shareToken: 'tok',
           events: [
             { sessionId: '', visitorId: 'v1', eventType: 'open' },
+          ] as never,
+        },
+        req,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  // An empty visitor id would fold every anonymous share viewer into one.
+  it('rejects a share event missing visitorId', async () => {
+    const { controller } = setup();
+    const req = { headers: {}, user: null } as never;
+    await expect(
+      controller.ingest(
+        {
+          shareToken: 'tok',
+          events: [
+            { sessionId: 's1', visitorId: '', eventType: 'open' },
           ] as never,
         },
         req,
@@ -366,16 +442,18 @@ describe('AnalyticsController workspaceDashboard', () => {
       ]),
     );
     // d1 is authored by the caller (7), d2 by someone else.
-    const prisma = { document: { findMany } } as unknown as PrismaService;
+    const prisma = {
+      document: { findMany },
+      workspaceMember: {
+        findUnique: () =>
+          Promise.resolve(
+            opts.isMember ? { role: opts.role ?? 'member' } : null,
+          ),
+      },
+    } as unknown as PrismaService;
     lastFindMany = findMany;
     const workspace = {
       resolveId: (idOrSlug: string) => Promise.resolve(idOrSlug),
-      assertMember: () => {
-        if (!opts.isMember) {
-          throw new ForbiddenException('Not a member of this workspace');
-        }
-        return Promise.resolve({ role: opts.role ?? 'member' });
-      },
     } as unknown as WorkspaceService;
     const controller = new AnalyticsController(
       {} as AnalyticsProducerService,
@@ -395,12 +473,15 @@ describe('AnalyticsController workspaceDashboard', () => {
     expect(res.byDocument[0].title).toBe('Budget');
   });
 
-  it('forbids a non-member', async () => {
+  // A workspace the caller may not see answers 404, not 403, like the
+  // Realtime/Content/Sharing tabs: a 403 would confirm it exists.
+  it('answers a non-member 404, not 403', async () => {
     const c = setup({ isMember: false });
     const req = { user: { id: 7 } } as never;
     await expect(
       c.workspaceDashboard('ws-1', req, undefined, undefined),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(lastFindMany).not.toHaveBeenCalled();
   });
 
   // The ranking is member-gated but the per-document dashboard it links into
@@ -433,4 +514,287 @@ describe('AnalyticsController workspaceDashboard', () => {
     const res = await c.workspaceDashboard('ws-1', req, undefined, undefined);
     expect(res.byDocument.map((r) => r.canManage)).toEqual([true, true]);
   });
+});
+
+describe('AnalyticsController member ingest', () => {
+  function setup(opts: {
+    enabled?: boolean;
+    doc?: { id: string; type: string; workspaceId: string } | null;
+    member?: boolean;
+    recordViews?: boolean;
+    secret?: string;
+  }) {
+    const produced: Array<Record<string, unknown>> = [];
+    const secret = opts.secret ?? 'test-secret';
+    const producer = {
+      produce: (e: Array<Record<string, unknown>>) => produced.push(...e),
+      isEnabled: () => opts.enabled ?? true,
+      memberVisitorId: (userId: number) =>
+        secret ? memberVisitorId(userId, secret) : null,
+    } as unknown as AnalyticsProducerService;
+    const lookups: string[] = [];
+    const doc =
+      opts.doc === undefined
+        ? { id: 'doc-1', type: 'docs', workspaceId: 'ws-1' }
+        : opts.doc;
+    const prisma = {
+      document: {
+        findUnique: (args: { where: { id: string; deletedAt?: null } }) => {
+          lookups.push('document');
+          // The live-document filter must be part of the lookup.
+          expect(args.where).toHaveProperty('deletedAt', null);
+          return Promise.resolve(doc);
+        },
+      },
+      workspaceMember: {
+        findUnique: () => {
+          lookups.push('member');
+          return Promise.resolve(
+            opts.member === false ? null : { role: 'member' },
+          );
+        },
+      },
+      user: {
+        findUnique: () => {
+          lookups.push('user');
+          return Promise.resolve({
+            analyticsRecordViews: opts.recordViews ?? true,
+          });
+        },
+      },
+    } as unknown as PrismaService;
+    const controller = new AnalyticsController(
+      producer,
+      {} as AnalyticsWarehouseService,
+      {} as ShareLinkService,
+      prisma,
+      {} as WorkspaceService,
+    );
+    return { controller, produced, lookups };
+  }
+  const req = {
+    headers: { 'user-agent': 'Mozilla/5.0 Chrome/120 Safari/537.36' },
+    user: { id: 42 },
+  } as never;
+  const body = {
+    documentId: 'doc-1',
+    events: [
+      {
+        sessionId: 's1',
+        // A client-claimed visitor is ignored: members are counted by a
+        // server-derived pseudonym.
+        visitorId: 'spoofed',
+        eventType: 'open' as const,
+        target: 'tab-1',
+      },
+    ],
+  };
+
+  it('produces events with server-derived member attribution', async () => {
+    const { controller, produced } = setup({});
+    await expect(controller.ingestMember(body, req)).resolves.toEqual({
+      ok: true,
+    });
+    expect(produced).toHaveLength(1);
+    expect(produced[0]).toMatchObject({
+      document_id: 'doc-1',
+      share_link_id: '',
+      session_id: 's1',
+      visitor_id: memberVisitorId(42, 'test-secret'),
+      user_id: '',
+      role: 'member',
+      event_type: 'open',
+      target: 'tab-1',
+      doc_type: 'docs',
+      user_agent: 'Chrome',
+    });
+    expect(produced[0].timestamp).toMatch(
+      /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/,
+    );
+  });
+
+  it('parses a text/plain beacon body and needs no visitorId', async () => {
+    const { controller, produced } = setup({});
+    await controller.ingestMember(
+      JSON.stringify({
+        documentId: 'doc-1',
+        events: [{ sessionId: 's1', eventType: 'heartbeat' }],
+      }),
+      req,
+    );
+    expect(produced[0]).toMatchObject({
+      event_type: 'heartbeat',
+      visitor_id: memberVisitorId(42, 'test-secret'),
+      target: '',
+    });
+  });
+
+  it('404s a caller who is not a member of the document workspace', async () => {
+    const { controller, produced } = setup({ member: false });
+    await expect(controller.ingestMember(body, req)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(produced).toHaveLength(0);
+  });
+
+  it('404s a missing or trashed document', async () => {
+    const { controller, lookups } = setup({ doc: null });
+    await expect(controller.ingestMember(body, req)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(lookups).toEqual(['document']);
+  });
+
+  it('stores no identifiable user id on a member row', async () => {
+    const { controller, produced } = setup({});
+    await controller.ingestMember(body, req);
+    const row = produced[0];
+    expect(row.user_id).toBe('');
+    expect(row.visitor_id).toMatch(/^m:[0-9a-f]{32}$/);
+    expect(Object.values(row)).not.toContain('42');
+    expect(Object.values(row)).not.toContain('user:42');
+  });
+
+  it('drops events, answering ok, when JWT_SECRET is unset', async () => {
+    const { controller, produced } = setup({ secret: '' });
+    await expect(controller.ingestMember(body, req)).resolves.toEqual({
+      ok: true,
+    });
+    expect(produced).toHaveLength(0);
+  });
+
+  it('drops events, answering ok, when the member opted out', async () => {
+    const { controller, produced } = setup({ recordViews: false });
+    await expect(controller.ingestMember(body, req)).resolves.toEqual({
+      ok: true,
+    });
+    expect(produced).toHaveLength(0);
+  });
+
+  it('short-circuits before any lookup when the producer is disabled', async () => {
+    const { controller, lookups, produced } = setup({ enabled: false });
+    await expect(controller.ingestMember(body, req)).resolves.toEqual({
+      ok: true,
+    });
+    expect(lookups).toEqual([]);
+    expect(produced).toHaveLength(0);
+  });
+
+  it.each([
+    ['missing documentId', { events: body.events }],
+    ['no events', { documentId: 'doc-1', events: [] }],
+    ['a null event', { documentId: 'doc-1', events: [null] }],
+    [
+      'an unknown event type',
+      { documentId: 'doc-1', events: [{ sessionId: 's', eventType: 'evil' }] },
+    ],
+    [
+      // String() of this object throws a TypeError (a 500) if interpolated.
+      'an event type with no usable toString',
+      {
+        documentId: 'doc-1',
+        events: [{ sessionId: 's', eventType: { toString: null } }],
+      },
+    ],
+    [
+      'a missing sessionId',
+      { documentId: 'doc-1', events: [{ sessionId: '', eventType: 'open' }] },
+    ],
+    [
+      'a non-string target',
+      {
+        documentId: 'doc-1',
+        events: [{ sessionId: 's', eventType: 'open', target: 5 }],
+      },
+    ],
+    [
+      'more than 50 events',
+      {
+        documentId: 'doc-1',
+        events: Array.from({ length: 51 }, () => ({
+          sessionId: 's',
+          eventType: 'open',
+        })),
+      },
+    ],
+  ])('rejects %s with 400', async (_name, bad) => {
+    const { controller, lookups } = setup({});
+    await expect(
+      controller.ingestMember(bad as never, req),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(lookups).toEqual([]);
+  });
+
+  it('rejects an unparsable string body', async () => {
+    const { controller } = setup({});
+    await expect(
+      controller.ingestMember('not json', req),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+describe('AnalyticsController record-views setting', () => {
+  function setup(stored: boolean | null) {
+    const update = jest.fn(() =>
+      Promise.resolve({ count: stored === null ? 0 : 1 }),
+    );
+    const prisma = {
+      user: {
+        findUnique: () =>
+          Promise.resolve(
+            stored === null ? null : { analyticsRecordViews: stored },
+          ),
+        updateMany: update,
+      },
+    } as unknown as PrismaService;
+    const controller = new AnalyticsController(
+      {} as AnalyticsProducerService,
+      {} as AnalyticsWarehouseService,
+      {} as ShareLinkService,
+      prisma,
+      {} as WorkspaceService,
+    );
+    return { controller, update };
+  }
+  const req = { user: { id: 7 } } as never;
+
+  it('reads the stored setting', async () => {
+    await expect(setup(false).controller.recordViews(req)).resolves.toEqual({
+      recordViews: false,
+    });
+    await expect(setup(true).controller.recordViews(req)).resolves.toEqual({
+      recordViews: true,
+    });
+  });
+
+  it("writes the caller's own setting", async () => {
+    const { controller, update } = setup(true);
+    await expect(
+      controller.setRecordViews(req, { recordViews: false }),
+    ).resolves.toEqual({ recordViews: false });
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 7 },
+        data: { analyticsRecordViews: false },
+      }),
+    );
+  });
+
+  it('answers 404, not 500, when the account is gone', async () => {
+    const { controller } = setup(null);
+    await expect(
+      controller.setRecordViews(req, { recordViews: false }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it.each([['yes'], [1], [null], [undefined]])(
+    'rejects a non-boolean value (%p) with 400',
+    async (value) => {
+      const { controller, update } = setup(true);
+      await expect(
+        controller.setRecordViews(req, { recordViews: value }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(update).not.toHaveBeenCalled();
+    },
+  );
 });

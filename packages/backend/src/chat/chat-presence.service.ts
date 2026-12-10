@@ -41,7 +41,7 @@ const PRESENCE_LOCK_KEY = 0x63687072;
 export const LOC_WORKSPACES_PER_FRAME = 100;
 
 /** The live-row cutoff, as an SQL expression over UTC-naive timestamps. */
-const LIVE_SINCE = Prisma.sql`(now() AT TIME ZONE 'UTC') - make_interval(secs => ${PRESENCE_TTL_SECONDS})`;
+export const LIVE_SINCE = Prisma.sql`(now() AT TIME ZONE 'UTC') - make_interval(secs => ${PRESENCE_TTL_SECONDS})`;
 const NOW = Prisma.sql`(now() AT TIME ZONE 'UTC')`;
 
 export function isPresenceState(v: unknown): v is PresenceState {
@@ -400,9 +400,12 @@ async function aggregateOf(
 /**
  * The rank of a person's tabs for `location` in one workspace: an active tab
  * first, then one on a live document of that workspace, then one on any
- * document, then the one that moved last.
+ * document, then the one that moved last. Expects the tab as `p`
+ * (`ChatPresence`) and its document as `d` (`Document`, left-joined).
+ * Exported so Analytics' Realtime places a person on the same document their
+ * profile card shows.
  */
-function tabRank(workspaceId: Prisma.Sql): Prisma.Sql {
+export function tabRank(workspaceId: Prisma.Sql): Prisma.Sql {
   return Prisma.sql`(p.state = 'active') DESC,
     COALESCE(d."workspaceId" = ${workspaceId} AND d."deletedAt" IS NULL,
       false) DESC,

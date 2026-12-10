@@ -1,5 +1,12 @@
 /** Shared formatting helpers for the analytics dashboards. */
 
+const COUNT_FORMAT = new Intl.NumberFormat();
+
+/** A count with the viewer's locale's group separators: `12,345`. */
+export function formatCount(n: number): string {
+  return COUNT_FORMAT.format(n);
+}
+
 /**
  * Format a dwell duration (seconds) as `2m 03s`, or `43s` under a minute.
  * Negative/NaN inputs clamp to `0s`.
@@ -19,4 +26,22 @@ export function formatDwell(seconds: number): string {
 export function returningRate(returning: number, unique: number): string {
   if (!unique || unique <= 0) return "0%";
   return `${Math.round((returning / unique) * 100)}%`;
+}
+
+const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
+
+/**
+ * A workspace's storage total, e.g. `1.5 GB`. The documents list has
+ * `formatFileSize` (`app/documents/file-meta.ts`) for one file; importing it
+ * here splits the chunk it shares with the file API in two, and a
+ * workspace total can pass a terabyte, which that table stops short of.
+ */
+export function formatBytes(bytes: number): string {
+  let value = Number.isFinite(bytes) ? Math.max(0, bytes) : 0;
+  let unit = 0;
+  while (value >= 1024 && unit < BYTE_UNITS.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return unit === 0 ? `${value} B` : `${value.toFixed(1)} ${BYTE_UNITS[unit]}`;
 }
