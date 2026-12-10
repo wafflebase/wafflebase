@@ -354,6 +354,22 @@ describe('overflow', () => {
   });
 });
 
+describe('default rule set', () => {
+  it('runs token-wrap, empty-region and inset-inconsistent without --rules', () => {
+    const fill = { kind: 'srgb', value: '#eeeeee' } as Fill;
+    const d = deck([
+      [text('t', frame(200, 200, 260, 200), 'Hit rate (58 / 174)')],
+      Array.from({ length: 3 }, (_, i) => text(`r${i}`, frame(200, 100 + i * 80, 800, 60), `Row ${i}`)),
+      [0, 1, 2].flatMap((i) => [
+        rect(`card${i}`, frame(100 + i * 500, 300, 400, 300), fill),
+        text(`label${i}`, frame(130 + i * 500, i === 1 ? 300 : 330, 340, 60), `Card ${i}`),
+      ]),
+    ]);
+    const ids = new Set(lint(d).map((f) => f.rule));
+    for (const id of ['token-wrap', 'empty-region', 'inset-inconsistent'] as const) expect(ids.has(id)).toBe(true);
+  });
+});
+
 describe('token-wrap', () => {
   // 24pt → 32px, so every character is 16px wide with the test measurer.
   it('flags a bracketed group split across lines', () => {
@@ -387,6 +403,29 @@ describe('token-wrap', () => {
     expect(rules(aside, 'token-wrap')).toEqual([]);
     expect(rules(explicit, 'token-wrap')).toEqual([]);
     expect(rules(fits, 'token-wrap')).toEqual([]);
+  });
+
+  it('leaves unspaced CJK sentences and long URLs alone', () => {
+    const cjk = deck([[text('t', frame(200, 200, 200, 400), '2024年の売上は前年比で大きく伸びました')]]);
+    const ja = deck([[text('t', frame(200, 200, 200, 400), '第3四半期の結果')]]);
+    const url = deck([[text('t', frame(200, 200, 200, 400), 'See https://example.com/2024/report-v2')]]);
+    expect(rules(cjk, 'token-wrap')).toEqual([]);
+    expect(rules(ja, 'token-wrap')).toEqual([]);
+    expect(rules(url, 'token-wrap')).toEqual([]);
+  });
+
+  it('flags a split square-bracket group and a bare ratio', () => {
+    const bracket = deck([[text('t', frame(200, 200, 260, 200), 'Sample size [n = 12]')]]);
+    const ratio = deck([[text('t', frame(200, 200, 260, 200), 'Hit rate 58 / 174')]]);
+    expect(rules(bracket, 'token-wrap')[0].message).toContain('"[n = 12]"');
+    expect(rules(ratio, 'token-wrap')[0].message).toContain('"58 / 174"');
+  });
+
+  it('caps the token quoted in the message', () => {
+    const long = '1,234,567,890,123,456,789 / 9,876,543,210,987,654,321';
+    const [f] = rules(deck([[text('t', frame(200, 200, 260, 400), long)]]), 'token-wrap');
+    expect(f.message).not.toContain(long);
+    expect(f.message).toContain('…');
   });
 });
 
@@ -484,6 +523,22 @@ describe('inset-inconsistent', () => {
     expect(rules(top, 'inset-inconsistent').map((f) => f.elementId)).toEqual(['b']);
     const mid = deck([[own('a', 100, 24, 'middle'), own('b', 600, 2, 'middle'), own('c', 1100, 24, 'middle')]]);
     expect(rules(mid, 'inset-inconsistent')).toEqual([]);
+  });
+
+  it('skips a card whose own text is blank', () => {
+    const own = (id: string, x: number, body: string) =>
+      ({
+        id,
+        type: 'shape',
+        frame: frame(x, 300, 400, 300),
+        data: {
+          kind: 'rect',
+          fill,
+          text: { blocks: [para(body)], verticalAnchor: 'top', inset: { left: 24, top: 24, right: 24, bottom: 24 } },
+        },
+      }) as unknown as Element;
+    const d = deck([[own('a', 100, 'Card a'), own('b', 600, '   '), own('c', 1100, 'Card c')]]);
+    expect(rules(d, 'inset-inconsistent')).toEqual([]);
   });
 });
 

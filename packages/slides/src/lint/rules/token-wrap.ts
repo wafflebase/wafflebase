@@ -10,7 +10,10 @@
  * - a ratio of two numbers — `58 / 174`;
  * - a word that carries a digit — `1,234`, `24%`, `87건`, `$4.2M`,
  *   `v0.7.26` — broken mid-word, which the layout does when the word is
- *   wider than the line or at a style change inside it.
+ *   wider than the line or at a style change inside it. Only a short word
+ *   (≤ 16 characters, no Han or kana) counts: the layout breaks only at
+ *   spaces, so a long URL or an unspaced Chinese/Japanese sentence is one
+ *   "word" whose wrap is unavoidable.
  *
  * Found building a real deck: "(58 / 174)" wrapped between "(58 /" and
  * "174)". `warning`: the fix (widen the box, shorten the line, or keep the
@@ -34,6 +37,12 @@ const BRACKETED = [
   new RegExp(`\\[[^()\\[\\]\\n]{1,${MAX_BRACKET_CONTENT}}\\]`, 'g'),
 ];
 const RATIO = /\d[\d.,]*[ \t]*\/[ \t]*\d[\d.,]*/g;
+/** Longest whitespace-free word still read as one token. */
+const MAX_DIGIT_WORD = 16;
+/** Han and kana: scripts written without spaces between words. */
+const UNSPACED_SCRIPT = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
+/** Longest token quoted back in a finding message. */
+const MAX_QUOTE = 40;
 
 type Span = { start: number; end: number };
 
@@ -69,17 +78,26 @@ function wordAround(text: string, at: number): Span | undefined {
   return { start, end };
 }
 
+/** A short digit-bearing word in a spaced script — `1,234`, `87건`, `v0.7.26`. */
+function isDigitWord(word: string): boolean {
+  return word.length <= MAX_DIGIT_WORD && /\d/.test(word) && !UNSPACED_SCRIPT.test(word);
+}
+
 /** The longest token a line break at `at` splits, if any. */
 function splitToken(text: string, spans: Span[], at: number): Span | undefined {
   let best: Span | undefined;
   const word = wordAround(text, at);
-  const candidates = word && /\d/.test(text.slice(word.start, word.end)) ? [...spans, word] : spans;
+  const candidates = word && isDigitWord(text.slice(word.start, word.end)) ? [...spans, word] : spans;
   for (const s of candidates) {
     if (s.start < at && at < s.end && (!best || s.end - s.start > best.end - best.start)) {
       best = s;
     }
   }
   return best;
+}
+
+function quote(s: string): string {
+  return s.length > MAX_QUOTE ? `${s.slice(0, MAX_QUOTE - 1)}…` : s;
 }
 
 export function checkTokenWrap(
@@ -119,7 +137,7 @@ export function checkTokenWrap(
       slideId: slide.id,
       slideIndex,
       elementId: p.el.id,
-      message: `line break splits "${hit.token}" into "${hit.before}" / "${hit.after}"; widen the box or keep it on one line`,
+      message: `line break splits "${quote(hit.token)}" into "${quote(hit.before)}" / "${quote(hit.after)}"; widen the box or keep it on one line`,
     });
   }
   return findings;

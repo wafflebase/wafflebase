@@ -24,3 +24,18 @@ Design: [slides-lint.md](../../design/slides/slides-lint.md).
 - [x] Docs: deck-author.md rules table (+ plugin mirror via
       `build:plugin`), slides-lint.md, design README row.
 - [x] `pnpm verify:fast` green.
+
+## Review fixes (maintainer)
+
+From the review panel on #1128:
+
+- [x] `token-wrap`: a digit-bearing word counts only when ≤ 16 characters
+      with no Han or kana, so unspaced CJK sentences and long URLs no
+      longer warn; quoted tokens capped at 40 characters.
+- [x] `inset-inconsistent`: skip text with no measurable ink (blank or
+      rotated) instead of measuring the frame as a 0 inset.
+- [x] Test that the default rule set runs the three new rules; tests for
+      CJK/URL, `[...]`, bare ratio, the message cap and a blank card.
+- [x] Barrel comments in `index.ts` / `node.ts` list all nine rules.
+- [x] Seed gate unchanged: the catalogue stays clean with the new rules.
+

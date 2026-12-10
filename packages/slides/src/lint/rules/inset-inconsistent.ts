@@ -18,6 +18,8 @@
  *   bottom-anchored text moves with its amount, by design;
  * - the left inset only when every text paragraph is left-aligned
  *   (or justified) — centered text moves with its width.
+ * Text with no visible glyphs or a rotated frame has no measurable ink
+ * (`inkBox` would fall back to the frame, an inset of 0) and is skipped.
  *
  * `info`: whether uneven padding is wrong is a judgment for a human.
  */
@@ -62,16 +64,27 @@ function leftAligned(el: Element): boolean {
   });
 }
 
+/** The painted text's world box, or undefined when it has no measurable ink. */
+function measuredInk(p: PlacedElement, ctx: DeckContext): Box | undefined {
+  const blocks = textTarget(p.el)?.body.blocks ?? [];
+  if (blocks.every((b) => b.inlines.every((i) => i.text.trim() === ''))) return undefined;
+  if (p.world.rotation) return undefined;
+  const tl = layoutText(p.el, ctx);
+  return tl?.ink ? inkBox(p, tl) : undefined;
+}
+
 function collectCards(placed: PlacedElement[], ctx: DeckContext): Card[] {
   const texts = placed
     .filter((p) => hasText(p.el))
-    .map((p) => ({ p, ink: inkBox(p, layoutText(p.el, ctx)) }));
+    .map((p) => ({ p, ink: measuredInk(p, ctx) }))
+    .filter((t): t is { p: PlacedElement; ink: Box } => !!t.ink);
   const cards: Card[] = [];
   for (const p of placed) {
     if (p.el.type !== 'shape' && p.el.type !== 'text') continue;
     if (!paintsBox(p.el) || p.world.rotation) continue;
     if (hasText(p.el)) {
-      const ink = texts.find((t) => t.p === p)!.ink;
+      const ink = texts.find((t) => t.p === p)?.ink;
+      if (!ink) continue;
       cards.push({
         id: p.el.id,
         box: p.box,
