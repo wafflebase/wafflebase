@@ -63,6 +63,12 @@ import { Button } from "@/components/ui/button";
 import { Download } from "lucide-react";
 import { DocsFormattingToolbar } from "@/app/docs/docs-formatting-toolbar";
 import { shareTokenImageUploader } from "@/app/docs/image-insert";
+import {
+  DOCS_FIT_LABEL,
+  createDocsZoomController,
+  isPhoneViewport,
+} from "@/app/docs/docs-zoom";
+import { ZoomControl, usePersistedZoom } from "@/app/shared/zoom";
 import { setImageUrlResolver as setDocsImageUrlResolver } from "@wafflebase/docs";
 import type { SlidesEditor, Theme } from "@wafflebase/slides";
 import { setImageUrlResolver as setSlidesImageUrlResolver } from "@wafflebase/slides";
@@ -381,6 +387,9 @@ function SharedDocsLayout({
   const readOnly = resolved.role === "viewer";
   const [editor, setEditor] = useState<EditorAPI | null>(null);
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(false);
+  // A share-link visitor's zoom is remembered under the token.
+  const [zoom] = useState(() => createDocsZoomController(isPhoneViewport()));
+  usePersistedZoom(zoom, { docType: "doc", docId: token });
 
   // An anonymous visitor has no session, so the default (owner) uploader's
   // `POST /images` is a 401 — and `fetchWithAuth` reads that 401 as an expired
@@ -400,6 +409,8 @@ function SharedDocsLayout({
           <SharedHeaderStatus readOnly={readOnly} />
         </div>
         <div className="flex items-center gap-2">
+          {/* A viewer has no formatting toolbar to carry the dropdown. */}
+          {readOnly && <ZoomControl controller={zoom} fitLabel={DOCS_FIT_LABEL} />}
           <button
             type="button"
             className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-sm hover:bg-muted ${
@@ -416,11 +427,12 @@ function SharedDocsLayout({
       </header>
       <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
         {!readOnly && (
-          <DocsFormattingToolbar editor={editor} uploadImage={uploadImage} />
+          <DocsFormattingToolbar editor={editor} uploadImage={uploadImage} zoom={zoom} />
         )}
         <DocsView
           onEditorReady={setEditor}
           readOnly={readOnly}
+          zoom={zoom}
           commentsPanelOpen={commentsPanelOpen}
           onCommentsPanelOpenChange={setCommentsPanelOpen}
           uploadImage={uploadImage}

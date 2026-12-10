@@ -37,9 +37,12 @@ Snapshot: `packages/frontend/.impeccable/critique/2026-12-10T18-07-54Z__src-app-
 - [ ] **Sheets**: toolbar control, shortcuts, anchored wheel, anchored phone
       pinch, cell editor + overlays follow zoom, zoom event, persistence,
       readout (F1, F2, F6, F8, P-5)
-- [ ] **Docs**: user zoom vs Fit width, desktop opens at 100%, rulers scale,
+- [x] **Docs**: user zoom vs Fit width, desktop opens at 100%, rulers scale,
       overlays follow, phone pinch, persistence, readout, slides text-box
-      regression (F5, F12, F14, P-2)
+      regression (F5, F12, F14, P-2) — engine `setZoom` / `getZoom` /
+      `getFitScale` / `onFitScaleChange` / `setFitHidesRulers`;
+      `app/docs/docs-zoom.ts` binds the kit; owner route, share link and
+      hunt harness wired. Slides suite green (text-box scale unchanged)
 - [ ] **Slides**: desktop shortcuts / wheel / gesture, coarse two-finger
       pinch + pan, Fit chip, mobile view pinch + menu entry, share-link
       persistence (F2, F4, F14)

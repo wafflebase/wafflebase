@@ -46,6 +46,13 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { lazyWithRetry } from "@/lib/lazy-with-retry";
 
 import { DocsFormattingToolbar } from "@/app/docs/docs-formatting-toolbar";
+import {
+  DOCS_FIT_LABEL,
+  createDocsZoomController,
+  isPhoneViewport,
+  useDocsZoom,
+} from "@/app/docs/docs-zoom";
+import { ZoomToast, useZoomShortcuts } from "@/app/shared/zoom";
 import { FormattingToolbar } from "@/components/formatting-toolbar";
 
 import type { Element, MemSlidesStore, SlidesDocument, SlidesEditor } from "@wafflebase/slides";
@@ -421,6 +428,14 @@ export default function HuntHarnessPage() {
   // the slides' by resizing the pinned host.
   const [boardZoom, setBoardZoom] = useState<ZoomController | null>(null);
   const [slidesZoom, setSlidesZoom] = useState<ZoomController | null>(null);
+  // The doc surface binds its zoom the way `DocsView` does: one controller,
+  // the editor container as the zoom surface.
+  const [docZoom] = useState(() => createDocsZoomController(isPhoneViewport()));
+  const [docSurface, setDocSurface] = useState<HTMLElement | null>(null);
+  useDocsZoom(surface === "doc" ? editor : null, docZoom, docSurface, {
+    phone: isPhoneViewport(),
+  });
+  useZoomShortcuts(surface === "doc" ? docZoom : null);
   // REAL STATE, NOT NO-OPS. `BoardToolbarProps` requires these and says why: the grid dropdown
   // is fully controlled, so "a consumer that omitted these would render a menu that shows a
   // selected mode and silently ignores every click". That is exactly the shape that produced a
@@ -514,6 +529,9 @@ export default function HuntHarnessPage() {
           docEditor = initializeDocs(container, store, "light", /* readOnly */ false);
           if (disposed) return disposeMounted();
           controller.setDoc({ editor: docEditor, host: container });
+          container.dataset.zoomSurface = "";
+          container.style.touchAction = "pan-x pan-y";
+          setDocSurface(container);
           setEditor(docEditor);
         } else if (surface === "board") {
           const S: SlidesModule = await import("@wafflebase/slides");
@@ -782,6 +800,7 @@ export default function HuntHarnessPage() {
     return () => {
       disposed = true;
       setEditor(null);
+      setDocSurface(null);
       setSheet(null);
       setSlides(null);
       setSlidesStore(null);
@@ -815,7 +834,7 @@ export default function HuntHarnessPage() {
 
       {surface === "doc" && (
         <div className="border-b bg-background" data-testid="hunt-harness-toolbar">
-          <DocsFormattingToolbar editor={editor} />
+          <DocsFormattingToolbar editor={editor} zoom={docZoom} />
         </div>
       )}
 
@@ -894,6 +913,7 @@ export default function HuntHarnessPage() {
 
       <section className="relative min-h-0 flex-1 overflow-hidden bg-white">
         <div className="h-full w-full" data-testid="hunt-harness-host" ref={hostRef} />
+        {surface === "doc" && <ZoomToast controller={docZoom} fitLabel={DOCS_FIT_LABEL} />}
         {/* The board's insert tools float over the canvas, as in `BoardView`. Its optional
             callbacks are omitted like the toolbar's: `Sticky note` is inert and `Insert
             image` disabled, and the rubric names both. */}
