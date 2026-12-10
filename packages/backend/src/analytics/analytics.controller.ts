@@ -103,8 +103,12 @@ function validateEvents(
     if (
       !VIEW_EVENT_TYPES.includes(e.eventType as ViewEventInput['eventType'])
     ) {
+      // Interpolate only a string: String() of a client object such as
+      // `{ toString: null }` throws a TypeError, a 500 instead of this 400.
       throw new BadRequestException(
-        `invalid event type: ${String(e.eventType)}`,
+        typeof e.eventType === 'string'
+          ? `invalid event type: ${e.eventType.slice(0, 32)}`
+          : 'invalid event type',
       );
     }
     if (typeof e.sessionId !== 'string' || !e.sessionId) {
@@ -393,9 +397,15 @@ export class AnalyticsController {
     @Query('to') to: string | undefined,
   ): Promise<WorkspaceAnalytics> {
     const userId = Number((req as unknown as { user: { id: number } }).user.id);
-    // Gate on plain workspace membership (any member sees workspace analytics).
+    // Gate on plain workspace membership (any member sees workspace
+    // analytics). A non-member gets the 404 an unknown workspace gets, like
+    // the other Analytics tabs (workspace-insights.controller.ts).
     const workspaceId = await this.workspace.resolveId(workspaceIdOrSlug);
-    const member = await this.workspace.assertMember(workspaceId, userId);
+    const member = await this.prisma.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId } },
+      select: { role: true },
+    });
+    if (!member) throw new NotFoundException('Workspace not found');
 
     // Postgres owns the doc set + titles; StarRocks only knows document_id.
     // Trashed documents drop out of the ranking with the rest of the

@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { setRecordViews } from "@/api/analytics";
+import { isAuthExpiredError } from "@/api/auth";
 import { userFacingError } from "@/api/http-error";
 import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu";
 import { RECORD_VIEWS_KEY, useRecordViews } from "@/hooks/use-record-views";
@@ -14,6 +15,11 @@ import { RECORD_VIEWS_KEY, useRecordViews } from "@/hooks/use-record-views";
  * nothing and share-link views are recorded anonymously. The check flips
  * at once and flips back if the server refuses. Nothing shows against a
  * backend without it.
+ *
+ * Only turning it off is applied to the shared setting before the server
+ * answers, so the member tracker (which reads it) stops at once. Turning it
+ * on waits for the server: an opt-in the server never confirmed must not
+ * start recording.
  */
 export function RecordViewsMenuItem() {
   const queryClient = useQueryClient();
@@ -21,6 +27,7 @@ export function RecordViewsMenuItem() {
   const toggle = useMutation({
     mutationFn: (next: boolean) => setRecordViews(next),
     onMutate: async (next) => {
+      if (next) return { optimistic: false, previous: undefined };
       // An in-flight read of the setting must not land on top of the
       // optimistic value.
       await queryClient.cancelQueries({ queryKey: RECORD_VIEWS_KEY });
@@ -28,20 +35,26 @@ export function RecordViewsMenuItem() {
         RECORD_VIEWS_KEY,
       );
       queryClient.setQueryData(RECORD_VIEWS_KEY, next);
-      return { previous };
+      return { optimistic: true, previous };
     },
     onSuccess: (next) => {
       queryClient.setQueryData(RECORD_VIEWS_KEY, next);
     },
     onError: (err, _next, context) => {
-      queryClient.setQueryData(RECORD_VIEWS_KEY, context?.previous);
+      if (context?.optimistic) {
+        queryClient.setQueryData(RECORD_VIEWS_KEY, context.previous);
+      }
+      // The session ended: the sign-in redirect says so, not a toast.
+      if (isAuthExpiredError(err)) return;
       toast.error(userFacingError(err, "Couldn't change your setting."));
     },
   });
   if (record === undefined || record === null) return null;
   return (
     <DropdownMenuCheckboxItem
-      checked={record}
+      // The pending value, so turning it on shows at once even though the
+      // shared setting waits for the server.
+      checked={toggle.isPending ? toggle.variables : record}
       onSelect={(e) => {
         // The menu stays open to show the check change.
         e.preventDefault();

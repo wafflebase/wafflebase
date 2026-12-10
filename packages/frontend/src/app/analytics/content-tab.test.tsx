@@ -171,6 +171,23 @@ describe("ContentTab", () => {
     await waitFor(() => expect(getWorkspaceContent).toHaveBeenCalledTimes(2));
     expect(screen.getByRole("combobox", { name: "Date range" })).toBeTruthy();
     expect(screen.getByText("Old minutes")).toBeTruthy();
+    // The old range's numbers are marked as being replaced, the picker not.
+    const region = screen.getByText("Old minutes").closest("[aria-busy]");
+    expect(region?.getAttribute("aria-busy")).toBe("true");
+    expect(region?.className).toContain("opacity-60");
+    expect(
+      screen
+        .getByRole("combobox", { name: "Date range" })
+        .closest("[aria-busy]"),
+    ).toBeNull();
+  });
+
+  it("is not marked busy once its range has loaded", async () => {
+    renderTab();
+    await screen.findByText("Old minutes");
+    const region = screen.getByText("Old minutes").closest("[aria-busy]");
+    expect(region?.getAttribute("aria-busy")).toBe("false");
+    expect(region?.className).not.toContain("opacity-60");
   });
 
   it("offers a retry when the first load fails", async () => {

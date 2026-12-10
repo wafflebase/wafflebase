@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import type { DocumentType } from "@/types/documents";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { getDocumentPath } from "@/app/documents/document-list-utils";
 import { typeMeta } from "@/app/documents/document-type-meta";
 import { DateRangePicker } from "./date-range";
@@ -9,8 +11,8 @@ import type { RangePreset } from "./presets";
 
 /*
  * Pieces the workspace Analytics tabs share: a section heading, the dashed
- * "nothing here" note the dashboards already use, and a document's title
- * link.
+ * "nothing here" note the dashboards already use, a document's title link,
+ * and the notes for data that is being replaced or failed to refresh.
  */
 
 /** A titled block of a tab, with an optional muted line under the title. */
@@ -65,6 +67,60 @@ export function EmptyNote({ children }: { children: ReactNode }) {
     <p className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
       {children}
     </p>
+  );
+}
+
+/**
+ * The data a range picker filters. While the newly picked range loads, the
+ * previous range's numbers stay on screen (`keepPreviousData`); they are
+ * dimmed and marked busy so nobody reads them as the new range's.
+ */
+export function RangeData({
+  pending,
+  children,
+}: {
+  pending: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      aria-busy={pending}
+      className={cn("space-y-6 transition-opacity", pending && "opacity-60")}
+    >
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A background refresh failed but earlier data is on screen: keep it, say
+ * so, and offer a retry. Goes away on the next successful fetch.
+ */
+export function RefreshFailedNote({
+  onRetry,
+  isRetrying,
+  children = "Couldn't refresh. Showing the last loaded data.",
+}: {
+  onRetry: () => void;
+  isRetrying: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground"
+    >
+      <span>{children}</span>
+      <Button
+        variant="link"
+        size="sm"
+        className="h-auto p-0 text-xs"
+        onClick={onRetry}
+        disabled={isRetrying}
+      >
+        {isRetrying ? "Trying again…" : "Try again"}
+      </Button>
+    </div>
   );
 }
 

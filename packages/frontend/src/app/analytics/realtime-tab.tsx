@@ -21,7 +21,13 @@ import {
 import { formatRelativeTime } from "@/app/documents/document-list-utils";
 import type { Folder } from "@/types/documents";
 import { folderLabel } from "./folder-label";
-import { DocumentLink, EmptyNote, ListNote, Section } from "./insight-parts";
+import {
+  DocumentLink,
+  EmptyNote,
+  ListNote,
+  RefreshFailedNote,
+  Section,
+} from "./insight-parts";
 import { Stat } from "./stat";
 
 /** How often the tab re-reads while it is on screen. */
@@ -86,7 +92,9 @@ export function RealtimeTab({ workspaceId }: { workspaceId: string }) {
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <Stat label="Online now" value={data.othersOnline} />
         <Stat label="In a document" value={inDocument} />
-        <Stat label="Online, not in a document" value={data.othersElsewhere} />
+        {/* Also counts people on another workspace's document and people
+            hiding which document they are in. */}
+        <Stat label="Elsewhere or hidden" value={data.othersElsewhere} />
         {data.shareViewersNow !== null && (
           <Stat label="Share link viewers" value={data.shareViewersNow} />
         )}
@@ -94,7 +102,9 @@ export function RealtimeTab({ workspaceId }: { workspaceId: string }) {
 
       <Section title="In documents now">
         {data.documents.length === 0 ? (
-          <EmptyNote>No one else has a document open right now.</EmptyNote>
+          <EmptyNote>
+            No one has a document in this workspace open right now.
+          </EmptyNote>
         ) : (
           <ul className="divide-y rounded-md border">
             {data.documents.map((doc) => (
@@ -140,10 +150,13 @@ export function RealtimeTab({ workspaceId }: { workspaceId: string }) {
       <div className="space-y-1 text-xs text-muted-foreground">
         <p>Updates every 20 seconds. You are not counted.</p>
         {error && (
-          <p role="status">
+          <RefreshFailedNote
+            onRetry={() => void refetch()}
+            isRetrying={isFetching}
+          >
             Couldn't refresh. Showing data from{" "}
             {formatRelativeTime(data.generatedAt)}.
-          </p>
+          </RefreshFailedNote>
         )}
       </div>
     </div>

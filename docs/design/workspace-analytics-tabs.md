@@ -60,8 +60,10 @@ do, unless the member turned "Record my document views" off.
   pseudonym — `m:` + the first 32 hex chars of
   HMAC-SHA256(key, `analytics-member:<userId>`), where key is
   `ANALYTICS_PSEUDONYM_KEY` or, unset, `JWT_SECRET` — stable per person so
-  unique viewers count people, but not reversible or recomputable without
-  the server's secret. Rotating the key starts every member over as a new
+  unique viewers count people. It is not reversible, and cannot be
+  recomputed without the server's secret — but it is deterministic per
+  (user id, key): whoever holds the current key can recompute a member's
+  pseudonym from their user id and find every member row of theirs. Rotating the key starts every member over as a new
   unique viewer. No endpoint returns per-user view data. With neither key
   set, or a key under 32 characters (user ids are a small, guessable
   space), no member event is recorded.
@@ -76,9 +78,11 @@ do, unless the member turned "Record my document views" off.
   has not opted out is stored with their `user_id`.
 - **No retention yet.** `view_events` has no retention policy or
   per-account scrub; rows persist (pre-existing, see
-  `share-link-analytics.md`). Member rows carry no user id, so there is
-  nothing of theirs for an account deletion to find; share-link rows with
-  a `user_id` are not removed on account deletion.
+  `share-link-analytics.md`). Member rows carry no user id, but they are
+  findable: with the current key, a deleted account's pseudonym can be
+  recomputed from its user id. Nothing scrubs them today — neither member
+  rows (by pseudonym) nor share-link rows (by `user_id`) are removed on
+  account deletion.
 - **No identity link on the wire.** The member beacon sends no
   `visitorId`, so the browser's anonymous share-link visitor id is never
   sent alongside the signed-in session.
@@ -89,8 +93,8 @@ do, unless the member turned "Record my document views" off.
   `userId`. Share-link viewers appear only as a count.
 - **Sharing tab is owner-only.** It lists link creators; non-owners get
   404 and the tab is hidden.
-- **Gating.** Every new read endpoint is JWT + workspace membership; a
-  non-member gets 404 (`.claude/rules/backend.md`).
+- **Gating.** Every read endpoint, Overview's included, is JWT + workspace
+  membership; a non-member gets 404 (`.claude/rules/backend.md`).
 
 ### API
 
@@ -149,6 +153,8 @@ byDocType: { key: string; views: number }[];   // both sources
 
 `DocumentAnalytics` gains `memberViews` and `memberUniqueViewers`;
 `byShareLink` excludes `share_link_id = ''`.
+
+A non-member now gets 404 here too (it was 403), like the new routes.
 
 #### Realtime
 

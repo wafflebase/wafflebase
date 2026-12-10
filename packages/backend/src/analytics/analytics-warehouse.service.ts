@@ -53,6 +53,11 @@ function dateTime(d: Date): string {
   return d.toISOString().slice(0, 19).replace('T', ' ');
 }
 
+/** mysql2's per-query timeout for the Realtime live count, and the deadline
+ * for the whole call (pool acquisition included) a little past it. */
+const LIVE_QUERY_TIMEOUT_MS = 2000;
+const LIVE_CALL_DEADLINE_MS = 2500;
+
 /** A member's editor open carries no share link; a share-link open always
  * does. This one predicate is the source split everywhere. */
 const MEMBER = "share_link_id = ''";
@@ -295,25 +300,44 @@ export class AnalyticsWarehouseService implements OnModuleDestroy {
   }
 
   /** Share-link viewers on these documents right now; `null` when there is
-   * no warehouse to ask (the Realtime tab then hides the number). */
+   * no warehouse to ask, or it does not answer in time (the Realtime tab then
+   * hides the number). Bounded twice: the query itself carries a server-side
+   * timeout, and the whole call — pool acquisition included — races a timer,
+   * so a StarRocks that stops answering cannot stall the Realtime response. */
   async getLiveShareViewers(
     documentIds: string[],
     sinceSeconds = 120,
   ): Promise<number | null> {
     if (!this.pool) return null;
     if (documentIds.length === 0) return 0;
-    try {
-      return await this.count(
-        this.buildLiveShareViewersQuery(documentIds, sinceSeconds, new Date()),
-      );
-    } catch (err) {
+    const query = this.count(
+      this.buildLiveShareViewersQuery(documentIds, sinceSeconds, new Date()),
+      LIVE_QUERY_TIMEOUT_MS,
+    ).catch((err: unknown) => {
       this.logger.error(`live share viewers query failed: ${String(err)}`);
       return null;
+    });
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        this.logger.warn(
+          `live share viewers query timed out after ${LIVE_CALL_DEADLINE_MS}ms`,
+        );
+        resolve(null);
+      }, LIVE_CALL_DEADLINE_MS);
+    });
+    try {
+      return await Promise.race([query, deadline]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
-  private async count(query: string): Promise<number> {
-    const [rows] = await this.pool!.query(query);
+  private async count(query: string, timeout?: number): Promise<number> {
+    const [rows] =
+      timeout === undefined
+        ? await this.pool!.query(query)
+        : await this.pool!.query({ sql: query, timeout });
     const r = (rows as Array<{ c: number | null }>)[0];
     return r && r.c != null ? Number(r.c) : 0;
   }

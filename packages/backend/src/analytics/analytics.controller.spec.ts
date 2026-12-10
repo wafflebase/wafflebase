@@ -442,16 +442,18 @@ describe('AnalyticsController workspaceDashboard', () => {
       ]),
     );
     // d1 is authored by the caller (7), d2 by someone else.
-    const prisma = { document: { findMany } } as unknown as PrismaService;
+    const prisma = {
+      document: { findMany },
+      workspaceMember: {
+        findUnique: () =>
+          Promise.resolve(
+            opts.isMember ? { role: opts.role ?? 'member' } : null,
+          ),
+      },
+    } as unknown as PrismaService;
     lastFindMany = findMany;
     const workspace = {
       resolveId: (idOrSlug: string) => Promise.resolve(idOrSlug),
-      assertMember: () => {
-        if (!opts.isMember) {
-          throw new ForbiddenException('Not a member of this workspace');
-        }
-        return Promise.resolve({ role: opts.role ?? 'member' });
-      },
     } as unknown as WorkspaceService;
     const controller = new AnalyticsController(
       {} as AnalyticsProducerService,
@@ -471,12 +473,15 @@ describe('AnalyticsController workspaceDashboard', () => {
     expect(res.byDocument[0].title).toBe('Budget');
   });
 
-  it('forbids a non-member', async () => {
+  // A workspace the caller may not see answers 404, not 403, like the
+  // Realtime/Content/Sharing tabs: a 403 would confirm it exists.
+  it('answers a non-member 404, not 403', async () => {
     const c = setup({ isMember: false });
     const req = { user: { id: 7 } } as never;
     await expect(
       c.workspaceDashboard('ws-1', req, undefined, undefined),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(lastFindMany).not.toHaveBeenCalled();
   });
 
   // The ranking is member-gated but the per-document dashboard it links into
@@ -682,6 +687,14 @@ describe('AnalyticsController member ingest', () => {
     [
       'an unknown event type',
       { documentId: 'doc-1', events: [{ sessionId: 's', eventType: 'evil' }] },
+    ],
+    [
+      // String() of this object throws a TypeError (a 500) if interpolated.
+      'an event type with no usable toString',
+      {
+        documentId: 'doc-1',
+        events: [{ sessionId: 's', eventType: { toString: null } }],
+      },
     ],
     [
       'a missing sessionId',

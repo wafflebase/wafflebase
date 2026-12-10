@@ -11,7 +11,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
 import WorkspaceAnalytics from "@/app/workspaces/workspace-analytics";
+import { OverviewTab } from "@/app/analytics/overview-tab";
 import { fetchMe } from "@/api/auth";
+import { HttpError } from "@/api/http-error";
 import {
   fetchWorkspace,
   fetchWorkspaces,
@@ -154,14 +156,20 @@ function renderPage(
     overview = OVERVIEW,
     realtime = REALTIME,
     failing = [],
+    overviewError,
   }: {
     myRole?: string;
     overview?: WorkspaceAnalyticsData;
+    overviewError?: Error;
     realtime?: WorkspaceRealtime;
     failing?: ("workspaces" | "me")[];
   } = {},
 ) {
-  vi.mocked(getWorkspaceAnalytics).mockResolvedValue(overview);
+  if (overviewError) {
+    vi.mocked(getWorkspaceAnalytics).mockRejectedValue(overviewError);
+  } else {
+    vi.mocked(getWorkspaceAnalytics).mockResolvedValue(overview);
+  }
   vi.mocked(fetchWorkspaces).mockResolvedValue([
     { id: "ws-1", name: "Acme", slug: "acme", createdAt: "2026-01-01" },
   ]);
@@ -357,6 +365,86 @@ describe("WorkspaceAnalytics Overview", () => {
     expect(await screen.findByText("All documents")).toBeTruthy();
     expect(screen.queryByText(/aren't set up on this server/)).toBeNull();
   });
+
+  it("keeps the last data with a retry when a refresh fails", async () => {
+    const user = userEvent.setup();
+    const { client } = renderPage();
+    await screen.findByText("Mine");
+
+    vi.mocked(getWorkspaceAnalytics).mockRejectedValue(new Error("down"));
+    await act(async () => {
+      await client.refetchQueries({
+        queryKey: ["workspaces", "acme", "analytics"],
+      });
+    });
+
+    expect(
+      await screen.findByText(
+        "Couldn't refresh. Showing the last loaded data.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("Mine")).toBeTruthy();
+    expect(screen.queryByText("Couldn't load view analytics.")).toBeNull();
+
+    // A successful retry clears the note.
+    vi.mocked(getWorkspaceAnalytics).mockResolvedValue(OVERVIEW);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Couldn't refresh. Showing the last loaded data."),
+      ).toBeNull(),
+    );
+    expect(screen.getByText("Mine")).toBeTruthy();
+  });
+
+  it("marks the old range busy while a new range loads", async () => {
+    vi.mocked(getWorkspaceAnalytics).mockResolvedValue(OVERVIEW);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const tree = (preset: "30" | "90") => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <OverviewTab
+            workspaceParam="acme"
+            preset={preset}
+            onPresetChange={() => {}}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const view = render(tree("30"));
+    await screen.findByText("Mine");
+    const busy = () =>
+      screen
+        .getByText("Mine")
+        .closest("[aria-busy]")
+        ?.getAttribute("aria-busy");
+    expect(busy()).toBe("false");
+
+    // The next range never answers, so the previous one stays on screen.
+    vi.mocked(getWorkspaceAnalytics).mockReturnValue(new Promise(() => {}));
+    view.rerender(tree("90"));
+
+    await waitFor(() => expect(busy()).toBe("true"));
+    expect(
+      screen
+        .getByRole("combobox", { name: "Date range" })
+        .closest("[aria-busy]"),
+    ).toBeNull();
+  });
+
+  it("says the workspace is gone when Overview answers 404", async () => {
+    renderPage("/w/acme/analytics", {
+      overviewError: new HttpError("Not found", 404),
+    });
+    expect(
+      await screen.findByText(
+        "This workspace doesn't exist, or you no longer have access to it.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
 });
 
 describe("WorkspaceAnalytics Realtime", () => {
@@ -394,6 +482,10 @@ describe("WorkspaceAnalytics Realtime", () => {
     expect(screen.getByText("In a document").previousSibling?.textContent).toBe(
       "4",
     );
+    // People on another workspace's document, or hiding theirs.
+    expect(
+      screen.getByText("Elsewhere or hidden").previousSibling?.textContent,
+    ).toBe("1");
     // No warehouse: no share-viewer tile rather than a zero.
     expect(screen.queryByText("Share link viewers")).toBeNull();
     // The server leaves the viewer out; nothing here adds them back.
@@ -416,7 +508,9 @@ describe("WorkspaceAnalytics Realtime", () => {
       },
     });
     expect(
-      await screen.findByText("No one else has a document open right now."),
+      await screen.findByText(
+        "No one has a document in this workspace open right now.",
+      ),
     ).toBeTruthy();
     expect(
       screen.getByText("Share link viewers").previousSibling?.textContent,

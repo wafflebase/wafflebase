@@ -17,7 +17,13 @@ import {
   formatFullDateTime,
 } from "@/app/documents/document-list-utils";
 import { formatCount } from "./format";
-import { DocumentLink, EmptyNote, ListNote, Section } from "./insight-parts";
+import {
+  DocumentLink,
+  EmptyNote,
+  ListNote,
+  RefreshFailedNote,
+  Section,
+} from "./insight-parts";
 import { Stat } from "./stat";
 
 /** "viewer" → "Viewer links". */
@@ -52,6 +58,13 @@ export function SharingTab({ workspaceId }: { workspaceId: string }) {
 
   return (
     <div className="space-y-6">
+      {error && (
+        <RefreshFailedNote
+          onRetry={() => void refetch()}
+          isRetrying={isFetching}
+        />
+      )}
+
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <Stat label="Share links" value={data.totalLinks} />
         <Stat label="Never expiring" value={data.neverExpiring} />

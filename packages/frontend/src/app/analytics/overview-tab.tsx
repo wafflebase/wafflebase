@@ -18,7 +18,13 @@ import {
 } from "@/components/ui/table";
 import { typeMeta } from "@/app/documents/document-type-meta";
 import { formatCount } from "./format";
-import { EmptyNote, RangeHeader, Section } from "./insight-parts";
+import {
+  EmptyNote,
+  RangeData,
+  RangeHeader,
+  RefreshFailedNote,
+  Section,
+} from "./insight-parts";
 import { rangeForPreset, type RangePreset } from "./presets";
 import { Stat } from "./stat";
 import { SourceTrendChart } from "./views-trend-chart";
@@ -40,7 +46,7 @@ export function OverviewTab({
   preset: RangePreset;
   onPresetChange: (preset: RangePreset) => void;
 }) {
-  const { data, error, refetch, isFetching } = useQuery({
+  const { data, error, refetch, isFetching, isPlaceholderData } = useQuery({
     queryKey: ["workspaces", workspaceParam, "analytics", preset],
     queryFn: () =>
       getWorkspaceAnalytics(workspaceParam, rangeForPreset(preset)),
@@ -82,24 +88,36 @@ export function OverviewTab({
         onPresetChange={onPresetChange}
       />
 
-      <SourceTrendChart data={data.viewsByDayBySource ?? []} />
-
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <Stat label="Total views" value={data.totalViews} />
-        <Stat label="Unique visitors" value={data.uniqueVisitors} />
-        <Stat label="Member views" value={data.bySource?.members?.views ?? 0} />
-        <Stat
-          label="Share link views"
-          value={data.bySource?.shareLinks?.views ?? 0}
+      {error && (
+        <RefreshFailedNote
+          onRetry={() => void refetch()}
+          isRetrying={isFetching}
         />
-      </div>
+      )}
 
-      <MostViewed data={data} workspaceParam={workspaceParam} />
+      <RangeData pending={isPlaceholderData}>
+        <SourceTrendChart data={data.viewsByDayBySource ?? []} />
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <ByDocType rows={data.byDocType ?? []} />
-        <Audience audience={data.audience} />
-      </div>
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+          <Stat label="Total views" value={data.totalViews} />
+          <Stat label="Unique visitors" value={data.uniqueVisitors} />
+          <Stat
+            label="Member views"
+            value={data.bySource?.members?.views ?? 0}
+          />
+          <Stat
+            label="Share link views"
+            value={data.bySource?.shareLinks?.views ?? 0}
+          />
+        </div>
+
+        <MostViewed data={data} workspaceParam={workspaceParam} />
+
+        <div className="grid gap-6 md:grid-cols-2">
+          <ByDocType rows={data.byDocType ?? []} />
+          <Audience audience={data.audience} />
+        </div>
+      </RangeData>
     </div>
   );
 }

@@ -946,9 +946,9 @@ manager-gated (workspace owner or document author); it queries the
 StarRocks warehouse and returns `enabled: false` with empty metrics when
 `WAFFLEBASE_STARROCKS_DSN` is unset.
 
-`GET /workspaces/:workspaceId/analytics` is workspace-member-gated and
-aggregates views across the workspace's documents (totals + per-document
-ranking), reusing the same StarRocks warehouse.
+`GET /workspaces/:workspaceId/analytics` (the Overview tab) is
+workspace-member-gated and aggregates views across the workspace's documents
+(totals + per-document ranking), reusing the same StarRocks warehouse.
 
 | Method | Route | Auth | Description |
 |--------|-------|------|-------------|
@@ -957,15 +957,17 @@ ranking), reusing the same StarRocks warehouse.
 | `GET` | `/workspaces/:wid/analytics` | JWT (member) | Workspace-aggregate analytics: totals, members vs share links, audience, by type, per-document ranking (`?from=&to=`) |
 | `POST` | `/internal/analytics/member-view-events` | JWT | Ingest a signed-in member's editor view events (`{ documentId, events }`); stored under a keyed pseudonym, dropped when the member opted out |
 | `GET` / `PUT` | `/analytics/record-views` | JWT | Read / set the caller's "Record my document views" setting (`{ recordViews }`) |
-| `GET` | `/workspaces/:wid/analytics/realtime` | JWT (member) | Who is in which document now, edited in the last 30 min, live share viewers (Postgres; no warehouse needed) |
+| `GET` | `/workspaces/:wid/analytics/realtime` | JWT (member) | Who is in which document now, edited in the last 30 min, live share viewers (Postgres; no warehouse needed — only `shareViewersNow` reads the warehouse, and is `null` without one or when it does not answer within ~2.5 s) |
 | `GET` | `/workspaces/:wid/analytics/content` | JWT (member) | Document counts, by type, created/edited in range, stale, most discussed in chat (`?from=&to=`) |
 | `GET` | `/workspaces/:wid/analytics/sharing` | JWT (owner) | Live share links: totals, by role, never/soon expiring, newest 100 |
 
 Member view pseudonyms are keyed by `ANALYTICS_PSEUDONYM_KEY`, falling back to
 `JWT_SECRET`; with neither, or a key under 32 characters, member views are
 not recorded. Rotating the key
-counts every member as a new unique viewer from then on. Non-members get 404
-on the workspace analytics routes. See
+counts every member as a new unique viewer from then on. Every workspace
+analytics route — Overview (`/workspaces/:wid/analytics`) included — answers
+404, not 403, to a non-member, and Sharing answers the same 404 to a member
+who is not the owner. See
 [workspace-analytics-tabs.md](../../docs/design/workspace-analytics-tabs.md).
 
 #### Local smoke test

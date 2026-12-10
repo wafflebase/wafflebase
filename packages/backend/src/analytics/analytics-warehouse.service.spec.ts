@@ -322,4 +322,31 @@ describe('AnalyticsWarehouseService', () => {
     };
     await expect(svc.getLiveShareViewers(['d1'])).resolves.toBeNull();
   });
+
+  it('asks for live share viewers with a per-query timeout', async () => {
+    const svc = make(DSN);
+    const query = jest.fn().mockResolvedValue([[{ c: 3 }]]);
+    (svc as unknown as { pool: unknown }).pool = { query };
+    await expect(svc.getLiveShareViewers(['d1'])).resolves.toBe(3);
+    expect(query).toHaveBeenCalledWith(
+      expect.objectContaining({ timeout: 2000 }),
+    );
+  });
+
+  // A StarRocks that stops answering (or a pool that never hands out a
+  // connection) must not stall the Realtime response forever.
+  it('gives up on live share viewers when the warehouse never answers', async () => {
+    jest.useFakeTimers();
+    try {
+      const svc = make(DSN);
+      (svc as unknown as { pool: unknown }).pool = {
+        query: jest.fn(() => new Promise(() => undefined)),
+      };
+      const result = svc.getLiveShareViewers(['d1']);
+      await jest.advanceTimersByTimeAsync(2500);
+      await expect(result).resolves.toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

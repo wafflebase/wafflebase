@@ -15,7 +15,10 @@ export function useRecordViews(enabled = true): boolean | null | undefined {
   const { data } = useQuery({
     queryKey: RECORD_VIEWS_KEY,
     queryFn: fetchRecordViews,
-    staleTime: Infinity,
+    // Bounded, and re-read on focus: another tab (or device) can flip the
+    // setting, and this tab must not keep recording on the old answer.
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
     enabled,
   });
   return data;
