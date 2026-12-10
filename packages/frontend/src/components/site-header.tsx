@@ -262,7 +262,7 @@ export function SiteHeader({
   // committed straight back on blur.
   const [dirty, setDirty] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  // The app's mobile branch (768px), the same one the slides shell and the
+  // The app's mobile branch (640px), the same one the slides shell and the
   // sidebar switch on.
   const isMobile = useIsMobile();
   const [busy, setBusySet] = useState<ReadonlySet<string>>(() => new Set());

@@ -635,6 +635,13 @@ export interface SlidesEditor {
    */
   exitTextEditing(): void;
   /**
+   * Exit text-edit mode, discarding in-flight changes: nothing is written
+   * to the store, not even the final flush `detach()` does for a focused
+   * text box. No-op when not currently editing. For teardowns whose
+   * target is gone or not writable (a replaced root, a read-only remount).
+   */
+  cancelTextEditing(): void;
+  /**
    * Enter interactive crop on an image element. The element must be a
    * top-level `image` on the current slide; no-op otherwise. Rotated
    * images are supported (crop runs in the element's local frame);
@@ -2696,6 +2703,10 @@ class SlidesEditorImpl implements SlidesEditor {
 
   exitTextEditing(): void {
     this.exitEditMode('commit');
+  }
+
+  cancelTextEditing(): void {
+    this.exitEditMode('cancel');
   }
 
   isCropping(): boolean {

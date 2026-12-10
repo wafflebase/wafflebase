@@ -241,6 +241,16 @@ export class Spreadsheet {
   }
 
   /**
+   * `setMobileMode` toggles the phone-only chrome (hidden formula bar and
+   * autofill handle, touch selection handles) on a live engine, so a host
+   * whose viewport crosses the phone breakpoint need not remount. The mobile
+   * edit callback is separate: set or clear it with `setMobileEditCallback`.
+   */
+  public async setMobileMode(mobile: boolean): Promise<void> {
+    await this.worksheet.setMobileMode(mobile);
+  }
+
+  /**
    * `commitExternalEdit` writes a value to the active cell from an
    * external editor (e.g. the mobile edit panel). Re-renders the
    * sheet after committing.

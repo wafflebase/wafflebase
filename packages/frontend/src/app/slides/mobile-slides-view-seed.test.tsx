@@ -43,6 +43,7 @@ vi.mock('@wafflebase/slides', async (importOriginal) => {
       render: noop,
       getCurrentSlideId: () => null,
       getSelection: () => [],
+      isTextEditing: () => false,
       onSelectionChange: off,
       onCurrentSlideChange: off,
       detach: noop,

@@ -14,6 +14,7 @@ Total archived tasks: 725
 |---|---|---|
 | analytics tabs (2026-12-10) | [20261210-analytics-tabs-todo.md](./2026/12/20261210-analytics-tabs-todo.md) | [20261210-analytics-tabs-lessons.md](./2026/12/20261210-analytics-tabs-lessons.md) |
 | docs chat ios (2026-12-10) | [20261210-docs-chat-ios-todo.md](./2026/12/20261210-docs-chat-ios-todo.md) | [20261210-docs-chat-ios-lessons.md](./2026/12/20261210-docs-chat-ios-lessons.md) |
+| duo tablet breakpoint (2026-12-10) | [20261210-duo-tablet-breakpoint-todo.md](./2026/12/20261210-duo-tablet-breakpoint-todo.md) | [20261210-duo-tablet-breakpoint-lessons.md](./2026/12/20261210-duo-tablet-breakpoint-lessons.md) |
 | homepage chat ios (2026-12-10) | [20261210-homepage-chat-ios-todo.md](./2026/12/20261210-homepage-chat-ios-todo.md) | [20261210-homepage-chat-ios-lessons.md](./2026/12/20261210-homepage-chat-ios-lessons.md) |
 | presence document location (2026-12-09) | [20261209-presence-document-location-todo.md](./2026/12/20261209-presence-document-location-todo.md) | [20261209-presence-document-location-lessons.md](./2026/12/20261209-presence-document-location-lessons.md) |
 | ios hangul enter (2026-12-06) | [20261206-ios-hangul-enter-todo.md](./2026/12/20261206-ios-hangul-enter-todo.md) | [20261206-ios-hangul-enter-lessons.md](./2026/12/20261206-ios-hangul-enter-lessons.md) |

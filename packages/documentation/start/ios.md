@@ -76,7 +76,7 @@ The App Store app gets notifications from wafflebase.io only. Connected to a sel
 The layout follows the screen width, as in a browser:
 
 - **iPhone:** you get the phone layout. See [Use Wafflebase on a phone](/start/phone) for where the controls move and which gestures apply.
-- **iPad:** when the screen is 768 points wide or more, such as any iPad in landscape, you get the same layout as on a computer, with the sidebar and full toolbars.
+- **iPad and iPhone Duo:** when the screen is 640 points wide or more, such as any iPad or an unfolded iPhone Duo, you get the same layout as on a computer, with the sidebar and full toolbars.
 
 ![Wafflebase on an iPad in landscape, with the sidebar and the full layout used on a computer](/images/start/ios-ipad-layout.png)
 

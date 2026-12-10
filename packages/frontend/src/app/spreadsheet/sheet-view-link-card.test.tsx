@@ -84,6 +84,8 @@ function makeFakeSheet(): Record<string, unknown> {
     getCellRect: vi.fn(() => ({ left: 100, top: 40, width: 100, height: 60 })),
     holdLinkCardHover: vi.fn(),
     releaseLinkCardHover: vi.fn(),
+    // Async on the engine; the view chains `.catch` onto it.
+    setMobileMode: vi.fn(async () => {}),
   };
   return new Proxy(base, {
     get(target, prop) {

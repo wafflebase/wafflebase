@@ -463,7 +463,7 @@ export function Composer({
           // 16px below `md` so iOS does not zoom the page on focus.
           // The placeholder keeps to one line, cut with an ellipsis, so a
           // narrow column never clips a wrapped second line.
-          className="caret-primary placeholder:text-muted-foreground placeholder:truncate min-h-9 min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-base outline-none disabled:cursor-not-allowed md:text-sm"
+          className="caret-primary placeholder:text-muted-foreground placeholder:truncate min-h-9 min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-base outline-none disabled:cursor-not-allowed md:pointer-fine:text-sm"
         />
         {workspaceId && (
           <>

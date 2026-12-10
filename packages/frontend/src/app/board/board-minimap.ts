@@ -10,6 +10,7 @@ import { palette } from '@wafflebase/core/tokens';
 import {
   sceneBounds, fitScene, miniToWorld, worldToMini, viewportRectInMini, clipToMini, type MiniFit,
 } from './minimap-geometry';
+import { PHONE_MEDIA_QUERY } from '@/lib/breakpoints';
 import { BOARD_OVERLAY_ATTR } from './fit-insets';
 
 const MINI_W = 200;
@@ -76,7 +77,7 @@ export function viewportStrokeColor(theme: 'light' | 'dark'): string {
  */
 export function defaultMinimapVisible(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return true;
-  return !window.matchMedia('(max-width: 767px), (pointer: coarse)').matches;
+  return !window.matchMedia(`${PHONE_MEDIA_QUERY}, (pointer: coarse)`).matches;
 }
 
 const SVG_NS = 'http://www.w3.org/2000/svg';

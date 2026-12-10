@@ -23,6 +23,8 @@ The panel opens on the channel where this document was most recently shared. If 
 
 Opening the chat panel closes comments and version history, and opening either of those closes chat. Click **Open in Chat** to continue on the full Chat page, or the **X** (**Close chat panel**) to close it. On a desktop, the panel reopens the next time you open a document if you left it open.
 
+In a window narrower than 768 pixels, the chat, comments, and version history panels open as a sheet over the bottom half of the screen, one at a time.
+
 ### On a phone
 
 Tap **⋮** (**More**), then **Chat**. The panel opens as a sheet over the bottom half of the screen.
