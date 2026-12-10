@@ -108,16 +108,35 @@ beforeEach(() => {
 });
 
 describe('DocsView zoom surface', () => {
-  it('marks the editor container as the zoom surface with native one-finger pan', () => {
+  it('keeps native one-finger pan on the editor container', () => {
     const zoom = createDocsZoomController(false);
     const { container } = render(
       <Wrapper>
         <DocsView zoom={zoom} />
       </Wrapper>,
     );
-    const surface = container.querySelector<HTMLElement>('[data-zoom-surface]');
-    expect(surface).not.toBeNull();
-    expect(surface!.style.touchAction).toBe('pan-x pan-y');
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.style.touchAction).toBe('pan-x pan-y');
+  });
+
+  it("leaves Mod+= to the browser in the view's own inputs (comment box, find bar)", () => {
+    // The overlays render inside the editor container; only the engine's
+    // IME textarea marks itself as the zoom surface, so a comment box or
+    // the find field keeps the browser's behaviour (the design's rule).
+    const zoom = createDocsZoomController(false);
+    const { container } = render(
+      <Wrapper>
+        <DocsView zoom={zoom} />
+      </Wrapper>,
+    );
+    const field = document.createElement('textarea');
+    (container.firstElementChild as HTMLElement).appendChild(field);
+    act(() => {
+      field.dispatchEvent(
+        new KeyboardEvent('keydown', { key: '=', ctrlKey: !isMac, metaKey: isMac, bubbles: true }),
+      );
+    });
+    expect(zoom.get()).toBe(1);
   });
 
   it('drives the editor from the controller and reads its fit scale back', () => {

@@ -168,6 +168,16 @@ describe('editor zoom', () => {
     expect(container.scrollTop).toBe(400);
   });
 
+  test("marks its own hidden input as part of the host's zoom surface", () => {
+    // The host's zoom shortcuts skip text entry outside a
+    // `[data-zoom-surface]`. Only the IME textarea is the document's own
+    // input; the host's overlays in the same container (comment box, find
+    // bar) are not, so the marker sits on the textarea, not the container.
+    const { container } = setup();
+    const ime = container.querySelector('textarea');
+    expect(ime?.hasAttribute('data-zoom-surface')).toBe(true);
+  });
+
   test('ignores a zoom that is not a positive number', () => {
     const { editor } = setup();
     editor.setZoom(2);

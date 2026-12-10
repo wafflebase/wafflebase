@@ -63,12 +63,8 @@ import { Button } from "@/components/ui/button";
 import { Download } from "lucide-react";
 import { DocsFormattingToolbar } from "@/app/docs/docs-formatting-toolbar";
 import { shareTokenImageUploader } from "@/app/docs/image-insert";
-import {
-  DOCS_FIT_LABEL,
-  createDocsZoomController,
-  isPhoneViewport,
-} from "@/app/docs/docs-zoom";
-import { ZoomControl, usePersistedZoom } from "@/app/shared/zoom";
+import { DOCS_FIT_LABEL, useDocsZoomController } from "@/app/docs/docs-zoom";
+import { ZoomControl } from "@/app/shared/zoom";
 import { setImageUrlResolver as setDocsImageUrlResolver } from "@wafflebase/docs";
 import type { SlidesEditor, Theme } from "@wafflebase/slides";
 import { setImageUrlResolver as setSlidesImageUrlResolver } from "@wafflebase/slides";
@@ -388,8 +384,7 @@ function SharedDocsLayout({
   const [editor, setEditor] = useState<EditorAPI | null>(null);
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(false);
   // A share-link visitor's zoom is remembered under the token.
-  const [zoom] = useState(() => createDocsZoomController(isPhoneViewport()));
-  usePersistedZoom(zoom, { docType: "doc", docId: token });
+  const zoom = useDocsZoomController(token);
 
   // An anonymous visitor has no session, so the default (owner) uploader's
   // `POST /images` is a 401 — and `fetchWithAuth` reads that 401 as an expired

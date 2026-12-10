@@ -787,10 +787,11 @@ export function DocsView({
     <div
       ref={setContainerNode}
       className="relative flex-1 w-full min-h-0"
-      // The zoom surface: the kit's shortcuts still fire from the IME
-      // textarea inside it, and the browser keeps one-finger scrolling
-      // while a two-finger pinch zooms the document, never the page.
-      data-zoom-surface={zoom ? "" : undefined}
+      // The browser keeps one-finger scrolling while a two-finger pinch
+      // zooms the document, never the page. No `data-zoom-surface` here:
+      // the comment box, find bar and link field render inside this
+      // container and keep the browser's keys; the engine marks its own
+      // IME textarea instead, so the shortcuts still fire while typing.
       style={zoom ? { touchAction: "pan-x pan-y" } : undefined}
     >
       {zoom && (

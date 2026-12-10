@@ -8,6 +8,7 @@ import {
   docsGestureZoom,
   toEditorZoom,
   useDocsZoom,
+  useDocsZoomController,
 } from "@/app/docs/docs-zoom";
 
 /**
@@ -34,6 +35,30 @@ describe("createDocsZoomController", () => {
 
   it("names Fit for what it does to a page", () => {
     expect(DOCS_FIT_LABEL).toBe("Fit width");
+  });
+});
+
+describe("useDocsZoomController", () => {
+  it("opens each document at its own view when the route switches documents", () => {
+    // In-app navigation from one document to another keeps the layout
+    // mounted; the zoom must not carry over from the previous document.
+    localStorage.clear();
+    const { result, rerender } = renderHook(({ id }) => useDocsZoomController(id), {
+      initialProps: { id: "doc-a" },
+    });
+    result.current.set(2, "menu");
+    rerender({ id: "doc-b" });
+    expect(result.current.get()).toBe(1);
+    localStorage.clear();
+  });
+
+  it("keeps one controller across re-renders of the same document", () => {
+    const { result, rerender } = renderHook(({ id }) => useDocsZoomController(id), {
+      initialProps: { id: "doc-a" },
+    });
+    const first = result.current;
+    rerender({ id: "doc-a" });
+    expect(result.current).toBe(first);
   });
 });
 

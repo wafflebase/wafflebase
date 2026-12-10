@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DocZoom, EditorAPI } from "@wafflebase/docs";
 import { MOBILE_BREAKPOINT } from "@/lib/breakpoints";
 import {
@@ -7,6 +7,7 @@ import {
   attachPinchZoom,
   attachWheelZoom,
   createZoomController,
+  usePersistedZoom,
   type ZoomAnchor,
   type ZoomController,
   type ZoomSource,
@@ -42,6 +43,27 @@ export function createDocsZoomController(phone: boolean): ZoomController {
     supportsFit: true,
     resetTo: phone ? FIT_ZOOM : 1,
   });
+}
+
+/**
+ * The zoom of the document `docId` (a document id, or a share-link
+ * viewer's token), remembered per viewer and device class. A new id gets
+ * a new controller at its own opening view: in-app navigation between
+ * documents keeps the layout mounted, and one document's zoom must not
+ * carry into the next.
+ */
+export function useDocsZoomController(docId: string | null | undefined): ZoomController {
+  const [state, setState] = useState(() => ({
+    docId,
+    controller: createDocsZoomController(isPhoneViewport()),
+  }));
+  let current = state;
+  if (state.docId !== docId) {
+    current = { docId, controller: createDocsZoomController(isPhoneViewport()) };
+    setState(current);
+  }
+  usePersistedZoom(current.controller, { docType: "doc", docId });
+  return current.controller;
 }
 
 /** The kit's Fit (`0`) is the engine's `'fit'`. */

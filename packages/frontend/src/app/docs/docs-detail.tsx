@@ -25,8 +25,7 @@ import type { EditContext } from "@wafflebase/docs";
 import { DocsView, type EditorAPI, type JumpHandle } from "./docs-view";
 import { DocsExportButton } from "./docs-export-button";
 import { DocsFormattingToolbar } from "./docs-formatting-toolbar";
-import { createDocsZoomController, isPhoneViewport } from "./docs-zoom";
-import { usePersistedZoom } from "@/app/shared/zoom";
+import { useDocsZoomController } from "./docs-zoom";
 import { LazyHistoryPanel as HistoryPanel } from "@/components/history/history-panel-lazy";
 import { useRightPanels } from "@/components/use-right-panels";
 import { ChatPanelProvider } from "@/components/chat/chat-panel-provider";
@@ -61,10 +60,9 @@ function DocsLayout({ documentId }: { documentId: string }) {
   usePresenceUpdater();
   const [editor, setEditor] = useState<EditorAPI | null>(null);
   const [editContext, setEditContext] = useState<EditContext>('body');
-  // One zoom per route visit, shared by the toolbar's dropdown and the view.
+  // One zoom per document, shared by the toolbar's dropdown and the view.
   // Owned here rather than in `DocsView`, so a restore remount keeps it.
-  const [zoom] = useState(() => createDocsZoomController(isPhoneViewport()));
-  usePersistedZoom(zoom, { docType: "doc", docId: documentId });
+  const zoom = useDocsZoomController(documentId);
 
   const { doc } = useDocument<YorkieDocsRoot, DocsPresence>();
   const [jumpHandle, setJumpHandle] = useState<JumpHandle | null>(null);
