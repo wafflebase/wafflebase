@@ -35,6 +35,7 @@ import {
 // "a.toHex is not a function" on browsers below Chrome ~140 / Safari 18.2 /
 // Firefox 133, breaking PDF loading entirely.
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
+import { shouldRaster } from "./pdf-raster";
 
 // Cap page width so pages don't grow unreadably wide on large viewports.
 const MAX_PAGE_WIDTH = 1000;
@@ -451,7 +452,12 @@ function PdfPageView({
     raw: { width: number; height: number };
     rotation: number;
   } | null>(null);
+  // `visible` latches: the text layer is built once and kept. `near` tracks
+  // the prefetch margin, and only a near page holds a bitmap.
   const [visible, setVisible] = useState(false);
+  const [near, setNear] = useState(false);
+  const nearRef = useRef(false);
+  nearRef.current = near;
   // Read via ref (not an effect dep) so a parent that passes a fresh inline
   // callback each render doesn't tear down and recreate the observer.
   const onActiveRef = useRef(onActive);
@@ -472,11 +478,9 @@ function PdfPageView({
       Math.sqrt(MAX_CANVAS_PIXELS / (cssWidth * cssHeight)),
     );
     const targetBitmapWidth = Math.round(cssWidth * dpr);
-    // Only (re)raster when the display grew beyond the current bitmap; CSS has
-    // already scaled the existing bitmap to fit, so shrinking needs no work.
-    if (targetBitmapWidth <= rasteredWidthRef.current) return;
+    if (!shouldRaster(targetBitmapWidth, rasteredWidthRef.current)) return;
 
-    // Cancel a still-running render before starting a wider one.
+    // Cancel a still-running render before starting another.
     renderTaskRef.current?.cancel();
 
     const page = await pdf.getPage(pageNumber);
@@ -579,13 +583,17 @@ function PdfPageView({
     if (!el) return;
     if (typeof IntersectionObserver === "undefined") {
       setVisible(true);
+      setNear(true);
       return;
     }
     const io = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
           setVisible(true);
+          setNear(true);
           onActiveRef.current?.();
+        } else {
+          setNear(false);
         }
       },
       { rootMargin: PREFETCH_MARGIN },
@@ -595,15 +603,29 @@ function PdfPageView({
   }, []);
 
   useEffect(() => {
-    if (visible) void raster();
-  }, [visible, raster]);
+    if (near) void raster();
+  }, [near, raster]);
+
+  // Release the bitmap of a page that left the prefetch margin. Zoom can make
+  // one ~64MB, and a document scrolled through at 400% would keep them all;
+  // the page re-rasters when it comes back near.
+  useEffect(() => {
+    if (near) return;
+    const canvas = canvasRef.current;
+    if (!canvas || rasteredWidthRef.current === 0) return;
+    renderTaskRef.current?.cancel();
+    canvas.width = 0;
+    canvas.height = 0;
+    rasteredWidthRef.current = 0;
+  }, [near]);
 
   useEffect(() => {
     if (visible) void buildTextLayer();
   }, [visible, buildTextLayer]);
 
-  // Re-sharpen when the page grows (window resize, sidebar expand). CSS has
-  // already reflowed instantly; this only upgrades bitmap resolution.
+  // Re-raster when the page grows (window resize, sidebar expand, zoom in) or
+  // shrinks far below its bitmap (zoom out). CSS has already reflowed
+  // instantly; this only changes bitmap resolution, and only for a near page.
   useEffect(() => {
     if (!visible) return;
     const el = wrapRef.current;
@@ -615,7 +637,9 @@ function PdfPageView({
       // soft.
       syncTextLayer();
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => void raster(), 150);
+      timer = setTimeout(() => {
+        if (nearRef.current) void raster();
+      }, 150);
     });
     ro.observe(el);
     return () => {

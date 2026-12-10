@@ -367,3 +367,60 @@ describe("PdfViewer anchored zoom", () => {
     expect(scroll.top).toBe(0);
   });
 });
+
+/**
+ * Zoom makes page bitmaps large (up to the 16-megapixel canvas ceiling), so
+ * a page far from the viewport must not keep one: a long document scrolled
+ * through at 400% would otherwise hold gigabytes.
+ */
+describe("PdfViewer page bitmap lifetime", () => {
+  type IoCallback = (entries: Array<{ isIntersecting: boolean }>) => void;
+  const observers: Array<{ cb: IoCallback; el?: Element }> = [];
+
+  beforeEach(() => {
+    observers.length = 0;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        private entry: { cb: IoCallback; el?: Element };
+        constructor(cb: IoCallback) {
+          this.entry = { cb };
+          observers.push(this.entry);
+        }
+        observe(el: Element) {
+          this.entry.el = el;
+        }
+        disconnect() {}
+      },
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+      {} as unknown as CanvasRenderingContext2D,
+    );
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  function pageObserver(index: number) {
+    const page = document.querySelectorAll("[data-pdf-page]")[index];
+    return observers.find((o) => o.el === page)!;
+  }
+
+  it("rasters a page near the viewport and releases it once it leaves", async () => {
+    render(<PdfViewer fileUrl="/f/1" />);
+    await waitFor(() =>
+      expect(document.querySelectorAll("[data-pdf-page]")).toHaveLength(2),
+    );
+    const canvas = document.querySelector<HTMLCanvasElement>(
+      "[data-pdf-page='0'] canvas",
+    )!;
+    await act(async () => pageObserver(0).cb([{ isIntersecting: true }]));
+    await waitFor(() => expect(canvas.width).toBeGreaterThan(0));
+
+    await act(async () => pageObserver(0).cb([{ isIntersecting: false }]));
+    expect(canvas.width).toBe(0);
+    expect(canvas.height).toBe(0);
+
+    // Back in range: drawn again, not left blank.
+    await act(async () => pageObserver(0).cb([{ isIntersecting: true }]));
+    await waitFor(() => expect(canvas.width).toBeGreaterThan(0));
+  });
+});
