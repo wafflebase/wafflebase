@@ -141,6 +141,12 @@ export function MobileSlidesView({
   const viewMemory = useContext(SlidesMemoryContext);
   const viewMemoryRef = useRef(viewMemory);
   viewMemoryRef.current = viewMemory;
+  // The latest mode, for the editor-effect cleanup: render runs before
+  // passive cleanup, so when a share link downgrades `edit` → `view` the
+  // outgoing editor already reads `true` here and leaves its open text
+  // edit uncommitted — a viewer write is refused by the auth webhook.
+  const readOnlyRef = useRef(mode === "view");
+  readOnlyRef.current = mode === "view";
 
   // Build the store once per `doc`. The parent owns the Present button
   // (in SiteHeader) and the toolbar's undo/redo, so we expose the
@@ -483,9 +489,10 @@ export function MobileSlidesView({
 
     return () => {
       offSlideChange();
-      // Commit an in-progress text edit and remember the slide and
-      // selection before detach, for the layout that mounts next.
-      saveEditorView(editor, viewMemoryRef.current);
+      // Commit an in-progress text edit (unless the mount is turning
+      // read-only) and remember the slide and selection before detach,
+      // for the layout that mounts next.
+      saveEditorView(editor, viewMemoryRef.current, readOnlyRef.current);
       ro.disconnect();
       // detach() drops the editor's document-level pointer/key
       // listeners, tears down the text-box editor if mounted, and

@@ -21,6 +21,8 @@ interface FakeEditor {
   current: string | undefined;
   selection: string[];
   textEditing: boolean;
+  /** Make the commit throw, like a write against a torn-down doc. */
+  commitThrows?: boolean;
   log: string[];
 }
 let editors: FakeEditor[];
@@ -82,6 +84,7 @@ vi.mock('@wafflebase/slides', async (importOriginal) => {
         },
         isTextEditing: () => state.textEditing,
         exitTextEditing: () => {
+          if (state.commitThrows) throw new Error('commit failed');
           state.log.push('commit');
           state.textEditing = false;
         },
@@ -148,10 +151,12 @@ function Shell({
   memory,
   isMobile,
   mobileMode = 'edit',
+  readOnly = false,
 }: {
   memory: SlidesMemory;
   isMobile: boolean;
   mobileMode?: 'edit' | 'view';
+  readOnly?: boolean;
 }) {
   return (
     <MemoryRouter>
@@ -159,7 +164,7 @@ function Shell({
         {isMobile ? (
           <MobileSlidesView mode={mobileMode} />
         ) : (
-          <SlidesView readOnly={false} />
+          <SlidesView readOnly={readOnly} />
         )}
       </SlidesMemoryContext.Provider>
     </MemoryRouter>
@@ -279,5 +284,53 @@ describe('slides layout swap across the phone breakpoint', () => {
 
     await waitFor(() => expect(editors[1].log).toContain('detach'));
     expect(editors[1].log).toEqual(['commit', 'detach']);
+  });
+
+  it.each([
+    ['desktop', false],
+    ['phone', true],
+  ])('still detaches the %s editor when the commit throws', async (_, isMobile) => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const memory = createSlidesMemory();
+    const { rerender } = render(<Shell memory={memory} isMobile={isMobile} />);
+    await waitFor(() => expect(editors).toHaveLength(1));
+    editors[0].current = slideIds[1];
+    editors[0].textEditing = true;
+    editors[0].commitThrows = true;
+
+    rerender(<Shell memory={memory} isMobile={!isMobile} />);
+
+    await waitFor(() => expect(editors).toHaveLength(2));
+    expect(editors[0].log).toEqual(['detach']);
+    // The slide is still remembered past the failed commit.
+    expect(editors[1].current).toBe(slideIds[1]);
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it('does not commit an open text edit when a share link downgrades the desktop editor to read-only', async () => {
+    const memory = createSlidesMemory();
+    const { rerender } = render(<Shell memory={memory} isMobile={false} />);
+    await waitFor(() => expect(editors).toHaveLength(1));
+    editors[0].textEditing = true;
+
+    rerender(<Shell memory={memory} isMobile={false} readOnly />);
+
+    await waitFor(() => expect(editors).toHaveLength(2));
+    expect(editors[0].log).toEqual(['detach']);
+  });
+
+  it('does not commit an open text edit when a share link downgrades the phone editor to view', async () => {
+    const memory = createSlidesMemory();
+    const { rerender } = render(
+      <Shell memory={memory} isMobile mobileMode="edit" />,
+    );
+    await waitFor(() => expect(editors).toHaveLength(1));
+    editors[0].textEditing = true;
+
+    rerender(<Shell memory={memory} isMobile mobileMode="view" />);
+
+    await waitFor(() => expect(editors[0].log).toContain('detach'));
+    expect(editors[0].log).toEqual(['detach']);
   });
 });

@@ -217,6 +217,12 @@ export function SlidesView({
   const [helpOpen, setHelpOpen] = useState(false);
   const { doc, loading, error } = useDocument<YorkieSlidesRoot, SlidesPresence>();
   const readOnlyMount = readOnly === true;
+  // The latest permission, for the mount-effect cleanup: render runs before
+  // passive cleanup, so on a viewer downgrade the teardown of the writable
+  // editor already reads `true` here and leaves its open text edit
+  // uncommitted (see `saveEditorView`).
+  const readOnlyRef = useRef(readOnlyMount);
+  readOnlyRef.current = readOnlyMount;
 
   // Capture the resolved (light|dark) app theme into a ref so the mount
   // effect — which doesn't track theme as a dependency — can colour peer
@@ -1230,8 +1236,9 @@ export function SlidesView({
 
     return () => {
       // First, while the store and every listener are still wired: commit
-      // an in-progress text edit and remember where the user stood.
-      saveEditorView(editor, viewMemoryRef.current);
+      // an in-progress text edit (unless the mount is turning read-only)
+      // and remember where the user stood.
+      saveEditorView(editor, viewMemoryRef.current, readOnlyRef.current);
       resizeObserver.disconnect();
       unsubscribeZoom();
       unsubscribeHeight();

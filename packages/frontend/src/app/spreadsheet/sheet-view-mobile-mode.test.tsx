@@ -109,14 +109,14 @@ function makeFakeSheet(): Record<string, unknown> {
   });
 }
 
-function tree(strict = false) {
+function tree(strict = false, previewing = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const view = (
     <QueryClientProvider client={client}>
       <TooltipProvider>
-        <SheetView tabId={TAB_ID} />
+        <SheetView tabId={TAB_ID} previewing={previewing} />
       </TooltipProvider>
     </QueryClientProvider>
   );
@@ -124,13 +124,18 @@ function tree(strict = false) {
 }
 
 async function mountSheet(strict = false) {
-  const view = render(tree(strict));
+  let previewing = false;
+  const view = render(tree(strict, previewing));
   await waitFor(() => expect(fakeSheet.publishSelection).toHaveBeenCalled());
   const fold = (mobile: boolean) => {
     isMobile = mobile;
-    act(() => view.rerender(tree(strict)));
+    act(() => view.rerender(tree(strict, previewing)));
   };
-  return { ...view, fold };
+  const preview = (next: boolean) => {
+    previewing = next;
+    act(() => view.rerender(tree(strict, previewing)));
+  };
+  return { ...view, fold, preview };
 }
 
 beforeEach(() => {
@@ -197,5 +202,27 @@ describe('SheetView mobile mode follows the viewport', () => {
 
     expect(fakeSheet.commitExternalEdit).not.toHaveBeenCalled();
     expect(screen.queryByLabelText('Edit cell A1')).toBeNull();
+  });
+
+  // A revision preview withholds the draft; committing it on unfold would
+  // write it to the LIVE sheet behind the banner. It is kept instead.
+  it('keeps the draft without writing when unfolding under a preview', async () => {
+    const { fold, preview } = await mountSheet();
+    act(() => mobileEditCallback!('A1', 'live'));
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Edit cell A1'), '!');
+    preview(true);
+
+    fold(false);
+
+    expect(fakeSheet.commitExternalEdit).not.toHaveBeenCalled();
+    expect(fakeSheet.setMobileMode).toHaveBeenLastCalledWith(false);
+
+    // Held, not discarded: back on a phone with the preview closed, the
+    // panel returns.
+    fold(true);
+    preview(false);
+    expect(screen.getByLabelText('Edit cell A1')).toBeInTheDocument();
+    expect(fakeSheet.commitExternalEdit).not.toHaveBeenCalled();
   });
 });

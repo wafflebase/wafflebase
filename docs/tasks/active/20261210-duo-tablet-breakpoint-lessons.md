@@ -20,3 +20,16 @@
   `md:`/`max-md:` group by what it lays out, not only the shell.
 - Impeccable audit (sidebar, index.css, document list): 19/20, no
   P0/P1; dark mode and keyboard order checked at 669px.
+- Round 2 did not run: five lenses failed on the account usage limit
+  (infra), so it found nothing and counts for nothing. A separate
+  code-reviewer pass that round raised chat and notes squeezing at
+  640–767 and iOS input zoom at md; both fixed (dock line, fine-pointer
+  14px).
+- Round 3 (the bound) blocked on 4: slides teardown save could throw past
+  `detach()` and committed on the share-link read-only downgrade (fixed);
+  the fold effect's preview guard had no test (added); sheet touch
+  gestures stop at 640 on an unfolded foldable (deferred: iPad at 768+
+  already runs without them; listed as a known limitation).
+- A teardown that writes is a new side effect on every path that runs
+  that cleanup (restore remount, permission downgrade), not just the one
+  it was added for: enumerate the effect's deps before adding a write.
