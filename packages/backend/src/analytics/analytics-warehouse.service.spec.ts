@@ -132,4 +132,91 @@ describe('AnalyticsWarehouseService', () => {
     expect(b.totalViews).toBe(0);
     expect(b.byDocument).toEqual([]);
   });
+
+  const DSN = {
+    WAFFLEBASE_STARROCKS_DSN: 'root:@tcp(localhost:9030)/wafflebase',
+  };
+  const FROM = new Date('2026-07-01T00:00:00Z');
+  const TO = new Date('2026-07-17T00:00:00Z');
+
+  it('splits a document by source: member opens vs share links', () => {
+    const q = make(DSN).buildQueries('doc-1', FROM, TO);
+    expect(q.memberViews).toContain("share_link_id = ''");
+    expect(q.memberViews).toContain("event_type = 'open'");
+    expect(q.memberUniqueViewers).toContain('COUNT(DISTINCT visitor_id)');
+    expect(q.memberUniqueViewers).toContain("share_link_id = ''");
+    // Member opens carry no link; the per-link table must not grow a '' row.
+    expect(q.byShareLink).toContain("share_link_id != ''");
+    // Totals keep counting both sources.
+    expect(q.totalViews).not.toContain('share_link_id');
+  });
+
+  it('builds the workspace source split, audience and doc-type queries', () => {
+    const q = make(DSN).buildWorkspaceQueries(['d1'], FROM, TO);
+    expect(q.totalViews).not.toContain('share_link_id');
+    expect(q.memberViews).toContain("share_link_id = ''");
+    expect(q.memberUniqueVisitors).toContain("share_link_id = ''");
+    expect(q.shareViews).toContain("share_link_id != ''");
+    expect(q.shareUniqueVisitors).toContain("share_link_id != ''");
+    expect(q.viewsByDayBySource).toContain(
+      "SUM(IF(share_link_id = '', 1, 0)) AS m",
+    );
+    expect(q.viewsByDayBySource).toContain(
+      "SUM(IF(share_link_id != '', 1, 0)) AS s",
+    );
+    expect(q.viewsByDayBySource).toContain('GROUP BY d ORDER BY d ASC');
+    // Audience is share-link opens only.
+    for (const k of ['signedIn', 'anonymous', 'byBrowser'] as const) {
+      expect(q[k]).toContain("share_link_id != ''");
+      expect(q[k]).toContain("event_type = 'open'");
+    }
+    expect(q.signedIn).toContain("user_id != ''");
+    expect(q.anonymous).toContain("user_id = ''");
+    expect(q.byBrowser).toContain('GROUP BY user_agent');
+    // Doc types count both sources.
+    expect(q.byDocType).toContain('GROUP BY doc_type');
+    expect(q.byDocType).not.toContain('share_link_id');
+    // Every query stays inside the escaped id list and window.
+    for (const sqlText of Object.values(q)) {
+      expect(sqlText).toContain("document_id IN ('d1')");
+      expect(sqlText).toContain("timestamp < '2026-07-18'");
+    }
+  });
+
+  it('returns the full empty workspace shape when disabled', async () => {
+    const res = await make({}).getWorkspaceAnalytics(['d1'], FROM, TO);
+    expect(res).toEqual({
+      enabled: false,
+      totalViews: 0,
+      uniqueVisitors: 0,
+      viewsByDay: [],
+      byDocument: [],
+      bySource: {
+        members: { views: 0, uniqueVisitors: 0 },
+        shareLinks: { views: 0, uniqueVisitors: 0 },
+      },
+      viewsByDayBySource: [],
+      audience: { signedIn: 0, anonymous: 0, byBrowser: [] },
+      byDocType: [],
+    });
+    const doc = await make({}).getDocumentAnalytics('d1', FROM, TO);
+    expect(doc.memberViews).toBe(0);
+    expect(doc.memberUniqueViewers).toBe(0);
+  });
+
+  it('builds the live share-viewer query: UTC cutoff, share sessions, no close', () => {
+    const now = new Date('2026-07-17T12:00:00Z');
+    const hostile = "d'1\\";
+    const q = make(DSN).buildLiveShareViewersQuery(['d0', hostile], 120, now);
+    expect(q).toContain(`document_id IN ('d0', ${mysql.escape(hostile)})`);
+    expect(q).toContain("timestamp >= '2026-07-17 11:58:00'");
+    expect(q).toContain("share_link_id != ''");
+    expect(q).toContain('GROUP BY document_id, session_id');
+    expect(q).toContain("HAVING SUM(IF(event_type = 'close', 1, 0)) = 0");
+  });
+
+  it('reports live share viewers as null without a warehouse, 0 for no documents', async () => {
+    await expect(make({}).getLiveShareViewers(['d1'])).resolves.toBeNull();
+    await expect(make(DSN).getLiveShareViewers([])).resolves.toBe(0);
+  });
 });

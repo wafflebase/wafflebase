@@ -51,6 +51,7 @@ function person(overrides: Partial<User> = {}): User {
     botLastSeenAt: null,
     presenceAway: false,
     presenceShowDocument: true,
+    analyticsRecordViews: true,
     onboardingUseCase: null,
     onboardingPromptedAt: null,
     onboardingChecklistDismissedAt: null,

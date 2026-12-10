@@ -7,15 +7,18 @@ import {
   NotFoundException,
   Param,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PrismaService } from '../database/prisma.service';
 import { isDocumentManager } from '../document/document-access';
 import { ShareLinkService } from '../share-link/share-link.service';
+import { UserThrottlerGuard } from '../notification/user-throttler.guard';
 import { WorkspaceService } from '../workspace/workspace.service';
 import { AnalyticsProducerService } from './analytics-producer.service';
 import { AnalyticsWarehouseService } from './analytics-warehouse.service';
@@ -33,6 +36,93 @@ import { LIVE_DOCUMENT } from '../document/live-document';
 interface IngestBody {
   shareToken: string;
   events: ViewEventInput[];
+}
+
+interface MemberIngestBody {
+  documentId: string;
+  events: ViewEventInput[];
+}
+
+/** Client-supplied fields of one validated event. */
+interface ValidEvent {
+  sessionId: string;
+  visitorId: string;
+  eventType: ViewEventInput['eventType'];
+  target: string;
+}
+
+const MAX_EVENTS_PER_BATCH = 50;
+
+/** Same budget as "Show which document I'm in": a settings toggle. */
+const SETTING_THROTTLE = { default: { ttl: 60_000, limit: 60 } };
+
+/**
+ * Beacons are sent as text/plain — a CORS-safelisted content type — so
+ * navigator.sendBeacon and keepalive fetch avoid a cross-origin preflight
+ * that the beacon transport cannot perform. Parse the JSON payload here.
+ */
+function parseBeaconBody(rawBody: unknown): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = typeof rawBody === 'string' ? JSON.parse(rawBody) : rawBody;
+  } catch {
+    throw new BadRequestException('invalid JSON body');
+  }
+  return parsed && typeof parsed === 'object'
+    ? (parsed as Record<string, unknown>)
+    : {};
+}
+
+/**
+ * Validate a beacon's event batch — shared by the share-link and member
+ * ingests. Client-supplied events are unvalidated JSON, so every field's
+ * runtime shape is guarded: a malformed event answers 400, not 500.
+ *
+ * `visitorId` is required only where the client supplies it (share links);
+ * the member ingest derives it from the session.
+ */
+function validateEvents(
+  events: unknown,
+  opts: { requireVisitorId: boolean },
+): ValidEvent[] {
+  if (!Array.isArray(events) || events.length === 0) {
+    throw new BadRequestException('events are required');
+  }
+  if (events.length > MAX_EVENTS_PER_BATCH) {
+    throw new BadRequestException('too many events in one batch');
+  }
+  return events.map((raw: unknown) => {
+    if (!raw || typeof raw !== 'object') {
+      throw new BadRequestException('invalid event');
+    }
+    const e = raw as Record<string, unknown>;
+    if (
+      !VIEW_EVENT_TYPES.includes(e.eventType as ViewEventInput['eventType'])
+    ) {
+      throw new BadRequestException(
+        `invalid event type: ${String(e.eventType)}`,
+      );
+    }
+    if (typeof e.sessionId !== 'string' || !e.sessionId) {
+      throw new BadRequestException('sessionId is required');
+    }
+    if (
+      opts.requireVisitorId &&
+      (typeof e.visitorId !== 'string' || !e.visitorId)
+    ) {
+      throw new BadRequestException('sessionId and visitorId are required');
+    }
+    if (e.target != null && typeof e.target !== 'string') {
+      throw new BadRequestException('invalid target');
+    }
+    return {
+      sessionId: e.sessionId.slice(0, 64),
+      visitorId:
+        typeof e.visitorId === 'string' ? e.visitorId.slice(0, 64) : '',
+      eventType: e.eventType as ViewEventInput['eventType'],
+      target: ((e.target as string | undefined) ?? '').slice(0, 128),
+    };
+  });
 }
 
 function nowStarRocks(): string {
@@ -68,30 +158,16 @@ export class AnalyticsController {
     @Body() rawBody: IngestBody | string,
     @Req() req: Request,
   ): Promise<{ ok: true }> {
-    // Beacons are sent as text/plain — a CORS-safelisted content type — so
-    // navigator.sendBeacon and keepalive fetch avoid a cross-origin preflight
-    // that the beacon transport cannot perform. Parse the JSON payload here.
-    let parsed: unknown;
-    try {
-      parsed = typeof rawBody === 'string' ? JSON.parse(rawBody) : rawBody;
-    } catch {
-      throw new BadRequestException('invalid JSON body');
-    }
-    const body = parsed as IngestBody;
-
+    const body = parseBeaconBody(rawBody);
     if (
-      typeof body?.shareToken !== 'string' ||
-      body.shareToken.trim().length === 0 ||
-      !Array.isArray(body.events) ||
-      body.events.length === 0
+      typeof body.shareToken !== 'string' ||
+      body.shareToken.trim().length === 0
     ) {
       throw new BadRequestException(
         'shareToken must be a non-empty string and events are required',
       );
     }
-    if (body.events.length > 50) {
-      throw new BadRequestException('too many events in one batch');
-    }
+    const events = validateEvents(body.events, { requireVisitorId: true });
     if (!this.producer.isEnabled()) {
       return { ok: true };
     }
@@ -104,43 +180,129 @@ export class AnalyticsController {
     const userAgent = coarseUserAgent(req.headers['user-agent']);
     const timestamp = nowStarRocks();
 
-    const enriched: ViewEvent[] = body.events.map((e) => {
-      // Client-supplied events are unvalidated JSON — guard every field's
-      // runtime shape so a malformed event returns 400, not 500.
-      if (!e || typeof e !== 'object') {
-        throw new BadRequestException('invalid event');
-      }
-      if (!VIEW_EVENT_TYPES.includes(e.eventType)) {
-        throw new BadRequestException(`invalid event type: ${e.eventType}`);
-      }
-      if (
-        typeof e.sessionId !== 'string' ||
-        typeof e.visitorId !== 'string' ||
-        !e.sessionId ||
-        !e.visitorId
-      ) {
-        throw new BadRequestException('sessionId and visitorId are required');
-      }
-      if (e.target != null && typeof e.target !== 'string') {
-        throw new BadRequestException('invalid target');
-      }
-      return {
-        document_id: link.documentId,
-        share_link_id: link.id,
-        session_id: e.sessionId.slice(0, 64),
-        visitor_id: e.visitorId.slice(0, 64),
-        user_id: userId,
-        role: link.role,
-        event_type: e.eventType,
-        target: (e.target ?? '').slice(0, 128),
-        doc_type: link.document.type,
-        user_agent: userAgent,
-        timestamp,
-      };
-    });
+    const enriched: ViewEvent[] = events.map((e) => ({
+      document_id: link.documentId,
+      share_link_id: link.id,
+      session_id: e.sessionId,
+      visitor_id: e.visitorId,
+      user_id: userId,
+      role: link.role,
+      event_type: e.eventType,
+      target: e.target,
+      doc_type: link.document.type,
+      user_agent: userAgent,
+      timestamp,
+    }));
 
     this.producer.produce(enriched);
     return { ok: true };
+  }
+
+  /**
+   * Member view ingest (`docs/design/workspace-analytics-tabs.md` § Member
+   * view ingest): a signed-in member's open/heartbeat/close in the editor.
+   *
+   * Authenticated by the httpOnly session cookie, which both sendBeacon and
+   * keepalive fetch with `credentials: 'include'` carry (the cookie is
+   * SameSite=Lax and frontend + backend share a site); a beacon cannot set
+   * an Authorization header, so a bearer-only client must use fetch.
+   *
+   * Everything but the session id, event type and target is server-derived:
+   * the event is recorded with no share link, role `member`, and the
+   * caller's id as both user and visitor, so unique viewers count people.
+   */
+  @Post('internal/analytics/member-view-events')
+  @UseGuards(JwtAuthGuard)
+  async ingestMember(
+    @Body() rawBody: MemberIngestBody | string,
+    @Req() req: Request,
+  ): Promise<{ ok: true }> {
+    const body = parseBeaconBody(rawBody);
+    if (typeof body.documentId !== 'string' || !body.documentId) {
+      throw new BadRequestException(
+        'documentId must be a non-empty string and events are required',
+      );
+    }
+    const events = validateEvents(body.events, { requireVisitorId: false });
+    if (!this.producer.isEnabled()) {
+      return { ok: true };
+    }
+
+    const userId = Number((req as unknown as { user: { id: number } }).user.id);
+    const doc = await this.prisma.document.findUnique({
+      where: { id: body.documentId, ...LIVE_DOCUMENT },
+      select: { id: true, type: true, workspaceId: true },
+    });
+    const membership = doc
+      ? await this.prisma.workspaceMember.findUnique({
+          where: {
+            workspaceId_userId: { workspaceId: doc.workspaceId, userId },
+          },
+          select: { role: true },
+        })
+      : null;
+    if (!doc || !membership) {
+      throw new NotFoundException('Document not found');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { analyticsRecordViews: true },
+    });
+    // The client stops sending when the setting is off; this drops what a
+    // stale tab still sends.
+    if (!user?.analyticsRecordViews) {
+      return { ok: true };
+    }
+
+    const userAgent = coarseUserAgent(req.headers['user-agent']);
+    const timestamp = nowStarRocks();
+    const enriched: ViewEvent[] = events.map((e) => ({
+      document_id: doc.id,
+      share_link_id: '',
+      session_id: e.sessionId,
+      visitor_id: `user:${userId}`,
+      user_id: String(userId),
+      role: 'member',
+      event_type: e.eventType,
+      target: e.target,
+      doc_type: doc.type,
+      user_agent: userAgent,
+      timestamp,
+    }));
+    this.producer.produce(enriched);
+    return { ok: true };
+  }
+
+  /** "Record my document views" (default on). */
+  @Get('analytics/record-views')
+  @UseGuards(JwtAuthGuard)
+  async recordViews(@Req() req: Request): Promise<{ recordViews: boolean }> {
+    const userId = Number((req as unknown as { user: { id: number } }).user.id);
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { analyticsRecordViews: true },
+    });
+    return { recordViews: user?.analyticsRecordViews ?? true };
+  }
+
+  @Put('analytics/record-views')
+  @UseGuards(JwtAuthGuard, UserThrottlerGuard)
+  @Throttle(SETTING_THROTTLE)
+  async setRecordViews(
+    @Req() req: Request,
+    @Body() body: { recordViews?: unknown },
+  ): Promise<{ recordViews: boolean }> {
+    if (typeof body?.recordViews !== 'boolean') {
+      throw new BadRequestException('recordViews must be a boolean');
+    }
+    const userId = Number((req as unknown as { user: { id: number } }).user.id);
+    const user = await this.prisma.user.update({
+      where: { id: userId },
+      data: { analyticsRecordViews: body.recordViews },
+      select: { analyticsRecordViews: true },
+    });
+    return { recordViews: user.analyticsRecordViews };
   }
 
   /** Whether the analytics dashboards have a warehouse to read from. The

@@ -1,4 +1,8 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { AnalyticsController } from './analytics.controller';
 import { AnalyticsProducerService } from './analytics-producer.service';
 import { AnalyticsWarehouseService } from './analytics-warehouse.service';
@@ -433,4 +437,252 @@ describe('AnalyticsController workspaceDashboard', () => {
     const res = await c.workspaceDashboard('ws-1', req, undefined, undefined);
     expect(res.byDocument.map((r) => r.canManage)).toEqual([true, true]);
   });
+});
+
+describe('AnalyticsController member ingest', () => {
+  function setup(opts: {
+    enabled?: boolean;
+    doc?: { id: string; type: string; workspaceId: string } | null;
+    member?: boolean;
+    recordViews?: boolean;
+  }) {
+    const produced: Array<Record<string, unknown>> = [];
+    const producer = {
+      produce: (e: Array<Record<string, unknown>>) => produced.push(...e),
+      isEnabled: () => opts.enabled ?? true,
+    } as unknown as AnalyticsProducerService;
+    const lookups: string[] = [];
+    const doc =
+      opts.doc === undefined
+        ? { id: 'doc-1', type: 'docs', workspaceId: 'ws-1' }
+        : opts.doc;
+    const prisma = {
+      document: {
+        findUnique: (args: { where: { id: string; deletedAt?: null } }) => {
+          lookups.push('document');
+          // The live-document filter must be part of the lookup.
+          expect(args.where).toHaveProperty('deletedAt', null);
+          return Promise.resolve(doc);
+        },
+      },
+      workspaceMember: {
+        findUnique: () => {
+          lookups.push('member');
+          return Promise.resolve(
+            opts.member === false ? null : { role: 'member' },
+          );
+        },
+      },
+      user: {
+        findUnique: () => {
+          lookups.push('user');
+          return Promise.resolve({
+            analyticsRecordViews: opts.recordViews ?? true,
+          });
+        },
+      },
+    } as unknown as PrismaService;
+    const controller = new AnalyticsController(
+      producer,
+      {} as AnalyticsWarehouseService,
+      {} as ShareLinkService,
+      prisma,
+      {} as WorkspaceService,
+    );
+    return { controller, produced, lookups };
+  }
+  const req = {
+    headers: { 'user-agent': 'Mozilla/5.0 Chrome/120 Safari/537.36' },
+    user: { id: 42 },
+  } as never;
+  const body = {
+    documentId: 'doc-1',
+    events: [
+      {
+        sessionId: 's1',
+        // A client-claimed visitor is ignored: members are counted by id.
+        visitorId: 'spoofed',
+        eventType: 'open' as const,
+        target: 'tab-1',
+      },
+    ],
+  };
+
+  it('produces events with server-derived member attribution', async () => {
+    const { controller, produced } = setup({});
+    await expect(controller.ingestMember(body, req)).resolves.toEqual({
+      ok: true,
+    });
+    expect(produced).toHaveLength(1);
+    expect(produced[0]).toMatchObject({
+      document_id: 'doc-1',
+      share_link_id: '',
+      session_id: 's1',
+      visitor_id: 'user:42',
+      user_id: '42',
+      role: 'member',
+      event_type: 'open',
+      target: 'tab-1',
+      doc_type: 'docs',
+      user_agent: 'Chrome',
+    });
+    expect(produced[0].timestamp).toMatch(
+      /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/,
+    );
+  });
+
+  it('parses a text/plain beacon body and needs no visitorId', async () => {
+    const { controller, produced } = setup({});
+    await controller.ingestMember(
+      JSON.stringify({
+        documentId: 'doc-1',
+        events: [{ sessionId: 's1', eventType: 'heartbeat' }],
+      }),
+      req,
+    );
+    expect(produced[0]).toMatchObject({
+      event_type: 'heartbeat',
+      visitor_id: 'user:42',
+      target: '',
+    });
+  });
+
+  it('404s a caller who is not a member of the document workspace', async () => {
+    const { controller, produced } = setup({ member: false });
+    await expect(controller.ingestMember(body, req)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(produced).toHaveLength(0);
+  });
+
+  it('404s a missing or trashed document', async () => {
+    const { controller, lookups } = setup({ doc: null });
+    await expect(controller.ingestMember(body, req)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(lookups).toEqual(['document']);
+  });
+
+  it('drops events, answering ok, when the member opted out', async () => {
+    const { controller, produced } = setup({ recordViews: false });
+    await expect(controller.ingestMember(body, req)).resolves.toEqual({
+      ok: true,
+    });
+    expect(produced).toHaveLength(0);
+  });
+
+  it('short-circuits before any lookup when the producer is disabled', async () => {
+    const { controller, lookups, produced } = setup({ enabled: false });
+    await expect(controller.ingestMember(body, req)).resolves.toEqual({
+      ok: true,
+    });
+    expect(lookups).toEqual([]);
+    expect(produced).toHaveLength(0);
+  });
+
+  it.each([
+    ['missing documentId', { events: body.events }],
+    ['no events', { documentId: 'doc-1', events: [] }],
+    ['a null event', { documentId: 'doc-1', events: [null] }],
+    [
+      'an unknown event type',
+      { documentId: 'doc-1', events: [{ sessionId: 's', eventType: 'evil' }] },
+    ],
+    [
+      'a missing sessionId',
+      { documentId: 'doc-1', events: [{ sessionId: '', eventType: 'open' }] },
+    ],
+    [
+      'a non-string target',
+      {
+        documentId: 'doc-1',
+        events: [{ sessionId: 's', eventType: 'open', target: 5 }],
+      },
+    ],
+    [
+      'more than 50 events',
+      {
+        documentId: 'doc-1',
+        events: Array.from({ length: 51 }, () => ({
+          sessionId: 's',
+          eventType: 'open',
+        })),
+      },
+    ],
+  ])('rejects %s with 400', async (_name, bad) => {
+    const { controller, lookups } = setup({});
+    await expect(
+      controller.ingestMember(bad as never, req),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(lookups).toEqual([]);
+  });
+
+  it('rejects an unparsable string body', async () => {
+    const { controller } = setup({});
+    await expect(
+      controller.ingestMember('not json', req),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+describe('AnalyticsController record-views setting', () => {
+  function setup(stored: boolean | null) {
+    const update = jest.fn(
+      (args: { data: { analyticsRecordViews: boolean } }) =>
+        Promise.resolve({
+          analyticsRecordViews: args.data.analyticsRecordViews,
+        }),
+    );
+    const prisma = {
+      user: {
+        findUnique: () =>
+          Promise.resolve(
+            stored === null ? null : { analyticsRecordViews: stored },
+          ),
+        update,
+      },
+    } as unknown as PrismaService;
+    const controller = new AnalyticsController(
+      {} as AnalyticsProducerService,
+      {} as AnalyticsWarehouseService,
+      {} as ShareLinkService,
+      prisma,
+      {} as WorkspaceService,
+    );
+    return { controller, update };
+  }
+  const req = { user: { id: 7 } } as never;
+
+  it('reads the stored setting', async () => {
+    await expect(setup(false).controller.recordViews(req)).resolves.toEqual({
+      recordViews: false,
+    });
+    await expect(setup(true).controller.recordViews(req)).resolves.toEqual({
+      recordViews: true,
+    });
+  });
+
+  it("writes the caller's own setting", async () => {
+    const { controller, update } = setup(true);
+    await expect(
+      controller.setRecordViews(req, { recordViews: false }),
+    ).resolves.toEqual({ recordViews: false });
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 7 },
+        data: { analyticsRecordViews: false },
+      }),
+    );
+  });
+
+  it.each([['yes'], [1], [null], [undefined]])(
+    'rejects a non-boolean value (%p) with 400',
+    async (value) => {
+      const { controller, update } = setup(true);
+      await expect(
+        controller.setRecordViews(req, { recordViews: value }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(update).not.toHaveBeenCalled();
+    },
+  );
 });

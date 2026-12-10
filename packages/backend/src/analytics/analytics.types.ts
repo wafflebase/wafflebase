@@ -58,6 +58,12 @@ export interface DocumentAnalytics {
   returningVisitors: number;
   avgDwellSeconds: number;
   viewsByDay: MetricSeriesPoint[];
+  /** Opens by signed-in workspace members in the editor
+   * (`share_link_id = ''`). Included in `totalViews` too. */
+  memberViews: number;
+  /** Distinct members behind `memberViews` (`visitor_id = 'user:<id>'`). */
+  memberUniqueViewers: number;
+  /** Share-link opens only; member views (`share_link_id = ''`) excluded. */
   byShareLink: ShareLinkBreakdown[];
   byTarget: TargetBreakdown[];
 }
@@ -78,10 +84,45 @@ export interface DocumentBreakdown {
   canManage: boolean;
 }
 
+export interface SourceTotals {
+  views: number;
+  uniqueVisitors: number;
+}
+
+export interface SourceSeriesPoint {
+  date: string; // 'YYYY-MM-DD'
+  members: number;
+  shareLinks: number;
+}
+
+export interface KeyedViews {
+  key: string;
+  views: number;
+}
+
+/** Workspace roll-up (`docs/design/workspace-analytics-tabs.md` § Overview).
+ * Totals, `viewsByDay` and `byDocument` count both sources — member opens
+ * (`share_link_id = ''`) and share-link opens. */
 export interface WorkspaceAnalytics {
   enabled: boolean;
   totalViews: number;
   uniqueVisitors: number;
   viewsByDay: MetricSeriesPoint[];
   byDocument: DocumentBreakdown[];
+  bySource: {
+    members: SourceTotals;
+    shareLinks: SourceTotals;
+  };
+  viewsByDayBySource: SourceSeriesPoint[];
+  /** Share-link opens only. */
+  audience: {
+    /** Opens by a signed-in viewer (`user_id != ''`). */
+    signedIn: number;
+    /** Opens without a session (`user_id = ''`). */
+    anonymous: number;
+    /** Opens by coarse browser family (`user_agent`). */
+    byBrowser: KeyedViews[];
+  };
+  /** Opens by document type, both sources. */
+  byDocType: KeyedViews[];
 }
