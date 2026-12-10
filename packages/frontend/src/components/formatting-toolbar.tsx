@@ -412,10 +412,11 @@ export function FormattingToolbar({
         </TooltipContent>
       </Tooltip>
 
-      {/* View zone: how the grid is shown, ahead of what it holds. Shown on
-          a phone too, where a pinch is otherwise the only way to read or
-          reset the level. */}
-      {zoomController && (
+      {/* View zone: how the grid is shown, ahead of what it holds. A phone
+          shows it too, where a pinch is otherwise the only way to read or
+          reset the level, but last in the strip (below) so it never pushes
+          Bold and Italic off screen. */}
+      {zoomController && !isMobile && (
         <>
           <ToolbarSeparator />
           <ZoomControl controller={zoomController} />
@@ -882,6 +883,12 @@ export function FormattingToolbar({
         </>
       )}
 
+      {isMobile && zoomController && (
+        <>
+          <ToolbarSeparator />
+          <ZoomControl controller={zoomController} />
+        </>
+      )}
     </Toolbar>
   );
 

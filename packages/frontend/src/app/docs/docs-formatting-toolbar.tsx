@@ -813,8 +813,11 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
 
       <ToolbarSeparator />
 
-      {/* ── Zoom ── after Paint format, as in Google Docs. */}
-      {zoom && (
+      {/* ── Zoom ── after Paint format, as in Google Docs. On a phone it
+          goes last in the strip instead (below), so it never pushes Bold,
+          Italic and Underline off screen; a pinch is the phone's main way
+          in. */}
+      {zoom && !isMobile && (
         <>
           <ZoomControl controller={zoom} fitLabel={DOCS_FIT_LABEL} />
           <ToolbarSeparator />
@@ -886,6 +889,12 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
         </>
       )}
 
+      {isMobile && zoom && (
+        <>
+          <ToolbarSeparator />
+          <ZoomControl controller={zoom} fitLabel={DOCS_FIT_LABEL} />
+        </>
+      )}
       </ScrollingStrip>
 
       {/* ── Mobile overflow menu ── pinned outside the scrolling strip so

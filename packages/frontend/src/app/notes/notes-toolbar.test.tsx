@@ -623,6 +623,24 @@ describe("NotesToolbar zoom", () => {
     ).toBeDefined();
   });
 
+  // On a phone the zoom trigger is a 66px control in a 393px row: ahead of
+  // the formatting strip it pushed Bold and Italic off screen, though pinch
+  // is the phone's main way in. It goes last in the scrolling strip.
+  it("sits after the formatting buttons on a phone", () => {
+    setViewportWidth(375);
+    renderToolbar(stubEditor(), vi.fn(), { zoomController: notesZoom() });
+    const zoom = within(strip()).getByRole("button", { name: "Zoom, 100%" });
+    // The formatting strip is the one holding Undo; the pinned right-hand
+    // cluster (Preview, settings) must not carry the zoom trigger.
+    const formatting = within(strip()).getByRole("button", { name: "Undo" })
+      .parentElement!;
+    expect(formatting.contains(zoom)).toBe(true);
+    const bold = within(formatting).getByRole("button", { name: /^Bold/ });
+    expect(
+      bold.compareDocumentPosition(zoom) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("stays on a phone, where pinch is the other way in", () => {
     setViewportWidth(375);
     renderToolbar(stubEditor(), vi.fn(), { zoomController: notesZoom() });

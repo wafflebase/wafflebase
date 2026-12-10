@@ -52,7 +52,7 @@ To learn the basics in one sitting, follow [Build a budget](/sheets/build-a-budg
 
 ## Zoom
 
-Hold `⌘` / `Ctrl` and scroll, or pinch on a trackpad, to zoom at the pointer. You can also press `⌘+=` / `Ctrl+=` or `⌘+-` / `Ctrl+-` to zoom in or out, and `⌘+0` / `Ctrl+0` to return to 100%. Zoom ranges from 50% to 200%, and the level shows briefly while it changes. Wafflebase remembers your zoom for each sheet on this device.
+Pick a level from the zoom menu (**100% ▾**) in the toolbar, or hold `⌘` / `Ctrl` and scroll, or pinch on a trackpad, to zoom at the pointer. You can also press `⌘+=` / `Ctrl+=` or `⌘+-` / `Ctrl+-` to zoom in or out, and `⌘+0` / `Ctrl+0` to return to 100%. Zoom ranges from 50% to 200%, and the level shows briefly while it changes. Wafflebase remembers your zoom for each sheet on this device.
 
 ## On a phone
 

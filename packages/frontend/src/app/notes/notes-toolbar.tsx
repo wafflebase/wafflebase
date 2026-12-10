@@ -789,13 +789,18 @@ export function NotesToolbar({
               )}
             </>
           )}
+          {/* On a phone the trigger goes last in this scrolling strip: in
+              the pinned cluster it took 66px of a 393px row and pushed Bold
+              and Italic off screen, though a pinch is the phone's main way
+              in. */}
+          {isMobile && zoomController && <ZoomControl controller={zoomController} />}
         </Toolbar>
       )}
 
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
         {/* No Fit: a note re-wraps to any width, so 100% is its opening
             view and the ladder is the whole menu. */}
-        {zoomController && (
+        {zoomController && (!isMobile || !(canFormat && editor)) && (
           <>
             <ZoomControl controller={zoomController} />
             {!isMobile && <ToolbarSeparator />}

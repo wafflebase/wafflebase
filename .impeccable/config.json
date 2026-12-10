@@ -121,6 +121,33 @@
         ],
         "createdAt": "2026-12-10T07:18:11.893Z",
         "reason": "lead agent: DESIGN.md pins Fraunces (display) and Inter (brand body) as the brand faces; support.html is a brand page that predates this session"
+      },
+      {
+        "rule": "border-accent-on-rounded",
+        "value": "*",
+        "files": [
+          "packages/frontend/src/app/shared/shared-document.tsx"
+        ],
+        "createdAt": "2026-12-10T18:49:42.798Z",
+        "reason": "agent triage: L350 is the shared sheet tab-bar active-tab underline (rounded-t + border-b-2, radius on top, border on bottom), pre-existing and untouched by the zoom diff"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "arial",
+        "files": [
+          "packages/sheets/src/view/cellinput.ts"
+        ],
+        "createdAt": "2026-12-10T20:55:42.248Z",
+        "reason": "agent triage: the cell editor must match the canvas-rendered cell text font (document content, not app chrome); pre-existing on main"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "arial",
+        "files": [
+          "packages/docs/test/view/editor-zoom.test.ts"
+        ],
+        "createdAt": "2026-12-10T20:55:42.269Z",
+        "reason": "agent triage: test fixture document content font, not UI"
       }
     ]
   },

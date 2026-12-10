@@ -49,3 +49,16 @@
   editor needs it — the phone layout too (a narrow desktop window gets it)
   — and every route with a presentation passes `enabled: false` while it
   owns the screen.
+
+## Self-review
+
+- Round 1: blocked on correctness (PDF raster drew after its page left
+  range) and security (share tokens in zoom keys). Fixed both with tests.
+- Docker browser lane: all 220 visual baselines matched, interaction passed.
+  The hunt-oracle slides drag failed once (landed 41px short) and then
+  passed twice in Docker with and without a speculative harness change, so
+  it was a flake; the change was dropped rather than shipped unproven.
+- Before -> After at 393px caught what no test or review did: a zoom
+  trigger at the front of a phone toolbar strip pushed Bold/Italic off
+  screen in Docs, Sheets and Notes. Look at phone shots before calling a
+  toolbar change done.
