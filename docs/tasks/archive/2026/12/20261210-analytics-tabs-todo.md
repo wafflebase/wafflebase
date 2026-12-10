@@ -1,6 +1,6 @@
 # Workspace Analytics tabs, Realtime, member views
 
-Design: [docs/design/workspace-analytics-tabs.md](../../design/workspace-analytics-tabs.md)
+Design: [docs/design/workspace-analytics-tabs.md](../../../../design/workspace-analytics-tabs.md)
 Follows #1220 / #1250 (closed) / #1260.
 
 Built by four parallel agents on disjoint files, merged into one branch.
@@ -54,3 +54,9 @@ conflicts; the integrator wired `shareViewersNow` to the warehouse.
   "Record my document views" checked by default.
 - Not checked in a browser: the 393px phone layout (the window would not
   resize); covered by the tabs' unit tests only.
+
+PR #1263. CodeRabbit review: 12 findings fixed (warehouse lookup
+deadline, eventType 400, Overview 404, UI refresh/range states, record
+toggle confirm-before-enable), 8 declined with evidence (revoked-link
+sessions cannot continue; member beacons avoid fetchWithAuth's logout;
+colocated tests match the area's convention).

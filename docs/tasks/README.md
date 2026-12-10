@@ -18,7 +18,6 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
-| analytics tabs (2026-12-10) | [20261210-analytics-tabs-todo.md](./active/20261210-analytics-tabs-todo.md) | [20261210-analytics-tabs-lessons.md](./active/20261210-analytics-tabs-lessons.md) |
 | document search (2026-12-05) | [20261205-document-search-todo.md](./active/20261205-document-search-todo.md) | [20261205-document-search-lessons.md](./active/20261205-document-search-lessons.md) |
 | notes preview cursors (2026-12-05) | [20261205-notes-preview-cursors-todo.md](./active/20261205-notes-preview-cursors-todo.md) | [20261205-notes-preview-cursors-lessons.md](./active/20261205-notes-preview-cursors-lessons.md) |
 | release v0.6.23 (2026-12-05) | [20261205-release-v0.6.23-todo.md](./active/20261205-release-v0.6.23-todo.md) | [20261205-release-v0.6.23-lessons.md](./active/20261205-release-v0.6.23-lessons.md) |
@@ -57,7 +56,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 724
+- Archived task count: 725
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: analytics tabs (2026-12-10)
+Latest active task: document search (2026-12-05)
