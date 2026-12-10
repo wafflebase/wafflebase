@@ -324,7 +324,7 @@ function InsertImageDropdown({
                 placeholder="https://…"
                 value={urlInput}
                 onChange={(ev) => setUrlInput(ev.target.value)}
-                className="h-7 rounded border border-input-border bg-background px-2 text-base md:text-sm focus-ring"
+                className="h-7 rounded border border-input-border bg-background px-2 text-base md:pointer-fine:text-sm focus-ring"
               />
               <div className="flex items-center justify-end gap-1">
                 <button

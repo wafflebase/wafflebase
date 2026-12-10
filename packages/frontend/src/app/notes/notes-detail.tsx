@@ -44,6 +44,7 @@ import { NotesView } from "./notes-view";
 import { NotesToolbar } from "./notes-toolbar";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useRightPanels } from "@/components/use-right-panels";
+import { usePanelsDocked } from "@/components/side-panel-layout";
 import { ChatPanelProvider } from "@/components/chat/chat-panel-provider";
 import { ChatPanelToggle, LazyChatPanel } from "@/components/chat/chat-panel-slot";
 import { LazyHistoryPanel as HistoryPanel } from "@/components/history/history-panel-lazy";
@@ -103,6 +104,10 @@ function NotesLayout({ documentId }: { documentId: string }) {
   // — see `readShowCursors` for why this one defaults the other way.
   const [showCursors, setShowCursors] = useState<boolean>(readShowCursors);
   const isMobile = useIsMobile();
+  // Split needs the width that docks a side panel: below `dock` (768px) the
+  // 256px sidebar leaves a 640–767px viewport two ~200px panes.
+  const docked = usePanelsDocked();
+  const splitFits = !isMobile && docked;
 
   // History and chat share the right-hand slot; see `useRightPanels`.
   const { historyOpen, setHistoryOpen, chatOpen, setChatOpen } =
@@ -123,14 +128,15 @@ function NotesLayout({ documentId }: { documentId: string }) {
   }, [doc]);
 
   // Split is a fixed 50/50 pane layout (`packages/notes` `editor.ts`), so on a
-  // 375px phone it is two ~187px panes. The toolbar stops offering it below
-  // the mobile breakpoint; this demotes a *stored* `both` — set on a desktop,
-  // where the preference is per-user rather than per-document — so a phone
-  // never opens into a layout its view menu cannot leave. Render-only: the
+  // 375px phone it is two ~187px panes, and at 640–767px beside the sidebar
+  // ~200px. The toolbar stops offering it below `dock`; this demotes a
+  // *stored* `both` — set on a wider window, where the preference is per-user
+  // rather than per-document — so a narrow one never opens into a layout its
+  // view menu cannot leave. Render-only: the
   // demotion is never written back through `writeViewMode`, so the stored
   // desktop preference survives untouched and a wider window gets split again.
   const effectiveViewMode: NoteViewMode =
-    isMobile && viewMode === "both" ? "edit" : viewMode;
+    !splitFits && viewMode === "both" ? "edit" : viewMode;
 
   const handleShowAuthorsChange = useCallback((next: boolean) => {
     setShowAuthors(next);
@@ -170,15 +176,15 @@ function NotesLayout({ documentId }: { documentId: string }) {
   const handleViewModeChange = useCallback(
     (next: NoteViewMode) => {
       setViewMode(next);
-      // A mode picked on a phone is session-local. Persisting it would
+      // A mode picked where Split does not fit is session-local. Persisting it would
       // overwrite a stored `both` that the phone was never able to offer in
       // the first place — Split is filtered out of the menu down here — so
       // "let me check the preview on my phone" would silently cost the user
       // their desktop Split preference. Without this the render-only demotion
       // above is only true until the user touches the view menu once.
-      if (!isMobile) writeViewMode(next);
+      if (splitFits) writeViewMode(next);
     },
-    [isMobile],
+    [splitFits],
   );
 
   const handleKeymapChange = useCallback((next: NoteKeymap) => {

@@ -13,17 +13,22 @@ transient size (678×368 → 594×368).
 
 ## Plan
 
-- [ ] Breakpoint 768 → 640: Tailwind `md` (`--breakpoint-md`),
+- [x] Breakpoint 768 → 640: Tailwind `md` (`--breakpoint-md`),
       `MOBILE_BREAKPOINT`, `DESKTOP_MIN_WIDTH`, board minimap query,
       comments; update tests
-- [ ] Safe-area bands take the shell colour (`--sidebar`) when the inset
+- [x] Safe-area bands take the shell colour (`--sidebar`) when the inset
       shell is showing (≥ md); phones below md unchanged
-- [ ] Sheets: mobile-only options (`hideFormulaBar`, `showMobileHandles`,
+- [x] Sheets: mobile-only options (`hideFormulaBar`, `showMobileHandles`,
       `hideAutofillHandle`, mobile edit callback) follow `isMobile` live
-- [ ] Slides: crossing the line keeps the current slide and does not lose
+- [x] Slides: crossing the line keeps the current slide and does not lose
       edits when swapping Mobile/Desktop layouts
-- [ ] Verify: iPhone portrait/landscape, iPhone SE landscape, Duo
+- [x] Verify: iPhone portrait/landscape, iPhone SE landscape, Duo
       382/594/669/951, iPad; `pnpm verify:fast`
+- [x] Side panels, chat panes and notes split keep their sheet / one-pane
+      layouts below a separate `dock` line (768px)
+- [x] Inputs keep 16px unless the pointer is fine (iOS zooms on focus)
+- [x] Document list columns by container width; fixed sidebar respects
+      the side safe areas
 - [ ] Design doc note, PR
 
 ## Out of scope (follow-ups)

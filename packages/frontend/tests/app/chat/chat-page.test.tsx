@@ -291,6 +291,63 @@ describe("ChatPage last channel", () => {
   });
 });
 
+// An unfolded foldable (640–767px) is not a phone, but its sidebar leaves the
+// page ~400px: too narrow for the 260px list beside the conversation, so the
+// page shows one pane at a time there, as on a phone.
+describe("ChatPage by viewport width", () => {
+  const initialWidth = window.innerWidth;
+  const setWidth = (width: number) =>
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      writable: true,
+      value: width,
+    });
+  afterEach(() => setWidth(initialWidth));
+
+  it("at 700px shows only the conversation, with a way back to the list", async () => {
+    setWidth(700);
+    const location = renderAt("/w/team/chat/c1");
+    await screen.findByTestId("conversation");
+    expect(screen.queryByTestId("channel-list")).toBeNull();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Back to channels" }));
+    await waitFor(() => expect(location.current).toBe("/w/team/chat"));
+    expect(await screen.findByTestId("channel-list")).toBeTruthy();
+    expect(screen.queryByTestId("conversation")).toBeNull();
+  });
+
+  it("at 700px stays on the list rather than reopening the last channel", async () => {
+    setWidth(700);
+    window.localStorage.setItem("wafflebase:chat-last:w1", "c2");
+    const location = renderAt("/w/team/chat");
+
+    await waitFor(() => expect(fetchChannelsSpy).toHaveBeenCalled());
+    await settle();
+    expect(location.current).toBe("/w/team/chat");
+  });
+
+  it("at 700px a thread replaces the conversation", async () => {
+    setWidth(700);
+    renderAt("/w/team/chat/c1?thread=root1");
+    await screen.findByTestId("thread");
+    expect(screen.queryByTestId("conversation")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Back to conversation" }),
+    ).toBeTruthy();
+  });
+
+  it("at 800px shows the list beside the conversation and thread", async () => {
+    setWidth(800);
+    renderAt("/w/team/chat/c1?thread=root1");
+    await screen.findByTestId("thread");
+    expect(screen.getByTestId("channel-list")).toBeTruthy();
+    expect(screen.getByTestId("conversation")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Back to channels" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Close thread" })).toBeTruthy();
+  });
+});
+
 describe("ChatPage landing memory", () => {
   it("remembers Chat as where the person last worked, by workspace id", async () => {
     window.localStorage.setItem("wafflebase:workspace-section:w1", "documents");

@@ -19,6 +19,7 @@ import {
 } from "@/app/notes/notes-settings";
 import { shareTokenImageUploader } from "@/app/docs/image-insert";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { usePanelsDocked } from "@/components/side-panel-layout";
 import { setPageTitle } from "@/lib/page-title";
 
 // The notes toolbar pulls the shared toolbar/dropdown primitives and ~20
@@ -61,14 +62,15 @@ export function SharedNotesLayout({
   const [keymap, setKeymap] = useState<NoteKeymap>(readKeymap);
   const [showAuthors, setShowAuthors] = useState<boolean>(readShowAuthors);
   const isMobile = useIsMobile();
+  const docked = usePanelsDocked();
 
   // Split is a fixed 50/50 pane layout (`packages/notes` `editor.ts`), so on a
-  // 375px phone it is two ~187px panes. The toolbar stops offering the mode
-  // below the breakpoint, so demote a stored `both` for the render only —
+  // 375px phone it is two ~187px panes, and at 640–767px ~200px. The toolbar
+  // stops offering the mode below `dock` (768px), so demote a stored `both` for the render only —
   // exactly as `notes-detail` does. Now that this route has a view menu the
   // demotion is reversible, which is what previously ruled it out here.
   const effectiveViewMode: NoteViewMode =
-    isMobile && viewMode === "both" ? "edit" : viewMode;
+    (isMobile || !docked) && viewMode === "both" ? "edit" : viewMode;
 
   // An anonymous visitor has no session, so the authenticated uploader's
   // `POST /images` is a 401 — and `fetchWithAuth` reads that 401 as an expired

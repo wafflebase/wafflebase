@@ -49,7 +49,7 @@ export function AltTextSection({ elements, onCommit }: AltTextSectionProps) {
             draft,
           );
         }}
-        className="min-h-0 text-xs md:text-xs"
+        className="min-h-0 text-xs md:pointer-fine:text-xs"
       />
     </section>
   );

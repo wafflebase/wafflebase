@@ -14,6 +14,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@yorkie-js/react', () => ({
@@ -108,25 +109,26 @@ function makeFakeSheet(): Record<string, unknown> {
   });
 }
 
-function tree() {
+function tree(strict = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return (
+  const view = (
     <QueryClientProvider client={client}>
       <TooltipProvider>
         <SheetView tabId={TAB_ID} />
       </TooltipProvider>
     </QueryClientProvider>
   );
+  return strict ? <StrictMode>{view}</StrictMode> : view;
 }
 
-async function mountSheet() {
-  const view = render(tree());
+async function mountSheet(strict = false) {
+  const view = render(tree(strict));
   await waitFor(() => expect(fakeSheet.publishSelection).toHaveBeenCalled());
   const fold = (mobile: boolean) => {
     isMobile = mobile;
-    act(() => view.rerender(tree()));
+    act(() => view.rerender(tree(strict)));
   };
   return { ...view, fold };
 }
@@ -170,6 +172,20 @@ describe('SheetView mobile mode follows the viewport', () => {
     // Folding back must not resurface the committed draft.
     fold(true);
     expect(screen.queryByLabelText('Edit cell A1')).toBeNull();
+  });
+
+  // React may call a state updater twice (StrictMode does, in development),
+  // so the commit must not live inside one: it would write the draft twice.
+  it('commits the draft exactly once under StrictMode', async () => {
+    const { fold } = await mountSheet(true);
+    act(() => mobileEditCallback!('A1', 'live'));
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Edit cell A1'), '!');
+
+    fold(false);
+
+    expect(fakeSheet.commitExternalEdit).toHaveBeenCalledTimes(1);
+    expect(fakeSheet.commitExternalEdit).toHaveBeenCalledWith('live!');
   });
 
   it('closes an unchanged panel without writing', async () => {

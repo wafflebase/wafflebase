@@ -266,6 +266,10 @@ export function SheetView({
     cellRef: string;
     value: string;
   } | null>(null);
+  // Mirrors `mobileEditState` for effects that must read the open draft
+  // without re-running whenever it changes (the viewport-switch effect).
+  const mobileEditStateRef = useRef(mobileEditState);
+  mobileEditStateRef.current = mobileEditState;
   const mobileEditValueRef = useRef<string>("");
   const mobileEditOpenedAtRef = useRef<number>(0);
   const isMobileRef = useRef(isMobile);
@@ -864,21 +868,24 @@ export function SheetView({
   useEffect(() => {
     const sheet = sheetRef.current;
     if (!sheet) return;
-    applyMobileMode(sheet, isMobile);
-    if (isMobile) return;
     // The panel renders only on a phone, so a draft left open would vanish
     // and then resurface, stale, on the next fold. Commit it the way moving
     // off the cell does — unless a revision preview is withholding it, where
     // a commit would write to the live sheet; that branch keeps it as is.
-    setMobileEditState((prev) => {
-      if (!prev) return null;
-      if (previewingRef.current) return prev;
+    // The commit runs here, not in a state updater (StrictMode may call one
+    // twice), and before `setMobileMode`, so it targets the active cell
+    // ahead of the engine's queued finishEditing and re-prime.
+    const draft = mobileEditStateRef.current;
+    if (!isMobile && draft && !previewingRef.current) {
       const currentValue = mobileEditValueRef.current;
-      if (currentValue !== prev.value) {
-        void sheet.commitExternalEdit(currentValue);
+      if (currentValue !== draft.value) {
+        sheet.commitExternalEdit(currentValue).catch((error) => {
+          console.error("Failed to commit the mobile edit draft", error);
+        });
       }
-      return null;
-    });
+      setMobileEditState(null);
+    }
+    applyMobileMode(sheet, isMobile);
   }, [applyMobileMode, isMobile]);
 
   const handleMobileEditCommit = useCallback(

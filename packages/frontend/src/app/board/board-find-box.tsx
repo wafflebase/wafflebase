@@ -124,7 +124,7 @@ export function BoardFindBox({ nav, readElements, focusRequest, onClose }: Board
         <input
           ref={inputRef}
           type="text"
-          className="h-7 w-48 rounded border-none bg-transparent px-1 text-base md:text-sm outline-none focus:ring-0"
+          className="h-7 w-48 rounded border-none bg-transparent px-1 text-base md:pointer-fine:text-sm outline-none focus:ring-0"
           placeholder="Find on board..."
           aria-label="Find on board"
           value={query}
