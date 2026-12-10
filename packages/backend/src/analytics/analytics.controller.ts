@@ -32,6 +32,7 @@ import {
 } from './analytics.types';
 import { OptionalJwtAuthGuard } from '../auth/optional-jwt-auth.guard';
 import { LIVE_DOCUMENT } from '../document/live-document';
+import { resolveWindow } from './analytics-window';
 
 interface IngestBody {
   shareToken: string;
@@ -128,18 +129,6 @@ function validateEvents(
 function nowStarRocks(): string {
   // StarRocks DATETIME: 'YYYY-MM-DD HH:MM:SS' (UTC).
   return new Date().toISOString().slice(0, 19).replace('T', ' ');
-}
-
-// Default window: last 30 days. Fall back to defaults on unparsable from/to
-// (Invalid Date would otherwise blow up downstream); swap a reversed range.
-function resolveWindow(from?: string, to?: string): [Date, Date] {
-  const toDate =
-    to && !Number.isNaN(Date.parse(to)) ? new Date(to) : new Date();
-  const fromDate =
-    from && !Number.isNaN(Date.parse(from))
-      ? new Date(from)
-      : new Date(toDate.getTime() - 30 * 24 * 60 * 60 * 1000);
-  return fromDate <= toDate ? [fromDate, toDate] : [toDate, fromDate];
 }
 
 @Controller()
