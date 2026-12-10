@@ -397,6 +397,7 @@ export class Worksheet {
    * every mount has.
    */
   private openLinksOnClick: boolean;
+  private hideFormulaBar: boolean;
   private hideAutofillHandle: boolean;
   private showMobileHandles: boolean;
   private _searchResults: Ref[] = [];
@@ -436,6 +437,7 @@ export class Worksheet {
     this.theme = theme;
     this.readOnly = readOnly;
     this.openLinksOnClick = openLinksOnClick ?? false;
+    this.hideFormulaBar = hideFormulaBar ?? false;
     this.hideAutofillHandle = hideAutofillHandle ?? false;
     this.showMobileHandles = showMobileHandles ?? false;
 
@@ -691,6 +693,49 @@ export class Worksheet {
     cb: ((cellRef: string, value: string) => void) | null,
   ): void {
     this.mobileEditCallback = cb;
+  }
+
+  /**
+   * `setMobileMode` switches the phone-only chrome — no formula bar, no
+   * autofill handle, touch selection handles — on a live engine, as the
+   * `hideFormulaBar` / `hideAutofillHandle` / `showMobileHandles` options do
+   * at construction. A viewport that crosses the phone breakpoint (a
+   * foldable folding) keeps its selection, scroll and active cell instead of
+   * remounting. An edit in progress is committed first: the formula bar it
+   * may live in is about to leave the DOM, and the primed input is re-primed
+   * for the new mode (a phone must not focus it and raise the keyboard; a
+   * desktop must, so typing starts an edit).
+   */
+  public async setMobileMode(mobile: boolean): Promise<void> {
+    if (
+      this.hideFormulaBar === mobile &&
+      this.hideAutofillHandle === mobile &&
+      this.showMobileHandles === mobile
+    ) {
+      return;
+    }
+
+    if (this.sheet) {
+      await this.finishEditing();
+      this.focusGrid();
+    }
+
+    this.hideAutofillHandle = mobile;
+    this.showMobileHandles = mobile;
+    if (this.hideFormulaBar !== mobile) {
+      this.hideFormulaBar = mobile;
+      const bar = this.formulaBar.getContainer();
+      if (mobile) {
+        bar.remove();
+      } else {
+        this.container.insertBefore(bar, this.gridContainer.getContainer());
+      }
+      this.gridContainer.setFormulaBarHidden(mobile);
+    }
+
+    if (!this.sheet) return;
+    this.render();
+    this.primeCellInputForSelection();
   }
 
   /**

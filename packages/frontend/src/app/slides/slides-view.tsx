@@ -14,7 +14,7 @@ import {
   type LayoutListPanelHandle,
   type NotesPanelHandle,
 } from "@wafflebase/slides";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useDocument } from "@yorkie-js/react";
 import { toast } from "sonner";
 import { userFacingError } from "@/api/http-error";
@@ -45,6 +45,11 @@ import type { SlidesAnchor } from "@/components/chat/document-link";
 import { useAnchorParam } from "@/components/chat/use-anchor-param";
 import { useSendToChat } from "@/components/chat/use-send-to-chat";
 import { sendToChatMenuItems } from "./send-to-chat-items";
+import {
+  restoreEditorView,
+  saveEditorView,
+  SlidesMemoryContext,
+} from "./slides-view-memory";
 
 export type { SlidesEditor } from "@wafflebase/slides";
 
@@ -203,6 +208,11 @@ export function SlidesView({
   // [didMount, doc], so it can't list this prop as a dep).
   const onLayoutEditTargetChangeRef = useRef(onLayoutEditTargetChange);
   onLayoutEditTargetChangeRef.current = onLayoutEditTargetChange;
+  // The route shell's slide/selection memory (see `slides-view-memory.ts`),
+  // through a ref: the mount effect reads it and its cleanup writes it.
+  const viewMemory = useContext(SlidesMemoryContext);
+  const viewMemoryRef = useRef(viewMemory);
+  viewMemoryRef.current = viewMemory;
   const [didMount, setDidMount] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const { doc, loading, error } = useDocument<YorkieSlidesRoot, SlidesPresence>();
@@ -793,6 +803,10 @@ export function SlidesView({
       // text box's `removeLink()`.
     });
     editorRef.current = editor;
+    // Reopen on the slide (and selection) the previous mount — e.g. the
+    // phone layout before a fold crossed the breakpoint — left off on.
+    // Before the thumbnail panel mounts, so it highlights that slide.
+    restoreEditorView(editor, store, viewMemoryRef.current);
     setLiveEditor(editor);
     onEditorReady?.(editor);
     onStoreReady?.(store);
@@ -1215,6 +1229,9 @@ export function SlidesView({
     raf = requestAnimationFrame(tick);
 
     return () => {
+      // First, while the store and every listener are still wired: commit
+      // an in-progress text edit and remember where the user stood.
+      saveEditorView(editor, viewMemoryRef.current);
       resizeObserver.disconnect();
       unsubscribeZoom();
       unsubscribeHeight();

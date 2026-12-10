@@ -1,0 +1,35 @@
+# iPhone Duo: tablet breakpoint at 640px
+
+iPhone Duo's inner display is 669pt wide in portrait, so the app's single
+phone/desktop line at 768px gives a 7.6" screen the phone shell. Move the
+line to 640px (option A), paint the safe-area bands in the shell colour, and
+fix the two editors that break when a fold crosses the line (folded 382pt ↔
+unfolded 669pt now crosses it on every fold).
+
+Measured on the Duo simulator (iOS 27.2, Safari): outer 382/594, inner
+portrait 669×819, inner landscape 951×537, DPR 3 everywhere, UA iPhone,
+`screen` stuck at the folded size. A fold fires 2–3 resizes with a
+transient size (678×368 → 594×368).
+
+## Plan
+
+- [ ] Breakpoint 768 → 640: Tailwind `md` (`--breakpoint-md`),
+      `MOBILE_BREAKPOINT`, `DESKTOP_MIN_WIDTH`, board minimap query,
+      comments; update tests
+- [ ] Safe-area bands take the shell colour (`--sidebar`) when the inset
+      shell is showing (≥ md); phones below md unchanged
+- [ ] Sheets: mobile-only options (`hideFormulaBar`, `showMobileHandles`,
+      `hideAutofillHandle`, mobile edit callback) follow `isMobile` live
+- [ ] Slides: crossing the line keeps the current slide and does not lose
+      edits when swapping Mobile/Desktop layouts
+- [ ] Verify: iPhone portrait/landscape, iPhone SE landscape, Duo
+      382/594/669/951, iPad; `pnpm verify:fast`
+- [ ] Design doc note, PR
+
+## Out of scope (follow-ups)
+
+- Docs reading position on fit-scale change (fold jump)
+- Sidebar auto-collapse below 1024 outside slides
+- Fold region (viewport segments) — flag-gated in Safari
+
+## Review

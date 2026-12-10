@@ -289,7 +289,7 @@ Version history needs a signed-in workspace member. People who opened a share li
 ### Try this
 
 1. Sign in and open the document from your workspace's documents list.
-2. For a presentation, use a window at least 768 pixels wide.
+2. For a presentation, use a window at least 640 pixels wide.
 
 ## `A restore is already in progress`
 

@@ -66,7 +66,7 @@ vi.mock("@/api/workspaces", () => ({
     }),
 }));
 vi.mock("@/hooks/use-mobile", () => ({
-  MOBILE_BREAKPOINT: 768,
+  MOBILE_BREAKPOINT: 640,
   useIsMobile: () => mobile.value,
 }));
 // The page's own logic is the subject; its columns are stand-ins.

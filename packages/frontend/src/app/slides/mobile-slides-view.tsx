@@ -2,6 +2,7 @@ import { useDocument } from "@yorkie-js/react";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -26,6 +27,11 @@ import type { SlidesAnchor } from "@/components/chat/document-link";
 import { useAnchorParam } from "@/components/chat/use-anchor-param";
 import { useSendToChat } from "@/components/chat/use-send-to-chat";
 import { sendToChatMenuItems } from "./send-to-chat-items";
+import {
+  restoreEditorView,
+  saveEditorView,
+  SlidesMemoryContext,
+} from "./slides-view-memory";
 import {
   YorkieSlidesStore,
   ensureSlidesRoot,
@@ -130,6 +136,11 @@ export function MobileSlidesView({
   useEffect(() => {
     onEditorReadyRef.current = onEditorReady;
   }, [onEditorReady]);
+  // The route shell's slide/selection memory (see `slides-view-memory.ts`),
+  // through a ref: the mount effect reads it and its cleanup writes it.
+  const viewMemory = useContext(SlidesMemoryContext);
+  const viewMemoryRef = useRef(viewMemory);
+  viewMemoryRef.current = viewMemory;
 
   // Build the store once per `doc`. The parent owns the Present button
   // (in SiteHeader) and the toolbar's undo/redo, so we expose the
@@ -183,10 +194,27 @@ export function MobileSlidesView({
       setCurrentSlideId("");
       return;
     }
+    // No current slide yet (first load, or it was deleted): prefer the one
+    // the previous layout left off on before falling back to the first.
+    const remembered = viewMemoryRef.current?.slideId;
     setCurrentSlideId((id) =>
-      snapshot.slideIds.includes(id) ? id : snapshot.slideIds[0],
+      snapshot.slideIds.includes(id)
+        ? id
+        : remembered && snapshot.slideIds.includes(remembered)
+          ? remembered
+          : snapshot.slideIds[0],
     );
   }, [snapshot.slideIds]);
+
+  // Keep the shell's memory on the slide shown here, for the layout that
+  // mounts next. Covers view mode, which has no editor to save on teardown.
+  useEffect(() => {
+    const memory = viewMemoryRef.current;
+    if (memory && currentSlideId && memory.slideId !== currentSlideId) {
+      memory.slideId = currentSlideId;
+      memory.selection = [];
+    }
+  }, [currentSlideId]);
 
   // A document card's `?at=`: show that slide. Declared after the effect
   // above so its pick of the first slide cannot override this one.
@@ -410,6 +438,8 @@ export function MobileSlidesView({
     onEditorReadyRef.current?.(editor);
 
     if (currentSlideId) editor.setCurrentSlide(currentSlideId);
+    // Reopen on the slide and selection the previous layout left off on.
+    restoreEditorView(editor, store, viewMemoryRef.current);
     editor.render();
 
     let rafScheduled = false;
@@ -453,6 +483,9 @@ export function MobileSlidesView({
 
     return () => {
       offSlideChange();
+      // Commit an in-progress text edit and remember the slide and
+      // selection before detach, for the layout that mounts next.
+      saveEditorView(editor, viewMemoryRef.current);
       ro.disconnect();
       // detach() drops the editor's document-level pointer/key
       // listeners, tears down the text-box editor if mounted, and

@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MOBILE_BREAKPOINT } from "@/hooks/use-mobile";
-import { DESKTOP_MIN_WIDTH, useRightPanels } from "../use-right-panels";
+import { MOBILE_BREAKPOINT } from "@/lib/breakpoints";
+import { useRightPanels } from "../use-right-panels";
 
 const CHAT_KEY = "wafflebase:chat-panel-open";
 
@@ -94,7 +94,11 @@ describe("useRightPanels", () => {
     });
 
     it("judges a desktop by the same breakpoint as useIsMobile", () => {
-      expect(DESKTOP_MIN_WIDTH).toBe(MOBILE_BREAKPOINT);
+      window.localStorage.setItem(CHAT_KEY, "1");
+      setWidth(MOBILE_BREAKPOINT);
+      expect(renderHook(() => useRightPanels(false)).result.current.chatOpen).toBe(true);
+      setWidth(MOBILE_BREAKPOINT - 1);
+      expect(renderHook(() => useRightPanels(false)).result.current.chatOpen).toBe(false);
     });
 
     it("reopens chat on a desktop when it was open last time", () => {

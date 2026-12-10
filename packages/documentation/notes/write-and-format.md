@@ -24,7 +24,7 @@ In **Split**, scrolling either pane scrolls the other to the same relative posit
 
 ### On a phone
 
-**Split** is not offered below 768 pixels wide. Tap the eye icon (**Preview**) to switch between the source and the rendered note. A layout you pick on a phone is not saved, so your desktop layout stays as it was.
+**Split** is not offered below 640 pixels wide. Tap the eye icon (**Preview**) to switch between the source and the rendered note. A layout you pick on a phone is not saved, so your desktop layout stays as it was.
 
 ## Set a heading
 

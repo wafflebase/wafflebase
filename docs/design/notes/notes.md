@@ -300,7 +300,7 @@ code editor's conventions (product principle 2, *familiar before novel*):
 
 ### Mobile
 
-Below the shared 768px breakpoint (`useIsMobile`), two things change. Both
+Below the shared 640px breakpoint (`useIsMobile`), two things change. Both
 are frontend-only — the `@wafflebase/notes` engine has no viewport branch.
 
 - **Toolbar.** The strip holds 19 controls and `Toolbar` is

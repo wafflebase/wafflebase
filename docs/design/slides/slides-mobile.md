@@ -8,7 +8,7 @@ target-version: 0.4.4
 ## Summary
 
 A touch-driven mobile experience for the slides package, mounted whenever
-the viewport is narrower than 768px. The owner route (`slides-detail.tsx`)
+the viewport is narrower than 640px. The owner route (`slides-detail.tsx`)
 and the shared-link route (`shared-document.tsx`) both branch on the
 existing `useIsMobile()` hook and delegate to `MobileSlidesView`, which
 exposes two modes:
@@ -40,7 +40,7 @@ programmatic surface (`enterTextEditing`, `setSelection`,
 
 ### Goals
 
-- Slide decks are readable and navigable on phones (≤ 767px viewport),
+- Slide decks are readable and navigable on phones (≤ 639px viewport),
   with or without edit permission.
 - Tap an element on a mobile-mounted slide to select it. Drag to move.
   Drag a corner handle (enlarged for touch) to resize.
@@ -62,7 +62,7 @@ programmatic surface (`enterTextEditing`, `setSelection`,
 - Present mode (`packages/slides/src/view/present`) is reachable in one
   tap from the mobile header, using the existing fullscreen overlay
   fallback already shipped for browsers that block the Fullscreen API.
-- Crossing the 768px breakpoint at runtime (window resize, device
+- Crossing the 640px breakpoint at runtime (window resize, device
   rotation) swaps cleanly between desktop and mobile mounts without
   losing the active Yorkie attachment.
 - All editing flows go through the existing `SlidesStore`, so multi-peer
@@ -86,7 +86,7 @@ programmatic surface (`enterTextEditing`, `setSelection`,
 - Adjustment diamonds for parametric shapes. Hidden on mobile.
 - Pinch-to-zoom of the slide canvas. Canvas already fits viewport width;
   deeper inspection deferred.
-- Tablet-specific layout (≥ 768px). Tablets still get the desktop
+- Tablet-specific layout (≥ 640px). Tablets still get the desktop
   editor.
 - Speaker-notes panel on mobile. Notes are not surfaced; reuse on mobile
   waits for Phase C or a notes-aware presenter view.
@@ -107,7 +107,7 @@ owner route (`packages/frontend/src/app/slides/slides-detail.tsx`) and
 the shared-link route (`packages/frontend/src/app/shared/shared-document.tsx`)
 branch on `useIsMobile()`
 (`packages/frontend/src/hooks/use-mobile.ts`), which tracks
-`(max-width: 767px)`:
+`(max-width: 639px)`:
 
 ```tsx
 const isMobile = useIsMobile();
@@ -117,7 +117,7 @@ if (isMobile) {
 // existing desktop editor mount path, unchanged
 ```
 
-When the viewport crosses 768px at runtime, React unmounts one tree and
+When the viewport crosses 640px at runtime, React unmounts one tree and
 mounts the other. The desktop editor's `useEffect` cleanup tears down
 the RAF tick, thumbnail panel, notes panel, editor instance, and style
 tag. The Yorkie `useDocument` attachment lives on the surrounding
@@ -268,7 +268,7 @@ Task 1a prerequisite.
 
 The strategy above holds, with one premise that turned out to be wrong:
 that "mobile" and "touch" name the same set of sessions. `useIsMobile()`
-answers *is this viewport narrow* (< 768px). A tablet, an Android
+answers *is this viewport narrow* (< 640px). A tablet, an Android
 tablet, and a phone in landscape all sit above that line and take the
 **desktop** mount — with no handle tolerance, no `touch-action`, and no
 callout suppression. The accommodations listed in the table above were

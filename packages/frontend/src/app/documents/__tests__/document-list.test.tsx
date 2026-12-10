@@ -291,15 +291,18 @@ describe("DocumentList", () => {
     expect(headerSizing).toEqual(bodySizing);
   });
 
-  it("hides Owner and Created below md, keeping the row menu column", () => {
+  it("hides columns by the table's width, keeping the row menu column", () => {
     renderList({ data: [doc(1, "Budget")] });
-    const cells = screen.getByRole("link", { name: "Budget" }).closest("tr")!
-      .children;
-    const classes = Array.from(cells).map((td) => td.className);
+    const row = screen.getByRole("link", { name: "Budget" }).closest("tr")!;
+    const classes = Array.from(row.children).map((td) => td.className);
+    // Container queries, so an open sidebar on a 640–900px tablet viewport
+    // drops columns the same way a phone does.
+    expect(row.closest(".\\@container")).not.toBeNull();
     // select, title, owner, modified, created, actions
     expect(classes[2]).toContain("hidden");
-    expect(classes[2]).toContain("md:table-cell");
-    expect(classes[4]).toContain("md:table-cell");
+    expect(classes[2]).toContain("@xl:table-cell");
+    expect(classes[3]).toContain("@md:table-cell");
+    expect(classes[4]).toContain("@3xl:table-cell");
     expect(classes[5]).not.toContain("hidden");
   });
 });

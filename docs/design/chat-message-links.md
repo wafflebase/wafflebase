@@ -54,7 +54,7 @@ row already written, starts reaching its message.
   and reactions update in the window, new messages are counted on the pill,
   and nothing is marked read that the reader has not seen at the tail.
 - Works the same in the Chat page, the docked editor panel and on a phone
-  (below 768px).
+  (below 640px).
 - A server contract search can use as-is: anchor by message id, a result
   context of any size up to the limit, and errors that do not leak what a
   caller cannot read.
@@ -512,7 +512,7 @@ is the one way to the present.
   in Chat" carries `?message=` while detached (`chat-panel.tsx:119`). The
   panel has no thread column: a thread-reply link opens the thread in place
   with Back, as panel threads already do.
-- **Phone (< 768px).** The conversation is full-screen; the pill sits above
+- **Phone (< 640px).** The conversation is full-screen; the pill sits above
   the composer as today with the `pointer-coarse:min-h-11` target. The
   day-divider menu is the same `DropdownMenu`; *Pick a date…* opens a dialog
   whose native date input brings up the OS wheel. In the editor bottom sheet

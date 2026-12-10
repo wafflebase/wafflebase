@@ -693,7 +693,7 @@ client: "typing" event ──► typers[channelId|threadRootId][u] = now ; expir
   `motion-safe:` only. With reduced motion it is static text.
 - **Chat panel in editors.** Same component and same line. The panel is the
   conversation and composer (chat.md § Chat panel), so nothing differs.
-- **Phone (<768px).** Same line above the composer. When the on-screen
+- **Phone (<640px).** Same line above the composer. When the on-screen
   keyboard is up, it is the line people look at, so it is not hidden.
 - **Channel list.** No typing state. Slack shows none there, and in a list
   it would be motion without information.

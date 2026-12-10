@@ -5,6 +5,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
+import { MOBILE_BREAKPOINT } from "@/lib/breakpoints";
 import { useOnePanelOnMobile } from "./side-panel-layout";
 
 type Panel = "comments" | "history" | "chat";
@@ -38,19 +39,12 @@ function writeChatOpen(open: boolean): void {
 }
 
 /**
- * `MOBILE_BREAKPOINT` from `@/hooks/use-mobile`, restated rather than
- * imported: editor tests mock that module with only `useIsMobile`, and a
- * missing export on a mock throws. A test pins the two together.
- */
-export const DESKTOP_MIN_WIDTH = 768;
-
-/**
  * Whether an editor opens with chat: when it was open last time, but only
  * on a desktop. The width is read directly because `useIsMobile` starts
  * `false`; on a phone the panel is a bottom sheet and never opens by itself.
  */
 export function restoreChatPanel(isMobile: boolean): boolean {
-  const desktop = !isMobile && window.innerWidth >= DESKTOP_MIN_WIDTH;
+  const desktop = !isMobile && window.innerWidth >= MOBILE_BREAKPOINT;
   return desktop && readChatOpen();
 }
 

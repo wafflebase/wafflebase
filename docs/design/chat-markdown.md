@@ -383,7 +383,7 @@ the end of the last paragraph, or on its own line after a trailing block.
   scroll instead of wrapping and lists indent `pl-4`. Nothing else
   differs; the panel already shares the conversation tree with the page
   (chat.md § Frontend Structure).
-- **Phone (< 768px).** Same rendering. Code blocks scroll with touch; the
+- **Phone (< 640px).** Same rendering. Code blocks scroll with touch; the
   copy button is always visible (coarse pointer). The long-press actions
   sheet's preview line (`message-item.tsx:546`) uses `chatPlainText`
   instead of `mentionBodyToPlainText`, so it does not show asterisks.

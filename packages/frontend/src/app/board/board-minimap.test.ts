@@ -211,4 +211,14 @@ describe('defaultMinimapVisible', () => {
     stub(false);
     expect(defaultMinimapVisible()).toBe(true);
   });
+
+  it('asks about the app-wide phone line, not a width of its own', () => {
+    const queries: string[] = [];
+    window.matchMedia = ((query: string) => {
+      queries.push(query);
+      return { matches: false, media: query };
+    }) as unknown as typeof window.matchMedia;
+    defaultMinimapVisible();
+    expect(queries).toEqual(['(max-width: 639px), (pointer: coarse)']);
+  });
 });

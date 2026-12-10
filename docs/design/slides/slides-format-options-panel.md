@@ -56,7 +56,7 @@ work for the properties covered above.
   already edits these; numeric input is v1.1.
 - **Image crop UI**. The data field `image.crop` is editable
   programmatically only; the dedicated crop UI is a separate spec.
-- **Mobile**. Desktop-only (≥768px). Mobile keeps the existing
+- **Mobile**. Desktop-only (≥640px). Mobile keeps the existing
   bottom-sheet format controls described in
   [`slides-mobile.md`](./slides-mobile.md).
 - **Read-only / sharing mode**. The panel and its toolbar toggle are

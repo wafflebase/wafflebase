@@ -838,6 +838,47 @@ export function SheetView({
     ],
   );
 
+  // Phone-only engine chrome and editing: no formula bar or autofill handle,
+  // touch selection handles, and a double-tap that opens `MobileEditPanel`
+  // instead of the inline editor. It follows `isMobile` live — a foldable
+  // crosses the breakpoint on every fold — on the mounted engine, so the
+  // selection, scroll and any half-typed state survive the switch.
+  const applyMobileMode = useCallback(
+    (sheet: Spreadsheet, mobile: boolean) => {
+      void sheet.setMobileMode(mobile);
+      sheet.setMobileEditCallback(
+        mobile && !readOnly
+          ? (cellRef, value) => {
+              mobileEditValueRef.current = value;
+              mobileEditOpenedAtRef.current = Date.now();
+              setMobileEditState({ cellRef, value });
+            }
+          : null,
+      );
+    },
+    [readOnly],
+  );
+
+  useEffect(() => {
+    const sheet = sheetRef.current;
+    if (!sheet) return;
+    applyMobileMode(sheet, isMobile);
+    if (isMobile) return;
+    // The panel renders only on a phone, so a draft left open would vanish
+    // and then resurface, stale, on the next fold. Commit it the way moving
+    // off the cell does — unless a revision preview is withholding it, where
+    // a commit would write to the live sheet; that branch keeps it as is.
+    setMobileEditState((prev) => {
+      if (!prev) return null;
+      if (previewingRef.current) return prev;
+      const currentValue = mobileEditValueRef.current;
+      if (currentValue !== prev.value) {
+        void sheet.commitExternalEdit(currentValue);
+      }
+      return null;
+    });
+  }, [applyMobileMode, isMobile]);
+
   const handleMobileEditCommit = useCallback(
     async (value: string) => {
       const sheet = sheetRef.current;
@@ -1221,13 +1262,9 @@ export function SheetView({
         onUndoJumpRef.current?.(selection);
       });
 
-      if (isMobileRef.current && !readOnly) {
-        s.setMobileEditCallback((cellRef, value) => {
-          mobileEditValueRef.current = value;
-          mobileEditOpenedAtRef.current = Date.now();
-          setMobileEditState({ cellRef, value });
-        });
-      }
+      // The options above were read when `initialize` started; the viewport
+      // may have crossed the phone breakpoint while it was awaited.
+      applyMobileMode(s, isMobileRef.current);
 
       // Track sheet render cycles (scroll/selection/edits) so floating chart
       // objects stay aligned with the canvas viewport.
@@ -1541,6 +1578,7 @@ export function SheetView({
       }
     };
   }, [
+    applyMobileMode,
     cancelLinkHoverClose,
     clearPaintFormatState,
     didMount,

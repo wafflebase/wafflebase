@@ -11,6 +11,16 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
+ * The phone/desktop line: `md` is 640px (Tailwind's default is 768), so a
+ * foldable's unfolded inner display (iPhone Duo, 669pt portrait) takes the
+ * desktop layout while phones in portrait stay below. `sm` shares the value.
+ * JS reads the same line as `MOBILE_BREAKPOINT` (src/lib/breakpoints.ts).
+ */
+@theme {
+  --breakpoint-md: 40rem;
+}
+
+/*
  * Notes markdown preview: the engine renders markdown-it HTML into a
  * `.note-preview` element. Tailwind's preflight strips default heading/list/
  * blockquote styling, so without this the rendered HTML looks like plain text.
@@ -266,6 +276,17 @@
   }
   body {
     @apply bg-background text-foreground;
+  }
+  /*
+   * At `md` and up the inset shell's gray (`bg-sidebar` on the sidebar
+   * wrapper) covers only `h-app`, so the safe-area bands `#root` is padded
+   * by showed the white body. Paint the page ground the shell colour there;
+   * below `md` the phone header is white and so is its top band.
+   */
+  @media (width >= theme(--breakpoint-md)) {
+    body:has([data-slot="sidebar-wrapper"] [data-variant="inset"]) {
+      background-color: var(--sidebar);
+    }
   }
 }
 
