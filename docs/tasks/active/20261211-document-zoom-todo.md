@@ -21,14 +21,16 @@ Snapshot: `packages/frontend/.impeccable/critique/2026-12-10T18-07-54Z__src-app-
 
 ## Phase 0 — shared kit (sequential)
 
-- [ ] `app/shared/zoom/`: ladder, controller, `ZoomControl`, shortcuts hook,
+- [x] `app/shared/zoom/`: ladder, controller, `ZoomControl`, shortcuts hook,
       wheel + Safari gesture hook, touch pinch hook, persistence, `ZoomToast`
       (F3, F7, F9, F10, F11, F13, F18, F19, P-6, P-7, P-8)
-- [ ] Board migrated onto the kit; `Mod+0` → Fit (F10)
-- [ ] Slides imports `ZoomControl` / controller from the kit
-- [ ] Hunt harness wires slides and board controllers (F20)
-- [ ] Tauri View menu page-zoom accelerators (F1)
-- [ ] Unit tests for every kit module
+- [x] Board migrated onto the kit; `Mod+0` → Fit (F10)
+- [x] Slides imports `ZoomControl` / controller from the kit
+- [x] Hunt harness wires slides and board controllers (F20)
+- [x] Tauri View menu page-zoom accelerators (F1) — Zoom In / Zoom Out
+      only; Actual Size keeps none because `Mod+Alt+0` is Docs' "Reset
+      block to paragraph" (design doc updated)
+- [x] Unit tests for every kit module
 
 ## Phase 1 — parallel lanes (one worktree each)
 

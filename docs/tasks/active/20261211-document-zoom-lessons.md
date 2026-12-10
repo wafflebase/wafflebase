@@ -9,3 +9,13 @@
 - An automatic fit-to-width scale cancels browser zoom (WCAG 1.4.4): page
   zoom shrinks the CSS container, so the fit factor drops and content barely
   grows. Desktop documents must open at an absolute size.
+- Before giving a Tauri menu item an accelerator, grep every editor's
+  shortcut catalog for the chord: a menu accelerator wins over the page.
+  `CmdOrCtrl+Alt+0` looked free and is Docs' "Reset block to paragraph".
+- `useIsMobile()` reports `false` on its first render. Anything keyed on
+  device class at mount (zoom persistence) must read the breakpoint
+  synchronously, or a phone restores the desktop value first.
+- A board's Fit is an action, not a value: the shared controller's
+  `set()` early-returns on an unchanged value, so every write path (menu,
+  step, reset) has to go through the binding's intent function, not just
+  `set`.

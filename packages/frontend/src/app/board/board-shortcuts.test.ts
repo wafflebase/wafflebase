@@ -94,6 +94,12 @@ describe("BOARD_SHORTCUTS", () => {
       expect(BOARD_SHORTCUT_CATEGORIES).toContain(entry.category);
     }
   });
+
+  it("lists Mod+0 with Shift+1 as Zoom to fit, and no Mod+0 → 100% row", () => {
+    const fit = BOARD_SHORTCUTS.find((s) => s.description === "Zoom to fit");
+    expect(fit?.keys).toEqual(["Mod+0", "Shift+1"]);
+    expect(BOARD_SHORTCUTS.some((s) => s.description === "Zoom to 100%")).toBe(false);
+  });
 });
 
 describe("handleBoardToolKey", () => {
@@ -110,7 +116,7 @@ describe("handleBoardToolKey", () => {
       readOnly: opts.readOnly ?? false,
       fit: vi.fn(),
       zoomStep: vi.fn(),
-      zoomTo: vi.fn(),
+      zoomReset: vi.fn(),
       fitSelection: vi.fn(),
       setHand: vi.fn(),
       dropSticky: vi.fn(),
@@ -273,10 +279,15 @@ describe("handleBoardToolKey", () => {
     expect(later).not.toHaveBeenCalled();
   });
 
-  it("zooms to 100% on Mod+0 and to the selection on Shift+2", () => {
+  // Mod+0 returns to the opening view — Fit on a board — like every other
+  // document type (docs/design/document-zoom.md); 100% stays in the menu.
+  it("resets to the opening view on Mod+0 and zooms to the selection on Shift+2", () => {
     const ctx = setup({ readOnly: true });
     expect(handleBoardToolKey(press("0", { code: "Digit0", metaKey: true }), ctx)).toBe(true);
-    expect(ctx.zoomTo).toHaveBeenCalledWith(1);
+    expect(ctx.zoomReset).toHaveBeenCalledTimes(1);
+    // A held Mod+0 resets once.
+    expect(handleBoardToolKey(press("0", { code: "Digit0", metaKey: true, repeat: true }), ctx)).toBe(true);
+    expect(ctx.zoomReset).toHaveBeenCalledTimes(1);
     expect(handleBoardToolKey(press("@", { code: "Digit2", shiftKey: true }), ctx)).toBe(true);
     expect(ctx.fitSelection).toHaveBeenCalledTimes(1);
   });
@@ -291,7 +302,7 @@ describe("handleBoardToolKey", () => {
       expect(stop).not.toHaveBeenCalled();
     }
     expect(ctx.zoomStep).not.toHaveBeenCalled();
-    expect(ctx.zoomTo).not.toHaveBeenCalled();
+    expect(ctx.zoomReset).not.toHaveBeenCalled();
   });
 
   it("leaves zoom chords to a text edit", () => {

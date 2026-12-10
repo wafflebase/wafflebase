@@ -119,8 +119,7 @@ export const BOARD_SHORTCUTS: ReadonlyArray<ShortcutItem> = [
   { category: "Canvas", keys: ["Mod"], description: "Zoom (hold, then scroll or pinch)" },
   { category: "Canvas", keys: ["Shift"], description: "Pan sideways (hold, then scroll)" },
   { category: "Canvas", keys: ["Mod+=", "Mod+-"], description: "Zoom in / out" },
-  { category: "Canvas", keys: ["Mod+0"], description: "Zoom to 100%" },
-  { category: "Canvas", keys: ["Shift+1"], description: "Zoom to fit" },
+  { category: "Canvas", keys: ["Mod+0", "Shift+1"], description: "Zoom to fit" },
   { category: "Canvas", keys: ["Shift+2"], description: "Zoom to selection" },
   { category: "Canvas", keys: ["Mod+F"], description: "Find on board" },
 
@@ -184,10 +183,13 @@ export interface BoardToolKeyContext {
   >;
   readOnly: boolean;
   fit: () => void;
-  /** Step the zoom to the next preset in `direction`, about the host centre. */
+  /** Step the zoom to the next rung in `direction`, about the host centre. */
   zoomStep: (direction: 1 | -1) => void;
-  /** Zoom to an absolute scale (Mod+0 → 1), about the host centre. */
-  zoomTo: (zoom: number) => void;
+  /**
+   * Return to the opening view (Mod+0) — Fit on a board, as `Mod+0` is
+   * the opening view in every document type. 100% stays in the menu.
+   */
+  zoomReset: () => void;
   /** Frame the current selection (Shift+2); a no-op with nothing selected. */
   fitSelection: () => void;
   /** Arm or disarm the hand (drag-to-pan) tool. */
@@ -285,7 +287,7 @@ export function handleBoardToolKey(e: KeyboardEvent, ctx: BoardToolKeyContext): 
   if (chord) {
     consume(e);
     if (chord === "reset") {
-      if (!e.repeat) ctx.zoomTo(1);
+      if (!e.repeat) ctx.zoomReset();
     } else {
       ctx.zoomStep(chord === "in" ? 1 : -1);
     }

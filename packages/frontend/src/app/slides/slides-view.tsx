@@ -38,7 +38,8 @@ import { renderDeckThumbnail } from "./slides-thumbnail";
 import { registerThumbnailSource } from "@/lib/thumbnail-capture";
 import { installSlideRenderHook } from "./slide-render-hook";
 import { mapPresenceToPeerView } from "./peer-view";
-import { FIT_ZOOM, type ZoomController } from "./zoom-controller";
+import { FIT_ZOOM, type ZoomController } from "@/app/shared/zoom/zoom-controller";
+import { slidesHostSize } from "./slides-zoom";
 import { needsForcedRepaintAfterRefit } from "./refit-repaint";
 import { useGoogleFontsLink } from "@/components/text-formatting/font-catalog";
 import { useSendToChat } from "@/components/chat/use-send-to-chat";
@@ -839,7 +840,17 @@ export function SlidesView({
     // into account. Extracted into a function because two paths call
     // it: the ResizeObserver below, and the notes-drag handler (where
     // `notesHeight` changes without `right`'s own size changing).
+    let lastFitScale: number | null = null;
+    // The fit-scale report runs AFTER the layout pass, never inside it:
+    // it notifies the controller's subscribers, one of which is this
+    // refit, and a re-entrant pass in the middle of the outer one would
+    // resize the canvas twice. Re-entered from here, the inner pass sees
+    // an unchanged size and the same scale, so it stops at once.
     const refitCanvas = () => {
+      layoutCanvas();
+      zoomController?.setFitScale(lastFitScale);
+    };
+    const layoutCanvas = () => {
       const rightRect = right.getBoundingClientRect();
       // Re-clamp notesHeight against the live column cap. The drag
       // handler enforces MAX_NOTES_H_RATIO while the divider is being
@@ -893,18 +904,20 @@ export function SlidesView({
       const slideH = deckSlideHeight(store.read().meta);
       const slideAspect = SLIDE_WIDTH / slideH;
       const userZoom = zoomController?.get() ?? FIT_ZOOM;
-      let nextW: number;
-      let nextH: number;
-      if (userZoom === FIT_ZOOM) {
-        const fit = computeFitSize(slideAvailW, slideAvailH, slideAspect);
-        const clampedW = Math.min(MAX_HOST_W, Math.round(fit.width));
-        const scale = fit.width > 0 ? clampedW / fit.width : 1;
-        nextW = clampedW;
-        nextH = Math.round(fit.height * scale);
-      } else {
-        nextW = Math.round(SLIDE_WIDTH * userZoom);
-        nextH = Math.round(slideH * userZoom);
-      }
+      const {
+        w: nextW,
+        h: nextH,
+        fitScale,
+      } = slidesHostSize(
+        computeFitSize(slideAvailW, slideAvailH, slideAspect),
+        userZoom,
+        slideH,
+        MAX_HOST_W,
+      );
+      // What Fit would show, for the dropdown's `Fit · N%` and for
+      // `zoomIn` / `zoomOut` stepping from Fit. Reported last (see the
+      // wrapper below), once this layout pass has committed.
+      lastFitScale = fitScale;
 
       // Pin each ruler canvas to the full frame extent — canvas
       // elements don't pick up a width from `left + right` alone, so

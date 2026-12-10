@@ -1,4 +1,5 @@
 import { panBy, zoomAt, type Viewport } from "@wafflebase/board";
+import { wheelDeltaPixels, wheelZoomFactor } from "@/app/shared/zoom/use-wheel-zoom";
 
 /**
  * Minimal `WheelEvent` shape consumed by {@link applyWheelToViewport} —
@@ -27,40 +28,15 @@ export interface WheelInput {
   offsetY: number;
 }
 
-/** CSS px per wheel "line" — the conventional browser line height. */
-const LINE_PX = 16;
-
-/**
- * Zoom per pixel of wheel delta: `factor = exp(-Δ · ZOOM_PER_PX)`.
- *
- * Continuous in Δ because a trackpad pinch arrives as a stream of small
- * ctrl+wheel events (Δ ≈ 1–5 each). A fixed step per event made a pinch
- * jump 10% per event — far too fast and visibly stepped.
- */
-const ZOOM_PER_PX = 0.01;
-
-/**
- * Per-event |Δ| ceiling for zoom. A mouse-wheel notch reports Δ ≈ 100
- * (or 3 lines), which unclamped would zoom ~2.7× per notch; at the
- * ceiling a notch is exp(0.1) ≈ 10.5%, the step the board always had.
- */
-const MAX_ZOOM_DELTA_PX = 10;
-
-/** A wheel delta in CSS px, whatever unit the event reported it in. */
-function toPixels(delta: number, mode: number | undefined, page: number | undefined): number {
-  if (mode === 1) return delta * LINE_PX;
-  if (mode === 2) return delta * (page ?? 800);
-  return delta;
-}
-
 /**
  * Board wheel → viewport mapping, extracted from the pointer-event
  * wiring in `board-view.tsx` so it is unit-testable without a DOM.
  *
  * - Ctrl/Cmd + wheel: zoom about the cursor (screen-anchored — the world
  *   point under the cursor stays fixed), in on `deltaY < 0` (scroll up /
- *   pinch out), out otherwise; continuous in the delta (see
- *   {@link ZOOM_PER_PX}).
+ *   pinch out), out otherwise, by the shared kit's `wheelZoomFactor` —
+ *   continuous in the delta and capped per event — so a pinch feels the
+ *   same on the board as on every other document.
  * - Plain wheel: pan, inverted (`-deltaX`/`-deltaY`) so content follows
  *   the gesture direction — a two-finger scroll down moves the visible
  *   plane down, matching every other infinite-canvas tool.
@@ -69,12 +45,11 @@ function toPixels(delta: number, mode: number | undefined, page: number | undefi
  *   is left alone.
  */
 export function applyWheelToViewport(vp: Viewport, e: WheelInput): Viewport {
-  let dx = toPixels(e.deltaX, e.deltaMode, e.pageWidth);
-  let dy = toPixels(e.deltaY, e.deltaMode, e.pageHeight);
   if (e.ctrlKey || e.metaKey) {
-    const d = Math.max(-MAX_ZOOM_DELTA_PX, Math.min(MAX_ZOOM_DELTA_PX, dy));
-    return zoomAt(vp, { x: e.offsetX, y: e.offsetY }, Math.exp(-d * ZOOM_PER_PX));
+    return zoomAt(vp, { x: e.offsetX, y: e.offsetY }, wheelZoomFactor(e));
   }
+  let dx = wheelDeltaPixels(e.deltaX, e.deltaMode, e.pageWidth);
+  let dy = wheelDeltaPixels(e.deltaY, e.deltaMode, e.pageHeight);
   if (e.shiftKey && dx === 0) {
     dx = dy;
     dy = 0;

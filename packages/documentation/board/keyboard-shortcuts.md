@@ -36,8 +36,7 @@ Every keyboard shortcut on a board, for tools, sticky notes, navigation, selecti
 | Zoom at the pointer | Hold `⌘` / `Ctrl` and scroll or pinch |
 | Zoom in | `⌘+=` / `Ctrl+=` |
 | Zoom out | `⌘+-` / `Ctrl+-` |
-| Zoom to 100% | `⌘+0` / `Ctrl+0` |
-| Zoom to fit | `Shift+1` |
+| Zoom to fit | `⌘+0` / `Ctrl+0`, or `Shift+1` |
 | Zoom to selection | `Shift+2` |
 | Find on the board | `⌘+F` / `Ctrl+F` |
 | Next or previous match in find | `Enter` or `Shift+Enter` |

@@ -32,7 +32,7 @@ design closes that gap for the documents list only.
 - Unsupported file types are **skipped with a visible reason**, never uploaded.
 - Uploads survive route changes and non-modal interaction (module-level queue).
 - Hand-rolled state — **no state-management library**; follow the existing
-  `packages/frontend/src/app/slides/zoom-controller.ts` module-singleton + `Set<listener>` + `subscribe` pattern.
+  `packages/frontend/src/app/shared/zoom/zoom-controller.ts` module-singleton + `Set<listener>` + `subscribe` pattern.
 - No regression to the existing single-file "New" menu importers.
 
 ### Non-Goals
@@ -77,7 +77,7 @@ design closes that gap for the documents list only.
 
 ### Upload queue store (`packages/frontend/src/app/documents/upload-queue.ts`)
 
-Replicates `packages/frontend/src/app/slides/zoom-controller.ts`: a module
+Replicates `packages/frontend/src/app/shared/zoom/zoom-controller.ts`: a module
 singleton holding `let items: UploadItem[]` and `const listeners = new Set<() =>
 void>()`. Every mutator **replaces the `items` array reference** then emits
 (`for (const cb of listeners) cb()`), so snapshot identity changes only on real

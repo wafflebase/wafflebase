@@ -70,11 +70,8 @@ import { setImageUrlResolver as setNotesImageUrlResolver } from "@wafflebase/not
 import { setImageUrlResolver as setSheetsImageUrlResolver } from "@/app/spreadsheet/image-cache";
 import { appendShareTokenToImageUrl } from "@/api/share-image-url";
 import type { YorkieSlidesStore } from "@/app/slides/yorkie-slides-store";
-import {
-  createZoomController,
-  FIT_ZOOM,
-  type ZoomController,
-} from "@/app/slides/zoom-controller";
+import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
+import { createSlidesZoomController } from "@/app/slides/slides-zoom";
 import {
   SlidesMemoryContext,
   useSlidesMemory,
@@ -524,7 +521,7 @@ function SharedDesktopSlidesLayout({
   // refitCanvas) and SlidesToolbar (renders the dropdown). useRef keeps
   // identity stable across the layout's lifetime.
   const zoomControllerRef = useRef<ZoomController>(
-    createZoomController(FIT_ZOOM),
+    createSlidesZoomController(),
   );
 
   useEffect(() => {

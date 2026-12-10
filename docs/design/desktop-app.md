@@ -356,7 +356,7 @@ that would reach the system browser without cookies.
   | File (top) | **New Window**: a new app window at the server's root; with no server chosen it focuses the main window (the picker) | Cmd/Ctrl+N, unused by every editor |
   | File | **Copy Link**, **Open in Browser**: the focused window's URL, to the clipboard (`arboard`, from Rust) or the system browser | None: Cmd/Ctrl+Shift+C copies formatting in Docs |
   | View | **Back**, **Forward**, **Reload** | None: Cmd+[ / Cmd+] indent in Docs, Cmd+R fills right in Sheets |
-  | View | **Zoom In**, **Zoom Out**, **Actual Size**: page zoom per window, stepping through fixed levels from 50% to 300% (`zoom.rs`), forgotten when the window closes | None: Board zooms its canvas on Cmd/Ctrl+= / - / 0 |
+  | View | **Zoom In**, **Zoom Out**, **Actual Size**: page zoom per window, stepping through fixed levels from 50% to 300% (`zoom.rs`), forgotten when the window closes | Zoom In Cmd/Ctrl+Alt+=, Zoom Out Cmd/Ctrl+Alt+-: every editor owns Cmd/Ctrl+= / - / 0 as document zoom ([document-zoom.md](document-zoom.md)). Actual Size none: Cmd/Ctrl+Alt+0 resets a block to paragraph in Docs |
 
   Copy Link and Open in Browser act only on a page of the frontend origin
   (`navigation::shareable_url`); on a bundled page, a `blob:` or `about:`

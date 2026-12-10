@@ -19,10 +19,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import type { ZoomController } from "../slides/zoom-controller";
+import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
 import { getToolbarState, type ToolbarState } from "../slides/toolbar/state";
 import { UndoRedoGroup } from "../slides/toolbar/global-controls";
-import { ZoomControl } from "../slides/toolbar/zoom-control";
+import { ZoomControl } from "@/app/shared/zoom/zoom-control";
 import { ShapeControls } from "../slides/toolbar/shape-controls";
 import { ImageControls } from "../slides/toolbar/image-controls";
 import { TextElementControls } from "../slides/toolbar/text-element-controls";
@@ -31,7 +31,6 @@ import { ArrangeMenu } from "../slides/toolbar/arrange-menu";
 import { canUngroupSelection } from "../slides/toolbar/can-ungroup";
 import { isStickyElement } from "./sticky";
 import { StickyControls } from "./sticky-controls";
-import { BOARD_ZOOM_PRESETS } from "./board-zoom";
 import { type BoardGridKind } from "./board-grid";
 import { isSectionElement } from "@wafflebase/board";
 import { type BoardSections } from "./board-sections";
@@ -254,7 +253,7 @@ export function BoardToolbar({
       {!compactSelection && (
         <>
         {!isMobile && <ToolbarSeparator className="mx-1" />}
-        <ZoomControl controller={zoomController} presets={BOARD_ZOOM_PRESETS} />
+        <ZoomControl controller={zoomController} />
 
         {/* Grid ▾ — the background grid mode, next to Zoom because both are
             view controls that change nothing in the document. Deliberately

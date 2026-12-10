@@ -78,6 +78,7 @@ export interface ZoomController {
   readonly range: ZoomRange;
   readonly presets: readonly number[];
   readonly supportsFit: boolean;
+  readonly resetTo: number;              // the opening view reset() returns to
   get(): number;                         // FIT_ZOOM or an absolute factor
   set(value: number, source?: ZoomSource): void; // clamps; no-op when equal
   getSource(): ZoomSource;               // source of the last change
@@ -96,7 +97,12 @@ export function createZoomController(opts: {
 
 The controller is an intent and label channel. Each host keeps its own scale
 as the source of truth and writes back with `source: "program"` (or the
-originating gesture's source) when a gesture changes it.
+originating gesture's source) when a gesture changes it. `set(FIT_ZOOM)` on a
+controller without Fit, and non-finite or negative values, are ignored.
+
+The input hooks each have an imperative twin for hosts that wire input in a
+mount effect (the board): `attachWheelZoom(el, onZoom, { wheel?, gestures? })`
+and `attachPinchZoom(el, opts)`, each returning a detach function.
 
 ### Opening view and `Mod+0`
 
@@ -166,7 +172,9 @@ keeps its own press-time gesture machine, which already pinches.
 
 `usePersistedZoom(controller, { docType, docId })` restores on mount and saves
 on change (debounced 300ms) under
-`wafflebase:zoom:v1:<docType>:<docId>:<phone|desktop>` (`useIsMobile`). Every
+`wafflebase:zoom:v1:<docType>:<docId>:<phone|desktop>` (`useIsMobile`'s
+breakpoint, read synchronously at mount: the hook reports `false` on its
+first render). Every
 storage access is wrapped in try/catch; failure means "no saved zoom". Fit is
 stored as `fit`. Shared-link viewers use the share token as `docId`.
 
@@ -211,9 +219,11 @@ pointer-transparent and respects `prefers-reduced-motion`.
 - **Image** — sized by width/height instead of `transform`, inside a scroller
   that centres with `safe` alignment so no edge is unreachable; Fit vs 100%
   natural pixels; the `%` pill resets to Fit on click.
-- **Tauri desktop** — View menu Zoom In / Zoom Out / Actual Size get
-  `CmdOrCtrl+Alt+=` / `CmdOrCtrl+Alt+-` / `CmdOrCtrl+Alt+0`, so page zoom has
-  a keyboard path that never collides with document zoom.
+- **Tauri desktop** — View menu Zoom In / Zoom Out get `CmdOrCtrl+Alt+=` /
+  `CmdOrCtrl+Alt+-`, so page zoom has a keyboard path that never collides
+  with document zoom. Actual Size keeps no accelerator: `Mod+Alt+0` is
+  Docs' "Reset block to paragraph", and a menu accelerator wins over the
+  page.
 
 ### Risks and Mitigation
 
@@ -227,4 +237,5 @@ pointer-transparent and respects `prefers-reduced-motion`.
   the kit; two-finger pinch is the only new ownership.
 - **Shortcut collisions.** `Mod+=`, `Mod+-`, `Mod+0` are unbound in every
   editor's shortcut catalog today; the Tauri page-zoom accelerators use
-  `Alt` to stay distinct.
+  `Alt` to stay distinct (`Mod+Alt+0` is taken by Docs, so Actual Size has
+  none).

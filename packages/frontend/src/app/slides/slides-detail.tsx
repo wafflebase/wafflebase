@@ -60,11 +60,8 @@ import {
   useRestoreRemount,
   useSlidesMemory,
 } from "./slides-view-memory";
-import {
-  createZoomController,
-  FIT_ZOOM,
-  type ZoomController,
-} from "./zoom-controller";
+import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
+import { createSlidesZoomController } from "./slides-zoom";
 import { CollabDocumentProvider } from "@/components/collab-document-provider";
 import { setPageTitle } from "@/lib/page-title";
 import {
@@ -263,7 +260,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
   // keeps identity stable so the SlidesView mount effect's captured
   // controller stays valid across the lifetime of this layout.
   const zoomControllerRef = useRef<ZoomController>(
-    createZoomController(FIT_ZOOM),
+    createSlidesZoomController(),
   );
   // Track the active theme id so the panel highlights the right swatch
   // and re-renders on remote theme changes. Subscribed to `store.onChange`
