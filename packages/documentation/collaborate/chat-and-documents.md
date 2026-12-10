@@ -35,6 +35,8 @@ Tap **⋮** (**More**), then **Chat**. The panel opens as a sheet over the botto
 
 The message shows a card with the document's title and where it points, such as *Budget!B2:D10* or *Slide 3*. Nothing is sent until you press `Enter`.
 
+![A sheet with a cell range selected and the chat panel docked beside it, showing a thread about that range](/images/collaborate/chat-and-documents-panel.png)
+
 ## Open a document from the channel discussing it
 
 When a document was shared in one of your channels in the last 14 days, the documents list shows that channel's name next to the document's title, such as **# q4-planning**. Click it to open the document with that conversation beside it. See [See where a document is discussed](/collaborate/edit-together#see-where-a-document-is-discussed).
@@ -44,6 +46,10 @@ When a document was shared in one of your channels in the last 14 days, the docu
 Paste a link to any document in the same workspace into a message. It shows as a card with the document's type and title.
 
 Click a card to open the document at the place it points to, with the chat panel open on that channel.
+
+### On a phone
+
+Tap a card to open the document. To return to the conversation, tap the back arrow (**Back**) at the top left of the document.
 
 ## See every document shared in a channel
 

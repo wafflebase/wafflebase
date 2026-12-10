@@ -40,7 +40,7 @@ Sheets, documents, presentations, notes, and boards save automatically as you ty
 
 ## Chat
 
-Every workspace has chat: channels for topics, direct messages for up to 8 people, and threads for side conversations. Every member is in **#general**. Anyone in the workspace can read and join a public channel; only the people in a private channel or direct message can read it. People on a share link don't see chat. See [Chat with your team](/collaborate/chat).
+Every workspace has chat: channels for topics, direct messages for up to 8 people, and threads for side conversations. Every member is in **#general**. Anyone in the workspace can read and join a public channel; only the people in a private channel or direct message can read it. People on a share link don't see chat. The **Online** section in the sidebar shows which teammates have Wafflebase open, and their card shows which document they're in. See [Chat with your team](/collaborate/chat).
 
 ## Folders
 

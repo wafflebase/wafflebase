@@ -92,6 +92,45 @@ Fix the errors operators most often see when running Wafflebase themselves. Find
 1. Copy `GOOGLE_CALLBACK_URL` into the client's authorized redirect URIs, including scheme and path.
 2. Try again after Google saves the change.
 
+## The Apple button does not appear
+
+**What it means:** Sign in with Apple needs all five `APPLE_SIGNIN_*` variables and an `https://` callback URL. The backend logs `Sign in with Apple is disabled:` with what is wrong.
+
+**Try this:**
+
+1. Set `APPLE_SIGNIN_CLIENT_ID`, `APPLE_SIGNIN_TEAM_ID`, `APPLE_SIGNIN_KEY_ID`, `APPLE_SIGNIN_PRIVATE_KEY`, and `APPLE_SIGNIN_CALLBACK_URL`. See [Set up Sign in with Apple](/developers/self-hosting/sign-in#set-up-sign-in-with-apple).
+2. Make sure `APPLE_SIGNIN_CALLBACK_URL` starts with `https://`.
+3. Restart the backend and reload the sign-in page.
+
+## The iOS app says sign-in from the Wafflebase app is turned off
+
+**What it means:** The [iOS app](/start/ios) shows `This server has sign-in from the Wafflebase app turned off`. Your backend does not set `WAFFLEBASE_MOBILE_SIGNIN=true`, or it cannot tell it is served over HTTPS.
+
+**Try this:**
+
+1. Set `WAFFLEBASE_MOBILE_SIGNIN=true`. Read the security note in [Allow sign-in from the iOS app](/developers/self-hosting/sign-in#allow-sign-in-from-the-ios-app) first.
+2. Set `GITHUB_CALLBACK_URL` to an `https://` URL, or set `COOKIE_SECURE=true` behind a TLS proxy.
+3. Restart the backend, then sign in again in the app.
+
+## The iOS app says the server does not offer Sign in with Apple
+
+**What it means:** The app shows `This server does not offer Sign in with Apple to the Wafflebase app`. Sign in with Apple is not set up, or iOS app sign-in is off.
+
+**Try this:**
+
+1. [Set up Sign in with Apple](/developers/self-hosting/sign-in#set-up-sign-in-with-apple).
+2. Fix iOS app sign-in as in the entry above.
+3. Restart the backend. Users can sign in with GitHub in the meantime.
+
+## The iOS app says the server is too old for mobile sign-in
+
+**What it means:** The app shows `This server is too old for mobile sign-in`. Your backend predates iOS app sign-in.
+
+**Try this:**
+
+1. Upgrade the backend to the current release. See [Deploy to production](/developers/self-hosting/deploy).
+2. Set `WAFFLEBASE_MOBILE_SIGNIN=true` and restart the backend.
+
 ## Uploads fail on a new deployment
 
 **What it means:** With `NODE_ENV=production`, storage has no defaults, so the backend has no endpoint, bucket, or keys. The startup log shows a bucket warning.

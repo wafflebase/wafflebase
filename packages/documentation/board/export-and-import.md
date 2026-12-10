@@ -11,12 +11,10 @@ Download a board or a selection as a PNG or PDF, and import an existing Miro boa
 ## Download a board
 
 1. Open the board.
-2. Click **Download** (the download icon) in the top-right corner of the canvas.
+2. Click **Download** (the download icon) in the header. On a phone, it is in the **⋮** menu. On a shared link, which has no header, it is in the top-right corner of the canvas.
 3. Select **Download as PNG** or **Download as PDF**.
 
 The file is named after the board and covers everything on it, with a small margin. A PDF is one page sized to the content. Anyone who can open the board can download it, viewers included.
-
-![Download menu open in the top-right corner of the canvas with PNG and PDF options for the whole board or the selection](/images/board/export-download-menu.png)
 
 ### Download only a selection
 

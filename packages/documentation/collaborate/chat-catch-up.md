@@ -55,9 +55,21 @@ Opening the link scrolls to the message and highlights it. A link to a thread re
 
 A green dot next to a person means they're active. A hollow ring means away. No mark means offline. You show as away after 10 minutes without using Wafflebase, or 2 minutes after you switch to another tab or app.
 
-The **Online** section in the sidebar lists who in the workspace has Wafflebase open: active people first, then away. Select **Offline** under it to see everyone else. Select a name to see their card, then **Message** to start a direct message. In a document, the conversation opens in the chat panel beside it. The card also shows which document the person is in; select it to open that document. A document you can't open shows without its title.
+The **Online** section in the sidebar lists who else in the workspace has Wafflebase open: active people first, then away. You and bots aren't listed. Each group shows up to 8 people; select **+N more** to see the rest. Select **Offline** under it to see everyone else.
 
-To keep others from seeing which document you're in, open your account menu and turn off **Show which document I'm in**.
+Select a name to see their card, then **Message** to start a direct message. In a document, the conversation opens in the chat panel beside it. On a phone, the card opens under the name.
+
+While a person is active or away, their card shows where they are:
+
+- **In ·** and a document's title: select it to open that document. If you have it open too, the card reads **In · This document**.
+- **In a document you can't open**: the document is in another workspace or in the Trash, so its title stays hidden.
+- **Not in a document**: they're on a page such as Chat or the documents list.
+
+Bots never show where they are.
+
+![Online list in the sidebar with a teammate's card open, showing the Q4 budget sheet they are in](/images/collaborate/chat-catch-up-profile-card.png)
+
+To keep others from seeing which document you're in, open your account menu and turn off **Show which document I'm in**. Your card then shows no location row.
 
 To show as away on purpose, open your account menu at the bottom of the sidebar and select **Set yourself away**. It stays until you select **Set yourself active**. While you're away, `@here` doesn't notify you.
 
@@ -71,7 +83,7 @@ The bell in the header notifies you when:
 - someone replies to a thread you started or replied to, at most once per thread an hour
 - someone sends you a direct message, as one entry per conversation that updates with the newest message
 
-Click an entry to open the message. Reactions and people joining a channel don't notify anyone. Editing a message notifies only people newly mentioned in it. In the Wafflebase iOS app, the same notifications arrive as push notifications. See [Get notified](/collaborate/comments#get-notified).
+Click an entry to open the message. Reactions and people joining a channel don't notify anyone. Editing a message notifies only people newly mentioned in it. In the [iPhone and iPad app](/start/ios), the same notifications arrive as push notifications. See also [Get notified](/collaborate/comments#get-notified).
 
 ## Known limitations
 

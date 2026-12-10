@@ -95,8 +95,8 @@ export function cliLoginAvailable(): boolean {
  * and redeem the code from native code with whatever `Origin` it likes
  * (client impersonation, RFC 8252 §8.6 — `docs/design/desktop-app.md`
  * § Risks). That risk is accepted for a deployment whose users run the iOS
- * app, and no such app ships yet, so an operator opts in rather than every
- * deployment carrying it unasked. It sits behind `cliLoginAvailable()`, not
+ * app, and not every deployment's users do, so an operator opts in rather
+ * than every deployment carrying it unasked. It sits behind `cliLoginAvailable()`, not
  * in place of it: the consent page a mobile login needs is the same cookie.
  *
  * Read by `GitHubAuthGuard` (the start), `CliLoginConfirmMiddleware` (the

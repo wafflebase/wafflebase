@@ -340,7 +340,11 @@ the platform choice live in `desktop-download.ts`.
     ([desktop-app.md](desktop-app.md) §7); its download returns with that
     build.
 
-  Below the rows, "Mac install notes →" to `/docs/start/desktop`.
+  Below the rows, two guide links: "Mac install notes →" to
+  `/docs/start/desktop` and "iPhone and iPad guide →" to `/docs/start/ios`
+  (`IOS_GUIDE_PATH`). The visitor's own platform's guide comes first in
+  syrup and the other stays quiet in sub ink — iPhone/iPad first on a
+  phone, Mac first elsewhere — ordered in the DOM so tab order matches.
 - Right: `<Devices>` — the iPad (landscape) with the iPhone (portrait)
   overlapping its lower right corner, real screenshots (`deviceShots`) in
   plain rounded paper panels with the brand-panel shadow, not a drawn bezel,

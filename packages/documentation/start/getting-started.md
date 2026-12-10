@@ -1,36 +1,43 @@
 ---
 title: Getting started
-description: Sign in, build a small contact list in a sheet, share it with a link, and watch a second person edit it live.
+description: Sign in, find your way from Chat, build a small contact list in a sheet, share it with a link, and watch a second person edit it live.
 type: tutorial
 ---
 
 # Getting started
 
-In this tutorial you sign in, build a contact list in a sheet, share it with a link, and watch a second person edit it live. It takes about 10 minutes.
+In this tutorial you sign in, find your way from Chat, build a contact list in a sheet, share it with a link, and watch a second person edit it live. It takes about 10 minutes.
 
 ::: info Before you start
-- You need a GitHub account. Some deployments also offer Google sign-in.
+- You need a GitHub, Google, or Apple account. Google and Apple appear only where the deployment offers them.
 - Use a desktop browser. A second browser window, such as a private window, plays your collaborator.
 :::
 
 ## 1. Sign in
 
 1. Go to [wafflebase.io](https://wafflebase.io) and click **Sign in**.
-2. Click **Continue with GitHub**, or **Continue with Google** if the page offers it.
+2. Click **Continue with GitHub**. Or click **Continue with Apple** or **Continue with Google** if the page offers it.
 3. Approve the request on the provider's page.
 
-Your first sign-in creates a workspace for you and opens it on **Chat**, the first item in the sidebar.
+Your first sign-in creates a workspace for you and opens it on **Chat**, the first item in the sidebar, in the **#general** channel.
 
-## 2. Create a sheet
+## 2. Find your way from Chat
 
-1. In the sidebar, click **Documents** to open the documents list.
-2. Click **New** in the top right of the documents list.
-3. Select **New sheet**.
-4. Click the title **New Sheet** in the header, type `Team contacts`, and press `Enter`.
+1. Read the welcome message from Wafflebase at the top of **#general**. Its buttons create a document, open the template gallery, and invite teammates.
+2. In the sidebar, answer **What will you use Wafflebase for?**, or click **Skip**. A **Get started** checklist takes its place, with **Create a document**, **Invite a teammate**, **Send a message**, and **Try a template**. Each item is checked off as you do it.
+3. In the sidebar, click **Documents**.
+
+The documents list opens with a sample note, **Welcome to Wafflebase**, marked **Sample**. It lists the same first steps and what each editor is for. When you no longer need it, click **Remove samples** to move it to the Trash.
+
+## 3. Create a sheet
+
+1. Click **New** in the top right of the documents list.
+2. Select **New sheet**.
+3. Click the title **New Sheet** in the header, type `Team contacts`, and press `Enter`.
 
 The sheet opens with one tab, **Sheet1**. The sheet's new name also appears in the documents list.
 
-## 3. Add your data
+## 4. Add your data
 
 1. Click cell **A1**.
 2. Type the data below. Press `Tab` to move right and `Enter` to move to the next row.
@@ -49,7 +56,7 @@ Your changes save as you type. The header shows **Saving…** and then **Saved**
 
 ![Team contacts sheet with a bold header row and three contacts in columns A to C](/images/start/getting-started-contact-list.png)
 
-## 4. Share the sheet
+## 5. Share the sheet
 
 1. Click **Share** in the top right of the header.
 2. Under **Permission**, select **Editor**. You can choose it because you created the sheet.
@@ -60,7 +67,7 @@ The link is copied to your clipboard and listed under **Active links**. Anyone w
 
 ![Share document dialog with Permission set to Editor and one link under Active links](/images/start/getting-started-share-dialog.png)
 
-## 5. Edit together
+## 6. Edit together
 
 1. Open a private browser window and paste the link into its address bar.
 2. In the private window, click cell **A5**, type `Dave`, and press `Enter`.
@@ -74,11 +81,12 @@ To stop sharing, open **Share** again and click the trash icon (**Revoke link**)
 
 ### On a phone
 
-The same steps work on a phone. To edit a cell, double-tap it and type in the bar at the bottom of the screen, then tap the check mark (**Confirm editing**). See [Use Wafflebase on a phone](/start/phone).
+The same steps work on a phone. To edit a cell, double-tap it and type in the bar at the bottom of the screen, then tap the check mark (**Confirm editing**). See [Use Wafflebase on a phone](/start/phone), or install the [iPhone and iPad app](/start/ios).
 
 ## Next steps
 
 - [Build a budget](/sheets/build-a-budget): add formulas, number formats, and totals to a sheet
-- [Share a document](/collaborate/share): choose between viewer and editor links, and set an expiration
+- [Chat with your team](/collaborate/chat): create channels, send direct messages, and discuss documents
+- Install an app: [desktop](/start/desktop) for a Mac, or the [iPhone and iPad app](/start/ios)
 - [Concepts](/start/concepts): learn how workspaces, share links, and folders fit together
 - Try another editor: [Docs](/docs-editor/), [Slides](/slides/), [Notes](/notes/), or [Board](/board/)

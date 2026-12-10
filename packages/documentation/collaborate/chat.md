@@ -24,7 +24,19 @@ The Chat page has three columns:
 - **Conversation** in the middle, with the channel's topic, **Files**, members, and **⋯** (**Channel actions**) in its header.
 - **Thread** or search results on the right, when you open one.
 
+![The #q4-planning channel with the channel list on the left and a thread open on the right](/images/collaborate/chat-overview.png)
+
 To jump anywhere, click **Jump to…** at the top of the channel list, or press `⌘+K` / `Ctrl+K`. Type part of a channel or a person's name and press `Enter`.
+
+## Get started from #general
+
+A new workspace's **#general** starts with a welcome message from Wafflebase. Use its buttons to make something real:
+
+- **Create a document** opens a new, blank doc.
+- **Browse templates** opens the template gallery.
+- **Invite teammates** opens the workspace's members settings. Only a workspace owner sees it.
+
+If **#general** has no messages at all, its intro offers **Invite people** (owners only) and **Go to Documents** instead.
 
 ## Create a channel
 
@@ -33,6 +45,8 @@ To jump anywhere, click **Jump to…** at the top of the channel list, or press 
 3. Optionally add a **Topic**.
 4. To limit who can read it, check **Make private**.
 5. Click **Create channel**.
+
+The new channel opens on its intro: its name, its topic, and **Add people** and **Add a topic** (**Edit topic** once it has one), for whoever may use them.
 
 Channel names are unique in a workspace, private channels included. Anyone in the workspace can read a public channel; only the people in a private channel can read it.
 

@@ -1,14 +1,14 @@
 ---
 title: Sign-in providers
-description: Configure GitHub, GitHub Enterprise, and Google sign-in for a self-hosted Wafflebase, and make cookies, CLI sign-in, and desktop app sign-in work over HTTPS.
+description: Configure GitHub, GitHub Enterprise, Google, and Apple sign-in for a self-hosted Wafflebase, and make cookies, CLI sign-in, and desktop and iOS app sign-in work over HTTPS.
 type: how-to
 ---
 
 # Sign-in providers
 
-Configure who can sign in to your Wafflebase instance: GitHub (required), GitHub Enterprise Server, and Google (optional).
+Configure who can sign in to your Wafflebase instance: GitHub (required), GitHub Enterprise Server, Google (optional), and Apple (optional).
 
-People sign in with an email address their provider has verified. The first sign-in creates the account and its first workspace. The same email reaches the same account through either provider.
+People sign in with an email address their provider has verified. The first sign-in creates the account and its first workspace. The same email reaches the same account through any provider.
 
 ::: info Before you start
 - You need the backend's public URL, for example `https://api.example.com`. Locally it is `http://localhost:3000`.
@@ -69,6 +69,28 @@ The sign-in page shows **Continue with Google** below the GitHub button. All thr
 
 ![Sign-in page with Continue with GitHub and Continue with Google buttons](/images/developers/self-hosting/sign-in-providers.png)
 
+## Set up Sign in with Apple
+
+Sign in with Apple needs a paid Apple Developer account and an `https://` backend. Apple does not redirect to `http://`, so test locally through an HTTPS tunnel.
+
+1. In [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/identifiers/list), register an App ID with the **Sign in with Apple** capability, or use one you have.
+2. Create a **Services ID**. Turn on **Sign in with Apple**, choose that App ID as the primary App ID, add your backend domain (`api.example.com`), and add the return URL `https://api.example.com/auth/apple/callback`.
+3. Under **Keys**, create a key with **Sign in with Apple** turned on for the same App ID. Download the `.p8` file; Apple lets you download it only once.
+4. Add the five values to the backend configuration. The client ID is the Services ID's identifier, and the team ID is shown under **Membership details**:
+
+   ```env
+   APPLE_SIGNIN_CLIENT_ID=com.example.wafflebase.signin
+   APPLE_SIGNIN_TEAM_ID=ABCDE12345
+   APPLE_SIGNIN_KEY_ID=FGHIJ67890
+   APPLE_SIGNIN_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
+   APPLE_SIGNIN_CALLBACK_URL=https://api.example.com/auth/apple/callback
+   ```
+
+5. Set `WAFFLEBASE_SECRETS_ENCRYPTION_KEY` (or `DATASOURCE_ENCRYPTION_KEY`) if you have not, so deleting an account can revoke its Apple sign-in. See [Configuration](/developers/self-hosting/configuration#backend-sign-in-with-apple).
+6. Restart the backend.
+
+The sign-in page shows **Continue with Apple**. All five variables are required, and the callback URL must be `https://`. Otherwise the button does not appear and the backend logs `Sign in with Apple is disabled:` followed by what is wrong.
+
 ## Serve sign-in over HTTPS
 
 The backend decides whether its cookies are `Secure` (and use the `__Host-` prefix) in this order:
@@ -96,7 +118,7 @@ The backend allows CLI sign-in only when its cookies are `Secure` (an `https://`
 
 ## Allow desktop app sign-in
 
-The [desktop app](/start/desktop) signs in through the system browser with GitHub, like the CLI. It needs:
+The [desktop app](/start/desktop) signs in through the system browser with GitHub, or with Apple if you [set it up](#set-up-sign-in-with-apple). It needs:
 
 1. A Wafflebase server recent enough to offer desktop sign-in. An older server makes the app show `This server is too old for desktop sign-in`.
 2. The same conditions as CLI sign-in above. Otherwise the app shows `This server has desktop sign-in turned off`.
@@ -105,10 +127,30 @@ The [desktop app](/start/desktop) signs in through the system browser with GitHu
 
 The desktop app is released for macOS only for now. The server already accepts sign-in from the Windows build, which isn't released yet and finishes sign-in from the origin `http://tauri.localhost`. To refuse it ahead of time, set `WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN=false`. A Windows app would then show that the server doesn't accept its sign-in; the Mac app is unaffected.
 
+## Allow sign-in from the iOS app
+
+The [iPhone and iPad app](/start/ios) signs in through Safari with GitHub, or with Apple if you [set it up](#set-up-sign-in-with-apple). It is off until you turn it on:
+
+1. Meet the conditions for [CLI sign-in](#allow-cli-sign-in): an `https://` callback URL or `COOKIE_SECURE=true`.
+2. Add the opt-in to the backend configuration:
+
+   ```env
+   WAFFLEBASE_MOBILE_SIGNIN=true
+   ```
+
+3. Restart the backend.
+
+Users then choose **Change server…** in the app and enter your server's address. Until you turn it on, the app shows `This server has sign-in from the Wafflebase app turned off`; see [troubleshooting](/developers/self-hosting/troubleshooting#the-ios-app-says-sign-in-from-the-wafflebase-app-is-turned-off).
+
+::: danger
+The app receives its sign-in on the `wafflebase://` link scheme, which any app on the device can also claim. A malicious app on a user's phone could start its own sign-in and, if the user taps **Continue** on the confirmation page, receive their session. Turn this on only if your users run the iOS app.
+:::
+
 ## Known limitations
 
 - Turning `Secure` on renames the session cookies, so everyone signed in is signed out once.
-- Google sign-in is browser-only. The CLI signs in with GitHub or an API key, and the desktop app with GitHub.
+- Google sign-in is browser-only. The CLI signs in with GitHub or an API key, and the desktop and iOS apps with GitHub or Apple.
+- An Apple account that hides its email signs in with a relay address, which creates a separate account from the person's GitHub or Google account.
 - An account created before email verification was required can be reached only through its original provider until its owner signs in with that provider once. Until then, the other provider shows "An account already exists for that email address under the other sign-in provider."
 
 ## Related

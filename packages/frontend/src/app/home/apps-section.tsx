@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Download } from "lucide-react";
 import { cn } from "@/lib/utils";
 import appStoreBadge from "@/assets/home/app-store-badge.svg";
@@ -10,6 +10,7 @@ import {
   APP_STORE_URL,
   currentDesktopPlatform,
   DESKTOP_GUIDE_PATH,
+  IOS_GUIDE_PATH,
   MAC_DOWNLOAD_URL,
   type DesktopPlatform,
   offerDesktopDownload,
@@ -44,6 +45,11 @@ export function AppsSection() {
   if (!offerDesktopDownload()) return null;
 
   const onPhone = platform === "ios" || platform === "android";
+  const iosGuide = (
+    <GuideLink href={IOS_GUIDE_PATH} lead={onPhone}>
+      iPhone and iPad guide →
+    </GuideLink>
+  );
 
   return (
     <section
@@ -128,26 +134,48 @@ export function AppsSection() {
             </li>
           </ul>
 
-          <div className="text-center md:text-left">
-            <a
-              href={DESKTOP_GUIDE_PATH}
-              className={cn(
-                "inline-block mt-5 text-[14px] font-medium no-underline underline-offset-2 hover:underline",
-                // On a phone the App Store badge is the action; the Mac
-                // notes stay quiet so they don't pull the eye from it.
-                onPhone
-                  ? "text-[color:var(--wb-sub)]"
-                  : "text-[color:var(--wb-syrup-deep)]",
-              )}
-            >
+          {/* The visitor's own platform's guide leads, in syrup; the other
+              stays quiet, so only one link carries the accent. On a phone
+              the App Store badge is the action and the iPhone guide follows
+              it; elsewhere the Mac notes come first. */}
+          <div className="mt-5 flex flex-wrap justify-center md:justify-start gap-x-6 gap-y-2">
+            {onPhone && iosGuide}
+            <GuideLink href={DESKTOP_GUIDE_PATH} lead={!onPhone}>
               Mac install notes →
-            </a>
+            </GuideLink>
+            {!onPhone && iosGuide}
           </div>
         </div>
 
         <Devices />
       </div>
     </section>
+  );
+}
+
+/**
+ * A guide in the docs site. A plain `<a href>`, never a router `Link`:
+ * `/docs` is a separate VitePress site, and `Link` would route it into the SPA.
+ */
+function GuideLink({
+  href,
+  lead,
+  children,
+}: {
+  href: string;
+  lead: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <a
+      href={href}
+      className={cn(
+        "inline-block text-[14px] font-medium no-underline underline-offset-2 hover:underline",
+        lead ? "text-[color:var(--wb-syrup-deep)]" : "text-[color:var(--wb-sub)]",
+      )}
+    >
+      {children}
+    </a>
   );
 }
 

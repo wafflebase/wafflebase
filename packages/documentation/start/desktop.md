@@ -11,8 +11,8 @@ Install the Wafflebase desktop app on a Mac, sign in, connect it to your team's 
 The app opens the same Wafflebase you use in a browser, in its own window. Your account, documents, and share links are the same in both.
 
 ::: info Before you start
-- Available for macOS (Apple silicon and Intel) only for now. Windows and Linux versions are coming later.
-- Sign in with GitHub. Google sign-in isn't available in the desktop app yet.
+- Available for macOS (Apple silicon and Intel). Windows and Linux versions are coming later. On an iPhone or iPad, use the [App Store app](/start/ios).
+- Sign in with GitHub or Apple. Google sign-in isn't available in the desktop app yet.
 - Documents need a connection to the server. You can't edit offline.
 :::
 
@@ -33,9 +33,9 @@ The Mac app is signed and notarized by Apple. The first time you open it, macOS 
 
 The first time you open the app, it shows the sign-in page of the official server, [wafflebase.io](https://wafflebase.io). To use your team's own server instead, [connect to it](#connect-to-your-team-s-server) first.
 
-1. Click **Continue with GitHub**.
+1. Click **Continue with GitHub**, or **Continue with Apple** if your server offers it.
 2. Your web browser opens on **Continue signing in to the Wafflebase desktop app?** Click **Continue**.
-3. Approve the request on GitHub's page, if it asks.
+3. Approve the request on GitHub's or Apple's page, if it asks.
 4. When the browser tab says **Return to Wafflebase**, switch back to the app.
 
 The app comes to the front and opens your documents. The browser tab is no longer needed, and you stay signed in the next time you open the app.
@@ -99,8 +99,9 @@ For team admins who run their own Wafflebase:
 
 ## Known limitations
 
-- macOS only for now. Windows and Linux versions are coming later.
-- Google sign-in isn't available in the app yet. Use GitHub, or use Google in a web browser.
+- Windows and Linux versions are coming later. iPhone and iPad have their own [App Store app](/start/ios).
+- There is no Mac App Store version. Install the app from the download link above.
+- Google sign-in isn't available in the app yet. Use GitHub or Apple, or use Google in a web browser.
 - No offline editing. Documents open only while the app can reach the server.
 - The app connects to one server at a time.
 - A Wafflebase link you click in another app, such as email or chat, opens in your browser, not in the desktop app.
@@ -108,6 +109,7 @@ For team admins who run their own Wafflebase:
 ## Related
 
 - [Getting started](/start/getting-started): build and share your first sheet
+- [Use the iPhone and iPad app](/start/ios): install Wafflebase from the App Store
 - [Use Wafflebase on a phone](/start/phone): what works on a small screen
 - [Troubleshooting](/start/troubleshooting): fix sign-in and connection problems in the app
 - [Sign-in providers](/developers/self-hosting/sign-in): set up sign-in on your own server

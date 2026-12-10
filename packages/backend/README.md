@@ -150,11 +150,11 @@ WAFFLEBASE_MOBILE_SIGNIN=               # Optional. Only the literal `true` —
                                         # device can claim, and such an app can
                                         # start its own login and redeem the
                                         # code with a forged `Origin` (client
-                                        # impersonation, RFC 8252 §8.6). No
-                                        # iOS app ships yet, so a deployment
-                                        # carries that risk only when its
-                                        # operator opts in for users who run
-                                        # the app. Off, `GET /auth/providers`
+                                        # impersonation, RFC 8252 §8.6). The
+                                        # App Store app is out, but a
+                                        # deployment carries that risk only
+                                        # when its operator opts in for users
+                                        # who run it. Off, `GET /auth/providers`
                                         # reports `mobile: { github: false }`,
                                         # a mobile start answers 400, and
                                         # `POST /auth/desktop/session` refuses

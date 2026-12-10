@@ -8,7 +8,7 @@ type: overview
 
 Every editor opens and edits on a phone, with a layout made for a narrow screen.
 
-The phone layout applies when the window is less than 768 pixels wide, so it also appears in a narrow desktop window. The same account, documents, and share links work on every device.
+The phone layout applies when the window is less than 768 pixels wide, so it also appears in a narrow desktop window. The [iPhone app](/start/ios) uses this layout too. The same account, documents, and share links work on every device.
 
 ## What works on a phone
 
@@ -18,7 +18,7 @@ The phone layout applies when the window is less than 768 pixels wide, so it als
 | Docs | Yes | **⋮** menu | **⋮** menu | **⋮** menu | **⋮** menu | Header |
 | Slides | Yes | Not available | **⋮** menu | Not on a phone | **⋮** menu | Header |
 | Notes | Yes | Not available | **⋮** menu | **⋮** menu | Not in the app | Header |
-| Board | Yes | **⋮** menu | **⋮** menu | **⋮** menu | **Download** on the canvas | Header |
+| Board | Yes | **⋮** menu | **⋮** menu | **⋮** menu | **⋮** menu | Header |
 
 Slides and notes have no comments on any device. Sheets and notes have no export in the app on any device; you can export them from the command line with the CLI. See [Import and export CSV or JSON](/developers/cli/sheets#import-and-export-csv-or-json) and [Read and export a note](/developers/cli/documents#read-and-export-a-note). To use version history for a presentation, open it in a wider window.
 
@@ -28,12 +28,13 @@ PDFs, images, and other uploaded files open in the same viewer as on a desktop, 
 
 ## Find controls on a phone
 
-- **Sidebar:** tap the sidebar button at the top left to open Chat, Documents, Templates, Trash, Settings, and the workspace menu.
+- **Sidebar:** on the documents list and other list pages, tap the sidebar button at the top left to open Chat, Documents, Templates, Trash, Settings, and the workspace menu.
+- **Back:** a document leads its header with **Back** in place of the sidebar button. It returns to where you opened the document from, such as a chat conversation or the documents list. A document opened from a link goes back to the documents list.
 - **Header:** the document's own action (the play button, **Slideshow**, in a presentation) and **Share** stay in the header. Tap **⋮** (**More**) for **Comments**, **Chat**, **Version history**, and export. A check mark next to **Comments** or **Version history** shows the panel is open.
 - **Collaborators:** the avatars of other people in the document are hidden on a phone. Their cursors and selections still appear in the document.
 - **Toolbar:** each editor shows a shorter toolbar. Swipe it sideways, or open its overflow menu for the rest.
 
-![Document header on a phone with the More menu open showing Comments, Version history, and export formats](/images/start/phone-more-menu.png)
+![Document header on a phone with the Back arrow and the More menu open showing Comments, Version history, Chat, and export formats](/images/start/phone-more-menu.png)
 
 ## Use each editor on a phone
 
@@ -110,5 +111,6 @@ See [Chat with your team](/collaborate/chat).
 ## Related
 
 - [Getting started](/start/getting-started): build and share your first sheet
+- [Use the iPhone and iPad app](/start/ios): install the app and get notifications
 - [Edit together](/collaborate/edit-together): see who else is working in a document
 - [Troubleshooting](/start/troubleshooting): fix saving, share link, and upload problems
