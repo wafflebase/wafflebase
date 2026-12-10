@@ -224,7 +224,7 @@ export { SpellRouter } from './spell/router.js';
 export { LocalSpellProvider } from './spell/local-provider.js';
 export type { SpellChecker, Lang, Script } from './spell/spell-checker.js';
 export { isSafeUrl, normalizeLinkUrl } from './view/url-detect.js';
-export { computeScaleFactor, MOBILE_PADDING } from './view/scale.js';
+export { computeScaleFactor, MOBILE_PADDING, type DocZoom } from './view/scale.js';
 export type { LayoutTable, LayoutTableCell } from './view/table-layout.js';
 export { resolveFontFamily, isKoreanCapableFamily, FontRegistry } from './view/fonts.js';
 // Lets a shared-link mount append its `?token=` to workspace image URLs at
