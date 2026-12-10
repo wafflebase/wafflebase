@@ -5,6 +5,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
+import { PANEL_DOCK_MIN_WIDTH } from "@/lib/breakpoints";
 import { useOnePanelOnMobile } from "./side-panel-layout";
 
 type Panel = "comments" | "history" | "chat";
@@ -38,20 +39,14 @@ function writeChatOpen(open: boolean): void {
 }
 
 /**
- * `MOBILE_BREAKPOINT` from `@/hooks/use-mobile`, restated rather than
- * imported: editor tests mock that module with only `useIsMobile`, and a
- * missing export on a mock throws. A test pins the two together.
- */
-export const DESKTOP_MIN_WIDTH = 768;
-
-/**
  * Whether an editor opens with chat: when it was open last time, but only
- * on a desktop. The width is read directly because `useIsMobile` starts
- * `false`; on a phone the panel is a bottom sheet and never opens by itself.
+ * where the panel docks (`PANEL_DOCK_MIN_WIDTH`, as `SIDE_PANEL_CLASS`).
+ * Below that it is a bottom sheet over the editor and never opens by itself.
+ * The width is read directly because `useIsMobile` starts `false`.
  */
 export function restoreChatPanel(isMobile: boolean): boolean {
-  const desktop = !isMobile && window.innerWidth >= DESKTOP_MIN_WIDTH;
-  return desktop && readChatOpen();
+  const docked = !isMobile && window.innerWidth >= PANEL_DOCK_MIN_WIDTH;
+  return docked && readChatOpen();
 }
 
 function initialPanels(isMobile: boolean): PanelState {
@@ -87,8 +82,8 @@ export interface RightPanels {
  * Opening `panel` in `state`. Chat takes the right-hand slot on its own:
  * opening it closes comments and history, and opening either of those closes
  * chat. Comments and history keep their old relationship with each other —
- * docked side by side on desktop, one at a time on a phone, which
- * `useOnePanelOnMobile` decides.
+ * docked side by side where the viewport docks panels, one at a time where
+ * they are bottom sheets, which `useOnePanelOnMobile` decides.
  */
 function withPanel(state: PanelState, panel: Panel, open: boolean): PanelState {
   if (state[panel] === open) return state;

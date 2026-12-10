@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/toolbar";
 import { TableGridPicker } from "@/components/table-grid-picker";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { usePanelsDocked } from "@/lib/breakpoints";
 import { isMac, modKey } from "@/components/text-formatting/platform";
 import { readShowCursors } from "./notes-settings";
 import { cn } from "@/lib/utils";
@@ -557,6 +558,10 @@ export function NotesToolbar({
   const [formats, setFormats] = useState<NoteInlineFormats>(EMPTY_FORMATS);
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
   const isMobile = useIsMobile();
+  // Below `dock` (768px) the sidebar leaves Split two ~200px panes, and the
+  // hosts demote a stored `both` to `edit` there, so it is not offered.
+  const splitFits = usePanelsDocked();
+  const modes = splitFits ? MODES : MODES.filter((m) => m.mode !== "both");
   const imageInputRef = useRef<HTMLInputElement>(null);
 
   // Uncontrolled fallback for the cursor markers. Seeded from the same stored
@@ -798,7 +803,7 @@ export function NotesToolbar({
             aria-label="View mode"
             className="flex items-center gap-0.5"
           >
-            {MODES.map(({ mode: m, label, Icon }) => (
+            {modes.map(({ mode: m, label, Icon }) => (
               <TooltipToggle
                 key={m}
                 label={label}

@@ -208,18 +208,20 @@ const FOLDER_KEY_PREFIX = "folder:";
  *
  * Applying them to the header too is what keeps the layout still when a
  * filter empties the body: the column widths no longer depend on which rows
- * happen to be rendered. The breakpoints are what keep the row menu on screen
- * on a phone — Owner and Created drop below `md`, Modified below `sm`, so the
- * checkbox, the title and the row menu are all that compete for 356px. The
- * title takes whatever is left and truncates inside it (`max-w-0` is what lets
- * a `table-layout: auto` cell shrink below its content).
+ * happen to be rendered. The breakpoints are container queries on the table's
+ * own box, not the viewport, because the open sidebar takes 256px of a
+ * 640–900px tablet viewport (an unfolded iPhone Duo is 669pt): Modified needs
+ * a 28rem table, Owner 36rem and Created 48rem, so on a phone the checkbox,
+ * the title and the row menu are all that compete for 356px. The title takes
+ * whatever is left and truncates inside it (`max-w-0` is what lets a
+ * `table-layout: auto` cell shrink below its content).
  */
 const COLUMN_CLASS: Record<string, string> = {
   select: "w-10",
-  title: "w-full max-w-0 md:min-w-64",
-  owner: "hidden w-20 md:table-cell",
-  updatedAt: "hidden w-32 sm:table-cell",
-  createdAt: "hidden w-32 md:table-cell",
+  title: "w-full max-w-0 @3xl:min-w-64",
+  owner: "hidden w-20 @xl:table-cell",
+  updatedAt: "hidden w-32 @md:table-cell",
+  createdAt: "hidden w-32 @3xl:table-cell",
   actions: "w-12",
 };
 
@@ -1749,7 +1751,7 @@ export function DocumentList({
         />
       )}
       <div
-        className={`rounded-md border transition-opacity ${
+        className={`@container rounded-md border transition-opacity ${
           search.active && search.refreshing && !search.pending
             ? "opacity-70"
             : ""

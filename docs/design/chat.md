@@ -54,7 +54,7 @@ The shape follows the prior-art survey below:
   **Bot** label, DM-able, addable to channels and mentionable. A bot posts and
   reads through `/api/v1` and the CLI with its own key, and pulls the mentions
   and DMs addressed to it (`wafflebase chat inbox`).
-- Works on a phone (below 768px) with the existing mobile conventions.
+- Works on a phone (below 640px) with the existing mobile conventions.
 
 ### Non-Goals
 

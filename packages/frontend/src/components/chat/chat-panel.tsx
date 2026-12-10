@@ -143,7 +143,7 @@ export function ChatPanel({
     <ChatLinkContext.Provider value={links.openChatLink}>
     <aside
       ref={panelRef}
-      className={cn(SIDE_PANEL_CLASS, "md:w-80")}
+      className={cn(SIDE_PANEL_CLASS, "dock:w-80")}
       aria-label={label ? `Chat: ${label}` : "Chat"}
     >
       <header className="flex items-center gap-1 border-b py-2 pr-2 pl-1">

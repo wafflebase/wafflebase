@@ -22,9 +22,11 @@ Write a note in Markdown, format it from the toolbar, and set up the editor the 
 
 In **Split**, scrolling either pane scrolls the other to the same relative position. **Preview** shows the note in a centered reading column. Your layout is remembered in this browser.
 
+**Split** needs a window at least 768 pixels wide. In a narrower window, a note set to **Split** opens in **Editor**, and a layout you pick there is not saved, so your wider-window layout stays as it was.
+
 ### On a phone
 
-**Split** is not offered below 768 pixels wide. Tap the eye icon (**Preview**) to switch between the source and the rendered note. A layout you pick on a phone is not saved, so your desktop layout stays as it was.
+Tap the eye icon (**Preview**) to switch between the source and the rendered note. As in any window narrower than 768 pixels, **Split** is not offered and the layout you pick is not saved.
 
 ## Set a heading
 

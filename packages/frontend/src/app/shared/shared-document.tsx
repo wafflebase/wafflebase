@@ -75,6 +75,10 @@ import {
   FIT_ZOOM,
   type ZoomController,
 } from "@/app/slides/zoom-controller";
+import {
+  SlidesMemoryContext,
+  useSlidesMemory,
+} from "@/app/slides/slides-view-memory";
 import { CollabDocumentProvider } from "@/components/collab-document-provider";
 import {
   Sheet,
@@ -478,17 +482,27 @@ function SharedSlidesLayout({ resolved }: { resolved: ResolvedShareLink }) {
   const isMobile = useIsMobile();
   const readOnly = resolved.role === "viewer";
 
-  // Phones (<768px) get the same mobile shell the owner route uses
+  // Phones (<640px) get the same mobile shell the owner route uses
   // (`slides-detail.tsx`): a full-height canvas with swipe nav and a
   // thumbnail strip instead of the desktop side panel. Read-only
   // viewers map to `mode="view"` (read-only SlideRenderer); editors map
   // to `mode="edit"`. Without this branch a viewer on a phone got the
   // cramped desktop `SlidesView` layout.
-  if (isMobile) {
-    return <SharedMobileSlidesLayout resolved={resolved} readOnly={readOnly} />;
-  }
+  // Crossing the breakpoint remounts the editor; the outgoing view saves
+  // its slide + selection here and the incoming one reopens on them. It
+  // also carries the role, so a downgrade that lands in the same render as
+  // the swap still drops (not commits) the outgoing view's open text edit.
+  const viewMemory = useSlidesMemory(readOnly);
 
-  return <SharedDesktopSlidesLayout resolved={resolved} readOnly={readOnly} />;
+  return (
+    <SlidesMemoryContext.Provider value={viewMemory}>
+      {isMobile ? (
+        <SharedMobileSlidesLayout resolved={resolved} readOnly={readOnly} />
+      ) : (
+        <SharedDesktopSlidesLayout resolved={resolved} readOnly={readOnly} />
+      )}
+    </SlidesMemoryContext.Provider>
+  );
 }
 
 function SharedDesktopSlidesLayout({

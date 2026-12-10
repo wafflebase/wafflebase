@@ -21,7 +21,7 @@ Wafflebase saves versions automatically as people edit, so a busy afternoon adds
 1. Open the document.
 2. Click the clock icon (**Show version history**) in the header.
 
-The **Version history** panel opens on the right. Versions are grouped by day, newest first. Most are named **Automatic**. Versions that people named, and **Before restore** versions, show **By you** when you created them. Click the icon again to close the panel.
+The **Version history** panel opens on the right, or as a sheet over the bottom half of the screen in a window narrower than 768 pixels. Versions are grouped by day, newest first. Most are named **Automatic**. Versions that people named, and **Before restore** versions, show **By you** when you created them. Click the icon again to close the panel.
 
 ![Version history panel with two named versions, each with Preview and Restore buttons](/images/collaborate/version-history-panel.png)
 

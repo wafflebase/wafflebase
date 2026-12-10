@@ -191,7 +191,7 @@ export function ChannelSwitcher({
             }}
             onKeyDown={onKeyDown}
             autoFocus
-            className="caret-primary placeholder:text-muted-foreground h-9 w-full bg-transparent px-1 text-base outline-none md:text-sm"
+            className="caret-primary placeholder:text-muted-foreground h-9 w-full bg-transparent px-1 text-base outline-none md:pointer-fine:text-sm"
           />
         </div>
         {rows.length === 0 ? (

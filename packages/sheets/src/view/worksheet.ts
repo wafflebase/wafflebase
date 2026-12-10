@@ -397,6 +397,7 @@ export class Worksheet {
    * every mount has.
    */
   private openLinksOnClick: boolean;
+  private hideFormulaBar: boolean;
   private hideAutofillHandle: boolean;
   private showMobileHandles: boolean;
   private _searchResults: Ref[] = [];
@@ -436,6 +437,7 @@ export class Worksheet {
     this.theme = theme;
     this.readOnly = readOnly;
     this.openLinksOnClick = openLinksOnClick ?? false;
+    this.hideFormulaBar = hideFormulaBar ?? false;
     this.hideAutofillHandle = hideAutofillHandle ?? false;
     this.showMobileHandles = showMobileHandles ?? false;
 
@@ -691,6 +693,75 @@ export class Worksheet {
     cb: ((cellRef: string, value: string) => void) | null,
   ): void {
     this.mobileEditCallback = cb;
+  }
+
+  /**
+   * `setMobileMode` switches the phone-only chrome — no formula bar, no
+   * autofill handle, touch selection handles — on a live engine, as the
+   * `hideFormulaBar` / `hideAutofillHandle` / `showMobileHandles` options do
+   * at construction. A viewport that crosses the phone breakpoint (a
+   * foldable folding) keeps its selection, scroll and active cell instead of
+   * remounting. An edit in progress is committed first: the formula bar it
+   * may live in is about to leave the DOM, and the primed input is re-primed
+   * for the new mode (a phone must not focus it and raise the keyboard; a
+   * desktop must, so typing starts an edit).
+   */
+  public setMobileMode(mobile: boolean): Promise<void> {
+    // A fold fires two or three resizes, so calls overlap: queue them, and
+    // let each apply whichever mode was asked for last once its commit lands.
+    this.mobileModeTarget = mobile;
+    const run = this.mobileModeQueue.then(() => this.applyMobileMode());
+    this.mobileModeQueue = run.catch(() => {});
+    return run;
+  }
+
+  private mobileModeTarget: boolean | null = null;
+  private mobileModeQueue: Promise<void> = Promise.resolve();
+
+  private isMobileMode(mobile: boolean): boolean {
+    return (
+      this.hideFormulaBar === mobile &&
+      this.hideAutofillHandle === mobile &&
+      this.showMobileHandles === mobile
+    );
+  }
+
+  private async applyMobileMode(): Promise<void> {
+    if (this.mobileModeTarget === null) return;
+    if (this.isMobileMode(this.mobileModeTarget)) return;
+
+    // A viewport change must not pull focus off a control outside the sheet
+    // (the FindBar query, say): note who owned it before the edit commits.
+    const active = document.activeElement;
+    const focusElsewhere =
+      !!active && active !== document.body && !this.container.contains(active);
+
+    if (this.sheet) {
+      await this.finishEditing();
+      this.focusGrid();
+    }
+
+    // A later call may have asked for the mode we started in, so the flags
+    // can already match; the input `focusGrid` hid still needs re-priming.
+    const mobile = this.mobileModeTarget;
+    if (!this.isMobileMode(mobile)) {
+      this.hideAutofillHandle = mobile;
+      this.showMobileHandles = mobile;
+      if (this.hideFormulaBar !== mobile) {
+        this.hideFormulaBar = mobile;
+        const bar = this.formulaBar.getContainer();
+        if (mobile) {
+          bar.remove();
+        } else {
+          this.container.insertBefore(bar, this.gridContainer.getContainer());
+        }
+        this.gridContainer.setFormulaBarHidden(mobile);
+      }
+    }
+
+    if (!this.sheet) return;
+    this.render();
+    this.primeCellInputForSelection(focusElsewhere);
   }
 
   /**
@@ -6803,7 +6874,12 @@ export class Worksheet {
     this.updateAutocompletePositionForActiveInput();
   }
 
-  private primeCellInputForSelection(): void {
+  /**
+   * `primeCellInputForSelection` parks the hidden cell input on the active
+   * cell so typing starts an edit. It takes focus on desktop unless
+   * `preventFocus` is set; a phone never focuses it (that raises the keyboard).
+   */
+  private primeCellInputForSelection(preventFocus = false): void {
     if (this.readOnly || !this.sheet || this.sheet.isPivotSheet()) {
       return;
     }
@@ -6824,7 +6900,7 @@ export class Worksheet {
       layout.height,
       layout.maxWidth,
       layout.maxHeight,
-      !!this.mobileEditCallback || this.showMobileHandles,
+      preventFocus || !!this.mobileEditCallback || this.showMobileHandles,
     );
     this.cellInput.setCellPositionHint(undefined);
   }

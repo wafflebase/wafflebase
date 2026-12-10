@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { NoteEditorAPI, NoteInlineFormats } from "@wafflebase/notes";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -233,6 +233,18 @@ describe("SharedNotesLayout for an editor-role visitor", () => {
     setViewportWidth(375);
     await renderLayout("editor");
     expect(viewProps.current.viewMode).toBe("edit");
+  });
+
+  it("starts in edit mode below the dock width, split from it", async () => {
+    window.localStorage.setItem("wafflebase:notes:viewMode", "both");
+    setViewportWidth(700);
+    await renderLayout("editor");
+    expect(viewProps.current.viewMode).toBe("edit");
+    cleanup();
+
+    setViewportWidth(800);
+    await renderLayout("editor");
+    expect(viewProps.current.viewMode).toBe("both");
   });
 
   // The layout's promise is "the workspace route's state, minus every
