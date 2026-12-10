@@ -47,7 +47,7 @@ Set `BACKEND_TRUST_PROXY` only when a proxy really is in front. At `0` behind a 
 | `JWT_REFRESH_COOKIE_MAX_AGE_MS` | No | `604800000` | Refresh cookie lifetime |
 | `COOKIE_SECURE` | No | derived | `true`/`1` or `false`/`0` forces `Secure` cookies on or off. Unset, it follows the scheme of `GITHUB_CALLBACK_URL`, then `NODE_ENV=production` |
 | `WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN` | No | accepted | `false` stops accepting sign-in from the Windows build of the desktop app (`http://tauri.localhost`), which isn't released yet. Anything else keeps it. See [Allow desktop app sign-in](/developers/self-hosting/sign-in#allow-desktop-app-sign-in) |
-| `WAFFLEBASE_MOBILE_SIGNIN` | To use the iOS app | off | Only `true` (any case, surrounding spaces ignored) turns on sign-in from the [iPhone and iPad app](/start/ios). Anything else, unset included, leaves it off. Also needs an https server, as CLI sign-in does. See [Allow sign-in from the iOS app](/developers/self-hosting/sign-in#allow-sign-in-from-the-ios-app) |
+| `WAFFLEBASE_MOBILE_SIGNIN` | To use the iOS app | off | Only `true` (any case, surrounding spaces ignored) turns on sign-in from the [iPhone and iPad app](/start/ios). Anything else, unset included, leaves it off. Also needs an https server, as CLI sign-in does. Turning it on accepts a client-impersonation risk; read [Allow sign-in from the iOS app](/developers/self-hosting/sign-in#allow-sign-in-from-the-ios-app) |
 
 ## Backend: GitHub Enterprise
 

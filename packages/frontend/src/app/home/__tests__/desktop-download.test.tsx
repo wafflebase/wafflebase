@@ -237,6 +237,14 @@ describe("AppsSection", () => {
     ).toBeTruthy();
   });
 
+  it("accents neither guide on Android, where neither app runs", () => {
+    stubNavigator({ userAgent: ANDROID_UA, platform: "Linux armv81" });
+    renderSection();
+    const { ios, mac } = guides();
+    expect(ios.className).not.toContain(SYRUP);
+    expect(mac.className).not.toContain(SYRUP);
+  });
+
   it.each([
     ["the macOS app", true],
     ["the iOS app", { platform: "ios" }],

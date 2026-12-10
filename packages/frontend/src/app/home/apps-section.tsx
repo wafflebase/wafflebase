@@ -46,7 +46,7 @@ export function AppsSection() {
 
   const onPhone = platform === "ios" || platform === "android";
   const iosGuide = (
-    <GuideLink href={IOS_GUIDE_PATH} lead={onPhone}>
+    <GuideLink href={IOS_GUIDE_PATH} lead={platform === "ios"}>
       iPhone and iPad guide →
     </GuideLink>
   );
@@ -139,11 +139,11 @@ export function AppsSection() {
               the App Store badge is the action and the iPhone guide follows
               it; elsewhere the Mac notes come first. */}
           <div className="mt-5 flex flex-wrap justify-center md:justify-start gap-x-6 gap-y-2">
-            {onPhone && iosGuide}
+            {platform === "ios" && iosGuide}
             <GuideLink href={DESKTOP_GUIDE_PATH} lead={!onPhone}>
               Mac install notes →
             </GuideLink>
-            {!onPhone && iosGuide}
+            {platform !== "ios" && iosGuide}
           </div>
         </div>
 
