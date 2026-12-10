@@ -144,8 +144,9 @@ interface MemberSendInput {
 /**
  * One signed-in member's viewing event (docs/design/workspace-analytics-
  * tabs.md § Member view ingest). The server derives the viewer from the
- * session and overrides `visitorId`; it is sent only so both ingests take
- * the same event shape. Fire-and-forget.
+ * session, so no `visitorId` is sent: it would tie this browser's
+ * anonymous share-link visitor id to the signed-in person on the wire.
+ * Fire-and-forget.
  */
 export function sendMemberViewEvents(input: MemberSendInput): void {
   postEvents(
@@ -155,7 +156,6 @@ export function sendMemberViewEvents(input: MemberSendInput): void {
       events: [
         {
           sessionId: input.sessionId,
-          visitorId: getVisitorId(),
           eventType: input.eventType,
           target: input.target,
         },

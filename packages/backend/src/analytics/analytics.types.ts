@@ -61,7 +61,7 @@ export interface DocumentAnalytics {
   /** Opens by signed-in workspace members in the editor
    * (`share_link_id = ''`). Included in `totalViews` too. */
   memberViews: number;
-  /** Distinct members behind `memberViews` (`visitor_id = 'user:<id>'`). */
+  /** Distinct members behind `memberViews` (one pseudonymous `visitor_id` each). */
   memberUniqueViewers: number;
   /** Share-link opens only; member views (`share_link_id = ''`) excluded. */
   byShareLink: ShareLinkBreakdown[];

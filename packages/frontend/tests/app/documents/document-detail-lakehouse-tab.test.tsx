@@ -58,7 +58,6 @@ vi.mock('@/api/documents', () => ({
 
 vi.mock('@/api/workspaces', () => ({
   fetchWorkspaces: mocks.fetchWorkspaces,
-  // The sidebar nav gates its Analytics entry on this.
 }));
 
 vi.mock('@/api/lakehouse', () => ({

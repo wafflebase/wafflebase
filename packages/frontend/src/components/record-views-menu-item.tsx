@@ -9,10 +9,11 @@ import { RECORD_VIEWS_KEY, useRecordViews } from "@/hooks/use-record-views";
 /**
  * "Record my document views" in the account menu, beside "Show which
  * document I'm in". On by default: opening a workspace document counts in
- * that workspace's Analytics as a member view, never under the person's
- * name. Off, the member tracker sends nothing. The check flips at once and
- * flips back if the server refuses. Nothing shows against a backend
- * without it.
+ * that workspace's Analytics as a member view, recorded under a keyed
+ * pseudonym rather than the person's id. Off, the member tracker sends
+ * nothing and share-link views are recorded anonymously. The check flips
+ * at once and flips back if the server refuses. Nothing shows against a
+ * backend without it.
  */
 export function RecordViewsMenuItem() {
   const queryClient = useQueryClient();

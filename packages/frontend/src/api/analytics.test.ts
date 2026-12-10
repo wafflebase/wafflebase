@@ -13,7 +13,9 @@ describe("analytics id helpers", () => {
     const store: Record<string, string> = {};
     vi.stubGlobal("localStorage", {
       getItem: (k: string) => store[k] ?? null,
-      setItem: (k: string, v: string) => { store[k] = v; },
+      setItem: (k: string, v: string) => {
+        store[k] = v;
+      },
     });
   });
   it("persists a stable visitor id across calls", () => {
@@ -37,16 +39,20 @@ describe("event senders", () => {
     const store: Record<string, string> = { wb_visitor_id: "v-local" };
     vi.stubGlobal("localStorage", {
       getItem: (k: string) => store[k] ?? null,
-      setItem: (k: string, v: string) => { store[k] = v; },
+      setItem: (k: string, v: string) => {
+        store[k] = v;
+      },
     });
-    const sendBeacon = vi.fn<(url: string, body: Blob) => boolean>(() => beaconQueued);
+    const sendBeacon = vi.fn<(url: string, body: Blob) => boolean>(
+      () => beaconQueued,
+    );
     Object.defineProperty(navigator, "sendBeacon", {
       configurable: true,
       value: sendBeacon,
     });
-    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() =>
-      Promise.resolve(new Response(null, { status: 204 })),
-    );
+    const fetchMock = vi.fn<
+      (url: string, init?: RequestInit) => Promise<Response>
+    >(() => Promise.resolve(new Response(null, { status: 204 })));
     vi.stubGlobal("fetch", fetchMock);
     return { sendBeacon, fetchMock };
   }
@@ -74,7 +80,6 @@ describe("event senders", () => {
       events: [
         {
           sessionId: "s-1",
-          visitorId: "v-local",
           eventType: "open",
           target: "tab-2",
         },
@@ -100,7 +105,7 @@ describe("event senders", () => {
       reader.onload = () => resolve(reader.result as string);
       reader.readAsText(blob);
     });
-    expect(JSON.parse(text)).toMatchObject({
+    expect(JSON.parse(text)).toEqual({
       documentId: "doc-1",
       events: [{ sessionId: "s-1", eventType: "close" }],
     });
@@ -140,7 +145,11 @@ describe("event senders", () => {
       throw new Error("offline");
     });
     expect(() =>
-      sendMemberViewEvents({ documentId: "d", sessionId: "s", eventType: "open" }),
+      sendMemberViewEvents({
+        documentId: "d",
+        sessionId: "s",
+        eventType: "open",
+      }),
     ).not.toThrow();
   });
 });
@@ -165,9 +174,9 @@ describe("record-views setting", () => {
   });
 
   it("puts the new value", async () => {
-    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() =>
-      Promise.resolve(Response.json({ recordViews: true })),
-    );
+    const fetchMock = vi.fn<
+      (url: string, init?: RequestInit) => Promise<Response>
+    >(() => Promise.resolve(Response.json({ recordViews: true })));
     vi.stubGlobal("fetch", fetchMock);
     await expect(setRecordViews(true)).resolves.toBe(true);
     const [url, init] = fetchMock.mock.calls[0];

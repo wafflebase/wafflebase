@@ -55,13 +55,31 @@ do, unless the member turned "Record my document views" off.
 
 ### Privacy
 
-- **Aggregate only for member views.** `user_id` is stored (as it already
-  is for signed-in share viewers) so a member who opts out later is not
-  re-counted and so account deletion can scrub rows, but no endpoint
-  returns per-user view data.
+- **Aggregate only for member views, under a pseudonym.** A member row
+  stores no user id (`user_id = ''`). Its `visitor_id` is a keyed
+  pseudonym — `m:` + the first 32 hex chars of
+  HMAC-SHA256(`JWT_SECRET`, `analytics-member:<userId>`) — stable per
+  person so unique viewers count people, but not reversible or
+  recomputable without the server's secret. No endpoint returns per-user
+  view data. With `JWT_SECRET` unset, no member event is recorded rather
+  than hashing with an empty key.
 - **Opt-out.** `User.analyticsRecordViews` (default `true`), toggled from
   the account menu beside "Show which document I'm in". Off: the client
-  sends nothing and the server drops member events for that user anyway.
+  sends no member events and the server drops any a stale tab still
+  sends; the same person's share-link views are recorded as anonymous
+  (`user_id = ''`, the browser's random visitor id), like any signed-out
+  viewer's.
+- **Share-link rows still name signed-in viewers.** Unchanged from
+  `share-link-analytics.md` § Privacy: a signed-in share-link viewer who
+  has not opted out is stored with their `user_id`.
+- **No retention yet.** `view_events` has no retention policy or
+  per-account scrub; rows persist (pre-existing, see
+  `share-link-analytics.md`). Member rows carry no user id, so there is
+  nothing of theirs for an account deletion to find; share-link rows with
+  a `user_id` are not removed on account deletion.
+- **No identity link on the wire.** The member beacon sends no
+  `visitorId`, so the browser's anonymous share-link visitor id is never
+  sent alongside the signed-in session.
 - **Realtime reuses the presence privacy rules.** People who hide their
   document (`presenceShowDocument = false`) count as online but are placed
   on no document; a tab on another workspace's or a trashed document is
@@ -88,10 +106,16 @@ body (text/plain JSON): { documentId: string, events: ViewEventInput[] }   // 1.
 - Producer disabled → `{ok:true}` before any lookup (same as share ingest).
 - Document must be live and the caller a member of its workspace, else 404.
 - `User.analyticsRecordViews = false` → `{ok:true}`, nothing produced.
+- `JWT_SECRET` unset → `{ok:true}`, nothing produced.
 - Server-derived fields: `share_link_id = ''`, `role = 'member'`,
-  `user_id = String(userId)`, `visitor_id = 'user:' + userId` (unique
-  viewers count people, not browsers), `doc_type`, `user_agent`,
-  `timestamp`. Client supplies `sessionId`, `eventType`, `target`.
+  `user_id = ''`, `visitor_id = memberVisitorId(userId, JWT_SECRET)` (the
+  keyed pseudonym of § Privacy; unique viewers count people, not
+  browsers), `doc_type`, `user_agent`, `timestamp`. Client supplies
+  `sessionId`, `eventType`, `target`; a `visitorId` is neither sent nor
+  read.
+- The share ingest (`POST /internal/analytics/view-events`) now honours
+  the same opt-out: a signed-in viewer with `analyticsRecordViews = false`
+  is recorded with `user_id = ''` and the client visitor id.
 
 #### Record-views setting
 
@@ -131,7 +155,7 @@ GET /workspaces/:workspaceId/analytics/realtime   JwtAuthGuard, member else 404
 ```ts
 interface WorkspaceRealtime {
   generatedAt: string;                // ISO
-  othersOnline: number;               // other members not offline
+  othersOnline: number;               // other (non-bot) members not offline
   documents: {                        // ≥1 other member placed here, most people first
     id: string; type: string; title: string; folderId: string | null;
     userIds: number[];                // never the viewer
@@ -149,7 +173,8 @@ interface WorkspaceRealtime {
 
 Placement uses the existing per-person tab ranking (`tabRank` in
 `chat-presence.service.ts`), so a person is on at most one document, the
-same one their profile card shows.
+same one their profile card shows. Bots (`User.kind = 'bot'`) are left out
+of `othersOnline` and placement.
 
 #### Content
 
@@ -210,7 +235,8 @@ interface WorkspaceSharing {
 - Member views: one tracker mounted inside `PrivateRoute` derives the
   document id from the route (as the presence reporter does) and runs the
   open/heartbeat/close session against the member ingest. It does nothing
-  while "Record my document views" is off.
+  while "Record my document views" is off, and fetches that setting only
+  on a document route.
 
 ### Relation to other docs
 

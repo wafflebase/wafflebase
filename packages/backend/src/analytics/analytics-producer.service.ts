@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Kafka, Producer } from 'kafkajs';
 import { ViewEvent } from './analytics.types';
+import { memberVisitorId } from './member-visitor-id';
 
 /**
  * Fire-and-forget Kafka producer for view events. Ports Yorkie's
@@ -15,8 +16,10 @@ export class AnalyticsProducerService implements OnModuleDestroy {
   private readonly topic: string;
   private producer: Producer | null = null;
   private connecting: Promise<void> | null = null;
+  private readonly memberSecret: string;
 
   constructor(private readonly config: ConfigService) {
+    this.memberSecret = this.config.get<string>('JWT_SECRET') ?? '';
     this.topic =
       this.config.get<string>('WAFFLEBASE_KAFKA_TOPIC') ??
       'wafflebase-view-events';
@@ -37,6 +40,17 @@ export class AnalyticsProducerService implements OnModuleDestroy {
 
   isEnabled(): boolean {
     return this.producer !== null;
+  }
+
+  /**
+   * The keyed pseudonym a member's views are recorded under (see
+   * `member-visitor-id.ts`), or null when JWT_SECRET is unset — an empty
+   * HMAC key would make the pseudonym recomputable by anyone.
+   */
+  memberVisitorId(userId: number): string | null {
+    return this.memberSecret
+      ? memberVisitorId(userId, this.memberSecret)
+      : null;
   }
 
   /** Enrich-and-send is done by the caller; this only ships to Kafka. */

@@ -52,8 +52,8 @@ export class WorkspaceInsightsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Who is where right now. Each other member with a live presence row is
-   * placed by the same tab ranking as `ChatPresenceService.location`, so a
+   * Who is where right now. Each other member (bots excluded) with a live
+   * presence row is placed by the same tab ranking as `ChatPresenceService.location`, so a
    * person sits on at most one document — the one their profile card
    * shows. A person who hides their document, or whose top tab is off a
    * document, on another workspace's, or on a trashed one, is "elsewhere".
@@ -80,6 +80,7 @@ export class WorkspaceInsightsService {
           JOIN "User" u ON u.id = wm."userId"
           WHERE wm."workspaceId" = ${workspaceId}
             AND wm."userId" <> ${viewerId}
+            AND u.kind <> 'bot'
             AND EXISTS (
               SELECT 1 FROM "ChatPresence" p
               WHERE p."userId" = u.id AND p."seenAt" > ${LIVE_SINCE})

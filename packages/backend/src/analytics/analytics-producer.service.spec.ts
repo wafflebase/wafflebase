@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { AnalyticsProducerService } from './analytics-producer.service';
 import { ViewEvent } from './analytics.types';
+import { memberVisitorId } from './member-visitor-id';
 
 function make(env: Record<string, string | undefined>) {
   const config = { get: (k: string) => env[k] } as unknown as ConfigService;
@@ -37,6 +38,13 @@ describe('AnalyticsProducerService', () => {
   it('stays disabled when addresses are only whitespace/commas', () => {
     const svc = make({ WAFFLEBASE_KAFKA_ADDRESSES: '  , ,' });
     expect(svc.isEnabled()).toBe(false);
+  });
+  it('derives the member pseudonym from JWT_SECRET', () => {
+    const svc = make({ JWT_SECRET: 'secret' });
+    expect(svc.memberVisitorId(42)).toBe(memberVisitorId(42, 'secret'));
+  });
+  it('yields no member pseudonym when JWT_SECRET is unset', () => {
+    expect(make({}).memberVisitorId(42)).toBeNull();
   });
   it('produce() is a no-op that does not throw when disabled', () => {
     const svc = make({});

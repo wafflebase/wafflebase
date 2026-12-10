@@ -58,7 +58,9 @@ function dateTime(d: Date): string {
 const MEMBER = "share_link_id = ''";
 const SHARE = "share_link_id != ''";
 
-const EMPTY: DocumentAnalytics = {
+// Factories, not shared constants: the shapes nest arrays and objects, and
+// a caller that mutated a shared one would corrupt every later response.
+const emptyDocument = (): DocumentAnalytics => ({
   enabled: false,
   totalViews: 0,
   uniqueVisitors: 0,
@@ -69,9 +71,9 @@ const EMPTY: DocumentAnalytics = {
   memberUniqueViewers: 0,
   byShareLink: [],
   byTarget: [],
-};
+});
 
-const WS_EMPTY: WorkspaceAnalytics = {
+const emptyWorkspace = (): WorkspaceAnalytics => ({
   enabled: false,
   totalViews: 0,
   uniqueVisitors: 0,
@@ -84,7 +86,7 @@ const WS_EMPTY: WorkspaceAnalytics = {
   viewsByDayBySource: [],
   audience: { signedIn: 0, anonymous: 0, byBrowser: [] },
   byDocType: [],
-};
+});
 
 @Injectable()
 export class AnalyticsWarehouseService implements OnModuleDestroy {
@@ -127,7 +129,8 @@ export class AnalyticsWarehouseService implements OnModuleDestroy {
       dwell: `SELECT AVG(dwell) AS c FROM (SELECT session_id, TIMESTAMPDIFF(SECOND, MIN(timestamp), MAX(timestamp)) AS dwell FROM view_events WHERE ${where} GROUP BY session_id HAVING COUNT(*) > 1) t;`,
       viewsByDay: `SELECT DATE(timestamp) AS d, COUNT(*) AS c FROM view_events WHERE ${where} AND event_type = 'open' GROUP BY d ORDER BY d ASC;`,
       memberViews: `SELECT COUNT(*) AS c FROM view_events WHERE ${where} AND event_type = 'open' AND ${MEMBER};`,
-      // Member visitor_id is server-derived 'user:<id>', so this counts people.
+      // Member visitor_id is a server-derived per-person pseudonym
+      // (member-visitor-id.ts), so this counts people.
       memberUniqueViewers: `SELECT COUNT(DISTINCT visitor_id) AS c FROM view_events WHERE ${where} AND event_type = 'open' AND ${MEMBER};`,
       byShareLink: `SELECT share_link_id AS k, COUNT(*) AS v, COUNT(DISTINCT visitor_id) AS u FROM view_events WHERE ${where} AND event_type = 'open' AND ${SHARE} GROUP BY share_link_id ORDER BY v DESC;`,
       byTarget: `SELECT target AS k, COUNT(*) AS v FROM view_events WHERE ${where} AND event_type = 'tabchange' GROUP BY target ORDER BY v DESC LIMIT 50;`,
@@ -139,7 +142,7 @@ export class AnalyticsWarehouseService implements OnModuleDestroy {
     from: Date,
     to: Date,
   ): Promise<DocumentAnalytics> {
-    if (!this.pool) return EMPTY;
+    if (!this.pool) return emptyDocument();
     const q = this.buildQueries(documentId, from, to);
     try {
       const [
@@ -178,7 +181,7 @@ export class AnalyticsWarehouseService implements OnModuleDestroy {
       };
     } catch (err) {
       this.logger.error(`warehouse query failed: ${String(err)}`);
-      return { ...EMPTY, enabled: true };
+      return { ...emptyDocument(), enabled: true };
     }
   }
 
@@ -218,8 +221,8 @@ export class AnalyticsWarehouseService implements OnModuleDestroy {
   ): Promise<WorkspaceAnalytics> {
     // No warehouse → disabled. A configured warehouse with an empty workspace
     // is *enabled* with genuine zero metrics (not "analytics off").
-    if (!this.pool) return WS_EMPTY;
-    if (documentIds.length === 0) return { ...WS_EMPTY, enabled: true };
+    if (!this.pool) return emptyWorkspace();
+    if (documentIds.length === 0) return { ...emptyWorkspace(), enabled: true };
     const q = this.buildWorkspaceQueries(documentIds, from, to);
     try {
       const [
@@ -270,7 +273,7 @@ export class AnalyticsWarehouseService implements OnModuleDestroy {
       };
     } catch (err) {
       this.logger.error(`workspace warehouse query failed: ${String(err)}`);
-      return { ...WS_EMPTY, enabled: true };
+      return { ...emptyWorkspace(), enabled: true };
     }
   }
 

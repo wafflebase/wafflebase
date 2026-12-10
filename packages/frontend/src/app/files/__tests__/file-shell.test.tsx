@@ -43,7 +43,6 @@ vi.mock("@/api/documents", () => ({
 }));
 vi.mock("@/api/workspaces", () => ({
   fetchWorkspaces: vi.fn(),
-  // The shell's sidebar nav gates its Analytics entry on this.
 }));
 vi.mock("@/components/app-sidebar", () => ({ AppSidebar: () => null }));
 vi.mock("@/components/notifications/notification-bell", () => ({

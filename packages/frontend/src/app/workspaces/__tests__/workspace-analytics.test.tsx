@@ -90,7 +90,13 @@ const REALTIME: WorkspaceRealtime = {
       userIds: [2, 3, 4, 5],
     },
     { id: "d2", type: "sheet", title: "Budget", folderId: null, userIds: [2] },
-    { id: "d3", type: "slides", title: "Pitch", folderId: "gone", userIds: [3] },
+    {
+      id: "d3",
+      type: "slides",
+      title: "Pitch",
+      folderId: "gone",
+      userIds: [3],
+    },
   ],
   othersElsewhere: 1,
   recentlyEdited: [
@@ -139,10 +145,12 @@ function renderPage(
     myRole = "owner",
     overview = OVERVIEW,
     realtime = REALTIME,
+    failing = [],
   }: {
     myRole?: string;
     overview?: WorkspaceAnalyticsData;
     realtime?: WorkspaceRealtime;
+    failing?: ("workspaces" | "me")[];
   } = {},
 ) {
   vi.mocked(getWorkspaceAnalytics).mockResolvedValue(overview);
@@ -175,6 +183,12 @@ function renderPage(
     expiringSoon: 0,
     links: [],
   });
+  if (failing.includes("workspaces")) {
+    vi.mocked(fetchWorkspaces).mockRejectedValue(new Error("down"));
+  }
+  if (failing.includes("me")) {
+    vi.mocked(fetchMe).mockRejectedValue(new Error("down"));
+  }
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -246,6 +260,22 @@ describe("WorkspaceAnalytics tabs", () => {
     expect(screen.queryByRole("tab", { name: "Sharing" })).toBeNull();
     expect(getWorkspaceSharing).not.toHaveBeenCalled();
   });
+
+  // react-query leaves `data` undefined on error as well as while pending,
+  // so keying on it would spin forever.
+  it("shows an error, not a spinner, when the workspace list fails", async () => {
+    renderPage("/w/acme/analytics?tab=realtime", {
+      failing: ["workspaces", "me"],
+    });
+    expect(await screen.findByText("Couldn't load analytics.")).toBeTruthy();
+    expect(getWorkspaceRealtime).not.toHaveBeenCalled();
+  });
+
+  it("drops a Sharing link to Overview when the caller can't be loaded", async () => {
+    renderPage("/w/acme/analytics?tab=sharing", { failing: ["me"] });
+    expect(await screen.findByText("Mine")).toBeTruthy();
+    expect(getWorkspaceSharing).not.toHaveBeenCalled();
+  });
 });
 
 describe("WorkspaceAnalytics Overview", () => {
@@ -302,17 +332,16 @@ describe("WorkspaceAnalytics Realtime", () => {
 
     const roadmap = row("Roadmap", "li");
     expect(
-      within(roadmap).getByRole("link", { name: "Roadmap" }).getAttribute(
-        "href",
-      ),
+      within(roadmap)
+        .getByRole("link", { name: "Roadmap" })
+        .getAttribute("href"),
     ).toBe("/d/d1");
     // The folder list may answer after the realtime snapshot.
     await waitFor(() =>
       expect(within(roadmap).getByText("Home / Design / Specs")).toBeTruthy(),
     );
     expect(
-      within(roadmap)
-        .getByRole("group", { name: "Alice, Bob, Carol, Dan" })
+      within(roadmap).getByRole("group", { name: "Alice, Bob, Carol, Dan" })
         .textContent,
     ).toContain("+1");
 

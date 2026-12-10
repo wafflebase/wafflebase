@@ -31,7 +31,7 @@ import { RECORD_VIEWS_KEY } from "@/hooks/use-record-views";
 const DOC_1 = "00000000-0000-4000-8000-000000000001";
 const DOC_2 = "00000000-0000-4000-8000-000000000002";
 
-let navigate:(to: string) => void = () => {};
+let navigate: (to: string) => void = () => {};
 function Navigator() {
   navigate = useNavigate();
   return null;
@@ -78,7 +78,11 @@ describe("MemberViewTracker", () => {
     renderAt(`/s/${DOC_1}`);
     await flush();
     act(() => navigate(`/p/${DOC_2}`));
-    expect(events()).toEqual([`${DOC_1}:open`, `${DOC_1}:close`, `${DOC_2}:open`]);
+    expect(events()).toEqual([
+      `${DOC_1}:open`,
+      `${DOC_1}:close`,
+      `${DOC_2}:open`,
+    ]);
     expect(sent[1].beacon).toBe(true);
   });
 
@@ -89,10 +93,23 @@ describe("MemberViewTracker", () => {
     expect(events()).toEqual([`${DOC_1}:open`, `${DOC_1}:close`]);
   });
 
-  it("sends nothing on a non-document route", async () => {
+  it("sends nothing and fetches no setting on a non-document route", async () => {
+    fetchRecordViews.mockClear();
     renderAt("/w/team/settings");
-    await flush();
+    await act(async () => {});
     expect(sent).toHaveLength(0);
+    expect(fetchRecordViews).not.toHaveBeenCalled();
+  });
+
+  it("fetches the setting once a document route is reached", async () => {
+    fetchRecordViews.mockClear();
+    renderAt("/w/team");
+    await act(async () => {});
+    expect(fetchRecordViews).not.toHaveBeenCalled();
+    act(() => navigate(`/d/${DOC_1}`));
+    await flush();
+    expect(fetchRecordViews).toHaveBeenCalledTimes(1);
+    expect(events()).toEqual([`${DOC_1}:open`]);
   });
 
   it("sends nothing while opted out", async () => {

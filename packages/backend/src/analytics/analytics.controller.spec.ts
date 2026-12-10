@@ -9,6 +9,7 @@ import { AnalyticsWarehouseService } from './analytics-warehouse.service';
 import { ShareLinkService } from '../share-link/share-link.service';
 import { PrismaService } from '../database/prisma.service';
 import { WorkspaceService } from '../workspace/workspace.service';
+import { memberVisitorId } from './member-visitor-id';
 
 describe('AnalyticsController ingest', () => {
   const link = {
@@ -17,8 +18,9 @@ describe('AnalyticsController ingest', () => {
     documentId: 'doc-1',
     document: { type: 'sheet' },
   };
-  function setup() {
+  function setup(opts: { recordViews?: boolean } = {}) {
     const produced: unknown[] = [];
+    const userLookups: unknown[] = [];
     const producer = {
       produce: (e: unknown[]) => produced.push(...e),
       isEnabled: () => true,
@@ -27,14 +29,24 @@ describe('AnalyticsController ingest', () => {
       findByToken: () => Promise.resolve(link),
     } as unknown as ShareLinkService;
     const warehouse = {} as AnalyticsWarehouseService;
+    const prisma = {
+      user: {
+        findUnique: (args: unknown) => {
+          userLookups.push(args);
+          return Promise.resolve({
+            analyticsRecordViews: opts.recordViews ?? true,
+          });
+        },
+      },
+    } as unknown as PrismaService;
     const controller = new AnalyticsController(
       producer,
       warehouse,
       shareLink,
-      {} as PrismaService,
+      prisma,
       {} as WorkspaceService,
     );
-    return { controller, produced };
+    return { controller, produced, userLookups };
   }
 
   it('enriches events with server-derived fields and produces them', async () => {
@@ -92,7 +104,7 @@ describe('AnalyticsController ingest', () => {
   });
 
   it('records anonymous visitor (no user) with empty user_id', async () => {
-    const { controller, produced } = setup();
+    const { controller, produced, userLookups } = setup();
     const req = { headers: {}, user: null } as never;
     await controller.ingest(
       {
@@ -102,7 +114,35 @@ describe('AnalyticsController ingest', () => {
       req,
     );
     expect((produced[0] as Record<string, unknown>).user_id).toBe('');
+    // No user, no settings lookup.
+    expect(userLookups).toHaveLength(0);
   });
+
+  it.each([
+    ['opted in', true, '42'],
+    ['opted out', false, ''],
+  ])(
+    'records a signed-in viewer who %s of recording views',
+    async (_name, recordViews, userId) => {
+      const { controller, produced, userLookups } = setup({ recordViews });
+      const req = { headers: {}, user: { id: 42 } } as never;
+      await controller.ingest(
+        {
+          shareToken: 'tok',
+          events: [{ sessionId: 's1', visitorId: 'v1', eventType: 'open' }],
+        },
+        req,
+      );
+      expect(userLookups).toEqual([
+        { where: { id: 42 }, select: { analyticsRecordViews: true } },
+      ]);
+      expect(produced[0]).toMatchObject({
+        user_id: userId,
+        // The client visitor id is kept, as for any share-link viewer.
+        visitor_id: 'v1',
+      });
+    },
+  );
 
   it('rejects an unknown event type', async () => {
     const { controller } = setup();
@@ -143,6 +183,23 @@ describe('AnalyticsController ingest', () => {
           shareToken: 'tok',
           events: [
             { sessionId: '', visitorId: 'v1', eventType: 'open' },
+          ] as never,
+        },
+        req,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  // An empty visitor id would fold every anonymous share viewer into one.
+  it('rejects a share event missing visitorId', async () => {
+    const { controller } = setup();
+    const req = { headers: {}, user: null } as never;
+    await expect(
+      controller.ingest(
+        {
+          shareToken: 'tok',
+          events: [
+            { sessionId: 's1', visitorId: '', eventType: 'open' },
           ] as never,
         },
         req,
@@ -445,11 +502,15 @@ describe('AnalyticsController member ingest', () => {
     doc?: { id: string; type: string; workspaceId: string } | null;
     member?: boolean;
     recordViews?: boolean;
+    secret?: string;
   }) {
     const produced: Array<Record<string, unknown>> = [];
+    const secret = opts.secret ?? 'test-secret';
     const producer = {
       produce: (e: Array<Record<string, unknown>>) => produced.push(...e),
       isEnabled: () => opts.enabled ?? true,
+      memberVisitorId: (userId: number) =>
+        secret ? memberVisitorId(userId, secret) : null,
     } as unknown as AnalyticsProducerService;
     const lookups: string[] = [];
     const doc =
@@ -500,7 +561,8 @@ describe('AnalyticsController member ingest', () => {
     events: [
       {
         sessionId: 's1',
-        // A client-claimed visitor is ignored: members are counted by id.
+        // A client-claimed visitor is ignored: members are counted by a
+        // server-derived pseudonym.
         visitorId: 'spoofed',
         eventType: 'open' as const,
         target: 'tab-1',
@@ -518,8 +580,8 @@ describe('AnalyticsController member ingest', () => {
       document_id: 'doc-1',
       share_link_id: '',
       session_id: 's1',
-      visitor_id: 'user:42',
-      user_id: '42',
+      visitor_id: memberVisitorId(42, 'test-secret'),
+      user_id: '',
       role: 'member',
       event_type: 'open',
       target: 'tab-1',
@@ -542,7 +604,7 @@ describe('AnalyticsController member ingest', () => {
     );
     expect(produced[0]).toMatchObject({
       event_type: 'heartbeat',
-      visitor_id: 'user:42',
+      visitor_id: memberVisitorId(42, 'test-secret'),
       target: '',
     });
   });
@@ -561,6 +623,24 @@ describe('AnalyticsController member ingest', () => {
       NotFoundException,
     );
     expect(lookups).toEqual(['document']);
+  });
+
+  it('stores no identifiable user id on a member row', async () => {
+    const { controller, produced } = setup({});
+    await controller.ingestMember(body, req);
+    const row = produced[0];
+    expect(row.user_id).toBe('');
+    expect(row.visitor_id).toMatch(/^m:[0-9a-f]{32}$/);
+    expect(Object.values(row)).not.toContain('42');
+    expect(Object.values(row)).not.toContain('user:42');
+  });
+
+  it('drops events, answering ok, when JWT_SECRET is unset', async () => {
+    const { controller, produced } = setup({ secret: '' });
+    await expect(controller.ingestMember(body, req)).resolves.toEqual({
+      ok: true,
+    });
+    expect(produced).toHaveLength(0);
   });
 
   it('drops events, answering ok, when the member opted out', async () => {

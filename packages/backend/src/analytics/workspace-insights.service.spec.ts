@@ -59,6 +59,13 @@ describe('WorkspaceInsightsService', () => {
       expect(Number.isNaN(Date.parse(r.generatedAt))).toBe(false);
     });
 
+    it('leaves bots out of the placement query', async () => {
+      const { service, prisma } = setup([]);
+      await service.realtime(WS, 1);
+      const [strings] = prisma.$queryRaw.mock.calls[0] as [string[]];
+      expect(strings.join('?')).toContain(`u.kind <> 'bot'`);
+    });
+
     it('lists recently edited live documents from the last 30 minutes', async () => {
       const { service, prisma } = setup(
         [],
@@ -74,6 +81,7 @@ describe('WorkspaceInsightsService', () => {
       );
       const before = Date.now();
       const r = await service.realtime(WS, 1);
+      const after = Date.now();
       expect(r.recentlyEdited).toEqual([
         {
           id: 'd1',
@@ -88,8 +96,10 @@ describe('WorkspaceInsightsService', () => {
       expect(args.take).toBe(20);
       expect(args.orderBy[0]).toEqual({ updatedAt: 'desc' });
       const since = args.where.updatedAt!.gte.getTime();
-      expect(before - since).toBeGreaterThanOrEqual(30 * 60 * 1000);
-      expect(before - since).toBeLessThan(31 * 60 * 1000);
+      // The cutoff is taken during the call: bracket it by the clock
+      // before and after.
+      expect(since).toBeGreaterThanOrEqual(before - 30 * 60 * 1000);
+      expect(since).toBeLessThanOrEqual(after - 30 * 60 * 1000);
     });
 
     it('asks a share-viewer provider and degrades to null when it fails', async () => {

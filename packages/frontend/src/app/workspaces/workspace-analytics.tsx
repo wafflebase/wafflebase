@@ -35,17 +35,23 @@ export function WorkspaceAnalyticsPage() {
   const [preset, setPreset] = useState<RangePreset>(DEFAULT_PRESET);
 
   // The URL may carry the slug; Realtime's query key must use the id.
-  const { data: workspaces } = useQuery<Workspace[]>({
+  const { data: workspaces, isPending: workspacesPending } = useQuery<
+    Workspace[]
+  >({
     queryKey: ["workspaces"],
     queryFn: fetchWorkspaces,
   });
   const workspaceId = workspaces?.find(
     (w) => w.slug === workspaceParam || w.id === workspaceParam,
   )?.id;
-  const { data: me } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
+  const { data: me, isPending: mePending } = useQuery({
+    queryKey: ["me"],
+    queryFn: fetchMe,
+  });
   const { roles, query: membersQuery } = useWorkspaceMembersQuery(workspaceId);
-  // Settled, or failed: a failed member list reads as "not an owner".
-  const rolesKnown = !membersQuery.isPending && me !== undefined;
+  // Settled, or failed: a failed member list or `me` reads as "not an
+  // owner", so a Sharing link falls back to Overview instead of spinning.
+  const rolesKnown = !membersQuery.isPending && !mePending;
   const isOwner = !!roles?.some(
     (m) => m.user.id === me?.id && m.role === "owner",
   );
@@ -68,14 +74,13 @@ export function WorkspaceAnalyticsPage() {
   };
 
   if (!workspaceParam) return null;
-  // Until the workspace list resolves the URL's slug to an id; a slug that
-  // never resolves is not one of the caller's workspaces.
-  const unresolved =
-    workspaces === undefined ? (
-      <Loader />
-    ) : (
-      <p>Couldn't load analytics.</p>
-    );
+  // Until the workspace list resolves the URL's slug to an id; a failed
+  // list, or a slug that never resolves, is an error, not a spinner.
+  const unresolved = workspacesPending ? (
+    <Loader />
+  ) : (
+    <p>Couldn't load analytics.</p>
+  );
 
   return (
     // The workspace pages' gutter (p-4, p-6 from lg), and a measure: a

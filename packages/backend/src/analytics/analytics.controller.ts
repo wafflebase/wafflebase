@@ -165,7 +165,16 @@ export class AnalyticsController {
     // role, or user — all come from the resolved share token / session.
     const link = await this.shareLink.findByToken(body.shareToken);
     const user = (req as unknown as { user?: { id: number } | null }).user;
-    const userId = user ? String(user.id) : '';
+    // A signed-in viewer who turned off "Record my document views" is
+    // recorded like any anonymous viewer: no user id, the client visitor id.
+    const settings = user
+      ? await this.prisma.user.findUnique({
+          where: { id: Number(user.id) },
+          select: { analyticsRecordViews: true },
+        })
+      : null;
+    const userId =
+      user && settings?.analyticsRecordViews !== false ? String(user.id) : '';
     const userAgent = coarseUserAgent(req.headers['user-agent']);
     const timestamp = nowStarRocks();
 
@@ -197,8 +206,10 @@ export class AnalyticsController {
    * an Authorization header, so a bearer-only client must use fetch.
    *
    * Everything but the session id, event type and target is server-derived:
-   * the event is recorded with no share link, role `member`, and the
-   * caller's id as both user and visitor, so unique viewers count people.
+   * the event is recorded with no share link, role `member`, no user id, and
+   * a keyed pseudonym of the caller as visitor (`member-visitor-id.ts`), so
+   * unique viewers count people without the row naming one. With no
+   * JWT_SECRET to key it, nothing is recorded.
    */
   @Post('internal/analytics/member-view-events')
   @UseGuards(JwtAuthGuard)
@@ -243,6 +254,10 @@ export class AnalyticsController {
     if (!user?.analyticsRecordViews) {
       return { ok: true };
     }
+    const visitorId = this.producer.memberVisitorId(userId);
+    if (!visitorId) {
+      return { ok: true };
+    }
 
     const userAgent = coarseUserAgent(req.headers['user-agent']);
     const timestamp = nowStarRocks();
@@ -250,8 +265,8 @@ export class AnalyticsController {
       document_id: doc.id,
       share_link_id: '',
       session_id: e.sessionId,
-      visitor_id: `user:${userId}`,
-      user_id: String(userId),
+      visitor_id: visitorId,
+      user_id: '',
       role: 'member',
       event_type: e.eventType,
       target: e.target,
@@ -295,8 +310,10 @@ export class AnalyticsController {
   }
 
   /** Whether the analytics dashboards have a warehouse to read from. The
-   * frontend uses this to hide the Analytics nav entry when the deployment
-   * has no StarRocks configured. */
+   * web app no longer calls it: Analytics always shows, and Overview reads
+   * `enabled` from its own response (workspace-analytics-tabs.md). Kept for
+   * a frontend older than the backend during a deploy, which still gates
+   * its nav entry on it. */
   @Get('analytics/enabled')
   @UseGuards(JwtAuthGuard)
   analyticsEnabled(): { enabled: boolean } {

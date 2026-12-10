@@ -35,7 +35,7 @@ describeDb('Workspace insights integration', () => {
   const tag = randomUUID().slice(0, 8);
   let seq = 0;
 
-  async function user(opts: { showDocument?: boolean } = {}) {
+  async function user(opts: { showDocument?: boolean; kind?: string } = {}) {
     seq += 1;
     return prisma.user.create({
       data: {
@@ -43,6 +43,7 @@ describeDb('Workspace insights integration', () => {
         username: `insights-${tag}-${seq}`,
         email: `insights-${tag}-${seq}@example.com`,
         presenceShowDocument: opts.showDocument ?? true,
+        kind: opts.kind ?? 'person',
       },
     });
   }
@@ -117,7 +118,8 @@ describeDb('Workspace insights integration', () => {
       await user(),
     ];
     const outsider = await user();
-    for (const m of [a, b, c, d, e, f, g, i]) await join(ws.id, m.id);
+    const bot = await user({ kind: 'bot' });
+    for (const m of [a, b, c, d, e, f, g, i, bot]) await join(ws.id, m.id);
 
     await tab(viewer.id, 'active', doc1.id); // the viewer: never counted
     await tab(a.id, 'active', doc1.id, { movedAgoMs: 5 * MIN });
@@ -131,6 +133,7 @@ describeDb('Workspace insights integration', () => {
     await tab(g.id, 'away', doc2.id);
     await tab(i.id, 'away', doc2.id);
     await tab(outsider.id, 'active', doc1.id); // not a member
+    await tab(bot.id, 'active', doc1.id); // a bot: never counted
 
     const r = await insights.realtime(ws.id, viewer.id);
     expect(r.othersOnline).toBe(7); // a b c d e g i

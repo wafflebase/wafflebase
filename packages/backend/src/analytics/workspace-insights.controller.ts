@@ -79,11 +79,15 @@ export class WorkspaceInsightsController {
     return this.insights.sharing(workspaceId);
   }
 
-  /** Share-link sessions open now across the workspace's live documents. */
+  /**
+   * Share-link sessions open now across the workspace's live documents.
+   * Only a document with a share link can have one, so the warehouse is
+   * asked about those alone, not every document id on each poll.
+   */
   private async liveShareViewers(workspaceId: string): Promise<number | null> {
     if (!this.warehouse.isEnabled()) return null;
     const docs = await this.prisma.document.findMany({
-      where: { workspaceId, ...LIVE_DOCUMENT },
+      where: { workspaceId, ...LIVE_DOCUMENT, shareLinks: { some: {} } },
       select: { id: true },
     });
     return this.warehouse.getLiveShareViewers(docs.map((d) => d.id));

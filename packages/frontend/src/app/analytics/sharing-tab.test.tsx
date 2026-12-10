@@ -1,0 +1,126 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+
+import {
+  getWorkspaceSharing,
+  type WorkspaceSharing,
+} from "@/api/workspace-insights";
+import { formatExactDate } from "@/app/documents/document-list-utils";
+import { SharingTab } from "./sharing-tab";
+
+vi.mock("@/api/workspace-insights", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/workspace-insights")>()),
+  getWorkspaceSharing: vi.fn(),
+}));
+
+const EXPIRES = "2030-06-15T12:00:00Z";
+
+const SHARING: WorkspaceSharing = {
+  totalLinks: 3,
+  byRole: [
+    { role: "viewer", count: 2 },
+    { role: "editor", count: 1 },
+  ],
+  neverExpiring: 2,
+  expiringSoon: 1,
+  links: [
+    {
+      id: "l1",
+      role: "viewer",
+      createdAt: "2026-12-01T12:00:00Z",
+      expiresAt: null,
+      creator: "Alice",
+      document: { id: "d1", type: "doc", title: "Roadmap" },
+    },
+    {
+      id: "l2",
+      role: "editor",
+      createdAt: "2026-12-02T12:00:00Z",
+      expiresAt: EXPIRES,
+      creator: null,
+      document: { id: "d2", type: "sheet", title: "Budget" },
+    },
+  ],
+};
+
+function renderTab(data: WorkspaceSharing = SHARING) {
+  vi.mocked(getWorkspaceSharing).mockResolvedValue(data);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <SharingTab workspaceId="ws-1" />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+/** The `<tr>` holding the given document, anchored by its title. */
+function row(title: string): HTMLElement {
+  const el = screen.getByText(title).closest("tr");
+  if (!el) throw new Error(`No row for ${title}`);
+  return el;
+}
+
+/** A stat tile's value, found by its label. */
+function stat(label: string): string | null | undefined {
+  return screen.getByText(label).previousSibling?.textContent;
+}
+
+describe("SharingTab", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("shows the totals and one tile per role", async () => {
+    renderTab();
+    await screen.findByText("Roadmap");
+
+    expect(getWorkspaceSharing).toHaveBeenCalledWith("ws-1");
+    expect(stat("Share links")).toBe("3");
+    expect(stat("Never expiring")).toBe("2");
+    expect(stat("Expiring in 7 days")).toBe("1");
+    expect(stat("Viewer links")).toBe("2");
+    expect(stat("Editor links")).toBe("1");
+  });
+
+  it("lists each link with its document, role, creator and expiry", async () => {
+    renderTab();
+    await screen.findByText("Roadmap");
+
+    const roadmap = row("Roadmap");
+    expect(
+      within(roadmap)
+        .getByRole("link", { name: "Roadmap" })
+        .getAttribute("href"),
+    ).toBe("/d/d1");
+    expect(within(roadmap).getByText("viewer")).toBeTruthy();
+    expect(within(roadmap).getByText("Alice")).toBeTruthy();
+    expect(within(roadmap).getByText("Never")).toBeTruthy();
+
+    const budget = row("Budget");
+    expect(
+      within(budget).getByRole("link", { name: "Budget" }).getAttribute("href"),
+    ).toBe("/s/d2");
+    expect(within(budget).getByText("editor")).toBeTruthy();
+    // A deleted creator reads as a dash.
+    expect(within(budget).getByText("—")).toBeTruthy();
+    expect(within(budget).queryByText("Never")).toBeNull();
+    const expires = within(budget).getByText(formatExactDate(EXPIRES));
+    expect(expires.textContent).toMatch(/2030/);
+  });
+
+  it("says when there are no links", async () => {
+    renderTab({
+      totalLinks: 0,
+      byRole: [],
+      neverExpiring: 0,
+      expiringSoon: 0,
+      links: [],
+    });
+    expect(await screen.findByText("No share links yet.")).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+});

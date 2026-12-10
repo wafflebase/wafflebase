@@ -219,4 +219,107 @@ describe('AnalyticsWarehouseService', () => {
     await expect(make({}).getLiveShareViewers(['d1'])).resolves.toBeNull();
     await expect(make(DSN).getLiveShareViewers([])).resolves.toBe(0);
   });
+
+  /**
+   * A warehouse whose pool answers each built query with rows distinct to
+   * that query, so a mis-paired destructuring (two numbers swapped between
+   * Promise.all and the response) shows up as a wrong field.
+   */
+  function withRows(
+    svc: AnalyticsWarehouseService,
+    built: Record<string, string>,
+    rows: Record<string, unknown[]>,
+  ) {
+    const byQuery = new Map(
+      Object.entries(built).map(([key, q]) => [q, rows[key]]),
+    );
+    const query = jest.fn((q: string) => {
+      const r = byQuery.get(q);
+      if (!r) throw new Error(`unexpected query: ${q}`);
+      return Promise.resolve([r]);
+    });
+    (svc as unknown as { pool: unknown }).pool = { query };
+    return query;
+  }
+
+  it('maps every workspace query result to its own field', async () => {
+    const svc = make(DSN);
+    const ids = ['d1', 'd2'];
+    withRows(svc, svc.buildWorkspaceQueries(ids, FROM, TO), {
+      totalViews: [{ c: 11 }],
+      uniqueVisitors: [{ c: 12 }],
+      viewsByDay: [{ d: '2026-07-10', c: 13 }],
+      byDocument: [{ k: 'd1', v: 14, u: 15 }],
+      memberViews: [{ c: 16 }],
+      memberUniqueVisitors: [{ c: 17 }],
+      shareViews: [{ c: 18 }],
+      shareUniqueVisitors: [{ c: 19 }],
+      viewsByDayBySource: [{ d: '2026-07-10', m: 20, s: 21 }],
+      signedIn: [{ c: 22 }],
+      anonymous: [{ c: 23 }],
+      byBrowser: [{ k: 'Chrome', v: 24 }],
+      byDocType: [{ k: 'sheet', v: 25 }],
+    });
+    await expect(svc.getWorkspaceAnalytics(ids, FROM, TO)).resolves.toEqual({
+      enabled: true,
+      totalViews: 11,
+      uniqueVisitors: 12,
+      viewsByDay: [{ date: '2026-07-10', value: 13 }],
+      byDocument: [
+        {
+          documentId: 'd1',
+          title: '',
+          views: 14,
+          uniqueVisitors: 15,
+          canManage: false,
+        },
+      ],
+      bySource: {
+        members: { views: 16, uniqueVisitors: 17 },
+        shareLinks: { views: 18, uniqueVisitors: 19 },
+      },
+      viewsByDayBySource: [{ date: '2026-07-10', members: 20, shareLinks: 21 }],
+      audience: {
+        signedIn: 22,
+        anonymous: 23,
+        byBrowser: [{ key: 'Chrome', views: 24 }],
+      },
+      byDocType: [{ key: 'sheet', views: 25 }],
+    });
+  });
+
+  it('maps every document query result to its own field', async () => {
+    const svc = make(DSN);
+    withRows(svc, svc.buildQueries('d1', FROM, TO), {
+      totalViews: [{ c: 31 }],
+      uniqueVisitors: [{ c: 32 }],
+      returningVisitors: [{ c: 33 }],
+      dwell: [{ c: 34.4 }],
+      viewsByDay: [{ d: '2026-07-10', c: 35 }],
+      memberViews: [{ c: 36 }],
+      memberUniqueViewers: [{ c: 37 }],
+      byShareLink: [{ k: 'l1', v: 38, u: 39 }],
+      byTarget: [{ k: 'tab-1', v: 40 }],
+    });
+    await expect(svc.getDocumentAnalytics('d1', FROM, TO)).resolves.toEqual({
+      enabled: true,
+      totalViews: 31,
+      uniqueVisitors: 32,
+      returningVisitors: 33,
+      avgDwellSeconds: 34,
+      viewsByDay: [{ date: '2026-07-10', value: 35 }],
+      memberViews: 36,
+      memberUniqueViewers: 37,
+      byShareLink: [{ shareLinkId: 'l1', views: 38, uniqueVisitors: 39 }],
+      byTarget: [{ target: 'tab-1', views: 40 }],
+    });
+  });
+
+  it('reports live share viewers as null when the query fails', async () => {
+    const svc = make(DSN);
+    (svc as unknown as { pool: unknown }).pool = {
+      query: jest.fn().mockRejectedValue(new Error('down')),
+    };
+    await expect(svc.getLiveShareViewers(['d1'])).resolves.toBeNull();
+  });
 });
