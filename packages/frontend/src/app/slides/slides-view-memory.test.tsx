@@ -111,6 +111,7 @@ import { SlidesView } from './slides-view';
 import {
   createSlidesMemory,
   SlidesMemoryContext,
+  useRestoreRemount,
   type SlidesMemory,
 } from './slides-view-memory';
 import { ensureSlidesRoot, YorkieSlidesStore } from './yorkie-slides-store';
@@ -239,5 +240,44 @@ describe('slides layout swap across the phone breakpoint', () => {
 
     await waitFor(() => expect(editors[0].log).toContain('detach'));
     expect(editors[0].log).toEqual(['commit', 'detach']);
+  });
+
+  it('drops an open text edit on a history-restore remount, then commits again on a swap', async () => {
+    // Mirrors `DesktopSlidesLayout`: `SlidesView` keyed by the restore
+    // token; the captured callback stands in for `handleHistoryRestored`.
+    let restore = () => {};
+    function Desktop() {
+      const [token, remount] = useRestoreRemount();
+      restore = remount;
+      return <SlidesView key={token} readOnly={false} />;
+    }
+    function RestoreShell({ isMobile }: { isMobile: boolean }) {
+      return (
+        <MemoryRouter>
+          <SlidesMemoryContext.Provider value={memory}>
+            {isMobile ? <MobileSlidesView mode="edit" /> : <Desktop />}
+          </SlidesMemoryContext.Provider>
+        </MemoryRouter>
+      );
+    }
+    const memory = createSlidesMemory();
+    const { rerender } = render(<RestoreShell isMobile={false} />);
+    await waitFor(() => expect(editors).toHaveLength(1));
+    editors[0].current = slideIds[2];
+    editors[0].textEditing = true;
+
+    act(() => restore());
+
+    await waitFor(() => expect(editors).toHaveLength(2));
+    expect(editors[0].log).toEqual(['detach']);
+    // The remembered slide still carries over the restore.
+    expect(editors[1].current).toBe(slideIds[2]);
+    expect(memory.discardTextEdit).toBe(false);
+
+    editors[1].textEditing = true;
+    rerender(<RestoreShell isMobile />);
+
+    await waitFor(() => expect(editors[1].log).toContain('detach'));
+    expect(editors[1].log).toEqual(['commit', 'detach']);
   });
 });

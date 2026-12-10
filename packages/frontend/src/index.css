@@ -18,6 +18,9 @@
  */
 @theme {
   --breakpoint-md: 40rem;
+  /* Side panels dock beside the editor from here (sidebar 256 + panel 288
+     needs 768px); below it they are bottom sheets. `PANEL_DOCK_MIN_WIDTH`. */
+  --breakpoint-dock: 48rem;
 }
 
 /*

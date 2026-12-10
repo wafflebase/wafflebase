@@ -6,3 +6,17 @@
   the Duo's inner display; rebuild with Xcode 27.1+ to fill it.
 - `simctl io screenshot` needs `--display` on the Duo (two panels) and
   returned black frames after a fold; Device Hub's own Screenshot works.
+
+## Self-review
+
+- Round 1 blocked on 3: sheets `setMobileMode` raced across overlapping
+  fold resizes (fixed: queue calls, apply the last mode asked for);
+  side panels docked from 641px once `md` moved (fixed: separate `dock`
+  breakpoint at 768); a history-restore remount committed an open text
+  edit into the restored root (fixed: discard on restore). Minors on the
+  mobile store disposal order and share-link writes checked and found
+  harmless (`dispose()` only unsubscribes; view mode mounts no editor).
+- Moving a global Tailwind breakpoint moves every consumer: audit each
+  `md:`/`max-md:` group by what it lays out, not only the shell.
+- Impeccable audit (sidebar, index.css, document list): 19/20, no
+  P0/P1; dark mode and keyboard order checked at 669px.

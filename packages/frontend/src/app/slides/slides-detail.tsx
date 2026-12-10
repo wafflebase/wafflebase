@@ -58,6 +58,7 @@ import type { YorkieSlidesStore } from "./yorkie-slides-store";
 import {
   createSlidesMemory,
   SlidesMemoryContext,
+  useRestoreRemount,
 } from "./slides-view-memory";
 import {
   createZoomController,
@@ -244,18 +245,19 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
   const [previewRevisionId, setPreviewRevisionId] = useState<string | null>(null);
   // Bumped on restore to remount SlidesView, rebuilding its editor state
   // against the restored root (it reopens via `viewMemory`, which drops a
-  // slide or element the restore removed). `doc.clearHistory()` (below)
+  // slide or element the restore removed, and discards rather than
+  // commits a text edit open at restore time). `doc.clearHistory()`
   // separately drops the Yorkie undo stack — a restore replaces the whole
   // root, so the old stack describes a document that no longer exists.
-  const [historyResetToken, setHistoryResetToken] = useState(0);
+  const [historyResetToken, remountAfterRestore] = useRestoreRemount();
   const handleHistoryRestored = useCallback(() => {
     try {
       doc?.clearHistory();
     } catch {
       // Best-effort: the document may already be detached.
     }
-    setHistoryResetToken((t) => t + 1);
-  }, [doc]);
+    remountAfterRestore();
+  }, [doc, remountAfterRestore]);
   // Session-scoped zoom controller shared between SlidesView (drives
   // refitCanvas) and SlidesToolbar (renders the dropdown). useRef
   // keeps identity stable so the SlidesView mount effect's captured

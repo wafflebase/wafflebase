@@ -1,4 +1,10 @@
-import { createContext } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
 import { findElementPath, type SlidesEditor } from "@wafflebase/slides";
 import type { YorkieSlidesStore } from "./yorkie-slides-store";
 
@@ -20,10 +26,17 @@ import type { YorkieSlidesStore } from "./yorkie-slides-store";
 export interface SlidesMemory {
   slideId: string | null;
   selection: readonly string[];
+  /**
+   * Set by a history restore just before it remounts the view: the root
+   * the open text edit was typed against has been replaced, so the
+   * outgoing view drops the edit instead of committing it into the
+   * restored deck. Cleared once the remount has run.
+   */
+  discardTextEdit: boolean;
 }
 
 export function createSlidesMemory(): SlidesMemory {
-  return { slideId: null, selection: [] };
+  return { slideId: null, selection: [], discardTextEdit: false };
 }
 
 /** Null outside a shell that provides one: the views then start fresh. */
@@ -35,13 +48,17 @@ export const SlidesMemoryContext = createContext<SlidesMemory | null>(
  * Run before `editor.detach()`. Commits an in-progress text-box edit — the
  * text box only flushes on detach while its textarea still holds focus, so
  * an edit parked on a toolbar control would otherwise be dropped — then
- * records the current slide and selection for the next mount.
+ * records the current slide and selection for the next mount. After a
+ * history restore (`memory.discardTextEdit`) the edit is left for detach
+ * to drop instead of being written into the restored root.
  */
 export function saveEditorView(
   editor: SlidesEditor,
   memory: SlidesMemory | null | undefined,
 ): void {
-  if (editor.isTextEditing()) editor.exitTextEditing();
+  if (editor.isTextEditing() && !memory?.discardTextEdit) {
+    editor.exitTextEditing();
+  }
   if (!memory) return;
   memory.slideId = editor.getCurrentSlideId() ?? null;
   memory.selection = [...editor.getSelection()];
@@ -65,4 +82,25 @@ export function restoreEditorView(
     (id) => findElementPath(slide.elements, id) !== null,
   );
   if (selection.length > 0) editor.setSelection(selection);
+}
+
+/**
+ * The key that remounts the view after a history restore, and the
+ * callback that bumps it. By the time the callback runs the restore has
+ * already replaced the root, so it flags the shell's memory to make the
+ * outgoing view drop (not commit) an open text edit. React runs that
+ * teardown before this hook's effect in the same commit, which clears
+ * the flag so the next phone ↔ desktop swap commits again.
+ */
+export function useRestoreRemount(): [token: number, remount: () => void] {
+  const memory = useContext(SlidesMemoryContext);
+  const [token, setToken] = useState(0);
+  const remount = useCallback(() => {
+    if (memory) memory.discardTextEdit = true;
+    setToken((t) => t + 1);
+  }, [memory]);
+  useEffect(() => {
+    if (memory) memory.discardTextEdit = false;
+  }, [token, memory]);
+  return [token, remount];
 }

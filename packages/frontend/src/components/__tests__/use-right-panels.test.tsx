@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MOBILE_BREAKPOINT } from "@/lib/breakpoints";
+import { PANEL_DOCK_MIN_WIDTH } from "@/lib/breakpoints";
 import { useRightPanels } from "../use-right-panels";
 
 const CHAT_KEY = "wafflebase:chat-panel-open";
@@ -93,12 +93,32 @@ describe("useRightPanels", () => {
       window.localStorage.clear();
     });
 
-    it("judges a desktop by the same breakpoint as useIsMobile", () => {
+    it("restores chat only where panels dock, as SIDE_PANEL_CLASS does", () => {
       window.localStorage.setItem(CHAT_KEY, "1");
-      setWidth(MOBILE_BREAKPOINT);
+      setWidth(PANEL_DOCK_MIN_WIDTH);
       expect(renderHook(() => useRightPanels(false)).result.current.chatOpen).toBe(true);
-      setWidth(MOBILE_BREAKPOINT - 1);
+      setWidth(PANEL_DOCK_MIN_WIDTH - 1);
       expect(renderHook(() => useRightPanels(false)).result.current.chatOpen).toBe(false);
+    });
+
+    it("never reopens chat at 700px, where it would be a bottom sheet", () => {
+      setWidth(700);
+      window.localStorage.setItem(CHAT_KEY, "1");
+      expect(renderHook(() => useRightPanels(false)).result.current.chatOpen).toBe(false);
+    });
+
+    it("keeps one of comments and history at 700px, both at 800px", () => {
+      setWidth(700);
+      const narrow = renderHook(() => useRightPanels(false)).result;
+      act(() => narrow.current.setCommentsOpen(true));
+      act(() => narrow.current.setHistoryOpen(true));
+      expect(open(narrow)).toEqual({ comments: false, history: true, chat: false });
+
+      setWidth(800);
+      const wide = renderHook(() => useRightPanels(false)).result;
+      act(() => wide.current.setCommentsOpen(true));
+      act(() => wide.current.setHistoryOpen(true));
+      expect(open(wide)).toEqual({ comments: true, history: true, chat: false });
     });
 
     it("reopens chat on a desktop when it was open last time", () => {
