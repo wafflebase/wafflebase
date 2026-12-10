@@ -80,7 +80,7 @@ If your selection includes documents as well as a folder, the bar above the list
 
 ## Find a document
 
-- **Search**: type in **Search by title...** above the list.
+- **Search**: type in **Search by title...** above the list. It searches every folder in the workspace; inside a folder, click **In “*folder name*”** next to **Search in** to search only the folder you are in and the folders below it.
 - **Filter**: click **Type** and check the document types you want. Click **Clear filters** to show everything again.
 - **Sort**: click a column heading.
 

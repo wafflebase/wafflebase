@@ -23,8 +23,16 @@ import { scrollBehavior } from "@/lib/scroll-behavior";
  * freshly-mounted landing page measures every section at y=0 and nothing
  * moves.
  */
+/**
+ * Fragments that outlived their section. `#desktop` named the macOS-only
+ * section before it became the Apps section (`#apps`); links to it are
+ * already out in the world, so it still lands there.
+ */
+const HASH_ALIASES: Record<string, string> = { desktop: "apps" };
+
 export function scrollToHashTarget(id: string) {
+  const target = HASH_ALIASES[id] ?? id;
   requestAnimationFrame(() => {
-    document.getElementById(id)?.scrollIntoView({ behavior: scrollBehavior() });
+    document.getElementById(target)?.scrollIntoView({ behavior: scrollBehavior() });
   });
 }

@@ -310,7 +310,10 @@ that redirects straight to the callback.
 
 ## iOS
 
-The same crate builds an iOS app (status: scaffold; not released). Tauri sets
+The same crate builds the iOS app, one universal app for iPhone and iPad
+(iOS 16.4 or later). It is live on the App Store
+(<https://apps.apple.com/app/id6842273939>, app id `6842273939`; version
+0.6.22 as of 2026-12-10). Tauri sets
 `cfg(mobile)` for iOS and Android targets and `cfg(desktop)` otherwise, and
 `lib.rs` compiles out what only a desktop has:
 

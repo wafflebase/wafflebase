@@ -18,6 +18,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
+| homepage chat ios (2026-12-10) | [20261210-homepage-chat-ios-todo.md](./active/20261210-homepage-chat-ios-todo.md) | [20261210-homepage-chat-ios-lessons.md](./active/20261210-homepage-chat-ios-lessons.md) |
 | document search (2026-12-05) | [20261205-document-search-todo.md](./active/20261205-document-search-todo.md) | [20261205-document-search-lessons.md](./active/20261205-document-search-lessons.md) |
 | notes preview cursors (2026-12-05) | [20261205-notes-preview-cursors-todo.md](./active/20261205-notes-preview-cursors-todo.md) | [20261205-notes-preview-cursors-lessons.md](./active/20261205-notes-preview-cursors-lessons.md) |
 | release v0.6.23 (2026-12-05) | [20261205-release-v0.6.23-todo.md](./active/20261205-release-v0.6.23-todo.md) | [20261205-release-v0.6.23-lessons.md](./active/20261205-release-v0.6.23-lessons.md) |
@@ -59,4 +60,4 @@ Track task-specific plan/review and lessons files using the active/archive layou
 - Archived task count: 722
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: document search (2026-12-05)
+Latest active task: homepage chat ios (2026-12-10)

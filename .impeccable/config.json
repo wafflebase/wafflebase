@@ -94,6 +94,15 @@
         "value": "roboto",
         "createdAt": "2026-12-04T23:18:45.463Z",
         "reason": "Claude triage: packages/desktop/src/style.css:11 system UI stack (-apple-system … Roboto) predates this branch; Roboto is an Android fallback, not a brand face"
+      },
+      {
+        "rule": "border-accent-on-rounded",
+        "value": "*",
+        "files": [
+          "packages/frontend/src/app/home/chat-section.tsx"
+        ],
+        "createdAt": "2026-12-10T04:04:20.928Z",
+        "reason": "lead agent: tab underline (border-b-2 + rounded-t-lg) copies the incumbent demo-section.tsx:394 tab style; bottom-only border does not touch the rounded top corners"
       }
     ]
   },
