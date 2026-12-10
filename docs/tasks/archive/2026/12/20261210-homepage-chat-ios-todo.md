@@ -212,7 +212,7 @@ Footer.
       `.dmg`.
 - [x] 10. `impeccable shot` at 1440 / 768 / 390 in light and dark; fix in
       one batch; re-shoot.
-- [ ] 11. `pnpm verify:fast`, `/self-review`, PR with Before → After pairs
+- [x] 11. `pnpm verify:fast`, `/self-review`, PR with Before → After pairs
       for the phone width.
 
 ## Decisions (2026-12-10, maintainer)
@@ -268,5 +268,8 @@ Footer.
 - Visual pass at 1440 light/dark and 390: the 1280px chat capture was
   illegible at phone width, so below md it keeps 720px, pans inside the
   frame (focusable region) and opens at the right edge where the thread is.
+- PR #1261: self-review 3 rounds (round 2 blocked on `Object.hasOwn`,
+  fixed; round 3 clean), Before → After pairs published to
+  `assets/pr-1261`.
 - Side finding: formulas written through `/api/v1` cells render blank
   until edited (no computed value stored). Not fixed here.
