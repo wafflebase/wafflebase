@@ -74,6 +74,9 @@ interface GestureLike extends Event {
   clientY: number;
 }
 
+/** Touch events that change how many fingers are down. */
+const TOUCH_EVENTS = ["touchstart", "touchend", "touchcancel"] as const;
+
 /**
  * Imperative core of {@link useWheelZoom}, for hosts that wire input in a
  * mount effect (the board). Returns a detach function.
@@ -101,6 +104,14 @@ export function attachWheelZoom(
     );
   };
 
+  // Mobile Safari and WKWebView also report a two-finger TOUCH pinch as
+  // gesture events. The touch pinch owns that one (it pans as well), so the
+  // gesture stream only zooms when no fingers are down: a trackpad pinch.
+  let fingers = 0;
+  const onTouches = (e: Event) => {
+    fingers = (e as TouchEvent).touches?.length ?? 0;
+  };
+
   let lastScale = 1;
   const onGestureStart = (e: Event) => {
     e.preventDefault();
@@ -109,6 +120,7 @@ export function attachWheelZoom(
   const onGestureChange = (e: Event) => {
     e.preventDefault();
     const g = e as GestureLike;
+    if (fingers > 0) return;
     if (!(g.scale > 0) || !(lastScale > 0)) return;
     const factor = g.scale / lastScale;
     lastScale = g.scale;
@@ -121,6 +133,9 @@ export function attachWheelZoom(
 
   if (wheel) el.addEventListener("wheel", onWheel, { passive: false });
   if (gestures) {
+    for (const type of TOUCH_EVENTS) {
+      el.addEventListener(type, onTouches, { passive: true, capture: true });
+    }
     el.addEventListener("gesturestart", onGestureStart);
     el.addEventListener("gesturechange", onGestureChange);
     el.addEventListener("gestureend", onGestureEnd);
@@ -130,6 +145,9 @@ export function attachWheelZoom(
     el.removeEventListener("gesturestart", onGestureStart);
     el.removeEventListener("gesturechange", onGestureChange);
     el.removeEventListener("gestureend", onGestureEnd);
+    for (const type of TOUCH_EVENTS) {
+      el.removeEventListener(type, onTouches, { capture: true });
+    }
   };
 }
 

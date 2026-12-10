@@ -107,6 +107,40 @@ describe("attachWheelZoom", () => {
   });
 });
 
+describe("attachWheelZoom on iOS", () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  /** jsdom has no `Touch` constructor; the listener only reads `touches`. */
+  function touches(el: Element, type: string, count: number) {
+    const e = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(e, "touches", { value: Array.from({ length: count }, () => ({})) });
+    el.dispatchEvent(e);
+  }
+
+  // Mobile Safari and the iOS app's WKWebView report a two-finger touch
+  // pinch as gesture events AND as touches. The touch pinch owns it there;
+  // applying the gesture stream as well would zoom each frame twice.
+  it("leaves a two-finger touch pinch to the touch path", () => {
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    const onZoom = vi.fn();
+    attachWheelZoom(el, onZoom);
+    touches(el, "touchstart", 2);
+    gesture(el, "gesturestart", 1);
+    const e = gesture(el, "gesturechange", 1.5);
+    expect(e.defaultPrevented).toBe(true);
+    expect(onZoom).not.toHaveBeenCalled();
+    touches(el, "touchend", 0);
+    gesture(el, "gestureend", 1.5);
+    // A trackpad pinch (no touches) still zooms.
+    gesture(el, "gesturestart", 1);
+    gesture(el, "gesturechange", 1.5);
+    expect(onZoom).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("useWheelZoom", () => {
   it("attaches to the ref while enabled and reads the latest callback", () => {
     const el = document.createElement("div");
