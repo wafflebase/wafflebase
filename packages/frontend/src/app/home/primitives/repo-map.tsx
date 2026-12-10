@@ -20,11 +20,12 @@ const GROUPS: Group[] = [
     ],
   },
   {
-    label: "Server and app",
+    label: "Server and apps",
     engine: false,
     packages: [
       { name: "backend", role: "NestJS API" },
       { name: "frontend", role: "React web app" },
+      { name: "desktop", role: "macOS and iOS shells" },
     ],
   },
   {
@@ -104,8 +105,8 @@ export function RepoMap() {
         ))}
       </ul>
       <figcaption className="sr-only">
-        The repository holds five editor engines, the backend and web app, the
-        CLI, and a shared core package.
+        The repository holds five editor engines, the backend, the web app,
+        the macOS and iOS app shells, the CLI, and a shared core package.
       </figcaption>
     </figure>
   );

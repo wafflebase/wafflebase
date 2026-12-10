@@ -16,8 +16,9 @@ const columns = [
       // `<a href="/#features">` would miss it. Everything else here is a real
       // anchor: `/docs` is a separate VitePress site and the rest is GitHub.
       { label: "Features", href: "/#features", route: true },
-      // Hidden inside the desktop app, like the section it points at.
-      { label: "Desktop app", href: "/#desktop", route: true, web: true },
+      // Hidden inside the app shells, like the section it points at.
+      { label: "Apps", href: "/#apps", route: true, web: true },
+      { label: "Chat", href: "/docs/collaborate/chat" },
       { label: "Documentation", href: "/docs" },
       { label: "REST API", href: "/docs/developers/api/" },
       { label: "CLI", href: "/docs/developers/cli/" },
@@ -54,7 +55,7 @@ const columns = [
 ] as const;
 
 export function Footer() {
-  // No "Desktop app" entry until a release carries it, or inside the app.
+  // No "Apps" entry until a release carries the desktop app, or inside a shell.
   const desktop = !offerDesktopDownload();
   return (
     <footer
@@ -73,8 +74,8 @@ export function Footer() {
             </a>
             <p className="text-[14px] leading-[1.55] text-[color:var(--wb-sub)] max-w-[280px] m-0">
               Self-hosted collaborative spreadsheets, documents, presentations,
-              notes, and boards, with real-time editing and a REST API for
-              automation.
+              notes, and boards, with team chat, real-time editing and a REST
+              API for automation.
             </p>
           </div>
 

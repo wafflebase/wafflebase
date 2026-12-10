@@ -24,7 +24,17 @@ const rows: { label: string; wafflebase: ReactNode; others: ReactNode }[] = [
     others: <CheckMark />,
   },
   {
+    label: "Chat built into the documents",
+    wafflebase: <CheckMark />,
+    others: <CheckMark />,
+  },
+  {
     label: "Runs on servers you control",
+    wafflebase: <CheckMark />,
+    others: <CrossMark />,
+  },
+  {
+    label: "Apps for Mac, iPhone and iPad that open your own server",
     wafflebase: <CheckMark />,
     others: <CrossMark />,
   },
@@ -41,7 +51,7 @@ export function WhySection() {
       <div className="max-w-[1200px] mx-auto">
         <SectionHead
           title="How it compares with Google Workspace"
-          sub="Both edit spreadsheets, documents and presentations together in real time. Only Wafflebase runs on your own servers."
+          sub="Both edit spreadsheets, documents and presentations together in real time, with chat beside them. Only Wafflebase runs on your own servers."
         />
 
         <div

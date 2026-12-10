@@ -5,11 +5,12 @@ import { NavBar } from "./nav-bar";
 import { HeroSection } from "./hero-section";
 import { DemoSection } from "./demo-section";
 import { FeaturesSection } from "./features-section";
+import { ChatSection } from "./chat-section";
 import { UseCasesSection } from "./use-cases-section";
 import { InteropSection } from "./interop-section";
 import { WhySection } from "./why-section";
 import { DeveloperSection } from "./developer-section";
-import { DesktopSection } from "./desktop-section";
+import { AppsSection } from "./apps-section";
 import { OpenSourceSection } from "./opensource-section";
 import { Footer } from "./footer";
 import { useBrandFonts } from "@/lib/brand-fonts";
@@ -44,11 +45,12 @@ export default function HomePage({
         <HeroSection workspacePath={workspacePath} />
         <DemoSection />
         <FeaturesSection />
+        <ChatSection />
         <UseCasesSection />
         <InteropSection />
         <WhySection />
         <DeveloperSection />
-        <DesktopSection />
+        <AppsSection />
         <OpenSourceSection />
       </main>
       <Footer />

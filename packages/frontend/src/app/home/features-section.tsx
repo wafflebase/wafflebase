@@ -87,6 +87,17 @@ const SECONDARY_FEATURES: SecondaryFeature[] = [
       "Publish any document as a template, and keep PDFs, images and other files beside it",
     href: "/docs/collaborate/templates",
   },
+  {
+    title: "Chat in every editor",
+    description:
+      "Open a channel beside any document, and send a cell range, a paragraph or a slide to it",
+    href: "/docs/collaborate/chat-and-documents",
+  },
+  {
+    title: "Title search across the workspace",
+    description: "Find any document by its title, in every folder at once",
+    href: "/docs/collaborate/folders#find-a-document",
+  },
 ];
 
 export function FeaturesSection() {
@@ -97,8 +108,8 @@ export function FeaturesSection() {
     >
       <div className="max-w-[1200px] mx-auto">
         <SectionHead
-          title="Sheets, docs, slides, notes and boards in one workspace"
-          sub="Every sheet, doc, deck, note and board shares the same sharing links and version history."
+          title="Sheets, docs, slides, notes, boards and chat in one workspace"
+          sub="Every sheet, doc, deck, note and board shares the same sharing links and version history, with the team's chat beside it."
         />
 
         {/* Hero features — large cards */}

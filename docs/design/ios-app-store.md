@@ -10,7 +10,13 @@ target-version: 0.7.0
 The iOS app is the desktop shell (`packages/desktop`) built for iOS
 ([desktop-app.md §11](desktop-app.md#11-mobile-ios)). It loads the chosen
 server's frontend in a WKWebView. This document records what was added so
-the app can be submitted to the App Store, one item per review concern:
+the app can be submitted to the App Store, one item per review concern.
+It passed review and is live as
+[id6842273939](https://apps.apple.com/app/id6842273939) (0.6.22 on
+2026-12-10). App Store Connect's default "available on Apple silicon Macs"
+was turned off that day, so a Mac runs the desktop `.dmg` rather than the
+iPad layout in a window ([desktop-app.md §7](desktop-app.md)).
+
 
 | App Store concern | Answer | Section |
 |---|---|---|

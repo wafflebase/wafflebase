@@ -24,6 +24,12 @@
  * `--height` override either size. `compose` lays out phone-width pairs, so
  * desktop shots are for the docs site, not for a PR's before/after.
  *
+ * `--scale <n>` sets the device pixel ratio (default: the iPhone's 3, or 1
+ * with `--desktop`), so `--desktop --scale 2` gives a 2880×1800 PNG for a
+ * 2× srcset. `--theme light|dark` emulates that color scheme and stores the
+ * same choice as the app's theme setting, so the app renders it whatever the
+ * machine's own appearance; without it the app follows the browser default.
+ *
  * Signing in mints the same access cookie the OAuth callback writes, signed
  * with the backend's `JWT_SECRET` for the user id given by `--user`, whose
  * name and email are read from `DATABASE_URL` (both from the environment,
@@ -109,6 +115,14 @@ async function shoot(args) {
   };
   const width = size("width", desktop ? 1440 : 393);
   const height = size("height", desktop ? 900 : 659);
+  const scale = args.scale === undefined ? undefined : Number(args.scale);
+  if (scale !== undefined && !(scale >= 1 && scale <= 4)) {
+    throw new Error(`--scale needs a pixel ratio from 1 to 4, got ${args.scale}`);
+  }
+  const theme = args.theme;
+  if (theme !== undefined && theme !== "light" && theme !== "dark") {
+    throw new Error(`--theme needs light or dark, got ${theme}`);
+  }
   const { chromium, devices } = requireFrontend("playwright");
   const jwt = requireBackend("jsonwebtoken");
   const user = await loadUser(Number(args.user));
@@ -129,15 +143,28 @@ async function shoot(args) {
     // The iPhone descriptor brings touch, `isMobile` and the user agent; its
     // `defaultBrowserType` is dropped so it runs on the bundled Chromium.
     const { defaultBrowserType: _, ...iphone } = devices["iPhone 15"];
-    const context = await browser.newContext(
-      desktop
+    const context = await browser.newContext({
+      ...(desktop
         ? { viewport: { width, height }, deviceScaleFactor: 1 }
         : {
             ...iphone,
             viewport: { width, height },
             screen: { width, height: Math.max(852, height) },
-          },
-    );
+          }),
+      ...(scale !== undefined ? { deviceScaleFactor: scale } : {}),
+      ...(theme ? { colorScheme: theme } : {}),
+    });
+    if (theme) {
+      // The theme provider's own key (`App.tsx`): a stored choice beats the
+      // emulated scheme, so set it rather than rely on "system".
+      await context.addInitScript((value) => {
+        try {
+          localStorage.setItem("vite-ui-theme", value);
+        } catch {
+          // Storage blocked: the emulated color scheme still applies.
+        }
+      }, theme);
+    }
     // Over https the backend names the cookie `__Host-…`, which a browser
     // only accepts with `Secure` and no domain.
     const secure = base.startsWith("https:");
@@ -163,7 +190,8 @@ async function shoot(args) {
     }
     fs.mkdirSync(path.dirname(path.resolve(args.out)), { recursive: true });
     await page.screenshot({ path: args.out });
-    console.log(`wrote ${args.out} (${width}×${height})`);
+    const ratio = scale ?? (desktop ? 1 : iphone.deviceScaleFactor);
+    console.log(`wrote ${args.out} (${width}×${height} @${ratio}x)`);
   } finally {
     await browser.close();
   }

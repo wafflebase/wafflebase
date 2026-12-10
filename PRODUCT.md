@@ -4,7 +4,11 @@
 
 ## Platform
 
-web
+web, plus a macOS desktop app and an iOS/iPadOS app, both thin Tauri shells
+around the same web app (`packages/desktop`). The Mac app ships as a
+notarized `.dmg` from GitHub Releases; the iPhone and iPad app is one
+universal app on the App Store. Either can open wafflebase.io or a team's
+own server.
 
 ## Users
 
@@ -18,7 +22,8 @@ together in real time — and someone on the team operates the deployment.
 
 Wafflebase is a web-based collaborative office suite: spreadsheets, word
 documents, presentations, markdown notes and an infinite-canvas board, plus
-viewers for uploaded PDFs, images and other files. It exists so a team can
+viewers for uploaded PDFs, images and other files, and workspace chat that
+sits beside every document. It exists so a team can
 have the collaborative editing it expects from a hosted suite without handing
 its documents to someone else's cloud. Success is a team doing its everyday
 document work in Wafflebase on its own deployment.
@@ -50,8 +55,17 @@ Three things together, which a hosted suite cannot truthfully claim:
 - Spreadsheets can read external data directly: a SQL tab over PostgreSQL /
   MySQL / BigQuery, and Iceberg / Delta tables from object storage through
   the lakehouse connector.
-- Sign-in through GitHub OAuth (GitHub Enterprise supported) and optionally
-  Google.
+- Workspace chat: channels, direct and group messages, threads, mentions,
+  reactions, files and search, with presence that shows which document a
+  person is in. Chat is docked as a panel in every editor, and a message can
+  link straight to a cell range, text or slide.
+- Workspace bots: a bot is a workspace member; mention it in chat and its
+  owner's Claude Code session answers in the thread.
+- Outbound webhooks: signed, thin events for document, folder and member
+  changes, so an integration re-fetches through `/api/v1` instead of polling.
+- Workspace-wide document title search.
+- Sign-in through GitHub OAuth (GitHub Enterprise supported), and optionally
+  Google and Sign in with Apple.
 
 ## Capabilities and Constraints
 

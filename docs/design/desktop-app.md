@@ -490,6 +490,17 @@ Downloads need entitlements and review for what is a thin shell; the
 Microsoft Store adds a review cycle for no capability the installer lacks.
 Homebrew and winget manifests can point at the same assets later.
 
+**The iOS app stays off the Mac (decided 2026-12-10).** App Store Connect
+offers an iPhone and iPad app on Apple silicon Macs by default. That default
+was turned off for the iOS app (Pricing and Availability) because the iPad
+layout in a Mac window was judged awkward, and it would compete with this
+shell. The Mac stays on the Developer ID-signed, notarized `.dmg` above, and
+the homepage offers the App Store for iPhone and iPad only. A native Mac App
+Store build (a Tauri `mas` variant added to the iOS record as a Universal
+Purchase) is a possible future task; it would reverse the GitHub-only
+decision above, and Universal Purchase cannot be undone once two platforms
+ship on the record.
+
 **macOS only, for now (decided 2026-11-27).** The first public release ships
 the Mac app alone. The Windows NSIS build works, but it is not
 Authenticode-signed, so SmartScreen would greet every new Windows user with
@@ -682,7 +693,9 @@ shell, not a second one. It builds and runs on the iOS simulator
 (`ios:build:sim`; the launch sequence below was verified on recordings
 there), but an end-to-end sign-in on a simulator or device is still
 pending, so the Safari hand-off and the scheme callback's arrival are
-unverified. It is not yet submitted to the App Store (see below).
+unverified. *(Update 2026-12-10: the app is live on the App Store as one
+universal iPhone and iPad app, app id `6842273939`,
+<https://apps.apple.com/app/id6842273939>; version 0.6.22 is live.)*
 
 **What is shared.** Everything that does not depend on a desktop window
 manager: the server profile and picker (§2), the reachability probe and

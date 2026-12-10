@@ -15,15 +15,17 @@ vi.mock("../desktop-download", async (importOriginal) => {
 });
 
 import {
+  APP_STORE_URL,
   DESKTOP_GUIDE_PATH,
   desktopDownloadsPublished,
   detectDesktopPlatform,
   FIRST_DESKTOP_RELEASE,
   MAC_DOWNLOAD_URL,
 } from "../desktop-download";
-import { DesktopSection } from "../desktop-section";
+import { AppsSection } from "../apps-section";
 import { HeroSection } from "../hero-section";
 import { Footer } from "../footer";
+import { scrollToHashTarget } from "../hash-scroll";
 
 const MAC_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
@@ -51,7 +53,7 @@ function stubNavigator(probe: {
 }
 
 function renderSection() {
-  return render(<DesktopSection />);
+  return render(<AppsSection />);
 }
 
 afterEach(() => {
@@ -66,10 +68,10 @@ describe("detectDesktopPlatform", () => {
     ["mac", { userAgent: MAC_UA, platform: "MacIntel" }],
     ["windows", { userAgent: WINDOWS_UA, platform: "Win32" }],
     ["other", { userAgent: LINUX_UA, platform: "Linux x86_64" }],
-    ["mobile", { userAgent: IPHONE_UA, platform: "iPhone" }],
-    ["mobile", { userAgent: ANDROID_UA, platform: "Linux armv81" }],
+    ["ios", { userAgent: IPHONE_UA, platform: "iPhone" }],
+    ["android", { userAgent: ANDROID_UA, platform: "Linux armv81" }],
     // iPadOS asks for the desktop site and reports itself as a Mac.
-    ["mobile", { userAgent: MAC_UA, platform: "MacIntel", maxTouchPoints: 5 }],
+    ["ios", { userAgent: MAC_UA, platform: "MacIntel", maxTouchPoints: 5 }],
   ] as const)("reads %s from %j", (expected, probe) => {
     expect(detectDesktopPlatform(probe)).toBe(expected);
   });
@@ -90,7 +92,7 @@ describe("detectDesktopPlatform", () => {
         platform: "MacIntel",
         userAgentData: { platform: "Android", mobile: true },
       }),
-    ).toBe("mobile");
+    ).toBe("android");
   });
 
   it("falls back to other without a navigator", () => {
@@ -111,59 +113,86 @@ describe("download links", () => {
     expect(downloads[0]).toHaveAttribute("href", MAC_DOWNLOAD_URL);
     const file = MAC_DOWNLOAD_URL.slice(MAC_DOWNLOAD_URL.lastIndexOf("/") + 1);
     expect(downloads[0].closest("[data-platform]")!.textContent).toContain(file);
+    // The iPhone and iPad app goes through the App Store, region-neutral.
+    expect(
+      screen.getByRole("link", { name: "Download on the App Store" }),
+    ).toHaveAttribute("href", "https://apps.apple.com/app/id6842273939");
+    expect(APP_STORE_URL).toBe("https://apps.apple.com/app/id6842273939");
     for (const a of screen.getAllByRole("link")) {
       expect(a.getAttribute("href") ?? "").not.toMatch(/\.exe$/);
     }
   });
 });
 
-describe("DesktopSection", () => {
+describe("AppsSection", () => {
   function download() {
     return screen.getByRole("link", { name: "Download for macOS" });
   }
-  const COMING = /Windows and Linux versions are coming/;
+  function appStore() {
+    return screen.getByRole("link", { name: "Download on the App Store" });
+  }
+  const ANDROID_NOTE = /no app for this phone yet/;
 
-  it("fills the macOS download on a Mac and says nothing else", () => {
+  it("fills the macOS download on a Mac, App Store beside it", () => {
     stubNavigator({ userAgent: MAC_UA, platform: "MacIntel" });
     renderSection();
     expect(download()).toHaveAttribute("href", MAC_DOWNLOAD_URL);
     expect(download().className).toContain("bg-primary");
-    expect(screen.queryByText(COMING)).toBeNull();
-    expect(screen.queryByText(/Open this page on a Mac/)).toBeNull();
+    expect(appStore()).toHaveAttribute("href", APP_STORE_URL);
+    expect(screen.queryByText(ANDROID_NOTE)).toBeNull();
   });
 
   it.each([
     ["Windows", { userAgent: WINDOWS_UA, platform: "Win32" }],
     ["Linux", { userAgent: LINUX_UA, platform: "Linux x86_64" }],
-  ])("tells %s the other versions are coming, macOS outlined", (_label, probe) => {
+  ])("tells %s its version is coming, macOS outlined", (_label, probe) => {
     stubNavigator(probe);
     renderSection();
-    expect(screen.getByText(COMING)).toBeInTheDocument();
+    const coming = screen.getByText("Windows and Linux");
+    expect(coming.closest("[data-platform]")!.textContent).toContain("Coming");
     expect(download().className).not.toContain("bg-primary");
   });
 
-  it("tells a phone to come back on a Mac, without a download it can't open", () => {
-    stubNavigator({ userAgent: IPHONE_UA, platform: "iPhone" });
+  it.each([
+    ["an iPhone", { userAgent: IPHONE_UA, platform: "iPhone" }],
+    // iPadOS reports a Mac; touch gives it away.
+    ["an iPad", { userAgent: MAC_UA, platform: "MacIntel", maxTouchPoints: 5 }],
+  ])("hands %s the App Store and no .dmg", (_label, probe) => {
+    stubNavigator(probe);
     renderSection();
-    expect(screen.getByText(/Open this page on a Mac/)).toBeInTheDocument();
-    expect(screen.queryByText(COMING)).toBeNull();
+    expect(appStore()).toHaveAttribute("href", APP_STORE_URL);
     expect(
       screen.queryByRole("link", { name: "Download for macOS" }),
     ).toBeNull();
-    // The install notes stay: they are where the Mac steps are written down.
-    expect(screen.getByRole("link", { name: /Install notes/ })).toBeTruthy();
+    expect(screen.queryByText(ANDROID_NOTE)).toBeNull();
+    // No syrup-filled button competes with the badge.
+    expect(document.querySelector(".bg-primary")).toBeNull();
   });
 
-  it("promises no Windows build in its heading", () => {
+  it("tells an Android phone there is no app yet, without a .dmg", () => {
+    stubNavigator({ userAgent: ANDROID_UA, platform: "Linux armv81" });
     renderSection();
+    expect(screen.getByText(ANDROID_NOTE)).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "A desktop app for macOS" }),
+      screen.queryByRole("link", { name: "Download for macOS" }),
+    ).toBeNull();
+  });
+
+  it("names the iPhone, iPad and Mac, never the Mac App Store", () => {
+    const { container } = renderSection();
+    expect(
+      screen.getByRole("heading", { name: "On your Mac, iPhone and iPad" }),
     ).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/Mac App Store/);
+    expect(appStore().closest("[data-platform]")).toHaveAttribute(
+      "data-platform",
+      "ios",
+    );
   });
 
   it("links install notes to the docs site with a plain anchor", () => {
     renderSection();
-    const notes = screen.getByRole("link", { name: /Install notes/ });
+    const notes = screen.getByRole("link", { name: /install notes/ });
     expect(DESKTOP_GUIDE_PATH).toBe("/docs/start/desktop");
     // No router around it, so this anchor did not come from `Link`, which
     // would route `/docs` into the SPA instead of the separate docs site.
@@ -171,8 +200,11 @@ describe("DesktopSection", () => {
     expect(notes).toHaveAttribute("href", "/docs/start/desktop");
   });
 
-  it("renders nothing inside the desktop app", () => {
-    (window as { __WAFFLEBASE_DESKTOP__?: unknown }).__WAFFLEBASE_DESKTOP__ = true;
+  it.each([
+    ["the macOS app", true],
+    ["the iOS app", { platform: "ios" }],
+  ])("renders nothing inside %s", (_label, marker) => {
+    (window as { __WAFFLEBASE_DESKTOP__?: unknown }).__WAFFLEBASE_DESKTOP__ = marker;
     const { container } = renderSection();
     expect(container).toBeEmptyDOMElement();
   });
@@ -192,35 +224,50 @@ describe("desktop entry points elsewhere on the page", () => {
       </MemoryRouter>,
     );
 
-  it("points the hero and footer at the desktop section on a Mac", () => {
+  it("points the hero and footer at the apps section on a Mac", () => {
     stubNavigator({ userAgent: MAC_UA, platform: "MacIntel" });
     hero();
     expect(
-      screen.getByRole("link", { name: "Also a desktop app for macOS →" }),
-    ).toHaveAttribute("href", "/#desktop");
+      screen.getByRole("link", { name: "Also on Mac, iPhone and iPad →" }),
+    ).toHaveAttribute("href", "/#apps");
     footer();
-    expect(screen.getByRole("link", { name: "Desktop app" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Apps" })).toHaveAttribute(
       "href",
-      "/#desktop",
+      "/#apps",
     );
   });
 
   it.each([
-    ["a phone", { userAgent: IPHONE_UA, platform: "iPhone" }],
+    ["an iPhone", { userAgent: IPHONE_UA, platform: "iPhone" }],
+    ["an iPad", { userAgent: MAC_UA, platform: "MacIntel", maxTouchPoints: 5 }],
+  ])("points the hero at the iPhone and iPad app on %s", (_label, probe) => {
+    stubNavigator(probe);
+    hero();
+    expect(
+      screen.getByRole("link", { name: "Also on iPhone and iPad →" }),
+    ).toHaveAttribute("href", "/#apps");
+  });
+
+  it.each([
+    ["Android", { userAgent: ANDROID_UA, platform: "Linux armv81" }],
     ["Windows", { userAgent: WINDOWS_UA, platform: "Win32" }],
     ["Linux", { userAgent: LINUX_UA, platform: "Linux x86_64" }],
   ])("keeps the hero quiet on %s, which has no build yet", (_label, probe) => {
     stubNavigator(probe);
     hero();
-    expect(screen.queryByRole("link", { name: /desktop app/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Also on/ })).toBeNull();
   });
 
-  it("drops both inside the desktop app", () => {
-    stubNavigator({ userAgent: MAC_UA, platform: "MacIntel" });
-    (window as { __WAFFLEBASE_DESKTOP__?: unknown }).__WAFFLEBASE_DESKTOP__ = true;
+  it.each([
+    ["the macOS app", { userAgent: MAC_UA, platform: "MacIntel" }, true],
+    ["the iOS app", { userAgent: IPHONE_UA, platform: "iPhone" }, { platform: "ios" }],
+  ])("drops both inside %s", (_label, probe, marker) => {
+    stubNavigator(probe);
+    (window as { __WAFFLEBASE_DESKTOP__?: unknown }).__WAFFLEBASE_DESKTOP__ = marker;
     hero();
     footer();
-    expect(screen.queryByRole("link", { name: /desktop app/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Also on/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Apps" })).toBeNull();
   });
 });
 
@@ -246,11 +293,34 @@ describe("before a release carries the app", () => {
     const { container } = render(
       <MemoryRouter>
         <HeroSection workspacePath={null} />
-        <DesktopSection />
+        <AppsSection />
         <Footer />
       </MemoryRouter>,
     );
-    expect(container.querySelector("#desktop")).toBeNull();
-    expect(container.querySelector('a[href="/#desktop"]')).toBeNull();
+    expect(container.querySelector("#apps")).toBeNull();
+    expect(container.querySelector('a[href="/#apps"]')).toBeNull();
+  });
+});
+
+// `#desktop` named this section before it became `#apps`; links to it are out
+// in the world and must still land on it.
+describe("the old #desktop fragment", () => {
+  it("scrolls to the apps section", async () => {
+    stubNavigator({ userAgent: MAC_UA, platform: "MacIntel" });
+    renderSection();
+    const apps = document.getElementById("apps")!;
+    const scroll = vi.fn();
+    apps.scrollIntoView = scroll;
+    scrollToHashTarget("desktop");
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(scroll).toHaveBeenCalled();
+  });
+
+  it("does not resolve inherited keys such as #constructor", async () => {
+    const getById = vi.spyOn(document, "getElementById");
+    scrollToHashTarget("constructor");
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    expect(getById).toHaveBeenCalledWith("constructor");
+    getById.mockRestore();
   });
 });

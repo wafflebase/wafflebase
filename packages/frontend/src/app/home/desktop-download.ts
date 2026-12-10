@@ -48,8 +48,16 @@ export function offerDesktopDownload(version: string = __APP_VERSION__): boolean
  */
 export const DESKTOP_GUIDE_PATH = "/docs/start/desktop";
 
+/**
+ * The iPhone and iPad app's App Store page. Region-neutral on purpose: Apple
+ * redirects it to the visitor's own storefront, where a `/us/` link would
+ * land everyone on the US one. One universal app for iPhone and iPad; the
+ * Mac stays on the notarized `.dmg` above (docs/design/desktop-app.md §7).
+ */
+export const APP_STORE_URL = "https://apps.apple.com/app/id6842273939";
+
 /** The visitor's platform, as far as choosing a download goes. */
-export type DesktopPlatform = "mac" | "windows" | "mobile" | "other";
+export type DesktopPlatform = "mac" | "windows" | "ios" | "android" | "other";
 
 /** The parts of `navigator` the choice reads; a parameter so tests can pass one. */
 type PlatformProbe = {
@@ -60,12 +68,12 @@ type PlatformProbe = {
 };
 
 /**
- * Who the download is for. Only a Mac visitor is offered it first: the first
- * public release is macOS-only (the Windows build is not Authenticode-signed
- * yet, docs/design/desktop-app.md §7), so Windows and Linux are told it is
- * coming, and pushing a `.dmg` at someone on a phone is noise. Windows stays
- * its own answer so that page can say so, and so it is ready when that build
- * ships.
+ * Which download a visitor is offered first. A Mac visitor gets the `.dmg`,
+ * an iPhone or iPad visitor the App Store. Windows and Linux are told their
+ * builds are coming (the Windows build is not Authenticode-signed yet,
+ * docs/design/desktop-app.md §7); Windows stays its own answer so it is
+ * ready when that build ships. Any other phone or tablet reads as
+ * `android`: there is no app for it, and it must not be handed a `.dmg`.
  *
  * iPadOS reports itself as a Mac (`MacIntel`, a desktop Safari UA), so a Mac
  * with a touch screen is read as an iPad: no Mac has one.
@@ -73,14 +81,15 @@ type PlatformProbe = {
 export function detectDesktopPlatform(nav: PlatformProbe | undefined): DesktopPlatform {
   if (!nav) return "other";
   const ua = nav.userAgent ?? "";
-  if (nav.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Mobile/i.test(ua)) {
-    return "mobile";
+  if (/iPhone|iPad|iPod/i.test(ua)) return "ios";
+  if (nav.userAgentData?.mobile || /Android|Mobile/i.test(ua)) {
+    return "android";
   }
   // Client hints first: `navigator.platform` is frozen and deprecated, but it
   // is all Safari and Firefox offer.
   const platform = nav.userAgentData?.platform || nav.platform || "";
   if (/^mac/i.test(platform) || (!platform && /Macintosh/.test(ua))) {
-    return (nav.maxTouchPoints ?? 0) > 1 ? "mobile" : "mac";
+    return (nav.maxTouchPoints ?? 0) > 1 ? "ios" : "mac";
   }
   if (/^win/i.test(platform) || (!platform && /Windows/.test(ua))) {
     return "windows";

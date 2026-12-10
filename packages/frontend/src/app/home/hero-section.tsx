@@ -12,13 +12,17 @@ export function HeroSection({
 }: {
   workspacePath: string | null;
 }) {
-  // Only a Mac visitor is nudged toward the download: the first release is
-  // macOS-only, so anyone else would follow it to a build they cannot run,
-  // and the desktop app gets no nudge toward itself. The section below stays
-  // for anyone who scrolls to it, and tells the rest it is coming.
-  const [showDesktopLink] = useState(
-    () => offerDesktopDownload() && currentDesktopPlatform() === "mac",
-  );
+  // A Mac or an iPhone/iPad visitor is nudged toward the apps section, which
+  // has a build for them; anyone else would follow it to a build they cannot
+  // run, and the app shells get no nudge toward themselves. The section stays
+  // for anyone who scrolls to it.
+  const [appsLink] = useState(() => {
+    if (!offerDesktopDownload()) return null;
+    const platform = currentDesktopPlatform();
+    if (platform === "mac") return "Also on Mac, iPhone and iPad →";
+    if (platform === "ios") return "Also on iPhone and iPad →";
+    return null;
+  });
   return (
     <section className="relative bg-[color:var(--wb-bg)] overflow-hidden">
       <RulerBackdrop />
@@ -38,8 +42,8 @@ export function HeroSection({
           {/* Sub */}
           <p className="text-[color:var(--wb-sub)] leading-[1.55] text-[clamp(17px,1.4vw,19px)] max-w-[560px] m-0 mb-10 text-pretty">
             Sheets, Docs, Slides, Notes and Boards, edited together in real
-            time. Run it on your own servers and script it with the REST API
-            and CLI.
+            time, with chat beside every document. Run it on your own servers
+            and script it with the REST API and CLI.
           </p>
 
           {/* CTAs. On a phone they stack as one column at one width rather
@@ -68,13 +72,13 @@ export function HeroSection({
             </WbButton>
           </div>
 
-          {showDesktopLink && (
+          {appsLink && (
             <Link
-              to="/#desktop"
-              onClick={() => scrollToHashTarget("desktop")}
+              to="/#apps"
+              onClick={() => scrollToHashTarget("apps")}
               className="mt-6 text-[14px] text-[color:var(--wb-sub)] no-underline underline-offset-2 hover:text-[color:var(--wb-ink)] hover:underline transition-colors"
             >
-              Also a desktop app for macOS →
+              {appsLink}
             </Link>
           )}
         </div>

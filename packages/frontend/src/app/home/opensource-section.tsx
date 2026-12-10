@@ -23,7 +23,7 @@ export function OpenSourceSection() {
               align="left"
               className="mb-7"
               title="The whole suite is open source"
-              sub="Every editor, the backend and the CLI live in one public repository. Issues, pull requests and forks are open to anyone."
+              sub="Every editor, the backend, the apps and the CLI live in one public repository. Issues, pull requests and forks are open to anyone."
             />
             <div className="flex flex-wrap gap-2.5 mb-7">
               {BADGES.map((b) => (

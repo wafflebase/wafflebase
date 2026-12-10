@@ -185,6 +185,25 @@ const TABS: {
   },
 ];
 
+/**
+ * Beyond scripting: the two ways the workspace reaches out on its own. Only
+ * what ships; there is no chat API, so nothing here promises one.
+ */
+const INTEGRATIONS: { title: string; description: string; href: string }[] = [
+  {
+    title: "Bots in chat",
+    description:
+      "@mention a bot in a channel and your Claude Code session answers in the thread",
+    href: "/docs/developers/bots",
+  },
+  {
+    title: "Outbound webhooks",
+    description:
+      "Get a signed request when a document, folder or member changes, then fetch what changed",
+    href: "/docs/developers/webhooks",
+  },
+];
+
 export function DeveloperSection() {
   const [tab, setTab] = useState<TabKey>("rest");
   const active = TABS.find((t) => t.key === tab) ?? TABS[0];
@@ -299,6 +318,32 @@ export function DeveloperSection() {
             </a>
           </div>
         </div>
+
+        <ul className="max-w-[880px] mx-auto mt-10 md:mt-12 grid grid-cols-1 md:grid-cols-2 md:gap-x-10 list-none p-0 border-b border-[color:var(--wb-rule)]">
+          {INTEGRATIONS.map(({ title, description, href }) => (
+            <li key={title} className="border-t border-[color:var(--wb-rule)]">
+              <a
+                href={href}
+                className="group flex items-baseline justify-between gap-4 py-4 no-underline focus-ring"
+              >
+                <span className="min-w-0">
+                  <span className="block font-body font-semibold text-[15px] text-[color:var(--wb-ink)] transition-colors group-hover:text-[color:var(--wb-syrup-deep)]">
+                    {title}
+                  </span>
+                  <span className="block font-body text-[14px] leading-[1.5] text-[color:var(--wb-sub)] mt-1 text-pretty">
+                    {description}
+                  </span>
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="shrink-0 text-[color:var(--wb-sub)] transition-colors group-hover:text-[color:var(--wb-syrup-deep)]"
+                >
+                  →
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );
