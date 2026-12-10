@@ -1,11 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, fireEvent, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act, render, fireEvent, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 
 import { fetchDocument, fetchDocuments } from "@/api/documents";
 import type { Document } from "@/types/documents";
 import { ImageViewer } from "@/app/files/image-viewer";
+import { ZOOM_SAVE_DEBOUNCE_MS, zoomStorageKey } from "@/app/shared/zoom";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   Tooltip,
@@ -253,5 +254,263 @@ describe("ImageViewer prev/next scope", () => {
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/f/d4"));
     // The root image is the first of its own list, so there is no previous.
     expect(document.querySelector('[aria-label="Previous image"]')).toBeNull();
+  });
+});
+
+/**
+ * Zoom (F15): the image is sized by width/height inside a scroller rather
+ * than CSS-transformed, so every edge of a zoomed image can be scrolled to.
+ * Fit is the opening view; 100% is the image's natural pixels.
+ */
+describe("ImageViewer zoom", () => {
+  const VIEW_W = 1000;
+  const VIEW_H = 800;
+  let restore: Array<() => void> = [];
+
+  /** Give jsdom elements a size it never computes on its own. */
+  function stubSize(proto: object, prop: string, value: number) {
+    const desc = Object.getOwnPropertyDescriptor(proto, prop);
+    Object.defineProperty(proto, prop, { configurable: true, get: () => value });
+    restore.push(() => {
+      if (desc) Object.defineProperty(proto, prop, desc);
+      else delete (proto as Record<string, unknown>)[prop];
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    mockTwoSiblings();
+    stubSize(HTMLElement.prototype, "clientWidth", VIEW_W);
+    stubSize(HTMLElement.prototype, "clientHeight", VIEW_H);
+  });
+
+  afterEach(() => {
+    for (const undo of restore.reverse()) undo();
+    restore = [];
+    vi.useRealTimers();
+  });
+
+  /** Render, then let the image "load" at its natural size. */
+  async function loadImage(
+    natural: { width: number; height: number },
+    props: { token?: string } = {},
+  ) {
+    renderViewer({ onClose: vi.fn(), ...props });
+    const img = await screen.findByRole("img");
+    Object.defineProperty(img, "naturalWidth", { value: natural.width });
+    Object.defineProperty(img, "naturalHeight", { value: natural.height });
+    fireEvent.load(img);
+    return img as HTMLImageElement;
+  }
+
+  const pill = () => screen.getByTestId("image-zoom-level");
+
+  it("opens at Fit, sized by width and height rather than a transform", async () => {
+    const img = await loadImage({ width: 2000, height: 1000 });
+    expect(img.style.width).toBe("1000px");
+    expect(img.style.height).toBe("500px");
+    expect(img.style.transform).toBe("");
+    expect(pill().textContent).toBe("Fit · 50%");
+  });
+
+  it("never enlarges a small image to fit", async () => {
+    const img = await loadImage({ width: 200, height: 100 });
+    expect(img.style.width).toBe("200px");
+    expect(pill().textContent).toBe("Fit · 100%");
+  });
+
+  // `safe` centring: an image larger than the viewport overflows to the
+  // end only, so its start edge is never pushed out of scroll reach.
+  it("centres the image with safe alignment in a scroller", async () => {
+    const img = await loadImage({ width: 2000, height: 1000 });
+    const scroller = img.parentElement!;
+    expect(scroller.className).toContain("overflow-auto");
+    expect(scroller.className).toContain("justify-center-safe");
+    expect(scroller.className).toContain("items-center-safe");
+  });
+
+  it("steps the shared ladder from the fit scale", async () => {
+    const img = await loadImage({ width: 2000, height: 1000 });
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(pill().textContent).toBe("67%");
+    expect(img.style.width).toBe("1340px");
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(pill().textContent).toBe("25%");
+  });
+
+  it("goes from Fit to natural pixels and back from the level pill", async () => {
+    const img = await loadImage({ width: 2000, height: 1000 });
+    fireEvent.click(pill());
+    expect(pill().textContent).toBe("100%");
+    expect(img.style.width).toBe("2000px");
+    // Any absolute level returns to Fit.
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    fireEvent.click(pill());
+    expect(pill().textContent).toBe("Fit · 50%");
+  });
+
+  it("zooms on ctrl+wheel without zooming the page, and shows the level", async () => {
+    const img = await loadImage({ width: 2000, height: 1000 });
+    const wheel = new WheelEvent("wheel", {
+      deltaY: -10,
+      ctrlKey: true,
+      clientX: 500,
+      clientY: 400,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      img.parentElement!.dispatchEvent(wheel);
+    });
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(pill().textContent).toBe("55%");
+    expect(screen.getByRole("status").textContent).toBe("55%");
+  });
+
+  it("follows Mod+= and returns to Fit on Mod+0", async () => {
+    await loadImage({ width: 2000, height: 1000 });
+    const isApple = /Mac|iPhone|iPad/.test(navigator.platform);
+    const mod = isApple ? { metaKey: true } : { ctrlKey: true };
+    fireEvent.keyDown(window, { key: "=", code: "Equal", ...mod });
+    expect(pill().textContent).toBe("67%");
+    fireEvent.keyDown(window, { key: "0", code: "Digit0", ...mod });
+    expect(pill().textContent).toBe("Fit · 50%");
+  });
+
+  it("zooms on a two-finger pinch", async () => {
+    const img = await loadImage({ width: 2000, height: 1000 });
+    const scroller = img.parentElement!;
+    expect(scroller.style.touchAction).toBe("pan-x pan-y");
+    const at = (...p: Array<[number, number]>) =>
+      p.map(([clientX, clientY]) => ({ clientX, clientY }));
+    fireEvent.touchStart(scroller, { touches: at([400, 400], [600, 400]) });
+    act(() => {
+      fireEvent.touchMove(scroller, { touches: at([300, 400], [700, 400]) });
+    });
+    expect(pill().textContent).toBe("100%");
+  });
+
+  it("remembers the level per image, under the share token for a link", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await loadImage({ width: 2000, height: 1000 }, { token: "tok" });
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    act(() => {
+      vi.advanceTimersByTime(ZOOM_SAVE_DEBOUNCE_MS);
+    });
+    expect(
+      localStorage.getItem(zoomStorageKey("image", "tok", "desktop")),
+    ).toBe("0.67");
+  });
+});
+
+/**
+ * Anchored zoom: a wheel or pinch keeps the image point under the pointer
+ * still. jsdom has no layout, so the image's box is modelled from its
+ * inline size and the scroller's offsets (a start-aligned, overflowing
+ * image whose left/top move opposite to the scroll).
+ */
+describe("ImageViewer anchored zoom", () => {
+  let restore: Array<() => void> = [];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    mockTwoSiblings();
+    for (const [prop, value] of [
+      ["clientWidth", 1000],
+      ["clientHeight", 800],
+    ] as const) {
+      const desc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, prop);
+      Object.defineProperty(HTMLElement.prototype, prop, {
+        configurable: true,
+        get: () => value,
+      });
+      restore.push(() => {
+        if (desc) Object.defineProperty(HTMLElement.prototype, prop, desc);
+      });
+    }
+  });
+
+  afterEach(() => {
+    for (const undo of restore.reverse()) undo();
+    restore = [];
+  });
+
+  /** Load a 2000×1000 image at 100% with a modelled layout. */
+  async function loadAtActualSize() {
+    renderViewer({ onClose: vi.fn() });
+    const img = (await screen.findByRole("img")) as HTMLImageElement;
+    Object.defineProperty(img, "naturalWidth", { value: 2000 });
+    Object.defineProperty(img, "naturalHeight", { value: 1000 });
+    fireEvent.load(img);
+    const scroller = img.parentElement!;
+    const scroll = { left: 0, top: 0 };
+    Object.defineProperty(scroller, "scrollLeft", {
+      configurable: true,
+      get: () => scroll.left,
+      set: (v: number) => (scroll.left = v),
+    });
+    Object.defineProperty(scroller, "scrollTop", {
+      configurable: true,
+      get: () => scroll.top,
+      set: (v: number) => (scroll.top = v),
+    });
+    img.getBoundingClientRect = () =>
+      ({
+        left: -scroll.left,
+        top: -scroll.top,
+        width: parseFloat(img.style.width),
+        height: parseFloat(img.style.height),
+      }) as DOMRect;
+    fireEvent.click(screen.getByTestId("image-zoom-level"));
+    expect(img.style.width).toBe("2000px");
+    return { img, scroller, scroll };
+  }
+
+  const at = (...p: Array<[number, number]>) =>
+    p.map(([clientX, clientY]) => ({ clientX, clientY }));
+
+  // The spot under the fingers' previous midpoint must land under their
+  // new one: the pinch zooms AND pans. Anchoring at the new midpoint alone
+  // undid the pan in the layout pass that follows it.
+  it("pans with the fingers while a pinch zooms", async () => {
+    const { img, scroller, scroll } = await loadAtActualSize();
+    fireEvent.touchStart(scroller, { touches: at([400, 400], [600, 400]) });
+    act(() => {
+      // Spread 2× while the midpoint travels 50px left (500 → 450).
+      fireEvent.touchMove(scroller, { touches: at([250, 400], [650, 400]) });
+    });
+    expect(img.style.width).toBe("4000px");
+    // Image x 500 (a quarter in) was under x 500; at 4000px it sits at 1000
+    // and must now be under x 450.
+    expect(scroll.left).toBe(550);
+    expect(scroll.top).toBe(400);
+  });
+
+  // A wheel past the range end changes nothing, so its anchor must not
+  // linger and re-scroll the next change made from a button.
+  it("drops the anchor of a wheel that hit the range end", async () => {
+    const { img, scroller, scroll } = await loadAtActualSize();
+    const zoomIn = screen.getByRole("button", { name: "Zoom in" });
+    for (let i = 0; i < 6; i++) fireEvent.click(zoomIn);
+    expect(img.style.width).toBe("16000px");
+    act(() => {
+      scroller.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: -10,
+          ctrlKey: true,
+          clientX: 500,
+          clientY: 400,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(img.style.width).toBe("8000px");
+    expect(scroll.left).toBe(0);
+    expect(scroll.top).toBe(0);
   });
 });

@@ -24,6 +24,12 @@ import {
 } from "./notes-thumbnail";
 import { registerThumbnailSource } from "@/lib/thumbnail-capture";
 import { readShowAuthors, readShowCursors } from "./notes-settings";
+import {
+  ZoomToast,
+  usePinchZoom,
+  useWheelZoom,
+  type ZoomController,
+} from "@/app/shared/zoom";
 
 export type { NoteEditorAPI } from "@wafflebase/notes";
 
@@ -65,6 +71,13 @@ interface NotesViewProps {
    * mount has no document id to key one on, and no way to publish anyway.
    */
   documentId?: string;
+  /**
+   * The route's text zoom (`useNotesZoom`). The view applies it to the
+   * engine and wires the gestures that only its element can receive:
+   * ctrl/⌘+wheel, trackpad pinch and two-finger touch pinch. Omitted, the
+   * note stays at 100% with the browser's own gestures untouched.
+   */
+  zoomController?: ZoomController;
 }
 
 /**
@@ -114,6 +127,7 @@ export function NotesView({
   showCursors,
   uploadImage,
   documentId,
+  zoomController,
 }: NotesViewProps) {
   // A mount that does not own a view menu still honours the preference the
   // user set in one that does — same per-browser key, read once.
@@ -122,6 +136,10 @@ export function NotesView({
   const [storedShowCursors] = useState(readShowCursors);
   const cursorsOn = showCursors ?? storedShowCursors;
   const containerRef = useRef<HTMLDivElement>(null);
+  // Read at mount through a ref, like `uploadImage`: the controller is the
+  // zoom's state, and the subscription below applies every later change.
+  const zoomRef = useRef(zoomController);
+  zoomRef.current = zoomController;
   const editorRef = useRef<NoteEditorAPI | null>(null);
   // `NoteStore`, not `YorkieNoteStore`: on a read-only mount this holds the
   // write-neutered view of it (see the effect below), and the only thing read
@@ -168,6 +186,7 @@ export function NotesView({
     const editor = initialize(container, store, theme, readOnly, viewMode, {
       showAuthors: gutterOn,
       showCursors: cursorsOn,
+      zoom: zoomRef.current?.get(),
       uploadImage: uploadRef.current
         ? (file) => uploadRef.current!(file)
         : undefined,
@@ -257,6 +276,30 @@ export function NotesView({
     editorRef.current?.setShowCursors(cursorsOn);
   }, [cursorsOn]);
 
+  // Apply the route's zoom to the mounted editor. The engine ignores a level
+  // it already shows, so the echo of a mount-time value costs nothing.
+  useEffect(() => {
+    if (!zoomController) return;
+    const apply = () => editorRef.current?.setZoom(zoomController.get());
+    apply();
+    return zoomController.subscribe(apply);
+  }, [zoomController]);
+
+  // Gestures multiply into the current level; the controller clamps to the
+  // notes range. Text zoom re-wraps the note, so there is no anchor point to
+  // hold still — the gesture's position is not used.
+  const zoomBy = (factor: number, source: "wheel" | "pinch") => {
+    if (!zoomController) return;
+    zoomController.set(zoomController.effective() * factor, source);
+  };
+  useWheelZoom(containerRef, (factor) => zoomBy(factor, "wheel"), {
+    enabled: Boolean(zoomController) && !loading,
+  });
+  usePinchZoom(containerRef, {
+    enabled: Boolean(zoomController) && !loading,
+    onPinch: (factor) => zoomBy(factor, "pinch"),
+  });
+
   if (loading) return <Loader />;
   if (error) {
     return (
@@ -266,11 +309,21 @@ export function NotesView({
     );
   }
 
+  // The engine owns the container's children, so the readout sits beside
+  // it in a positioned wrapper rather than inside it. `data-zoom-surface`
+  // lets `Mod+=` typed into CodeMirror zoom the note instead of the page,
+  // and `pan-x pan-y` keeps one-finger scrolling native while leaving the
+  // two-finger pinch to `usePinchZoom`.
   return (
-    <div
-      ref={containerRef}
-      className="relative flex-1 w-full min-h-0 overflow-hidden"
-    />
+    <div className="relative flex min-h-0 w-full flex-1">
+      <div
+        ref={containerRef}
+        data-zoom-surface=""
+        style={zoomController ? { touchAction: "pan-x pan-y" } : undefined}
+        className="relative flex-1 w-full min-h-0 overflow-hidden"
+      />
+      {zoomController && <ZoomToast controller={zoomController} />}
+    </div>
   );
 }
 

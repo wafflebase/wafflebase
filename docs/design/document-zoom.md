@@ -219,7 +219,12 @@ pointer-transparent and respects `prefers-reduced-motion`.
   comment markers, link popover and drag guides follow the scale. The slides
   text-box editor's use of `getScaleFactor` keeps its current meaning.
 - **Notes** — zoom scales the CodeMirror font size through a Compartment
-  (14px × zoom) so text reflows; dropdown without Fit.
+  (14px × zoom) so text reflows, and the rendered preview's type by the
+  same factor (`--note-zoom` on the preview, multiplied into its prose
+  font size), so reading mode zooms too; dropdown without Fit, pinned with
+  the view modes so it survives read-only and phone layouts. Page zoom
+  stays the browser's and multiplies on top (P-4): the kit owns `Mod+=` on
+  the route, the Tauri View menu and browser menu keep page zoom.
 - **PDF** — Fit is today's layout (container width, capped at 1000px); an
   absolute zoom sets the page width to the page's natural CSS width (PDF
   points × 96/72) × zoom, reusing the existing re-render and text-layer path.

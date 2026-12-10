@@ -54,8 +54,9 @@ Snapshot: `packages/frontend/.impeccable/critique/2026-12-10T18-07-54Z__src-app-
       phone's floor drops to 10% (its Fit is ~20%); pinching past the fit
       scale snaps to Fit. The hunt harness slides surface got the same
       wheel / shortcut / toast wiring for browser checks.
-- [ ] **Notes + viewers**: notes font zoom; PDF zoom; image viewer sizing,
+- [x] **Notes + viewers**: notes font zoom; PDF zoom; image viewer sizing,
       Fit vs 100%, input paths; design-doc corrections (F15, F16, F17, P-4)
+      — branch `feat/document-zoom-notes-viewers`
 
 ## Phase 2 — integrate
 
