@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
+import { cn } from "@/lib/utils";
 import appStoreBadge from "@/assets/home/app-store-badge.svg";
 import { deviceShots } from "@/assets/home/shots";
 import { SectionHead } from "./primitives/section-head";
@@ -123,14 +124,21 @@ export function AppsSection() {
               <div className="min-w-0 flex-1 basis-[220px]">
                 <span className={ROW_TITLE}>Windows and Linux</span>
               </div>
-              <span className={ROW_SUB}>Coming</span>
+              <span className={ROW_SUB}>Coming later</span>
             </li>
           </ul>
 
           <div className="text-center md:text-left">
             <a
               href={DESKTOP_GUIDE_PATH}
-              className="inline-block mt-5 text-[14px] font-medium text-[color:var(--wb-syrup-deep)] no-underline underline-offset-2 hover:underline"
+              className={cn(
+                "inline-block mt-5 text-[14px] font-medium no-underline underline-offset-2 hover:underline",
+                // On a phone the App Store badge is the action; the Mac
+                // notes stay quiet so they don't pull the eye from it.
+                onPhone
+                  ? "text-[color:var(--wb-sub)]"
+                  : "text-[color:var(--wb-syrup-deep)]",
+              )}
             >
               Mac install notes →
             </a>

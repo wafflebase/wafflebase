@@ -36,7 +36,7 @@ const SCENES: Scene[] = [
     shortLabel: "Bot",
     alt: "A thread where a teammate mentions a bot to summarize Q4 variance, and the bot, marked with a Bot badge, replies with a document card.",
     caption:
-      "Mention your bot and your Claude Code session does the work, then answers in the thread as the bot.",
+      "Mention a bot connected to your Claude Code session. The session does the work and the bot replies in the thread.",
   },
 ];
 
@@ -56,7 +56,7 @@ const SPECIFICS: Specific[] = [
   {
     title: "Files become documents",
     description:
-      "A file dropped into a conversation is saved to the workspace, and Files lists every document a channel has shared",
+      "A file dropped into a conversation is saved to the workspace, and the channel's Files list shows every document shared in it",
     href: "/docs/collaborate/chat#share-a-file",
   },
   {
@@ -72,7 +72,7 @@ const SPECIFICS: Specific[] = [
     href: "/docs/collaborate/chat-catch-up#see-who-is-active",
   },
   {
-    title: "Jump anywhere, search everything",
+    title: "Jump anywhere, search every conversation",
     description:
       "⌘K or Ctrl+K jumps to any channel or person, and searches the messages in every conversation you're in",
     href: "/docs/collaborate/chat-catch-up#search-messages",
@@ -96,9 +96,17 @@ export function ChatSection() {
 
   // On a phone the capture pans inside the frame. Open it at the right edge,
   // where the conversation is, rather than on the workspace sidebar.
+  // Only a frame that actually pans is a tab stop; from md up the capture
+  // fits and a focusable region would be a dead stop.
+  const [pans, setPans] = useState(false);
   useEffect(() => {
     const el = scrollers.current[active];
-    if (el) el.scrollLeft = el.scrollWidth;
+    if (!el) return;
+    el.scrollLeft = el.scrollWidth;
+    const measure = () => setPans(el.scrollWidth > el.clientWidth);
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
   }, [active]);
 
   const handleTabKey = (e: KeyboardEvent, key: ChatScene) => {
@@ -161,7 +169,7 @@ export function ChatSection() {
                   onClick={() => setActive(scene.key)}
                   onKeyDown={(e) => handleTabKey(e, scene.key)}
                   className={cn(
-                    "shrink-0 snap-start whitespace-nowrap px-3 sm:px-3.5 pt-2.5 pb-3 -mb-px font-body text-[13.5px] font-medium border-b-2 rounded-t-lg cursor-pointer transition-colors",
+                    "focus-ring shrink-0 snap-start whitespace-nowrap px-3 sm:px-3.5 pt-2.5 pb-3 -mb-px font-body text-[13.5px] font-medium border-b-2 rounded-t-lg cursor-pointer transition-colors",
                     selected
                       ? "text-[color:var(--wb-ink)] bg-[color:var(--wb-paper)] border-[color:var(--wb-syrup)]"
                       : "text-[color:var(--wb-sub)] bg-transparent border-transparent hover:text-[color:var(--wb-ink)]",
@@ -189,10 +197,12 @@ export function ChatSection() {
                 ref={(el) => {
                   scrollers.current[scene.key] = el;
                 }}
-                role="region"
-                tabIndex={0}
-                aria-label={`${scene.label} screenshot, scrolls sideways`}
-                className="overflow-x-auto md:overflow-visible focus-visible:outline-2 focus-visible:outline-[color:var(--wb-syrup)]"
+                role={pans ? "region" : undefined}
+                tabIndex={pans ? 0 : undefined}
+                aria-label={
+                  pans ? `${scene.label} screenshot, scrolls sideways` : undefined
+                }
+                className="overflow-x-auto md:overflow-visible focus-ring"
               >
                 <Shot
                   shot={chatShots[scene.key]}
@@ -220,7 +230,7 @@ export function ChatSection() {
             <li key={title} className="border-t border-[color:var(--wb-rule)]">
               <a
                 href={href}
-                className="group flex items-baseline justify-between gap-4 py-4 no-underline"
+                className="group flex items-baseline justify-between gap-4 py-4 no-underline focus-ring"
               >
                 <span className="min-w-0">
                   <span className="block font-body font-semibold text-[15px] text-[color:var(--wb-ink)] transition-colors group-hover:text-[color:var(--wb-syrup-deep)]">

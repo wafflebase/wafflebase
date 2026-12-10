@@ -90,7 +90,7 @@ const SECONDARY_FEATURES: SecondaryFeature[] = [
   {
     title: "Chat in every editor",
     description:
-      "Open a channel beside any document, and send a cell range, text or slide to it",
+      "Open a channel beside any document, and send a cell range, a paragraph or a slide to it",
     href: "/docs/collaborate/chat-and-documents",
   },
   {

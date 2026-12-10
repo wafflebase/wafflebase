@@ -13,3 +13,12 @@
   its own desktop build ends up with two competing Mac experiences unless
   someone unchecks it. Check that page whenever an iOS app ships next to a
   desktop app.
+- Self-review UI check (Impeccable polish + clarify, 393px iPhone UA and
+  keyboard-only at 1440): fixed weak/mismatched focus rings on the chat
+  tabs and ruled links (now the shared `focus-ring` utility), made the
+  screenshot region a tab stop only when it actually pans, tightened four
+  copy lines (bot caption, search title, Files wording, "Coming later"),
+  and quieted "Mac install notes" on phones so the App Store badge leads.
+- A screenshot made for a 1280px frame is unreadable at 390px. Decide the
+  phone treatment (pan, crop, or a phone capture) when planning captures,
+  not after the visual pass.

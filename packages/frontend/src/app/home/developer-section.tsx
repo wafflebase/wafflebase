@@ -324,7 +324,7 @@ export function DeveloperSection() {
             <li key={title} className="border-t border-[color:var(--wb-rule)]">
               <a
                 href={href}
-                className="group flex items-baseline justify-between gap-4 py-4 no-underline"
+                className="group flex items-baseline justify-between gap-4 py-4 no-underline focus-ring"
               >
                 <span className="min-w-0">
                   <span className="block font-body font-semibold text-[15px] text-[color:var(--wb-ink)] transition-colors group-hover:text-[color:var(--wb-syrup-deep)]">

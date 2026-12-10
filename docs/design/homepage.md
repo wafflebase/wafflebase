@@ -94,7 +94,7 @@ Theme system uses the existing class-based Tailwind mechanism (`light` /
 | 7 | InteropSection | Import/Export format matrix — "no lock-in" paper cards |
 | 8 | WhySection | Comparison table vs Google Workspace inside a paper card |
 | 9 | DeveloperSection | Single dark code card with REST API / CLI tabs + a ruled list of integrations (bots, webhooks) |
-| 10 | AppsSection | `id="apps"` (`#desktop` aliased). iPhone/iPad App Store row, macOS `.dmg` row, Windows/Linux "Coming" row beside iPad + iPhone screenshots; the visitor's platform gets the filled action; absent inside any app shell |
+| 10 | AppsSection | `id="apps"` (`#desktop` aliased). iPhone/iPad App Store row, macOS `.dmg` row, Windows/Linux "Coming later" row beside iPad + iPhone screenshots; the visitor's platform gets the filled action; absent inside any app shell |
 | 11 | OpenSourceSection | Apache-2.0 callout with `<RepoMap>` infographic + Star/Contribute CTAs |
 | 12 | Footer | Brand block + 3 link columns + bottom copyright row |
 
@@ -253,7 +253,7 @@ conversation beside it.
   mentions (`/docs/collaborate/chat`); Files become documents
   (`…/chat#share-a-file`); See where a document is discussed
   (`…/chat-and-documents#…`); Know which document someone is in
-  (`…/chat-catch-up#see-who-is-active`); Jump anywhere, search everything
+  (`…/chat-catch-up#see-who-is-active`); Jump anywhere, search every conversation
   (`…/chat-catch-up#search-messages`); Keyboard-first catch-up
   (`…/chat-reference`). Only shipped behavior is listed.
 
@@ -335,7 +335,7 @@ the platform choice live in `desktop-download.ts`.
     the notarized `.dmg`: the iOS app's availability on Apple silicon Macs
     was turned off on 2026-12-10 ([desktop-app.md](desktop-app.md) §7), so
     the App Store row says iPhone and iPad only.
-  - **Windows and Linux** — "Coming". The Windows build is not
+  - **Windows and Linux** — "Coming later". The Windows build is not
     Authenticode-signed, so the release neither ships nor links it
     ([desktop-app.md](desktop-app.md) §7); its download returns with that
     build.
