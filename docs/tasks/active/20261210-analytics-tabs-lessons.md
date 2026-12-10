@@ -41,3 +41,9 @@
   setup steps on Overview, notes where lists are capped, locale numbers,
   clearer Realtime/Content labels, accessible Details links. Phone width
   was not checked in a browser (window would not resize).
+- Round 3 (the bound): blocked by security twice. Fixed: the pseudonym
+  key must be ≥32 chars or no member views are recorded, and a missing
+  user row now fails closed on both ingests. Deferred to the PR's known
+  limitations: no k-anonymity floor on small-workspace view counts, and
+  the JWT_SECRET fallback (domain-separated, overridable by
+  ANALYTICS_PSEUDONYM_KEY). Loop stopped at the bound, not clean.

@@ -63,7 +63,8 @@ do, unless the member turned "Record my document views" off.
   unique viewers count people, but not reversible or recomputable without
   the server's secret. Rotating the key starts every member over as a new
   unique viewer. No endpoint returns per-user view data. With neither key
-  set, no member event is recorded rather than hashing with an empty key.
+  set, or a key under 32 characters (user ids are a small, guessable
+  space), no member event is recorded.
 - **Opt-out.** `User.analyticsRecordViews` (default `true`), toggled from
   the account menu beside "Show which document I'm in". Off: the client
   sends no member events and the server drops any a stale tab still

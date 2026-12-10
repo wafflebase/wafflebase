@@ -39,13 +39,24 @@ describe('AnalyticsProducerService', () => {
     const svc = make({ WAFFLEBASE_KAFKA_ADDRESSES: '  , ,' });
     expect(svc.isEnabled()).toBe(false);
   });
+  const JWT = 'j'.repeat(32);
+  const KEY = 'k'.repeat(32);
   it('derives the member pseudonym from JWT_SECRET', () => {
-    const svc = make({ JWT_SECRET: 'secret' });
-    expect(svc.memberVisitorId(42)).toBe(memberVisitorId(42, 'secret'));
+    const svc = make({ JWT_SECRET: JWT });
+    expect(svc.memberVisitorId(42)).toBe(memberVisitorId(42, JWT));
   });
   it('prefers ANALYTICS_PSEUDONYM_KEY over JWT_SECRET', () => {
-    const svc = make({ JWT_SECRET: 'secret', ANALYTICS_PSEUDONYM_KEY: 'k' });
-    expect(svc.memberVisitorId(42)).toBe(memberVisitorId(42, 'k'));
+    const svc = make({ JWT_SECRET: JWT, ANALYTICS_PSEUDONYM_KEY: KEY });
+    expect(svc.memberVisitorId(42)).toBe(memberVisitorId(42, KEY));
+  });
+  it('records no member views under a key shorter than 32 chars', () => {
+    expect(make({ JWT_SECRET: 'short' }).memberVisitorId(42)).toBeNull();
+    expect(
+      make({
+        JWT_SECRET: JWT,
+        ANALYTICS_PSEUDONYM_KEY: 'short',
+      }).memberVisitorId(42),
+    ).toBeNull();
   });
   it('yields no member pseudonym when JWT_SECRET is unset', () => {
     expect(make({}).memberVisitorId(42)).toBeNull();

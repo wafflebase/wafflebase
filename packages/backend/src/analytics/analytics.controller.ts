@@ -176,8 +176,9 @@ export class AnalyticsController {
           select: { analyticsRecordViews: true },
         })
       : null;
+    // Fail closed: a token outliving its deleted account records no user id.
     const userId =
-      user && settings?.analyticsRecordViews !== false ? String(user.id) : '';
+      user && settings?.analyticsRecordViews === true ? String(user.id) : '';
     const userAgent = coarseUserAgent(req.headers['user-agent']);
     const timestamp = nowStarRocks();
 

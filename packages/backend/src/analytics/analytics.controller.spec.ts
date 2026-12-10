@@ -18,7 +18,7 @@ describe('AnalyticsController ingest', () => {
     documentId: 'doc-1',
     document: { type: 'sheet' },
   };
-  function setup(opts: { recordViews?: boolean } = {}) {
+  function setup(opts: { recordViews?: boolean; noUserRow?: boolean } = {}) {
     const produced: unknown[] = [];
     const userLookups: unknown[] = [];
     const producer = {
@@ -33,9 +33,11 @@ describe('AnalyticsController ingest', () => {
       user: {
         findUnique: (args: unknown) => {
           userLookups.push(args);
-          return Promise.resolve({
-            analyticsRecordViews: opts.recordViews ?? true,
-          });
+          return Promise.resolve(
+            opts.noUserRow
+              ? null
+              : { analyticsRecordViews: opts.recordViews ?? true },
+          );
         },
       },
     } as unknown as PrismaService;
@@ -48,6 +50,19 @@ describe('AnalyticsController ingest', () => {
     );
     return { controller, produced, userLookups };
   }
+
+  it('records no user id for a token whose account row is gone', async () => {
+    const { controller, produced } = setup({ noUserRow: true });
+    const req = { headers: {}, user: { id: 42 } } as never;
+    await controller.ingest(
+      {
+        shareToken: 'tok',
+        events: [{ sessionId: 's1', visitorId: 'v1', eventType: 'open' }],
+      },
+      req,
+    );
+    expect((produced[0] as Record<string, unknown>).user_id).toBe('');
+  });
 
   it('enriches events with server-derived fields and produces them', async () => {
     const { controller, produced } = setup();

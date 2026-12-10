@@ -962,7 +962,8 @@ ranking), reusing the same StarRocks warehouse.
 | `GET` | `/workspaces/:wid/analytics/sharing` | JWT (owner) | Live share links: totals, by role, never/soon expiring, newest 100 |
 
 Member view pseudonyms are keyed by `ANALYTICS_PSEUDONYM_KEY`, falling back to
-`JWT_SECRET`; with neither, member views are not recorded. Rotating the key
+`JWT_SECRET`; with neither, or a key under 32 characters, member views are
+not recorded. Rotating the key
 counts every member as a new unique viewer from then on. Non-members get 404
 on the workspace analytics routes. See
 [workspace-analytics-tabs.md](../../docs/design/workspace-analytics-tabs.md).

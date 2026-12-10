@@ -35,7 +35,7 @@ Built by four parallel agents on disjoint files, merged into one branch.
 ## Integration
 
 - [x] Wire `shareViewersNow` into realtime
-- [ ] /self-review, PR (verify:self and browser check done)
+- [x] /self-review (3 rounds, bound reached), PR
 
 ## Review
 
