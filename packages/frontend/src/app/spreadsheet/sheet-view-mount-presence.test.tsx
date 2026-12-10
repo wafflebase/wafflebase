@@ -90,6 +90,8 @@ function makeFakeSheet(): Record<string, unknown> {
     getSelectionType: vi.fn(() => 'cell'),
     getSelectionRangeOrActiveCell: vi.fn(() => null),
     getSearchState: vi.fn(() => ({ total: 0, currentIndex: -1 })),
+    // Async on the engine; the view chains `.catch` onto it.
+    setMobileMode: vi.fn(async () => {}),
   };
   return new Proxy(base, {
     get(target, prop) {

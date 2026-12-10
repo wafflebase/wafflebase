@@ -845,7 +845,9 @@ export function SheetView({
   // selection, scroll and any half-typed state survive the switch.
   const applyMobileMode = useCallback(
     (sheet: Spreadsheet, mobile: boolean) => {
-      void sheet.setMobileMode(mobile);
+      sheet.setMobileMode(mobile).catch((error) => {
+        console.error("Failed to switch the sheet's mobile mode", error);
+      });
       sheet.setMobileEditCallback(
         mobile && !readOnly
           ? (cellRef, value) => {

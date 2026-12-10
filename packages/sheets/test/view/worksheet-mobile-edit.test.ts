@@ -101,6 +101,37 @@ describe('Worksheet mobile mode', () => {
     w.cleanup();
   });
 
+  it('settles on the last mode asked for when a fold overlaps calls', async () => {
+    const ws = new Worksheet(container, 'light', false);
+    const w = internals(ws);
+    w.sheet = {};
+    // A slow commit: the second and third resize land while it is pending.
+    let release!: () => void;
+    const finish = vi.spyOn(w, 'finishEditing').mockImplementation(
+      () => new Promise<boolean>((resolve) => (release = () => resolve(true))),
+    );
+    vi.spyOn(w, 'focusGrid').mockImplementation(() => {});
+    vi.spyOn(w, 'render').mockImplementation(() => {});
+    vi.spyOn(w, 'primeCellInputForSelection').mockImplementation(() => {});
+
+    const calls = [
+      ws.setMobileMode(true),
+      ws.setMobileMode(false),
+      ws.setMobileMode(true),
+    ];
+    await vi.waitFor(() => expect(finish).toHaveBeenCalled());
+    release();
+    await Promise.all(calls);
+
+    expect(w.hideFormulaBar).toBe(true);
+    expect(w.hideAutofillHandle).toBe(true);
+    expect(w.showMobileHandles).toBe(true);
+    expect(container.contains(w.formulaBar.getContainer())).toBe(false);
+
+    w.sheet = undefined;
+    w.cleanup();
+  });
+
   it('routes double-click to the inline editor once the callback clears', () => {
     const ws = new Worksheet(container, 'light', false, true, true, true);
     const w = internals(ws);

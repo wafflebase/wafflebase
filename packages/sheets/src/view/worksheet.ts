@@ -706,20 +706,37 @@ export class Worksheet {
    * for the new mode (a phone must not focus it and raise the keyboard; a
    * desktop must, so typing starts an edit).
    */
-  public async setMobileMode(mobile: boolean): Promise<void> {
-    if (
+  public setMobileMode(mobile: boolean): Promise<void> {
+    // A fold fires two or three resizes, so calls overlap: queue them, and
+    // let each apply whichever mode was asked for last once its commit lands.
+    this.mobileModeTarget = mobile;
+    const run = this.mobileModeQueue.then(() => this.applyMobileMode());
+    this.mobileModeQueue = run.catch(() => {});
+    return run;
+  }
+
+  private mobileModeTarget: boolean | null = null;
+  private mobileModeQueue: Promise<void> = Promise.resolve();
+
+  private isMobileMode(mobile: boolean): boolean {
+    return (
       this.hideFormulaBar === mobile &&
       this.hideAutofillHandle === mobile &&
       this.showMobileHandles === mobile
-    ) {
-      return;
-    }
+    );
+  }
+
+  private async applyMobileMode(): Promise<void> {
+    if (this.mobileModeTarget === null) return;
+    if (this.isMobileMode(this.mobileModeTarget)) return;
 
     if (this.sheet) {
       await this.finishEditing();
       this.focusGrid();
     }
 
+    const mobile = this.mobileModeTarget;
+    if (this.isMobileMode(mobile)) return;
     this.hideAutofillHandle = mobile;
     this.showMobileHandles = mobile;
     if (this.hideFormulaBar !== mobile) {
