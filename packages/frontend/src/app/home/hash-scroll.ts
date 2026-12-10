@@ -31,7 +31,9 @@ import { scrollBehavior } from "@/lib/scroll-behavior";
 const HASH_ALIASES: Record<string, string> = { desktop: "apps" };
 
 export function scrollToHashTarget(id: string) {
-  const target = HASH_ALIASES[id] ?? id;
+  // Own keys only: the fragment is untrusted, and `#constructor` must not
+  // resolve through Object.prototype.
+  const target = Object.hasOwn(HASH_ALIASES, id) ? HASH_ALIASES[id] : id;
   requestAnimationFrame(() => {
     document.getElementById(target)?.scrollIntoView({ behavior: scrollBehavior() });
   });

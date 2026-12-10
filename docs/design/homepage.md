@@ -431,9 +431,12 @@ else is live iframes, SVG or type.
   `sizes` and `alt`.
 - **Capture** — chat scenes with `packages/frontend/scripts/capture-before-after.mjs`
   (`--scale 2`, `--theme light|dark`) against a seeded **scratch** database,
-  never the dev one; device shots from the iOS simulator in light and dark.
-  The seed contents, devices and status-bar settings are in the task doc,
-  [20261210-homepage-chat-ios-todo.md](../tasks/active/20261210-homepage-chat-ios-todo.md).
+  never the dev one. The iPhone shot is the native app in the iOS simulator
+  (status bar set to 9:41); the iPad shot is a Playwright WebKit capture
+  with the iPad Pro 11 landscape descriptor, because `simctl` cannot rotate
+  a device. That is the same web layout the iPad shell shows, without its
+  status bar. The seed contents and settings are in the task record
+  `20261210-homepage-chat-ios-todo.md` (under `docs/tasks/`).
 - **Keep the manifest in sync** — when a placeholder is replaced by a real
   capture (or a capture is redone at another size), update that shot's
   `width`/`height` in `shots.ts`. They are the reserved box: a stale pair
