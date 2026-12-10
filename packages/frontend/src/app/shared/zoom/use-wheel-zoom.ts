@@ -1,4 +1,5 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useRef, type RefObject } from "react";
+import { useRefAttachment } from "./use-ref-attachment";
 
 /** CSS px per wheel "line" — the conventional browser line height. */
 const LINE_PX = 16;
@@ -145,12 +146,15 @@ export function useWheelZoom(
   const onZoomRef = useRef(onZoom);
   onZoomRef.current = onZoom;
   const { wheel = true, gestures = true } = opts;
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || !enabled) return;
-    return attachWheelZoom(el, (factor, anchor) => onZoomRef.current(factor, anchor), {
-      wheel,
-      gestures,
-    });
-  }, [ref, enabled, wheel, gestures]);
+  useRefAttachment(
+    ref,
+    enabled
+      ? (el) =>
+          attachWheelZoom(el, (factor, anchor) => onZoomRef.current(factor, anchor), {
+            wheel,
+            gestures,
+          })
+      : null,
+    `${wheel}:${gestures}`,
+  );
 }

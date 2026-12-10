@@ -59,6 +59,36 @@ describe("ZoomToast", () => {
     expect(screen.getByRole("status")).toHaveTextContent("");
   });
 
+  // A relayout reports a new fit scale through the same subscription; the
+  // last change's source is still the old gesture, but the viewer did
+  // nothing.
+  it("does not flash again when only the fit scale changes", () => {
+    const c = slides();
+    render(<ZoomToast controller={c} />);
+    act(() => c.set(1.5, "wheel"));
+    act(() => vi.advanceTimersByTime(ZOOM_TOAST_MS));
+    expect(screen.getByRole("status")).toHaveTextContent("");
+    act(() => c.setFitScale(0.4));
+    expect(screen.getByRole("status")).toHaveTextContent("");
+  });
+
+  // Otherwise the readout says 45% for a second while the trigger says 100%.
+  it("clears a showing readout when a menu change lands", () => {
+    const c = slides();
+    render(<ZoomToast controller={c} />);
+    act(() => c.set(0.5, "wheel"));
+    expect(screen.getByRole("status")).toHaveTextContent("50%");
+    act(() => c.set(1, "menu"));
+    expect(screen.getByRole("status")).toHaveTextContent("");
+  });
+
+  it("announces a double-tap toggle", () => {
+    const c = slides();
+    render(<ZoomToast controller={c} />);
+    act(() => c.set(2, "tap"));
+    expect(screen.getByRole("status")).toHaveTextContent("200%");
+  });
+
   it("shows Fit with its scale after a reset to Fit", () => {
     const c = slides();
     c.set(2);

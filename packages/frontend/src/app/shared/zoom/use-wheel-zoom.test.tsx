@@ -128,4 +128,22 @@ describe("useWheelZoom", () => {
     unmount();
     el.remove();
   });
+
+  // A host whose surface renders after a loader: the ref is empty on the
+  // first commit and filled on a later one with no dependency changing.
+  it("attaches to a surface that mounts after the first render", () => {
+    const ref: { current: HTMLElement | null } = { current: null };
+    const onZoom = vi.fn();
+    const { rerender, unmount } = renderHook(() => useWheelZoom(ref, onZoom));
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    ref.current = el;
+    rerender();
+    el.dispatchEvent(new WheelEvent("wheel", { deltaY: -10, ctrlKey: true, cancelable: true }));
+    expect(onZoom).toHaveBeenCalledTimes(1);
+    unmount();
+    el.dispatchEvent(new WheelEvent("wheel", { deltaY: -10, ctrlKey: true, cancelable: true }));
+    expect(onZoom).toHaveBeenCalledTimes(1);
+    el.remove();
+  });
 });

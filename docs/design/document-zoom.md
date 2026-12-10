@@ -73,7 +73,7 @@ caller passes the *effective* scale when the controller is at Fit.
 
 ```ts
 export const FIT_ZOOM = 0;
-export type ZoomSource = "menu" | "shortcut" | "wheel" | "pinch" | "restore" | "program";
+export type ZoomSource = "menu" | "shortcut" | "wheel" | "pinch" | "tap" | "restore" | "program";
 export interface ZoomController {
   readonly range: ZoomRange;
   readonly presets: readonly number[];
@@ -182,8 +182,11 @@ stored as `fit`. Shared-link viewers use the share token as `docId`.
 
 `<ZoomToast controller={…} />` renders a small pill (`bg-popover`, `border`,
 `text-xs`, popover elevation) centred near the bottom of its positioned
-parent showing the effective `N%` (or `Fit · N%`) for 1s after any change
-whose source is `shortcut`, `wheel` or `pinch`. It is a `role="status"`
+parent showing the effective `N%` (or `Fit · N%`) for 1s after any level
+change whose source is `shortcut`, `wheel`, `pinch` or `tap` (a double-tap
+toggle). A fit-scale report alone (a relayout) never starts it, and a menu,
+restore or program change clears a showing readout so it cannot contradict
+the trigger. It is a `role="status"`
 `aria-live="polite"` region, so keyboard zooms are announced. It is
 pointer-transparent and respects `prefers-reduced-motion`.
 

@@ -14,7 +14,14 @@ export { FIT_ZOOM };
  * visible feedback of the level — and persistence can tell a restore from
  * a user change.
  */
-export type ZoomSource = "menu" | "shortcut" | "wheel" | "pinch" | "restore" | "program";
+export type ZoomSource =
+  | "menu"
+  | "shortcut"
+  | "wheel"
+  | "pinch"
+  | "tap"
+  | "restore"
+  | "program";
 
 /**
  * Plain-JS zoom state shared by an editor view and its chrome (dropdown,

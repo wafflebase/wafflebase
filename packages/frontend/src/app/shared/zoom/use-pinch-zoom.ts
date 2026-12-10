@@ -1,4 +1,5 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useRef, type RefObject } from "react";
+import { useRefAttachment } from "./use-ref-attachment";
 import type { ZoomAnchor } from "./use-wheel-zoom";
 
 export interface PinchPan {
@@ -101,12 +102,15 @@ export function usePinchZoom(
 ): void {
   const callbacksRef = useRef(callbacks);
   callbacksRef.current = callbacks;
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || !enabled) return;
-    return attachPinchZoom(el, {
-      onPinch: (factor, mid, pan) => callbacksRef.current.onPinch(factor, mid, pan),
-      onPinchEnd: () => callbacksRef.current.onPinchEnd?.(),
-    });
-  }, [ref, enabled]);
+  useRefAttachment(
+    ref,
+    enabled
+      ? (el) =>
+          attachPinchZoom(el, {
+            onPinch: (factor, mid, pan) => callbacksRef.current.onPinch(factor, mid, pan),
+            onPinchEnd: () => callbacksRef.current.onPinchEnd?.(),
+          })
+      : null,
+    "",
+  );
 }

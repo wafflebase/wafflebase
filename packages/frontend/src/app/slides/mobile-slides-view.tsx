@@ -626,7 +626,7 @@ export function MobileSlidesView({
         ? attachDoubleTap(host, (at) => {
             const next =
               zoomController.get() === FIT_ZOOM ? DOUBLE_TAP_ZOOM : FIT_ZOOM;
-            zoomSlidesAt(zoomController, next, at, surface, "pinch");
+            zoomSlidesAt(zoomController, next, at, surface, "tap");
           })
         : () => {};
     return () => {

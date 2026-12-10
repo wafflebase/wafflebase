@@ -11,7 +11,12 @@ export const ZOOM_TOAST_MS = 1000;
  * pick is already on the trigger; a restore or a host write-back is not
  * something the viewer just did.
  */
-const TOAST_SOURCES: ReadonlySet<ZoomSource> = new Set(["shortcut", "wheel", "pinch"]);
+const TOAST_SOURCES: ReadonlySet<ZoomSource> = new Set([
+  "shortcut",
+  "wheel",
+  "pinch",
+  "tap",
+]);
 
 export interface ZoomToastProps {
   controller: ZoomController | null | undefined;
@@ -36,8 +41,28 @@ export function ZoomToast({ controller, fitLabel = "Fit", className }: ZoomToast
   useEffect(() => {
     if (!controller) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let level = controller.get();
+    const clear = () => {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      setText("");
+    };
     const off = controller.subscribe(() => {
-      if (!TOAST_SOURCES.has(controller.getSource())) return;
+      const next = controller.get();
+      const moved = next !== level;
+      level = next;
+      // A fit-scale report (a relayout) keeps the last change's source but
+      // is nothing the viewer did: refresh a showing readout, never start one.
+      if (!moved) {
+        setText((shown) => (shown ? zoomReadout(controller, fitLabel) : shown));
+        return;
+      }
+      // The trigger already shows a menu pick; a stale gesture readout would
+      // contradict it for the rest of its second.
+      if (!TOAST_SOURCES.has(controller.getSource())) {
+        clear();
+        return;
+      }
       setText(zoomReadout(controller, fitLabel));
       if (timer !== null) clearTimeout(timer);
       timer = setTimeout(() => {

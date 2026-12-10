@@ -115,4 +115,20 @@ describe("usePinchZoom", () => {
     touch(el, "touchmove", [[0, 0], [200, 0]]);
     expect(second).toHaveBeenCalledTimes(1);
   });
+
+  it("attaches to a surface that mounts after the first render", () => {
+    const ref: { current: HTMLElement | null } = { current: null };
+    const onPinch = vi.fn();
+    const { rerender, unmount } = renderHook(() => usePinchZoom(ref, { onPinch }));
+    const el = surface();
+    ref.current = el;
+    rerender();
+    touch(el, "touchstart", [[0, 0], [100, 0]]);
+    touch(el, "touchmove", [[0, 0], [200, 0]]);
+    expect(onPinch).toHaveBeenCalledTimes(1);
+    unmount();
+    touch(el, "touchstart", [[0, 0], [100, 0]]);
+    touch(el, "touchmove", [[0, 0], [200, 0]]);
+    expect(onPinch).toHaveBeenCalledTimes(1);
+  });
 });
