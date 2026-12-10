@@ -28,7 +28,7 @@ import {
   anchorScrollDelta,
   captureZoomAnchor,
   type ScrollZoomAnchor,
-} from "./zoom-anchor";
+} from "@/app/shared/zoom/zoom-anchor";
 // Use the legacy build: it ships polyfills (e.g. `Uint8Array.prototype.toHex`,
 // which pdf.js calls when computing document fingerprints during
 // getDocument()). The modern build assumes those TC39 APIs exist and throws

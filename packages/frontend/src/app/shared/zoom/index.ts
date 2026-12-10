@@ -53,4 +53,10 @@ export {
   type PersistedZoomOptions,
   type ZoomDeviceClass,
 } from "./zoom-persistence";
+export {
+  anchorScrollDelta,
+  captureZoomAnchor,
+  type AnchorRect,
+  type ScrollZoomAnchor,
+} from "./zoom-anchor";
 export { ZOOM_TOAST_MS, ZoomToast, type ZoomToastProps } from "./zoom-toast";

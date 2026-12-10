@@ -32,7 +32,7 @@ import {
   anchorScrollDelta,
   captureZoomAnchor,
   type ScrollZoomAnchor,
-} from "./zoom-anchor";
+} from "@/app/shared/zoom/zoom-anchor";
 
 /** Float noise allowed when comparing a level with a range end. */
 const EPS = 1e-6;

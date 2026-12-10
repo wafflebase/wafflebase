@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anchorScrollDelta, captureZoomAnchor } from "../zoom-anchor";
+import { anchorScrollDelta, captureZoomAnchor } from "./zoom-anchor";
 
 const rect = (left: number, top: number, width: number, height: number) => ({
   left,

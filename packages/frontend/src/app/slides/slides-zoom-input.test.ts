@@ -115,6 +115,17 @@ describe("zoomSlidesAt", () => {
     expect(scroller.scrollLeft).toBeGreaterThan(0);
   });
 
+  // The same rule the PDF and image viewers follow (shared zoom-anchor):
+  // a pointer in the letterbox gutter beside a centred slide zooms about the
+  // nearest edge. Unclamped, the negative fraction scales with the slide and
+  // flings it sideways.
+  it("zooms about the nearest edge when the pointer is in the gutter", () => {
+    const c = createSlidesZoomController();
+    const { surface } = fakeSurface(c);
+    zoomSlidesAt(c, 1.5, { clientX: 50, clientY: 300 }, surface, "wheel");
+    expect(surface.slideRect().left).toBeCloseTo(50);
+  });
+
   it("only sets the zoom when the slide has no size yet", () => {
     const c = createSlidesZoomController();
     const scroller = { scrollLeft: 0, scrollTop: 0 } as HTMLElement;

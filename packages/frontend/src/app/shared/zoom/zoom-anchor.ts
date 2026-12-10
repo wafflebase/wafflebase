@@ -1,4 +1,4 @@
-import type { ZoomAnchor } from "@/app/shared/zoom";
+import type { ZoomAnchor } from "./use-wheel-zoom";
 
 /** The part of a `DOMRect` the anchor math reads. */
 export interface AnchorRect {
@@ -9,9 +9,9 @@ export interface AnchorRect {
 }
 
 /**
- * A point to hold still across a zoom: a position inside the zoomed target
- * (an image, a PDF page) as fractions of its box, and the client point it
- * sat under.
+ * A point to hold still across a scroll-based zoom (slides, PDF, image): a
+ * position inside the zoomed target (a slide, a page, an image) as
+ * fractions of its box, and the client point it sat under.
  */
 export interface ScrollZoomAnchor {
   fx: number;

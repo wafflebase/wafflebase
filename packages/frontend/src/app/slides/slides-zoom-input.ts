@@ -6,6 +6,7 @@ import {
 import { clampZoom } from "@/app/shared/zoom/zoom-ladder";
 import { attachPinchZoom } from "@/app/shared/zoom/use-pinch-zoom";
 import { attachWheelZoom, type ZoomAnchor } from "@/app/shared/zoom/use-wheel-zoom";
+import { anchorScrollDelta, captureZoomAnchor } from "@/app/shared/zoom/zoom-anchor";
 
 /**
  * Wheel, trackpad, pinch and double-tap input for the slides hosts —
@@ -60,7 +61,8 @@ export function pinchZoomTarget(controller: ZoomController, factor: number): num
 /**
  * Set `controller` to `next` and scroll so the slide point under `anchor`
  * stays under it. The slide scales uniformly, so the anchor's fraction
- * across the slide rect is the invariant.
+ * across the slide rect is the invariant; a pointer in the gutter beside a
+ * centred slide clamps to its nearest edge, as in the file viewers.
  */
 export function zoomSlidesAt(
   controller: ZoomController,
@@ -72,11 +74,10 @@ export function zoomSlidesAt(
   const before = surface.slideRect();
   controller.set(next, source);
   if (!(before.width > 0) || !(before.height > 0)) return;
-  const fx = (anchor.clientX - before.left) / before.width;
-  const fy = (anchor.clientY - before.top) / before.height;
-  const after = surface.slideRect();
-  surface.scroller.scrollLeft += after.left + fx * after.width - anchor.clientX;
-  surface.scroller.scrollTop += after.top + fy * after.height - anchor.clientY;
+  const held = captureZoomAnchor(before, anchor);
+  const { dx, dy } = anchorScrollDelta(surface.slideRect(), held);
+  surface.scroller.scrollLeft += dx;
+  surface.scroller.scrollTop += dy;
 }
 
 export interface SlidesZoomInputOptions {
