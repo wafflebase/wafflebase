@@ -792,6 +792,10 @@ answer lives in one place, the person's `ProfileCard`, opened from the
 Online list (or anywhere else the card opens). There is no "Active now"
 page or sidebar entry: the Online list is already the place to look for
 people, and a second list of the same presence would compete with it.
+The one document-centric view is the Realtime tab of workspace Analytics
+([workspace-analytics-tabs.md](workspace-analytics-tabs.md)): it lists
+documents with the people placed on them by this same ranking, only while
+open, and never a person who hides their document.
 
 ```
 ┌ ProfileCard ─────────────────────┐

@@ -41,8 +41,9 @@ ports that Go pattern to the Wafflebase NestJS backend.
 ### Non-Goals
 
 - **Owner / direct edit views** (`/d /s /p /f /n /:id` routes) are out of
-  scope for v1. Only share-link access is instrumented. Owner-view
-  instrumentation is a future extension.
+  scope for v1. Only share-link access is instrumented. Lifted in
+  [workspace-analytics-tabs.md](workspace-analytics-tabs.md): member views
+  are recorded with `role = 'member'` and an empty `share_link_id`.
 - **Cell / range / scroll-heatmap** granularity. v1 stops at
   tab/sheet/slide level.
 - **Raw IP retention.** No client IP is stored; only a coarse user-agent
