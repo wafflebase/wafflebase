@@ -11,8 +11,9 @@ import { createDocsZoomController } from './docs-zoom';
 
 /**
  * `DocsView` is the docs zoom surface (docs/design/document-zoom.md): the
- * editor container is marked `data-zoom-surface` so the kit's shortcuts
- * work from the docs IME textarea inside it, keeps one-finger scrolling
+ * kit's shortcuts work from the engine's IME textarea (which marks itself
+ * `data-zoom-surface`) but not from the view's own inputs, the editor
+ * container keeps one-finger scrolling
  * native while leaving a two-finger pinch to the document (finding F14 —
  * a phone pinch must zoom content, not the page chrome), drives the
  * engine from the controller, and announces gesture / shortcut zooms.
