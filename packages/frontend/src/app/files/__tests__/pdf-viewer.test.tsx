@@ -1,5 +1,19 @@
-import { render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  act,
+  fireEvent,
+  render as rtlRender,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactElement } from "react";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { ZOOM_SAVE_DEBOUNCE_MS, zoomStorageKey } from "@/app/shared/zoom";
+
+// The viewer's zoom control carries a tooltip; App.tsx provides the
+// provider in the app, so the tests do too.
+const render = (ui: ReactElement) =>
+  rtlRender(ui, { wrapper: TooltipProvider });
 
 const streamTextContent = vi.fn();
 const textLayerRender = vi.fn();
@@ -141,5 +155,119 @@ describe("PdfViewer load failure", () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/502/)).toBeNull();
+  });
+});
+
+/**
+ * PDF zoom (F17): Fit width is today's layout; an absolute level sizes each
+ * page from its natural CSS width (PDF points × 96/72), and the existing
+ * resize path re-rasters the canvas and re-places the text layer.
+ *
+ * The mocked page is US Letter (612 × 792 pt = 816 px wide at 100%) in a
+ * 1000px viewer, so Fit width is (1000 − 32) / 816 ≈ 119%.
+ */
+describe("PdfViewer zoom", () => {
+  const FIT = (1000 - 32) / 816;
+  const isApple = /Mac|iPhone|iPad/.test(navigator.platform);
+  const mod = isApple ? { metaKey: true } : { ctrlKey: true };
+
+  beforeEach(() => localStorage.clear());
+  afterEach(() => vi.useRealTimers());
+
+  async function ready() {
+    await waitFor(() =>
+      expect(document.querySelectorAll("[data-pdf-page]")).toHaveLength(2),
+    );
+    return Array.from(
+      document.querySelectorAll<HTMLElement>("[data-pdf-page]"),
+    );
+  }
+
+  it("opens at Fit width, the layout it always had", async () => {
+    render(<PdfViewer fileUrl="/f/1" />);
+    const pages = await ready();
+    expect(pages[0]!.style.width).toBe("");
+    expect(pages[0]!.className).toContain("w-full");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", {
+          name: `Zoom, Fit width (${Math.round(FIT * 100)}%)`,
+        }),
+      ).toBeTruthy(),
+    );
+  });
+
+  it("sizes every page from its natural width at an absolute level", async () => {
+    render(<PdfViewer fileUrl="/f/1" />);
+    const pages = await ready();
+    await screen.findByRole("button", { name: /^Zoom, Fit width \(/ });
+
+    // From Fit (≈119%) the next rung up is 125%.
+    act(() => {
+      fireEvent.keyDown(window, { key: "=", code: "Equal", ...mod });
+    });
+    expect(pages[0]!.style.width).toBe(`${816 * 1.25}px`);
+    expect(pages[1]!.style.width).toBe(`${816 * 1.25}px`);
+    expect(screen.getByRole("button", { name: "Zoom, 125%" })).toBeTruthy();
+    // The page's aspect ratio still sets its height.
+    expect(pages[0]!.style.aspectRatio).toBe("612 / 792");
+
+    act(() => {
+      fireEvent.keyDown(window, { key: "0", code: "Digit0", ...mod });
+    });
+    expect(pages[0]!.style.width).toBe("");
+  });
+
+  it("zooms on ctrl+wheel without zooming the page, and shows the level", async () => {
+    render(<PdfViewer fileUrl="/f/1" />);
+    await ready();
+    await screen.findByRole("button", { name: /^Zoom, Fit width \(/ });
+    const wheel = new WheelEvent("wheel", {
+      deltaY: 10,
+      ctrlKey: true,
+      clientX: 200,
+      clientY: 200,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      screen.getByTestId("pdf-pages").dispatchEvent(wheel);
+    });
+    expect(wheel.defaultPrevented).toBe(true);
+    const level = `${Math.round(FIT * Math.exp(-0.1) * 100)}%`;
+    expect(screen.getByRole("button", { name: `Zoom, ${level}` })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe(level);
+  });
+
+  it("zooms on a two-finger pinch over the pages", async () => {
+    render(<PdfViewer fileUrl="/f/1" />);
+    await ready();
+    await screen.findByRole("button", { name: /^Zoom, Fit width \(/ });
+    const scroller = screen.getByTestId("pdf-pages");
+    expect(scroller.style.touchAction).toBe("pan-x pan-y");
+    const at = (...p: Array<[number, number]>) =>
+      p.map(([clientX, clientY]) => ({ clientX, clientY }));
+    fireEvent.touchStart(scroller, { touches: at([100, 100], [200, 100]) });
+    act(() => {
+      fireEvent.touchMove(scroller, { touches: at([50, 100], [250, 100]) });
+    });
+    // A 2× spread doubles the fit scale.
+    expect(screen.getByRole("button", { name: "Zoom, 237%" })).toBeTruthy();
+  });
+
+  it("remembers the level per document", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<PdfViewer fileUrl="/f/1" zoomDocId="d1" />);
+    await ready();
+    await screen.findByRole("button", { name: /^Zoom, Fit width \(/ });
+    act(() => {
+      fireEvent.keyDown(window, { key: "=", code: "Equal", ...mod });
+    });
+    act(() => {
+      vi.advanceTimersByTime(ZOOM_SAVE_DEBOUNCE_MS);
+    });
+    expect(localStorage.getItem(zoomStorageKey("pdf", "d1", "desktop"))).toBe(
+      "1.25",
+    );
   });
 });

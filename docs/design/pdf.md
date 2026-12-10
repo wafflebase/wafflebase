@@ -35,7 +35,7 @@ endpoint back the `"image"` document type (see
 - Upload a PDF from the documents list "New" menu and have it appear as a
   first-class document (title, type filter, last-modified, owner).
 - View the PDF in a dedicated route (`/f/:id`) rendered with pdf.js —
-  scroll through pages (Phase 1 MVP; zoom/download are follow-up polish).
+  scroll through pages, with zoom (see "Zoom" below) and download.
 - Store the original file in the existing S3/MinIO blob layer; store only
   a reference on the `Document` row.
 - Serve the file **gated by the owning document's read policy** — a PDF
@@ -177,9 +177,25 @@ an orphan-sweep job is a follow-up.
   `PdfViewer`, which loads the file via the document-scoped serving
   endpoint and renders pages to canvas using
   **pdf.js (`pdfjs-dist`), dynamically imported**.
-- UX (Phase 1 MVP): vertical scroll of rendered pages at a fixed scale,
-  error state on load failure. Zoom control, page indicator, download
-  button, and a loading indicator are follow-up polish (not in the MVP).
+- UX: vertical scroll of rendered pages, error state on load failure, a
+  progress loading indicator and a download button. A page indicator is
+  still follow-up polish.
+- **Zoom** — on the shared kit ([document-zoom.md](document-zoom.md)), range
+  `ZOOM_RANGES.pdf` (50%–400%). **Fit width** is the opening view and
+  `Mod+0`: the original layout, pages filling the column (viewer width
+  capped at 1000px). An absolute level sets each page's CSS width to its
+  natural width (PDF points × 96/72) × zoom, in a column as wide as the
+  widest page so the left edge stays in scroll reach; the per-page
+  `ResizeObserver` path then re-rasters the canvas and re-places the text
+  layer, and comment overlays follow because they are page-relative
+  percentages. The raster is capped at 16M device pixels per page (pdf.js's
+  own viewer default) so a high zoom on a 2× screen cannot exhaust canvas
+  memory. A `ZoomControl` (`fitLabel "Fit width"`) floats at the viewer's
+  bottom-right; `Mod+=` / `Mod+-`, ctrl/⌘+wheel and trackpad pinch keep the
+  point under the cursor on its page, two-finger touch pinch zooms about the
+  midpoint and pans. The level is remembered per viewer under
+  `docType "pdf"` (the share token for a share link), and the kit's
+  transient readout announces gesture zooms.
 - **Bundle**: `pdfjs-dist` is large (hundreds of KB) and its worker is a
   separate chunk. It MUST be lazy-imported inside the viewer route (and
   the worker configured via `import.meta.url`) so it never enters the main

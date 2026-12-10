@@ -156,9 +156,23 @@ type-dispatcher:
 - `packages/frontend/src/app/files/image-viewer.tsx` (new) — read-only shell.
   Loads bytes with `fetchWithAuth` → `URL.createObjectURL` → `<img>` (the same
   auth path PDF uses; a direct cross-origin `<img src>` would drop the JWT
-  cookie in dev where frontend :5173 ≠ backend :3000). Controls: fit-to-screen
-  (default), zoom in/out (buttons + Ctrl/⌘-wheel), download. `revokeObjectURL`
-  on unmount. Error state on load failure.
+  cookie in dev where frontend :5173 ≠ backend :3000). `revokeObjectURL` on
+  unmount. Error state on load failure.
+- **Zoom** — on the shared kit ([document-zoom.md](document-zoom.md)), range
+  `ZOOM_RANGES.image` (10%–800%). The image is sized by `width`/`height`
+  from its natural pixels (never a CSS `transform`, which clipped the
+  top-left of a zoomed image out of scroll reach) inside a scroller centred
+  with `safe` alignment, so every edge stays reachable. **Fit** (the opening
+  view and `Mod+0`) shows the whole image and never enlarges past its own
+  pixels; **100%** is its natural pixels. The bottom pill is Zoom out / the
+  level (`Fit · 43%` or `150%`) / Zoom in; clicking the level goes from Fit
+  to 100% and from any other level back to Fit. `Mod+=` / `Mod+-`,
+  ctrl/⌘+wheel and trackpad pinch (anchored at the cursor) and two-finger
+  touch pinch (anchored at the midpoint, also panning) all zoom, with the
+  kit's transient readout. The level is remembered per viewer under
+  `docType "image"` (the share token for a share link); each image opens at
+  its own remembered level or Fit, so prev/next never carries one image's
+  zoom to the next.
 - **Prev/next navigation** — `ImageViewer` fetches the user's whole document
   list once (`GET /documents`, every workspace they belong to) and narrows it
   *client-side*: `type === "image"`, the current image's `workspaceId`, and

@@ -43,8 +43,9 @@ Snapshot: `packages/frontend/.impeccable/critique/2026-12-10T18-07-54Z__src-app-
 - [ ] **Slides**: desktop shortcuts / wheel / gesture, coarse two-finger
       pinch + pan, Fit chip, mobile view pinch + menu entry, share-link
       persistence (F2, F4, F14)
-- [ ] **Notes + viewers**: notes font zoom; PDF zoom; image viewer sizing,
+- [x] **Notes + viewers**: notes font zoom; PDF zoom; image viewer sizing,
       Fit vs 100%, input paths; design-doc corrections (F15, F16, F17, P-4)
+      — branch `feat/document-zoom-notes-viewers`
 
 ## Phase 2 — integrate
 
