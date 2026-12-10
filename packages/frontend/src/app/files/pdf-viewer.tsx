@@ -21,6 +21,7 @@ import {
   usePinchZoom,
   useWheelZoom,
   useZoomShortcuts,
+  type PinchPan,
   type ZoomAnchor,
 } from "@/app/shared/zoom";
 import {
@@ -209,16 +210,39 @@ export function PdfViewer({
   const pendingAnchor = useRef<{ page: number; anchor: ScrollZoomAnchor } | null>(
     null,
   );
-  const zoomAbout = (factor: number, at: ZoomAnchor, source: "wheel" | "pinch") => {
+  // A pinch also pans: the spot under the previous midpoint lands under the
+  // new one.
+  const zoomAbout = (
+    factor: number,
+    at: ZoomAnchor,
+    source: "wheel" | "pinch",
+    pan: PinchPan = { dx: 0, dy: 0 },
+  ) => {
     const scroller = scrollerRef.current;
-    const page = scroller ? pageAt(scroller, at.clientY) : null;
+    const from = { clientX: at.clientX - pan.dx, clientY: at.clientY - pan.dy };
+    const page = scroller ? pageAt(scroller, from.clientY) : null;
+    const before = zoom.get();
     pendingAnchor.current = page
       ? {
           page: Number(page.dataset.pdfPage),
-          anchor: captureZoomAnchor(page.getBoundingClientRect(), at),
+          anchor: {
+            ...captureZoomAnchor(page.getBoundingClientRect(), from),
+            clientX: at.clientX,
+            clientY: at.clientY,
+          },
         }
       : null;
     zoom.set(zoom.effective() * factor, source);
+    // No new level (a range end): no layout pass will consume the anchor,
+    // so drop it rather than let it re-scroll the next shortcut or menu
+    // zoom, and apply the pan directly.
+    if (zoom.get() === before || !pendingAnchor.current) {
+      pendingAnchor.current = null;
+      if (scroller) {
+        scroller.scrollLeft -= pan.dx;
+        scroller.scrollTop -= pan.dy;
+      }
+    }
   };
   useLayoutEffect(() => {
     const pending = pendingAnchor.current;
@@ -239,15 +263,8 @@ export function PdfViewer({
   });
   usePinchZoom(scrollerRef, {
     enabled: status !== "error",
-    onPinch: (factor, mid, pan) => {
-      zoomAbout(factor, mid, "pinch");
-      // Two fingers also pan, so a pinch can travel along the page.
-      const scroller = scrollerRef.current;
-      if (scroller) {
-        scroller.scrollLeft -= pan.dx;
-        scroller.scrollTop -= pan.dy;
-      }
-    },
+    // Two fingers also pan, so a pinch can travel along the page.
+    onPinch: (factor, mid, pan) => zoomAbout(factor, mid, "pinch", pan),
   });
 
   useEffect(() => {

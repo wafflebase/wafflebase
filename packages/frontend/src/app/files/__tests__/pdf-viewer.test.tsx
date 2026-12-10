@@ -271,3 +271,99 @@ describe("PdfViewer zoom", () => {
     );
   });
 });
+
+/**
+ * Anchored zoom over the pages. jsdom has no layout, so each page's box is
+ * modelled from its inline width and the scroller's offsets: a 16px column
+ * pad, pages stacked with a 32px gap, all moving opposite to the scroll.
+ */
+describe("PdfViewer anchored zoom", () => {
+  const isApple = /Mac|iPhone|iPad/.test(navigator.platform);
+  const mod = isApple ? { metaKey: true } : { ctrlKey: true };
+  const at = (...p: Array<[number, number]>) =>
+    p.map(([clientX, clientY]) => ({ clientX, clientY }));
+
+  beforeEach(() => localStorage.clear());
+
+  /** Open at 125% with a modelled layout. */
+  async function openAt125() {
+    render(<PdfViewer fileUrl="/f/1" />);
+    await screen.findByRole("button", { name: /^Zoom, Fit width \(/ });
+    const scroller = screen.getByTestId("pdf-pages");
+    const scroll = { left: 0, top: 0 };
+    Object.defineProperty(scroller, "scrollLeft", {
+      configurable: true,
+      get: () => scroll.left,
+      set: (v: number) => (scroll.left = v),
+    });
+    Object.defineProperty(scroller, "scrollTop", {
+      configurable: true,
+      get: () => scroll.top,
+      set: (v: number) => (scroll.top = v),
+    });
+    const pages = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-pdf-page]"),
+    );
+    pages.forEach((page, i) => {
+      page.getBoundingClientRect = () => {
+        const width = parseFloat(page.style.width) || 968;
+        const height = (width * 792) / 612;
+        return {
+          left: 16 - scroll.left,
+          top: 16 + i * (height + 32) - scroll.top,
+          width,
+          height,
+          bottom: 16 + i * (height + 32) + height - scroll.top,
+        } as DOMRect;
+      };
+    });
+    act(() => {
+      fireEvent.keyDown(window, { key: "=", code: "Equal", ...mod });
+    });
+    expect(pages[0]!.style.width).toBe(`${816 * 1.25}px`);
+    return { scroller, scroll, pages };
+  }
+
+  // The spot under the fingers' previous midpoint lands under their new
+  // one, so a pinch pans as it zooms instead of the layout pass undoing it.
+  it("pans with the fingers while a pinch zooms", async () => {
+    const { scroller, scroll, pages } = await openAt125();
+    fireEvent.touchStart(scroller, { touches: at([100, 100], [200, 100]) });
+    act(() => {
+      // Spread 2× while the midpoint travels 25px left (150 → 125).
+      fireEvent.touchMove(scroller, { touches: at([25, 100], [225, 100]) });
+    });
+    expect(pages[0]!.style.width).toBe(`${816 * 2.5}px`);
+    // Page x (150 − 16) of 1020 → 268 of 2040, now under x 125.
+    expect(scroll.left).toBeCloseTo(16 + 268 - 125);
+    expect(scroll.top).toBeCloseTo(84);
+  });
+
+  it("drops the anchor of a wheel that hit the range end", async () => {
+    const { scroller, scroll, pages } = await openAt125();
+    for (let i = 0; i < 4; i++) {
+      act(() => {
+        fireEvent.keyDown(window, { key: "=", code: "Equal", ...mod });
+      });
+    }
+    expect(pages[0]!.style.width).toBe(`${816 * 4}px`);
+    act(() => {
+      scroller.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: -10,
+          ctrlKey: true,
+          clientX: 150,
+          clientY: 100,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    act(() => {
+      fireEvent.keyDown(window, { key: "-", code: "Minus", ...mod });
+    });
+    expect(pages[0]!.style.width).toBe(`${816 * 3}px`);
+    expect(scroll.left).toBe(0);
+    expect(scroll.top).toBe(0);
+  });
+});

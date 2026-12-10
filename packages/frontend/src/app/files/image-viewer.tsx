@@ -25,6 +25,7 @@ import {
   useWheelZoom,
   useZoomShortcuts,
   zoomReadout,
+  type PinchPan,
   type ZoomAnchor,
 } from "@/app/shared/zoom";
 import {
@@ -140,12 +141,39 @@ export function ImageViewer({
 
   // A wheel or pinch holds the image point under the pointer still: record
   // it before the level changes, then scroll it back once the new size has
-  // laid out (before paint, so the image never visibly jumps).
+  // laid out (before paint, so the image never visibly jumps). A pinch also
+  // pans: the spot under the previous midpoint lands under the new one.
   const pendingAnchor = useRef<ScrollZoomAnchor | null>(null);
-  const zoomAbout = (factor: number, at: ZoomAnchor, source: "wheel" | "pinch") => {
+  const zoomAbout = (
+    factor: number,
+    at: ZoomAnchor,
+    source: "wheel" | "pinch",
+    pan: PinchPan = { dx: 0, dy: 0 },
+  ) => {
     const img = imgRef.current;
-    if (img) pendingAnchor.current = captureZoomAnchor(img.getBoundingClientRect(), at);
+    const scroller = scrollerRef.current;
+    const before = zoom.get();
+    pendingAnchor.current = img
+      ? {
+          ...captureZoomAnchor(img.getBoundingClientRect(), {
+            clientX: at.clientX - pan.dx,
+            clientY: at.clientY - pan.dy,
+          }),
+          clientX: at.clientX,
+          clientY: at.clientY,
+        }
+      : null;
     zoom.set(zoom.effective() * factor, source);
+    // No new level (a range end): no layout pass will consume the anchor,
+    // so drop it rather than let it re-scroll the next button zoom, and
+    // apply the pan directly.
+    if (zoom.get() === before || !pendingAnchor.current) {
+      pendingAnchor.current = null;
+      if (scroller) {
+        scroller.scrollLeft -= pan.dx;
+        scroller.scrollTop -= pan.dy;
+      }
+    }
   };
   const level = zoom.get();
   useLayoutEffect(() => {
@@ -159,16 +187,9 @@ export function ImageViewer({
     scroller.scrollTop += dy;
   }, [level]);
   useWheelZoom(scrollerRef, (factor, at) => zoomAbout(factor, at, "wheel"));
+  // Two fingers also pan, as they do on any photo viewer.
   usePinchZoom(scrollerRef, {
-    onPinch: (factor, mid, pan) => {
-      zoomAbout(factor, mid, "pinch");
-      // Two fingers also pan, as they do on any photo viewer.
-      const scroller = scrollerRef.current;
-      if (scroller) {
-        scroller.scrollLeft -= pan.dx;
-        scroller.scrollTop -= pan.dy;
-      }
-    },
+    onPinch: (factor, mid, pan) => zoomAbout(factor, mid, "pinch", pan),
   });
 
   // Load the current image bytes via the authed endpoint → object URL. A

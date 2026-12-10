@@ -404,3 +404,113 @@ describe("ImageViewer zoom", () => {
     ).toBe("0.67");
   });
 });
+
+/**
+ * Anchored zoom: a wheel or pinch keeps the image point under the pointer
+ * still. jsdom has no layout, so the image's box is modelled from its
+ * inline size and the scroller's offsets (a start-aligned, overflowing
+ * image whose left/top move opposite to the scroll).
+ */
+describe("ImageViewer anchored zoom", () => {
+  let restore: Array<() => void> = [];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    mockTwoSiblings();
+    for (const [prop, value] of [
+      ["clientWidth", 1000],
+      ["clientHeight", 800],
+    ] as const) {
+      const desc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, prop);
+      Object.defineProperty(HTMLElement.prototype, prop, {
+        configurable: true,
+        get: () => value,
+      });
+      restore.push(() => {
+        if (desc) Object.defineProperty(HTMLElement.prototype, prop, desc);
+      });
+    }
+  });
+
+  afterEach(() => {
+    for (const undo of restore.reverse()) undo();
+    restore = [];
+  });
+
+  /** Load a 2000×1000 image at 100% with a modelled layout. */
+  async function loadAtActualSize() {
+    renderViewer({ onClose: vi.fn() });
+    const img = (await screen.findByRole("img")) as HTMLImageElement;
+    Object.defineProperty(img, "naturalWidth", { value: 2000 });
+    Object.defineProperty(img, "naturalHeight", { value: 1000 });
+    fireEvent.load(img);
+    const scroller = img.parentElement!;
+    const scroll = { left: 0, top: 0 };
+    Object.defineProperty(scroller, "scrollLeft", {
+      configurable: true,
+      get: () => scroll.left,
+      set: (v: number) => (scroll.left = v),
+    });
+    Object.defineProperty(scroller, "scrollTop", {
+      configurable: true,
+      get: () => scroll.top,
+      set: (v: number) => (scroll.top = v),
+    });
+    img.getBoundingClientRect = () =>
+      ({
+        left: -scroll.left,
+        top: -scroll.top,
+        width: parseFloat(img.style.width),
+        height: parseFloat(img.style.height),
+      }) as DOMRect;
+    fireEvent.click(screen.getByTestId("image-zoom-level"));
+    expect(img.style.width).toBe("2000px");
+    return { img, scroller, scroll };
+  }
+
+  const at = (...p: Array<[number, number]>) =>
+    p.map(([clientX, clientY]) => ({ clientX, clientY }));
+
+  // The spot under the fingers' previous midpoint must land under their
+  // new one: the pinch zooms AND pans. Anchoring at the new midpoint alone
+  // undid the pan in the layout pass that follows it.
+  it("pans with the fingers while a pinch zooms", async () => {
+    const { img, scroller, scroll } = await loadAtActualSize();
+    fireEvent.touchStart(scroller, { touches: at([400, 400], [600, 400]) });
+    act(() => {
+      // Spread 2× while the midpoint travels 50px left (500 → 450).
+      fireEvent.touchMove(scroller, { touches: at([250, 400], [650, 400]) });
+    });
+    expect(img.style.width).toBe("4000px");
+    // Image x 500 (a quarter in) was under x 500; at 4000px it sits at 1000
+    // and must now be under x 450.
+    expect(scroll.left).toBe(550);
+    expect(scroll.top).toBe(400);
+  });
+
+  // A wheel past the range end changes nothing, so its anchor must not
+  // linger and re-scroll the next change made from a button.
+  it("drops the anchor of a wheel that hit the range end", async () => {
+    const { img, scroller, scroll } = await loadAtActualSize();
+    const zoomIn = screen.getByRole("button", { name: "Zoom in" });
+    for (let i = 0; i < 6; i++) fireEvent.click(zoomIn);
+    expect(img.style.width).toBe("16000px");
+    act(() => {
+      scroller.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: -10,
+          ctrlKey: true,
+          clientX: 500,
+          clientY: 400,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(img.style.width).toBe("8000px");
+    expect(scroll.left).toBe(0);
+    expect(scroll.top).toBe(0);
+  });
+});
