@@ -165,6 +165,32 @@ describe('SheetView zoom', () => {
     expect(screen.getByRole('status').textContent).toMatch(/^1\d\d%$/);
   });
 
+  it('zooms the grid on ctrl+wheel over an object drawn above it', async () => {
+    await mounted();
+    // Charts, images and the cell popovers are siblings of the grid
+    // container, laid over it in the same surface box (the readout's).
+    const surface = screen.getByRole('status').parentElement!;
+    const chart = document.createElement('div');
+    surface.appendChild(chart);
+    const wheel = new WheelEvent('wheel', {
+      deltaY: -10,
+      ctrlKey: true,
+      clientX: 320,
+      clientY: 240,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      chart.dispatchEvent(wheel);
+    });
+
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(setZoom().mock.calls.at(-1)?.[1]).toEqual({
+      clientX: 320,
+      clientY: 240,
+    });
+  });
+
   it('steps the zoom with Mod+=', async () => {
     await mounted();
     act(() => {

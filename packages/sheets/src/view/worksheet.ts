@@ -668,27 +668,30 @@ export class Worksheet {
     if (next === null || next === this.zoom) return;
     const prev = this.zoom;
 
-    let anchored: { left?: number; top?: number } | undefined;
+    // Read in the old range, written back in the new one: past the scroll
+    // container's size cap the offset is remapped through the scroll range,
+    // so even the unanchored case must rewrite it to stay put.
+    const scroll = this.scroll;
+    let target = { left: scroll.left, top: scroll.top };
     if (anchor) {
       const port = this.viewport;
       const x = anchor.clientX - port.left;
       const y = anchor.clientY - port.top;
       const frozen = this.inFrozenPanes(x, y);
-      const scroll = this.scroll;
-      anchored = {
-        left: frozen.cols ? undefined : anchoredScroll(scroll.left, x, prev, next),
-        top: frozen.rows ? undefined : anchoredScroll(scroll.top, y, prev, next),
+      target = {
+        left: frozen.cols
+          ? scroll.left
+          : anchoredScroll(scroll.left, x, prev, next),
+        top: frozen.rows ? scroll.top : anchoredScroll(scroll.top, y, prev, next),
       };
     }
 
     this.zoom = next;
     this.cellInput.setZoom(next);
     // The scroll range depends on the zoom; resize it before writing the
-    // anchored scroll, which the old range would otherwise clamp.
+    // scroll, which the old range would otherwise clamp.
     this.syncScrollExtent();
-    if (anchored) {
-      this.scroll = anchored;
-    }
+    this.scroll = target;
 
     this.hideFilterPanel();
     this.hideValidationTooltip();

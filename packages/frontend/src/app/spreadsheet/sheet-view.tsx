@@ -219,6 +219,9 @@ export function SheetView({
 }) {
   const { resolvedTheme: theme } = useTheme();
   const containerRef = useRef<HTMLDivElement>(null);
+  // The grid plus everything laid over it (charts, images, popovers): where
+  // ctrl+wheel and a tablet pinch zoom the grid.
+  const zoomSurfaceRef = useRef<HTMLDivElement>(null);
   const [didMount, setDidMount] = useState(false);
   const [sheetRenderVersion, setSheetRenderVersion] = useState(0);
   const [selectedChartId, setSelectedChartId] = useState<string | null>(null);
@@ -339,7 +342,7 @@ export function SheetView({
   // hooks attach when it does.
   const gridMounted = !loading && !error;
   const zoomController = useSheetZoom({
-    containerRef,
+    surfaceRef: zoomSurfaceRef,
     sheetRef,
     docId: zoomId ?? documentId,
     enabled: gridMounted,
@@ -1970,7 +1973,7 @@ export function SheetView({
           zoomController={zoomController}
         />
       )}
-      <div className="relative flex-1 w-full">
+      <div ref={zoomSurfaceRef} className="relative flex-1 w-full">
         <SheetContextMenu
           spreadsheet={sheetRef.current}
           readOnly={readOnly}

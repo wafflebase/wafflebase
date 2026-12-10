@@ -73,9 +73,34 @@ describe('Worksheet.setZoom', () => {
     setZoom.call(ctx as never, 5);
     expect(ctx.zoom).toBe(2);
     expect(ctx.scroll).toEqual({ left: 300, top: 200 });
-    expect(order).not.toContain('scroll');
+    // Rewritten unchanged once the range is resized (see the remap case).
+    expect(order.indexOf('extent')).toBeLessThan(order.indexOf('scroll'));
     expect(ctx.cellInput.setZoom).toHaveBeenCalledWith(2);
     expect(ctx.render).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds the top-left cell when the new extent remaps the scroll', () => {
+    // Past `GridContainer`'s 10M px cap (a default 1M-row sheet) the
+    // logical scroll is the physical one times `logicalMax / physicalMax`,
+    // and `logicalMax` changes with the zoom. Model that ratio here.
+    let ratio = 2;
+    let physical = { left: 150, top: 100 };
+    const { ctx } = makeContext();
+    Object.defineProperty(ctx, 'scroll', {
+      get: () => ({ left: physical.left * ratio, top: physical.top * ratio }),
+      set: (next: { left?: number; top?: number }) => {
+        physical = {
+          left: next.left !== undefined ? next.left / ratio : physical.left,
+          top: next.top !== undefined ? next.top / ratio : physical.top,
+        };
+      },
+    });
+    ctx.syncScrollExtent = vi.fn(() => {
+      ratio = 2.5;
+      return 0;
+    });
+    setZoom.call(ctx as never, 0.5);
+    expect(ctx.scroll).toEqual({ left: 300, top: 200 });
   });
 
   it('keeps the cell under the anchor fixed', () => {

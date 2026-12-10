@@ -28,3 +28,9 @@
   the engine first and report the result with its source; the bound
   subscription then sees no change. Reporting first loses the anchor, and
   echoing engine changes back as `program` hides the readout.
+- Attach wheel and pinch to the box that holds the canvas AND the objects
+  laid over it (charts, images, popovers), not to the canvas container: a
+  ctrl+wheel that lands on a chart otherwise page-zooms the whole app.
+- Past `GridContainer`'s 10M px cap the sheet's scroll offset is remapped
+  through the scroll range, so any extent change moves it. A zoom must
+  write the scroll back even when nothing anchors it.

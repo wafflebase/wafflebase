@@ -86,12 +86,16 @@ export function pinchSheet(
 }
 
 export interface SheetZoomOptions {
-  /** The grid container: the zoom surface wheel and pinch listen on. */
-  containerRef: RefObject<HTMLElement | null>;
+  /**
+   * What wheel and pinch listen on: the box holding the grid container AND
+   * the charts, images and popovers laid over it, so a ctrl+wheel or pinch
+   * that lands on one of those zooms the grid rather than the page.
+   */
+  surfaceRef: RefObject<HTMLElement | null>;
   sheetRef: RefObject<Spreadsheet | undefined>;
   /** The document id, or a share-link viewer's token, to remember zoom under. */
   docId: string | null | undefined;
-  /** False until the container is in the DOM (the view shows a loader first). */
+  /** False until the surface is in the DOM (the view shows a loader first). */
   enabled: boolean;
 }
 
@@ -105,7 +109,7 @@ export interface SheetZoomOptions {
  * binds each engine it mounts with `bindSheetZoom`.
  */
 export function useSheetZoom({
-  containerRef,
+  surfaceRef,
   sheetRef,
   docId,
   enabled,
@@ -116,14 +120,14 @@ export function useSheetZoom({
   usePersistedZoom(controller, { docType: "sheet", docId });
   useZoomShortcuts(controller);
   useWheelZoom(
-    containerRef,
+    surfaceRef,
     (factor, anchor) => {
       const sheet = sheetRef.current;
       if (sheet) zoomSheetBy(sheet, controller, factor, "wheel", anchor);
     },
     { enabled },
   );
-  usePinchZoom(containerRef, {
+  usePinchZoom(surfaceRef, {
     enabled: enabled && !isMobile,
     onPinch: (factor, mid, pan) => {
       const sheet = sheetRef.current;
