@@ -23,6 +23,12 @@ vi.mock("@/api/chat-live", () => ({
   setShowDocument: (show: boolean) => Promise.resolve(show),
 }));
 
+const fetchRecordViews = vi.fn(() => Promise.resolve<boolean | null>(null));
+vi.mock("@/api/analytics", () => ({
+  fetchRecordViews: () => fetchRecordViews(),
+  setRecordViews: (next: boolean) => Promise.resolve(next),
+}));
+
 // jsdom ships no matchMedia; `SidebarProvider` reads it via `useIsMobile()`.
 if (typeof window.matchMedia !== "function") {
   window.matchMedia = ((query: string) => ({
@@ -144,6 +150,21 @@ describe("NavUser", () => {
     });
     const item = await screen.findByRole("menuitemcheckbox", {
       name: /^Show which document I'm in/,
+    });
+    expect(item.getAttribute("aria-checked")).toBe("true");
+  });
+
+  // Beside it: whether opening a document counts in workspace Analytics
+  // (docs/design/workspace-analytics-tabs.md § Record-views setting).
+  it("offers 'Record my document views', checked by default", async () => {
+    fetchRecordViews.mockResolvedValueOnce(true);
+    renderAt("/w/team");
+    fireEvent.pointerDown(screen.getByRole("button", { name: /Ada/ }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    const item = await screen.findByRole("menuitemcheckbox", {
+      name: /^Record my document views/,
     });
     expect(item.getAttribute("aria-checked")).toBe("true");
   });
