@@ -26,3 +26,11 @@
 - "Fit / 200%" on a phone is a 10× jump: Fit there is ~20%. Ranges and
   double-tap targets read as absolute levels must be checked against the
   phone's fit scale, not the desktop one.
+- A ref-reading effect in a view with a loader early return must depend on
+  whatever un-gates the DOM (`loading`): tests that mock `loading: false`
+  pass while the real route, whose first render is the loader, never
+  attaches the listeners. Mock the loader → deck transition in a test.
+- `useZoomShortcuts` is per route, so every layout that can render the
+  editor needs it — the phone layout too (a narrow desktop window gets it)
+  — and every route with a presentation passes `enabled: false` while it
+  owns the screen.

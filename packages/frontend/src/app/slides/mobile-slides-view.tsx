@@ -39,6 +39,7 @@ import {
 } from "./yorkie-slides-store";
 import { FIT_ZOOM, type ZoomController } from "@/app/shared/zoom/zoom-controller";
 import { ZoomToast } from "@/app/shared/zoom/zoom-toast";
+import { useZoomShortcuts } from "@/app/shared/zoom/use-zoom-shortcuts";
 import { slidesHostSize } from "./slides-zoom";
 import {
   attachDoubleTap,
@@ -134,6 +135,11 @@ interface MobileSlidesViewProps {
    * deck stays at Fit and ignores zoom gestures.
    */
   zoomController?: ZoomController | null;
+  /**
+   * A presentation owns the screen: the zoom shortcuts leave the keys to
+   * it rather than zoom the deck hidden behind.
+   */
+  presenting?: boolean;
 }
 
 /**
@@ -161,6 +167,7 @@ export function MobileSlidesView({
   onEditorReady,
   documentId,
   zoomController = null,
+  presenting = false,
 }: MobileSlidesViewProps) {
   const { doc, loading, error } = useDocument<
     YorkieSlidesRoot,
@@ -592,7 +599,10 @@ export function MobileSlidesView({
   // Zoom gestures on the slide host. Two fingers pinch and pan in both
   // modes — the guard first takes back whatever the first finger started
   // (an editor drag, a swipe). A view-mode double-tap toggles Fit / 200%
-  // about the tap; in edit mode a tap is the editor's.
+  // about the tap; in edit mode a tap is the editor's. The host only
+  // exists once the loader has given way to the deck, so that re-runs
+  // this effect too.
+  const hostMounted = !loading && !error;
   useEffect(() => {
     const host = canvasHostRef.current;
     if (!host || !zoomController) return;
@@ -624,7 +634,11 @@ export function MobileSlidesView({
       detachInput();
       guard.dispose();
     };
-  }, [mode, zoomController]);
+  }, [mode, zoomController, hostMounted]);
+
+  // Mod+= / Mod+- / Mod+0 zoom the deck: a desktop window narrower than
+  // the phone breakpoint, or a tablet in split view, gets this layout.
+  useZoomShortcuts(zoomController, { enabled: !presenting });
 
   // Push React-side slide changes (footer arrows) into the editor so
   // the canvas re-paints without an editor teardown.

@@ -103,6 +103,11 @@ interface SlidesViewProps {
    */
   zoomController?: ZoomController | null;
   /**
+   * A presentation owns the screen: the zoom shortcuts leave the keys to
+   * it rather than zoom the editor hidden behind.
+   */
+  presenting?: boolean;
+  /**
    * Uploads a local image file through the workspace image API and
    * returns its URL + intrinsic size. Supplied by the parent shell
    * (which owns the workspace id + auth). When provided, the canvas
@@ -198,6 +203,7 @@ export function SlidesView({
   onStoreReady,
   onStartPresentation,
   zoomController,
+  presenting = false,
   uploadImage,
   layoutEditTarget = null,
   onLayoutEditTargetChange,
@@ -229,8 +235,9 @@ export function SlidesView({
   // a portal because the area itself is imperative DOM.
   const [zoomUiHost, setZoomUiHost] = useState<HTMLElement | null>(null);
   const coarse = useCoarsePointer();
-  // Mod+= / Mod+- / Mod+0 zoom the deck while this view is mounted.
-  useZoomShortcuts(zoomController);
+  // Mod+= / Mod+- / Mod+0 zoom the deck while this view is mounted and
+  // no presentation covers it.
+  useZoomShortcuts(zoomController, { enabled: !presenting });
   const { doc, loading, error } = useDocument<YorkieSlidesRoot, SlidesPresence>();
   const readOnlyMount = readOnly === true;
   // The latest permission, for the mount-effect cleanup: render runs before

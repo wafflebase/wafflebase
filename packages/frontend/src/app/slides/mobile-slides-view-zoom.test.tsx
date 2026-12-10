@@ -16,6 +16,7 @@ import { FIT_ZOOM } from '@/app/shared/zoom/zoom-controller';
  */
 
 let mockDoc: Document<YorkieSlidesRoot, SlidesPresence> | undefined;
+let mockLoading = false;
 
 vi.mock('@yorkie-js/react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@yorkie-js/react')>();
@@ -26,7 +27,7 @@ vi.mock('@yorkie-js/react', async (importOriginal) => {
       root: mockDoc?.getRoot(),
       presences: [],
       connection: 'connected',
-      loading: false,
+      loading: mockLoading,
       error: undefined,
     }),
   };
@@ -60,6 +61,7 @@ import { createSlidesZoomController } from './slides-zoom';
 import { ensureSlidesRoot, YorkieSlidesStore } from './yorkie-slides-store';
 
 beforeEach(() => {
+  mockLoading = false;
   mockDoc = new Document<YorkieSlidesRoot, SlidesPresence>('slides-zoom');
   mockDoc.setActor('000000000000000000000001');
   ensureSlidesRoot(mockDoc);
@@ -168,6 +170,56 @@ describe('MobileSlidesView double-tap', () => {
     const el = surface();
     tap(el, 100, 100);
     tap(el, 100, 100);
+    expect(c.get()).toBe(FIT_ZOOM);
+  });
+});
+
+describe('MobileSlidesView zoom after the deck loads', () => {
+  // On a real route the first render is the loader (Yorkie still
+  // attaching), so the slide host does not exist yet. The gestures must
+  // attach once it does, not only when mode or controller change.
+  it('pinches once the loader gives way to the deck', () => {
+    mockLoading = true;
+    const c = createSlidesZoomController();
+    c.setFitScale(0.2);
+    const view = render(<MobileSlidesView mode="view" zoomController={c} />, { wrapper });
+    expect(document.querySelector('[data-zoom-surface]')).toBeNull();
+    mockLoading = false;
+    view.rerender(<MobileSlidesView mode="view" zoomController={c} />);
+    const el = surface();
+    touch(el, 'touchstart', [[100, 100], [200, 100]]);
+    touch(el, 'touchmove', [[50, 100], [250, 100]]);
+    expect(c.get()).toBeCloseTo(0.4);
+  });
+});
+
+describe('MobileSlidesView zoom shortcuts', () => {
+  // A desktop window narrower than the phone breakpoint, or a tablet with
+  // a keyboard in split view, gets this layout: Mod+= must zoom the deck,
+  // never the page.
+  function press(key: string, code: string) {
+    const e = new KeyboardEvent('keydown', { key, code, ctrlKey: true, bubbles: true, cancelable: true });
+    act(() => {
+      document.body.dispatchEvent(e);
+    });
+    return e;
+  }
+
+  it('zooms the deck with Mod+= / Mod+0', () => {
+    const c = createSlidesZoomController();
+    c.setFitScale(0.2);
+    render(<MobileSlidesView mode="view" zoomController={c} />, { wrapper });
+    expect(press('=', 'Equal').defaultPrevented).toBe(true);
+    expect(c.get()).toBe(0.25);
+    press('0', 'Digit0');
+    expect(c.get()).toBe(FIT_ZOOM);
+  });
+
+  it('leaves the keys alone while a presentation owns the screen', () => {
+    const c = createSlidesZoomController();
+    c.setFitScale(0.2);
+    render(<MobileSlidesView mode="edit" zoomController={c} presenting />, { wrapper });
+    expect(press('=', 'Equal').defaultPrevented).toBe(false);
     expect(c.get()).toBe(FIT_ZOOM);
   });
 });

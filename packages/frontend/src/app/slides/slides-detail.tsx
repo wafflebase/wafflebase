@@ -576,6 +576,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
                 onStartPresentation={handleStartPresentation}
                 documentId={documentId}
                 zoomController={zoomControllerRef.current}
+                presenting={presentingFrom !== null}
                 uploadImage={uploadFn}
                 layoutEditTarget={layoutEditTarget}
                 onLayoutEditTargetChange={setLayoutEditTarget}
@@ -932,6 +933,7 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
             onStoreReady={setStore}
             onEditorReady={setEditor}
             zoomController={zoomControllerRef.current}
+            presenting={presentingFrom !== null}
           />
         </div>
         <Sheet
