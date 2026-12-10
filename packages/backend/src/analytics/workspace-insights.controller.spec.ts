@@ -1,13 +1,14 @@
 import { NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { WorkspaceService } from '../workspace/workspace.service';
+import { AnalyticsWarehouseService } from './analytics-warehouse.service';
 import { WorkspaceInsightsController } from './workspace-insights.controller';
 import { WorkspaceInsightsService } from './workspace-insights.service';
 
 describe('WorkspaceInsightsController', () => {
   const WS = '11111111-1111-1111-1111-111111111111';
 
-  function setup(member: { role: string } | null) {
+  function setup(member: { role: string } | null, warehouseOn = false) {
     const insights = {
       realtime: jest.fn().mockResolvedValue({ kind: 'realtime' }),
       content: jest.fn().mockResolvedValue({ kind: 'content' }),
@@ -17,14 +18,24 @@ describe('WorkspaceInsightsController', () => {
       resolveId: jest.fn().mockResolvedValue(WS),
     };
     const findUnique = jest.fn().mockResolvedValue(member);
-    const prisma = { workspaceMember: { findUnique } };
+    const prisma = {
+      workspaceMember: { findUnique },
+      document: {
+        findMany: jest.fn().mockResolvedValue([{ id: 'd1' }, { id: 'd2' }]),
+      },
+    };
+    const warehouse = {
+      isEnabled: jest.fn().mockReturnValue(warehouseOn),
+      getLiveShareViewers: jest.fn().mockResolvedValue(3),
+    };
     const controller = new WorkspaceInsightsController(
       insights as unknown as WorkspaceInsightsService,
       workspace as unknown as WorkspaceService,
       prisma as unknown as PrismaService,
+      warehouse as unknown as AnalyticsWarehouseService,
     );
     const req = { user: { id: 7 } } as never;
-    return { controller, insights, workspace, findUnique, req };
+    return { controller, insights, workspace, findUnique, warehouse, req };
   }
 
   it('resolves a slug and serves realtime to a member', async () => {
@@ -40,7 +51,34 @@ describe('WorkspaceInsightsController', () => {
         where: { workspaceId_userId: { workspaceId: WS, userId: 7 } },
       }),
     );
-    expect(insights.realtime).toHaveBeenCalledWith(WS, 7);
+    expect(insights.realtime).toHaveBeenCalledWith(WS, 7, expect.any(Function));
+  });
+
+  it('reads live share viewers over the workspace documents', async () => {
+    const { controller, insights, warehouse, req } = setup(
+      { role: 'member' },
+      true,
+    );
+    await controller.realtime('my-ws', req);
+    const [[, , provider]] = insights.realtime.mock.calls as unknown as [
+      string,
+      number,
+      (id: string) => Promise<number | null>,
+    ][];
+    await expect(provider(WS)).resolves.toBe(3);
+    expect(warehouse.getLiveShareViewers).toHaveBeenCalledWith(['d1', 'd2']);
+  });
+
+  it('answers null share viewers without a warehouse', async () => {
+    const { controller, insights, warehouse, req } = setup({ role: 'member' });
+    await controller.realtime('my-ws', req);
+    const [[, , provider]] = insights.realtime.mock.calls as unknown as [
+      string,
+      number,
+      (id: string) => Promise<number | null>,
+    ][];
+    await expect(provider(WS)).resolves.toBeNull();
+    expect(warehouse.getLiveShareViewers).not.toHaveBeenCalled();
   });
 
   it.each(['realtime', 'content', 'sharing'] as const)(

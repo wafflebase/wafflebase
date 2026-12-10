@@ -10,7 +10,9 @@ import {
 import { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PrismaService } from '../database/prisma.service';
+import { LIVE_DOCUMENT } from '../document/live-document';
 import { WorkspaceService } from '../workspace/workspace.service';
+import { AnalyticsWarehouseService } from './analytics-warehouse.service';
 import { resolveWindow } from './analytics-window';
 import { WorkspaceInsightsService } from './workspace-insights.service';
 import {
@@ -24,6 +26,8 @@ import {
  * (`docs/design/workspace-analytics-tabs.md`). Postgres only, so they work
  * without a warehouse. A workspace the caller cannot see answers 404, never
  * 403 — and Sharing, owner-only, answers the same 404 to other members.
+ * Realtime's `shareViewersNow` alone reads the warehouse, and is null
+ * without one.
  */
 @Controller('workspaces/:workspaceId/analytics')
 @UseGuards(JwtAuthGuard)
@@ -32,6 +36,7 @@ export class WorkspaceInsightsController {
     private readonly insights: WorkspaceInsightsService,
     private readonly workspace: WorkspaceService,
     private readonly prisma: PrismaService,
+    private readonly warehouse: AnalyticsWarehouseService,
   ) {}
 
   @Get('realtime')
@@ -41,7 +46,9 @@ export class WorkspaceInsightsController {
   ): Promise<WorkspaceRealtime> {
     const userId = userIdOf(req);
     const workspaceId = await this.visibleWorkspace(workspaceIdOrSlug, userId);
-    return this.insights.realtime(workspaceId, userId);
+    return this.insights.realtime(workspaceId, userId, (id) =>
+      this.liveShareViewers(id),
+    );
   }
 
   @Get('content')
@@ -70,6 +77,16 @@ export class WorkspaceInsightsController {
       'owner',
     );
     return this.insights.sharing(workspaceId);
+  }
+
+  /** Share-link sessions open now across the workspace's live documents. */
+  private async liveShareViewers(workspaceId: string): Promise<number | null> {
+    if (!this.warehouse.isEnabled()) return null;
+    const docs = await this.prisma.document.findMany({
+      where: { workspaceId, ...LIVE_DOCUMENT },
+      select: { id: true },
+    });
+    return this.warehouse.getLiveShareViewers(docs.map((d) => d.id));
   }
 
   /**
