@@ -72,7 +72,7 @@ import { useMarkChannelsRead } from "@/components/chat/use-read-controls";
 import { unreadChannels } from "@/components/chat/chat-cache";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { PANEL_DOCK_MIN_WIDTH } from "@/lib/breakpoints";
-import { usePanelsDocked } from "@/components/side-panel-layout";
+import { usePanelsDocked } from "@/lib/breakpoints";
 import { cn } from "@/lib/utils";
 import { ChannelList } from "./channel-list";
 import {

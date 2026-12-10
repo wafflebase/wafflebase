@@ -19,7 +19,7 @@ import {
 } from "@/app/notes/notes-settings";
 import { shareTokenImageUploader } from "@/app/docs/image-insert";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { usePanelsDocked } from "@/components/side-panel-layout";
+import { usePanelsDocked } from "@/lib/breakpoints";
 import { setPageTitle } from "@/lib/page-title";
 
 // The notes toolbar pulls the shared toolbar/dropdown primitives and ~20

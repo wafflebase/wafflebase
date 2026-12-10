@@ -35,7 +35,7 @@ import {
 } from "@/components/ui/toolbar";
 import { TableGridPicker } from "@/components/table-grid-picker";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { usePanelsDocked } from "@/components/side-panel-layout";
+import { usePanelsDocked } from "@/lib/breakpoints";
 import { isMac, modKey } from "@/components/text-formatting/platform";
 import { readShowCursors } from "./notes-settings";
 import { cn } from "@/lib/utils";

@@ -1,8 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import {
-  PANEL_DOCK_MEDIA_QUERY,
-  PANEL_DOCK_MIN_WIDTH,
-} from "@/lib/breakpoints";
+import { useEffect, useRef } from "react";
+import { usePanelsDocked } from "@/lib/breakpoints";
 
 /**
  * The box shared by the editor side panels (comments, version history, chat).
@@ -17,35 +14,14 @@ import {
  * popovers (`z-50`). The editor, or a version being previewed, keeps its full
  * width in the space above it. `usePanelsDocked` is the same line in JS.
  */
+export { usePanelsDocked };
+
 export const SIDE_PANEL_CLASS =
   "flex h-full w-72 flex-col border-l bg-background " +
   "max-dock:fixed max-dock:inset-x-0 max-dock:bottom-0 max-dock:z-40 " +
   "max-dock:h-[50dvh] max-dock:w-full max-dock:rounded-t-xl " +
   "max-dock:border-l-0 max-dock:border-t max-dock:pb-(--safe-bottom) " +
   "max-dock:shadow-[0_-8px_24px_rgb(0_0_0/0.12)]";
-
-function viewportDocksPanels(): boolean {
-  return window.innerWidth >= PANEL_DOCK_MIN_WIDTH;
-}
-
-/**
- * Whether the viewport is wide enough for `SIDE_PANEL_CLASS` to dock the
- * panels as columns, live. Read from the width on the first render (unlike
- * `useIsMobile`, which starts `false`) so a narrow viewport never briefly
- * counts as docked.
- */
-export function usePanelsDocked(): boolean {
-  const [docked, setDocked] = useState(viewportDocksPanels);
-  useEffect(() => {
-    const update = () => setDocked(viewportDocksPanels());
-    update();
-    if (typeof window.matchMedia !== "function") return;
-    const mql = window.matchMedia(PANEL_DOCK_MEDIA_QUERY);
-    mql.addEventListener("change", update);
-    return () => mql.removeEventListener("change", update);
-  }, []);
-  return docked;
-}
 
 /**
  * Below `dock` the two side panels are bottom sheets in the same place, so a

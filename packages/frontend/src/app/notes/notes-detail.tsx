@@ -44,7 +44,7 @@ import { NotesView } from "./notes-view";
 import { NotesToolbar } from "./notes-toolbar";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useRightPanels } from "@/components/use-right-panels";
-import { usePanelsDocked } from "@/components/side-panel-layout";
+import { usePanelsDocked } from "@/lib/breakpoints";
 import { ChatPanelProvider } from "@/components/chat/chat-panel-provider";
 import { ChatPanelToggle, LazyChatPanel } from "@/components/chat/chat-panel-slot";
 import { LazyHistoryPanel as HistoryPanel } from "@/components/history/history-panel-lazy";

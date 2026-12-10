@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 /**
  * The phone/desktop line, in CSS px: below it the app takes its phone
  * layout. 640 keeps a foldable's unfolded inner display (iPhone Duo, 669pt
@@ -25,3 +27,28 @@ export const PANEL_DOCK_MIN_WIDTH = 768;
 
 /** Matches a viewport wide enough to dock the side panels. */
 export const PANEL_DOCK_MEDIA_QUERY = `(min-width: ${PANEL_DOCK_MIN_WIDTH}px)`;
+
+function viewportDocksPanels(): boolean {
+  return window.innerWidth >= PANEL_DOCK_MIN_WIDTH;
+}
+
+/**
+ * Whether the viewport is wide enough for `SIDE_PANEL_CLASS` to dock the
+ * panels as columns, live. Read from the width on the first render (unlike
+ * `useIsMobile`, which starts `false`) so a narrow viewport never briefly
+ * counts as docked. It lives here, not beside `SIDE_PANEL_CLASS`, so the
+ * chat page and notes reach it from the shared chunk this module is in
+ * rather than splitting the side-panel module into a chunk of its own.
+ */
+export function usePanelsDocked(): boolean {
+  const [docked, setDocked] = useState(viewportDocksPanels);
+  useEffect(() => {
+    const update = () => setDocked(viewportDocksPanels());
+    update();
+    if (typeof window.matchMedia !== "function") return;
+    const mql = window.matchMedia(PANEL_DOCK_MEDIA_QUERY);
+    mql.addEventListener("change", update);
+    return () => mql.removeEventListener("change", update);
+  }, []);
+  return docked;
+}
