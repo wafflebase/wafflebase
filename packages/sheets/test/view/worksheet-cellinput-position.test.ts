@@ -33,6 +33,7 @@ const updateAutocompletePositionForActiveInput = (
 describe('Worksheet cell input positioning', () => {
   it('uses the cell position when active cell is visible', () => {
     const ctx = {
+      zoom: 1,
       getCellInputRect: vi
         .fn()
         .mockReturnValue({ left: 120, top: 80, width: 100, height: 23 }),
@@ -55,6 +56,7 @@ describe('Worksheet cell input positioning', () => {
 
   it('pins the editor inside viewport when active cell is offscreen', () => {
     const ctx = {
+      zoom: 1,
       getCellInputRect: vi
         .fn()
         .mockReturnValue({ left: 1200, top: 900, width: 100, height: 23 }),

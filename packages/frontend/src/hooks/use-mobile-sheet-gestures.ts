@@ -2,6 +2,8 @@ import type { Spreadsheet } from "@wafflebase/sheets";
 import { inRange } from "@wafflebase/sheets";
 import { useEffect, type RefObject } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
+import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
+import { pinchSheet } from "@/app/spreadsheet/sheet-zoom";
 
 const PanThresholdPx = 8;
 const DoubleTapDelayMs = 280;
@@ -12,25 +14,30 @@ const InertiaFriction = 0.95;
 const InertiaMinVelocity = 0.5;
 const InertiaMaxVelocity = 60;
 const VelocitySampleCount = 4;
-const MinZoom = 0.5;
-const MaxZoom = 2.0;
 
 interface UseMobileSheetGesturesOptions {
   containerRef: RefObject<HTMLDivElement | null>;
   sheetRef: RefObject<Spreadsheet | undefined>;
+  /**
+   * The document's zoom controller. A pinch reports through it (source
+   * `pinch`) so the toolbar, the readout and persistence follow; grids
+   * without one (datasource, lakehouse) just zoom.
+   */
+  zoomController?: ZoomController | null;
   enabled?: boolean;
 }
 
 /**
  * Adds touch gestures for mobile spreadsheets:
  * - one-finger drag to pan the grid
- * - two-finger pinch to zoom in/out
+ * - two-finger pinch to zoom about the pinch midpoint, panning with it
  * - double-tap to enter cell edit mode
  * - long-press to trigger a context action (e.g. clipboard menu)
  */
 export function useMobileSheetGestures({
   containerRef,
   sheetRef,
+  zoomController,
   enabled = true,
 }: UseMobileSheetGesturesOptions): void {
   const isMobile = useIsMobile();
@@ -61,10 +68,19 @@ export function useMobileSheetGestures({
     // Mobile selection handle drag state
     let handleDragging = false;
 
-    // Pinch-to-zoom state
+    // Pinch-to-zoom state: the previous two-finger sample, so each move
+    // zooms by its incremental spread about the current midpoint.
     let pinching = false;
-    let pinchStartDist = 0;
-    let pinchStartZoom = 1;
+    let pinchLast = { dist: 0, x: 0, y: 0 };
+    const pinchSample = (touches: TouchList) => {
+      const a = touches[0];
+      const b = touches[1];
+      return {
+        dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+        x: (a.clientX + b.clientX) / 2,
+        y: (a.clientY + b.clientY) / 2,
+      };
+    };
 
     const cancelInertia = () => {
       if (inertiaFrame !== null) {
@@ -85,10 +101,7 @@ export function useMobileSheetGestures({
           clearTimeout(longPressTimer);
           longPressTimer = null;
         }
-        const dx = e.touches[0].clientX - e.touches[1].clientX;
-        const dy = e.touches[0].clientY - e.touches[1].clientY;
-        pinchStartDist = Math.hypot(dx, dy);
-        pinchStartZoom = sheetRef.current?.getZoom() ?? 1;
+        pinchLast = pinchSample(e.touches);
         return;
       }
 
@@ -158,14 +171,18 @@ export function useMobileSheetGestures({
 
       if (e.touches.length === 2 && pinching) {
         e.preventDefault();
-        const dx = e.touches[0].clientX - e.touches[1].clientX;
-        const dy = e.touches[0].clientY - e.touches[1].clientY;
-        const dist = Math.hypot(dx, dy);
-        if (pinchStartDist > 0) {
-          const scale = dist / pinchStartDist;
-          const newZoom = Math.min(MaxZoom, Math.max(MinZoom, pinchStartZoom * scale));
-          sheetRef.current?.setZoom(newZoom);
-        }
+        const sheet = sheetRef.current;
+        const next = pinchSample(e.touches);
+        const prev = pinchLast;
+        pinchLast = next;
+        if (!sheet || !(prev.dist > 0) || !(next.dist > 0)) return;
+        pinchSheet(
+          sheet,
+          zoomController,
+          next.dist / prev.dist,
+          { clientX: next.x, clientY: next.y },
+          { dx: next.x - prev.x, dy: next.y - prev.y },
+        );
         return;
       }
 
@@ -374,5 +391,5 @@ export function useMobileSheetGestures({
       container.removeEventListener("touchcancel", onTouchCancel);
       container.style.touchAction = previousTouchAction;
     };
-  }, [containerRef, enabled, isMobile, sheetRef]);
+  }, [containerRef, enabled, isMobile, sheetRef, zoomController]);
 }

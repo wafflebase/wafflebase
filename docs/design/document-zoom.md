@@ -205,6 +205,11 @@ pointer-transparent and respects `prefers-reduced-motion`.
   and reports through the controller, the cell editor font and every DOM
   overlay (autocomplete, link and comment popovers, validation dropdown)
   follow zoom, and the engine emits a zoom-change event for React layers.
+  The scroll offset stays in unzoomed sheet px, so the scroll area is
+  `content − viewport / zoom + viewport` (not `content × zoom`, which left
+  half the sheet unreachable at 50%). A tablet's touch pinch uses the kit
+  hook with `touch-action: pan-x pan-y`; the phone keeps its own gesture
+  machine, which pinches through the same controller.
 - **Docs** — engine scale = user zoom when absolute, fit-width factor at
   Fit; the `≤ 1` clamp applies only at Fit. Rulers scale with the page and
   are hidden only at Fit below 1 on phone. Caret, IME textarea, selection,

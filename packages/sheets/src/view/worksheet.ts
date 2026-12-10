@@ -82,6 +82,12 @@ import {
   toRefWithFreeze,
 } from './layout';
 import { axisTranslator, computeAutoRowHeights } from './auto-row-height';
+import {
+  ZoomAnchor,
+  anchoredScroll,
+  clampSheetZoom,
+  scrollExtent,
+} from './zoom';
 
 /**
  * `validationRuleDetail` returns the reject-message detail (with trailing
@@ -403,6 +409,7 @@ export class Worksheet {
   private _searchResults: Ref[] = [];
   private _searchCurrentIndex: number = -1;
   private zoom = 1;
+  private zoomChangeCallbacks: Array<(zoom: number) => void> = [];
   private mobileEditCallback:
     | ((cellRef: string, value: string) => void)
     | null = null;
@@ -648,10 +655,64 @@ export class Worksheet {
 
   /**
    * `setZoom` sets the zoom level (clamped to 0.5–2.0) and re-renders.
+   *
+   * With an `anchor` (client px — the cursor of a ctrl+wheel, the midpoint of
+   * a pinch) the cell under it stays where it is; without one the scroll is
+   * kept, so the top-left cell stays put. On a frozen band the anchor's axis
+   * is left alone: frozen cells do not scroll, so no scroll can hold them.
+   * The in-cell editor and the engine's popovers move with the grid, and
+   * `onZoomChange` listeners hear about it once the new zoom is in place.
    */
-  public setZoom(level: number): void {
-    this.zoom = Math.min(2, Math.max(0.5, level));
+  public setZoom(level: number, anchor?: ZoomAnchor): void {
+    const next = clampSheetZoom(level);
+    if (next === null || next === this.zoom) return;
+    const prev = this.zoom;
+
+    let anchored: { left?: number; top?: number } | undefined;
+    if (anchor) {
+      const port = this.viewport;
+      const x = anchor.clientX - port.left;
+      const y = anchor.clientY - port.top;
+      const frozen = this.inFrozenPanes(x, y);
+      const scroll = this.scroll;
+      anchored = {
+        left: frozen.cols ? undefined : anchoredScroll(scroll.left, x, prev, next),
+        top: frozen.rows ? undefined : anchoredScroll(scroll.top, y, prev, next),
+      };
+    }
+
+    this.zoom = next;
+    this.cellInput.setZoom(next);
+    // The scroll range depends on the zoom; resize it before writing the
+    // anchored scroll, which the old range would otherwise clamp.
+    this.syncScrollExtent();
+    if (anchored) {
+      this.scroll = anchored;
+    }
+
+    this.hideFilterPanel();
+    this.hideValidationTooltip();
+    this.resetLinkHover();
+    this.repositionCellPopovers();
+    this.updateCellInputPosition();
     this.render();
+
+    for (const callback of [...this.zoomChangeCallbacks]) {
+      callback(next);
+    }
+  }
+
+  /**
+   * `onZoomChange` registers a callback for every zoom change, whatever made
+   * it (a host control, a pinch). Returns an unsubscribe function.
+   */
+  public onZoomChange(callback: (zoom: number) => void): () => void {
+    this.zoomChangeCallbacks.push(callback);
+    return () => {
+      this.zoomChangeCallbacks = this.zoomChangeCallbacks.filter(
+        (cb) => cb !== callback,
+      );
+    };
   }
 
   /**
@@ -2094,34 +2155,7 @@ export class Worksheet {
     const activeIndex = Math.max(0, options.indexOf(current ?? ''));
     this.listPopoverState = { ref, options, activeIndex };
     this.renderListPopover();
-
-    const cellRect = this.getCellRect(ref);
-    const viewport = this.viewport;
-    const popoverWidth = Math.min(
-      280,
-      Math.max(120, cellRect.width, this.listPopover.offsetWidth),
-    );
-    const left = Math.min(
-      viewport.left + cellRect.left,
-      viewport.left + Math.max(0, viewport.width - popoverWidth - 4),
-    );
-    this.listPopover.style.left = `${left}px`;
-    // Show it first so offsetHeight is measurable, then choose below/above the
-    // cell: a bottom-row dropdown would otherwise spill past the viewport with
-    // its lower options clipped and unclickable.
-    this.listPopover.style.display = 'block';
-    const popoverHeight = this.listPopover.offsetHeight;
-    const belowTop = viewport.top + cellRect.top + cellRect.height + 2;
-    const viewportBottom = viewport.top + viewport.height;
-    let top = belowTop;
-    if (belowTop + popoverHeight > viewportBottom) {
-      const aboveTop = viewport.top + cellRect.top - popoverHeight - 2;
-      top =
-        aboveTop >= viewport.top
-          ? aboveTop
-          : Math.max(viewport.top + 2, viewportBottom - popoverHeight - 4);
-    }
-    this.listPopover.style.top = `${top}px`;
+    this.placeListPopover(ref);
 
     this.listPopoverKeyboardUnsub?.();
     const onKeyDown = (event: KeyboardEvent) => {
@@ -2171,6 +2205,52 @@ export class Worksheet {
         document.removeEventListener('mousedown', onMouseDown);
       };
     });
+  }
+
+  /**
+   * `placeListPopover` anchors the open dropdown picker under `ref`'s cell.
+   */
+  private placeListPopover(ref: Ref): void {
+    const cellRect = this.getCellRect(ref);
+    const viewport = this.viewport;
+    const popoverWidth = Math.min(
+      280,
+      Math.max(120, cellRect.width, this.listPopover.offsetWidth),
+    );
+    const left = Math.min(
+      viewport.left + cellRect.left,
+      viewport.left + Math.max(0, viewport.width - popoverWidth - 4),
+    );
+    this.listPopover.style.left = `${left}px`;
+    // Show it first so offsetHeight is measurable, then choose below/above the
+    // cell: a bottom-row dropdown would otherwise spill past the viewport with
+    // its lower options clipped and unclickable.
+    this.listPopover.style.display = 'block';
+    const popoverHeight = this.listPopover.offsetHeight;
+    const belowTop = viewport.top + cellRect.top + cellRect.height + 2;
+    const viewportBottom = viewport.top + viewport.height;
+    let top = belowTop;
+    if (belowTop + popoverHeight > viewportBottom) {
+      const aboveTop = viewport.top + cellRect.top - popoverHeight - 2;
+      top =
+        aboveTop >= viewport.top
+          ? aboveTop
+          : Math.max(viewport.top + 2, viewportBottom - popoverHeight - 4);
+    }
+    this.listPopover.style.top = `${top}px`;
+  }
+
+  /**
+   * `repositionCellPopovers` re-anchors an open dropdown or date picker to
+   * its cell after the grid moved under it without a scroll (a zoom).
+   */
+  private repositionCellPopovers(): void {
+    if (this.listPopoverState) {
+      this.placeListPopover(this.listPopoverState.ref);
+    }
+    if (this.datePopoverState) {
+      this.placeDatePopover(this.datePopoverState.ref);
+    }
   }
 
   /**
@@ -2288,28 +2368,7 @@ export class Worksheet {
       month: base.getMonth(),
     };
     this.renderDatePopover();
-
-    const cellRect = this.getCellRect(ref);
-    const viewport = this.viewport;
-    this.datePopover.style.display = 'block';
-    const width = this.datePopover.offsetWidth;
-    const height = this.datePopover.offsetHeight;
-    const left = Math.min(
-      viewport.left + cellRect.left,
-      viewport.left + Math.max(0, viewport.width - width - 4),
-    );
-    const belowTop = viewport.top + cellRect.top + cellRect.height + 2;
-    const viewportBottom = viewport.top + viewport.height;
-    let top = belowTop;
-    if (belowTop + height > viewportBottom) {
-      const aboveTop = viewport.top + cellRect.top - height - 2;
-      top =
-        aboveTop >= viewport.top
-          ? aboveTop
-          : Math.max(viewport.top + 2, viewportBottom - height - 4);
-    }
-    this.datePopover.style.left = `${left}px`;
-    this.datePopover.style.top = `${top}px`;
+    this.placeDatePopover(ref);
 
     this.datePopoverKeyboardUnsub?.();
     const onKeyDown = (event: KeyboardEvent) => {
@@ -2453,6 +2512,34 @@ export class Worksheet {
     this.hideDatePopover();
     await this.sheet.setData(ref, iso);
     this.render();
+  }
+
+  /**
+   * `placeDatePopover` anchors the open calendar picker under `ref`'s cell,
+   * flipping above it when the bottom would overflow.
+   */
+  private placeDatePopover(ref: Ref): void {
+    const cellRect = this.getCellRect(ref);
+    const viewport = this.viewport;
+    this.datePopover.style.display = 'block';
+    const width = this.datePopover.offsetWidth;
+    const height = this.datePopover.offsetHeight;
+    const left = Math.min(
+      viewport.left + cellRect.left,
+      viewport.left + Math.max(0, viewport.width - width - 4),
+    );
+    const belowTop = viewport.top + cellRect.top + cellRect.height + 2;
+    const viewportBottom = viewport.top + viewport.height;
+    let top = belowTop;
+    if (belowTop + height > viewportBottom) {
+      const aboveTop = viewport.top + cellRect.top - height - 2;
+      top =
+        aboveTop >= viewport.top
+          ? aboveTop
+          : Math.max(viewport.top + 2, viewportBottom - height - 4);
+    }
+    this.datePopover.style.left = `${left}px`;
+    this.datePopover.style.top = `${top}px`;
   }
 
   /**
@@ -6767,8 +6854,9 @@ export class Worksheet {
   } {
     const rect = this.getCellInputRect(ref);
     const viewport = this.viewport;
-    const gridLeft = RowHeaderWidth;
-    const gridTop = DefaultCellHeight;
+    // The headers are sheet px; `rect` and the viewport are screen px.
+    const gridLeft = RowHeaderWidth * this.zoom;
+    const gridTop = DefaultCellHeight * this.zoom;
     const gridRight = viewport.width;
     const gridBottom = viewport.height;
 
@@ -6998,16 +7086,9 @@ export class Worksheet {
       this.updateFreezeState();
     }
 
-    const gridSize = this.gridSize;
     const freeze = this.freezeState;
 
-    // Scroll container represents only unfrozen content, but we must add
-    // the frozen pixel size back so the user can scroll far enough to reveal
-    // the last rows/columns that would otherwise be hidden behind the frozen area.
-    this.gridContainer.updateDummySize(
-      (gridSize.width + RowHeaderWidth) * this.zoom,
-      (gridSize.height + DefaultCellHeight) * this.zoom,
-    );
+    this.syncScrollExtent();
 
     const viewport = this.viewport;
     const scroll = this.scroll;
@@ -7425,6 +7506,23 @@ export class Worksheet {
     if (!sheet) return false;
 
     return this.colDim.setHidden(sheet.getHiddenColumns());
+  }
+
+  /**
+   * `syncScrollExtent` sizes the scroll area for the current grid, viewport
+   * and zoom. The scroll container represents only unfrozen content, but the
+   * frozen pixel size is added back so the user can scroll far enough to
+   * reveal the last rows/columns that would otherwise be hidden behind the
+   * frozen area.
+   */
+  private syncScrollExtent(): void {
+    if (!this.sheet) return;
+    const gridSize = this.gridSize;
+    const port = this.viewport;
+    this.gridContainer.updateDummySize(
+      scrollExtent(gridSize.width + RowHeaderWidth, port.width, this.zoom),
+      scrollExtent(gridSize.height + DefaultCellHeight, port.height, this.zoom),
+    );
   }
 
   private get gridSize(): Size {

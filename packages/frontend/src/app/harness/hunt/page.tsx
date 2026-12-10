@@ -68,6 +68,14 @@ const BoardToolDockLazy = lazyWithRetry(() =>
 import type { BoardGridKind } from "@/app/board/board-grid";
 import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
 import { FIT_ZOOM } from "@/app/shared/zoom/zoom-ladder";
+import { attachWheelZoom } from "@/app/shared/zoom/use-wheel-zoom";
+import { useZoomShortcuts } from "@/app/shared/zoom/use-zoom-shortcuts";
+import { ZoomToast } from "@/app/shared/zoom/zoom-toast";
+import {
+  bindSheetZoom,
+  createSheetZoomController,
+  zoomSheetBy,
+} from "@/app/spreadsheet/sheet-zoom";
 import type { YorkieBoardRoot } from "@/types/board-document";
 
 import { BOARD_SEED_FRAMES } from "./board-seed";
@@ -421,6 +429,10 @@ export default function HuntHarnessPage() {
   // the slides' by resizing the pinned host.
   const [boardZoom, setBoardZoom] = useState<ZoomController | null>(null);
   const [slidesZoom, setSlidesZoom] = useState<ZoomController | null>(null);
+  // The sheet's is bound as `SheetView` binds it: the engine follows the controller, and
+  // ctrl+wheel zooms about the cursor and reports back.
+  const [sheetZoom, setSheetZoom] = useState<ZoomController | null>(null);
+  useZoomShortcuts(sheetZoom);
   // REAL STATE, NOT NO-OPS. `BoardToolbarProps` requires these and says why: the grid dropdown
   // is fully controlled, so "a consumer that omitted these would render a menu that shows a
   // selected mode and silently ignores every click". That is exactly the shape that produced a
@@ -449,6 +461,7 @@ export default function HuntHarnessPage() {
     let boardEditor: SlidesEditor | undefined;
     let uninstallBoardWheel: (() => void) | null = null;
     let uninstallSlidesZoom: (() => void) | null = null;
+    let uninstallSheetZoom: (() => void) | null = null;
 
     /**
      * This mount's OWN container, not the shared host.
@@ -499,6 +512,8 @@ export default function HuntHarnessPage() {
       uninstallBoardWheel = null;
       uninstallSlidesZoom?.();
       uninstallSlidesZoom = null;
+      uninstallSheetZoom?.();
+      uninstallSheetZoom = null;
       boardEditor?.detach();
       boardEditor = undefined;
       container.remove();
@@ -763,7 +778,19 @@ export default function HuntHarnessPage() {
           // has already run `disposeMounted()`, and StrictMode's
           // mount/unmount/remount makes that the normal dev path.
           if (disposed) return disposeMounted();
+          const engine = spreadsheet;
+          const zoom = createSheetZoomController();
+          const unbindZoom = bindSheetZoom(engine, zoom);
+          container.setAttribute("data-zoom-surface", "");
+          const detachWheel = attachWheelZoom(container, (factor, anchor) =>
+            zoomSheetBy(engine, zoom, factor, "wheel", anchor),
+          );
+          uninstallSheetZoom = () => {
+            unbindZoom();
+            detachWheel();
+          };
           setSheet(spreadsheet);
+          setSheetZoom(zoom);
         }
         if (disposed) return disposeMounted();
         // Ready is set LAST, after the surface is mounted and registered. The driver
@@ -789,6 +816,7 @@ export default function HuntHarnessPage() {
       setBoardStore(null);
       setBoardZoom(null);
       setSlidesZoom(null);
+      setSheetZoom(null);
       controller.dispose();
       // Removes only THIS mount's container; a later mount's container is a sibling
       // this closure never sees, so teardown cannot reach across into it.
@@ -834,7 +862,7 @@ export default function HuntHarnessPage() {
       */}
       {surface === "sheet" && (
         <div className="border-b bg-background" data-testid="hunt-harness-toolbar">
-          <FormattingToolbar spreadsheet={sheet ?? undefined} />
+          <FormattingToolbar spreadsheet={sheet ?? undefined} zoomController={sheetZoom} />
         </div>
       )}
 
@@ -902,6 +930,7 @@ export default function HuntHarnessPage() {
             <BoardToolDockLazy editor={board} />
           </Suspense>
         )}
+        {surface === "sheet" && <ZoomToast controller={sheetZoom} />}
       </section>
     </main>
   );

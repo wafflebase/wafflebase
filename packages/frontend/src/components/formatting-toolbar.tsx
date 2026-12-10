@@ -46,6 +46,8 @@ import { BG_COLORS, TEXT_COLORS } from "@/components/formatting-colors";
 import { ColorPickerGrid } from "@/components/color-picker-grid";
 import { ColorSwatchButton } from "@/components/color-swatch-button";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { ZoomControl } from "@/app/shared/zoom/zoom-control";
+import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
 import {
   IconBold,
   IconItalic,
@@ -183,6 +185,8 @@ interface FormattingToolbarProps {
   onTogglePaintFormat?: () => void;
   paintFormatActive?: boolean;
   isPivotTab?: boolean;
+  /** The sheet's zoom; the view zone shows its dropdown when given. */
+  zoomController?: ZoomController | null;
 }
 
 /**
@@ -197,6 +201,7 @@ export function FormattingToolbar({
   onTogglePaintFormat,
   paintFormatActive = false,
   isPivotTab = false,
+  zoomController,
 }: FormattingToolbarProps) {
   const imageInputRef = useRef<HTMLInputElement>(null);
   const isMobile = useIsMobile();
@@ -406,6 +411,16 @@ export function FormattingToolbar({
           {paintFormatActive ? "Cancel paint format" : "Paint format"}
         </TooltipContent>
       </Tooltip>
+
+      {/* View zone: how the grid is shown, ahead of what it holds. Shown on
+          a phone too, where a pinch is otherwise the only way to read or
+          reset the level. */}
+      {zoomController && (
+        <>
+          <ToolbarSeparator />
+          <ZoomControl controller={zoomController} />
+        </>
+      )}
 
       <ToolbarSeparator />
 

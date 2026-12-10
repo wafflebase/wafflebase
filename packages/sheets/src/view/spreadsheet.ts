@@ -17,6 +17,7 @@ import { Store, UndoSelection } from '../store/store';
 import { MemStore } from '../store/memory';
 import { defaultAlign } from '../model/worksheet/input';
 import { LinkCardAttribute, LinkHoverInfo, Worksheet } from './worksheet';
+import { ZoomAnchor } from './zoom';
 
 export type { LinkHoverInfo };
 export { LinkCardAttribute };
@@ -190,10 +191,21 @@ export class Spreadsheet {
   }
 
   /**
-   * `setZoom` sets the zoom level (0.5–2.0) and re-renders.
+   * `setZoom` sets the zoom level (0.5–2.0) and re-renders. With an
+   * `anchor` in client px the cell under it stays in place; without one the
+   * top-left cell does.
    */
-  public setZoom(level: number): void {
-    this.worksheet.setZoom(level);
+  public setZoom(level: number, anchor?: ZoomAnchor): void {
+    this.worksheet.setZoom(level, anchor);
+  }
+
+  /**
+   * `onZoomChange` registers a callback for every zoom change, so React
+   * layers over the grid (charts, popovers, the zoom control) can follow it.
+   * Returns an unsubscribe function.
+   */
+  public onZoomChange(callback: (zoom: number) => void): () => void {
+    return this.worksheet.onZoomChange(callback);
   }
 
   /**

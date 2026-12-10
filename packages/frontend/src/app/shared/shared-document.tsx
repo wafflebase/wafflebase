@@ -206,8 +206,11 @@ const MotionPanel = lazyWithRetry(() =>
 
 function SharedDocumentLayout({
   resolved,
+  token,
 }: {
   resolved: ResolvedShareLink;
+  /** Keys this viewer's remembered zoom; a share link has no document id. */
+  token?: string;
 }) {
   const readOnly = resolved.role === "viewer";
   const { doc } = useDocument<SpreadsheetDocument, UserPresenceType>();
@@ -339,6 +342,7 @@ function SharedDocumentLayout({
                 peerJumpTarget={peerJumpTarget}
                 undoJumpTarget={undoJumpTarget}
                 onUndoJump={handleUndoJump}
+                zoomId={token}
               />
             )}
           </Suspense>
@@ -1124,7 +1128,7 @@ function SharedDocumentBody({
           initialPresence={presence}
           enableDevtools={import.meta.env.DEV}
         >
-          <SharedDocumentLayout resolved={resolved} />
+          <SharedDocumentLayout resolved={resolved} token={token} />
         </CollabDocumentProvider>
       )}
     </YorkieProvider>

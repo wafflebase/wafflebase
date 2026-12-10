@@ -19,3 +19,12 @@
   `set()` early-returns on an unchanged value, so every write path (menu,
   step, reset) has to go through the binding's intent function, not just
   `set`.
+- Know which space a scroll offset lives in before scaling anything by
+  zoom. The sheet keeps scroll in unzoomed px, so sizing the scroll area
+  as `content × zoom` was wrong at every zoom but 100%. For an anchored
+  zoom, resize the scroll area before writing the new scroll, or the old
+  range clamps it.
+- When a gesture must carry an anchor the controller cannot, apply it to
+  the engine first and report the result with its source; the bound
+  subscription then sees no change. Reporting first loses the anchor, and
+  echoing engine changes back as `program` hides the readout.
