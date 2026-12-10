@@ -437,7 +437,10 @@ without touching the state machine — each drops into an existing zone:
    200 % plus `⌘+` / `⌘−`. View-level only: a `ZoomController`
    (`get/set/subscribe`) owned by `slides-view.tsx`; `refitCanvas`
    multiplies fit size by `userZoom`, clamped by `MAX_HOST_W`. Session-only,
-   resets to Fit on reload. The editor stays zoom-unaware.
+   resets to Fit on reload. The editor stays zoom-unaware. *Superseded by
+   [document-zoom.md](../document-zoom.md): the controller and dropdown
+   now live in the shared zoom kit, the presets follow its ladder, and
+   zoom is remembered per viewer.*
 3. **Layout split-button** — right of `+ Slide ▾`. Reuses `showLayoutPicker`
    + `store.applyLayout` to change the *current* slide's layout from the
    toolbar (previously right-click only). See

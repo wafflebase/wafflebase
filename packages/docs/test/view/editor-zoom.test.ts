@@ -74,10 +74,12 @@ describe('editor zoom', () => {
     document.body.innerHTML = '';
   });
 
-  function setup(): { editor: EditorAPI; container: HTMLElement; body: Block } {
+  function setup(
+    blocks: Block[] = [para('body text')],
+  ): { editor: EditorAPI; container: HTMLElement; body: Block } {
     const store = new MemDocStore();
-    const body = para('body text');
-    store.setDocument({ blocks: [body] });
+    const body = blocks[0];
+    store.setDocument({ blocks });
     const container = document.createElement('div');
     document.body.appendChild(container);
     const editor = initialize(container, store);
@@ -184,5 +186,65 @@ describe('editor zoom', () => {
     editor.setZoom(0);
     editor.setZoom(Number.NaN);
     expect(editor.getZoom()).toBe(2);
+  });
+
+  // At 200% a Letter page (1632px) is wider than the 1000px viewport, so
+  // a caret or match near the right of a long line sits past the right
+  // edge until the editor scrolls sideways to it.
+  const LONG = 'x'.repeat(100);
+
+  // jsdom pins every box at (0, 0), so the canvas rect never moves with
+  // the scroll the way a real one does: `getCursorScreenRect` answers in
+  // canvas content px here, and the visible position is that less the
+  // container's scroll.
+  const visibleCaret = (editor: EditorAPI, container: HTMLElement) => {
+    const r = editor.getCursorScreenRect()!;
+    return { x: r.x - container.scrollLeft, y: r.y };
+  };
+
+  test('keeps the caret in view sideways as an edit moves it', () => {
+    const { editor, container, body } = setup([para(LONG)]);
+    editor.setZoom(2);
+    container.scrollLeft = 0;
+    editor._setSelectionForTest({
+      anchor: { blockId: body.id, offset: 95 },
+      focus: { blockId: body.id, offset: 95 },
+    });
+    editor.insertLink('y');
+    expect(container.scrollLeft).toBeGreaterThan(0);
+    // Followed to the 20px margin inside the right edge.
+    expect(visibleCaret(editor, container).x).toBeCloseTo(1000 - 20, 0);
+  });
+
+  test('brings an off-screen find match in sideways', () => {
+    const { editor, container, body } = setup([para(LONG)]);
+    editor.setZoom(2);
+    container.scrollLeft = 0;
+    editor.setSearchMatches([{ blockId: body.id, startOffset: 95, endOffset: 98 }], 0);
+    expect(container.scrollLeft).toBeGreaterThan(0);
+    // The match lands a third of the way in, not flush against an edge.
+    editor._setSelectionForTest({
+      anchor: { blockId: body.id, offset: 95 },
+      focus: { blockId: body.id, offset: 95 },
+    });
+    expect(visibleCaret(editor, container).x).toBeCloseTo(1000 / 3, 0);
+  });
+
+  // The find scroll measures the viewport as the canvas paint() sized,
+  // rulers excluded, so a match lands a third of the way down the canvas
+  // at any zoom: the 800px box less the 20px ruler is 780px. (The caret's
+  // y is canvas-relative here; jsdom pins the canvas at the top.)
+  test('scrolls a match below the fold to a third of the canvas height', () => {
+    const blocks = Array.from({ length: 120 }, (_, i) => para(`line ${i}`));
+    const { editor, container } = setup(blocks);
+    container.scrollTop = 0;
+    const target = blocks[100];
+    editor.setSearchMatches([{ blockId: target.id, startOffset: 0, endOffset: 4 }], 0);
+    expect(container.scrollTop).toBeGreaterThan(0);
+    editor._setSelectionForTest({
+      anchor: { blockId: target.id, offset: 0 },
+      focus: { blockId: target.id, offset: 0 },
+    });
+    expect(visibleCaret(editor, container).y).toBeCloseTo(780 / 3, 0);
   });
 });

@@ -65,6 +65,11 @@ export function clampZoom(value: number, range: ZoomRange): number; // FIT_ZOOM 
 export function stepZoom(current: number, dir: 1 | -1, range: ZoomRange): number;
 ```
 
+Slides narrows its range by device (`slidesZoomRange`): a phone's floor
+drops to 10%, since its Fit is about 20%, and a touch host caps the ceiling
+at iOS's 16.7-megapixel canvas budget (about 82% on a 3× phone, 123% on a
+2× tablet), because the slide canvas is backed at device pixels.
+
 `stepZoom` moves to the next rung strictly past `current` (epsilon 1e-6), so
 a wheel-zoomed 137% steps to 150% / 125%. It clamps at the range ends. The
 caller passes the *effective* scale when the controller is at Fit.
