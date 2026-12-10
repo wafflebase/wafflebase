@@ -7,10 +7,10 @@ import {
   PANEL_DOCK_MEDIA_QUERY,
   PANEL_DOCK_MIN_WIDTH,
   PHONE_MEDIA_QUERY,
-} from "./breakpoints";
+} from "@/lib/breakpoints";
 
 function readIndexCss(): string {
-  return readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../index.css"), "utf8");
+  return readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../src/index.css"), "utf8");
 }
 
 describe("phone/desktop breakpoint", () => {

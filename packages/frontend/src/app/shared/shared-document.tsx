@@ -76,8 +76,8 @@ import {
   type ZoomController,
 } from "@/app/slides/zoom-controller";
 import {
-  createSlidesMemory,
   SlidesMemoryContext,
+  useSlidesMemory,
 } from "@/app/slides/slides-view-memory";
 import { CollabDocumentProvider } from "@/components/collab-document-provider";
 import {
@@ -489,8 +489,10 @@ function SharedSlidesLayout({ resolved }: { resolved: ResolvedShareLink }) {
   // to `mode="edit"`. Without this branch a viewer on a phone got the
   // cramped desktop `SlidesView` layout.
   // Crossing the breakpoint remounts the editor; the outgoing view saves
-  // its slide + selection here and the incoming one reopens on them.
-  const [viewMemory] = useState(createSlidesMemory);
+  // its slide + selection here and the incoming one reopens on them. It
+  // also carries the role, so a downgrade that lands in the same render as
+  // the swap still drops (not commits) the outgoing view's open text edit.
+  const viewMemory = useSlidesMemory(readOnly);
 
   return (
     <SlidesMemoryContext.Provider value={viewMemory}>

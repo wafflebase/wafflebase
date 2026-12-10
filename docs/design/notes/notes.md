@@ -315,11 +315,17 @@ are frontend-only — the `@wafflebase/notes` engine has no viewport branch.
   equivalent.
 - **No Split.** `both` is a fixed 50/50 pane layout
   (`packages/notes/src/view/editor.ts`), so it is two ~187px panes on a
-  375px screen. The toolbar does not offer the mode, and `notes-detail` demotes a
-  stored `both` to `edit` for the render only — never written back, so the
-  per-user desktop preference survives and a wider window gets split again.
-  A mode picked *on* a phone is session-local for the same reason: persisting
-  it would destroy a stored `both` the phone could not have offered.
+  375px screen. See the next paragraph: Split has its own, wider line.
+
+Split follows the 768px `dock` breakpoint (`PANEL_DOCK_MIN_WIDTH`,
+`usePanelsDocked`), not the 640px one: from 640 to 767px the 256px sidebar
+leaves Split two ~200px panes. So at, say, 700px the toolbar keeps its
+desktop row with separate Editor and Preview toggles but no Split. Below
+768px `notes-detail` demotes a stored `both` to `edit` for the render only,
+and is never written back, so the per-user desktop preference survives and
+a window at 768px or wider gets Split again. A mode picked below 768px is
+session-local for the same reason: persisting it would destroy a stored
+`both` that the narrow window could not have offered.
 
 `SharedNotesLayout` gets the same demotion. It used to be the exception, and
 the reason was real: that route mounted no toolbar, so the split was the only

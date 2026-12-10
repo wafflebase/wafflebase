@@ -41,14 +41,13 @@ import { mapPresenceToPeerView } from "./peer-view";
 import { FIT_ZOOM, type ZoomController } from "./zoom-controller";
 import { needsForcedRepaintAfterRefit } from "./refit-repaint";
 import { useGoogleFontsLink } from "@/components/text-formatting/font-catalog";
-import type { SlidesAnchor } from "@/components/chat/document-link";
-import { useAnchorParam } from "@/components/chat/use-anchor-param";
 import { useSendToChat } from "@/components/chat/use-send-to-chat";
 import { sendToChatMenuItems } from "./send-to-chat-items";
 import {
   restoreEditorView,
   saveEditorView,
   SlidesMemoryContext,
+  useSlidesAnchor,
 } from "./slides-view-memory";
 
 export type { SlidesEditor } from "@wafflebase/slides";
@@ -260,13 +259,13 @@ export function SlidesView({
   const [liveEditor, setLiveEditor] = useState<SlidesEditor | null>(null);
   // A document card's `?at=`: select that slide. One deleted since the link
   // was sent leaves the deck where it opened.
-  useAnchorParam<SlidesAnchor>("slides", !loading && liveEditor !== null, (anchor) => {
+  useSlidesAnchor(!loading && liveEditor !== null, (slideId) => {
     const store = storeRef.current;
     if (!liveEditor || !store) return false;
-    if (!store.read().slides.some((slide) => slide.id === anchor.slideId)) {
+    if (!store.read().slides.some((slide) => slide.id === slideId)) {
       return false;
     }
-    liveEditor.setCurrentSlide(anchor.slideId);
+    liveEditor.setCurrentSlide(slideId);
     return true;
   });
 

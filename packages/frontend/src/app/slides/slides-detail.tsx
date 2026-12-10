@@ -56,9 +56,9 @@ import {
 } from "@/components/ui/sheet";
 import type { YorkieSlidesStore } from "./yorkie-slides-store";
 import {
-  createSlidesMemory,
   SlidesMemoryContext,
   useRestoreRemount,
+  useSlidesMemory,
 } from "./slides-view-memory";
 import {
   createZoomController,
@@ -150,7 +150,7 @@ function resolveStartSlideId(
  */
 function SlidesLayout({ documentId }: { documentId: string }) {
   const isMobile = useIsMobile();
-  const [viewMemory] = useState(createSlidesMemory);
+  const viewMemory = useSlidesMemory();
   const navigate = useNavigate();
 
   const {

@@ -730,29 +730,38 @@ export class Worksheet {
     if (this.mobileModeTarget === null) return;
     if (this.isMobileMode(this.mobileModeTarget)) return;
 
+    // A viewport change must not pull focus off a control outside the sheet
+    // (the FindBar query, say): note who owned it before the edit commits.
+    const active = document.activeElement;
+    const focusElsewhere =
+      !!active && active !== document.body && !this.container.contains(active);
+
     if (this.sheet) {
       await this.finishEditing();
       this.focusGrid();
     }
 
+    // A later call may have asked for the mode we started in, so the flags
+    // can already match; the input `focusGrid` hid still needs re-priming.
     const mobile = this.mobileModeTarget;
-    if (this.isMobileMode(mobile)) return;
-    this.hideAutofillHandle = mobile;
-    this.showMobileHandles = mobile;
-    if (this.hideFormulaBar !== mobile) {
-      this.hideFormulaBar = mobile;
-      const bar = this.formulaBar.getContainer();
-      if (mobile) {
-        bar.remove();
-      } else {
-        this.container.insertBefore(bar, this.gridContainer.getContainer());
+    if (!this.isMobileMode(mobile)) {
+      this.hideAutofillHandle = mobile;
+      this.showMobileHandles = mobile;
+      if (this.hideFormulaBar !== mobile) {
+        this.hideFormulaBar = mobile;
+        const bar = this.formulaBar.getContainer();
+        if (mobile) {
+          bar.remove();
+        } else {
+          this.container.insertBefore(bar, this.gridContainer.getContainer());
+        }
+        this.gridContainer.setFormulaBarHidden(mobile);
       }
-      this.gridContainer.setFormulaBarHidden(mobile);
     }
 
     if (!this.sheet) return;
     this.render();
-    this.primeCellInputForSelection();
+    this.primeCellInputForSelection(focusElsewhere);
   }
 
   /**
@@ -6865,7 +6874,12 @@ export class Worksheet {
     this.updateAutocompletePositionForActiveInput();
   }
 
-  private primeCellInputForSelection(): void {
+  /**
+   * `primeCellInputForSelection` parks the hidden cell input on the active
+   * cell so typing starts an edit. It takes focus on desktop unless
+   * `preventFocus` is set; a phone never focuses it (that raises the keyboard).
+   */
+  private primeCellInputForSelection(preventFocus = false): void {
     if (this.readOnly || !this.sheet || this.sheet.isPivotSheet()) {
       return;
     }
@@ -6886,7 +6900,7 @@ export class Worksheet {
       layout.height,
       layout.maxWidth,
       layout.maxHeight,
-      !!this.mobileEditCallback || this.showMobileHandles,
+      preventFocus || !!this.mobileEditCallback || this.showMobileHandles,
     );
     this.cellInput.setCellPositionHint(undefined);
   }

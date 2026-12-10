@@ -88,13 +88,25 @@ vi.mock('@wafflebase/slides', async (importOriginal) => {
           state.log.push('commit');
           state.textEditing = false;
         },
+        cancelTextEditing: () => {
+          if (!state.textEditing) return;
+          state.log.push('cancel');
+          state.textEditing = false;
+        },
         onSelectionChange: off,
         onCurrentSlideChange: (cb: () => void) => {
           slideListeners.add(cb);
           return () => slideListeners.delete(cb);
         },
         onCellSelectionChange: off,
+        // Like the real editor: detach() flushes a still-open text box
+        // into the store (the docs text box commits on detach while
+        // focused), so only a cancel keeps an edit out of it.
         detach: () => {
+          if (state.textEditing) {
+            state.log.push('flush');
+            state.textEditing = false;
+          }
           state.log.push('detach');
         },
       };
@@ -109,15 +121,17 @@ vi.mock('@wafflebase/slides', async (importOriginal) => {
   };
 });
 
-import { MobileSlidesView } from './mobile-slides-view';
-import { SlidesView } from './slides-view';
+import { encodeAnchor } from '@/components/chat/document-link';
+import { MobileSlidesView } from '@/app/slides/mobile-slides-view';
+import { SlidesView } from '@/app/slides/slides-view';
 import {
   createSlidesMemory,
   SlidesMemoryContext,
   useRestoreRemount,
+  useSlidesMemory,
   type SlidesMemory,
-} from './slides-view-memory';
-import { ensureSlidesRoot, YorkieSlidesStore } from './yorkie-slides-store';
+} from '@/app/slides/slides-view-memory';
+import { ensureSlidesRoot, YorkieSlidesStore } from '@/app/slides/yorkie-slides-store';
 
 let slideIds: string[];
 let elementOnThird: string;
@@ -274,7 +288,7 @@ describe('slides layout swap across the phone breakpoint', () => {
     act(() => restore());
 
     await waitFor(() => expect(editors).toHaveLength(2));
-    expect(editors[0].log).toEqual(['detach']);
+    expect(editors[0].log).toEqual(['cancel', 'detach']);
     // The remembered slide still carries over the restore.
     expect(editors[1].current).toBe(slideIds[2]);
     expect(memory.discardTextEdit).toBe(false);
@@ -301,7 +315,7 @@ describe('slides layout swap across the phone breakpoint', () => {
     rerender(<Shell memory={memory} isMobile={!isMobile} />);
 
     await waitFor(() => expect(editors).toHaveLength(2));
-    expect(editors[0].log).toEqual(['detach']);
+    expect(editors[0].log).toEqual(['flush', 'detach']);
     // The slide is still remembered past the failed commit.
     expect(editors[1].current).toBe(slideIds[1]);
     expect(error).toHaveBeenCalled();
@@ -317,7 +331,7 @@ describe('slides layout swap across the phone breakpoint', () => {
     rerender(<Shell memory={memory} isMobile={false} readOnly />);
 
     await waitFor(() => expect(editors).toHaveLength(2));
-    expect(editors[0].log).toEqual(['detach']);
+    expect(editors[0].log).toEqual(['cancel', 'detach']);
   });
 
   it('does not commit an open text edit when a share link downgrades the phone editor to view', async () => {
@@ -331,6 +345,117 @@ describe('slides layout swap across the phone breakpoint', () => {
     rerender(<Shell memory={memory} isMobile mobileMode="view" />);
 
     await waitFor(() => expect(editors[0].log).toContain('detach'));
-    expect(editors[0].log).toEqual(['detach']);
+    expect(editors[0].log).toEqual(['cancel', 'detach']);
+  });
+
+  it('does not commit an open text edit when the downgrade lands in the same render as the swap', async () => {
+    // Mirrors `SharedSlidesLayout`: the role flows into the shell's memory,
+    // and the outgoing desktop view is unmounted without re-rendering, so
+    // its own read-only ref still says writable.
+    function SharedShell({ isMobile, readOnly }: { isMobile: boolean; readOnly: boolean }) {
+      const memory = useSlidesMemory(readOnly);
+      return (
+        <MemoryRouter>
+          <SlidesMemoryContext.Provider value={memory}>
+            {isMobile ? (
+              <MobileSlidesView mode={readOnly ? 'view' : 'edit'} />
+            ) : (
+              <SlidesView readOnly={readOnly} />
+            )}
+          </SlidesMemoryContext.Provider>
+        </MemoryRouter>
+      );
+    }
+    const { rerender } = render(<SharedShell isMobile={false} readOnly={false} />);
+    await waitFor(() => expect(editors).toHaveLength(1));
+    editors[0].textEditing = true;
+
+    rerender(<SharedShell isMobile readOnly />);
+
+    await waitFor(() => expect(editors[0].log).toContain('detach'));
+    expect(editors[0].log).toEqual(['cancel', 'detach']);
+  });
+
+  describe('a history restore racing a layout swap', () => {
+    let restore = () => {};
+    function Desktop() {
+      const [token, remount] = useRestoreRemount();
+      restore = remount;
+      return <SlidesView key={token} readOnly={false} />;
+    }
+    function RestoreShell({ memory, isMobile }: { memory: SlidesMemory; isMobile: boolean }) {
+      return (
+        <MemoryRouter>
+          <SlidesMemoryContext.Provider value={memory}>
+            {isMobile ? <MobileSlidesView mode="edit" /> : <Desktop />}
+          </SlidesMemoryContext.Provider>
+        </MemoryRouter>
+      );
+    }
+
+    it('does not drop the phone editor\'s edit when the restore completes after a fold', async () => {
+      const memory = createSlidesMemory();
+      const { rerender } = render(<RestoreShell memory={memory} isMobile={false} />);
+      await waitFor(() => expect(editors).toHaveLength(1));
+      const lateRestore = restore;
+
+      rerender(<RestoreShell memory={memory} isMobile />);
+      await waitFor(() => expect(editors).toHaveLength(2));
+      act(() => lateRestore());
+      editors[1].textEditing = true;
+      rerender(<RestoreShell memory={memory} isMobile={false} />);
+
+      await waitFor(() => expect(editors[1].log).toContain('detach'));
+      expect(editors[1].log).toEqual(['commit', 'detach']);
+    });
+
+    it('drops the edit once when the restore and the fold share a render', async () => {
+      const memory = createSlidesMemory();
+      const { rerender } = render(<RestoreShell memory={memory} isMobile={false} />);
+      await waitFor(() => expect(editors).toHaveLength(1));
+      editors[0].textEditing = true;
+
+      act(() => {
+        restore();
+        rerender(<RestoreShell memory={memory} isMobile />);
+      });
+
+      await waitFor(() => expect(editors).toHaveLength(2));
+      expect(editors[0].log).toEqual(['cancel', 'detach']);
+      editors[1].textEditing = true;
+      rerender(<RestoreShell memory={memory} isMobile={false} />);
+
+      await waitFor(() => expect(editors[1].log).toContain('detach'));
+      expect(editors[1].log).toEqual(['commit', 'detach']);
+    });
+  });
+
+  it('keeps the slide moved to after a ?at= anchor across a swap', async () => {
+    const memory = createSlidesMemory();
+    const url = `/p/d1?at=${encodeAnchor({ slideId: slideIds[1], label: 'Slide 2' })}`;
+    function AnchorShell({ isMobile }: { isMobile: boolean }) {
+      return (
+        <MemoryRouter initialEntries={[url]}>
+          <SlidesMemoryContext.Provider value={memory}>
+            {isMobile ? <MobileSlidesView mode="edit" /> : <SlidesView readOnly={false} />}
+          </SlidesMemoryContext.Provider>
+        </MemoryRouter>
+      );
+    }
+    const { rerender } = render(<AnchorShell isMobile={false} />);
+    await waitFor(() => expect(editors[0]?.current).toBe(slideIds[1]));
+    // The user moves on to slide 3.
+    editors[0].current = slideIds[2];
+
+    rerender(<AnchorShell isMobile />);
+    await waitFor(() => expect(editors).toHaveLength(2));
+    await act(async () => {});
+    expect(editors[1].current).toBe(slideIds[2]);
+    await waitFor(() => expect(currentThumb()).toBe('Slide 3'));
+
+    rerender(<AnchorShell isMobile={false} />);
+    await waitFor(() => expect(editors).toHaveLength(3));
+    await act(async () => {});
+    expect(editors[2].current).toBe(slideIds[2]);
   });
 });

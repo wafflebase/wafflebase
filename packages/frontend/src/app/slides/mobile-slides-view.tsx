@@ -23,14 +23,13 @@ import { usePointerSwipe } from "@/hooks/use-pointer-swipe";
 import { TOUCH_HANDLE_TOLERANCE } from "@/hooks/use-coarse-pointer";
 import type { YorkieSlidesRoot } from "@/types/slides-document";
 import type { SlidesPresence } from "@/types/users";
-import type { SlidesAnchor } from "@/components/chat/document-link";
-import { useAnchorParam } from "@/components/chat/use-anchor-param";
 import { useSendToChat } from "@/components/chat/use-send-to-chat";
 import { sendToChatMenuItems } from "./send-to-chat-items";
 import {
   restoreEditorView,
   saveEditorView,
   SlidesMemoryContext,
+  useSlidesAnchor,
 } from "./slides-view-memory";
 import {
   YorkieSlidesStore,
@@ -224,15 +223,11 @@ export function MobileSlidesView({
 
   // A document card's `?at=`: show that slide. Declared after the effect
   // above so its pick of the first slide cannot override this one.
-  useAnchorParam<SlidesAnchor>(
-    "slides",
-    !loading && snapshot.slideIds.length > 0,
-    (anchor) => {
-      if (!snapshot.slideIds.includes(anchor.slideId)) return false;
-      setCurrentSlideId(anchor.slideId);
-      return true;
-    },
-  );
+  useSlidesAnchor(!loading && snapshot.slideIds.length > 0, (slideId) => {
+    if (!snapshot.slideIds.includes(slideId)) return false;
+    setCurrentSlideId(slideId);
+    return true;
+  });
 
   // "Send to chat" in the editor's long-press menu; read when the menu
   // opens, through a ref, like the desktop view.

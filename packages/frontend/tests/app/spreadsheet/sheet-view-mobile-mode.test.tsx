@@ -43,7 +43,7 @@ vi.mock('@wafflebase/sheets', async (importOriginal) => ({
 
 import { TooltipProvider } from '@/components/ui/tooltip';
 
-import { SheetView } from './sheet-view';
+import { SheetView } from '@/app/spreadsheet/sheet-view';
 
 const TAB_ID = 't1';
 

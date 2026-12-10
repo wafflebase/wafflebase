@@ -19,7 +19,7 @@ type MobileInternals = {
   finishEditing(): Promise<boolean>;
   focusGrid(): void;
   render(): void;
-  primeCellInputForSelection(): void;
+  primeCellInputForSelection(preventFocus?: boolean): void;
   cleanup(): void;
 };
 
@@ -128,6 +128,68 @@ describe('Worksheet mobile mode', () => {
     expect(w.showMobileHandles).toBe(true);
     expect(container.contains(w.formulaBar.getContainer())).toBe(false);
 
+    w.sheet = undefined;
+    w.cleanup();
+  });
+
+  it('re-primes the input when overlapping calls end on the start mode', async () => {
+    const ws = new Worksheet(container, 'light', false);
+    const w = internals(ws);
+    w.sheet = {};
+    let release!: () => void;
+    const finish = vi.spyOn(w, 'finishEditing').mockImplementation(
+      () => new Promise<boolean>((resolve) => (release = () => resolve(true))),
+    );
+    const focusGrid = vi.spyOn(w, 'focusGrid').mockImplementation(() => {});
+    vi.spyOn(w, 'render').mockImplementation(() => {});
+    const prime = vi
+      .spyOn(w, 'primeCellInputForSelection')
+      .mockImplementation(() => {});
+
+    // Desktop → phone → desktop while the first commit is pending.
+    const toPhone = ws.setMobileMode(true);
+    await vi.waitFor(() => expect(finish).toHaveBeenCalled());
+    const toDesktop = ws.setMobileMode(false);
+    release();
+    await Promise.all([toPhone, toDesktop]);
+
+    expect(w.hideFormulaBar).toBe(false);
+    expect(focusGrid).toHaveBeenCalledTimes(1);
+    // `focusGrid` hid the primed input; it must come back.
+    expect(prime).toHaveBeenCalledTimes(1);
+    expect(prime).toHaveBeenCalledWith(false);
+
+    w.sheet = undefined;
+    w.cleanup();
+  });
+
+  it('keeps focus on a control outside the sheet across a mode change', async () => {
+    const ws = new Worksheet(container, 'light', false, true, true, true);
+    const w = internals(ws);
+    w.sheet = {};
+    vi.spyOn(w, 'finishEditing').mockResolvedValue(true);
+    vi.spyOn(w, 'focusGrid').mockImplementation(() => {});
+    vi.spyOn(w, 'render').mockImplementation(() => {});
+    const prime = vi
+      .spyOn(w, 'primeCellInputForSelection')
+      .mockImplementation(() => {});
+
+    // A FindBar-like query field outside the sheet holds focus on unfold.
+    const query = document.createElement('input');
+    document.body.appendChild(query);
+    query.focus();
+    expect(document.activeElement).toBe(query);
+
+    await ws.setMobileMode(false);
+    expect(prime).toHaveBeenLastCalledWith(true);
+
+    // With nothing else focused, desktop takes focus so typing edits.
+    query.blur();
+    await ws.setMobileMode(true);
+    await ws.setMobileMode(false);
+    expect(prime).toHaveBeenLastCalledWith(false);
+
+    query.remove();
     w.sheet = undefined;
     w.cleanup();
   });

@@ -708,6 +708,33 @@ describe('SlidesEditor text-editing API', () => {
     expect(editor.getActiveTextEditor()).toBeNull();
   });
 
+  it('cancelTextEditing() exits without writing, even through the focused-box flush on detach', () => {
+    const { canvas, overlay, store } = makeFixture();
+    let elementId = '';
+    const slideId = store.read().slides[0].id;
+    store.batch(() => { elementId = store.addElement(slideId, { type: 'text', frame: { x: 100, y: 100, w: 400, h: 200, rotation: 0 }, data: { blocks: [paragraph('hello')] } }); });
+    const { mount } = makeMockMount();
+    // Like the real docs text box: detach() flushes onCommit while the
+    // textarea still holds focus.
+    const flushing = (opts: MountSlidesTextBoxOptions): SlidesTextBoxEditor => {
+      const tb = mount(opts);
+      const detach = tb.detach.bind(tb);
+      tb.detach = () => {
+        opts.onCommit([paragraph('typed')]);
+        detach();
+      };
+      return tb;
+    };
+    editor = initialize({ canvas, overlay, store, hostWidth: 1920, hostHeight: 1080, dpr: 1, mountTextBox: flushing });
+
+    editor.enterTextEditing(elementId);
+    editor.cancelTextEditing();
+
+    expect(editor.isTextEditing()).toBe(false);
+    const el = store.read().slides[0].elements.find((e) => e.id === elementId) as TextElement;
+    expect(el.data.blocks[0].inlines[0].text).toBe('hello');
+  });
+
   it('getActiveTextEditor() exposes the formatting surface of SlidesTextBoxEditor', () => {
     const { canvas, overlay, store } = makeFixture();
     const { elementId } = (() => {
