@@ -24,3 +24,4 @@
   not after the visual pass.
 - Round 1 (panel, 6 lenses): no blocking findings. Fixed 3 non-blocking (hash alias own-key lookup, iPad capture provenance in homepage.md, ios-app-store.md live status); deferred the rest (tab/ruled-list primitive extraction, capture-flag tests, android bucket wording, Shot data-URL fallback).
 - Round 2: 1 blocking (correctness: `Object.hasOwn` under the frontend's ES2020 lib) — fixed with `Object.prototype.hasOwnProperty.call` + a #constructor test. Also fixed: alias JSDoc placement, the chat frame now also opens at the conversation when a resize makes it pan, and the non-iOS phone note no longer says Android to every phone.
+- Round 3: no blocking findings; loop ended clean.
