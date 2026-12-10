@@ -60,13 +60,31 @@ Snapshot: `packages/frontend/.impeccable/critique/2026-12-10T18-07-54Z__src-app-
 
 ## Phase 2 — integrate
 
-- [ ] Merge lanes into `feat/document-zoom`, resolve conflicts
-- [ ] `pnpm verify:self` green
-- [ ] Visual baselines regenerated in Docker once
-- [ ] `/self-review`
-- [ ] Re-run `/impeccable critique`, record the score
+- [x] Merge lanes into `feat/document-zoom`, resolve conflicts (task files
+      and the hunt harness only)
+- [x] `pnpm verify:self` green (pre-push gate; chunk budget moved 305 → 307
+      with a measured reason after a manualChunks group proved eager)
+- [x] Visual baselines checked in Docker: all 220 matched, no regeneration
+      needed
+- [x] `/self-review`: three panel rounds (round 3 re-run after a usage-limit
+      infra failure); every blocking finding fixed with a test
+- [x] Re-run `/impeccable critique`: 19 → 24 / 40; F2, F3, F7, F12, F13,
+      F15 fixed after it (not re-scored)
 - [ ] One PR
 
 ## Review
 
-(filled at the end)
+- **Shape that worked:** pin the kit API in a design doc, build the kit
+  sequentially, then four lanes in worktrees each followed by a reviewer in
+  the same worktree. Conflicts at merge were confined to the task files and
+  the hunt harness, which every lane touched.
+- **What review caught that lanes did not:** iOS dual gesture streams, sheet
+  pointer hit tests outside the zoom path, share tokens in storage keys, a
+  PDF raster racing its own release, duplicated anchor math.
+- **What only screenshots caught:** the zoom trigger pushing Bold / Italic
+  off the phone toolbars.
+- **Left for follow-ups (P2/P3 from the re-critique):** board key path via
+  the kit (F4), one viewer control (F5), one readout placement (F6), shared
+  phone zoom menu (F8), doc Fit width = 100% (F9), result-grid control
+  (F10), Mod+0 / Shift+1 hints (F11), curated rungs (F16), window zoom
+  readout (F17), restore cue (F18), toolbar pinch (F19), typed % (F14).
