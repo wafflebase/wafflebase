@@ -17,6 +17,16 @@ describe('ShareTokenController', () => {
       expiresAt: '2027-01-10T00:00:00.000Z',
     }),
     revoke: jest.fn().mockResolvedValue(undefined),
+    revokeAll: jest.fn().mockResolvedValue(2),
+    list: jest.fn().mockResolvedValue([
+      {
+        deviceId: DEVICE,
+        prefix: 'wfs_abcd',
+        createdAt: new Date('2026-12-01T00:00:00.000Z'),
+        lastUsedAt: null,
+        expiresAt: new Date('2026-12-31T00:00:00.000Z'),
+      },
+    ]),
   };
 
   beforeAll(async () => {
@@ -96,6 +106,33 @@ describe('ShareTokenController', () => {
       .expect(204);
 
     expect(service.revoke).toHaveBeenCalledWith(7, DEVICE);
+  });
+
+  it('lists the caller’s live tokens', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/auth/share-tokens')
+      .expect(200);
+
+    expect(res.body).toEqual([
+      {
+        deviceId: DEVICE,
+        prefix: 'wfs_abcd',
+        createdAt: '2026-12-01T00:00:00.000Z',
+        lastUsedAt: null,
+        expiresAt: '2026-12-31T00:00:00.000Z',
+      },
+    ]);
+    expect(service.list).toHaveBeenCalledWith(7);
+  });
+
+  it('revokes every token of the caller', async () => {
+    const res = await request(app.getHttpServer())
+      .delete('/auth/share-tokens')
+      .expect(204);
+
+    expect(res.text).toBe('');
+    expect(service.revokeAll).toHaveBeenCalledWith(7);
+    expect(service.revoke).not.toHaveBeenCalled();
   });
 
   it('refuses to revoke a malformed device id', async () => {

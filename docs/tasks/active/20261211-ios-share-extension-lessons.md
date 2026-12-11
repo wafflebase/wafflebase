@@ -10,3 +10,10 @@
   rule), Change server not revoking. Disputed XSS-via-`mintToken`: the
   cookie-session endpoint and workspace API-key minting already give a page
   script the same capability.
+- Self-review round 2 (4 blocking; the XSS rebuttal was overturned in our
+  favor): gated the mint bridge to `isIosShell()`, minted on every
+  signed-in full page load (sign-in always ends in one, so a missed
+  sign-out or account switch cannot leave a stale item), and added
+  `GET`/`DELETE /auth/share-tokens` with row cleanup on mint.
+- Expose a credential-minting global only on the platform that calls it;
+  "nothing else calls it" is not a gate.

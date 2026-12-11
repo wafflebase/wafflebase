@@ -10,6 +10,8 @@ function createMockPrisma() {
   const prisma = {
     shareToken: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn().mockResolvedValue({}),
       findUnique: jest.fn().mockResolvedValue(null),
       update: jest.fn().mockResolvedValue({}),
@@ -71,7 +73,35 @@ describe('ShareTokenService', () => {
       });
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
       const [ops] = prisma.$transaction.mock.calls[0] as [unknown[]];
-      expect(ops).toHaveLength(2);
+      expect(ops).toHaveLength(3);
+    });
+
+    it('deletes the device’s revoked or expired rows first, in the same transaction', async () => {
+      const before = Date.now();
+      await service.mint(7, DEVICE);
+
+      expect(prisma.shareToken.deleteMany).toHaveBeenCalledTimes(1);
+      const [{ where }] = prisma.shareToken.deleteMany.mock.calls[0] as [
+        {
+          where: {
+            userId: number;
+            deviceId: string;
+            OR: [{ revokedAt: { lte: Date } }, { expiresAt: { lte: Date } }];
+          };
+        },
+      ];
+      expect(where.userId).toBe(7);
+      expect(where.deviceId).toBe(DEVICE.toLowerCase());
+      const [revoked, expired] = where.OR;
+      expect(revoked.revokedAt.lte.getTime()).toBeGreaterThanOrEqual(before);
+      expect(expired.expiresAt.lte.getTime()).toBeGreaterThanOrEqual(before);
+      // Before the revoke, so the token this mint replaces survives as a
+      // revoked row until the next mint, and the live row is never matched.
+      expect(
+        prisma.shareToken.deleteMany.mock.invocationCallOrder[0],
+      ).toBeLessThan(prisma.shareToken.updateMany.mock.invocationCallOrder[0]);
+      const [ops] = prisma.$transaction.mock.calls[0] as [unknown[]];
+      expect(ops).toHaveLength(3);
     });
 
     it('mints a different token every time', async () => {
@@ -87,6 +117,56 @@ describe('ShareTokenService', () => {
 
       expect(prisma.shareToken.updateMany).toHaveBeenCalledWith({
         where: { userId: 7, deviceId: DEVICE.toLowerCase(), revokedAt: null },
+        data: { revokedAt: expect.any(Date) as unknown },
+      });
+    });
+  });
+
+  describe('list', () => {
+    it('answers only the user’s live tokens, without the hash', async () => {
+      const row = {
+        deviceId: DEVICE.toLowerCase(),
+        prefix: 'wfs_abcd',
+        createdAt: new Date(),
+        lastUsedAt: null,
+        expiresAt: new Date(Date.now() + 60_000),
+      };
+      prisma.shareToken.findMany.mockResolvedValue([row]);
+      const before = Date.now();
+
+      await expect(service.list(7)).resolves.toEqual([row]);
+
+      const [args] = prisma.shareToken.findMany.mock.calls[0] as [
+        {
+          where: {
+            userId: number;
+            revokedAt: null;
+            expiresAt: { gt: Date };
+          };
+          select: Record<string, boolean>;
+        },
+      ];
+      expect(args.where.userId).toBe(7);
+      expect(args.where.revokedAt).toBeNull();
+      expect(args.where.expiresAt.gt.getTime()).toBeGreaterThanOrEqual(before);
+      expect(args.select).toEqual({
+        deviceId: true,
+        prefix: true,
+        createdAt: true,
+        lastUsedAt: true,
+        expiresAt: true,
+      });
+    });
+  });
+
+  describe('revokeAll', () => {
+    it('revokes every live token of the user, on every device', async () => {
+      prisma.shareToken.updateMany.mockResolvedValue({ count: 2 });
+
+      await expect(service.revokeAll(7)).resolves.toBe(2);
+
+      expect(prisma.shareToken.updateMany).toHaveBeenCalledWith({
+        where: { userId: 7, revokedAt: null },
         data: { revokedAt: expect.any(Date) as unknown },
       });
     });
