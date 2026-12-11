@@ -5,7 +5,6 @@ vi.mock("./auth", () => ({ fetchWithAuth: vi.fn() }));
 
 import { fetchWithAuth } from "./auth";
 import {
-  customEmojiSrc,
   deleteCustomEmoji,
   fetchCustomEmoji,
   uploadCustomEmoji,
@@ -35,30 +34,9 @@ describe("chat emoji api", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  describe("customEmojiSrc", () => {
-    it("puts a backend-relative url on the backend origin", () => {
-      expect(customEmojiSrc(SHIPIT.url)).toBe(`http://api.test${SHIPIT.url}`);
-      expect(customEmojiSrc("workspaces/x/image")).toBe(
-        "http://api.test/workspaces/x/image",
-      );
-    });
-
-    it("joins a base with a trailing slash without doubling it", () => {
-      vi.stubEnv("VITE_BACKEND_API_URL", "http://api.test/");
-      expect(customEmojiSrc(SHIPIT.url)).toBe(`http://api.test${SHIPIT.url}`);
-    });
-
-    it("leaves an absolute url alone", () => {
-      expect(customEmojiSrc("https://cdn.test/e.png")).toBe(
-        "https://cdn.test/e.png",
-      );
-    });
-
-    it("stays relative without a backend base", () => {
-      vi.stubEnv("VITE_BACKEND_API_URL", "");
-      expect(customEmojiSrc(SHIPIT.url)).toBe(SHIPIT.url);
-    });
-  });
+  // A custom emoji's url is rendered through the shared `resolveImageUrl`
+  // (`app/spreadsheet/image-upload.ts`), which owns that rule and is covered
+  // where it lives; `message-body.test.tsx` asserts the rendered `src`.
 
   describe("fetchCustomEmoji", () => {
     it("lists a workspace's emoji", async () => {

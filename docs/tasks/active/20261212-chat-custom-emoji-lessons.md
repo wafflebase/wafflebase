@@ -14,6 +14,10 @@
 - **Parallel agents in one working tree work when file ownership is
   disjoint and the shared contract is committed first.** Hold commits until
   all are done: the pre-commit gate tests the whole tree.
+- **A backend image URL is rendered through `resolveImageUrl`, always.**
+  Custom emoji restated the SPA/API origin join locally; the comment on
+  `app/spreadsheet/image-upload.ts` already records a second copy drifting.
+  Before writing a small join or parse helper, search for the rule.
 - **A test that passes alone but fails in the full pre-commit run** is
   usually asserting outside `waitFor` on state that settles over several
   ticks — fold those assertions into the `waitFor`.

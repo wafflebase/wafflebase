@@ -70,7 +70,11 @@ describe("MessageBody", () => {
       );
       expect(images(container)).toEqual([":shipit:"]);
       const img = container.querySelector("img.custom-emoji")!;
-      expect(img.getAttribute("src")).toMatch(/\/emoji\/shipit\.png$/);
+      // The stored url is backend-relative, and the SPA and the API sit on
+      // different origins, so it is rendered through `resolveImageUrl`.
+      expect(img.getAttribute("src")).toBe(
+        `${import.meta.env.VITE_BACKEND_API_URL}${SHIPIT.url}`,
+      );
       expect(img.className).toMatch(/size-\[1\.375em\]/);
       expect(container.textContent).toBe("ship it  :nope: ok");
       expect(container.querySelector("[data-jumbomoji]")).toBeNull();

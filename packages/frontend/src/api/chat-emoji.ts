@@ -15,7 +15,10 @@ export interface CustomEmojiDto {
   id: string;
   /** Without colons. */
   name: string;
-  /** Backend-relative; pass through `customEmojiSrc` before rendering. */
+  /**
+   * Backend-relative; pass through `resolveImageUrl` (the one rule every
+   * path that renders a backend image URL applies) before rendering.
+   */
   url: string;
   createdBy: { id: number; username: string } | null;
   createdAt: string;
@@ -26,13 +29,6 @@ export const MAX_CUSTOM_EMOJI_BYTES = 256 * 1024;
 
 /** Types the server accepts, sniffed from the bytes. */
 export const CUSTOM_EMOJI_TYPES = ["image/png", "image/gif", "image/webp"];
-
-/** The absolute URL an `<img>` loads a custom emoji from. */
-export function customEmojiSrc(url: string): string {
-  if (/^https?:\/\//i.test(url)) return url;
-  const base = (api() ?? "").replace(/\/$/, "");
-  return `${base}${url.startsWith("/") ? url : `/${url}`}`;
-}
 
 /**
  * A workspace's custom emoji, by name. A backend from before custom emoji

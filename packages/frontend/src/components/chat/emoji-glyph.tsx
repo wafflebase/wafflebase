@@ -1,4 +1,5 @@
-import { customEmojiSrc, type CustomEmojiDto } from "@/api/chat-emoji";
+import { type CustomEmojiDto } from "@/api/chat-emoji";
+import { resolveImageUrl } from "@/app/spreadsheet/image-upload";
 import { cn } from "@/lib/utils";
 import { resolveCustomKey, type CustomEmojiSet } from "./use-custom-emoji";
 
@@ -22,7 +23,11 @@ export function EmojiGlyph({
   return <CustomEmojiImage emoji={custom} className={className} />;
 }
 
-/** A custom emoji's image, `1em` square unless `className` sizes it. */
+/**
+ * A custom emoji's image, `1em` square unless `className` sizes it. The URL
+ * the API hands back is backend-relative, so it goes through the shared
+ * `resolveImageUrl` like every other backend image URL the app renders.
+ */
 export function CustomEmojiImage({
   emoji,
   className,
@@ -32,7 +37,7 @@ export function CustomEmojiImage({
 }) {
   return (
     <img
-      src={customEmojiSrc(emoji.url)}
+      src={resolveImageUrl(emoji.url)}
       alt={`:${emoji.name}:`}
       title={`:${emoji.name}:`}
       draggable={false}
