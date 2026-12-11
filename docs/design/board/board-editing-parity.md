@@ -159,7 +159,7 @@ single-selection branch.
 > board builds its controller with `createZoomController` over
 > `ZOOM_RANGES.board`. The board-local binding below is unchanged.
 
-`ZoomControl` (then `app/slides/toolbar/zoom-control.tsx`) renders against the
+`ZoomControl` (then under `app/slides/toolbar/`, now `app/shared/zoom/zoom-control.tsx`) renders against the
 narrow `ZoomController` interface — `get / set / subscribe` plus the
 `FIT_ZOOM` sentinel — so the board reuses the **UI** as-is and supplies
 its own controller in a new `app/board/board-zoom.ts`.
