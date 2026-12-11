@@ -202,10 +202,17 @@ export function runCritiqueCheck(opts: {
   maxRounds?: number;
 }) {
   const maxRounds = opts.maxRounds ?? 3;
-  const round =
-    opts.round ??
-    opts.current.round ??
-    (opts.previous ? (opts.previous.round ?? 1) + 1 : 1);
+  let round = opts.round ?? opts.current.round;
+  if (round === undefined && opts.previous) {
+    // Guessing from an unnumbered previous file would call every later
+    // round 2, and the cap would never fire.
+    if (opts.previous.round === undefined)
+      throw new Error(
+        'the previous findings file has no "round"; pass --round or write "round" in the file',
+      );
+    round = opts.previous.round + 1;
+  }
+  round ??= 1;
   const cur = summarizeCritique(opts.current);
   const prev = opts.previous ? summarizeCritique(opts.previous) : undefined;
   const decision = decideNextRound(cur, prev, round, maxRounds);

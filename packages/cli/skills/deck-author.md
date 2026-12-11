@@ -222,7 +222,7 @@ there is no `--file` flag. It replaces the whole deck — see Safety.
 ### 5. Render on the real renderer
 
 ```bash
-wafflebase slides render <doc-id> --out ./shots              # slide-1.png, slide-2.png, …
+wafflebase slides render <doc-id> --out ./shots --force      # slide-1.png, slide-2.png, …
 wafflebase slides render <doc-id> --out ./shots --slide 3 --force
 ```
 
@@ -268,11 +268,11 @@ deck:
   (audience, length, what to remember) so the critic can say *cut*, *merge*
   or *split* when the outline itself is the problem.
 
-Check each round's findings, passing the previous round's file from round
-2 on:
+Check each round's findings with its round number, passing the previous
+round's file from round 2 on:
 
 ```bash
-wafflebase slides critique-check --file critique/round-2.json --previous critique/round-1.json
+wafflebase slides critique-check --file critique/round-2.json --previous critique/round-1.json --round 2
 ```
 
 Follow its `verdict`. It continues while any finding is `major`, gives one
@@ -281,14 +281,20 @@ falling, and stops when they stop falling or at `--max-rounds` (3). A stop
 with `escalate: true` means majors are still open after the last round:
 hand the deck and the open findings to the user rather than looping on.
 
+Until the critic is calibrated against human labels (`deck-critic.md` §
+Calibration; none are recorded yet), a `stop` is a recommendation, not the
+end: show the user the final render with the remaining findings and let
+them decide whether the deck is done.
+
 ### 7. Fix → repeat
 
 Address each lint finding (swap the layout, shorten text, re-place a
 composition, or allowlist it with a reason) and each critic finding (its
 `fix`, or a one-line reason in your reply for declining it), then rerun
 3–6. A critic round always starts from a fresh render, and a fresh critic
-context. Stop when `slides lint --fail-on warning` exits 0 and
-`critique-check` says `stop`.
+context. Stop when `slides lint --fail-on warning` exits 0,
+`critique-check` says `stop` and, until the critic is calibrated, the user
+agrees the deck is done.
 
 ## Checklist
 
@@ -300,3 +306,4 @@ context. Stop when `slides lint --fail-on warning` exits 0 and
 - [ ] `slides render` produced a PNG per slide; each one looked at.
 - [ ] An independent critic judged the app render, the PPTX render and the brief; `critique-check` accepted each round's findings.
 - [ ] The loop ended on `critique-check`'s `stop` (at most 3 rounds); an `escalate` was handed to the user with the open findings.
+- [ ] Until the critic is calibrated, the user saw the final render and remaining findings and decided the deck is done.

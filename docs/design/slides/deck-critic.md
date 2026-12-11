@@ -115,7 +115,9 @@ three is a human's call, which `escalate` says out loud.
 
 The round number comes from `--round`, else the file's `round`, else the
 previous file's `round + 1`, else 1, so a loop that keeps its files
-numbered needs no flags beyond `--previous`.
+numbered needs no flags beyond `--previous`. An unnumbered previous file
+(a bare array) is an error without `--round`: guessing would read every
+later round as 2 and the cap would never fire.
 
 ### The PPTX render
 

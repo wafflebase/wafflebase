@@ -36,8 +36,9 @@ than on the author's mood.
 2. `round >= maxRounds` → `stop` (`escalate: true` when majors remain).
 3. `major > 0` → `continue`.
 4. `major == 0, minor == 0` → `stop` (clean).
-5. `major == 0`, no previous round → `continue` (one polish round, so minor
-   findings are not dropped the moment majors reach zero).
+5. `major == 0`, and no previous round or the previous one had majors →
+   `continue` (one polish round, so minor findings are not dropped the
+   moment majors reach zero).
 6. `major == 0`, minor count lower than the previous round → `continue`.
 7. Otherwise (minor count flat or rising) → `stop`.
 

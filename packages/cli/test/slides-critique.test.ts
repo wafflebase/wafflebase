@@ -131,6 +131,19 @@ describe('runCritiqueCheck', () => {
     expect(runCritiqueCheck({ current: { round: 2, findings: [] }, round: 1 }).round).toBe(1);
   });
 
+  it('refuses to guess the round from an unnumbered previous file', () => {
+    // Bare arrays every round would otherwise read as 1, 2, 2, … and the
+    // three-round cap would never escalate.
+    const bare = { findings: major(1) };
+    expect(() => runCritiqueCheck({ current: bare, previous: bare })).toThrow(/--round/);
+    expect(runCritiqueCheck({ current: bare, previous: bare, round: 3 })).toMatchObject({
+      round: 3,
+      verdict: 'stop',
+      reason: 'max-rounds',
+      escalate: true,
+    });
+  });
+
   it('returns one flat record with the previous counts', () => {
     const r = runCritiqueCheck({
       current: { round: 2, findings: minor(13) },

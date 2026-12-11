@@ -56,6 +56,7 @@ wafflebase slides render <doc-id> --out critique/round-N/app --force
 # headless one available; anything that opens .pptx works.
 wafflebase slides export <doc-id> critique/round-N/deck.pptx --force
 soffice --headless --convert-to pdf --outdir critique/round-N critique/round-N/deck.pptx
+mkdir -p critique/round-N/pptx   # pdftoppm does not create it
 pdftoppm -png -r 96 critique/round-N/deck.pdf critique/round-N/pptx/slide
 
 # Slide ids, so findings name slides the author can find
@@ -167,7 +168,7 @@ are three findings, so the count reflects the work left.
 Then check it:
 
 ```bash
-wafflebase slides critique-check --file round-2.json --previous round-1.json
+wafflebase slides critique-check --file round-2.json --previous round-1.json --round 2
 ```
 
 It validates the file (every problem listed, exit 1 on any), counts findings
@@ -183,8 +184,10 @@ by severity and category, and prints the verdict for the loop:
 | `minor-plateau` | stop | no majors, minors flat or rising: the critic is now trading taste, not fixing defects |
 
 `round` comes from `--round`, else the file's `round`, else the previous
-file's round + 1, else 1. The command never calls a model; it only reads
-JSON.
+file's round + 1, else 1. A previous file with no `round` (a bare array)
+is an error unless `--round` or the current file says which round this is,
+since guessing would never reach the cap. The command never calls a model;
+it only reads JSON.
 
 ## Calibration: when to trust the critic
 
@@ -194,7 +197,8 @@ human A/B labels — the procedure is in
 `docs/design/slides/deck-critic.md` (§ Calibration). In short: show a human
 two renders of the same slide, blind to which one the critic preferred,
 record which is better; agreement below the bar there means the critic's
-findings are advice, not a gate.
+findings are advice, not a gate. No calibration is recorded yet, so for now
+a `stop` goes to the user, who decides whether the deck is done.
 
 ## Checklist
 
@@ -202,4 +206,4 @@ findings are advice, not a gate.
 - [ ] Both renders were judged: app PNGs and the PPTX render (or a deck-wide finding says why not).
 - [ ] Curation was judged against the brief, not the outline.
 - [ ] Every finding has `slideId`, `severity`, `category`, `problem`, `fix`; `critique-check` accepted the file.
-- [ ] The loop followed `critique-check`'s verdict.
+- [ ] The loop followed `critique-check`'s verdict, and (until calibrated) the user made the final call on `stop`.
