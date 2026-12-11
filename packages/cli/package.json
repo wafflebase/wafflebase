@@ -1,6 +1,6 @@
 {
   "name": "@wafflebase/cli",
-  "version": "0.6.23",
+  "version": "0.6.24",
   "description": "Read and edit Wafflebase documents from the terminal",
   "license": "Apache-2.0",
   "type": "module",
