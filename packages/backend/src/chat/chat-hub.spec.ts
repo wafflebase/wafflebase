@@ -750,4 +750,33 @@ describe('ChatHub', () => {
       expect(other.seen).toHaveLength(1);
     });
   });
+
+  describe('custom emoji (chat-custom-emoji.md)', () => {
+    it('routes emj to every connected member of its workspace, joined or not', async () => {
+      const h = harness();
+      h.workspacesOf.set(3, ['w2']);
+      const member = h.collect(1);
+      const other = h.collect(2);
+      const outsider = h.collect(3);
+      const emj: ChatHubEvent = { t: 'emj', w: 'w1' };
+
+      h.events.next(emj);
+      await flush();
+
+      expect(member.seen).toEqual([emj]);
+      expect(other.seen).toEqual([emj]);
+      expect(outsider.seen).toEqual([]);
+      expect(h.findChannel).not.toHaveBeenCalled();
+    });
+
+    it('reaches nobody outside the workspace', async () => {
+      const h = harness();
+      const stranger = h.collect(100);
+
+      h.events.next({ t: 'emj', w: 'w1' });
+      await flush();
+
+      expect(stranger.seen).toEqual([]);
+    });
+  });
 });

@@ -183,6 +183,37 @@ describe('parsePayload', () => {
     });
   });
 
+  describe('custom emoji (chat-custom-emoji.md)', () => {
+    it('accepts emj without a channel', () => {
+      expect(parsePayload(json({ t: 'emj', w: 'w1' }))).toEqual({
+        t: 'emj',
+        w: 'w1',
+      });
+      expect(parsePayload(json({ t: 'emj', w: 'w1', c: 'c1', x: 1 }))).toEqual({
+        t: 'emj',
+        w: 'w1',
+      });
+    });
+
+    it.each([
+      ['emj with no workspace', json({ t: 'emj' })],
+      ['emj with a numeric workspace', json({ t: 'emj', w: 7 })],
+    ])('rejects %s', (_label, raw) => {
+      expect(parsePayload(raw)).toBeNull();
+    });
+
+    it('notifyEmoji sends the emj payload', async () => {
+      const executeRaw = jest.fn(() => Promise.resolve(0));
+      const bus = new ChatBus({
+        $executeRaw: executeRaw,
+      } as unknown as PrismaService);
+      await bus.notifyEmoji('w9');
+      const call = executeRaw.mock.calls[0] as unknown[];
+      expect(call[1]).toBe(CHAT_NOTIFY_CHANNEL);
+      expect(parsePayload(call[2] as string)).toEqual({ t: 'emj', w: 'w9' });
+    });
+  });
+
   it('round-trips the membership payload other modules send', () => {
     expect(CHAT_NOTIFY_CHANNEL).toBe('chat');
     expect(parsePayload(memPayload('c9'))).toEqual({ t: 'mem', c: 'c9' });

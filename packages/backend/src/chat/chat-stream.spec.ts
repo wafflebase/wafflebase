@@ -119,6 +119,14 @@ describe('chatStream', () => {
     });
   });
 
+  it('maps emj to emoji with the workspace id, not to message', () => {
+    const h = harness();
+
+    h.hub.next({ t: 'emj', w: 'w1' });
+
+    expect(h.seen[1]).toEqual({ type: 'emoji', data: { workspaceId: 'w1' } });
+  });
+
   it('passes a hub resync on as another ready', () => {
     const h = harness();
 

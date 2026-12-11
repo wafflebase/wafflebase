@@ -173,6 +173,7 @@ export class ChatHub implements OnModuleInit, OnModuleDestroy {
     if (event.t === 'prs' || event.t === 'loc')
       return this.routePresence(event);
     if (event.t === 'typ') return this.routeTyping(event);
+    if (event.t === 'emj') return this.routeEmoji(event);
 
     let members: Set<number>;
     try {
@@ -233,6 +234,14 @@ export class ChatHub implements OnModuleInit, OnModuleDestroy {
         this.deliver(userId, event);
       }
     }
+  }
+
+  /** An emoji list change goes to every connected member of its workspace. */
+  private async routeEmoji(
+    event: Extract<ChatBusEvent, { t: 'emj' }>,
+  ): Promise<void> {
+    const members = await this.workspaceMemberSet(event.w);
+    for (const userId of members) this.deliver(userId, event);
   }
 
   private deliver(userId: number, event: ChatHubEvent): void {
