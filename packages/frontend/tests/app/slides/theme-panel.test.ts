@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect } from 'vitest';
 import { BUILT_IN_THEMES, MemSlidesStore } from '@wafflebase/slides';
 import {

@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, it } from 'vitest';
 import { createLakehouseTabMeta } from '@/app/documents/lakehouse-tab';
 import type { LakehouseSource } from '@/types/lakehouse';

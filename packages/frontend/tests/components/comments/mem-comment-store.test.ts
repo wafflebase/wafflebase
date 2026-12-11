@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect } from 'vitest';
 
 import { MemCommentStore } from '../../../src/components/comments/mem-comment-store.ts';

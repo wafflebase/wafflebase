@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, it } from 'vitest';
 import { deriveSyncState } from '@/components/sync-status/sync-state';
 

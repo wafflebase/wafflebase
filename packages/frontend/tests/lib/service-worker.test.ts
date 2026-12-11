@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, test, vi } from "vitest";
 import { setUpServiceWorker } from "../../src/lib/service-worker";
 

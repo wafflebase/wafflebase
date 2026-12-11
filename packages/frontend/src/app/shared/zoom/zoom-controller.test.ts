@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, it, vi } from "vitest";
 import { FIT_ZOOM, createZoomController } from "./zoom-controller";
 import { ZOOM_RANGES, presetsFor } from "./zoom-ladder";

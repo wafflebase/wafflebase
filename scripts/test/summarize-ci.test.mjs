@@ -153,18 +153,35 @@ test("the command line is the shared workflow's: --dir <path>, --dir=<path>, --m
 test("ci.yml uploads the lane reports once, under the name both of their readers download", () => {
   // `agent-iterate-ci.yml` (the shared core's) downloads `ci-lane-reports`
   // when `ci.laneReports` is true, and `ci-report.yml` downloads the same
-  // artifact. One upload of the directory, under that name.
+  // artifact. The lane groups run as parallel jobs, so each uploads its
+  // `.harness-reports/` under its own name and `verify-self` uploads the merge
+  // once, under that name.
   const wf = (f) => readFileSync(path.join(ROOT, ".github", "workflows", f), "utf8");
   const ci = wf("ci.yml");
+  const stepAt = (needle) => {
+    const at = ci.indexOf(needle);
+    assert.ok(at > 0, `ci.yml has no ${JSON.stringify(needle.trim())}`);
+    return ci.slice(ci.lastIndexOf("- name:", at), ci.indexOf("\n\n", at));
+  };
   const name = "ci-lane-reports";
-  const at = ci.indexOf(`name: ${name}\n`);
-  assert.ok(at > 0, `ci.yml uploads no artifact named ${name}`);
-  const step = ci.slice(ci.lastIndexOf("- name:", at), ci.indexOf("\n\n", at));
+  assert.equal(ci.match(new RegExp(`^\\s+name: ${name}$`, "gm"))?.length, 1, `ci.yml must upload ${name} exactly once`);
+  const step = stepAt(`name: ${name}\n`);
   assert.match(step, /uses: actions\/upload-artifact@/);
-  assert.match(step, /path: \.harness-reports\/\n/);
-  assert.match(step, /include-hidden-files: true/);
+  assert.match(step, /path: merged-lane-reports\/\n/);
   assert.match(step, /if: always\(\)/);
+  assert.match(
+    ci,
+    /merge-lane-reports\.mjs --out merged-lane-reports lane-reports\/\*/,
+    "the uploaded directory is not the one merge-lane-reports.mjs writes",
+  );
+
+  // Each group's own upload: hidden files included, since the directory is dotted.
+  const group = stepAt(`name: ${name}-\${{ matrix.id }}\n`);
+  assert.match(group, /path: \.harness-reports\/\n/);
+  assert.match(group, /include-hidden-files: true/);
+  assert.match(group, /if: always\(\)/);
   assert.equal(ci.match(/^\s+path: \.harness-reports\/$/gm)?.length, 1, "ci.yml uploads .harness-reports/ more than once");
+  assert.match(ci, /pattern: ci-lane-reports-\*\n/, "verify-self no longer downloads the groups' reports");
 
   const report = wf("ci-report.yml");
   const dl = report.indexOf("uses: actions/download-artifact@");

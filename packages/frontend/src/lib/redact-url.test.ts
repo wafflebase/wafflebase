@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, it } from "vitest";
 import { redactCapabilityTokens, redactUrlsInText } from "./redact-url";
 

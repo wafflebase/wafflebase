@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, it } from "vitest";
 import type { Element } from "@wafflebase/slides";
 import { buildSectionInit } from "@wafflebase/board";

@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { COLOR_THEME_IDS } from "@wafflebase/core/tokens";

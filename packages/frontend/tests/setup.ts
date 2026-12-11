@@ -1,11 +1,18 @@
 import { afterEach } from 'vitest';
-import { cleanup } from '@testing-library/react';
-import '@testing-library/jest-dom/vitest';
+import type {} from '@testing-library/jest-dom/vitest';
 
-// Automatically unmount and cleanup after each test
-afterEach(() => {
-  cleanup();
-});
+// Files marked `// @vitest-environment dom-free` have no DOM, so skip loading
+// React Testing Library and the jest-dom matchers there; importing them is
+// a large share of the per-file cost those files exist to avoid.
+if (typeof document !== 'undefined') {
+  const { cleanup } = await import('@testing-library/react');
+  await import('@testing-library/jest-dom/vitest');
+
+  // Automatically unmount and cleanup after each test
+  afterEach(() => {
+    cleanup();
+  });
+}
 
 // jsdom ships no ResizeObserver; Radix primitives (Slider, etc.) read it
 // at mount. Provide a no-op so component tests can render them.

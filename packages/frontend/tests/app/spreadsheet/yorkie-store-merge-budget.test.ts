@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, test, expect } from 'vitest';
 import yorkie from '@yorkie-js/sdk';
 import {

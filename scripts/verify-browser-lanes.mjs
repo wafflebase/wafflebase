@@ -10,6 +10,33 @@ const repoRoot = path.resolve(scriptDir, "..");
 
 const isDocker = process.env.WAFFLEBASE_DOCKER_BROWSER === "true";
 
+// Each lane, by the name CI's `verify-browser-lanes` matrix passes on the
+// command line. No arguments runs all of them, in this order, which is what
+// `pnpm verify:ci` and the local Docker runner want. CI splits them across
+// parallel jobs instead: visual alone takes about as long as the other two
+// together, so one job each is the balanced cut.
+const LANES = {
+  visual: "pnpm verify:frontend:visual",
+  interaction: "pnpm verify:frontend:interaction",
+  // The UI hunter's free oracles. Runs here rather than in `verify:self` because it
+  // needs Chromium, and because an oracle that silently stops firing is invisible
+  // from the outside — a run with no findings and a run with a dead detector produce
+  // the same empty report, so the detector needs its own lane.
+  "hunt-oracles": "pnpm verify:hunt:oracles",
+};
+
+const requested = process.argv.slice(2).flatMap((arg) => arg.split(/[\s,]+/)).filter(Boolean);
+const unknown = requested.filter((name) => !Object.hasOwn(LANES, name));
+if (unknown.length > 0) {
+  // Fail loudly: a typo in a CI matrix entry must not turn into a job that
+  // runs nothing and reports green.
+  console.error(
+    `${PREFIX} Unknown lane(s): ${unknown.join(", ")}. Known: ${Object.keys(LANES).join(", ")}.`,
+  );
+  process.exit(2);
+}
+const selected = requested.length > 0 ? requested : Object.keys(LANES);
+
 function isPlaywrightAvailable() {
   try {
     const require = createRequire(
@@ -57,22 +84,13 @@ try {
 }
 
 try {
-  execSync("pnpm verify:frontend:visual", {
-    cwd: repoRoot,
-    stdio: "inherit",
-  });
-  execSync("pnpm verify:frontend:interaction", {
-    cwd: repoRoot,
-    stdio: "inherit",
-  });
-  // The UI hunter's free oracles. Runs here rather than in `verify:self` because it
-  // needs Chromium, and because an oracle that silently stops firing is invisible
-  // from the outside — a run with no findings and a run with a dead detector produce
-  // the same empty report, so the detector needs its own lane.
-  execSync("pnpm verify:hunt:oracles", {
-    cwd: repoRoot,
-    stdio: "inherit",
-  });
+  for (const name of selected) {
+    console.log(`${PREFIX} Lane ${name}.`);
+    execSync(LANES[name], {
+      cwd: repoRoot,
+      stdio: "inherit",
+    });
+  }
 } catch (error) {
   process.exit(error.status ?? 1);
 }

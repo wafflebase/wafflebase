@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 /**
  * Tests for the text-edit toolbar state transitions and the TextEditSection
  * component's contract.

@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 /**
  * Tests for the pure "More fonts…" filter.
  */

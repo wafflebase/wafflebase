@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { test, expect, describe, it } from 'vitest';
 import {
   HttpError,

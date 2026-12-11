@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { beforeAll, afterAll, describe, expect, it } from 'vitest';
 import { groupRevisions } from '../group-revisions';
 import { writeRevisionMeta } from '../revision-meta';

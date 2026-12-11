@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("@/app/spreadsheet/image-upload", () => ({

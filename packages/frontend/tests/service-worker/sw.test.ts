@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { readFileSync } from "fs";
 import path from "path";
 import vm from "vm";

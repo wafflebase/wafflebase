@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, it } from "vitest";
 import { mapPresenceToPeerView } from "@/app/slides/peer-view";
 import type { SlidesPresence } from "@/types/users";

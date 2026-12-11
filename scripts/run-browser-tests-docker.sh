@@ -10,7 +10,7 @@
 #   visual:update   — regenerate visual baselines
 #   visual:record   — refresh the recorded Google Fonts cache (needs network)
 #   interaction     — run interaction regression tests
-#   all             — run visual + interaction (default)
+#   all             — run visual + interaction + hunt oracles (default)
 
 set -euo pipefail
 
@@ -67,7 +67,7 @@ docker build -t "$IMAGE_NAME" -f "$REPO_ROOT/Dockerfile.playwright" "$REPO_ROOT"
 
 case "$MODE" in
   visual)
-    DOCKER_CMD="node ./scripts/verify-browser-lanes.mjs"
+    DOCKER_CMD="node ./scripts/verify-browser-lanes.mjs visual"
     DOCKER_ENV="-e WAFFLEBASE_DOCKER_BROWSER=true"
     ;;
   visual:update)

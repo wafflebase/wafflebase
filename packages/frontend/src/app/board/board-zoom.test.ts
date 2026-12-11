@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, it } from "vitest";
 import type { Frame } from "@wafflebase/slides";
 import { DEFAULT_VIEWPORT } from "@wafflebase/board";

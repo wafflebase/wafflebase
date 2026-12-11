@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect } from "vitest";
 import { formatFileSize, uploadSizeError } from "@/app/documents/file-meta";
 

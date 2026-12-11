@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, it } from 'vitest';
 import { YSON } from '@yorkie-js/sdk';
 import { unwrapYsonScalars } from '../unwrap-yson';

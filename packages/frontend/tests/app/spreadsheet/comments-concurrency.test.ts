@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 /**
  * Yorkie concurrent integration tests for cell comments.
  *

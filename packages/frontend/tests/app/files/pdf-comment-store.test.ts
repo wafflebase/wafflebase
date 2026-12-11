@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect } from 'vitest';
 import { Document } from '@yorkie-js/sdk';
 import { PdfCommentStore } from '@/app/files/comments/pdf-comment-store';

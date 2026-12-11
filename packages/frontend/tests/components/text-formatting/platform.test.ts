@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**

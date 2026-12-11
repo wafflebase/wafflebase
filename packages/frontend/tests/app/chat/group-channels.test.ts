@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, it } from "vitest";
 import type { ChannelSummary } from "@/api/chat";
 import {

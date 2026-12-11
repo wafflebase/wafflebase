@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 /**
  * Every shell that mounts the sidebar reads its nav list from one hook.
  *

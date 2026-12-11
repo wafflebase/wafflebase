@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
 // Shared mock state must be hoisted: vi.mock factories run before top-level

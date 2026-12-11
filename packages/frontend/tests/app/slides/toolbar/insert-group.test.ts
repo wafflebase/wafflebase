@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect } from 'vitest';
 import { isLinePickerKind } from '@/app/slides/line-picker-helpers.ts';
 

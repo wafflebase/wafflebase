@@ -611,6 +611,31 @@ export function selectLaneNames(lanes, resolved) {
 }
 
 /**
+ * The lanes one CI job runs: those `resolved` selects in their own right whose
+ * home `group` is `group`, plus everything they transitively `needs` —
+ * whichever group those live in. A subset of `selectLaneNames(lanes, resolved)`,
+ * and no `group` means exactly that set.
+ *
+ * "In their own right" matters for the builds. A build selected only because
+ * another group's lane needs it is built by THAT group's job; its home group
+ * running it as well would be a build no lane in the job reads.
+ */
+export function selectGroupLaneNames(lanes, resolved, group) {
+  if (!group) return selectLaneNames(lanes, resolved);
+  const byName = new Map(lanes.map((l) => [l.name, l]));
+  const out = new Set();
+  const add = (name) => {
+    if (out.has(name)) return;
+    out.add(name);
+    for (const need of byName.get(name)?.needs ?? []) add(need);
+  };
+  for (const lane of lanes) {
+    if (lane.group === group && laneSelected(lane, resolved)) add(lane.name);
+  }
+  return out;
+}
+
+/**
  * Every `needs` edge that points at an unknown lane, or at one declared LATER in
  * the array.
  *

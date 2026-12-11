@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, it } from "vitest";
 import { palette } from "@wafflebase/core/tokens";
 import { NOTE_THUMBNAIL_THEMES, outlineOf } from "./notes-thumbnail";

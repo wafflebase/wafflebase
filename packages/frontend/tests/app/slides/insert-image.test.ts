@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect, vi } from 'vitest';
 import { MemSlidesStore, SLIDE_HEIGHT, SLIDE_WIDTH } from '@wafflebase/slides';
 import {

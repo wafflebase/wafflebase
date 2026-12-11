@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 /**
  * Integration test for the lazy full-catalog loader. Resolves the real
  * generated `font-catalog.full.ts` (the dynamic-import target) and checks

@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, it, vi } from "vitest";
 import { claimsPanDrag, createHandTool, panCursor } from "./board-hand";
 

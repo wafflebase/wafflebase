@@ -95,6 +95,10 @@ Frontend test code and visual baselines live under `packages/frontend/tests`
 to keep runtime source code in `packages/frontend/src` focused on shipped app
 logic.
 
+Unit tests run under jsdom by default. A file that never touches the DOM
+opts out with `// @vitest-environment dom-free` on its first line, which skips
+the per-file jsdom setup (see `tests/environments/dom-free.ts`).
+
 ## App Structure
 
 ```

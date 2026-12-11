@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect } from 'vitest';
 import { readShapeGradient } from '@/app/slides/themed-color-picker-helpers';
 

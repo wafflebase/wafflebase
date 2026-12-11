@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect } from 'vitest';
 
 import { DEFAULT_BLOCK_STYLE, DEFAULT_INLINE_STYLE } from '@wafflebase/docs';
