@@ -4,9 +4,13 @@ import { describe, expect, it } from 'vitest';
 import compact from 'emojibase-data/en/compact.json';
 import {
   buildEmojiIndex,
+  CUSTOM_EMOJI_NAME,
+  customEmojiId,
+  customEmojiKey,
   emojiCode,
   emojiFromCode,
   emojiKey,
+  isCustomEmojiKey,
   MAX_EMOJI_CODE_POINTS,
   normalizeEmoji,
   type EmojiEntry,
@@ -132,5 +136,40 @@ describe('emojiCode / emojiFromCode', () => {
     ['a surrogate', 'd800'],
   ])('refuses %s', (_name, code) => {
     expect(emojiFromCode(code)).toBeNull();
+  });
+});
+
+describe('custom emoji keys', () => {
+  const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
+
+  it('round-trips an id through its key', () => {
+    const key = customEmojiKey(id);
+    expect(key).toBe(`custom:${id}`);
+    expect(isCustomEmojiKey(key)).toBe(true);
+    expect(customEmojiId(key)).toBe(id);
+  });
+
+  it('travels in a URL unchanged', () => {
+    const key = customEmojiKey(id);
+    expect(emojiCode(key)).toBe(key);
+    expect(emojiFromCode(key)).toBe(key);
+  });
+
+  it.each([
+    ['no prefix', id],
+    ['an uppercase id', `custom:${id.toUpperCase()}`],
+    ['a name', 'custom:shipit'],
+    ['a trailing suffix', `custom:${id}x`],
+  ])('refuses %s', (_name, key) => {
+    expect(isCustomEmojiKey(key)).toBe(false);
+    expect(customEmojiId(key)).toBeNull();
+  });
+
+  it('accepts names of 2–32 [a-z0-9_-]', () => {
+    expect(CUSTOM_EMOJI_NAME.test('ok')).toBe(true);
+    expect(CUSTOM_EMOJI_NAME.test('party_parrot-2')).toBe(true);
+    expect(CUSTOM_EMOJI_NAME.test('a')).toBe(false);
+    expect(CUSTOM_EMOJI_NAME.test('Shipit')).toBe(false);
+    expect(CUSTOM_EMOJI_NAME.test('x'.repeat(33))).toBe(false);
   });
 });

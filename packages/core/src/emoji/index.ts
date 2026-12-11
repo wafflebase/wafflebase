@@ -71,6 +71,7 @@ export function normalizeEmoji(
  * (`2764-fe0f`, `1f44d-1f3fd`). ASCII keeps paths readable in access logs.
  */
 export function emojiCode(emoji: string): string {
+  if (isCustomEmojiKey(emoji)) return emoji;
   return [...emoji].map((c) => c.codePointAt(0)!.toString(16)).join('-');
 }
 
@@ -85,12 +86,41 @@ export const EMOJI_CODE_PATTERN = new RegExp(
  * does not say the result is an emoji: `normalizeEmoji` does.
  */
 export function emojiFromCode(code: string): string | null {
+  if (isCustomEmojiKey(code)) return code;
   if (!EMOJI_CODE_PATTERN.test(code)) return null;
   const points = code.split('-').map((h) => parseInt(h, 16));
   if (points.some((p) => p > 0x10ffff || (p >= 0xd800 && p <= 0xdfff))) {
     return null;
   }
   return String.fromCodePoint(...points);
+}
+
+/*
+ * Workspace custom emoji (docs/design/chat-custom-emoji.md). A reaction or a
+ * recent names one as `custom:<uuid>`; a message body names it `:name:`.
+ * The key carries no hex ambiguity, so it travels in a URL unchanged.
+ */
+
+export const CUSTOM_EMOJI_PREFIX = 'custom:';
+
+const CUSTOM_EMOJI_KEY = /^custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** A custom emoji's name, without colons: what `:name:` spells. */
+export const CUSTOM_EMOJI_NAME = /^[a-z0-9_-]{2,32}$/;
+
+/** True when `s` is a well-formed custom emoji key (`custom:<uuid>`). */
+export function isCustomEmojiKey(s: string): boolean {
+  return CUSTOM_EMOJI_KEY.test(s);
+}
+
+/** The reaction key for a custom emoji id. */
+export function customEmojiKey(id: string): string {
+  return CUSTOM_EMOJI_PREFIX + id;
+}
+
+/** The custom emoji id a key names, or null when it is not a custom key. */
+export function customEmojiId(key: string): string | null {
+  return isCustomEmojiKey(key) ? key.slice(CUSTOM_EMOJI_PREFIX.length) : null;
 }
 
 export * from './shortcodes';
