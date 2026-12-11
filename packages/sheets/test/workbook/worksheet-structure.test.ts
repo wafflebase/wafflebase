@@ -235,3 +235,75 @@ test("applyWorksheetShift leaves a freeze no block straddles alone", () => {
   expect(worksheet.merges).toEqual({ A6: { rs: 2, cs: 1 } });
   expect(worksheet.frozenRows).toBe(2);
 });
+
+function shapeAt(anchor: string) {
+  return {
+    id: "shape1",
+    anchor,
+    offsetX: 4,
+    offsetY: 6,
+    width: 120,
+    height: 60,
+    element: { type: "shape" },
+  };
+}
+
+test("applyWorksheetShift shifts shape anchors like images", () => {
+  const worksheet = createWorksheet();
+  worksheet.shapes = { shape1: shapeAt("B2") };
+
+  applyWorksheetShift({
+    ws: worksheet,
+    axis: "row",
+    index: 1,
+    count: 2,
+    normalizeCell,
+  });
+  expect(worksheet.shapes.shape1.anchor).toBe("B4");
+
+  applyWorksheetShift({
+    ws: worksheet,
+    axis: "column",
+    index: 1,
+    count: 1,
+    normalizeCell,
+  });
+  expect(worksheet.shapes.shape1.anchor).toBe("C4");
+
+  // Deleting the anchor column pins the shape to the deletion boundary.
+  applyWorksheetShift({
+    ws: worksheet,
+    axis: "column",
+    index: 3,
+    count: -1,
+    normalizeCell,
+  });
+  expect(worksheet.shapes.shape1.anchor).toBe("C4");
+
+  applyWorksheetShift({
+    ws: worksheet,
+    axis: "row",
+    index: 1,
+    count: -2,
+    normalizeCell,
+  });
+  expect(worksheet.shapes.shape1.anchor).toBe("C2");
+  expect(worksheet.shapes.shape1.offsetX).toBe(4);
+  expect(worksheet.shapes.shape1.width).toBe(120);
+});
+
+test("applyWorksheetMove remaps shape anchors like images", () => {
+  const worksheet = createWorksheet();
+  worksheet.shapes = { shape1: shapeAt("A1") };
+
+  applyWorksheetMove({
+    ws: worksheet,
+    axis: "row",
+    srcIndex: 1,
+    count: 1,
+    dstIndex: 3,
+    normalizeCell,
+  });
+
+  expect(worksheet.shapes.shape1.anchor).toBe("A2");
+});
