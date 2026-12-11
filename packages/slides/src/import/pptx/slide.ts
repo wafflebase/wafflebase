@@ -71,6 +71,8 @@ export interface ParseSlideOptions {
    * mirroring {@link txStylesMarkers}.
    */
   txStylesAlignments?: TxStylesAlignments;
+  /** Theme `<a:lnStyleLst>` widths for `<p:style><a:lnRef>`. Optional. */
+  lineStyleWidths?: ReadonlyArray<number | undefined>;
 }
 
 export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undefined> {
@@ -126,6 +128,7 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
     clrMap: opts.clrMap,
     txStylesMarkers: opts.txStylesMarkers,
     txStylesAlignments: opts.txStylesAlignments,
+    lineStyleWidths: opts.lineStyleWidths,
   };
   const elements = spTree ? await parseSpTree(spTree, ctx) : [];
 

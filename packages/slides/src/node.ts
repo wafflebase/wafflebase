@@ -230,6 +230,11 @@ export type {
 } from './import/pptx';
 export { ImportReport } from './import/pptx/report';
 
+// XLSX drawing-object import — reuses the PPTX DrawingML parser, so it has
+// the same `DOMParser` polyfill requirement as `importPptx` above.
+export { parseXlsxDrawingObject } from './import/xlsx-drawing';
+export type { XlsxDrawingObjectInput } from './import/xlsx-drawing';
+
 // PPTX export — DOM-free; safe for Node consumers without a polyfill.
 export { exportPptx } from './export/pptx/index.js';
 export type { ExportPptxOptions } from './export/pptx/index.js';
