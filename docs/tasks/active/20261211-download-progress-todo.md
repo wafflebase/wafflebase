@@ -40,8 +40,13 @@ state and no retry. Per platform:
   - [x] iOS: save to `Documents/`, add `UIFileSharingEnabled` +
         `LSSupportsOpeningDocumentsInPlace`.
   - [x] Rust tests; README + `docs/design/desktop-app.md` updated.
-- [ ] `pnpm verify:fast`, `cargo test`, /self-review, one PR.
+- [x] `pnpm verify:fast`, `cargo test`, /self-review, one PR (#1270).
 
 ## Review
 
-_(filled in at the end)_
+Two agents built the frontend and the shell in parallel against the
+contract above, then one PR (#1270). Self-review ran its three rounds; each
+blocking finding was fixed (lessons file). The phone Before → After and an
+Impeccable polish pass drove the header wording, the "waiting for the rest"
+caption and the 8 s auto-dismiss. Not verified on a device: the macOS event
+round trip and files in Files › On My iPhone.
