@@ -21,6 +21,7 @@
  *
  * Refs: docs/tasks/active/20260507-slides-phase5a-plan.md Task 4.
  */
+import { SELECTION_COLOR } from './chrome-colors';
 import {
   initializeTextBox,
   CanvasTextMeasurer,
@@ -102,7 +103,10 @@ export interface MountSlidesTextBoxOptions {
   blocks: Block[];
   /** Called on blur with the new Block[]. The editor commits via store.withTextElement. */
   onCommit: (blocks: Block[]) => void;
-  /** Called when Escape is pressed (BEFORE onCommit fires via the blur path). */
+  /**
+   * Called when Escape is pressed, BEFORE onCommit fires via the blur path.
+   * The slides editor keeps the edit on Escape, so it ignores this.
+   */
   onCancel: () => void;
   /**
    * Called when the user presses Cmd/Ctrl+K. The slides shell opens a
@@ -338,7 +342,7 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
   // container so it intercepts clicks before they reach the slide canvas).
   container.style.pointerEvents = 'auto';
   // Match handle outline so users see they're in edit mode.
-  container.style.outline = '1px dashed #3a7';
+  container.style.outline = `1px dashed ${SELECTION_COLOR}`;
   container.style.outlineOffset = '0';
   // Apply rotation if the element is rotated. Rotation is around the
   // frame center — same convention as the slide renderer.
@@ -594,10 +598,11 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
       }
     },
     commit(): void {
-      // Trigger commit via blur (the docs text-box wires onCommit to
-      // the focusout path). If the textarea is already blurred,
-      // committedAlready guards against duplicate fires.
-      api.blur();
+      // Commit directly rather than via blur: with focus parked on a
+      // keepalive toolbar control the textarea is already blurred and
+      // its focusout skipped the commit, so `blur()` would be a no-op and
+      // the box would never close. `committedAlready` guards duplicates.
+      api.commit();
     },
     detach(): void {
       if (!mounted) return;

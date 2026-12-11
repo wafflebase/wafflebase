@@ -11,15 +11,10 @@ import { toast } from "sonner";
 import { Loader } from "@/components/loader";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
-import { SiteHeader } from "@/components/site-header";
+import { useDocumentListPath } from "@/app/files/use-documents-path";
+import { HeaderPanelToggle, SiteHeader } from "@/components/site-header";
 import { ShareDialog } from "@/components/share-dialog";
 import { UserPresence } from "@/components/user-presence";
-import { Toggle } from "@/components/ui/toggle";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { IconHistory } from "@tabler/icons-react";
 import { useWorkspaceNavItems } from "@/hooks/use-workspace-nav-items";
 import { fetchWorkspaces, type Workspace } from "@/api/workspaces";
@@ -29,9 +24,26 @@ import {
   type BoardPresence,
 } from "@/types/board-document";
 import { BoardView } from "./board-view";
+import { BoardExportMenu } from "./board-export-menu";
+import type { SlidesEditor, SlidesStore } from "@wafflebase/slides";
+import { createBoardFollowBridge } from "./board-follow-bridge";
 import { LazyHistoryPanel as HistoryPanel } from "@/components/history/history-panel-lazy";
 import { PreviewSurface } from "@/components/history/preview-surface";
 import { CollabDocumentProvider } from "@/components/collab-document-provider";
+import { BoardCollabProvider } from "./rituals/board-collab-context";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { useRightPanels } from "@/components/use-right-panels";
+import { ChatPanelProvider } from "@/components/chat/chat-panel-provider";
+import { ChatPanelToggle, LazyChatPanel } from "@/components/chat/chat-panel-slot";
+import {
+  BoardCommentsPanel,
+  BoardCommentsToggle,
+} from "./rituals/board-comments-panel";
+import { setPageTitle } from "@/lib/page-title";
+import {
+  workspaceDocumentsPath,
+  workspaceHomePath,
+} from "@/app/workspaces/workspace-paths";
 
 // Lazy: `revision-preview.tsx` statically imports all three of
 // @wafflebase/sheets, @wafflebase/slides and @wafflebase/notes (it mounts
@@ -72,7 +84,24 @@ function BoardLayout({ documentId }: { documentId: string }) {
   const navigate = useNavigate();
   const doc = useBoardDocSelector((s) => s.doc);
 
-  const [historyOpen, setHistoryOpen] = useState(false);
+  // Comments, history and chat share the right-hand slot; see
+  // `useRightPanels`. Comments are drawn by `BoardCollabProvider`, which is
+  // handed its flag.
+  const {
+    commentsOpen,
+    setCommentsOpen,
+    historyOpen,
+    setHistoryOpen,
+    chatOpen,
+    setChatOpen,
+  } = useRightPanels(useIsMobile());
+  // Header avatar click → follow that peer on the board.
+  const [followBridge] = useState(createBoardFollowBridge);
+  // The view's store and editor, for the header's export menu.
+  const [exportTarget, setExportTarget] = useState<{
+    store: SlidesStore;
+    editor: SlidesEditor | null;
+  } | null>(null);
   const [previewRevisionId, setPreviewRevisionId] = useState<string | null>(null);
   // Bumped on restore to remount BoardView, dropping its local selection
   // state. `doc.clearHistory()` (below) separately drops the Yorkie undo
@@ -105,9 +134,11 @@ function BoardLayout({ documentId }: { documentId: string }) {
   });
 
   useEffect(() => {
-    document.title = documentData?.title
-      ? `${documentData.title} — Wafflebase`
-      : "Wafflebase";
+    setPageTitle(
+      documentData?.title
+        ? `${documentData.title} — Wafflebase`
+        : "Wafflebase",
+    );
   }, [documentData?.title]);
 
   const { data: workspaces = [] } = useQuery<Workspace[]>({
@@ -119,14 +150,17 @@ function BoardLayout({ documentId }: { documentId: string }) {
     (w) => w.id === documentData?.workspaceId,
   );
   const workspaceSlug = currentWorkspace?.slug;
+  // Where a phone's Back goes from a deep link (`SiteHeader` `backTo`).
+  const documentsPath = useDocumentListPath(documentData);
   const fallbackSlug = workspaceSlug ?? workspaces[0]?.slug;
 
   useEffect(() => {
     if (isDocumentError) {
       toast.error("Document not found");
-      navigate(fallbackSlug ? `/w/${fallbackSlug}` : "/documents", {
-        replace: true,
-      });
+      navigate(
+        fallbackSlug ? workspaceDocumentsPath(fallbackSlug) : "/documents",
+        { replace: true },
+      );
     }
   }, [isDocumentError, navigate, fallbackSlug]);
 
@@ -134,7 +168,7 @@ function BoardLayout({ documentId }: { documentId: string }) {
 
   const handleWorkspaceChange = useCallback(
     (slug: string) => {
-      navigate(`/w/${slug}`);
+      navigate(workspaceHomePath(slug));
     },
     [navigate],
   );
@@ -147,6 +181,18 @@ function BoardLayout({ documentId }: { documentId: string }) {
   const previewing = Boolean(previewRevisionId && currentUser);
 
   return (
+    <BoardCollabProvider
+      doc={doc}
+      documentId={documentId}
+      workspaceId={documentData?.workspaceId}
+      currentUser={currentUser}
+      panel={[commentsOpen, setCommentsOpen]}
+    >
+    <ChatPanelProvider
+      open={chatOpen}
+      onOpenChange={setChatOpen}
+      available={!previewing}
+    >
     <SidebarProvider>
       <AppSidebar
         variant="inset"
@@ -162,33 +208,47 @@ function BoardLayout({ documentId }: { documentId: string }) {
             reaches the header. */}
         <SiteHeader
           title={documentData?.title ?? "Loading…"}
+          backTo={documentsPath}
           editable={!previewing}
           syncStatus
           onRename={previewing ? undefined : handleRenameDocument}
-        >
-          <div className="flex items-center gap-2">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Toggle
-                  size="sm"
-                  className="h-8 w-8 min-w-8 cursor-pointer border p-0"
-                  aria-label={
-                    historyOpen ? "Hide version history" : "Show version history"
-                  }
-                  pressed={historyOpen}
-                  onPressedChange={setHistoryOpen}
-                >
-                  <IconHistory size={16} />
-                </Toggle>
-              </TooltipTrigger>
-              <TooltipContent>
-                {historyOpen ? "Hide version history" : "Show version history"}
-              </TooltipContent>
-            </Tooltip>
-            <ShareDialog documentId={documentId} />
-            <UserPresence />
-          </div>
-        </SiteHeader>
+          actions={{
+            // Withheld during a revision preview, like the title: a
+            // comment written there would land on the LIVE board.
+            comments: previewing ? null : <BoardCommentsToggle />,
+            history: (
+              <HeaderPanelToggle
+                icon={IconHistory}
+                label="version history"
+                pressed={historyOpen}
+                onPressedChange={setHistoryOpen}
+              />
+            ),
+            // Withheld during a preview, like comments.
+            chat: previewing ? null : <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />,
+            // The export slot, as in Docs and Slides, so on a phone it is a
+            // row of the More menu rather than a button floating on the
+            // canvas. Withheld during a preview: it would export the LIVE
+            // board, not the revision on screen.
+            export: previewing ? null : (
+              <BoardExportMenu
+                inHeader
+                store={exportTarget?.store ?? null}
+                editor={exportTarget?.editor ?? null}
+                title={documentData?.title || "Board"}
+              />
+            ),
+            share: <ShareDialog documentId={documentId} />,
+            presence: (
+              <UserPresence
+                // Withheld during a preview, as in docs and sheets: following
+                // a peer would move the LIVE board hidden under the overlay.
+                onSelectPeer={previewing ? undefined : followBridge.selectPeer}
+                getJumpHint={previewing ? undefined : followBridge.jumpHint}
+              />
+            ),
+          }}
+        />
         <div className="flex flex-1 min-h-0 overflow-hidden">
           {/* `BoardToolbar` is rendered by `BoardView` itself, so covering
               the view covers the toolbar and board needs no `EditingChrome`
@@ -213,6 +273,9 @@ function BoardLayout({ documentId }: { documentId: string }) {
               key={historyResetToken}
               documentId={documentId}
               workspaceId={documentData?.workspaceId}
+              title={documentData?.title}
+              followBridge={followBridge}
+              onExportTargetChange={setExportTarget}
             />
           </PreviewSurface>
           {historyOpen && currentUser && (
@@ -224,9 +287,18 @@ function BoardLayout({ documentId }: { documentId: string }) {
               refreshKey={historyResetToken}
             />
           )}
+          {!previewing && <BoardCommentsPanel />}
+          {chatOpen && !previewing && documentData && (
+            <LazyChatPanel
+              workspaceId={documentData.workspaceId}
+              documentId={documentId}
+            />
+          )}
         </div>
       </SidebarInset>
     </SidebarProvider>
+    </ChatPanelProvider>
+    </BoardCollabProvider>
   );
 }
 

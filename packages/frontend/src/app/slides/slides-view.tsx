@@ -1,3 +1,4 @@
+import { attachPanelResizer } from "./panel-resizer";
 import {
   initializeEditor,
   mountThumbnailPanel,
@@ -13,9 +14,10 @@ import {
   type LayoutListPanelHandle,
   type NotesPanelHandle,
 } from "@wafflebase/slides";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useDocument } from "@yorkie-js/react";
 import { toast } from "sonner";
+import { userFacingError } from "@/api/http-error";
 import { Loader } from "@/components/loader";
 import { useTheme } from "@/components/theme-provider";
 import {
@@ -26,7 +28,11 @@ import type { YorkieSlidesRoot } from "@/types/slides-document";
 import type { SlidesPresence } from "@/types/users";
 import { SlidesShortcutsHelp } from "./slides-shortcuts-help";
 import { clearPendingImport, peekPendingImport } from "./pending-imports";
-import { YorkieSlidesStore, ensureSlidesRoot } from "./yorkie-slides-store";
+import {
+  YorkieSlidesStore,
+  ensureSlidesRoot,
+  seedEmptyDeck,
+} from "./yorkie-slides-store";
 import { setupSlidesImagePaths } from "./slides-image-input";
 import { renderDeckThumbnail } from "./slides-thumbnail";
 import { registerThumbnailSource } from "@/lib/thumbnail-capture";
@@ -35,6 +41,14 @@ import { mapPresenceToPeerView } from "./peer-view";
 import { FIT_ZOOM, type ZoomController } from "./zoom-controller";
 import { needsForcedRepaintAfterRefit } from "./refit-repaint";
 import { useGoogleFontsLink } from "@/components/text-formatting/font-catalog";
+import { useSendToChat } from "@/components/chat/use-send-to-chat";
+import { sendToChatMenuItems } from "./send-to-chat-items";
+import {
+  restoreEditorView,
+  saveEditorView,
+  SlidesMemoryContext,
+  useSlidesAnchor,
+} from "./slides-view-memory";
 
 export type { SlidesEditor } from "@wafflebase/slides";
 
@@ -193,15 +207,26 @@ export function SlidesView({
   // [didMount, doc], so it can't list this prop as a dep).
   const onLayoutEditTargetChangeRef = useRef(onLayoutEditTargetChange);
   onLayoutEditTargetChangeRef.current = onLayoutEditTargetChange;
+  // The route shell's slide/selection memory (see `slides-view-memory.ts`),
+  // through a ref: the mount effect reads it and its cleanup writes it.
+  const viewMemory = useContext(SlidesMemoryContext);
+  const viewMemoryRef = useRef(viewMemory);
+  viewMemoryRef.current = viewMemory;
   const [didMount, setDidMount] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const { doc, loading, error } = useDocument<YorkieSlidesRoot, SlidesPresence>();
   const readOnlyMount = readOnly === true;
+  // The latest permission, for the mount-effect cleanup: render runs before
+  // passive cleanup, so on a viewer downgrade the teardown of the writable
+  // editor already reads `true` here and leaves its open text edit
+  // uncommitted (see `saveEditorView`).
+  const readOnlyRef = useRef(readOnlyMount);
+  readOnlyRef.current = readOnlyMount;
 
-  // Capture the resolved (light|dark) theme into a ref so the mount
-  // effect — which doesn't track theme as a dependency — can read the
-  // current value when seeding a brand-new deck. Only the value at
-  // first-creation time matters; later toggles don't change the deck.
+  // Capture the resolved (light|dark) app theme into a ref so the mount
+  // effect — which doesn't track theme as a dependency — can colour peer
+  // cursors for the current mode. It never reaches deck content: a new
+  // deck is always seeded in the default theme (`ensureSlidesRoot`).
   const { resolvedTheme } = useTheme();
   const resolvedThemeRef = useRef(resolvedTheme);
   resolvedThemeRef.current = resolvedTheme;
@@ -224,6 +249,26 @@ export function SlidesView({
 
   // Stable ref for the toast callback — wired into the editor at mount time.
   // Using sonner's toast.info directly; the ref prevents stale closure issues.
+  // "Send to chat" from the canvas and element menus. The editor reads its
+  // host menu items when a menu opens, from options captured at mount, so
+  // the current sender is kept in a ref rather than remounting the editor.
+  const sendToChat = useSendToChat("slides", documentId);
+  const sendToChatRef = useRef(sendToChat);
+  sendToChatRef.current = sendToChat;
+  // The mounted editor as state, for the `?at=` effect below to wait on.
+  const [liveEditor, setLiveEditor] = useState<SlidesEditor | null>(null);
+  // A document card's `?at=`: select that slide. One deleted since the link
+  // was sent leaves the deck where it opened.
+  useSlidesAnchor(!loading && liveEditor !== null, (slideId) => {
+    const store = storeRef.current;
+    if (!liveEditor || !store) return false;
+    if (!store.read().slides.some((slide) => slide.id === slideId)) {
+      return false;
+    }
+    liveEditor.setCurrentSlide(slideId);
+    return true;
+  });
+
   const onToastRef = useRef((msg: string) => toast.info(msg));
   onToastRef.current = (msg: string) => toast.info(msg);
 
@@ -264,11 +309,16 @@ export function SlidesView({
           });
           clearPendingImport(documentId);
         } catch (err) {
+          // The error comes out of the CRDT update, not from anything the
+          // reader can act on, so it goes to the console and the toast
+          // names the recovery: the staged import survives a throw (see
+          // above), so a reload retries it.
           console.error("Failed to apply pending PPTX import", err);
           toast.error(
-            err instanceof Error
-              ? `Failed to load imported deck: ${err.message}`
-              : "Failed to load imported deck.",
+            userFacingError(
+              err,
+              "Couldn't load the imported deck. Reload the page to try again.",
+            ),
           );
         }
       }
@@ -286,10 +336,7 @@ export function SlidesView({
     // `frame` or no `data`, so a viewer skips that too — `readElement` and
     // the renderer carry their own fallbacks for exactly that reason.
     // Matches the empty-deck seed gate below and `mobile-slides-view`.
-    ensureSlidesRoot(doc, {
-      initialThemePreference: resolvedThemeRef.current,
-      readOnly: readOnlyMount,
-    });
+    ensureSlidesRoot(doc, { readOnly: readOnlyMount });
 
     // Build the canvas + overlay DOM into the container. The slides
     // editor is vanilla DOM, so we hand-build the scaffolding here
@@ -376,7 +423,7 @@ export function SlidesView({
     resizerLine.style.transition = "background 120ms";
     resizer.appendChild(resizerLine);
     resizer.addEventListener("mouseenter", () => {
-      resizerLine.style.background = "var(--primary, #3a7)";
+      resizerLine.style.background = "var(--primary)";
       resizerLine.style.width = "2px";
     });
     resizer.addEventListener("mouseleave", () => {
@@ -445,7 +492,10 @@ export function SlidesView({
     // both; no guide can cross the corner because guides always sit
     // at slide-x ≥ 0, which after centring + padding maps to a frame
     // x well to the right of the corner's 14×14 footprint.
+    // The ruler paints its ticks + labels in the canvas's CSS `color`,
+    // so the theme token here is what makes it follow light/dark.
     const hRulerCanvas = document.createElement("canvas");
+    hRulerCanvas.className = "text-muted-foreground";
     hRulerCanvas.style.position = "absolute";
     hRulerCanvas.style.left = `${SLIDES_RULER_SIZE}px`;
     hRulerCanvas.style.top = "0";
@@ -455,6 +505,7 @@ export function SlidesView({
     canvasArea.appendChild(hRulerCanvas);
 
     const vRulerCanvas = document.createElement("canvas");
+    vRulerCanvas.className = "text-muted-foreground";
     vRulerCanvas.style.position = "absolute";
     vRulerCanvas.style.left = "0";
     vRulerCanvas.style.top = `${SLIDES_RULER_SIZE}px`;
@@ -642,7 +693,7 @@ export function SlidesView({
     notesResizerLine.style.transition = "background 120ms";
     notesResizer.appendChild(notesResizerLine);
     notesResizer.addEventListener("mouseenter", () => {
-      notesResizerLine.style.background = "var(--primary, #3a7)";
+      notesResizerLine.style.background = "var(--primary)";
       notesResizerLine.style.height = "2px";
     });
     notesResizer.addEventListener("mouseleave", () => {
@@ -691,22 +742,13 @@ export function SlidesView({
 
     const store = new YorkieSlidesStore(doc);
     storeRef.current = store;
-    // Brand-new presentations land here with `slides: []`. The editor's
-    // `render()` bails out when no current slide exists, so without this
-    // seed the canvas would stay blank until the user clicked the
-    // "+ Slide" toolbar button. Seeding once on first mount matches
-    // Google Slides' "new deck always opens with one slide" UX.
-    //
-    // Skipped when this mount is read-only — share-link viewers must
-    // never write to the deck, and a viewer arriving before the owner
-    // has saved the first slide should see an empty canvas rather
-    // than mutating the doc on their behalf.
-    if (!readOnlyMount && store.read().slides.length === 0) {
-      store.batch(() => store.addSlide("blank"));
-      // Re-base the undo floor above the seed so the user can't Cmd+Z the
-      // deck's only slide away and land on a blank canvas.
-      store.markUndoBaseline();
-    }
+    // Brand-new presentations land here with `slides: []`; seed the
+    // Title slide Google Slides opens a new deck with (see
+    // `seedEmptyDeck`). Skipped when this mount is read-only —
+    // share-link viewers must never write to the deck, and a viewer
+    // arriving before the owner has saved the first slide should see an
+    // empty canvas rather than mutating the doc on their behalf.
+    if (!readOnlyMount) seedEmptyDeck(store);
     // Late-bound thumbnail handle. `mountThumbnailPanel` runs further
     // down (after the editor and the resize/notes wiring), but the
     // editor's `onFontsLoaded` callback fires from a document.fonts
@@ -715,6 +757,12 @@ export function SlidesView({
     // installed by the time the event arrives.
     let thumbHandle: ThumbnailPanelHandle | null = null;
     let notesHandle: NotesPanelHandle | null = null;
+    const chatItems = () =>
+      sendToChatMenuItems(
+        editorRef.current,
+        () => store.read().slides.map((slide) => slide.id),
+        sendToChatRef.current,
+      );
     const editor = initializeEditor({
       canvas,
       overlay,
@@ -743,6 +791,8 @@ export function SlidesView({
       // main canvas; we also repaint already-painted thumbnails so
       // their pre-font-load fallback widths stop showing through.
       onFontsLoaded: () => thumbHandle?.refreshContent(),
+      hostCanvasMenuItems: () => chatItems(),
+      hostElementMenuItems: () => chatItems(),
       // onLinkRequest is still intentionally unwired — the link popover
       // needs an on-canvas anchor (it positions off DOM rects, which a
       // text box inside the slide canvas has none of) before it can
@@ -758,6 +808,11 @@ export function SlidesView({
       // text box's `removeLink()`.
     });
     editorRef.current = editor;
+    // Reopen on the slide (and selection) the previous mount — e.g. the
+    // phone layout before a fold crossed the breakpoint — left off on.
+    // Before the thumbnail panel mounts, so it highlights that slide.
+    restoreEditorView(editor, store, viewMemoryRef.current);
+    setLiveEditor(editor);
     onEditorReady?.(editor);
     onStoreReady?.(store);
 
@@ -992,38 +1047,20 @@ export function SlidesView({
     };
     scrollHost.addEventListener("scroll", onScrollHostScroll, { passive: true });
 
-    // Drag-to-resize the left column. Mousedown latches; mousemove
-    // updates leftWidth (clamped + rounded); mouseup persists to
-    // localStorage. Listeners attach to document so the drag continues
-    // even if the cursor leaves the handle.
-    let dragging = false;
+    // Drag-to-resize the left column and the notes panel. The pointer
+    // wiring lives in `attachPanelResizer`; each gesture here only clamps
+    // its own size on move and persists it to localStorage on release.
     let dragStartX = 0;
     let dragStartLeft = 0;
-    // Notes drag is a sibling state machine — single document
-    // mousemove / mouseup pair routes both gestures.
-    let draggingNotes = false;
     let dragStartY = 0;
     let dragStartNotesH = 0;
-    const onResizerDown = (e: MouseEvent) => {
-      e.preventDefault();
-      dragging = true;
-      dragStartX = e.clientX;
-      dragStartLeft = leftWidth;
-      // Lock the cursor and disable user-select so text in the panel
-      // doesn't get selected during a drag.
-      document.body.style.cursor = "col-resize";
-      document.body.style.userSelect = "none";
-    };
-    const onNotesResizerDown = (e: MouseEvent) => {
-      e.preventDefault();
-      draggingNotes = true;
-      dragStartY = e.clientY;
-      dragStartNotesH = notesHeight;
-      document.body.style.cursor = "row-resize";
-      document.body.style.userSelect = "none";
-    };
-    const onDocMouseMove = (e: MouseEvent) => {
-      if (dragging) {
+    const disposeResizer = attachPanelResizer(resizer, {
+      cursor: "col-resize",
+      onStart: (e) => {
+        dragStartX = e.clientX;
+        dragStartLeft = leftWidth;
+      },
+      onMove: (e) => {
         const next = Math.min(
           MAX_LEFT_W,
           Math.max(MIN_LEFT_W, dragStartLeft + (e.clientX - dragStartX)),
@@ -1031,9 +1068,22 @@ export function SlidesView({
         if (next === leftWidth) return;
         leftWidth = next;
         layout.style.gridTemplateColumns = `${leftWidth}px 6px 1fr`;
-        return;
-      }
-      if (draggingNotes) {
+      },
+      onEnd: () => {
+        try {
+          window.localStorage.setItem(STORAGE_KEY, String(leftWidth));
+        } catch {
+          /* ignore quota / privacy-mode failures */
+        }
+      },
+    });
+    const disposeNotesResizer = attachPanelResizer(notesResizer, {
+      cursor: "row-resize",
+      onStart: (e) => {
+        dragStartY = e.clientY;
+        dragStartNotesH = notesHeight;
+      },
+      onMove: (e) => {
         const rightRect = right.getBoundingClientRect();
         // Cap notes at MAX_NOTES_H_RATIO of the column so the canvas
         // always gets the remaining 40 %+. Re-evaluated each tick so
@@ -1054,35 +1104,15 @@ export function SlidesView({
         // ResizeObserver won't fire. Re-fit manually so the canvas
         // shrinks / grows in step with the notes panel.
         refitCanvas();
-      }
-    };
-    const onDocMouseUp = () => {
-      if (dragging) {
-        dragging = false;
-        document.body.style.cursor = "";
-        document.body.style.userSelect = "";
-        try {
-          window.localStorage.setItem(STORAGE_KEY, String(leftWidth));
-        } catch {
-          /* ignore quota / privacy-mode failures */
-        }
-        return;
-      }
-      if (draggingNotes) {
-        draggingNotes = false;
-        document.body.style.cursor = "";
-        document.body.style.userSelect = "";
+      },
+      onEnd: () => {
         try {
           window.localStorage.setItem(NOTES_STORAGE_KEY, String(notesHeight));
         } catch {
           /* ignore quota / privacy-mode failures */
         }
-      }
-    };
-    resizer.addEventListener("mousedown", onResizerDown);
-    notesResizer.addEventListener("mousedown", onNotesResizerDown);
-    document.addEventListener("mousemove", onDocMouseMove);
-    document.addEventListener("mouseup", onDocMouseUp);
+      },
+    });
 
     thumbHandle = mountThumbnailPanel(
       thumbsHost,
@@ -1204,17 +1234,18 @@ export function SlidesView({
     raf = requestAnimationFrame(tick);
 
     return () => {
+      // First, while the store and every listener are still wired: commit
+      // an in-progress text edit (unless the mount is turning read-only)
+      // and remember where the user stood.
+      saveEditorView(editor, viewMemoryRef.current, readOnlyRef.current);
       resizeObserver.disconnect();
       unsubscribeZoom();
       unsubscribeHeight();
       scrollHost.removeEventListener("scroll", onScrollHostScroll);
-      document.removeEventListener("mousemove", onDocMouseMove);
-      document.removeEventListener("mouseup", onDocMouseUp);
-      // If the user navigated mid-drag, restore body cursor / select.
-      if (dragging || draggingNotes) {
-        document.body.style.cursor = "";
-        document.body.style.userSelect = "";
-      }
+      // Ends a drag the user navigated away in the middle of, which also
+      // restores the body cursor / selection.
+      disposeResizer();
+      disposeNotesResizer();
       cancelAnimationFrame(raf);
       cleanupImagePaths();
       offSelection();
@@ -1240,6 +1271,7 @@ export function SlidesView({
       editor.detach();
       store.dispose();
       editorRef.current = null;
+      setLiveEditor(null);
       onEditorReady?.(null);
       onStoreReady?.(null);
       style.remove();
@@ -1333,7 +1365,7 @@ export function SlidesView({
   if (error) {
     return (
       <div className="flex h-full w-full items-center justify-center">
-        <div className="text-red-500">{error.message}</div>
+        <div className="text-destructive">{error.message}</div>
       </div>
     );
   }

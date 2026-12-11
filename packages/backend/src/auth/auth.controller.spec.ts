@@ -1,18 +1,21 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Request, Response } from 'express';
 import {
+  BotSignInRefusedError,
   EmailProviderConflictError,
   UserService,
 } from 'src/user/user.service';
-import { AuthController } from './auth.controller';
+import { AuthController, isDesktopOrigin } from './auth.controller';
 import { AuthService } from './auth.service';
+import { AppleSignInService } from './apple-signin';
 import { CliAuthStore, hashCliVerifier } from './cli-auth.store';
 import { JwtStrategy } from './jwt.strategy';
 import {
   cliStateCookieName,
   createWebOAuthState,
   refreshCookieName,
+  sessionCookieName,
 } from './oauth-state';
 
 /** The PKCE pair a current CLI registers for a login attempt. */
@@ -57,6 +60,7 @@ describe('AuthController', () => {
     userService,
     configService,
     cliAuthStore,
+    new AppleSignInService(),
   );
 
   beforeEach(() => {
@@ -788,11 +792,122 @@ describe('AuthController', () => {
     });
   });
 
+  /**
+   * A bot is a member only an agent host drives, through its API key. No
+   * path that issues a session JWT may land on one — the OAuth callback
+   * refuses it with a code the sign-in page can show, and the code-redeeming
+   * and refresh paths treat it as an unknown user.
+   */
+  describe('bot accounts never get a session', () => {
+    const botUser = {
+      id: 77,
+      kind: 'bot',
+      authProvider: 'bot',
+      username: 'deck-bot',
+      email: 'bot-x@bots.wafflebase.invalid',
+      photo: null,
+    };
+
+    beforeEach(() => {
+      (authService.createTokens as jest.Mock).mockReturnValue({
+        accessToken: 'at',
+        refreshToken: 'rt',
+      });
+    });
+
+    it('routes a sign-in that lands on a bot to ?error=bot_account', async () => {
+      (userService.findOrCreateUser as jest.Mock).mockRejectedValue(
+        new BotSignInRefusedError(),
+      );
+      const { secret, state } = createWebOAuthState();
+      const res = createMockResponse();
+      const req = {
+        user: {
+          authProvider: 'google',
+          username: 'deck-bot',
+          email: 'bot-x@bots.wafflebase.invalid',
+        },
+        query: {},
+        cookies: { wafflebase_oauth_state: secret },
+      } as unknown as Request;
+
+      await controller.googleAuthCallback(req as any, res, state);
+
+      expect(res.redirect).toHaveBeenCalledWith(
+        'http://localhost:5173/login?error=bot_account',
+      );
+      expect(res.cookie).not.toHaveBeenCalled();
+      expect(authService.createTokens).not.toHaveBeenCalled();
+    });
+
+    it('refuses a CLI code that names a bot', async () => {
+      const code = cliAuthStore.createCode(77, CLI_CHALLENGE, 'cli');
+      (userService.user as jest.Mock).mockResolvedValue(botUser);
+
+      await expect(
+        controller.cliExchange({ code, verifier: CLI_VERIFIER }),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(authService.createTokens).not.toHaveBeenCalled();
+    });
+
+    it('refuses a desktop code that names a bot', async () => {
+      const code = cliAuthStore.createCode(77, CLI_CHALLENGE, 'desktop');
+      (userService.user as jest.Mock).mockResolvedValue(botUser);
+      const res = createMockResponse();
+
+      await controller.desktopSession(
+        {
+          headers: { origin: 'tauri://localhost' },
+          body: { code, verifier: CLI_VERIFIER },
+        } as unknown as Request,
+        res,
+      );
+
+      expect(res.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173/login?error=desktop_session',
+      );
+      expect(res.cookie).not.toHaveBeenCalled();
+      expect(authService.createTokens).not.toHaveBeenCalled();
+    });
+
+    it('refuses to refresh a session for a bot', async () => {
+      const req = {
+        cookies: {},
+        body: { refreshToken: 'bot-refresh' },
+      } as unknown as Request;
+      const res = createMockResponse();
+      (authService.verifyRefreshToken as jest.Mock).mockReturnValue({
+        sub: 77,
+      });
+      (userService.user as jest.Mock).mockResolvedValue(botUser);
+
+      await expect(controller.refresh(req, res)).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(authService.createTokens).not.toHaveBeenCalled();
+      expect(res.json).not.toHaveBeenCalled();
+    });
+  });
+
   describe('GET /auth/providers', () => {
     const saved = { ...process.env };
 
     afterEach(() => {
       process.env = { ...saved };
+    });
+
+    beforeEach(() => {
+      // `desktop.github` follows `cliLoginAvailable()`; pin a loopback
+      // origin so a developer's own `.env` does not decide these cases.
+      process.env.GITHUB_CALLBACK_URL =
+        'http://localhost:3000/auth/github/callback';
+      delete process.env.COOKIE_SECURE;
+      // `mobile.github` is off unless the deployment opts in; these cases
+      // are about the other gates, so they opt in.
+      process.env.WAFFLEBASE_MOBILE_SIGNIN = 'true';
+      // Apple is optional like Google; off unless a case configures it.
+      delete process.env.APPLE_SIGNIN_CLIENT_ID;
     });
 
     it('reports Google off until all three variables are set', () => {
@@ -802,6 +917,9 @@ describe('AuthController', () => {
       expect(controller.authProviders()).toEqual({
         github: true,
         google: false,
+        apple: false,
+        desktop: { github: true, google: false, apple: false, windowsOrigin: true },
+        mobile: { github: true, apple: false },
       });
 
       process.env.GOOGLE_CLIENT_ID = 'id';
@@ -814,7 +932,98 @@ describe('AuthController', () => {
       expect(controller.authProviders()).toEqual({
         github: true,
         google: true,
+        // Google has no loopback mode yet, configured or not.
+        apple: false,
+        desktop: { github: true, google: false, apple: false, windowsOrigin: true },
+        mobile: { github: true, apple: false },
       });
+    });
+
+    /**
+     * The desktop app reads `desktop.github` to decide whether to start a
+     * sign-in at all, so it must be false exactly where
+     * `?mode=desktop` would be refused — a cleartext non-loopback origin.
+     */
+    it('reports desktop GitHub sign-in only where the CLI gate allows it', () => {
+      process.env.GITHUB_CALLBACK_URL =
+        'http://wafflebase.example.com/auth/github/callback';
+      expect(controller.authProviders().desktop).toEqual({
+        github: false,
+        google: false,
+        apple: false,
+        windowsOrigin: true,
+      });
+
+      process.env.GITHUB_CALLBACK_URL =
+        'https://wafflebase.example.com/auth/github/callback';
+      expect(controller.authProviders().desktop.github).toBe(true);
+
+      process.env.GITHUB_CALLBACK_URL =
+        'http://wafflebase.internal:3000/auth/github/callback';
+      process.env.COOKIE_SECURE = 'true';
+      expect(controller.authProviders().desktop.github).toBe(true);
+    });
+
+    /**
+     * The iOS app reads `mobile.github` the same way, and `?mode=mobile`
+     * sits behind the same gate, so the two answers move together.
+     */
+    it('reports mobile GitHub sign-in only where the CLI gate allows it', () => {
+      expect(controller.authProviders().mobile.github).toBe(true);
+
+      process.env.GITHUB_CALLBACK_URL =
+        'http://wafflebase.example.com/auth/github/callback';
+      expect(controller.authProviders().mobile.github).toBe(false);
+
+      process.env.GITHUB_CALLBACK_URL =
+        'https://wafflebase.example.com/auth/github/callback';
+      expect(controller.authProviders().mobile.github).toBe(true);
+    });
+
+    /**
+     * Mobile sign-in is opt-in per deployment: only the literal `true`
+     * (trimmed, case-insensitive) turns it on, and off it reports `false`
+     * even where the CLI gate would allow it.
+     */
+    it('reports mobile GitHub sign-in only where the deployment opts in', () => {
+      delete process.env.WAFFLEBASE_MOBILE_SIGNIN;
+      expect(controller.authProviders().mobile.github).toBe(false);
+
+      for (const value of ['', 'false', '1', 'yes', 'on']) {
+        process.env.WAFFLEBASE_MOBILE_SIGNIN = value;
+        expect(controller.authProviders().mobile.github).toBe(false);
+      }
+
+      for (const value of ['true', ' TRUE ', 'True']) {
+        process.env.WAFFLEBASE_MOBILE_SIGNIN = value;
+        expect(controller.authProviders().mobile.github).toBe(true);
+      }
+    });
+
+    /**
+     * The Windows app hands off from `http://tauri.localhost`, so a
+     * deployment that refuses that origin cannot complete a Windows
+     * sign-in. The app reads `desktop.windowsOrigin` to say so before it
+     * opens a browser, instead of after the handoff POST is refused — and
+     * `desktop.github` stays true, because macOS and Linux hand off from
+     * `tauri://localhost` and are unaffected by the setting.
+     */
+    it('reports whether the Windows handoff origin is accepted', () => {
+      delete process.env.WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN;
+      expect(controller.authProviders().desktop.windowsOrigin).toBe(true);
+
+      process.env.WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN = '  FALSE  ';
+      expect(controller.authProviders().desktop).toEqual({
+        github: true,
+        google: false,
+        apple: false,
+        windowsOrigin: false,
+      });
+
+      // Anything but that one word leaves it accepted, the same reading
+      // `isDesktopOrigin` gives it.
+      process.env.WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN = 'no';
+      expect(controller.authProviders().desktop.windowsOrigin).toBe(true);
     });
   });
 
@@ -992,7 +1201,7 @@ describe('AuthController', () => {
     };
 
     it('returns tokens for a valid code and its verifier', async () => {
-      const code = cliAuthStore.createCode(42, CLI_CHALLENGE);
+      const code = cliAuthStore.createCode(42, CLI_CHALLENGE, 'cli');
       (userService.user as jest.Mock).mockResolvedValue(mockUser);
       (authService.createTokens as jest.Mock).mockReturnValue({
         accessToken: 'access-tok',
@@ -1023,7 +1232,7 @@ describe('AuthController', () => {
      * derived from, it buys no session.
      */
     it('rejects a valid code presented without its verifier', async () => {
-      const code = cliAuthStore.createCode(42, CLI_CHALLENGE);
+      const code = cliAuthStore.createCode(42, CLI_CHALLENGE, 'cli');
       (userService.user as jest.Mock).mockResolvedValue(mockUser);
 
       await expect(
@@ -1032,8 +1241,28 @@ describe('AuthController', () => {
       expect(authService.createTokens).not.toHaveBeenCalled();
     });
 
+    it('refuses a code minted for the iOS app as an invalid code', async () => {
+      const code = cliAuthStore.createCode(42, CLI_CHALLENGE, 'mobile');
+      (userService.user as jest.Mock).mockResolvedValue(mockUser);
+
+      await expect(
+        controller.cliExchange({ code, verifier: CLI_VERIFIER }),
+      ).rejects.toThrow('Invalid or expired code');
+      expect(authService.createTokens).not.toHaveBeenCalled();
+    });
+
+    it('refuses a code minted for the desktop app as an invalid code', async () => {
+      const code = cliAuthStore.createCode(42, CLI_CHALLENGE, 'desktop');
+      (userService.user as jest.Mock).mockResolvedValue(mockUser);
+
+      await expect(
+        controller.cliExchange({ code, verifier: CLI_VERIFIER }),
+      ).rejects.toThrow('Invalid or expired code');
+      expect(authService.createTokens).not.toHaveBeenCalled();
+    });
+
     it('rejects the same code on second use', async () => {
-      const code = cliAuthStore.createCode(42, CLI_CHALLENGE);
+      const code = cliAuthStore.createCode(42, CLI_CHALLENGE, 'cli');
       (userService.user as jest.Mock).mockResolvedValue(mockUser);
       (authService.createTokens as jest.Mock).mockReturnValue({
         accessToken: 'at',
@@ -1049,6 +1278,614 @@ describe('AuthController', () => {
       ).rejects.toThrow(UnauthorizedException);
     });
   });
+
+  describe('githubAuthCallback — desktop flow', () => {
+    const mockUser = {
+      id: 42,
+      authProvider: 'github',
+      username: 'bob',
+      email: 'bob@example.com',
+      photo: null,
+    };
+
+    it('redirects a desktop login to the loopback callback with its nonce', async () => {
+      (userService.findOrCreateUser as jest.Mock).mockResolvedValue(mockUser);
+      (userService.user as jest.Mock).mockResolvedValue(mockUser);
+      (authService.createTokens as jest.Mock).mockReturnValue({
+        accessToken: 'at',
+        refreshToken: 'rt',
+      });
+
+      const nonce = 'd'.repeat(64);
+      const { stateToken, csrf } = cliAuthStore.createState(
+        'desktop',
+        51234,
+        nonce,
+        CLI_CHALLENGE,
+      );
+      const req = {
+        user: { username: 'bob', email: 'bob@example.com', photo: null },
+        cookies: { [cliStateCookieName()]: csrf },
+        query: { state: stateToken },
+      } as unknown as Request;
+      const res = createMockResponse();
+
+      await controller.githubAuthCallback(req as any, res, stateToken);
+
+      const [url] = (res.redirect as jest.Mock).mock.calls[0] as [string];
+      const match = new RegExp(
+        `^http://127\\.0\\.0\\.1:51234/callback\\?code=([^&]+)&state=${nonce}$`,
+      ).exec(url);
+      expect(match).not.toBeNull();
+      // No session for the system browser: the webview gets it, later.
+      expect(res.cookie).not.toHaveBeenCalled();
+
+      // The code is a desktop code: `cli/exchange` refuses it…
+      const code = decodeURIComponent(match![1]);
+      await expect(
+        controller.cliExchange({ code, verifier: CLI_VERIFIER }),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('mints a code that redeems at desktop/session', async () => {
+      (userService.findOrCreateUser as jest.Mock).mockResolvedValue(mockUser);
+      (userService.user as jest.Mock).mockResolvedValue(mockUser);
+      (authService.createTokens as jest.Mock).mockReturnValue({
+        accessToken: 'at',
+        refreshToken: 'rt',
+      });
+
+      const { stateToken, csrf } = cliAuthStore.createState(
+        'desktop',
+        51234,
+        'd'.repeat(64),
+        CLI_CHALLENGE,
+      );
+      const res = createMockResponse();
+      await controller.githubAuthCallback(
+        {
+          user: { username: 'bob', email: 'bob@example.com', photo: null },
+          cookies: { [cliStateCookieName()]: csrf },
+          query: { state: stateToken },
+        } as any,
+        res,
+        stateToken,
+      );
+      const [url] = (res.redirect as jest.Mock).mock.calls[0] as [string];
+      const code = new URL(url).searchParams.get('code')!;
+
+      const sessionRes = createMockResponse();
+      await controller.desktopSession(
+        {
+          headers: { origin: 'tauri://localhost' },
+          body: { code, verifier: CLI_VERIFIER },
+        } as unknown as Request,
+        sessionRes,
+      );
+      expect(sessionRes.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173',
+      );
+    });
+  });
+
+  /**
+   * `?mode=mobile` is the desktop flow for the iOS app with one difference:
+   * no loopback port, so the code goes to the app's URL scheme instead. The
+   * query it carries must be the loopback callback's exactly, because the
+   * app parses it with the same rules (`code` or `error`, then `state`).
+   */
+  describe('githubAuthCallback — mobile flow', () => {
+    const mockUser = {
+      id: 42,
+      authProvider: 'github',
+      username: 'bob',
+      email: 'bob@example.com',
+      photo: null,
+    };
+    const nonce = 'e'.repeat(64);
+    const savedMobileSignIn = process.env.WAFFLEBASE_MOBILE_SIGNIN;
+
+    afterEach(() => {
+      if (savedMobileSignIn === undefined) {
+        delete process.env.WAFFLEBASE_MOBILE_SIGNIN;
+      } else {
+        process.env.WAFFLEBASE_MOBILE_SIGNIN = savedMobileSignIn;
+      }
+    });
+
+    beforeEach(() => {
+      process.env.WAFFLEBASE_MOBILE_SIGNIN = 'true';
+      (userService.findOrCreateUser as jest.Mock).mockResolvedValue(mockUser);
+      (userService.user as jest.Mock).mockResolvedValue(mockUser);
+      (authService.createTokens as jest.Mock).mockReturnValue({
+        accessToken: 'at',
+        refreshToken: 'rt',
+      });
+    });
+
+    async function callback(
+      user: Record<string, unknown>,
+      // `null` for none: an explicit `undefined` would take the default.
+      challenge: string | null = CLI_CHALLENGE,
+    ) {
+      const { stateToken, csrf } = cliAuthStore.createState(
+        'mobile',
+        undefined,
+        nonce,
+        challenge ?? undefined,
+      );
+      const res = createMockResponse();
+      await controller.githubAuthCallback(
+        {
+          user,
+          cookies: { [cliStateCookieName()]: csrf },
+          query: { state: stateToken },
+        } as any,
+        res,
+        stateToken,
+      );
+      return res;
+    }
+
+    it('redirects to the app scheme with the code and its nonce', async () => {
+      const res = await callback({
+        username: 'bob',
+        email: 'bob@example.com',
+        photo: null,
+      });
+
+      const [url] = (res.redirect as jest.Mock).mock.calls[0] as [string];
+      const match = new RegExp(
+        `^wafflebase://auth/callback\\?code=([^&]+)&state=${nonce}$`,
+      ).exec(url);
+      expect(match).not.toBeNull();
+      // No session for the system browser: the webview gets it, later.
+      expect(res.cookie).not.toHaveBeenCalled();
+    });
+
+    it('reports a refused profile to the app scheme with its nonce', async () => {
+      const res = await callback({
+        authProvider: 'github',
+        error: 'unverified_email',
+      });
+
+      const [url] = (res.redirect as jest.Mock).mock.calls[0] as [string];
+      expect(url).toBe(
+        `wafflebase://auth/callback?error=unverified_email&state=${nonce}`,
+      );
+      expect(userService.findOrCreateUser).not.toHaveBeenCalled();
+      expect(res.cookie).not.toHaveBeenCalled();
+    });
+
+    it('refuses a mobile login that carries no challenge', async () => {
+      await expect(
+        callback(
+          { username: 'bob', email: 'bob@example.com', photo: null },
+          null,
+        ),
+      ).rejects.toThrow(/Mobile sign-in is missing its proof-of-possession/);
+    });
+
+    it('mints a code that redeems at desktop/session and not at cli/exchange', async () => {
+      const first = await callback({
+        username: 'bob',
+        email: 'bob@example.com',
+        photo: null,
+      });
+      const [firstUrl] = (first.redirect as jest.Mock).mock.calls[0] as [
+        string,
+      ];
+      const sessionCode = new URL(firstUrl).searchParams.get('code')!;
+
+      const sessionRes = createMockResponse();
+      await controller.desktopSession(
+        {
+          headers: { origin: 'tauri://localhost' },
+          body: { code: sessionCode, verifier: CLI_VERIFIER },
+        } as unknown as Request,
+        sessionRes,
+      );
+      expect(sessionRes.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173',
+      );
+      expect(sessionRes.cookie).toHaveBeenCalledWith(
+        sessionCookieName(),
+        'at',
+        expect.anything(),
+      );
+
+      const second = await callback({
+        username: 'bob',
+        email: 'bob@example.com',
+        photo: null,
+      });
+      const [secondUrl] = (second.redirect as jest.Mock).mock.calls[0] as [
+        string,
+      ];
+      const cliCode = new URL(secondUrl).searchParams.get('code')!;
+      await expect(
+        controller.cliExchange({ code: cliCode, verifier: CLI_VERIFIER }),
+      ).rejects.toThrow('Invalid or expired code');
+    });
+
+    /**
+     * Turning `WAFFLEBASE_MOBILE_SIGNIN` off closes the redemption too, not
+     * only the start: a code minted while it was on is refused as an
+     * unknown one, while a desktop code still redeems.
+     */
+    it('refuses a mobile code at desktop/session once mobile sign-in is off', async () => {
+      const mobile = await callback({
+        username: 'bob',
+        email: 'bob@example.com',
+        photo: null,
+      });
+      const [url] = (mobile.redirect as jest.Mock).mock.calls[0] as [string];
+      const mobileCode = new URL(url).searchParams.get('code')!;
+
+      delete process.env.WAFFLEBASE_MOBILE_SIGNIN;
+      const refused = createMockResponse();
+      await controller.desktopSession(
+        {
+          headers: { origin: 'tauri://localhost' },
+          body: { code: mobileCode, verifier: CLI_VERIFIER },
+        } as unknown as Request,
+        refused,
+      );
+      expect(refused.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173/login?error=desktop_session',
+      );
+      expect(refused.cookie).not.toHaveBeenCalled();
+
+      const desktopCode = cliAuthStore.createCode(42, CLI_CHALLENGE, 'desktop');
+      const accepted = createMockResponse();
+      await controller.desktopSession(
+        {
+          headers: { origin: 'tauri://localhost' },
+          body: { code: desktopCode, verifier: CLI_VERIFIER },
+        } as unknown as Request,
+        accepted,
+      );
+      expect(accepted.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173',
+      );
+    });
+  });
+
+  /**
+   * The handoff page in the desktop app's webview posts the code here and
+   * the response sets the session cookies on that webview. Because it signs
+   * in *whoever posts*, any other origin is a login-CSRF vector.
+   */
+  describe('POST /auth/desktop/session', () => {
+    const mockUser = {
+      id: 42,
+      authProvider: 'github',
+      username: 'bob',
+      email: 'bob@example.com',
+      photo: null,
+    };
+
+    function sessionRequest(
+      headers: Record<string, unknown>,
+      body: Record<string, unknown>,
+    ) {
+      return { headers, body } as unknown as Request;
+    }
+
+    beforeEach(() => {
+      (userService.user as jest.Mock).mockResolvedValue(mockUser);
+      (authService.createTokens as jest.Mock).mockReturnValue({
+        accessToken: 'desktop-at',
+        refreshToken: 'desktop-rt',
+      });
+    });
+
+    it.each(['tauri://localhost', 'http://tauri.localhost'])(
+      'sets the session cookies and 303s to the frontend from %s',
+      async (origin) => {
+        const code = cliAuthStore.createCode(42, CLI_CHALLENGE, 'desktop');
+        const res = createMockResponse();
+
+        await controller.desktopSession(
+          sessionRequest({ origin }, { code, verifier: CLI_VERIFIER }),
+          res,
+        );
+
+        expect(userService.user).toHaveBeenCalledWith({ id: 42 });
+        expect(res.cookie).toHaveBeenCalledWith(
+          'wafflebase_session',
+          'desktop-at',
+          expect.objectContaining({
+            httpOnly: true,
+            sameSite: 'lax',
+            maxAge: 1000,
+          }),
+        );
+        expect(res.cookie).toHaveBeenCalledWith(
+          'wafflebase_refresh',
+          'desktop-rt',
+          expect.objectContaining({
+            httpOnly: true,
+            sameSite: 'lax',
+            maxAge: 2000,
+          }),
+        );
+        expect(res.redirect).toHaveBeenCalledWith(303, 'http://localhost:5173');
+      },
+    );
+
+    it.each<[string, Record<string, unknown>]>([
+      ['no Origin', {}],
+      ['Origin: null', { origin: 'null' }],
+      ['an empty Origin', { origin: '' }],
+      ['a web origin', { origin: 'https://evil.example' }],
+      ['the frontend origin', { origin: 'http://localhost:5173' }],
+      ['a look-alike host', { origin: 'tauri://localhost.evil.example' }],
+      ['a trailing slash', { origin: 'tauri://localhost/' }],
+      ['a different case', { origin: 'TAURI://LOCALHOST' }],
+      ['a port', { origin: 'http://tauri.localhost:8080' }],
+      ['the unused https scheme', { origin: 'https://tauri.localhost' }],
+      [
+        'a joined repeat',
+        { origin: 'tauri://localhost, https://evil.example' },
+      ],
+      ['an array', { origin: ['tauri://localhost'] }],
+    ])(
+      'refuses %s with 403 and leaves the code unspent',
+      async (_, headers) => {
+        const code = cliAuthStore.createCode(42, CLI_CHALLENGE, 'desktop');
+        const res = createMockResponse();
+
+        await expect(
+          controller.desktopSession(
+            sessionRequest(headers, { code, verifier: CLI_VERIFIER }),
+            res,
+          ),
+        ).rejects.toThrow(ForbiddenException);
+        expect(res.cookie).not.toHaveBeenCalled();
+        expect(res.redirect).not.toHaveBeenCalled();
+        expect(userService.user).not.toHaveBeenCalled();
+
+        // Not consumed: the real handoff can still redeem it.
+        const ok = createMockResponse();
+        await controller.desktopSession(
+          sessionRequest(
+            { origin: 'tauri://localhost' },
+            { code, verifier: CLI_VERIFIER },
+          ),
+          ok,
+        );
+        expect(ok.redirect).toHaveBeenCalledWith(303, 'http://localhost:5173');
+      },
+    );
+
+    it('refuses the Windows origin when the deployment opts out', async () => {
+      const previous = process.env.WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN;
+      process.env.WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN = 'false';
+      try {
+        const code = cliAuthStore.createCode(42, CLI_CHALLENGE, 'desktop');
+        const res = createMockResponse();
+
+        await expect(
+          controller.desktopSession(
+            sessionRequest(
+              { origin: 'http://tauri.localhost' },
+              { code, verifier: CLI_VERIFIER },
+            ),
+            res,
+          ),
+        ).rejects.toThrow(ForbiddenException);
+        expect(res.cookie).not.toHaveBeenCalled();
+
+        // The custom-scheme origin still works: the switch is about the one
+        // origin a browser can reach.
+        const ok = createMockResponse();
+        await controller.desktopSession(
+          sessionRequest(
+            { origin: 'tauri://localhost' },
+            { code, verifier: CLI_VERIFIER },
+          ),
+          ok,
+        );
+        expect(ok.redirect).toHaveBeenCalledWith(303, 'http://localhost:5173');
+      } finally {
+        if (previous === undefined) {
+          delete process.env.WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN;
+        } else {
+          process.env.WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN = previous;
+        }
+      }
+    });
+
+    it('checks the Origin before the body, so a bad body is still a 403', async () => {
+      await expect(
+        controller.desktopSession(
+          sessionRequest({ origin: 'https://evil.example' }, {}),
+          createMockResponse(),
+        ),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('refuses a CLI code as an invalid code', async () => {
+      const code = cliAuthStore.createCode(42, CLI_CHALLENGE, 'cli');
+      const res = createMockResponse();
+
+      await controller.desktopSession(
+        sessionRequest(
+          { origin: 'tauri://localhost' },
+          { code, verifier: CLI_VERIFIER },
+        ),
+        res,
+      );
+
+      expect(res.cookie).not.toHaveBeenCalled();
+      expect(res.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173/login?error=desktop_session',
+      );
+    });
+
+    it('303s to the sign-in page when the user lookup fails', async () => {
+      const code = cliAuthStore.createCode(42, CLI_CHALLENGE, 'desktop');
+      (userService.user as jest.Mock).mockRejectedValue(new Error('db down'));
+      const res = createMockResponse();
+
+      await controller.desktopSession(
+        sessionRequest(
+          { origin: 'tauri://localhost' },
+          { code, verifier: CLI_VERIFIER },
+        ),
+        res,
+      );
+
+      expect(res.cookie).not.toHaveBeenCalled();
+      expect(res.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173/login?error=desktop_session',
+      );
+    });
+
+    it.each<[string, (code: string) => Record<string, unknown>]>([
+      ['an unknown code', () => ({ code: 'nope', verifier: CLI_VERIFIER })],
+      ['the wrong verifier', (code) => ({ code, verifier: 'w'.repeat(43) })],
+      ['a malformed verifier', (code) => ({ code, verifier: 'short' })],
+      ['no verifier', (code) => ({ code })],
+      ['no code', () => ({ verifier: CLI_VERIFIER })],
+      ['an array code', (code) => ({ code: [code], verifier: CLI_VERIFIER })],
+      ['an empty code', () => ({ code: '', verifier: CLI_VERIFIER })],
+      ['an overlong code', () => ({ code: 'c'.repeat(201), verifier: CLI_VERIFIER })],
+    ])('303s to the sign-in page on %s', async (_, body) => {
+      const code = cliAuthStore.createCode(42, CLI_CHALLENGE, 'desktop');
+      const res = createMockResponse();
+
+      await controller.desktopSession(
+        sessionRequest({ origin: 'tauri://localhost' }, body(code)),
+        res,
+      );
+
+      expect(res.cookie).not.toHaveBeenCalled();
+      expect(authService.createTokens).not.toHaveBeenCalled();
+      expect(res.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173/login?error=desktop_session',
+      );
+    });
+
+    it('303s to a safe returnTo path', async () => {
+      const code = cliAuthStore.createCode(42, CLI_CHALLENGE, 'desktop');
+      const res = createMockResponse();
+
+      await controller.desktopSession(
+        sessionRequest(
+          { origin: 'tauri://localhost' },
+          { code, verifier: CLI_VERIFIER, returnTo: '/d/123?tab=2' },
+        ),
+        res,
+      );
+
+      expect(res.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173/d/123?tab=2',
+      );
+    });
+
+    it.each(['//evil.example/x', 'https://evil.example', '/\\evil', 'd/1'])(
+      'ignores an unsafe returnTo %s',
+      async (returnTo) => {
+        const code = cliAuthStore.createCode(42, CLI_CHALLENGE, 'desktop');
+        const res = createMockResponse();
+
+        await controller.desktopSession(
+          sessionRequest(
+            { origin: 'tauri://localhost' },
+            { code, verifier: CLI_VERIFIER, returnTo },
+          ),
+          res,
+        );
+
+        expect(res.redirect).toHaveBeenCalledWith(303, 'http://localhost:5173');
+      },
+    );
+
+    it('is single-use', async () => {
+      const code = cliAuthStore.createCode(42, CLI_CHALLENGE, 'desktop');
+      const req = sessionRequest(
+        { origin: 'tauri://localhost' },
+        { code, verifier: CLI_VERIFIER },
+      );
+      await controller.desktopSession(req, createMockResponse());
+
+      const res = createMockResponse();
+      await controller.desktopSession(req, res);
+      expect(res.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173/login?error=desktop_session',
+      );
+    });
+
+    it('303s to the sign-in page when the user is gone', async () => {
+      (userService.user as jest.Mock).mockResolvedValue(null);
+      const code = cliAuthStore.createCode(42, CLI_CHALLENGE, 'desktop');
+      const res = createMockResponse();
+
+      await controller.desktopSession(
+        sessionRequest(
+          { origin: 'tauri://localhost' },
+          { code, verifier: CLI_VERIFIER },
+        ),
+        res,
+      );
+
+      expect(res.cookie).not.toHaveBeenCalled();
+      expect(res.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173/login?error=desktop_session',
+      );
+    });
+  });
+});
+
+describe('isDesktopOrigin', () => {
+  const windowsOrigin = process.env.WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN;
+
+  afterEach(() => {
+    if (windowsOrigin === undefined) {
+      delete process.env.WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN;
+    } else {
+      process.env.WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN = windowsOrigin;
+    }
+  });
+
+  it('accepts exactly the two Tauri webview origins the app uses', () => {
+    expect(isDesktopOrigin('tauri://localhost')).toBe(true);
+    expect(isDesktopOrigin('http://tauri.localhost')).toBe(true);
+    expect(isDesktopOrigin('https://tauri.localhost')).toBe(false);
+    expect(isDesktopOrigin('null')).toBe(false);
+    expect(isDesktopOrigin(undefined)).toBe(false);
+    expect(isDesktopOrigin('https://tauri.localhost.example')).toBe(false);
+  });
+
+  it('drops the browser-reachable origin when the deployment opts out', () => {
+    for (const value of ['false', 'FALSE', '  False  ']) {
+      process.env.WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN = value;
+      expect(isDesktopOrigin('http://tauri.localhost')).toBe(false);
+      // The custom scheme no browser can produce is never the one dropped.
+      expect(isDesktopOrigin('tauri://localhost')).toBe(true);
+    }
+  });
+
+  it('keeps the Windows origin for every other value of the switch', () => {
+    for (const value of ['', 'true', 'no', 'off', '0']) {
+      process.env.WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN = value;
+      expect(isDesktopOrigin('http://tauri.localhost')).toBe(true);
+    }
+    delete process.env.WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN;
+    expect(isDesktopOrigin('http://tauri.localhost')).toBe(true);
+  });
 });
 
 describe('JwtStrategy', () => {
@@ -1060,7 +1897,7 @@ describe('JwtStrategy', () => {
   } as unknown as ConfigService;
 
   it('extracts JWT from wafflebase_session cookie', () => {
-    const strategy = new JwtStrategy(mockConfigService);
+    const strategy = new JwtStrategy(mockConfigService, {} as UserService);
     const req = {
       cookies: { wafflebase_session: 'cookie-token' },
       headers: {},
@@ -1074,7 +1911,7 @@ describe('JwtStrategy', () => {
   });
 
   it('extracts JWT from Authorization Bearer header', () => {
-    const strategy = new JwtStrategy(mockConfigService);
+    const strategy = new JwtStrategy(mockConfigService, {} as UserService);
     const req = {
       cookies: {},
       headers: { authorization: 'Bearer bearer-token' },
@@ -1087,7 +1924,7 @@ describe('JwtStrategy', () => {
   });
 
   it('prefers cookie over Authorization Bearer header when both present', () => {
-    const strategy = new JwtStrategy(mockConfigService);
+    const strategy = new JwtStrategy(mockConfigService, {} as UserService);
     const req = {
       cookies: { wafflebase_session: 'cookie-token' },
       headers: { authorization: 'Bearer bearer-token' },
@@ -1125,7 +1962,7 @@ describe('JwtStrategy', () => {
     });
 
     it('reads the __Host- cookie and ignores an unprefixed leftover', () => {
-      const strategy = new JwtStrategy(mockConfigService);
+      const strategy = new JwtStrategy(mockConfigService, {} as UserService);
       const extractor = (strategy as any)._jwtFromRequest;
 
       expect(

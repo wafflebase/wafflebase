@@ -7,7 +7,13 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from 'src/database/prisma.service';
 import { NotificationService } from '../notification/notification.service';
-import { WorkspaceService } from './workspace.service';
+import { MEMBER_USER_SELECT, WorkspaceService } from './workspace.service';
+import { CHAT_NOTIFY_CHANNEL, memPayload } from '../chat/chat-bus';
+import type { WebhookEventService } from '../webhook/webhook-event.service';
+import type { SampleSeedService } from '../sample/sample-seed.service';
+
+/** A `SampleSeedService.seedWelcome` double that seeds nothing. */
+const seedWelcomeNoop = () => jest.fn().mockResolvedValue(undefined);
 
 function createMockPrisma() {
   const prisma = {
@@ -36,6 +42,37 @@ function createMockPrisma() {
     apiKey: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
+    webhook: {
+      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
+    webhookDelivery: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
+    chatChannelMember: {
+      findMany: jest.fn().mockResolvedValue([]),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      createMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
+    chatChannel: {
+      create: jest.fn().mockResolvedValue({}),
+      findUnique: jest.fn().mockResolvedValue(null),
+      findFirst: jest.fn().mockResolvedValue(null),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
+    notification: {
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
+    user: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
+    botPairingCode: {
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
+    agentTask: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
+    $executeRaw: jest.fn().mockResolvedValue(1),
     // `removeMember` runs its membership delete + key revocation in one
     // interactive transaction. Passing the same mock client through means a
     // test sees the calls exactly as it would outside one; the value of the
@@ -51,15 +88,19 @@ describe('WorkspaceService', () => {
   let service: WorkspaceService;
   let prisma: ReturnType<typeof createMockPrisma>;
   let notifications: { createMemberJoined: jest.Mock };
+  let emitMemberEvent: jest.Mock;
 
   beforeEach(() => {
     prisma = createMockPrisma();
     notifications = {
       createMemberJoined: jest.fn().mockResolvedValue({ created: 0 }),
     };
+    emitMemberEvent = jest.fn().mockResolvedValue(undefined);
     service = new WorkspaceService(
       prisma as unknown as PrismaService,
       notifications as unknown as NotificationService,
+      { enabled: true, emitMemberEvent } as unknown as WebhookEventService,
+      { seedWelcome: seedWelcomeNoop() } as unknown as SampleSeedService,
     );
   });
 
@@ -83,6 +124,25 @@ describe('WorkspaceService', () => {
       expect(result).toEqual(workspace);
       expect(prisma.workspace.create).toHaveBeenCalledWith({
         data: { name: 'My Workspace', slug: 'my-workspace' },
+      });
+      expect(prisma.chatChannel.create).toHaveBeenCalledWith({
+        data: {
+          workspaceId: '11111111-1111-1111-1111-111111111111',
+          kind: 'public',
+          name: 'general',
+          createdBy: 1,
+          defaultKey: '11111111-1111-1111-1111-111111111111',
+          lastSeq: 1,
+          lastMessageAt: expect.any(Date) as unknown,
+          members: { create: { userId: 1 } },
+          messages: {
+            create: {
+              seq: 1,
+              body: expect.stringContaining('Welcome to Wafflebase') as unknown,
+              systemKind: 'welcome',
+            },
+          },
+        },
       });
       expect(prisma.workspaceMember.create).toHaveBeenCalledWith({
         data: {
@@ -155,8 +215,84 @@ describe('WorkspaceService', () => {
       expect(result).toEqual(workspace);
       expect(prisma.workspace.findUnique).toHaveBeenCalledWith({
         where: { id: '11111111-1111-1111-1111-111111111111' },
-        include: { members: { include: { user: true } } },
+        include: {
+          members: { include: { user: { select: MEMBER_USER_SELECT } } },
+        },
       });
+    });
+
+    // Every member receives every other member's user row, so only the
+    // columns the member list and mention picker render go out. `kind` stays
+    // so the UI can badge a bot; the Apple identity, the stored Apple refresh
+    // token, the bot management columns and the auth bookkeeping do not.
+    it('selects only public user fields for the member list', () => {
+      expect(MEMBER_USER_SELECT).toEqual({
+        id: true,
+        username: true,
+        email: true,
+        photo: true,
+        kind: true,
+      });
+    });
+
+    it('never returns private user columns in the member list', async () => {
+      // A full `User` row, as the database holds it. The mock applies the
+      // query's own `select`, so whatever the service asks for is exactly
+      // what reaches the response.
+      const fullUser = {
+        id: 1,
+        authProvider: 'apple',
+        username: 'alice',
+        email: 'alice@example.com',
+        photo: null,
+        emailVerifiedAt: new Date(),
+        appleSub: '001234.abcdef',
+        appleRefreshToken: 'r.secret-refresh-token',
+        kind: 'person',
+        botOwnerId: 7,
+        botWorkspaceId: 'ws',
+        botInvokers: 'owner',
+        botLastSeenAt: new Date(),
+      };
+      prisma.workspace.findUnique.mockImplementation(
+        (args: {
+          include: {
+            members: { include: { user: { select: Record<string, true> } } };
+          };
+        }) => {
+          const select = args.include.members.include.user.select;
+          const user = Object.fromEntries(
+            Object.entries(fullUser).filter(([key]) => select[key]),
+          );
+          return Promise.resolve({
+            id: '11111111-1111-1111-1111-111111111111',
+            name: 'Test',
+            members: [{ userId: 1, role: 'owner', user }],
+          });
+        },
+      );
+
+      const result = await service.findOne(
+        '11111111-1111-1111-1111-111111111111',
+        1,
+      );
+
+      const user = result.members[0].user as Record<string, unknown>;
+      expect(Object.keys(user).sort()).toEqual(
+        ['email', 'id', 'kind', 'photo', 'username'].sort(),
+      );
+      for (const secret of [
+        'appleSub',
+        'appleRefreshToken',
+        'authProvider',
+        'emailVerifiedAt',
+        'botOwnerId',
+        'botWorkspaceId',
+        'botInvokers',
+        'botLastSeenAt',
+      ]) {
+        expect(user).not.toHaveProperty(secret);
+      }
     });
 
     it('looks up by slug when identifier is not a UUID', async () => {
@@ -173,7 +309,9 @@ describe('WorkspaceService', () => {
       expect(result).toEqual(workspace);
       expect(prisma.workspace.findUnique).toHaveBeenCalledWith({
         where: { slug: 'my-team' },
-        include: { members: { include: { user: true } } },
+        include: {
+          members: { include: { user: { select: MEMBER_USER_SELECT } } },
+        },
       });
     });
 
@@ -337,6 +475,187 @@ describe('WorkspaceService', () => {
       });
       // Both halves land together, so a key cannot survive a committed removal.
       expect(prisma.$transaction).toHaveBeenCalled();
+    });
+
+    // chat.md § Bot Members: a bot is managed by its owner, so it cannot
+    // outlive the owner's membership. Left behind, its paired hosts would
+    // keep a read/write key into a workspace the owner no longer belongs to.
+    it('removes the bots the removed member owns in this workspace', async () => {
+      const wid = '11111111-1111-1111-1111-111111111111';
+      prisma.workspaceMember.findUnique
+        .mockResolvedValueOnce({ role: 'owner' }) // assertOwner
+        .mockResolvedValueOnce({ role: 'member', userId: 2 }); // target lookup
+      prisma.workspaceMember.delete.mockResolvedValue({});
+      prisma.workspaceMember.deleteMany.mockResolvedValue({ count: 1 });
+      prisma.user.findMany.mockResolvedValue([{ id: 50 }]);
+      prisma.chatChannelMember.findMany
+        .mockResolvedValueOnce([{ channelId: 'c1' }]) // the owner's
+        .mockResolvedValueOnce([{ channelId: 'dm' }]); // the bot's
+
+      await service.removeMember(wid, 1, 2);
+
+      expect(prisma.user.findMany).toHaveBeenCalledWith({
+        where: {
+          kind: 'bot',
+          botOwnerId: 2,
+          botWorkspaceId: wid,
+          workspaceMembers: { some: { workspaceId: wid } },
+        },
+        select: { id: true },
+      });
+      expect(prisma.workspaceMember.deleteMany).toHaveBeenCalledWith({
+        where: { workspaceId: wid, userId: { in: [50] } },
+      });
+      expect(prisma.apiKey.updateMany).toHaveBeenCalledWith({
+        where: { workspaceId: wid, createdBy: { in: [50] }, revokedAt: null },
+        data: { revokedAt: expect.any(Date) },
+      });
+      expect(prisma.botPairingCode.deleteMany).toHaveBeenCalledWith({
+        where: { botId: { in: [50] }, usedAt: null },
+      });
+      expect(prisma.agentTask.updateMany).toHaveBeenCalledWith({
+        where: { botId: { in: [50] }, status: { in: ['queued', 'claimed'] } },
+        data: { status: 'failed', finishedAt: expect.any(Date) },
+      });
+      expect(prisma.chatChannelMember.deleteMany).toHaveBeenCalledWith({
+        where: { userId: { in: [50] }, channelId: { in: ['dm'] } },
+      });
+      expect(emitMemberEvent).toHaveBeenCalledWith(
+        prisma,
+        expect.objectContaining({
+          type: 'member.removed',
+          userId: 50,
+          role: 'member',
+        }),
+      );
+      // The bot's channels are announced along with the owner's.
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
+    });
+
+    it('touches no bot rows when the removed member owns none', async () => {
+      prisma.workspaceMember.findUnique
+        .mockResolvedValueOnce({ role: 'owner' })
+        .mockResolvedValueOnce({ role: 'member', userId: 2 });
+      prisma.workspaceMember.delete.mockResolvedValue({});
+
+      await service.removeMember('11111111-1111-1111-1111-111111111111', 1, 2);
+
+      expect(prisma.workspaceMember.deleteMany).not.toHaveBeenCalled();
+      expect(prisma.botPairingCode.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it("drops the removed member's chat memberships and announces each", async () => {
+      prisma.workspaceMember.findUnique
+        .mockResolvedValueOnce({ role: 'owner' }) // assertOwner
+        .mockResolvedValueOnce({ role: 'member', userId: 2 }); // target lookup
+      prisma.workspaceMember.delete.mockResolvedValue({});
+      prisma.chatChannelMember.findMany.mockResolvedValue([
+        { channelId: 'c1' },
+        { channelId: 'c2' },
+      ]);
+
+      await service.removeMember('11111111-1111-1111-1111-111111111111', 1, 2);
+
+      expect(prisma.chatChannelMember.deleteMany).toHaveBeenCalledWith({
+        where: { userId: 2, channelId: { in: ['c1', 'c2'] } },
+      });
+      // One membership event per channel, so every hub evicts its cache.
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
+    });
+
+    it('announces a membership change for a member in no channel', async () => {
+      // Every hub caches who may hear a public channel per workspace, and
+      // any `mem` evicts that. Somebody in no channel row (a workspace from
+      // before #general) still has to be announced, or their open stream
+      // keeps hearing public channels until the cache expires.
+      prisma.workspaceMember.findUnique
+        .mockResolvedValueOnce({ role: 'owner' }) // assertOwner
+        .mockResolvedValueOnce({ role: 'member', userId: 2 }); // target lookup
+      prisma.workspaceMember.delete.mockResolvedValue({});
+      prisma.chatChannelMember.findMany.mockResolvedValue([]);
+      prisma.chatChannel.findFirst.mockResolvedValue({ id: 'pub' });
+
+      await service.removeMember('11111111-1111-1111-1111-111111111111', 1, 2);
+
+      expect(prisma.chatChannel.findFirst).toHaveBeenCalledWith({
+        where: {
+          workspaceId: '11111111-1111-1111-1111-111111111111',
+          kind: 'public',
+        },
+        select: { id: true },
+      });
+      const payloads = (prisma.$executeRaw.mock.calls as unknown[][]).map((c) =>
+        c.slice(1),
+      );
+      expect(payloads).toEqual([[CHAT_NOTIFY_CHANNEL, memPayload('pub')]]);
+    });
+
+    it("drops the removed member's chat and comment bell rows there", async () => {
+      prisma.workspaceMember.findUnique
+        .mockResolvedValueOnce({ role: 'owner' }) // assertOwner
+        .mockResolvedValueOnce({ role: 'member', userId: 2 }); // target lookup
+      prisma.workspaceMember.delete.mockResolvedValue({});
+
+      await service.removeMember('11111111-1111-1111-1111-111111111111', 1, 2);
+
+      // Public channels and document comments included: none of the
+      // workspace is readable now.
+      expect(prisma.notification.deleteMany).toHaveBeenCalledWith({
+        where: {
+          recipientId: 2,
+          workspaceId: '11111111-1111-1111-1111-111111111111',
+          type: {
+            in: [
+              'chat_mention',
+              'chat_thread_reply',
+              'chat_dm',
+              'comment_mention',
+              'comment_reply',
+              'thread_resolved',
+            ],
+          },
+        },
+      });
+    });
+
+    it('deletes a private channel the removal leaves with no members', async () => {
+      prisma.workspaceMember.findUnique
+        .mockResolvedValueOnce({ role: 'owner' }) // assertOwner
+        .mockResolvedValueOnce({ role: 'member', userId: 2 }); // target lookup
+      prisma.workspaceMember.delete.mockResolvedValue({});
+      prisma.chatChannelMember.findMany.mockResolvedValue([
+        { channelId: 'c1' },
+        { channelId: 'c2' },
+      ]);
+
+      await service.removeMember('11111111-1111-1111-1111-111111111111', 1, 2);
+
+      // Only private channels, only the ones now empty, and only after the
+      // member rows are gone. A DM keeps its other participant, and a public
+      // channel stays readable (and joinable) by every workspace member.
+      expect(prisma.chatChannel.deleteMany).toHaveBeenCalledWith({
+        where: {
+          id: { in: ['c1', 'c2'] },
+          kind: 'private',
+          members: { none: {} },
+        },
+      });
+      const memberDelete =
+        prisma.chatChannelMember.deleteMany.mock.invocationCallOrder[0];
+      const channelDelete =
+        prisma.chatChannel.deleteMany.mock.invocationCallOrder[0];
+      expect(channelDelete).toBeGreaterThan(memberDelete);
+    });
+
+    it('skips the orphan sweep when the member held no chat memberships', async () => {
+      prisma.workspaceMember.findUnique
+        .mockResolvedValueOnce({ role: 'owner' })
+        .mockResolvedValueOnce({ role: 'member', userId: 2 });
+      prisma.workspaceMember.delete.mockResolvedValue({});
+
+      await service.removeMember('11111111-1111-1111-1111-111111111111', 1, 2);
+
+      expect(prisma.chatChannel.deleteMany).not.toHaveBeenCalled();
     });
 
     it('member can leave workspace (self-remove)', async () => {
@@ -532,6 +851,29 @@ describe('WorkspaceService', () => {
       });
     });
 
+    it('joins the default channel at its tail and announces it', async () => {
+      prisma.workspaceInvite.findUnique.mockResolvedValue({
+        token: 'tok-1',
+        workspaceId: '11111111-1111-1111-1111-111111111111',
+        role: 'member',
+        expiresAt: null,
+      });
+      prisma.workspaceMember.findUnique.mockResolvedValue(null);
+      prisma.workspaceMember.create.mockResolvedValue({});
+      prisma.chatChannel.findUnique.mockResolvedValue({
+        id: 'general-1',
+        lastSeq: 7n,
+      });
+
+      await service.acceptInvite('tok-1', 5);
+
+      expect(prisma.chatChannelMember.createMany).toHaveBeenCalledWith({
+        data: [{ channelId: 'general-1', userId: 5, lastReadSeq: 7n }],
+        skipDuplicates: true,
+      });
+      expect(prisma.$executeRaw).toHaveBeenCalled();
+    });
+
     it('throws NotFoundException if invite not found', async () => {
       prisma.workspaceInvite.findUnique.mockResolvedValue(null);
 
@@ -705,5 +1047,219 @@ describe('WorkspaceService', () => {
         service.assertMember('11111111-1111-1111-1111-111111111111', 1),
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
+  });
+});
+
+/**
+ * Membership webhook events (docs/design/webhooks.md § Event catalog). Each
+ * is emitted with the transaction client, inside the write's transaction.
+ */
+describe('WorkspaceService webhook events', () => {
+  const WS = '11111111-1111-1111-1111-111111111111';
+  let prisma: ReturnType<typeof createMockPrisma>;
+  let emitMemberEvent: jest.Mock;
+  let service: WorkspaceService;
+
+  beforeEach(() => {
+    prisma = createMockPrisma();
+    emitMemberEvent = jest.fn().mockResolvedValue(undefined);
+    service = new WorkspaceService(
+      prisma as unknown as PrismaService,
+      {
+        createMemberJoined: jest.fn().mockResolvedValue({ created: 0 }),
+      } as unknown as NotificationService,
+      { enabled: true, emitMemberEvent } as unknown as WebhookEventService,
+      { seedWelcome: seedWelcomeNoop() } as unknown as SampleSeedService,
+    );
+  });
+
+  it('emits member.joined for the creator of a new workspace', async () => {
+    prisma.workspace.findUnique.mockResolvedValue(null);
+    prisma.workspace.create.mockResolvedValue({ id: WS, name: 'W', slug: 'w' });
+    prisma.workspaceMember.create.mockResolvedValue({});
+
+    await service.create(1, { name: 'W' });
+
+    expect(emitMemberEvent).toHaveBeenCalledWith(prisma, {
+      type: 'member.joined',
+      workspaceId: WS,
+      actor: 1,
+      userId: 1,
+      role: 'owner',
+    });
+  });
+
+  it('emits member.joined when an invite creates a membership', async () => {
+    prisma.workspaceInvite.findUnique.mockResolvedValue({
+      token: 't',
+      workspaceId: WS,
+      role: 'member',
+      expiresAt: null,
+      createdBy: 1,
+    });
+    prisma.workspaceMember.findUnique.mockResolvedValue(null);
+    prisma.workspaceMember.create.mockResolvedValue({});
+
+    await service.acceptInvite('t', 5);
+
+    expect(emitMemberEvent).toHaveBeenCalledWith(prisma, {
+      type: 'member.joined',
+      workspaceId: WS,
+      actor: 5,
+      userId: 5,
+      role: 'member',
+    });
+  });
+
+  it('emits nothing when the invitee is already a member', async () => {
+    prisma.workspaceInvite.findUnique.mockResolvedValue({
+      token: 't',
+      workspaceId: WS,
+      role: 'member',
+      expiresAt: null,
+    });
+    prisma.workspaceMember.findUnique.mockResolvedValue({ role: 'member' });
+
+    await service.acceptInvite('t', 5);
+
+    expect(emitMemberEvent).not.toHaveBeenCalled();
+  });
+
+  it("emits member.removed and disables the removed member's webhooks", async () => {
+    prisma.workspaceMember.findUnique
+      .mockResolvedValueOnce({ role: 'owner' }) // assertOwner
+      .mockResolvedValueOnce({ role: 'member', userId: 2 }); // target lookup
+    prisma.workspaceMember.delete.mockResolvedValue({});
+    prisma.webhook.findMany.mockResolvedValue([{ id: 'wh-a' }, { id: 'wh-b' }]);
+    prisma.$executeRaw.mockClear();
+
+    await service.removeMember(WS, 1, 2);
+
+    expect(prisma.webhook.findMany).toHaveBeenCalledWith({
+      where: { workspaceId: WS, createdBy: 2, status: 'active' },
+      select: { id: true },
+    });
+    expect(prisma.webhook.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['wh-a', 'wh-b'] }, status: 'active' },
+      data: {
+        status: 'disabled',
+        disabledAt: expect.any(Date),
+        disabledReason: 'creator_removed',
+      },
+    });
+    // As on every other disable, what they still had queued fails with it
+    // (re-enabling must not flush it) and sets the default "recover since".
+    expect(prisma.webhookDelivery.updateMany).toHaveBeenCalledWith({
+      where: { webhookId: { in: ['wh-a', 'wh-b'] }, status: 'pending' },
+      data: { status: 'failed', lastError: 'Webhook turned off' },
+    });
+    const sql = (prisma.$executeRaw.mock.calls as unknown[][]).map((c) =>
+      (c[0] as string[]).join('?'),
+    );
+    expect(sql.some((q) => q.includes('"recoverFrom"'))).toBe(true);
+    expect(emitMemberEvent).toHaveBeenCalledWith(prisma, {
+      type: 'member.removed',
+      workspaceId: WS,
+      actor: 1,
+      userId: 2,
+      role: 'member',
+    });
+    // Same transaction as the membership delete and the key revocation.
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables nothing for a member with no webhooks', async () => {
+    prisma.workspaceMember.findUnique
+      .mockResolvedValueOnce({ role: 'owner' })
+      .mockResolvedValueOnce({ role: 'member', userId: 2 });
+    prisma.workspaceMember.delete.mockResolvedValue({});
+
+    await service.removeMember(WS, 1, 2);
+
+    expect(prisma.webhook.updateMany).not.toHaveBeenCalled();
+    expect(prisma.webhookDelivery.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The sample welcome note (docs/design/onboarding.md § 2) is seeded after the
+ * workspace-creating transaction commits, and never fails the create.
+ */
+describe('WorkspaceService.create sample seeding', () => {
+  const WS = '11111111-1111-1111-1111-111111111111';
+  let prisma: ReturnType<typeof createMockPrisma>;
+
+  function serviceWith(seedWelcome: jest.Mock) {
+    return new WorkspaceService(
+      prisma as unknown as PrismaService,
+      {
+        createMemberJoined: jest.fn().mockResolvedValue({ created: 0 }),
+      } as unknown as NotificationService,
+      {
+        enabled: false,
+        emitMemberEvent: jest.fn().mockResolvedValue(undefined),
+      } as unknown as WebhookEventService,
+      { seedWelcome } as unknown as SampleSeedService,
+    );
+  }
+
+  beforeEach(() => {
+    prisma = createMockPrisma();
+    prisma.workspace.findUnique.mockResolvedValue(null);
+    prisma.workspace.create.mockResolvedValue({ id: WS, name: 'W', slug: 'w' });
+    prisma.workspaceMember.create.mockResolvedValue({});
+  });
+
+  it('seeds the new workspace after the transaction resolves', async () => {
+    let inTransaction = false;
+    prisma.$transaction.mockImplementation(
+      async (fn: (tx: unknown) => Promise<unknown>) => {
+        inTransaction = true;
+        try {
+          return await fn(prisma);
+        } finally {
+          inTransaction = false;
+        }
+      },
+    );
+    let seededInTransaction: boolean | undefined;
+    const seedWelcome = jest.fn().mockImplementation(() => {
+      seededInTransaction = inTransaction;
+      return Promise.resolve();
+    });
+
+    await serviceWith(seedWelcome).create(1, { name: 'W' });
+
+    expect(seedWelcome).toHaveBeenCalledTimes(1);
+    expect(seedWelcome).toHaveBeenCalledWith(WS);
+    expect(seededInTransaction).toBe(false);
+  });
+
+  it('does not seed when the transaction fails', async () => {
+    prisma.workspace.create.mockRejectedValue(new Error('database is down'));
+    const seedWelcome = jest.fn().mockResolvedValue(undefined);
+
+    await expect(
+      serviceWith(seedWelcome).create(1, { name: 'W' }),
+    ).rejects.toThrow('database is down');
+    expect(seedWelcome).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['rejects', () => Promise.reject(new Error('yorkie is down'))],
+    [
+      'throws',
+      () => {
+        throw new Error('yorkie is down');
+      },
+    ],
+  ])('still creates the workspace when the seeder %s', async (_label, impl) => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const seedWelcome = jest.fn().mockImplementation(impl);
+
+    const workspace = await serviceWith(seedWelcome).create(1, { name: 'W' });
+
+    expect(workspace).toEqual({ id: WS, name: 'W', slug: 'w' });
+    jest.restoreAllMocks();
   });
 });

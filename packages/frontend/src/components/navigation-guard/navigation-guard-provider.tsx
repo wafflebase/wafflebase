@@ -57,7 +57,9 @@ function basenamed(basename: string, pathname: string): string {
  * `<BrowserRouter>`. So this wraps the seam one level down —
  * `UNSAFE_NavigationContext`'s `navigator`, through which react-router routes
  * every `<Link>` click and every `useNavigate()` call. Browser back/forward is
- * *not* covered: it arrives on the history listener, not here.
+ * *not* covered: it arrives on the history listener, not here. Back and
+ * Forward controls the app draws itself (the desktop app's) are, through the
+ * registry's `traverse`.
  *
  * Mount inside `<Router>`, above the routes that want guarding.
  *
@@ -99,11 +101,44 @@ export function NavigationGuardProvider({
     };
   }, []);
 
-  const registry = useMemo<GuardRegistry>(() => ({ register }), [register]);
+  /**
+   * Asks the guards before `run`. Returns whether one held it back, in which
+   * case the open prompt replays `run` if the user leaves.
+   */
+  const hold = useCallback((run: () => void) => {
+    for (const guard of guardsRef.current) {
+      const held = guard();
+      if (!held) continue;
+      // Keep the navigation the dialog is describing. A second one arriving
+      // while it is open would otherwise send the user somewhere they never
+      // clicked the moment they answer.
+      if (!pendingRef.current) {
+        pendingRef.current = run;
+        promptPathRef.current = locationRef.current.pathname;
+        setPrompt(held);
+      }
+      return true;
+    }
+    return false;
+  }, []);
+
+  // A traversal's destination is not known before it happens, so unlike a
+  // push it is asked about even when it would stay on this pathname.
+  const base = context.navigator;
+  const traverse = useCallback(
+    (delta: number) => {
+      const run = () => base.go(delta);
+      if (!hold(run)) run();
+    },
+    [base, hold],
+  );
+
+  const registry = useMemo<GuardRegistry>(
+    () => ({ register, traverse }),
+    [register, traverse],
+  );
 
   const value = useMemo(() => {
-    const base = context.navigator;
-
     /**
      * Whether `to` leaves the page the user is on. A guard that blocked every
      * push would also block a document rewriting its own query string, which
@@ -119,21 +154,7 @@ export function NavigationGuardProvider({
 
     const push: Navigator["push"] = (to, state, opts) => {
       const run = () => base.push(to, state, opts);
-      if (leaving(to)) {
-        for (const guard of guardsRef.current) {
-          const held = guard();
-          if (!held) continue;
-          // Keep the navigation the dialog is describing. A second one
-          // arriving while it is open would otherwise send the user somewhere
-          // they never clicked the moment they answer.
-          if (!pendingRef.current) {
-            pendingRef.current = run;
-            promptPathRef.current = locationRef.current.pathname;
-            setPrompt(held);
-          }
-          return;
-        }
-      }
+      if (leaving(to) && hold(run)) return;
       run();
     };
 
@@ -158,14 +179,15 @@ export function NavigationGuardProvider({
       // That makes it an invariant rather than an observation: an app-issued
       // redirect has to *be* a replace, `<Navigate replace>` included, since
       // `<Navigate>` defaults to a push. `go` is the programmatic back button,
-      // which this guard does not cover either way.
+      // which this guard does not cover either way; the app's own Back and
+      // Forward controls go through `traverse` instead.
       go: (delta) => base.go(delta),
       push,
       replace: (to, state, opts) => base.replace(to, state, opts),
     };
 
     return { ...context, navigator };
-  }, [context]);
+  }, [context, base, hold]);
 
   const stay = useCallback(() => {
     pendingRef.current = null;

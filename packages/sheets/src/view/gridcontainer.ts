@@ -30,9 +30,7 @@ export class GridContainer {
     this.container = document.createElement('div');
     this.container.style.position = 'relative';
     this.container.style.width = '100%';
-    this.container.style.height = hideFormulaBar
-      ? '100%'
-      : `calc(100% - ${FormulaBarHeight + FormulaBarMargin * 2}px)`;
+    this.setFormulaBarHidden(hideFormulaBar ?? false);
 
     // Scroll container
     this.scrollContainer = document.createElement('div');
@@ -50,6 +48,16 @@ export class GridContainer {
 
     this.scrollContainer.appendChild(this.dummyContainer);
     this.container.appendChild(this.scrollContainer);
+  }
+
+  /**
+   * `setFormulaBarHidden` sizes the grid to fill the host, or to leave room
+   * above it for the formula bar.
+   */
+  public setFormulaBarHidden(hidden: boolean): void {
+    this.container.style.height = hidden
+      ? '100%'
+      : `calc(100% - ${FormulaBarHeight + FormulaBarMargin * 2}px)`;
   }
 
   public getContainer(): HTMLDivElement {

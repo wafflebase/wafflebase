@@ -1,5 +1,11 @@
 import type { Document as YorkieDocument, Presence, TimeTicket } from '@yorkie-js/sdk';
 import {
+  withConnectorLabel,
+  writeConnectorLabel,
+} from './connector-label-yorkie';
+import { removeIdsFromYorkieArray } from './yorkie-array-remove';
+import type { TextBody } from '@wafflebase/slides';
+import {
   DEFAULT_MASTER,
   type ArrowheadStyle,
   type Background,
@@ -46,7 +52,6 @@ import {
   computeConnectorFrame,
   deckSlideHeight,
   MAX_DECK_SLIDE_HEIGHT,
-  defaultDark,
   defaultLight,
   flattenElements,
   framesApproxEqual,
@@ -379,10 +384,9 @@ function recoverFrame(
  * `data.blocks` is an array (defaulting to `[]` if missing). No Tree
  * creation here.
  *
- * `initialThemePreference` only applies to brand-new decks (the
- * `needsRoot` branch). A pre-v0.5 doc being migrated keeps `defaultLight`
- * so we don't repaint an existing deck just because the current viewer
- * happens to be in dark mode.
+ * A brand-new deck is always seeded with `defaultLight` (Simple Light),
+ * whatever app theme its creator is in: the deck theme is shared document
+ * content, and a viewer's light/dark preference must not leak into it.
  *
  * `readOnly` makes the whole thing a no-op. Both branches below are
  * `doc.update()`s on the CRDT *root*, so on a share-link **viewer** mount
@@ -395,24 +399,17 @@ function recoverFrame(
  */
 export function ensureSlidesRoot(
   doc: YorkieDocument<YorkieSlidesRoot>,
-  options?: {
-    initialThemePreference?: 'light' | 'dark';
-    readOnly?: boolean;
-  },
+  options?: { readOnly?: boolean },
 ): void {
   if (options?.readOnly) return;
   const root = doc.getRoot();
   const needsRoot = root.meta == null || root.slides == null || root.layouts == null;
-  const seedTheme =
-    needsRoot && options?.initialThemePreference === 'dark'
-      ? defaultDark
-      : defaultLight;
   if (needsRoot) {
     doc.update((r) => {
       if (r.meta == null) {
         r.meta = {
           title: 'Untitled presentation',
-          themeId: seedTheme.id,
+          themeId: defaultLight.id,
           masterId: 'default',
         };
       }
@@ -432,7 +429,7 @@ export function ensureSlidesRoot(
       guides?: unknown[];
     };
     if (rootAny.themes == null || rootAny.themes.length === 0) {
-      rootAny.themes = [clone(seedTheme)];
+      rootAny.themes = [clone(defaultLight)];
     }
     if (rootAny.masters == null || rootAny.masters.length === 0) {
       rootAny.masters = [clone(DEFAULT_MASTER)];
@@ -532,6 +529,27 @@ export function ensureSlidesRoot(
 }
 
 /**
+ * Give an empty deck its first slide: one Title slide (title + subtitle
+ * placeholders), matching what Google Slides opens a new presentation
+ * with. Without it the editor's `render()` has no current slide and the
+ * canvas stays blank until the user adds one.
+ *
+ * Runs only on a writable mount (a share-link viewer must never write).
+ * Two clients opening the same fresh deck at once can each see zero
+ * slides and both seed — the same race the previous blank-slide seed had;
+ * whoever loses it can delete the extra slide. The undo floor is re-based
+ * above the seed so Cmd+Z cannot remove the deck's only slide.
+ *
+ * Returns whether it seeded.
+ */
+export function seedEmptyDeck(store: YorkieSlidesStore): boolean {
+  if (store.read().slides.length > 0) return false;
+  store.batch(() => store.addSlide('title-slide'));
+  store.markUndoBaseline();
+  return true;
+}
+
+/**
  * Yorkie-backed `SlidesStore`. A top-level `batch()` opens ONE
  * `doc.update`; every mutator runs against that ambient root via
  * `withUpdate`, so a batch of N edits commits as one Yorkie change — and
@@ -594,8 +612,11 @@ export class YorkieSlidesStore implements SlidesStore {
     // YorkieSlidesStore for the same Yorkie document leaks one
     // subscription per construction; remote-change events then fire
     // notifyChange() on every stale instance still in memory.
+    // `snapshot` replaces the whole root without a `remote-change` (a client
+    // catching up past the server's snapshot threshold), so it takes the
+    // same path or the deck would keep painting the pre-snapshot state.
     this.unsubscribeDoc = doc.subscribe((e) => {
-      if (e.type === 'remote-change') {
+      if (e.type === 'remote-change' || e.type === 'snapshot') {
         this.onRemoteChange?.();
         this.notifyChange();
       }
@@ -826,6 +847,7 @@ export class YorkieSlidesStore implements SlidesStore {
       return {
         id: el.id,
         type: 'connector',
+        ...withConnectorLabel(el),
         frame: this.readFrame(el.frame),
         routing: c.routing,
         start: yorkieToPlain<Endpoint>(c.start),
@@ -1746,11 +1768,7 @@ export class YorkieSlidesStore implements SlidesStore {
         byParent.get(parentPathKey)!.ids.add(id);
       }
       for (const { parentArray, ids, repPath } of byParent.values()) {
-        for (let i = parentArray.length - 1; i >= 0; i--) {
-          if (ids.has(parentArray[i].id)) {
-            (parentArray as unknown as { splice(i: number, d: number): void }).splice(i, 1);
-          }
-        }
+        removeIdsFromYorkieArray(parentArray, ids);
         this.pruneEmptyYorkieAncestorGroups(s, repPath);
       }
       this.pruneYorkieAnimationsFor(s as unknown as YorkieSlide, removedIds);
@@ -2055,6 +2073,25 @@ export class YorkieSlidesStore implements SlidesStore {
       }
       const plain = unwrapElement(e) as unknown as ConnectorElement;
       replaceFrame(c, computeConnectorFrame(plain, this.slideElementsLookup(s)));
+    });
+  }
+
+  updateConnectorLabel(
+    slideId: string,
+    elementId: string,
+    label: TextBody | undefined,
+  ): void {
+    this.requireBatch();
+    this.withUpdate((r) => {
+      const s = r.slides.find((s) => s.id === slideId);
+      if (!s) throw new Error(`Slide not found: ${slideId}`);
+      const path = yorkieFindElementPath(s.elements as unknown as ProxyArray, elementId);
+      if (!path) throw new Error(`Element not found: ${elementId}`);
+      const e = path[path.length - 1];
+      if (e.type !== 'connector') {
+        throw new Error(`Element ${elementId} is not a connector`);
+      }
+      writeConnectorLabel(e, label);
     });
   }
 

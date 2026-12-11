@@ -1,12 +1,14 @@
 import * as React from "react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronsUpDown, PlusIcon } from "lucide-react";
+import { Check, ChevronsUpDown, PlusIcon } from "lucide-react";
 
-import { WaffleLogo } from "@/app/home/primitives/waffle-logo";
+import { WaffleLogo } from "@/components/waffle-logo";
 import { NavMain } from "@/components/nav-main";
 import { NavSecondary } from "@/components/nav-secondary";
 import { NavUser } from "@/components/nav-user";
+import { WorkspaceOnline } from "@/components/workspace-online";
+import { OnboardingCard } from "@/app/onboarding/onboarding-card";
 import {
   Sidebar,
   SidebarContent,
@@ -37,6 +39,8 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchMe } from "@/api/auth";
 import type { Workspace } from "@/api/workspaces";
 import { createWorkspace } from "@/api/workspaces";
+import { chatBadgeCount } from "@/components/chat/chat-cache";
+import { useChannels } from "@/components/chat/use-chat";
 
 /**
  * Renders the AppSidebar component.
@@ -62,6 +66,19 @@ export function AppSidebar({
     queryFn: fetchMe,
     retry: false,
   });
+
+  // The badge only reads the channel list; `ChatStreamHost` keeps it live.
+  const { data: chatChannels } = useChannels(
+    me ? currentWorkspace?.id : undefined,
+  );
+  const chatUnread = chatChannels ? chatBadgeCount(chatChannels) : 0;
+  const mainItems = React.useMemo(
+    () =>
+      items.main.map((item) =>
+        item.url.endsWith("/chat") ? { ...item, badge: chatUnread } : item,
+      ),
+    [items.main, chatUnread],
+  );
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -92,30 +109,30 @@ export function AppSidebar({
     <Sidebar collapsible="offcanvas" {...props}>
       <SidebarHeader>
         <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              asChild
-              className="data-[slot=sidebar-menu-button]:!p-1.5"
-            >
-              <Link to="/" className="gap-2">
-                <WaffleLogo size={22} />
-                <span className="font-display text-[17px] font-semibold tracking-[-0.01em]">
-                  Wafflebase
-                </span>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          {workspaces && workspaces.length > 0 && (
+          {/* No logo row: the workspace switcher heads the sidebar, as the
+              workspace name does in Slack or Linear, and keeps its full
+              width for the name. A logo link to `/` also sent you to the
+              *first* workspace, not this one. The brand row (mark and
+              wordmark) shows only where there is no switcher: no
+              workspaces yet, or still loading. `fill-*` outranks the SVG's
+              own `fill` attribute, so its mark takes the theme's
+              `--sidebar-mark` (syrup in Maple). */}
+          {workspaces && workspaces.length > 0 ? (
             <SidebarMenuItem>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <SidebarMenuButton className="w-full justify-between">
-                    <span className="truncate text-sm">
+                    <span className="truncate text-sm font-medium">
                       {currentWorkspace?.name || "Select workspace"}
                     </span>
                     <ChevronsUpDown className="ml-auto h-4 w-4 shrink-0 opacity-50" />
                   </SidebarMenuButton>
                 </DropdownMenuTrigger>
+                {/* Every row keeps the same 16px leading slot: a check on
+                    the current workspace (a wash would read as hover, which
+                    the menu already paints on the focused row), empty on the
+                    others, the plus on "New workspace", so the names line
+                    up in one column. */}
                 <DropdownMenuContent align="start" className="w-56">
                   {workspaces.map((ws) => (
                     <DropdownMenuItem
@@ -124,32 +141,47 @@ export function AppSidebar({
                         onWorkspaceChange?.(ws.slug);
                         if (isMobile) setOpenMobile(false);
                       }}
-                      className={
-                        ws.id === currentWorkspace?.id ? "bg-accent" : ""
-                      }
                     >
-                      {ws.name}
+                      {ws.id === currentWorkspace?.id ? (
+                        <Check aria-label="Current workspace" className="size-4" />
+                      ) : (
+                        <span aria-hidden className="size-4 shrink-0" />
+                      )}
+                      <span className="truncate">{ws.name}</span>
                     </DropdownMenuItem>
                   ))}
                   <DropdownMenuItem onClick={() => setDialogOpen(true)}>
-                    <PlusIcon className="mr-2 h-4 w-4" />
+                    <PlusIcon className="size-4" />
                     New workspace
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </SidebarMenuItem>
+          ) : (
+            <SidebarMenuItem>
+              {/* Same button box as the switcher, which replaces it once
+                  the workspaces load, so the header does not change height. */}
+              <SidebarMenuButton asChild>
+                <Link to="/">
+                  <WaffleLogo size={20} className="fill-sidebar-mark size-5!" />
+                  <span className="wordmark text-[17px]">Wafflebase</span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
           )}
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <NavMain items={items.main} />
+        <NavMain items={mainItems} workspace={currentWorkspace} />
+        <WorkspaceOnline workspaceId={currentWorkspace?.id} meId={me?.id} />
         <NavSecondary items={items.secondary} className="mt-auto" />
       </SidebarContent>
       <SidebarFooter>
+        <OnboardingCard workspaceSlug={currentWorkspace?.slug} />
         <NavUser user={me!} />
       </SidebarFooter>
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent>
+        <DialogContent aria-describedby={undefined}>
           <DialogHeader>
             <DialogTitle>Create workspace</DialogTitle>
           </DialogHeader>
@@ -160,6 +192,7 @@ export function AppSidebar({
             }}
           >
             <Input
+              aria-label="Workspace name"
               placeholder="Workspace name"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}

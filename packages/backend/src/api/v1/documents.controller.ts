@@ -4,9 +4,11 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  NotFoundException,
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -61,18 +63,21 @@ export class ApiV1DocumentsController {
     @Req() req: AuthenticatedRequest,
     @Body() body: ApiV1CreateDocumentDto,
   ) {
-    return this.documentService.createDocument({
-      title: body.title,
-      type:
-        body.type === 'doc' ||
-        body.type === 'slides' ||
-        body.type === 'note' ||
-        body.type === 'board'
-          ? body.type
-          : 'sheet',
-      workspace: { connect: { id: workspaceId } },
-      author: { connect: { id: Number(req.user.id) } },
-    });
+    return this.documentService.createDocument(
+      {
+        title: body.title,
+        type:
+          body.type === 'doc' ||
+          body.type === 'slides' ||
+          body.type === 'note' ||
+          body.type === 'board'
+            ? body.type
+            : 'sheet',
+        workspace: { connect: { id: workspaceId } },
+        author: { connect: { id: Number(req.user.id) } },
+      },
+      { actorId: Number(req.user.id), source: { kind: 'blank' } },
+    );
   }
 
   @Get(':documentId')
@@ -160,49 +165,64 @@ export class ApiV1DocumentsController {
       }
     }
 
-    return this.documentService.updateDocument({
-      where: { id: documentId },
-      data,
-    });
+    return this.documentService.updateDocument(
+      { where: { id: documentId }, data },
+      Number(req.user.id),
+    );
   }
 
+  /**
+   * Move a document to the trash — or, with `?permanent=true`, delete it for
+   * good together with its blob. The same contract as the web
+   * `DELETE /documents/:id` (docs/design/document-trash.md): a permanent
+   * delete reaches only a document already in the trash, and re-checks that
+   * in the delete itself, so a live (or just-restored) document is a 404
+   * rather than destroyed.
+   */
   @Delete(':documentId')
   async remove(
     @Param('workspaceId') workspaceId: string,
     @Param('documentId') documentId: string,
     @Req() req: AuthenticatedRequest,
+    @Query('permanent') permanent?: string,
   ) {
-    const doc = await this.documentService.getDocumentOrThrow({
-      id: documentId,
-      workspaceId,
-    });
-    // Only a manager — the workspace owner or the document's author — may
-    // delete. An API key carries the authority of the user who minted it,
-    // resolved against their membership *now* rather than at mint time. Any
-    // member may mint one, so the role is read here and not assumed: a live
-    // owner's key deletes as before, a plain member's key deletes only their
-    // own documents, and a key whose minter was removed deletes nothing.
-    // `ApiKeyWriteScopeGuard` has already rejected a key without the `write`
-    // scope before this handler runs; that is a separate gate.
-    const userId = Number(req.user.id);
-    const member = await this.workspaceService.assertMember(
-      workspaceId,
-      userId,
-    );
-    if (!isDocumentManager(member.role, doc.authorID, userId)) {
-      throw new ForbiddenException(
-        'Only the workspace owner or document owner can delete this document',
+    // Only the literal `true` destroys; anything else lands in the trash.
+    const hard = permanent === 'true';
+    const doc = hard
+      ? await this.documentService.trashedDocument({
+          id: documentId,
+          workspaceId,
+        })
+      : await this.documentService.document({ id: documentId, workspaceId });
+    if (!doc) throw new NotFoundException('Document not found');
+    await this.assertManager(workspaceId, doc, req, 'delete');
+    if (!hard) {
+      await this.documentService.trashDocuments(
+        [documentId],
+        Number(req.user.id),
       );
+      const trashed = await this.documentService.documentIncludingTrashed({
+        id: documentId,
+      });
+      if (!trashed) throw new NotFoundException('Document not found');
+      return trashed;
     }
-    const deleted = await this.documentService.deleteDocument({
-      id: documentId,
-    });
+    if (
+      !(await this.documentService.purgeTrashedDocument(
+        documentId,
+        Number(req.user.id),
+      ))
+    ) {
+      // Restored or purged by somebody else between the read and the write.
+      throw new NotFoundException('Document not found in trash');
+    }
     if (doc.fileId && VALID_FILE_ID_PATTERN.test(doc.fileId)) {
       // Same cleanup the JWT delete does. It became routine here once `POST
       // /files` let this surface create blob documents in the first place;
       // without it every CLI delete leaks its bytes. Best-effort — a failed
       // cleanup must not fail the delete, but log it so an orphaned object has
-      // operational visibility.
+      // operational visibility. Only on a permanent delete: a trashed
+      // document can be restored, so its bytes must survive.
       await this.fileService.delete(doc.fileId).catch((err) => {
         console.warn(
           `[ApiV1DocumentsController] Failed to delete blob ${doc.fileId}:`,
@@ -210,6 +230,58 @@ export class ApiV1DocumentsController {
         );
       });
     }
-    return deleted;
+    return doc;
+  }
+
+  /** Restore a trashed document. 404 when it is missing or not trashed. */
+  @Post(':documentId/restore')
+  async restore(
+    @Param('workspaceId') workspaceId: string,
+    @Param('documentId') documentId: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const doc = await this.documentService.documentIncludingTrashed({
+      id: documentId,
+      workspaceId,
+    });
+    if (!doc || doc.deletedAt === null) {
+      throw new NotFoundException('Document not found in trash');
+    }
+    await this.assertManager(workspaceId, doc, req, 'restore');
+    const restored = await this.documentService.restoreDocument(
+      documentId,
+      Number(req.user.id),
+    );
+    if (!restored) throw new NotFoundException('Document not found in trash');
+    return restored;
+  }
+
+  /**
+   * Only a manager — the workspace owner or the document's author — may
+   * trash, restore or delete. An API key carries the authority of the user
+   * who minted it, resolved against their membership *now* rather than at
+   * mint time. Any member may mint one, so the role is read here and not
+   * assumed: a live owner's key deletes as before, a plain member's key
+   * deletes only their own documents, and a key whose minter was removed
+   * deletes nothing. `ApiKeyWriteScopeGuard` has already rejected a key
+   * without the `write` scope before this handler runs; that is a separate
+   * gate.
+   */
+  private async assertManager(
+    workspaceId: string,
+    doc: { authorID: number | null },
+    req: AuthenticatedRequest,
+    verb: 'delete' | 'restore',
+  ): Promise<void> {
+    const userId = Number(req.user.id);
+    const member = await this.workspaceService.assertMember(
+      workspaceId,
+      userId,
+    );
+    if (!isDocumentManager(member.role, doc.authorID, userId)) {
+      throw new ForbiddenException(
+        `Only the workspace owner or document owner can ${verb} this document`,
+      );
+    }
   }
 }

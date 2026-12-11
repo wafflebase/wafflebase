@@ -3,9 +3,13 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { fetchAuthProviders } from "@/api/auth";
 import { LoginForm } from "@/components/login-form";
-import { WaffleLogo } from "@/app/home/primitives/waffle-logo";
+import { WaffleLogo } from "@/components/waffle-logo";
 import { RulerBackdrop } from "@/app/home/primitives/ruler-backdrop";
 import { ThemeToggle } from "@/app/home/primitives/theme-toggle";
+import { useBrandFonts } from "@/lib/brand-fonts";
+import { useBrandGround } from "@/app/home/brand-ground";
+import { SITE_PAGES } from "@/app/home/site-pages";
+import { setPageTitle } from "@/lib/page-title";
 
 const GITHUB_URL = "https://github.com/wafflebase/wafflebase";
 
@@ -14,20 +18,26 @@ const GITHUB_URL = "https://github.com/wafflebase/wafflebase";
  */
 export default function LoginPage() {
   const [searchParams] = useSearchParams();
+  useBrandFonts();
+  useBrandGround();
   // Which providers this deployment actually has — Google is optional and
   // configured server-side. Starts false so the page renders GitHub straight
   // away rather than waiting on a request; the call never rejects, so an
   // unreachable backend degrades to GitHub only.
   const [googleEnabled, setGoogleEnabled] = useState(false);
+  // Sign in with Apple, optional the same way.
+  const [appleEnabled, setAppleEnabled] = useState(false);
 
   useEffect(() => {
-    document.title = "Login — Wafflebase";
+    setPageTitle("Sign in — Wafflebase");
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     void fetchAuthProviders().then((providers) => {
-      if (!cancelled) setGoogleEnabled(providers.google);
+      if (cancelled) return;
+      setGoogleEnabled(providers.google);
+      setAppleEnabled(providers.apple);
     });
     return () => {
       cancelled = true;
@@ -35,14 +45,14 @@ export default function LoginPage() {
   }, []);
 
   return (
-    <div className="relative min-h-svh bg-[color:var(--wb-bg)] text-[color:var(--wb-ink)] overflow-hidden flex flex-col">
+    <div className="relative min-h-app bg-[color:var(--wb-bg)] text-[color:var(--wb-ink)] overflow-hidden flex flex-col">
       {/* Header — mirrors the homepage NavBar layout for consistent logo
           placement when navigating between / and /login. */}
       <header className="relative z-10 px-4 md:px-12 py-3.5">
         <div className="flex justify-between items-center max-w-[1200px] mx-auto">
           <Link
             to="/"
-            className="inline-flex items-center gap-2.5 font-display font-semibold text-[19px] tracking-[-0.01em] text-[color:var(--wb-ink)] no-underline"
+            className="wordmark inline-flex items-center gap-2.5 text-[19px] text-[color:var(--wb-ink)] no-underline"
           >
             <WaffleLogo size={28} />
             Wafflebase
@@ -70,19 +80,11 @@ export default function LoginPage() {
               error={searchParams.get("error")}
               returnTo={searchParams.get("returnTo")}
               googleEnabled={googleEnabled}
+              appleEnabled={appleEnabled}
             />
           </div>
 
           <p className="text-center text-[12.5px] font-code text-[color:var(--wb-sub)] mt-6">
-            <a
-              href={`${GITHUB_URL}/blob/main/LICENSE`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="no-underline hover:text-[color:var(--wb-ink)] transition-colors"
-            >
-              Apache-2.0
-            </a>
-            <span className="mx-2 opacity-50">·</span>
             <a
               href={GITHUB_URL}
               target="_blank"
@@ -92,12 +94,26 @@ export default function LoginPage() {
               GitHub
             </a>
             <span className="mx-2 opacity-50">·</span>
-            <Link
-              to="/docs"
+            {/* A page navigation, not a <Link>: the docs are a separate site
+                served under /docs, not a route of this app. */}
+            <a
+              href="/docs/"
               className="no-underline hover:text-[color:var(--wb-ink)] transition-colors"
             >
               Docs
-            </Link>
+            </a>
+            {/* Static pages, not routes — see `SITE_PAGES`. */}
+            {SITE_PAGES.map((page) => (
+              <span key={page.href}>
+                <span className="mx-2 opacity-50">·</span>
+                <a
+                  href={page.href}
+                  className="no-underline hover:text-[color:var(--wb-ink)] transition-colors"
+                >
+                  {page.label}
+                </a>
+              </span>
+            ))}
           </p>
         </div>
       </main>

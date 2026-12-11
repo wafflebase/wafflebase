@@ -25,7 +25,24 @@ export type NotificationType =
   // left the gallery and is waiting to be reviewed again.
   | "template_needs_review"
   // Addressed to the reviewer allowlist: something is waiting in the queue.
-  | "template_review_queued";
+  | "template_review_queued"
+  // Created server-side when a chat message is posted. Both carry the channel
+  // id in `threadId` and the message id in `commentId`, and no document.
+  | "chat_mention"
+  | "chat_thread_reply"
+  // One row per DM or group DM, folded: it quotes the DM's newest message
+  // and is read once the reader has read that far (docs/design/chat.md).
+  | "chat_dm"
+  // Created server-side for every workspace owner when a webhook keeps
+  // failing (sent once per failure streak) or is turned off. No document;
+  // `threadId` carries the webhook id, `preview` its name and the reason.
+  | "webhook_failing"
+  | "webhook_disabled"
+  // Report and Block (docs/design/report-and-block.md). `content_reported`
+  // goes to workspace owners who can read the content and names no reporter;
+  // `content_report_queued` goes to the moderator allowlist.
+  | "content_reported"
+  | "content_report_queued";
 
 export interface Notification {
   id: string;
@@ -59,20 +76,36 @@ export interface CommentNotificationInput {
 
 const base = () => `${import.meta.env.VITE_BACKEND_API_URL}/notifications`;
 
-/** Most recent notifications, newest first. `before` pages backwards. */
+/** Mirrors the backend's `LIST_PAGE_SIZE`: a shorter page is the last one. */
+export const NOTIFICATIONS_PAGE_SIZE = 20;
+
+/**
+ * Where the next page starts: the `(createdAt, id)` of the previous page's
+ * last row. Both halves, because one report inserts its whole batch at a
+ * single instant and a timestamp alone would skip the rest of that batch.
+ */
+export interface NotificationCursor {
+  before: string;
+  beforeId: string;
+}
+
+/** Most recent notifications, newest first. `cursor` pages backwards. */
 export async function fetchNotifications(
-  before?: string,
+  cursor?: NotificationCursor,
 ): Promise<Notification[]> {
   const url = new URL(base());
-  if (before) url.searchParams.set("before", before);
+  if (cursor) {
+    url.searchParams.set("before", cursor.before);
+    url.searchParams.set("beforeId", cursor.beforeId);
+  }
   const response = await fetchWithAuth(url.toString());
-  await assertOk(response, "Failed to fetch notifications");
+  await assertOk(response, "Couldn't load notifications");
   return response.json();
 }
 
 export async function fetchUnreadCount(): Promise<number> {
   const response = await fetchWithAuth(`${base()}/unread-count`);
-  await assertOk(response, "Failed to fetch unread count");
+  await assertOk(response, "Couldn't load the unread count");
   const body: { count: number } = await response.json();
   return body.count;
 }
@@ -84,7 +117,7 @@ export async function markNotificationsRead(ids?: string[]): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(ids ? { ids } : {}),
   });
-  await assertOk(response, "Failed to mark notifications read");
+  await assertOk(response, "Couldn't mark notifications as read");
 }
 
 /**
@@ -99,5 +132,5 @@ export async function reportCommentNotification(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
-  await assertOk(response, "Failed to report comment notification");
+  await assertOk(response, "Couldn't report comment notification");
 }

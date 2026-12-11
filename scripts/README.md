@@ -23,6 +23,8 @@ individual gates they (or CI, or a package script) invoke.
 | `verify-entropy.mjs` | `pnpm verify:entropy` | Dead code (knip), dead links out of `docs/design/*.md`, and dependency freshness. |
 | `verify-doc-index.mjs` | `pnpm verify:doc-index` | The complement of the entropy link check: asserts every package, every design doc, and every **top-level** entry of `scripts/` is *reachable from* its index file. Files nested inside a listed directory are not demanded. |
 | `verify-doc-links.mjs` | `pnpm verify:doc-links` | The third direction. Walks the documentation graph from `CLAUDE.md` / `AGENTS.md` / `README.md` and fails on a link that resolves to nothing — where `verify:doc-index` asks whether a file was ever introduced, this asks whether the path a reader is invited to follow leads anywhere. Archived task records are reached but never walked: a finished task's citations record what was true then, and gating them would mean editing history to keep a checker quiet. Extensionless targets resolve through `.md` and `index.md`, and site-absolute `/foo` targets are skipped — both would otherwise report working documentation-site navigation as broken. |
+| `verify-docs-paths.mjs` | `pnpm verify:docs-paths` | Refuses any file under `docs/` that is not a design document (`docs/design/`), a task record (`docs/tasks/`) or `docs/README.md`. Reads git's index, so it catches a staged file in the pre-commit hook (through `verify:fast`) and the tree in CI (a `verify:self` lane). |
+| `verify-instruction-budget.mjs` | `pnpm verify:instruction-budget` | Caps what every Claude Code session is made to load — `CLAUDE.md`, its `@` imports (recursively), and `.claude/rules/*.md` without a `paths:` filter — at 30,000 characters (`INSTRUCTION_BUDGET_CHARS` overrides). Past 150k Claude Code drops files, which once cost the engine READMEs in favour of the backend env reference. Reference material belongs behind a plain path, area rules behind `paths:`, procedures in skills. |
 | `verify-integration.mjs` | `pnpm verify:integration` | DB-backed integration suites. |
 | `verify-integration-local.mjs` | `pnpm verify:integration:local` | The same against a local Postgres. |
 | `verify-integration-docker.mjs` | `pnpm verify:integration:docker` | Brings up Postgres in Docker, then runs the above. |
@@ -36,23 +38,12 @@ individual gates they (or CI, or a package script) invoke.
 | `tasks-index.mjs` | `pnpm tasks:index` | Regenerates `docs/tasks/README.md` from the task files. Never hand-edit that index. |
 | `tasks-archive.mjs` | `pnpm tasks:archive` | Moves completed task pairs from `docs/tasks/active/` to `archive/`, then reindexes. Keys on unchecked boxes only, so read a todo's Review section before trusting it. |
 
-## Design editor
-
-The two commands that open the loop for someone who is not a wafflebase
-developer. Both run `git` and `gh` **as the person invoking them** — this project
-stores no credential and forwards none, which is what makes a pull request
-compatible with the local-plugin pivot (see
-[`design-editor-local-plugin.md` §7](../docs/design/design-editor/design-editor-local-plugin.md#7-what-this-replaces)).
-
-| Script | Entry point | Role |
-|--------|-------------|------|
-| `design.mjs` | `pnpm design` | Opens the design editor from a cold clone: checks Node, prepares pnpm through corepack, installs and rebuilds the shell only when they are missing or stale, starts Vite and opens the browser at the URL Vite actually printed. Idempotent — a warm environment goes straight to the server. Runnable as `node scripts/design.mjs` by someone who has no pnpm yet. |
-| `design-pr.mjs` | `pnpm design-pr` | Turns the editor's changes into a pull request, descending a ladder: push rights → `gh repo fork` → a compare URL that needs only a browser. Commits **only the files the editor's write log names**, never on `main`, never force-pushes. `--dry-run` prints the plan. `.claude/skills/design-changes-to-pr` supplies a better title and body through `--title` / `--body-file`; the loop closes without it. |
-
 ## Directories
 
 | Directory | Contents |
 |-----------|----------|
-| [`agent/`](agent/) | The autonomous issue → PR pipeline: hunters, review panel, evaluation harness. A **standalone npm package outside the pnpm workspace**, so `pnpm verify:fast` never reaches it — the `agent:tests` lane in `verify-self.mjs` is what runs its suites. See [`agent/eval/README.md`](agent/eval/README.md). |
+| [`agent/`](agent/) | The autonomous issue → PR pipeline's core: review panel, fixer and loop tooling. A **standalone npm package outside the pnpm workspace**, so `pnpm verify:fast` never reaches it — the `agent:tests` lane in `verify-self.mjs` is what runs its suites. It is a copy of yorkie's shared harness core, written by its `sync.mjs` and checked by `npm run check:upstream`, so nothing wafflebase-only belongs in it: wafflebase's half is `.github/agent-harness/`. |
+| [`agent-arms/`](agent-arms/) | wafflebase's own agent features beside that core: the issue hunters and their charters, harvest, spec-to-pr, cache-report, auth-smoke. They import the core and load its npm packages through `core-deps.mjs`; the `agent-arms:tests` lane runs their suites. |
+| [`ci/`](ci/) | What CI's consumers run on CI's output. `summarize-ci.mjs` renders the lane reports `ci.yml` uploads as `ci-lane-reports` into the CI-fix agent's diagnosis, with the shared harness's contract: `--dir <path>`, and silent (exit 3) unless a lane failed. Suite in `test/`. |
 | `hooks/` | Shell hooks wired into `.claude/settings.json` and run by Claude Code (`session-prime.sh`, `guard-generated-files.sh`, `require-ai-disclosure.sh`, `check-arch-boundary.sh`, `post-task-reminder.sh`). Distinct from `.githooks/`, which git runs. |
 | `test/` | `node --test` suites for the top-level scripts above, run by the `scripts:tests` lane in `verify-self.mjs`. Nothing else reaches them — `pnpm verify:fast` does not. |

@@ -6,7 +6,7 @@ import { YorkieAuthController } from './yorkie-auth.controller';
 import { YorkieSignatureGuard } from './yorkie-signature.guard';
 import { DocumentService } from './document.service';
 import { DocumentCopyService } from './document-copy.service';
-import { UserService } from 'src/user/user.service';
+import { DocumentSearchService } from './document-search';
 import { PrismaService } from 'src/database/prisma.service';
 import { AuthModule } from '../auth/auth.module';
 import { WorkspaceModule } from '../workspace/workspace.module';
@@ -15,6 +15,8 @@ import { ShareLinkModule } from '../share-link/share-link.module';
 import { FolderModule } from '../folder/folder.module';
 import { ImageModule } from '../image/image.module';
 import { TemplateSyncModule } from '../template/template-sync.module';
+import { WebhookEventModule } from '../webhook/webhook-event.module';
+import { DemoCopyController } from '../demo-copy/demo-copy.controller';
 
 @Module({
   imports: [
@@ -29,17 +31,22 @@ import { TemplateSyncModule } from '../template/template-sync.module';
     // The Yorkie edit webhook returns an approved public listing to review.
     // A dedicated module rather than `TemplateModule`, which imports this one.
     TemplateSyncModule,
+    // Lifecycle and content events (docs/design/webhooks.md).
+    WebhookEventModule,
   ],
   controllers: [
     DocumentController,
     DocumentFileController,
     YorkieEventController,
     YorkieAuthController,
+    // "Copy to my workspace" on the homepage demo: a share-link read plus
+    // this module's copy engine (docs/design/onboarding.md).
+    DemoCopyController,
   ],
   providers: [
     DocumentService,
     DocumentCopyService,
-    UserService,
+    DocumentSearchService,
     PrismaService,
     YorkieSignatureGuard,
   ],

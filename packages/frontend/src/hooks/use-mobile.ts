@@ -1,6 +1,7 @@
 import * as React from "react"
+import { MOBILE_BREAKPOINT, PHONE_MEDIA_QUERY } from "@/lib/breakpoints"
 
-const MOBILE_BREAKPOINT = 768
+export { MOBILE_BREAKPOINT }
 
 /**
  * React hook that tracks whether the viewport is below the mobile breakpoint.
@@ -9,7 +10,7 @@ export function useIsMobile() {
   const [isMobile, setIsMobile] = React.useState<boolean | undefined>(undefined)
 
   React.useEffect(() => {
-    const mql = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`)
+    const mql = window.matchMedia(PHONE_MEDIA_QUERY)
     const onChange = () => {
       setIsMobile(window.innerWidth < MOBILE_BREAKPOINT)
     }

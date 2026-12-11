@@ -1,9 +1,10 @@
 import { Document as YorkieDocument } from '@yorkie-js/sdk';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import {
   DocumentCopyService,
   reviveLongs,
   stripComments,
+  stripStickyAuthors,
 } from './document-copy.service';
 import {
   DocsYorkieRoot,
@@ -77,6 +78,7 @@ function makeService(
     createDocument:
       opts.createDocument ?? jest.fn(async () => ({ id: 'copy-1' })),
     deleteDocument: jest.fn(async () => ({ id: 'copy-1' })),
+    emitDocumentCreated: jest.fn(async () => undefined),
   };
   const fileService = {
     copy:
@@ -112,6 +114,62 @@ function makeService(
 }
 
 describe('DocumentCopyService', () => {
+  describe('document.created webhook event', () => {
+    it('is left out of the row insert and emitted once the copy is complete', async () => {
+      const { service, documentService } = makeService();
+      await service.copy(SOURCE as never, 42);
+      expect(documentService.createDocument).toHaveBeenCalledWith(
+        expect.anything(),
+        null,
+      );
+      expect(documentService.emitDocumentCreated).toHaveBeenCalledWith(
+        { id: 'copy-1' },
+        { actorId: 42, source: { kind: 'copy', id: SOURCE.id } },
+      );
+    });
+
+    it('names the template listing as the source of a template use', async () => {
+      const { service, documentService } = makeService();
+      await service.copy(SOURCE as never, 42, {
+        workspaceId: 'ws-2',
+        templateId: 'tpl-1',
+      });
+      expect(documentService.emitDocumentCreated).toHaveBeenCalledWith(
+        { id: 'copy-1' },
+        { actorId: 42, source: { kind: 'template', id: 'tpl-1' } },
+      );
+    });
+
+    it('is not emitted for a copy that was rolled back', async () => {
+      const { service, documentService } = makeService({
+        withDocument: jest.fn(async () => {
+          throw new Error('yorkie down');
+        }),
+      });
+      await expect(service.copy(SOURCE as never, 42)).rejects.toThrow();
+      expect(documentService.emitDocumentCreated).not.toHaveBeenCalled();
+    });
+
+    it('does not fail a finished copy when the event cannot be recorded', async () => {
+      const { service, documentService } = makeService();
+      documentService.emitDocumentCreated.mockRejectedValue(new Error('db'));
+      await expect(service.copy(SOURCE as never, 42)).resolves.toEqual({
+        id: 'copy-1',
+      });
+    });
+  });
+
+  it('refuses a trashed source before touching storage or Yorkie', async () => {
+    const { service, documentService, fileService, withDocument } =
+      makeService();
+    await expect(
+      service.copy({ ...SOURCE, deletedAt: new Date() } as never, 42),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(documentService.createDocument).not.toHaveBeenCalled();
+    expect(fileService.copy).not.toHaveBeenCalled();
+    expect(withDocument).not.toHaveBeenCalled();
+  });
+
   it('creates the copy in the source workspace and folder, owned by the copier', async () => {
     const { service, documentService } = makeService();
     await service.copy(SOURCE as never, 42);
@@ -123,6 +181,7 @@ describe('DocumentCopyService', () => {
         workspace: { connect: { id: 'ws-1' } },
         folder: { connect: { id: 'fld-1' } },
       }),
+      null,
     );
   });
 
@@ -136,6 +195,7 @@ describe('DocumentCopyService', () => {
     });
     expect(documentService.createDocument).toHaveBeenCalledWith(
       expect.objectContaining({ title: 'Report (copy 2)' }),
+      null,
     );
   });
 
@@ -156,6 +216,7 @@ describe('DocumentCopyService', () => {
           folder: { connect: { id: 'fld-9' } },
           author: { connect: { id: 42 } },
         }),
+        null,
       );
     });
 
@@ -167,6 +228,7 @@ describe('DocumentCopyService', () => {
       });
       expect(documentService.createDocument).toHaveBeenCalledWith(
         expect.objectContaining({ title: 'Weekly Report' }),
+        null,
       );
     });
 
@@ -180,6 +242,7 @@ describe('DocumentCopyService', () => {
       });
       expect(documentService.createDocument).toHaveBeenCalledWith(
         expect.not.objectContaining({ folder: expect.anything() }),
+        null,
       );
     });
 
@@ -193,6 +256,7 @@ describe('DocumentCopyService', () => {
       });
       expect(documentService.createDocument).toHaveBeenCalledWith(
         expect.objectContaining({ title: 'Weekly Report (2)' }),
+        null,
       );
     });
   });
@@ -356,6 +420,7 @@ describe('DocumentCopyService', () => {
         fileSize: 1234,
         mimeType: 'application/pdf',
       }),
+      null,
     );
     // A blob document has no CRDT content to attach to.
     expect(withDocument).not.toHaveBeenCalled();
@@ -437,6 +502,7 @@ describe('DocumentCopyService', () => {
     // No `folder` connect at all, rather than one connecting to null.
     expect(documentService.createDocument).toHaveBeenCalledWith(
       expect.not.objectContaining({ folder: expect.anything() }),
+      null,
     );
   });
 
@@ -450,6 +516,115 @@ describe('DocumentCopyService', () => {
     expect(documentService.deleteDocument).toHaveBeenCalledWith({
       id: 'copy-1',
     });
+  });
+});
+
+describe('DocumentCopyService board rituals', () => {
+  it('copies a board without its stamps, vote, timer or comments', async () => {
+    const sourceRoot = {
+      meta: { title: 'Retro', anonymous: true },
+      elements: [{ id: 'e1', type: 'shape' }],
+      comments: { 'th-1': { anchor: {} } },
+      stamps: { 'e1:u1:plus1': { elementId: 'e1' } },
+      voting: { id: 'v1', status: 'ended', ballots: { u1: ['e1'] } },
+      timer: { endsAt: 1_780_000_000_000, durationMs: 300_000 },
+    };
+    const { service, targetRoot } = makeService({ sourceRoot });
+    await service.copy({ ...SOURCE, type: 'board' } as never, 42);
+    expect(targetRoot).toEqual({
+      meta: { title: 'Retro', anonymous: true },
+      elements: [{ id: 'e1', type: 'shape' }],
+      comments: {},
+      stamps: {},
+    });
+  });
+});
+
+describe('DocumentCopyService board sticky authors', () => {
+  const sticky = (id: string) => ({
+    id,
+    type: 'shape',
+    data: {
+      kind: 'roundRect',
+      role: 'sticky',
+      author: 'Ada Lovelace',
+      showAuthor: true,
+    },
+  });
+  const sourceRoot = () => ({
+    meta: { title: 'Retro' },
+    elements: [
+      sticky('s1'),
+      {
+        id: 'g1',
+        type: 'group',
+        data: {
+          children: [
+            { id: 'g2', type: 'group', data: { children: [sticky('s2')] } },
+          ],
+        },
+      },
+    ],
+  });
+  const authorsIn = (root: Root): unknown[] => {
+    const out: unknown[] = [];
+    const walk = (els: unknown) => {
+      for (const el of (els as Array<{ type: string; data: Root }>) ?? []) {
+        if (el.type === 'group') walk(el.data.children);
+        else out.push(el.data.author ?? el.data.showAuthor);
+      }
+    };
+    walk(root.elements);
+    return out;
+  };
+
+  it('strips sticky authors, nested in groups too, when the copy crosses workspaces', async () => {
+    const { service, targetRoot } = makeService({ sourceRoot: sourceRoot() });
+    await service.copy({ ...SOURCE, type: 'board' } as never, 42, {
+      workspaceId: 'ws-2',
+    });
+    expect(authorsIn(targetRoot)).toEqual([undefined, undefined]);
+    // Everything else about the sticky survives.
+    expect(targetRoot.elements).toEqual(
+      expect.arrayContaining([
+        {
+          id: 's1',
+          type: 'shape',
+          data: { kind: 'roundRect', role: 'sticky' },
+        },
+      ]),
+    );
+  });
+
+  it('keeps them for a copy inside the same workspace', async () => {
+    const { service, targetRoot } = makeService({ sourceRoot: sourceRoot() });
+    await service.copy({ ...SOURCE, type: 'board' } as never, 42);
+    expect(authorsIn(targetRoot)).toEqual(['Ada Lovelace', 'Ada Lovelace']);
+  });
+
+  it('keeps them for a template used inside its own workspace', async () => {
+    const { service, targetRoot } = makeService({ sourceRoot: sourceRoot() });
+    await service.copy({ ...SOURCE, type: 'board' } as never, 42, {
+      workspaceId: SOURCE.workspaceId,
+      title: 'Retro template',
+    });
+    expect(authorsIn(targetRoot)).toEqual(['Ada Lovelace', 'Ada Lovelace']);
+  });
+});
+
+describe('stripStickyAuthors', () => {
+  it('walks a group tree deeper than the call stack without overflowing', () => {
+    let el: Root = {
+      id: 'leaf',
+      type: 'shape',
+      data: { role: 'sticky', author: 'Ada' },
+    };
+    const leaf = el;
+    for (let i = 0; i < 200_000; i++) {
+      el = { id: `g${i}`, type: 'group', data: { children: [el] } };
+    }
+    expect(() => stripStickyAuthors([el])).not.toThrow();
+    expect((leaf.data as Root).author).toBeUndefined();
   });
 });
 

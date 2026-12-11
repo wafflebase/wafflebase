@@ -30,7 +30,7 @@ restates itself:
 
 | Round | Weight it toward | Reviewer |
 | --- | --- | --- |
-| 1 | correctness, test adequacy | `node ./scripts/agent/spec-to-pr.mjs review` |
+| 1 | correctness, test adequacy | `node ./scripts/agent-arms/spec-to-pr.mjs review` |
 | 2 | design fit, simplification, blast radius | the same, plus `superpowers:requesting-code-review` |
 | 3 | security, docs, design-doc consistency | the same — it is the machine gate, so finish here |
 
@@ -48,7 +48,7 @@ misreadings. That is what the panel's independent lenses are for.
 1. **Review.**
 
    ```bash
-   node ./scripts/agent/spec-to-pr.mjs review
+   node ./scripts/agent-arms/spec-to-pr.mjs review
    ```
 
    Needs `cd scripts/agent && npm ci` done once. It does **not** need a token:
@@ -83,6 +83,32 @@ misreadings. That is what the panel's independent lenses are for.
 4. **Log the round** in the task's `docs/tasks/active/*-lessons.md`: one line —
    round number, what blocked, what you did about it.
 
+## UI changes
+
+The panel's lenses read code; none of them looks at the rendered interface.
+When the branch changes UI (`packages/frontend/**`, or editor chrome in
+`packages/{sheets,docs,slides,notes,board}/src/view/**`), run the matching
+Impeccable check once through the skill (`/impeccable <name> <surface>`, so
+its setup runs), scoped to the surfaces the branch touched. Pick by what
+changed rather than running all four; when several rows match, run each
+matching check:
+
+| What changed | Check |
+| --- | --- |
+| New screen, dialog, or flow | `harden` (missing data, long content, failures, recovery) + `clarify` (labels, errors, empty states) |
+| Copy, errors, or empty states only | `clarify` |
+| Visual tweak inside an existing surface | `polish` (hierarchy, spacing, consistency, interaction) |
+| Shared component, tokens, or theme | `audit` (a11y, performance, responsive, theming, anti-patterns) |
+
+- Run it for findings first. `audit` only reports; the others edit code, so
+  ask for the list, then land each fix as an ordinary commit with
+  `pnpm verify:fast` green — the same triage as a panel finding (fix,
+  dispute with evidence, or defer to Known limitations).
+- A report is evidence, not a pass. Also do the task the change is for at
+  phone width (393px) and once with the keyboard alone (Tab, Enter, Esc,
+  visible focus).
+- Log it with the rounds: which check ran, what it found, what you did.
+
 ## When the loop ends
 
 Report, in the final message:
@@ -91,8 +117,9 @@ Report, in the final message:
 - what was fixed, what was disputed and on what evidence, what was deferred,
 - anything a human reviewer should look at first.
 
-Then continue the normal workflow in `CLAUDE.md` — rebase, open the PR, put the
-deferred findings in the body as known limitations.
+Then continue with the `ship-pr` skill (`.claude/skills/ship-pr/SKILL.md`) —
+rebase, open the PR, put the deferred findings in the body as known
+limitations.
 
 ## Rules
 

@@ -8,6 +8,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { fetchMe } from "@/api/auth";
+import { HEADER_CONTROL_SIZE } from "@/components/header-placement";
 import { NotificationList } from "./notification-list";
 import { useNotificationStream } from "./use-notification-stream";
 import { useUnreadCount } from "./use-notifications";
@@ -48,18 +49,26 @@ export function NotificationBell() {
         <Button
           variant="ghost"
           size="icon"
-          className="relative h-8 w-8 shrink-0"
+          className={`relative ${HEADER_CONTROL_SIZE} shrink-0`}
           aria-label={label}
         >
           <IconBell className="h-4 w-4" />
           {unreadCount > 0 && (
-            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-medium leading-none text-primary-foreground">
+            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-2xs font-medium leading-none text-primary-foreground">
               {unreadCount > BADGE_CAP ? `${BADGE_CAP}+` : unreadCount}
             </span>
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 p-0">
+      {/* 320px beside a desktop header; on a phone a 320px card hung off
+          the bell with a sliver of page beside it, so below md it takes the
+          screen less an 8px margin a side (the collision padding keeps it
+          there whichever header control anchors it). */}
+      <PopoverContent
+        align="end"
+        collisionPadding={8}
+        className="w-[calc(100vw-1rem)] p-0 md:w-80"
+      >
         <NotificationList onNavigate={() => setOpen(false)} />
       </PopoverContent>
     </Popover>

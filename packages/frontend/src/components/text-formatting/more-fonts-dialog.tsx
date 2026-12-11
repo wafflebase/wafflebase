@@ -72,7 +72,7 @@ function Chip({
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors ${
+      className={`focus-ring rounded-full border px-2.5 py-0.5 text-xs transition-colors ${
         active
           ? "border-foreground bg-foreground text-background"
           : "border-border text-muted-foreground hover:bg-muted"
@@ -179,7 +179,7 @@ export function MoreFontsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="flex max-h-[80vh] w-[min(560px,92vw)] flex-col gap-3"
+        className="flex max-h-[80dvh] w-[min(560px,92vw)] flex-col gap-3"
         onCloseAutoFocus={(e) => {
           const family = pendingPickRef.current;
           if (family === null) return;
@@ -251,13 +251,13 @@ export function MoreFontsDialog({
                         pendingPickRef.current = entry.family;
                         onOpenChange(false);
                       }}
-                      className={`flex w-full items-baseline justify-between gap-3 px-3 py-2 text-left text-base hover:bg-muted ${
+                      className={`focus-ring flex w-full items-baseline justify-between gap-3 px-3 py-2 text-left text-base hover:bg-muted ${
                         selected ? "bg-muted font-medium" : ""
                       }`}
                       style={{ fontFamily: entry.family }}
                     >
                       <span className="truncate">{entry.label}</span>
-                      <span className="shrink-0 text-[11px] text-muted-foreground">
+                      <span className="shrink-0 text-xs text-muted-foreground">
                         {entry.group}
                       </span>
                     </button>

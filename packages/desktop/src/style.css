@@ -1,0 +1,226 @@
+:root {
+  color-scheme: light dark;
+  --bg: #fafafa;
+  --card: #ffffff;
+  --text: #1a1a1a;
+  --muted: #555555;
+  --border: #d9d9d9;
+  --accent: #b8651a;
+  --accent-text: #ffffff;
+  --error: #b42318;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161616;
+    --card: #1f1f1f;
+    --text: #f0f0f0;
+    --muted: #a8a8a8;
+    --border: #3a3a3a;
+    --accent: #e08a3a;
+    --accent-text: #161616;
+    --error: #f97066;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* On iOS the webview spans the whole screen with UIKit's inset adjustment
+     off (configure_ios_webview), so the page keeps clear of the status bar
+     and home indicator itself. env() is 0 everywhere else. */
+  padding-top: max(16px, env(safe-area-inset-top));
+  padding-right: max(16px, env(safe-area-inset-right));
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+  padding-left: max(16px, env(safe-area-inset-left));
+  background: var(--bg);
+  color: var(--text);
+}
+
+main {
+  width: 100%;
+  max-width: 28rem;
+  padding: 2rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.mark {
+  width: 40px;
+  height: 40px;
+  display: block;
+  margin-bottom: 1rem;
+  /* The inline mark (offline.html); mark.svg's own fill. */
+  color: #b8651a;
+}
+
+h1 {
+  margin: 0 0 0.5rem;
+  font-size: 1.25rem;
+}
+
+p {
+  margin: 0 0 1rem;
+  color: var(--muted);
+  line-height: 1.5;
+  font-size: 0.95rem;
+}
+
+/* The offline page's status quotes the server address, which has no spaces
+   to break at, so a long hostname wraps instead of widening the page. */
+.status {
+  overflow-wrap: anywhere;
+}
+
+label {
+  display: block;
+  font-weight: 600;
+  font-size: 0.9rem;
+  margin-bottom: 0.4rem;
+}
+
+input[type="url"],
+input[type="text"] {
+  width: 100%;
+  font: inherit;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+}
+
+input:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+  margin-top: 1rem;
+}
+
+/* The reset sits apart from Cancel / Connect, on the left, as does the
+   offline page's way out. */
+#official,
+#change {
+  margin-right: auto;
+}
+
+button {
+  font: inherit;
+  padding: 0.55rem 1rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.error {
+  color: var(--error);
+  min-height: 1.5em;
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+}
+
+.hint {
+  font-size: 0.85rem;
+  margin: 0.5rem 0 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* iOS (launch.js sets `data-platform`): the unreachable-server page is also
+   the launch page, and draws no logo. The shell keeps the launch screen
+   itself (gen/apple/LaunchScreen.storyboard: the mark with the wordmark
+   below it, centred on the safe area) behind a clear webview, so the page is
+   transparent and the lockup shows through it, the same in the launch state
+   as in "Connecting…" and "Can't reach". The status sits below the lockup:
+   its top `--status-gap` below the lockup's bottom, which is
+   `--lockup-bottom` below the safe area's centre (pinned against the
+   storyboard by test/ios-launch-page.test.mjs). The text keeps the page's
+   colours, which follow prefers-color-scheme as the launch screen's
+   background does. */
+:root[data-platform="ios"] {
+  --bg: transparent;
+  --lockup-bottom: 62px;
+  --status-gap: 32px;
+}
+
+:root[data-platform="ios"] body {
+  display: block;
+  min-height: 0;
+  padding: 0;
+}
+
+/* The safe area, which needs viewport-fit=cover to be the screen's. */
+:root[data-platform="ios"] main {
+  position: fixed;
+  top: env(safe-area-inset-top);
+  right: env(safe-area-inset-right);
+  bottom: env(safe-area-inset-bottom);
+  left: env(safe-area-inset-left);
+  width: auto;
+  max-width: none;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  overflow-y: auto;
+}
+
+:root[data-platform="ios"] .mark {
+  display: none;
+}
+
+:root[data-platform="ios"] .status {
+  position: absolute;
+  top: calc(50% + var(--lockup-bottom) + var(--status-gap));
+  left: 16px;
+  right: 16px;
+  max-width: 28rem;
+  margin: 0 auto;
+  padding-bottom: 16px;
+  text-align: center;
+}
+
+:root[data-platform="ios"] .actions {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+:root[data-platform="ios"] #change {
+  margin-right: 0;
+}
+
+/* The launch page: the lockup alone until offline.js shows the status. */
+:root.launch .status {
+  visibility: hidden;
+}

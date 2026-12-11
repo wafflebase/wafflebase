@@ -10,6 +10,7 @@ import {
   toColumnLabel,
   toSref,
   inRange,
+  isSameRef,
   parseRef,
 } from '../model/core/coordinates';
 import {
@@ -21,7 +22,7 @@ import { anchorToRef } from '../model/workbook/anchor-conversion';
 import { DimensionIndex } from '../model/worksheet/dimensions';
 import { RangeOpRefusal, Sheet } from '../model/worksheet/sheet';
 import { Theme, getThemeColor } from './theme';
-import { FormulaBar } from './formulabar';
+import { FormulaBar, parseNameBoxInput } from './formulabar';
 import { CellInput } from './cellinput';
 import { Overlay } from './overlay';
 import { GridContainer } from './gridcontainer';
@@ -54,6 +55,7 @@ import {
 import { FormulaAutocomplete, getAutocompleteContext } from './autocomplete';
 import { FunctionBrowser } from './function-browser';
 import { toTextRange, setTextRange } from './utils/textrange';
+import { fitTouchInputFont } from './utils/touch-input-font';
 import {
   runKeyRules,
   isModPressed,
@@ -79,7 +81,7 @@ import {
   toRef,
   toRefWithFreeze,
 } from './layout';
-import { computeAutoRowHeights } from './auto-row-height';
+import { axisTranslator, computeAutoRowHeights } from './auto-row-height';
 
 /**
  * `validationRuleDetail` returns the reject-message detail (with trailing
@@ -135,7 +137,52 @@ const AutofillHandleSize = 8;
 const AutofillHandleHitPadding = 4;
 const CellEdgeHitThreshold = 2;
 const FilterPanelMaxVisibleValues = 200;
+/**
+ * Layers a host may hold open over the sheet that own the page's outside
+ * clicks while open (see `handleNeutralizedMouseDown`).
+ */
+const OpenLayerSelector = ['dialog', 'alertdialog', 'menu', 'listbox']
+  .map((role) => `[role="${role}"][data-state="open"]`)
+  .join(', ');
 const CellInputPinnedMargin = 8;
+
+/**
+ * `isClosingLayer` reports a page-covering layer on its way out: a fixed
+ * element Radix has already marked `data-state="closed"`.
+ */
+function isClosingLayer(el: Element): boolean {
+  return (
+    el.getAttribute('data-state') === 'closed' &&
+    getComputedStyle(el).position === 'fixed'
+  );
+}
+
+/**
+ * `isTopmostAt` reports whether, ignoring layers that are closing, the
+ * element under a viewport point belongs to `container` — that is, whether
+ * the click would have reached it had the page not been neutralized. Both a
+ * live sheet and a revision preview over it are mounted at once, and only the
+ * one actually on top may take the click.
+ */
+function isTopmostAt(container: Element, x: number, y: number): boolean {
+  if (typeof document.elementsFromPoint !== 'function') return false;
+  const body = document.body;
+  const neutralized = body.style.pointerEvents;
+  // Hit testing skips `pointer-events: none`, which the whole page has right
+  // now; lift it for this synchronous read only.
+  body.style.pointerEvents = '';
+  try {
+    const top = document.elementsFromPoint(x, y).find((el) => {
+      for (let n: Element | null = el; n; n = n.parentElement) {
+        if (isClosingLayer(n)) return false;
+      }
+      return true;
+    });
+    return !!top && container.contains(top);
+  } finally {
+    body.style.pointerEvents = neutralized;
+  }
+}
 
 /**
  * How long the pointer must rest on a hyperlink before the card appears.
@@ -154,6 +201,31 @@ const LinkHoverDelayMS = 300;
  * second thing to keep in step with zoom, scroll and freeze.
  */
 export type LinkHoverInfo = { sref: string; urls: Array<string> };
+
+/**
+ * The attribute a host puts on the element that wraps its hyperlink hover
+ * card.
+ *
+ * The card floats over the grid but is not inside the grid's scroll
+ * container, so moving the pointer from a link cell into the card reads to
+ * the engine as the pointer leaving the grid. Marking the card lets the engine
+ * treat it as part of the hovered cell instead: the hover survives the move,
+ * so a scroll or an edit to the cell still reaches the host while the pointer
+ * rests in the card, and moving back onto the cell keeps the card.
+ */
+export const LinkCardAttribute = 'data-wb-link-card';
+
+/**
+ * Whether an event target is inside the host's link card. Duck-typed on
+ * `closest` so it holds for any DOM node and stays callable without a DOM.
+ */
+function isInLinkCard(target: EventTarget | null): boolean {
+  const node = target as { closest?: (selector: string) => unknown } | null;
+  return (
+    typeof node?.closest === 'function' &&
+    node.closest(`[${LinkCardAttribute}]`) != null
+  );
+}
 
 function isImeComposingKeyEvent(e: KeyboardEvent): boolean {
   return e.isComposing || e.key === 'Process' || e.keyCode === 229;
@@ -189,6 +261,18 @@ type MouseDragSessionConfig = {
   onMove: (e: MouseEvent) => void;
   onComplete?: () => void;
   onCleanup?: () => void;
+};
+
+/**
+ * `RowAxis` is the row order one render pass works against: a copy of the
+ * axis IDs, and what tells whether that copy is still current without taking
+ * another — `rowDim`'s renumbering count and the axis length when it was
+ * taken. See `Worksheet.takeRowAxis`.
+ */
+type RowAxis = {
+  order: Array<string>;
+  renumberings: number;
+  coverage: number;
 };
 
 /**
@@ -242,14 +326,22 @@ export class Worksheet {
   private linkHoverTimer: ReturnType<typeof setTimeout> | null = null;
   /** Whether the last mouse move landed on a painted hyperlink span. */
   private pointerOverLink = false;
+  /**
+   * Set when the pointer comes back into the grid from the link card, so the
+   * next move re-sends the card if it lands on the same cell (see
+   * `updateLinkHover`).
+   */
+  private returningFromLinkCard = false;
+  /**
+   * Set while the hover is kept only because the pointer left the grid into
+   * the link card. If the pointer then goes anywhere but back to the grid,
+   * the host closes the card and calls `releaseLinkCardHover`.
+   */
+  private linkHoverKeptForCard = false;
   private onLinkHoverCallback?: (info: LinkHoverInfo | null) => void;
 
   private rowDim: DimensionIndex;
   private colDim: DimensionIndex;
-  private hiddenRows: Set<number> = new Set();
-  private hiddenRowSizeBackup: Map<number, number> = new Map();
-  private hiddenColumns: Set<number> = new Set();
-  private hiddenColSizeBackup: Map<number, number> = new Map();
 
   private listeners: Array<() => void> = [];
   private interactionCleanups: Set<() => void> = new Set();
@@ -268,14 +360,20 @@ export class Worksheet {
   } | null = null;
   private editMode: boolean = false;
   /**
-   * Rows whose height this view computed from their content. They carry no
-   * explicit height in the document, so the pass that sized them is also the
-   * only thing that can return them to the default when the content shrinks.
+   * The Tab run in progress (Google Sheets): Enter after a run of Tabs
+   * returns to the column the run started in, one row down. `at` is the cell
+   * the last Tab landed on — a selection anywhere else means the user moved
+   * on, and the run no longer applies.
    */
-  private autoSizedRows: Set<number> = new Set();
+  private tabRun: { anchorCol: number; at: Ref } | null = null;
   private formulaRanges: Array<Range> = [];
   private freezeState: FreezeState = NoFreeze;
   private freezeHandleHover: 'row' | 'column' | null = null;
+  /**
+   * Whether a modal layer was still open when the current press began. That
+   * press is the one dismissing it, so the click rescue must leave it alone.
+   */
+  private pressStartedOverOpenLayer = false;
   private filterButtonHoverCol: number | null = null;
   private hiddenIndicatorHover: {
     axis: 'row' | 'column';
@@ -299,6 +397,7 @@ export class Worksheet {
    * every mount has.
    */
   private openLinksOnClick: boolean;
+  private hideFormulaBar: boolean;
   private hideAutofillHandle: boolean;
   private showMobileHandles: boolean;
   private _searchResults: Ref[] = [];
@@ -338,6 +437,7 @@ export class Worksheet {
     this.theme = theme;
     this.readOnly = readOnly;
     this.openLinksOnClick = openLinksOnClick ?? false;
+    this.hideFormulaBar = hideFormulaBar ?? false;
     this.hideAutofillHandle = hideAutofillHandle ?? false;
     this.showMobileHandles = showMobileHandles ?? false;
 
@@ -476,7 +576,10 @@ export class Worksheet {
 
   public async initialize(sheet: Sheet) {
     this.sheet = sheet;
-    this.autoSizedRows.clear();
+    // Heights fitted to, and rows hidden on, another sheet mean nothing here.
+    this.rowDim.clearFitted();
+    this.rowDim.setHidden([]);
+    this.colDim.setHidden([]);
     this.sheet.setOnRefusal((refusal) => {
       this.onNoticeCallback?.(refusalMessage(refusal));
     });
@@ -488,14 +591,15 @@ export class Worksheet {
     await this.sheet.loadFilterState();
     await this.sheet.loadHiddenState();
     await this.sheet.loadPivotDefinition();
-    this.hiddenRows.clear();
-    this.hiddenRowSizeBackup.clear();
-    this.hiddenColumns.clear();
-    this.hiddenColSizeBackup.clear();
     this.syncHiddenRowsFromSheet();
     this.syncHiddenColumnsFromSheet();
     this.updateFreezeState();
     this.formulaBar.initialize(sheet);
+    this.formulaBar.setNameBoxHandlers({
+      onSubmit: (text) => this.navigateFromNameBox(text),
+      onCancel: () => this.returnFocusToGrid(),
+      onFocus: () => void this.commitEditForNameBox(),
+    });
     this.addEventListeners();
     this.resizeObserver.observe(this.container);
     this.render();
@@ -592,12 +696,82 @@ export class Worksheet {
   }
 
   /**
+   * `setMobileMode` switches the phone-only chrome — no formula bar, no
+   * autofill handle, touch selection handles — on a live engine, as the
+   * `hideFormulaBar` / `hideAutofillHandle` / `showMobileHandles` options do
+   * at construction. A viewport that crosses the phone breakpoint (a
+   * foldable folding) keeps its selection, scroll and active cell instead of
+   * remounting. An edit in progress is committed first: the formula bar it
+   * may live in is about to leave the DOM, and the primed input is re-primed
+   * for the new mode (a phone must not focus it and raise the keyboard; a
+   * desktop must, so typing starts an edit).
+   */
+  public setMobileMode(mobile: boolean): Promise<void> {
+    // A fold fires two or three resizes, so calls overlap: queue them, and
+    // let each apply whichever mode was asked for last once its commit lands.
+    this.mobileModeTarget = mobile;
+    const run = this.mobileModeQueue.then(() => this.applyMobileMode());
+    this.mobileModeQueue = run.catch(() => {});
+    return run;
+  }
+
+  private mobileModeTarget: boolean | null = null;
+  private mobileModeQueue: Promise<void> = Promise.resolve();
+
+  private isMobileMode(mobile: boolean): boolean {
+    return (
+      this.hideFormulaBar === mobile &&
+      this.hideAutofillHandle === mobile &&
+      this.showMobileHandles === mobile
+    );
+  }
+
+  private async applyMobileMode(): Promise<void> {
+    if (this.mobileModeTarget === null) return;
+    if (this.isMobileMode(this.mobileModeTarget)) return;
+
+    // A viewport change must not pull focus off a control outside the sheet
+    // (the FindBar query, say): note who owned it before the edit commits.
+    const active = document.activeElement;
+    const focusElsewhere =
+      !!active && active !== document.body && !this.container.contains(active);
+
+    if (this.sheet) {
+      await this.finishEditing();
+      this.focusGrid();
+    }
+
+    // A later call may have asked for the mode we started in, so the flags
+    // can already match; the input `focusGrid` hid still needs re-priming.
+    const mobile = this.mobileModeTarget;
+    if (!this.isMobileMode(mobile)) {
+      this.hideAutofillHandle = mobile;
+      this.showMobileHandles = mobile;
+      if (this.hideFormulaBar !== mobile) {
+        this.hideFormulaBar = mobile;
+        const bar = this.formulaBar.getContainer();
+        if (mobile) {
+          bar.remove();
+        } else {
+          this.container.insertBefore(bar, this.gridContainer.getContainer());
+        }
+        this.gridContainer.setFormulaBarHidden(mobile);
+      }
+    }
+
+    if (!this.sheet) return;
+    this.render();
+    this.primeCellInputForSelection(focusElsewhere);
+  }
+
+  /**
    * `focusCell` commits pending edits, selects a target cell, and scrolls it
    * into view.
    */
   public async focusCell(ref: Ref): Promise<void> {
     await this.finishEditing();
     this.focusGrid();
+    this.tabRun = null;
     this.sheet!.selectStart(ref);
     this.render();
     this.scrollIntoView();
@@ -1019,7 +1193,26 @@ export class Worksheet {
       sref === this.hoveredLinkSref &&
       urls.length === this.hoveredLinkUrls.length &&
       urls.every((url, i) => url === this.hoveredLinkUrls[i]);
+    const returningFromCard = this.returningFromLinkCard;
+    if (returningFromCard) {
+      if (sref === null) {
+        // On the way back from the card the pointer crosses the gap — and may
+        // wander over cells with no links. Leave the hover, and the close the
+        // card's `pointerleave` scheduled, alone: if a link cell is not reached
+        // the close fires and the host releases the hover
+        // (`releaseLinkCardHover`).
+        return;
+      }
+      this.returningFromLinkCard = false;
+      this.linkHoverKeptForCard = false;
+    }
     if (same) {
+      // Back from the card onto the cell it belongs to. Leaving the card has
+      // scheduled the host's close, and nothing about the hover changed, so
+      // say it again — unless the card is still waiting to open.
+      if (returningFromCard && sref && this.linkHoverTimer === null) {
+        this.onLinkHoverCallback?.({ sref, urls });
+      }
       return;
     }
     this.hoveredLinkUrls = urls;
@@ -1057,13 +1250,25 @@ export class Worksheet {
    * Dismisses the hover card and forgets which cell it belonged to.
    */
   private resetLinkHover(): void {
-    this.clearLinkHoverTimer();
-    this.pointerOverLink = false;
-    this.hoveredLinkUrls = [];
-    if (this.hoveredLinkSref !== null) {
-      this.hoveredLinkSref = null;
+    const had = this.hoveredLinkSref !== null;
+    this.forgetLinkHover();
+    if (had) {
       this.onLinkHoverCallback?.(null);
     }
+  }
+
+  /**
+   * Drops every piece of hover state without telling the host — for the
+   * paths where the host already knows the card is gone, or is about to be
+   * told something newer.
+   */
+  private forgetLinkHover(): void {
+    this.clearLinkHoverTimer();
+    this.linkHoverKeptForCard = false;
+    this.returningFromLinkCard = false;
+    this.pointerOverLink = false;
+    this.hoveredLinkSref = null;
+    this.hoveredLinkUrls = [];
   }
 
   /**
@@ -1085,6 +1290,11 @@ export class Worksheet {
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
+    // The name box owns its keys; typing a reference there must never reach
+    // the active cell.
+    if (this.formulaBar.isNameBoxTarget(e.target)) {
+      return;
+    }
     if (this.functionBrowser.isVisible()) {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -1121,7 +1331,10 @@ export class Worksheet {
     if (this.functionBrowser.isVisible()) {
       return;
     }
-    if (this.isExternalInput(e.target)) {
+    if (
+      this.isExternalInput(e.target) ||
+      this.formulaBar.isNameBoxTarget(e.target)
+    ) {
       return;
     }
     if (this.formulaBar.isFocused() || this.cellInput.isFocused()) {
@@ -1134,6 +1347,9 @@ export class Worksheet {
   }
 
   private handleKeyUp(e: KeyboardEvent): void {
+    if (this.formulaBar.isNameBoxTarget(e.target)) {
+      return;
+    }
     if (this.functionBrowser.isVisible()) {
       return;
     }
@@ -2590,6 +2806,7 @@ export class Worksheet {
       search.style.borderRadius = '4px';
       search.style.background = 'transparent';
       search.style.color = 'inherit';
+      fitTouchInputFont(search);
       search.oninput = () => {
         if (!this.filterPanelState) return;
         this.filterPanelState.search = search.value;
@@ -2707,6 +2924,7 @@ export class Worksheet {
       operator.style.borderRadius = '4px';
       operator.style.background = 'transparent';
       operator.style.color = 'inherit';
+      fitTouchInputFont(operator);
 
       const conditionOptions: Array<{
         value: FilterCondition['op'];
@@ -2752,6 +2970,7 @@ export class Worksheet {
         input.style.borderRadius = '4px';
         input.style.background = 'transparent';
         input.style.color = 'inherit';
+        fitTouchInputFont(input);
         input.oninput = () => {
           if (!this.filterPanelState) return;
           this.filterPanelState.condition = {
@@ -2850,12 +3069,31 @@ export class Worksheet {
     this.addEventListener(scrollContainer, 'mousemove', (e) => {
       this.handleMouseMove(e);
     });
-    this.addEventListener(scrollContainer, 'mouseleave', () => {
-      this.handleScrollContainerMouseLeave();
+    this.addEventListener(scrollContainer, 'mouseleave', (e) => {
+      this.handleScrollContainerMouseLeave(e);
+    });
+    this.addEventListener(scrollContainer, 'mouseenter', (e) => {
+      this.handleScrollContainerMouseEnter(e);
     });
     this.addEventListener(scrollContainer, 'dblclick', (e) => {
       this.handleDblClick(e);
     });
+    this.addEventListener(
+      document,
+      'pointerdown',
+      () => {
+        this.handleLayerPointerDown();
+      },
+      true,
+    );
+    this.addEventListener(
+      document,
+      'mousedown',
+      (e) => {
+        this.handleNeutralizedMouseDown(e);
+      },
+      true,
+    );
 
     this.addEventListener(document, 'keydown', (e) => {
       this.handleKeyDown(e);
@@ -2866,6 +3104,73 @@ export class Worksheet {
     this.addEventListener(document, 'compositionstart', (e) => {
       this.handleDocumentCompositionStart(e);
     });
+  }
+
+  private handleLayerPointerDown(): void {
+    // Capture phase on the document, so this runs before a layer's own
+    // outside-pointerdown handler flips it to `closed`.
+    this.pressStartedOverOpenLayer =
+      !!document.querySelector(OpenLayerSelector);
+  }
+
+  /**
+   * `handleNeutralizedMouseDown` rescues a grid click that a closing modal
+   * layer would otherwise swallow.
+   *
+   * A modal Radix layer (dialog, alert dialog, context or dropdown menu)
+   * sets `body { pointer-events: none }` while it is mounted — and it stays
+   * mounted through its exit animation, a Dialog's overlay still on top. So
+   * Esc followed straight by a click on a cell hit the fading overlay (or
+   * `<html>`, where a neutralized page sends its clicks) instead of the grid,
+   * the selection never moved, and the next keystrokes were typed into the
+   * cell selected before the dialog opened.
+   *
+   * Only that window is rescued: the page must still be neutralized, no
+   * layer may still be open (an open modal owns its outside clicks), the
+   * target must be `<html>` or a page-covering fixed layer on its way out,
+   * the press must not be the one dismissing a layer (it began while one was
+   * open), the point must lie on the grid itself rather than its scrollbars, and
+   * nothing but closing layers may cover the grid there (a revision preview
+   * over a still-mounted live sheet keeps its clicks).
+   */
+  private handleNeutralizedMouseDown(e: MouseEvent): void {
+    if (document.body.style.pointerEvents !== 'none') return;
+    if (this.pressStartedOverOpenLayer) return;
+    const target = e.target;
+    if (!(target instanceof Element) || this.container.contains(target)) {
+      return;
+    }
+    if (target !== document.documentElement && !isClosingLayer(target)) {
+      return;
+    }
+    if (document.querySelector(OpenLayerSelector)) return;
+
+    const scrollContainer = this.gridContainer.getScrollContainer();
+    const rect = scrollContainer.getBoundingClientRect();
+    const offsetX = e.clientX - rect.left - scrollContainer.clientLeft;
+    const offsetY = e.clientY - rect.top - scrollContainer.clientTop;
+    if (
+      offsetX < 0 ||
+      offsetY < 0 ||
+      offsetX >= scrollContainer.clientWidth ||
+      offsetY >= scrollContainer.clientHeight
+    ) {
+      return;
+    }
+    if (!isTopmostAt(this.container, e.clientX, e.clientY)) return;
+
+    // Keep the browser from treating the press as a text-selection start on
+    // the layer; the grid takes it from here exactly as a direct hit.
+    e.preventDefault();
+    const forwarded = new Proxy(e, {
+      get(event, prop) {
+        if (prop === 'offsetX') return offsetX;
+        if (prop === 'offsetY') return offsetY;
+        const value = Reflect.get(event, prop, event);
+        return typeof value === 'function' ? value.bind(event) : value;
+      },
+    });
+    void this.handleMouseDown(forwarded);
   }
 
   /**
@@ -3623,10 +3928,63 @@ export class Worksheet {
     }
   }
 
-  private handleScrollContainerMouseLeave(): void {
+  /**
+   * `releaseLinkCardHover` forgets a hover the engine kept for the link card,
+   * once the host has closed that card. The pointer left the grid into the
+   * card and then went somewhere other than the grid, so no `mouseenter` will
+   * clear it, and a repaint of the cell must not reopen a card nobody is
+   * pointing at (`refreshLinkHoverAfterRender`). A no-op unless the hover is
+   * being kept for the card, so a card closing while the pointer is already
+   * over another cell leaves that cell's pending card alone.
+   */
+  public releaseLinkCardHover(): void {
+    if (this.linkHoverKeptForCard) {
+      this.forgetLinkHover();
+    }
+  }
+
+  /**
+   * `holdLinkCardHover` is called by the host when the pointer enters its link
+   * card, with the cell the card belongs to. The pointer can reach the card
+   * after the engine has already let the hover go — a mouse move in the gap
+   * between the cell and the card lands on a cell with no links — or while a
+   * different cell's card is pending; either way the hover becomes the card's
+   * cell again, so a scroll or an edit to that cell still closes or refreshes
+   * the card while the pointer rests in it.
+   */
+  public holdLinkCardHover(info: LinkHoverInfo): void {
+    this.forgetLinkHover();
+    this.hoveredLinkSref = info.sref;
+    this.hoveredLinkUrls = [...info.urls];
+    this.linkHoverKeptForCard = true;
+  }
+
+  private handleScrollContainerMouseEnter(e: MouseEvent): void {
+    if (isInLinkCard(e.relatedTarget)) {
+      // The hover stays kept for the card until the pointer reaches a link
+      // cell (`updateLinkHover`), so a close that fires first can release it.
+      this.returningFromLinkCard = true;
+      return;
+    }
+    // Coming in from anywhere else. If the pointer last left through the card
+    // and then out of it, the hover it kept is stale: the host has closed that
+    // card on the card's own `pointerleave`. Forget it quietly, so the cell
+    // opens a fresh card instead of comparing equal to the old one.
+    this.forgetLinkHover();
+  }
+
+  private handleScrollContainerMouseLeave(e: MouseEvent): void {
     this.hoveredValidationCandidate = null;
     this.hideValidationTooltip();
-    this.resetLinkHover();
+    // Into the link card is not away from the cell: keep the hover, so a
+    // scroll or an edit to the cell can still close or refresh the card while
+    // the pointer rests in it (#1124).
+    this.returningFromLinkCard = false;
+    if (isInLinkCard(e.relatedTarget)) {
+      this.linkHoverKeptForCard = this.hoveredLinkSref !== null;
+    } else {
+      this.resetLinkHover();
+    }
     const hadPeerHover = this.hoveredPeerClientID !== null;
     if (hadPeerHover) {
       this.hoveredPeerClientID = null;
@@ -3673,6 +4031,9 @@ export class Worksheet {
   }
 
   private async handleMouseDown(e: MouseEvent) {
+    // A click ends any Tab run, wherever it lands.
+    this.tabRun = null;
+
     // Check for freeze handle first (highest priority)
     const freezeHandle = this.detectFreezeHandle(e.offsetX, e.offsetY);
     if (freezeHandle && !this.readOnly) {
@@ -4824,7 +5185,6 @@ export class Worksheet {
           if (axis === 'column') {
             this.sheet!.setColumnWidth(idx, finalSize);
           } else {
-            this.autoSizedRows.delete(idx);
             this.sheet!.setRowHeight(idx, finalSize);
           }
         }
@@ -5076,7 +5436,7 @@ export class Worksheet {
       {
         match: (event) => keyEquals(event, 'Enter'),
         run: async (event) => {
-          event.preventDefault();
+          this.preventCommitKeyDefault(event, source);
           const committed = await this.finishEditing();
 
           if (source === 'formulaBar') {
@@ -5085,12 +5445,17 @@ export class Worksheet {
           // A validation reject keeps the caret on the cell so the user can
           // correct it, rather than advancing off a discarded entry.
           if (committed) {
-            if (source === 'formulaBar') {
+            const tabReturn = event.shiftKey ? null : this.takeTabReturn();
+            if (tabReturn) {
+              this.sheet!.selectStart(tabReturn);
+              this.sheet!.move('down');
+            } else if (source === 'formulaBar') {
               this.sheet!.move('down');
             } else {
               this.sheet!.moveInRange(event.shiftKey ? -1 : 1, 0);
             }
           }
+          this.tabRun = null;
           this.render();
           this.scrollIntoView();
           this.primeCellInputForSelection();
@@ -5106,7 +5471,9 @@ export class Worksheet {
             this.focusGrid();
           }
           if (committed) {
+            const from = this.sheet!.getActiveCell();
             this.sheet!.moveInRange(0, event.shiftKey ? -1 : 1);
+            this.recordTabMove(from);
           }
           this.render();
           this.scrollIntoView();
@@ -5132,10 +5499,11 @@ export class Worksheet {
           !this.cellInput.hasFormula() &&
           !this.editMode,
         run: async (event) => {
-          event.preventDefault();
+          this.preventCommitKeyDefault(event, source);
           const committed = await this.finishEditing();
           if (committed) {
             moveByArrow(event);
+            this.tabRun = null;
           }
           this.render();
           this.scrollIntoView();
@@ -5161,6 +5529,25 @@ export class Worksheet {
     if (!handled && source === 'formulaBar' && !this.cellInput.isShown()) {
       this.showCellInput(true, true);
     }
+  }
+
+  /**
+   * `preventCommitKeyDefault` swallows a key that commits the editor, unless
+   * the cell input's IME must see that key itself to close its open syllable
+   * (see `CellInput.imeNeedsCommitKey`). There the key goes through, and what
+   * the IME inserts for an Enter is cancelled instead.
+   */
+  private preventCommitKeyDefault(
+    event: KeyboardEvent,
+    source: EditorInputSource,
+  ): void {
+    if (source === 'cellInput' && this.cellInput.imeNeedsCommitKey()) {
+      if (keyEquals(event, 'Enter')) {
+        this.cellInput.suppressEnterInput();
+      }
+      return;
+    }
+    event.preventDefault();
   }
 
   private handleAutocompleteKeydown(
@@ -5292,6 +5679,7 @@ export class Worksheet {
   private async handleGridKeydown(e: KeyboardEvent) {
     const move = async (event: KeyboardEvent, direction: Direction) => {
       event.preventDefault();
+      this.tabRun = null;
 
       const changed = event.shiftKey
         ? this.sheet!.resizeRange(direction)
@@ -5357,7 +5745,9 @@ export class Worksheet {
         match: (event) => keyEquals(event, 'Tab'),
         run: (event) => {
           event.preventDefault();
+          const from = this.sheet!.getActiveCell();
           this.sheet!.moveInRange(0, event.shiftKey ? -1 : 1);
+          this.recordTabMove(from);
           this.render();
           this.scrollIntoView();
           this.primeCellInputForSelection();
@@ -5369,12 +5759,25 @@ export class Worksheet {
           event.preventDefault();
 
           if (this.sheet!.hasRange()) {
+            this.tabRun = null;
             this.sheet!.moveInRange(event.shiftKey ? -1 : 1, 0);
             this.render();
             this.scrollIntoView();
             this.primeCellInputForSelection();
-          } else if (!this.readOnly) {
-            this.showCellInput();
+          } else {
+            // Tab, Tab, Enter on the grid returns to the run's starting
+            // column one row down, as Enter from the editor does — rather
+            // than opening the editor on the cell the Tabs reached.
+            const tabReturn = event.shiftKey ? null : this.takeTabReturn();
+            if (tabReturn) {
+              this.sheet!.selectStart(tabReturn);
+              this.sheet!.move('down');
+              this.render();
+              this.scrollIntoView();
+              this.primeCellInputForSelection();
+            } else if (!this.readOnly) {
+              this.showCellInput();
+            }
           }
         },
       },
@@ -5388,6 +5791,76 @@ export class Worksheet {
           if (await this.sheet!.removeData()) {
             this.render();
           }
+        },
+      },
+      {
+        // Fill down (Google Sheets Cmd/Ctrl+D). Also keeps the browser's
+        // bookmark dialog from opening over the sheet.
+        match: (event) =>
+          matchesKeyCombo(event, {
+            key: 'd',
+            mod: true,
+            shift: false,
+            alt: false,
+          }),
+        run: async (event) => {
+          event.preventDefault();
+          await this.fillSelection('down');
+        },
+      },
+      {
+        // Fill right (Cmd/Ctrl+R) — and not a page reload mid-edit.
+        match: (event) =>
+          matchesKeyCombo(event, {
+            key: 'r',
+            mod: true,
+            shift: false,
+            alt: false,
+          }),
+        run: async (event) => {
+          event.preventDefault();
+          await this.fillSelection('right');
+        },
+      },
+      {
+        // F2 edits the active cell in place, keeping its value, caret at the
+        // end — unlike Enter, which walks a multi-cell selection.
+        match: (event) =>
+          keyEquals(event, 'F2') && !isModPressed(event) && !event.shiftKey,
+        run: (event) => {
+          event.preventDefault();
+          if (this.readOnly) return;
+          void this.showCellInput();
+        },
+      },
+      {
+        // Shift+Space selects the selection's rows. Must precede the
+        // printable-key rule, which would read the space as the start of an
+        // edit. (While editing, this keymap is not consulted at all, so
+        // Shift+Space still types a space.)
+        match: (event) =>
+          keyEquals(event, ' ') &&
+          event.shiftKey &&
+          !isModPressed(event) &&
+          !event.altKey &&
+          !isImeComposingKeyEvent(event),
+        run: (event) => {
+          event.preventDefault();
+          this.selectEntireAxis('row');
+        },
+      },
+      {
+        // Ctrl+Space selects the selection's columns — Ctrl on every
+        // platform, as Google binds it (Cmd+Space belongs to the OS).
+        match: (event) =>
+          keyEquals(event, ' ') &&
+          event.ctrlKey &&
+          !event.metaKey &&
+          !event.shiftKey &&
+          !event.altKey,
+        run: (event) => {
+          event.preventDefault();
+          this.selectEntireAxis('column');
         },
       },
       {
@@ -5549,6 +6022,143 @@ export class Worksheet {
   }
 
   /**
+   * `recordTabMove` extends (or starts) the Tab run after a Tab moved the
+   * selection off `from`. A Tab inside a multi-cell selection walks the
+   * selection instead and is not a run.
+   */
+  private recordTabMove(from: Ref): void {
+    if (this.sheet!.hasRange()) {
+      this.tabRun = null;
+      return;
+    }
+    const continues = this.tabRun !== null && isSameRef(this.tabRun.at, from);
+    this.tabRun = {
+      anchorCol: continues ? this.tabRun!.anchorCol : from.c,
+      at: this.sheet!.getActiveCell(),
+    };
+  }
+
+  /**
+   * `takeTabReturn` consumes the Tab run: the cell in the run's starting
+   * column on the active row, from which Enter steps down — or `null` when
+   * there is no run, or the selection has since moved somewhere a Tab did
+   * not put it.
+   */
+  private takeTabReturn(): Ref | null {
+    const run = this.tabRun;
+    this.tabRun = null;
+    if (!run || this.sheet!.hasRange()) return null;
+    const active = this.sheet!.getActiveCell();
+    if (!isSameRef(active, run.at)) return null;
+    return { r: active.r, c: run.anchorCol };
+  }
+
+  /**
+   * `fillSelection` runs fill down / fill right over the selection as one
+   * undoable change.
+   */
+  private async fillSelection(direction: 'down' | 'right'): Promise<void> {
+    if (this.readOnly || this.sheet!.isPivotSheet()) return;
+    if (await this.sheet!.fill(direction)) {
+      this.render();
+    }
+  }
+
+  /**
+   * `selectEntireAxis` widens the selection to whole rows (Shift+Space) or
+   * whole columns (Ctrl+Space), keeping the active cell.
+   */
+  private selectEntireAxis(axis: 'row' | 'column'): void {
+    const range = this.sheet!.getRangeOrActiveCell();
+    this.tabRun = null;
+    if (axis === 'row') {
+      this.sheet!.selectRowRange(range[0].r, range[1].r);
+    } else {
+      this.sheet!.selectColumnRange(range[0].c, range[1].c);
+    }
+    this.render();
+  }
+
+  /**
+   * `navigateFromNameBox` moves the selection to what was typed into the
+   * name box and hands the keyboard back to the grid. Returns `false`, having
+   * touched nothing, when the text is not a reference on this sheet.
+   */
+  private navigateFromNameBox(text: string): boolean {
+    const target = parseNameBoxInput(text, this.sheet!.getDimension());
+    if (!target) return false;
+
+    this.tabRun = null;
+    this.focusGrid();
+    // Priming below takes focus only for a single cell, and a read-only
+    // viewer is never primed; a range or whole columns / rows would
+    // otherwise leave the keyboard in the name box.
+    this.formulaBar.getNameBox().blur();
+    switch (target.kind) {
+      case 'cell':
+        this.sheet!.selectStart(target.ref);
+        break;
+      case 'range':
+        this.sheet!.selectStart(target.range[0]);
+        this.sheet!.selectEnd(target.range[1]);
+        break;
+      case 'columns':
+        this.sheet!.selectColumn(target.from);
+        this.sheet!.selectColumnRange(target.from, target.to);
+        break;
+      case 'rows':
+        this.sheet!.selectRow(target.from);
+        this.sheet!.selectRowRange(target.from, target.to);
+        break;
+    }
+    this.render();
+    this.scrollIntoView();
+    this.primeCellInputForSelection();
+    return true;
+  }
+
+  /**
+   * `commitEditForNameBox` saves an in-progress cell edit when the name box
+   * takes focus, as clicking anywhere else outside the cell does in Google
+   * Sheets — the navigation would otherwise drop it.
+   *
+   * The edit may live in either editor. Focus has already left both, so
+   * `finishEditing`'s "whichever is focused" cannot tell; the formula bar
+   * says itself whether it holds an edit. It wins over the cell editor:
+   * keyup mirrors every cell-editor change into it, while a context-menu
+   * paste into the formula bar reaches nothing else.
+   */
+  private async commitEditForNameBox(): Promise<void> {
+    if (!this.sheet || this.readOnly) return;
+    const formulaBarEdited = this.formulaBar.isEdited();
+    const cellInputEditing =
+      this.cellInput.isShown() && !this.cellInput.isPrimed();
+    if (!formulaBarEdited && !cellInputEditing) return;
+    const value = formulaBarEdited
+      ? this.formulaBar.getValue()
+      : this.cellInput.getValue();
+    this.cellInput.hide();
+    this.autocomplete.hide();
+    this.formulaRanges = [];
+    this.resetFormulaRangeState();
+    await this.commitCellValue(this.sheet.getActiveCell(), value);
+    this.render();
+  }
+
+  /**
+   * `returnFocusToGrid` gives the keyboard back to the grid on the current
+   * selection, e.g. after the name box or a dialog over the sheet closes.
+   * An edit in progress is left alone.
+   */
+  public returnFocusToGrid(): void {
+    if (!this.sheet) return;
+    if (this.cellInput.isShown() && !this.cellInput.isPrimed()) return;
+    if (this.formulaBar.isFocused()) return;
+    this.formulaBar.getNameBox().blur();
+    this.primeCellInputForSelection();
+  }
+
+  /**
    * `getRangeExtentRef` returns the selection extent (the corner farthest from
    * the active cell). Used to keep Shift+Arrow range expansion in view.
    */
@@ -5595,10 +6205,6 @@ export class Worksheet {
     // coordinates. A remote edit that renumbers nothing leaves it alone.
     this.sheet!.revalidateCopyBuffer();
 
-    this.hiddenRows.clear();
-    this.hiddenRowSizeBackup.clear();
-    this.hiddenColumns.clear();
-    this.hiddenColSizeBackup.clear();
     this.syncHiddenRowsFromSheet();
     this.syncHiddenColumnsFromSheet();
     this.updateFreezeState();
@@ -6268,7 +6874,12 @@ export class Worksheet {
     this.updateAutocompletePositionForActiveInput();
   }
 
-  private primeCellInputForSelection(): void {
+  /**
+   * `primeCellInputForSelection` parks the hidden cell input on the active
+   * cell so typing starts an edit. It takes focus on desktop unless
+   * `preventFocus` is set; a phone never focuses it (that raises the keyboard).
+   */
+  private primeCellInputForSelection(preventFocus = false): void {
     if (this.readOnly || !this.sheet || this.sheet.isPivotSheet()) {
       return;
     }
@@ -6289,7 +6900,7 @@ export class Worksheet {
       layout.height,
       layout.maxWidth,
       layout.maxHeight,
-      !!this.mobileEditCallback || this.showMobileHandles,
+      preventFocus || !!this.mobileEditCallback || this.showMobileHandles,
     );
     this.cellInput.setCellPositionHint(undefined);
   }
@@ -6374,8 +6985,18 @@ export class Worksheet {
       return;
     }
 
-    this.syncHiddenRowsFromSheet();
-    this.syncHiddenColumnsFromSheet();
+    // The row order this pass reads the grid against, and paints it with.
+    // Taking it also lines the fitted heights up with it, which a peer's
+    // insert, delete or move not yet reloaded may have left behind.
+    const axis = this.takeRowAxis(sheet);
+
+    // An undo or a remote change may have hidden or shown rows since the last
+    // frame, and `freezeState` caches the frozen pane's size off `rowDim`.
+    const rowsChanged = this.syncHiddenRowsFromSheet();
+    const colsChanged = this.syncHiddenColumnsFromSheet();
+    if (axis.realigned || rowsChanged || colsChanged) {
+      this.updateFreezeState();
+    }
 
     const gridSize = this.gridSize;
     const freeze = this.freezeState;
@@ -6409,7 +7030,12 @@ export class Worksheet {
     // a locally typed one does. Sizing changes the layout the rest of this
     // pass was computed from, so hand the frame back and paint the next one.
     if (
-      await this.applyAutoRowHeights(grid, fullRange[1].r, fullRange[1].c)
+      await this.applyAutoRowHeights(
+        grid,
+        fullRange[1].r,
+        fullRange[1].c,
+        axis,
+      )
     ) {
       this.render();
       return;
@@ -6448,14 +7074,62 @@ export class Worksheet {
       sheet.getHiddenColumns().size > 0 ? sheet.getHiddenColumns() : undefined,
       this.hiddenIndicatorHover,
       this.zoom,
-      sheet.getStore().getRowOrder(),
+      // The order `grid` was read against, which is what it is painted with.
+      axis.order,
       sheet.getStore().getColOrder(),
       commentCellKeys,
       sheet.getDataValidations(),
+      // Every range of a multi-range selection lights its headers.
+      sheet.getRanges(),
     );
 
     this.refreshLinkHoverAfterRender();
   }
+
+  /**
+   * `takeRowAxis` copies the row order for one render pass, and realigns the
+   * fitted heights to it (`DimensionIndex.realignFitted`). `realigned` says
+   * whether that moved any.
+   *
+   * `getRowOrder()` copies the whole axis, so this is the one copy a pass
+   * makes; `rowAxisNow` hands the same copy back for as long as it is
+   * current.
+   */
+  private takeRowAxis(sheet: Sheet): RowAxis & { realigned: boolean } {
+    const store = sheet.getStore();
+    const order = store.getRowOrder();
+    const realigned = this.rowDim.realignFitted(order);
+    return {
+      order,
+      renumberings: this.rowDim.getRenumberings(),
+      coverage: store.getAxisCoverage().rows,
+      realigned,
+    };
+  }
+
+  /**
+   * `rowAxisNow` returns the row order as it is now: `axis` itself if
+   * nothing may have renumbered rows since it was taken, else a fresh copy.
+   *
+   * A local insert, delete or move goes through `rowDim.shift` / `move`, and
+   * a reload from the store — a peer's change, an undo or a redo — through
+   * `rowDim.clear`; `getRenumberings` counts all of them. A peer's insert or
+   * delete also changes the axis length. What neither catches is a change
+   * the store already holds but this view has not reloaded yet, landing
+   * mid-pass; both stores answer reads synchronously, so a pass that awaits
+   * only them cannot see one. The reload that follows it realigns the heights
+   * by axis ID and paints again.
+   */
+  private rowAxisNow(sheet: Sheet, axis: RowAxis): RowAxis {
+    const store = sheet.getStore();
+    const coverage = store.getAxisCoverage().rows;
+    const renumberings = this.rowDim.getRenumberings();
+    if (renumberings === axis.renumberings && coverage === axis.coverage) {
+      return axis;
+    }
+    return { order: store.getRowOrder(), renumberings, coverage };
+  }
+
 
   /**
    * `applyAutoRowHeights` sizes every fetched row to its content and returns
@@ -6480,11 +7154,17 @@ export class Worksheet {
    * position: scrolling a tall cell off to the right would shrink its row.
    * Both stores reach their cells through an index, so the extra read costs
    * what those columns actually hold rather than the width of the grid.
+   *
+   * `axis` is the row order `grid` was read against. The pass awaits, and an
+   * insert, delete or move — a peer's reload or a local edit — may land
+   * meanwhile; every write goes through the row's axis ID to where that row
+   * sits now, so a height does not land on another row's index.
    */
   private async applyAutoRowHeights(
     grid: Grid,
     maxRow: number,
     maxCol: number,
+    axis: RowAxis,
   ): Promise<boolean> {
     const sheet = this.sheet;
     if (!sheet) {
@@ -6498,14 +7178,21 @@ export class Worksheet {
       return false;
     }
 
+    // The merges and the remaining columns are read now, an await after
+    // `grid` was: rows renumbered in between would put them on other rows'
+    // indices. Both are taken in the order of now and brought into `grid`'s.
+    const atRead = this.rowAxisNow(sheet, axis);
+    const toGrid = axisTranslator(atRead.order, axis.order);
+
     // A merged block lays its text out against the block, not its top row,
     // so growing that row would count the block's height twice. Hidden rows
-    // are carried as zero-height rows in `rowDim`, so sizing one to its
-    // content is what un-hides it.
-    const skip = new Set<number>(this.hiddenRows);
+    // are measured like any other: `rowDim` draws them at zero whatever their
+    // fitted height, which is then ready for when they are shown again.
+    const skip = new Set<number>();
     for (const [sref, span] of sheet.getMerges()) {
-      if (span.rs > 1) {
-        skip.add(parseRef(sref).r);
+      const row = span.rs > 1 ? toGrid(parseRef(sref).r) : undefined;
+      if (row !== undefined) {
+        skip.add(row);
       }
     }
 
@@ -6514,6 +7201,7 @@ export class Worksheet {
       grid,
       maxRow,
       maxCol,
+      toGrid,
     );
     if (sheet !== this.sheet) {
       return false;
@@ -6521,13 +7209,9 @@ export class Worksheet {
 
     const heights = computeAutoRowHeights(measured, skip);
 
-    const candidates = new Set<number>(this.autoSizedRows);
-    for (const row of heights.keys()) {
-      candidates.add(row);
-    }
     // Nothing to size and nothing to shrink back: skip reading the stored
     // heights, which is the whole cost of this pass on an ordinary sheet.
-    if (candidates.size === 0) {
+    if (heights.size === 0 && !this.rowDim.hasFittedSizes()) {
       return false;
     }
 
@@ -6536,37 +7220,54 @@ export class Worksheet {
       return false;
     }
 
+    // From here on nothing awaits, so the row order read now holds for every
+    // write below. A reload that ran while this pass awaited has already
+    // realigned the fitted heights; one that is still to run realigns these.
+    const order = this.rowAxisNow(sheet, atRead).order;
+    let changed =
+      order !== axis.order && this.rowDim.realignFitted(order);
+    let frozenChanged = changed;
+    const toCurrent = axisTranslator(axis.order, order);
+    const toMeasured = axisTranslator(order, axis.order);
     const frozenRows = this.freezeState.frozenRows;
-    let frozenChanged = false;
-    let changed = false;
-    for (const row of candidates) {
-      // Stays a candidate: a hidden row still has to be checked against its
-      // content once it is shown again, and a merge anchor once the merge is
-      // gone. Both were excluded from measurement, so shrinking them here
-      // would collapse them on evidence this pass deliberately did not read.
-      if (skip.has(row)) {
-        continue;
-      }
-      if (pinned.has(row)) {
-        this.autoSizedRows.delete(row);
-        continue;
-      }
-      if (row > maxRow && !heights.has(row)) {
-        continue;
-      }
 
-      const height = heights.get(row) ?? DefaultCellHeight;
-      if (this.rowDim.getSize(row) !== height) {
-        this.rowDim.setSize(row, height);
-        changed = true;
-        if (row <= frozenRows) {
-          frozenChanged = true;
+    const fit = (row: number, height: number) => {
+      if (pinned.has(row)) {
+        // A chosen height is never overruled; a fitted one under it would
+        // only show again if the pin were cleared, and then it is measured.
+        if (this.rowDim.clearFittedSize(row)) {
+          changed = true;
+          frozenChanged ||= row <= frozenRows;
         }
+        return;
       }
-      if (height === DefaultCellHeight) {
-        this.autoSizedRows.delete(row);
-      } else {
-        this.autoSizedRows.add(row);
+      if (
+        (this.rowDim.getFittedSize(row) ?? DefaultCellHeight) === height
+      ) {
+        return;
+      }
+      this.rowDim.setFittedSize(row, height, order[row - 1]);
+      changed = true;
+      frozenChanged ||= row <= frozenRows;
+    };
+
+    // Rows still fitted from before but measured at the default now shrink
+    // back. A merge anchor stays as it is: it was excluded from measurement,
+    // so shrinking it would collapse it on evidence this pass did not read.
+    // So does a row past the measured range, which the next pass that reaches
+    // it measures instead — shrinking it here would let the range and the
+    // height chase each other from frame to frame.
+    for (const row of this.rowDim.getFittedIndices()) {
+      const at = toMeasured(row);
+      if (at === undefined || heights.has(at) || skip.has(at) || at > maxRow) {
+        continue;
+      }
+      fit(row, DefaultCellHeight);
+    }
+    for (const [at, height] of heights) {
+      const row = toCurrent(at);
+      if (row !== undefined) {
+        fit(row, height);
       }
     }
 
@@ -6583,13 +7284,15 @@ export class Worksheet {
   /**
    * `fetchRowRemainder` returns `grid` widened to every column of the rows it
    * covers, reading only the columns past `maxCol` that it does not already
-   * hold.
+   * hold. `toGrid` maps a row read now to its index in `grid`, or to nothing
+   * if `grid` did not have that row.
    */
   private async fetchRowRemainder(
     sheet: Sheet,
     grid: Grid,
     maxRow: number,
     maxCol: number,
+    toGrid: (row: number) => number | undefined,
   ): Promise<Grid> {
     const columns = sheet.getDimension().columns;
     if (maxCol >= columns) {
@@ -6606,7 +7309,11 @@ export class Worksheet {
 
     const merged: Grid = new Map(grid);
     for (const [sref, cell] of rest) {
-      merged.set(sref, cell);
+      const { r, c } = parseRef(sref);
+      const row = toGrid(r);
+      if (row !== undefined) {
+        merged.set(toSref({ r: row, c }), cell);
+      }
     }
     return merged;
   }
@@ -6631,8 +7338,7 @@ export class Worksheet {
     this.hoveredLinkUrls = urls;
     // The cell lost its links entirely — close rather than show an empty card.
     if (urls.length === 0) {
-      this.clearLinkHoverTimer();
-      this.hoveredLinkSref = null;
+      this.forgetLinkHover();
       this.onLinkHoverCallback?.(null);
       return;
     }
@@ -6644,35 +7350,18 @@ export class Worksheet {
   }
 
   /**
-   * `syncHiddenRowsFromSheet` applies filter-hidden rows as zero-height rows.
+   * `syncHiddenRowsFromSheet` draws the sheet's hidden rows (filtered out, or
+   * hidden by hand) at zero height. `rowDim` keeps hiding apart from the
+   * sizes, so a shown row gets back whatever height it has without anything
+   * having been saved for it. Returns whether that changed which rows are.
    */
-  private syncHiddenRowsFromSheet(): void {
+  private syncHiddenRowsFromSheet(): boolean {
     const sheet = this.sheet;
-    if (!sheet) return;
+    if (!sheet) return false;
 
-    const nextHiddenRows = sheet.getHiddenRows();
-
-    for (const row of this.hiddenRows) {
-      if (nextHiddenRows.has(row)) continue;
-      const restoreSize =
-        this.hiddenRowSizeBackup.get(row) ?? this.rowDim.getDefaultSize();
-      this.rowDim.setSize(row, restoreSize);
-      this.hiddenRowSizeBackup.delete(row);
-    }
-
-    for (const row of nextHiddenRows) {
-      if (!this.hiddenRows.has(row)) {
-        this.hiddenRowSizeBackup.set(row, this.rowDim.getSize(row));
-        this.rowDim.setSize(row, 0);
-      }
-    }
-
-    this.hiddenRows = nextHiddenRows;
+    return this.rowDim.setHidden(sheet.getHiddenRows());
   }
 
-  /**
-   * `syncHiddenColumnsFromSheet` applies user-hidden columns as zero-width columns.
-   */
   /**
    * `findAdjacentHiddenRows` finds user-hidden rows adjacent to the given range.
    */
@@ -6727,28 +7416,15 @@ export class Worksheet {
     return result;
   }
 
-  private syncHiddenColumnsFromSheet(): void {
+  /**
+   * `syncHiddenColumnsFromSheet` does for columns what
+   * `syncHiddenRowsFromSheet` does for rows.
+   */
+  private syncHiddenColumnsFromSheet(): boolean {
     const sheet = this.sheet;
-    if (!sheet) return;
+    if (!sheet) return false;
 
-    const nextHiddenCols = sheet.getHiddenColumns();
-
-    for (const col of this.hiddenColumns) {
-      if (nextHiddenCols.has(col)) continue;
-      const restoreSize =
-        this.hiddenColSizeBackup.get(col) ?? this.colDim.getDefaultSize();
-      this.colDim.setSize(col, restoreSize);
-      this.hiddenColSizeBackup.delete(col);
-    }
-
-    for (const col of nextHiddenCols) {
-      if (!this.hiddenColumns.has(col)) {
-        this.hiddenColSizeBackup.set(col, this.colDim.getSize(col));
-        this.colDim.setSize(col, 0);
-      }
-    }
-
-    this.hiddenColumns = nextHiddenCols;
+    return this.colDim.setHidden(sheet.getHiddenColumns());
   }
 
   private get gridSize(): Size {

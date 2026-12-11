@@ -1,6 +1,9 @@
 import { User } from "@/types/users";
 import { toast } from "sonner";
 import { createSingleFlightRunner } from "./single-flight";
+import { unregisterCurrentPushDevice } from "@/lib/apns-token";
+import { isPrivatePath } from "@/lib/private-path";
+import { loginPathFor } from "@/app/login/login-path";
 
 export class AuthExpiredError extends Error {
   constructor() {
@@ -14,6 +17,41 @@ export class AuthExpiredError extends Error {
  */
 export function isAuthExpiredError(error: unknown): error is AuthExpiredError {
   return error instanceof Error && error.name === "AuthExpiredError";
+}
+
+/**
+ * The session check could not reach the backend at all: no response, as
+ * opposed to a response saying "signed out". Told apart so the route guards
+ * can say the app is offline instead of sending a signed-in user to the
+ * sign-in page, which is what an unreachable server used to look like.
+ */
+export class BackendUnreachableError extends Error {
+  constructor() {
+    super("Could not reach the server");
+    this.name = "BackendUnreachableError";
+  }
+}
+
+export function isBackendUnreachableError(
+  error: unknown,
+): error is BackendUnreachableError {
+  return error instanceof Error && error.name === "BackendUnreachableError";
+}
+
+/**
+ * Runs a request, turning the `TypeError` that `fetch` rejects with when it
+ * gets no response into `BackendUnreachableError`. Only the fetch call goes
+ * in here, so a `TypeError` from anything else is not mistaken for one.
+ */
+async function reachBackend(request: () => Promise<Response>): Promise<Response> {
+  try {
+    return await request();
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new BackendUnreachableError();
+    }
+    throw error;
+  }
 }
 
 type LogoutOptions = {
@@ -61,6 +99,22 @@ function redirectTo(path: string) {
   window.location.href = path;
 }
 
+/**
+ * Where a lapsed session sends the visitor. A cold load of a signed-in route
+ * (an invite link, a document) reaches this 401 before `PrivateRoute` can
+ * redirect, and this full navigation wins, so it carries the route along as
+ * `returnTo` or the invite token is lost at sign-in. The router basename is
+ * stripped: `returnTo` is a router path.
+ */
+function expiredLoginPath(): string {
+  const { pathname, search, hash } = window.location;
+  if (!isPrivatePath(pathname)) return "/login";
+  const base = (import.meta.env.VITE_FRONTEND_BASENAME ?? "").replace(/\/+$/, "");
+  const path =
+    base && pathname.startsWith(base) ? pathname.slice(base.length) : pathname;
+  return loginPathFor({ pathname: path || "/", search, hash });
+}
+
 const refreshSession = createSingleFlightRunner(async (): Promise<boolean> => {
   try {
     const res = await fetch(`${import.meta.env.VITE_BACKEND_API_URL}/auth/refresh`, {
@@ -85,6 +139,12 @@ export async function logout(options: LogoutOptions = {}): Promise<void> {
   } = options;
   let res: Response | null = null;
 
+  // Before the session ends, while the request can still say whose device
+  // this is: a signed-out phone must stop showing this user's pushes. It
+  // never throws and gives up after `UNREGISTER_TIMEOUT_MS`, so a hung
+  // server delays sign-out by at most that, never blocks it.
+  await unregisterCurrentPushDevice();
+
   try {
     res = await fetch(`${import.meta.env.VITE_BACKEND_API_URL}/auth/logout`, {
       method: "POST",
@@ -97,11 +157,11 @@ export async function logout(options: LogoutOptions = {}): Promise<void> {
   }
 
   if (res && !res.ok && !suppressFailure) {
-    throw new Error("Failed to log out");
+    throw new Error("Couldn't sign out");
   }
 
   if (showSuccessToast && res?.ok) {
-    toast.success("Logged out successfully");
+    toast.success("Signed out");
   }
 
   if (redirect) {
@@ -114,12 +174,11 @@ export async function logout(options: LogoutOptions = {}): Promise<void> {
  * Throws an error if the request fails.
  */
 export async function fetchMe(): Promise<User> {
-  const res = await fetchWithAuth(
-    `${import.meta.env.VITE_BACKEND_API_URL}/auth/me`,
-    {
+  const res = await reachBackend(() =>
+    fetchWithAuth(`${import.meta.env.VITE_BACKEND_API_URL}/auth/me`, {
       method: "GET",
       credentials: "include",
-    }
+    }),
   );
 
   if (!res.ok) {
@@ -135,10 +194,12 @@ export async function fetchMe(): Promise<User> {
  */
 export async function fetchMeOptional(): Promise<User | null> {
   const requestMe = () =>
-    fetch(`${import.meta.env.VITE_BACKEND_API_URL}/auth/me`, {
-      method: "GET",
-      credentials: "include",
-    });
+    reachBackend(() =>
+      fetch(`${import.meta.env.VITE_BACKEND_API_URL}/auth/me`, {
+        method: "GET",
+        credentials: "include",
+      }),
+    );
 
   let res = await requestMe();
 
@@ -165,21 +226,24 @@ export async function fetchMeOptional(): Promise<User | null> {
 export type AuthProviders = {
   github: boolean;
   google: boolean;
+  /** Sign in with Apple (`APPLE_SIGNIN_*` on the backend). */
+  apple: boolean;
 };
 
 /**
  * Asks the backend which sign-in buttons to offer.
  *
- * Google OAuth is optional and configured per deployment, so a build-time
- * `VITE_` flag could not answer this — a self-hosted image is built once and
- * configured per install. Unauthenticated, like the login page itself.
+ * Google and Apple are optional and configured per deployment, so a
+ * build-time `VITE_` flag could not answer this — a self-hosted image is
+ * built once and configured per install. Unauthenticated, like the login
+ * page itself.
  *
  * Never throws: a login page that cannot reach this should still offer
  * GitHub rather than render an error, so a failed call degrades to "GitHub
  * only" — which is what every deployment has today.
  */
 export async function fetchAuthProviders(): Promise<AuthProviders> {
-  const fallback: AuthProviders = { github: true, google: false };
+  const fallback: AuthProviders = { github: true, google: false, apple: false };
   try {
     const res = await fetch(
       `${import.meta.env.VITE_BACKEND_API_URL}/auth/providers`
@@ -191,6 +255,7 @@ export async function fetchAuthProviders(): Promise<AuthProviders> {
     return {
       github: body.github !== false,
       google: body.google === true,
+      apple: body.apple === true,
     };
   } catch {
     return fallback;
@@ -223,7 +288,7 @@ export async function fetchWithAuth(
       showSuccessToast: false,
       suppressFailure: true,
     });
-    redirectTo("/login");
+    redirectTo(expiredLoginPath());
     throw new AuthExpiredError();
   }
 

@@ -23,7 +23,7 @@ import {
   renderNoteThumbnail,
 } from "./notes-thumbnail";
 import { registerThumbnailSource } from "@/lib/thumbnail-capture";
-import { readShowAuthors } from "./notes-settings";
+import { readShowAuthors, readShowCursors } from "./notes-settings";
 
 export type { NoteEditorAPI } from "@wafflebase/notes";
 
@@ -47,6 +47,12 @@ interface NotesViewProps {
    * never renders this component.
    */
   showAuthors?: boolean;
+  /**
+   * Draw participants' cursors over the rendered preview. Falls back to the
+   * viewer's own stored preference (default on) when the mount owns no view
+   * menu, exactly as `showAuthors` does.
+   */
+  showCursors?: boolean;
   /**
    * Upload a pasted/dropped/picked image and resolve with its URL, or `null`
    * if the upload failed and was already reported to the user. Omitted on
@@ -105,6 +111,7 @@ export function NotesView({
   viewMode = "both",
   keymap = "default",
   showAuthors,
+  showCursors,
   uploadImage,
   documentId,
 }: NotesViewProps) {
@@ -112,6 +119,8 @@ export function NotesView({
   // user set in one that does — same per-browser key, read once.
   const [storedShowAuthors] = useState(readShowAuthors);
   const gutterOn = showAuthors ?? storedShowAuthors;
+  const [storedShowCursors] = useState(readShowCursors);
+  const cursorsOn = showCursors ?? storedShowCursors;
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<NoteEditorAPI | null>(null);
   // `NoteStore`, not `YorkieNoteStore`: on a read-only mount this holds the
@@ -158,6 +167,7 @@ export function NotesView({
     const theme = (resolvedTheme === "dark" ? "dark" : "light") as ThemeMode;
     const editor = initialize(container, store, theme, readOnly, viewMode, {
       showAuthors: gutterOn,
+      showCursors: cursorsOn,
       uploadImage: uploadRef.current
         ? (file) => uploadRef.current!(file)
         : undefined,
@@ -205,18 +215,19 @@ export function NotesView({
   // (docs/design/template-gallery.md). Notes is the one DOM editor, so there
   // is no canvas to photograph — `renderNoteThumbnail` draws the markdown
   // itself. Registered here because only the view holds the store.
+  //
+  // Always the light card, whatever the author's app theme: a thumbnail is
+  // the template's picture for every visitor, and one captured from a
+  // dark-mode session was the one dark card in a gallery of light ones.
   useEffect(() => {
     if (!documentId) return;
     return registerThumbnailSource(documentId, () => {
       const text = storeRef.current?.getText();
       return text
-        ? renderNoteThumbnail(
-            text,
-            NOTE_THUMBNAIL_THEMES[resolvedTheme === "dark" ? "dark" : "light"],
-          )
+        ? renderNoteThumbnail(text, NOTE_THUMBNAIL_THEMES.light)
         : null;
     });
-  }, [documentId, resolvedTheme]);
+  }, [documentId]);
 
   // Update the editor theme when the user toggles light/dark mode.
   useEffect(() => {
@@ -241,11 +252,16 @@ export function NotesView({
     editorRef.current?.setShowAuthors(gutterOn);
   }, [gutterOn]);
 
+  // Show/hide the preview's participant cursors from the view menu.
+  useEffect(() => {
+    editorRef.current?.setShowCursors(cursorsOn);
+  }, [cursorsOn]);
+
   if (loading) return <Loader />;
   if (error) {
     return (
       <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-        Failed to load note.
+        Couldn't load note.
       </div>
     );
   }

@@ -18,9 +18,16 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
-| release v0.6.14 (2026-11-08) | [20261108-release-v0.6.14-todo.md](./active/20261108-release-v0.6.14-todo.md) | [20261108-release-v0.6.14-lessons.md](./active/20261108-release-v0.6.14-lessons.md) |
-| sheets auto fit row height (2026-11-03) | [20261103-sheets-auto-fit-row-height-todo.md](./active/20261103-sheets-auto-fit-row-height-todo.md) | [20261103-sheets-auto-fit-row-height-lessons.md](./active/20261103-sheets-auto-fit-row-height-lessons.md) |
-| dependabot patch (2026-10-24) | [20261024-dependabot-patch-todo.md](./active/20261024-dependabot-patch-todo.md) | [20261024-dependabot-patch-lessons.md](./active/20261024-dependabot-patch-lessons.md) |
+| document search (2026-12-05) | [20261205-document-search-todo.md](./active/20261205-document-search-todo.md) | [20261205-document-search-lessons.md](./active/20261205-document-search-lessons.md) |
+| notes preview cursors (2026-12-05) | [20261205-notes-preview-cursors-todo.md](./active/20261205-notes-preview-cursors-todo.md) | [20261205-notes-preview-cursors-lessons.md](./active/20261205-notes-preview-cursors-lessons.md) |
+| release v0.6.23 (2026-12-05) | [20261205-release-v0.6.23-todo.md](./active/20261205-release-v0.6.23-todo.md) | [20261205-release-v0.6.23-lessons.md](./active/20261205-release-v0.6.23-lessons.md) |
+| chat first workspace (2026-12-04) | [20261204-chat-first-workspace-todo.md](./active/20261204-chat-first-workspace-todo.md) | [20261204-chat-first-workspace-lessons.md](./active/20261204-chat-first-workspace-lessons.md) |
+| chat user docs (2026-12-04) | [20261204-chat-user-docs-todo.md](./active/20261204-chat-user-docs-todo.md) | [20261204-chat-user-docs-lessons.md](./active/20261204-chat-user-docs-lessons.md) |
+| ios launch logo (2026-12-04) | [20261204-ios-launch-logo-todo.md](./active/20261204-ios-launch-logo-todo.md) | [20261204-ios-launch-logo-lessons.md](./active/20261204-ios-launch-logo-lessons.md) |
+| template catalog scaling (2026-11-25) | [20261125-template-catalog-scaling-todo.md](./active/20261125-template-catalog-scaling-todo.md) | [20261125-template-catalog-scaling-lessons.md](./active/20261125-template-catalog-scaling-lessons.md) |
+| font relative leading (2026-11-21) | [20261121-font-relative-leading-todo.md](./active/20261121-font-relative-leading-todo.md) | [20261121-font-relative-leading-lessons.md](./active/20261121-font-relative-leading-lessons.md) |
+| template design polish (2026-11-21) | [20261121-template-design-polish-todo.md](./active/20261121-template-design-polish-todo.md) | [20261121-template-design-polish-lessons.md](./active/20261121-template-design-polish-lessons.md) |
+| chat p1 (2026-11-20) | [20261120-chat-p1-todo.md](./active/20261120-chat-p1-todo.md) | [20261120-chat-p1-lessons.md](./active/20261120-chat-p1-lessons.md) |
 | slides lint (2026-10-13) | [20261013-slides-lint-todo.md](./active/20261013-slides-lint-todo.md) | [20261013-slides-lint-lessons.md](./active/20261013-slides-lint-lessons.md) |
 | harness convergence port (2026-10-01) | [20261001-harness-convergence-port-todo.md](./active/20261001-harness-convergence-port-todo.md) | [20261001-harness-convergence-port-lessons.md](./active/20261001-harness-convergence-port-lessons.md) |
 | audit followup code defects (2026-09-04) | [20260904-audit-followup-code-defects-todo.md](./active/20260904-audit-followup-code-defects-todo.md) | [20260904-audit-followup-code-defects-lessons.md](./active/20260904-audit-followup-code-defects-lessons.md) |
@@ -36,7 +43,6 @@ Track task-specific plan/review and lessons files using the active/archive layou
 | path aware ci (2026-08-12) | [20260812-path-aware-ci-todo.md](./active/20260812-path-aware-ci-todo.md) | - |
 | cli upstream error envelope (2026-08-11) | [20260811-cli-upstream-error-envelope-todo.md](./active/20260811-cli-upstream-error-envelope-todo.md) | [20260811-cli-upstream-error-envelope-lessons.md](./active/20260811-cli-upstream-error-envelope-lessons.md) |
 | autonomous issue hunting (2026-07-29) | [20260729-autonomous-issue-hunting-todo.md](./active/20260729-autonomous-issue-hunting-todo.md) | [20260729-autonomous-issue-hunting-lessons.md](./active/20260729-autonomous-issue-hunting-lessons.md) |
-| design editor layout sandbox (2026-07-29) | [20260729-design-editor-layout-sandbox-todo.md](./active/20260729-design-editor-layout-sandbox-todo.md) | [20260729-design-editor-layout-sandbox-lessons.md](./active/20260729-design-editor-layout-sandbox-lessons.md) |
 | shared core extraction (2026-07-14) | [20260714-shared-core-extraction-todo.md](./active/20260714-shared-core-extraction-todo.md) | [20260714-shared-core-extraction-lessons.md](./active/20260714-shared-core-extraction-lessons.md) |
 | slides gradient editing (2026-07-11) | [20260711-slides-gradient-editing-todo.md](./active/20260711-slides-gradient-editing-todo.md) | [20260711-slides-gradient-editing-lessons.md](./active/20260711-slides-gradient-editing-lessons.md) |
 | devops storage secrets (2026-07-08) | [20260708-devops-storage-secrets-todo.md](./active/20260708-devops-storage-secrets-todo.md) | - |
@@ -50,7 +56,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 632
+- Archived task count: 726
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: release v0.6.14 (2026-11-08)
+Latest active task: document search (2026-12-05)

@@ -1,3 +1,4 @@
+import { readableTextColor } from '@wafflebase/core/tokens';
 import type { DocPosition, DocRange } from '../model/types.js';
 import { LIST_INDENT_PX } from '../model/types.js';
 import { normalizeListLevel } from '../model/list-level.js';
@@ -86,7 +87,13 @@ export interface PeerCursor {
 export interface PositionPixel {
   x: number;
   y: number;
+  /** The whole line box. */
   height: number;
+  /**
+   * How far down the line its content reaches (`lineContentBottom`) — what a
+   * caret spans. Absent where the line has no such split.
+   */
+  textHeight?: number;
 }
 
 /**
@@ -202,6 +209,7 @@ export function resolvePositionPixel(
         let cursorX = 0;
         let targetLineIdx = -1;
         let lineHeight = tl.rowHeights[rowIndex] ?? 20;
+        let textHeight: number | undefined;
         let offsetRemaining = position.offset;
 
         for (let li = startLine; li < endLine; li++) {
@@ -222,6 +230,7 @@ export function resolvePositionPixel(
             }
             targetLineIdx = li;
             lineHeight = line.height;
+            textHeight = line.textHeight;
             let chars = 0;
             for (const run of line.runs) {
               if (offsetRemaining <= chars + run.text.length) {
@@ -245,6 +254,7 @@ export function resolvePositionPixel(
           const tailLine = cell.lines[targetLineIdx];
           if (tailLine) {
             lineHeight = tailLine.height;
+            textHeight = tailLine.textHeight;
             const lastRun = tailLine.runs[tailLine.runs.length - 1];
             cursorX = lastRun ? lastRun.x + lastRun.width : 0;
           }
@@ -291,6 +301,7 @@ export function resolvePositionPixel(
             x: pageX + margins.left + cellX + cursorX,
             y: pageY + found.pageLine.y + lineInRow - splitOffset,
             height: lineHeight,
+            textHeight,
           };
         }
 
@@ -344,6 +355,7 @@ export function resolvePositionPixel(
           x: pageX + margins.left + xOffset + innerCellX + cursorX,
           y: innerCursorY,
           height: lineHeight,
+          textHeight,
         };
       }
     }
@@ -384,7 +396,10 @@ export function resolvePositionPixel(
         xOffset = caretOffsetX(run, localOffset, measurer);
       }
       const x = pageX + pageLine.x + run.x + xOffset;
-      return { x, y: pageY + pageLine.y, height: pageLine.line.height };
+      return {
+        x, y: pageY + pageLine.y, height: pageLine.line.height,
+        textHeight: pageLine.line.textHeight,
+      };
     }
     charCount += runLength;
   }
@@ -396,6 +411,7 @@ export function resolvePositionPixel(
       x: pageX + pageLine.x + lastRun.x + lastRun.width,
       y: pageY + pageLine.y,
       height: pageLine.line.height,
+      textHeight: pageLine.line.textHeight,
     };
   }
   // Empty line — compute effective marginLeft (includes list indent)
@@ -404,7 +420,10 @@ export function resolvePositionPixel(
     // Normalized, matching the clamped body indent in `layout.ts`.
     marginLeft += LIST_INDENT_PX * (normalizeListLevel(lb.block.listLevel) + 1);
   }
-  return { x: pageX + pageLine.x + marginLeft, y: pageY + pageLine.y, height: pageLine.line.height };
+  return {
+    x: pageX + pageLine.x + marginLeft, y: pageY + pageLine.y, height: pageLine.line.height,
+    textHeight: pageLine.line.textHeight,
+  };
 }
 
 /**
@@ -416,26 +435,16 @@ export function drawPeerCaret(
   color: string,
 ): void {
   ctx.fillStyle = color;
-  ctx.fillRect(pixel.x, pixel.y, 2, pixel.height);
-}
-
-/**
- * Returns black or white text color based on background luminance.
- */
-function getLabelTextColor(bgColor: string): string {
-  const hex = bgColor.replace('#', '');
-  const r = parseInt(hex.substring(0, 2), 16) / 255;
-  const g = parseInt(hex.substring(2, 4), 16) / 255;
-  const b = parseInt(hex.substring(4, 6), 16) / 255;
-  const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
-  return luminance > 0.6 ? '#000000' : '#FFFFFF';
+  // The content box: a line's extra spacing sits below its text, and a caret
+  // reaching into it would point at nothing.
+  ctx.fillRect(pixel.x, pixel.y, 2, pixel.textHeight ?? pixel.height);
 }
 
 /**
  * Draw a username label tag near a peer cursor caret.
  *
  * The tag is a rounded rectangle filled with `color`, with text color
- * chosen automatically for contrast (white on dark, black on light).
+ * chosen by WCAG contrast (`readableTextColor`: white or near-black).
  * When the tag would overflow the top of the page it flips below the caret.
  * When it would overflow the right edge of the canvas it shifts left.
  * Long usernames are truncated with an ellipsis (U+2026).
@@ -503,7 +512,7 @@ export function drawPeerLabel(
   ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = getLabelTextColor(color);
+  ctx.fillStyle = readableTextColor(color);
   ctx.textBaseline = 'top';
   ctx.fillText(displayName, x + paddingX, y + paddingY);
 }

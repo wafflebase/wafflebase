@@ -42,8 +42,9 @@ describe('CliLoginConfirmMiddleware', () => {
   function run(
     query: Record<string, unknown>,
     cookies: Record<string, string> = {},
+    headers: Record<string, string> = {},
   ) {
-    const req = { query, cookies } as unknown as Request;
+    const req = { query, cookies, headers } as unknown as Request;
     const res = {
       cookie: jest.fn(),
       clearCookie: jest.fn(),
@@ -101,10 +102,9 @@ describe('CliLoginConfirmMiddleware', () => {
     const [html] = res.send.mock.calls[0] as [string];
     // The href is HTML-escaped in the attribute (`&` → `&amp;`); read
     // the URL a browser would actually navigate to.
-    const href = (/href="([^"]+)"/.exec(html)?.[1] ?? '').replace(
-      /&amp;/g,
-      '&',
-    );
+    const href = (
+      /class="button" href="([^"]+)"/.exec(html)?.[1] ?? ''
+    ).replace(/&amp;/g, '&');
     const params = new URLSearchParams(href.split('?')[1] ?? '');
 
     expect(href.startsWith('/auth/github?')).toBe(true);
@@ -173,7 +173,12 @@ describe('CliLoginConfirmMiddleware', () => {
 
   it('re-prompts when a confirmation is replayed against another challenge', () => {
     const nonce = 'a'.repeat(64);
-    const confirm = cliConfirmToken('secret-value', 49152, nonce, 'c'.repeat(43));
+    const confirm = cliConfirmToken(
+      'secret-value',
+      49152,
+      nonce,
+      'c'.repeat(43),
+    );
     const { req, next } = run(
       {
         mode: 'cli',
@@ -198,6 +203,357 @@ describe('CliLoginConfirmMiddleware', () => {
 
     expect(next).not.toHaveBeenCalled();
     expect(req.__cliConfirmed).toBeUndefined();
+  });
+
+  /**
+   * The desktop app's sign-in (`?mode=desktop`) runs the same gate. The page
+   * has to name the app — a person who launched no `wafflebase login` would
+   * otherwise be told to close a page for a sign-in they did start — and the
+   * link has to keep `mode=desktop`, or the code would be minted as a CLI
+   * code that the app's handoff cannot redeem.
+   */
+  describe('mode=desktop', () => {
+    const nonce = 'd'.repeat(64);
+    const challenge = 'c'.repeat(43);
+
+    function continueHref(html: string) {
+      return (/class="button" href="([^"]+)"/.exec(html)?.[1] ?? '').replace(
+        /&amp;/g,
+        '&',
+      );
+    }
+
+    it('answers with a confirmation page that names the desktop app', () => {
+      const { res, next } = run({
+        mode: 'desktop',
+        port: '51234',
+        nonce,
+        challenge,
+      });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.setHeader).toHaveBeenCalledWith('X-Frame-Options', 'DENY');
+      const [html] = res.send.mock.calls[0] as [string];
+      expect(html).toContain('<title>Wafflebase desktop app sign-in</title>');
+      expect(html).toContain(
+        'Continue signing in to the Wafflebase desktop app?',
+      );
+      expect(html).toContain('port 51234');
+      expect(html).not.toContain('wafflebase login');
+      expect(html).not.toContain('command-line');
+
+      const href = continueHref(html);
+      const params = new URLSearchParams(href.split('?')[1] ?? '');
+      expect(href.startsWith('/auth/github?')).toBe(true);
+      expect(params.get('mode')).toBe('desktop');
+      expect(params.get('port')).toBe('51234');
+      expect(params.get('nonce')).toBe(nonce);
+      expect(params.get('challenge')).toBe(challenge);
+      const [, secret] = res.cookie.mock.calls[0] as [string, string];
+      expect(params.get('confirm')).toBe(
+        cliConfirmToken(secret, 51234, nonce, challenge, 'desktop'),
+      );
+    });
+
+    it('proceeds when the confirm param matches the cookie', () => {
+      const { req, next } = run(
+        {
+          mode: 'desktop',
+          port: '51234',
+          nonce,
+          challenge,
+          confirm: cliConfirmToken(
+            'secret-value',
+            51234,
+            nonce,
+            challenge,
+            'desktop',
+          ),
+        },
+        { [cliConfirmCookieName()]: 'secret-value' },
+      );
+
+      expect(next).toHaveBeenCalled();
+      expect(req.__cliConfirmed).toBe(true);
+    });
+
+    it('does not let a click consented for one mode start the other', () => {
+      const cliToken = cliConfirmToken('secret-value', 51234, nonce, challenge);
+      const asDesktop = run(
+        { mode: 'desktop', port: '51234', nonce, challenge, confirm: cliToken },
+        { [cliConfirmCookieName()]: 'secret-value' },
+      );
+      expect(asDesktop.next).not.toHaveBeenCalled();
+      expect(asDesktop.req.__cliConfirmed).toBeUndefined();
+
+      const desktopToken = cliConfirmToken(
+        'secret-value',
+        51234,
+        nonce,
+        challenge,
+        'desktop',
+      );
+      const asCli = run(
+        { mode: 'cli', port: '51234', nonce, challenge, confirm: desktopToken },
+        { [cliConfirmCookieName()]: 'secret-value' },
+      );
+      expect(asCli.next).not.toHaveBeenCalled();
+      expect(asCli.req.__cliConfirmed).toBeUndefined();
+    });
+
+    it('shows no confirmation page where the cookie is plantable', () => {
+      process.env.GITHUB_CALLBACK_URL =
+        'http://wafflebase.example.com/auth/github/callback';
+
+      const { res, next } = run({ mode: 'desktop', port: '51234' });
+
+      expect(next).toHaveBeenCalled();
+      expect(res.send).not.toHaveBeenCalled();
+      expect(res.cookie).not.toHaveBeenCalled();
+    });
+
+    it('lets an unknown mode through as an ordinary browser login', () => {
+      const { res, next } = run({ mode: 'tablet', port: '51234' });
+
+      expect(next).toHaveBeenCalled();
+      expect(res.send).not.toHaveBeenCalled();
+    });
+  });
+
+  /**
+   * The iOS app's start has no port, so the page names none and the link
+   * carries none — but it is consent all the same, and signed over the
+   * mode, nonce and challenge it shows.
+   */
+  describe('mode=mobile', () => {
+    const nonce = 'e'.repeat(64);
+    const challenge = 'c'.repeat(43);
+    // What the system browser sends for a start the app handed it; iOS 16.4
+    // (the app's floor) always sends one.
+    const fromApp = { 'sec-fetch-site': 'none' };
+    const runMobile = (
+      query: Record<string, unknown>,
+      cookies: Record<string, string> = {},
+      headers: Record<string, string> = fromApp,
+    ) => run(query, cookies, headers);
+    const savedMobileSignIn = process.env.WAFFLEBASE_MOBILE_SIGNIN;
+
+    beforeEach(() => {
+      process.env.WAFFLEBASE_MOBILE_SIGNIN = 'true';
+    });
+
+    afterEach(() => {
+      if (savedMobileSignIn === undefined) {
+        delete process.env.WAFFLEBASE_MOBILE_SIGNIN;
+      } else {
+        process.env.WAFFLEBASE_MOBILE_SIGNIN = savedMobileSignIn;
+      }
+    });
+
+    function continueHref(html: string) {
+      return (/class="button" href="([^"]+)"/.exec(html)?.[1] ?? '').replace(
+        /&amp;/g,
+        '&',
+      );
+    }
+
+    it('answers with a confirmation page that names the app and no port', () => {
+      const { res, next } = runMobile({ mode: 'mobile', nonce, challenge });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.setHeader).toHaveBeenCalledWith('X-Frame-Options', 'DENY');
+      const [html] = res.send.mock.calls[0] as [string];
+      expect(html).toContain('<title>Wafflebase app sign-in</title>');
+      expect(html).toContain('Continue signing in to the Wafflebase app?');
+      expect(html).toContain('in the Wafflebase app on this device');
+      expect(html).toContain(
+        'If you did not tap Sign in inside the Wafflebase app a moment ago',
+      );
+      expect(html).not.toMatch(/port \d/);
+
+      const href = continueHref(html);
+      const params = new URLSearchParams(href.split('?')[1] ?? '');
+      expect(params.get('mode')).toBe('mobile');
+      expect(params.has('port')).toBe(false);
+      expect(params.get('nonce')).toBe(nonce);
+      expect(params.get('challenge')).toBe(challenge);
+      const [, secret] = res.cookie.mock.calls[0] as [string, string];
+      expect(params.get('confirm')).toBe(
+        cliConfirmToken(secret, undefined, nonce, challenge, 'mobile'),
+      );
+    });
+
+    it('proceeds when the confirm param matches the cookie', () => {
+      const { req, next } = runMobile(
+        {
+          mode: 'mobile',
+          nonce,
+          challenge,
+          confirm: cliConfirmToken(
+            'secret-value',
+            undefined,
+            nonce,
+            challenge,
+            'mobile',
+          ),
+        },
+        { [cliConfirmCookieName()]: 'secret-value' },
+      );
+
+      expect(next).toHaveBeenCalled();
+      expect(req.__cliConfirmed).toBe(true);
+    });
+
+    it('does not let a desktop click start a mobile login', () => {
+      const desktopToken = cliConfirmToken(
+        'secret-value',
+        51234,
+        nonce,
+        challenge,
+        'desktop',
+      );
+      const { req, next } = runMobile(
+        { mode: 'mobile', nonce, challenge, confirm: desktopToken },
+        { [cliConfirmCookieName()]: 'secret-value' },
+      );
+      expect(next).not.toHaveBeenCalled();
+      expect(req.__cliConfirmed).toBeUndefined();
+    });
+
+    /**
+     * The page is the only gate against an app that starts its own login and
+     * claims the scheme the code comes back on, so a start another site
+     * navigated the browser into must not reach it. Handed on unconfirmed,
+     * the guard answers it with its cross-site 400.
+     */
+    it('shows no confirmation page for a cross-site mobile start', () => {
+      const { req, res, next } = runMobile(
+        { mode: 'mobile', nonce, challenge },
+        {},
+        { 'sec-fetch-site': 'cross-site' },
+      );
+      expect(next).toHaveBeenCalled();
+      expect(res.send).not.toHaveBeenCalled();
+      expect(res.cookie).not.toHaveBeenCalled();
+      expect(req.__cliConfirmed).toBeUndefined();
+    });
+
+    it('shows no confirmation page for a mobile start with no Sec-Fetch-Site', () => {
+      // Safari before 16.4 sends none, so it cannot say whether another
+      // site navigated it here.
+      const { req, res, next } = runMobile(
+        { mode: 'mobile', nonce, challenge },
+        {},
+        {},
+      );
+      expect(next).toHaveBeenCalled();
+      expect(res.send).not.toHaveBeenCalled();
+      expect(res.cookie).not.toHaveBeenCalled();
+      expect(req.__cliConfirmed).toBeUndefined();
+    });
+
+    /**
+     * A sibling subdomain is not this origin: a page there one tap from a
+     * mobile code is the same attack as a cross-site one, so it gets no
+     * page either.
+     */
+    it('shows no confirmation page for a same-site mobile start', () => {
+      const { req, res, next } = runMobile(
+        { mode: 'mobile', nonce, challenge },
+        {},
+        { 'sec-fetch-site': 'same-site' },
+      );
+      expect(next).toHaveBeenCalled();
+      expect(res.send).not.toHaveBeenCalled();
+      expect(res.cookie).not.toHaveBeenCalled();
+      expect(req.__cliConfirmed).toBeUndefined();
+    });
+
+    /**
+     * Off unless the deployment opts in: no page to click through, and
+     * handed on unconfirmed so the guard answers the 400 that says so.
+     */
+    it('shows no confirmation page where mobile sign-in is not enabled', () => {
+      for (const value of [undefined, 'false', 'yes']) {
+        if (value === undefined) {
+          delete process.env.WAFFLEBASE_MOBILE_SIGNIN;
+        } else {
+          process.env.WAFFLEBASE_MOBILE_SIGNIN = value;
+        }
+        const { req, res, next } = runMobile({
+          mode: 'mobile',
+          nonce,
+          challenge,
+        });
+        expect(next).toHaveBeenCalled();
+        expect(res.send).not.toHaveBeenCalled();
+        expect(res.cookie).not.toHaveBeenCalled();
+        expect(req.__cliConfirmed).toBeUndefined();
+      }
+    });
+
+    it('still shows the page to a start the system browser opened', () => {
+      const { res, next } = runMobile(
+        { mode: 'mobile', nonce, challenge },
+        {},
+        { 'sec-fetch-site': 'none' },
+      );
+      expect(next).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.cookie).toHaveBeenCalled();
+    });
+
+    /**
+     * `same-origin` is the Continue click's verdict, and that click carries
+     * the confirm token. A start without one from a same-origin page is a
+     * link on this deployment (a hyperlink in a shared document) and must
+     * not reach the page.
+     */
+    it('shows no confirmation page for a same-origin start with no confirm token', () => {
+      const { req, res, next } = runMobile(
+        { mode: 'mobile', nonce, challenge },
+        {},
+        { 'sec-fetch-site': 'same-origin' },
+      );
+      expect(next).toHaveBeenCalled();
+      expect(res.send).not.toHaveBeenCalled();
+      expect(res.cookie).not.toHaveBeenCalled();
+      expect(req.__cliConfirmed).toBeUndefined();
+    });
+
+    it('still confirms the same-origin Continue click', () => {
+      const { req, next } = runMobile(
+        {
+          mode: 'mobile',
+          nonce,
+          challenge,
+          confirm: cliConfirmToken(
+            'secret-value',
+            undefined,
+            nonce,
+            challenge,
+            'mobile',
+          ),
+        },
+        { [cliConfirmCookieName()]: 'secret-value' },
+        { 'sec-fetch-site': 'same-origin' },
+      );
+      expect(next).toHaveBeenCalled();
+      expect(req.__cliConfirmed).toBe(true);
+    });
+
+    it('passes a start missing its nonce or challenge to the guard', () => {
+      for (const query of [
+        { mode: 'mobile', nonce },
+        { mode: 'mobile', challenge },
+      ]) {
+        const { res, next } = runMobile(query);
+        expect(next).toHaveBeenCalled();
+        expect(res.send).not.toHaveBeenCalled();
+      }
+    });
   });
 
   it('passes an unusable CLI port through to the ordinary browser login', () => {

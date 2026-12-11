@@ -16,6 +16,8 @@ import {
   writeKeymap,
   readShowAuthors,
   writeShowAuthors,
+  readShowCursors,
+  writeShowCursors,
 } from "./notes-settings";
 import { fetchMe, isAuthExpiredError } from "@/api/auth";
 import { fetchDocument } from "@/api/documents";
@@ -24,15 +26,10 @@ import { toast } from "sonner";
 import { Loader } from "@/components/loader";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
-import { SiteHeader } from "@/components/site-header";
+import { useDocumentListPath } from "@/app/files/use-documents-path";
+import { HeaderPanelToggle, SiteHeader } from "@/components/site-header";
 import { ShareDialog } from "@/components/share-dialog";
 import { UserPresence } from "@/components/user-presence";
-import { Toggle } from "@/components/ui/toggle";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { IconHistory } from "@tabler/icons-react";
 import { useWorkspaceNavItems } from "@/hooks/use-workspace-nav-items";
 import { fetchWorkspaces, type Workspace } from "@/api/workspaces";
@@ -46,12 +43,21 @@ import { uploadImageFile } from "@/app/spreadsheet/image-upload";
 import { NotesView } from "./notes-view";
 import { NotesToolbar } from "./notes-toolbar";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useRightPanels } from "@/components/use-right-panels";
+import { usePanelsDocked } from "@/lib/breakpoints";
+import { ChatPanelProvider } from "@/components/chat/chat-panel-provider";
+import { ChatPanelToggle, LazyChatPanel } from "@/components/chat/chat-panel-slot";
 import { LazyHistoryPanel as HistoryPanel } from "@/components/history/history-panel-lazy";
 import {
   EditingChrome,
   PreviewSurface,
 } from "@/components/history/preview-surface";
 import { CollabDocumentProvider } from "@/components/collab-document-provider";
+import { setPageTitle } from "@/lib/page-title";
+import {
+  workspaceDocumentsPath,
+  workspaceHomePath,
+} from "@/app/workspaces/workspace-paths";
 
 // Lazy: `revision-preview.tsx` statically imports all three of
 // @wafflebase/sheets, @wafflebase/slides and @wafflebase/notes (it mounts
@@ -94,9 +100,18 @@ function NotesLayout({ documentId }: { documentId: string }) {
   const [keymap, setKeymap] = useState<NoteKeymap>(readKeymap);
   // The blame gutter is opt-in and, like the other two, a per-user preference.
   const [showAuthors, setShowAuthors] = useState<boolean>(readShowAuthors);
+  // Participants' cursors in the preview. On unless the reader turns them off
+  // — see `readShowCursors` for why this one defaults the other way.
+  const [showCursors, setShowCursors] = useState<boolean>(readShowCursors);
   const isMobile = useIsMobile();
+  // Split needs the width that docks a side panel: below `dock` (768px) the
+  // 256px sidebar leaves a 640–767px viewport two ~200px panes.
+  const docked = usePanelsDocked();
+  const splitFits = !isMobile && docked;
 
-  const [historyOpen, setHistoryOpen] = useState(false);
+  // History and chat share the right-hand slot; see `useRightPanels`.
+  const { historyOpen, setHistoryOpen, chatOpen, setChatOpen } =
+    useRightPanels(isMobile);
   const [previewRevisionId, setPreviewRevisionId] = useState<string | null>(null);
   // Bumped on restore to remount NotesView, dropping its local selection and
   // caret state. `doc.clearHistory()` (below) separately drops the Yorkie
@@ -113,32 +128,63 @@ function NotesLayout({ documentId }: { documentId: string }) {
   }, [doc]);
 
   // Split is a fixed 50/50 pane layout (`packages/notes` `editor.ts`), so on a
-  // 375px phone it is two ~187px panes. The toolbar stops offering it below
-  // the mobile breakpoint; this demotes a *stored* `both` — set on a desktop,
-  // where the preference is per-user rather than per-document — so a phone
-  // never opens into a layout its view menu cannot leave. Render-only: the
+  // 375px phone it is two ~187px panes, and at 640–767px beside the sidebar
+  // ~200px. The toolbar stops offering it below `dock`; this demotes a
+  // *stored* `both` — set on a wider window, where the preference is per-user
+  // rather than per-document — so a narrow one never opens into a layout its
+  // view menu cannot leave. Render-only: the
   // demotion is never written back through `writeViewMode`, so the stored
   // desktop preference survives untouched and a wider window gets split again.
   const effectiveViewMode: NoteViewMode =
-    isMobile && viewMode === "both" ? "edit" : viewMode;
+    !splitFits && viewMode === "both" ? "edit" : viewMode;
 
   const handleShowAuthorsChange = useCallback((next: boolean) => {
     setShowAuthors(next);
     writeShowAuthors(next);
   }, []);
 
+  const handleShowCursorsChange = useCallback((next: boolean) => {
+    setShowCursors(next);
+    writeShowCursors(next);
+  }, []);
+
+  // Follow the presenter: clicking a peer's avatar scrolls the preview to the
+  // block their caret is in.
+  const handleSelectPeer = useCallback(
+    (clientID: string) => {
+      editor?.followPeer(clientID);
+    },
+    [editor],
+  );
+
+  // The hint doubles as the gate: `UserPresence` only makes an avatar
+  // clickable for a peer this answers for, so a peer with no position in the
+  // rendered preview (or a preview that is not on screen) is not offered a
+  // jump that would do nothing.
+  const getJumpHint = useCallback(
+    (clientID: string) => {
+      if (!editor?.canFollowPeer(clientID)) return undefined;
+      const peer = doc
+        ?.getOthersPresences()
+        .find((p) => p.clientID === clientID);
+      const username = peer?.presence?.username;
+      return typeof username === "string" && username ? username : "cursor";
+    },
+    [editor, doc],
+  );
+
   const handleViewModeChange = useCallback(
     (next: NoteViewMode) => {
       setViewMode(next);
-      // A mode picked on a phone is session-local. Persisting it would
+      // A mode picked where Split does not fit is session-local. Persisting it would
       // overwrite a stored `both` that the phone was never able to offer in
       // the first place — Split is filtered out of the menu down here — so
       // "let me check the preview on my phone" would silently cost the user
       // their desktop Split preference. Without this the render-only demotion
       // above is only true until the user touches the view menu once.
-      if (!isMobile) writeViewMode(next);
+      if (splitFits) writeViewMode(next);
     },
-    [isMobile],
+    [splitFits],
   );
 
   const handleKeymapChange = useCallback((next: NoteKeymap) => {
@@ -163,9 +209,11 @@ function NotesLayout({ documentId }: { documentId: string }) {
   });
 
   useEffect(() => {
-    document.title = documentData?.title
-      ? `${documentData.title} — Wafflebase`
-      : "Wafflebase";
+    setPageTitle(
+      documentData?.title
+        ? `${documentData.title} — Wafflebase`
+        : "Wafflebase",
+    );
   }, [documentData?.title]);
 
   const { data: workspaces = [] } = useQuery<Workspace[]>({
@@ -177,14 +225,17 @@ function NotesLayout({ documentId }: { documentId: string }) {
     (w) => w.id === documentData?.workspaceId,
   );
   const workspaceSlug = currentWorkspace?.slug;
+  // Where a phone's Back goes from a deep link (`SiteHeader` `backTo`).
+  const documentsPath = useDocumentListPath(documentData);
   const fallbackSlug = workspaceSlug ?? workspaces[0]?.slug;
 
   useEffect(() => {
     if (isDocumentError) {
       toast.error("Document not found");
-      navigate(fallbackSlug ? `/w/${fallbackSlug}` : "/documents", {
-        replace: true,
-      });
+      navigate(
+        fallbackSlug ? workspaceDocumentsPath(fallbackSlug) : "/documents",
+        { replace: true },
+      );
     }
   }, [isDocumentError, navigate, fallbackSlug]);
 
@@ -192,7 +243,7 @@ function NotesLayout({ documentId }: { documentId: string }) {
 
   const handleWorkspaceChange = useCallback(
     (slug: string) => {
-      navigate(`/w/${slug}`);
+      navigate(workspaceHomePath(slug));
     },
     [navigate],
   );
@@ -211,7 +262,7 @@ function NotesLayout({ documentId }: { documentId: string }) {
   const handleUploadImage = useCallback(
     async (file: File): Promise<string | null> => {
       if (!workspaceId) {
-        toast.error("Still loading this note's workspace — try again.");
+        toast.error("Still loading this note's workspace. Try again in a moment.");
         return null;
       }
       try {
@@ -242,6 +293,11 @@ function NotesLayout({ documentId }: { documentId: string }) {
   const previewing = Boolean(previewRevisionId && currentUser);
 
   return (
+    <ChatPanelProvider
+      open={chatOpen}
+      onOpenChange={setChatOpen}
+      available={!previewing}
+    >
     <SidebarProvider>
       <AppSidebar
         variant="inset"
@@ -257,33 +313,35 @@ function NotesLayout({ documentId }: { documentId: string }) {
             this half of the header. */}
         <SiteHeader
           title={documentData?.title ?? "Loading…"}
+          backTo={documentsPath}
           editable={!previewing}
           syncStatus
           onRename={previewing ? undefined : handleRenameDocument}
-        >
-          <div className="flex items-center gap-2">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Toggle
-                  size="sm"
-                  className="h-8 w-8 min-w-8 cursor-pointer border p-0"
-                  aria-label={
-                    historyOpen ? "Hide version history" : "Show version history"
-                  }
-                  pressed={historyOpen}
-                  onPressedChange={setHistoryOpen}
-                >
-                  <IconHistory size={16} />
-                </Toggle>
-              </TooltipTrigger>
-              <TooltipContent>
-                {historyOpen ? "Hide version history" : "Show version history"}
-              </TooltipContent>
-            </Tooltip>
-            <ShareDialog documentId={documentId} />
-            <UserPresence />
-          </div>
-        </SiteHeader>
+          actions={{
+            history: (
+              <HeaderPanelToggle
+                icon={IconHistory}
+                label="version history"
+                pressed={historyOpen}
+                onPressedChange={setHistoryOpen}
+              />
+            ),
+            // Withheld during a preview, as the panel is: "Send to chat"
+            // reads the live selection the preview is covering.
+            chat: previewing ? null : <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />,
+            share: <ShareDialog documentId={documentId} />,
+            // Withheld during a revision preview, as the panels are: the
+            // live preview it would scroll is covered.
+            presence: previewing ? (
+              <UserPresence />
+            ) : (
+              <UserPresence
+                onSelectPeer={handleSelectPeer}
+                getJumpHint={getJumpHint}
+              />
+            ),
+          }}
+        />
         <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
           {/* Same arrangement as slides, for the same reason and so the two
               read alike: the toolbar stays full-width above the panel row
@@ -297,6 +355,8 @@ function NotesLayout({ documentId }: { documentId: string }) {
               onKeymapChange={handleKeymapChange}
               showAuthors={showAuthors}
               onShowAuthorsChange={handleShowAuthorsChange}
+              showCursors={showCursors}
+              onShowCursorsChange={handleShowCursorsChange}
               editor={editor}
             />
           </EditingChrome>
@@ -321,6 +381,7 @@ function NotesLayout({ documentId }: { documentId: string }) {
                 viewMode={effectiveViewMode}
                 keymap={keymap}
                 showAuthors={showAuthors}
+                showCursors={showCursors}
                 onEditorReady={setEditor}
                 uploadImage={handleUploadImage}
                 documentId={documentId}
@@ -335,10 +396,17 @@ function NotesLayout({ documentId }: { documentId: string }) {
                 refreshKey={historyResetToken}
               />
             )}
+            {chatOpen && !previewing && documentData && (
+              <LazyChatPanel
+                workspaceId={documentData.workspaceId}
+                documentId={documentId}
+              />
+            )}
           </div>
         </div>
       </SidebarInset>
     </SidebarProvider>
+    </ChatPanelProvider>
   );
 }
 

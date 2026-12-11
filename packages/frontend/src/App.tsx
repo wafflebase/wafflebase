@@ -1,24 +1,45 @@
-import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
+import {
+  BrowserRouter as Router,
+  Navigate,
+  Routes,
+  Route,
+  useParams,
+} from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Toaster } from "sonner";
+import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Suspense, useState } from "react";
 import { lazyWithRetry } from "@/lib/lazy-with-retry";
+import { shouldRetryQuery } from "@/lib/query-retry";
+import { isPrivatePath } from "@/lib/private-path";
 import { Loader } from "@/components/loader";
 
-import { PrivateRoute } from "./PrivateRoute";
 import { PublicRoute } from "./PublicRoute";
 import { ThemeProvider } from "./components/theme-provider";
 import { HomeOrRedirect } from "./app/home-or-redirect";
 import { AnalyticsTracker } from "./analytics";
 import { NavigationGuardProvider } from "./components/navigation-guard/navigation-guard-provider";
+import { DesktopNavigation } from "./components/desktop-navigation";
+import { LaunchOverlayRelease } from "./components/launch-overlay-release";
 
+// Lazy because it mounts the YorkieProvider: a static import would put the
+// Yorkie SDK on the critical path of the public pages (`/`, `/login`,
+// `/templates`), none of which open a Yorkie document.
+const loadPrivateRoute = () => import("./PrivateRoute");
+const PrivateRoute = lazyWithRetry(() =>
+  loadPrivateRoute().then((m) => ({ default: m.PrivateRoute })),
+);
+// A signed-in deep link (`/s/:id`, `/w/:slug`) needs the guard before it can
+// even ask who the user is, so start its chunk while the entry evaluates
+// rather than after the router first renders. Public routes skip it.
+if (isPrivatePath(window.location.pathname)) {
+  void loadPrivateRoute().catch(() => {});
+}
 const Login = lazyWithRetry(() => import("@/app/login/page"));
 const Documents = lazyWithRetry(() => import("@/app/documents/page"));
 const DocumentDetail = lazyWithRetry(
   () => import("@/app/documents/document-detail"),
 );
-const DataSourcesPage = lazyWithRetry(() => import("@/app/datasources/page"));
 const SharedDocument = lazyWithRetry(
   () => import("@/app/shared/shared-document"),
 );
@@ -28,19 +49,22 @@ const TemplateLanding = lazyWithRetry(
 const TemplateReviewQueue = lazyWithRetry(
   () => import("@/app/templates/template-review-queue"),
 );
+const ReportQueue = lazyWithRetry(
+  () => import("@/app/moderation/report-queue"),
+);
 const PublicTemplates = lazyWithRetry(
   () => import("@/app/templates/public-templates"),
 );
 const Settings = lazyWithRetry(() => import("@/app/settings/page"));
+const NotFoundPage = lazyWithRetry(() => import("@/app/home/not-found-page"));
 const VisualHarnessPage = lazyWithRetry(
   () => import("@/app/harness/visual/page"),
 );
 const InteractionHarnessPage = lazyWithRetry(
   () => import("@/app/harness/interaction/page"),
 );
-const DocsHarnessPage = lazyWithRetry(() => import("@/app/harness/docs/page"));
 /**
- * DEV-only, unlike the three harness routes above, and the reason is measurable.
+ * DEV-only, unlike the two harness routes above, and the reason is measurable.
  *
  * This one mounts the real `DocsFormattingToolbar`, which makes it a SECOND
  * separately-split importer of modules previously reached only through `docs-view`.
@@ -59,14 +83,6 @@ const DocsHarnessPage = lazyWithRetry(() => import("@/app/harness/docs/page"));
 const HuntHarnessPage = import.meta.env.DEV
   ? lazyWithRetry(() => import("@/app/harness/hunt/page"))
   : null;
-/**
- * The debug-report overlay. DEV-gated for the same chunk-graph reason as above,
- * and because the deployed transport does not exist yet (SP2 in
- * `docs/design/agent-pipeline/debug-report.md`).
- */
-const DebugReportMount = import.meta.env.DEV
-  ? lazyWithRetry(() => import("./debug/mount"))
-  : null;
 const DocsDetail = lazyWithRetry(() => import("@/app/docs/docs-detail"));
 const SlidesDetail = lazyWithRetry(() => import("@/app/slides/slides-detail"));
 const FileDetail = lazyWithRetry(() => import("@/app/files/file-detail"));
@@ -77,6 +93,9 @@ const DocumentAnalyticsPage = lazyWithRetry(
 );
 const Layout = lazyWithRetry(() => import("./app/Layout"));
 
+const WorkspaceHome = lazyWithRetry(
+  () => import("@/app/workspaces/workspace-home"),
+);
 const WorkspaceDocuments = lazyWithRetry(
   () => import("@/app/workspaces/workspace-documents"),
 );
@@ -89,15 +108,34 @@ const WorkspaceAnalytics = lazyWithRetry(
 const WorkspaceTemplates = lazyWithRetry(
   () => import("@/app/workspaces/workspace-templates"),
 );
-const WorkspaceDataSources = lazyWithRetry(
-  () => import("@/app/workspaces/workspace-datasources"),
+const WorkspaceTrash = lazyWithRetry(
+  () => import("@/app/documents/trash-page"),
+);
+const WorkspaceChat = lazyWithRetry(() => import("@/app/chat/chat-page"));
+const WebhookDetailPage = lazyWithRetry(
+  () => import("@/app/workspaces/webhooks/webhook-detail-page"),
 );
 const InviteAccept = lazyWithRetry(
   () => import("@/app/workspaces/invite-accept"),
 );
+const CopyDemoPage = lazyWithRetry(() => import("@/app/demo/copy-demo-page"));
+
+/**
+ * Data sources moved into workspace settings; keep old links and bookmarks
+ * landing on the section instead of a blank route.
+ */
+function WorkspaceDataSourcesRedirect() {
+  const { workspaceId } = useParams<{ workspaceId: string }>();
+  return <Navigate to={`/w/${workspaceId}/settings#datasources`} replace />;
+}
 
 function App() {
-  const [queryClient] = useState(() => new QueryClient());
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: { queries: { retry: shouldRetryQuery } },
+      }),
+  );
 
   return (
     <ThemeProvider defaultTheme="system" storageKey="vite-ui-theme">
@@ -110,9 +148,8 @@ function App() {
                 (docs/design/sync-status.md). */}
             <NavigationGuardProvider>
               <AnalyticsTracker />
-              <Suspense fallback={null}>
-                {DebugReportMount && <DebugReportMount />}
-              </Suspense>
+              <DesktopNavigation />
+              <LaunchOverlayRelease />
               <Suspense fallback={<Loader />}>
                 <Routes>
                   <Route element={<PublicRoute />}>
@@ -123,7 +160,6 @@ function App() {
                     path="/harness/interaction"
                     element={<InteractionHarnessPage />}
                   />
-                  <Route path="/harness/docs" element={<DocsHarnessPage />} />
                   {HuntHarnessPage && (
                     <Route path="/harness/hunt" element={<HuntHarnessPage />} />
                   )}
@@ -138,9 +174,19 @@ function App() {
                   <Route path="/" element={<HomeOrRedirect />} />
                   <Route element={<PrivateRoute />}>
                     <Route element={<Layout />}>
+                      {/* The home: redirects to Chat or Documents, wherever
+                          the person last worked (chat-first-workspace.md). */}
                       <Route
                         path="/w/:workspaceId"
+                        element={<WorkspaceHome />}
+                      />
+                      <Route
+                        path="/w/:workspaceId/documents"
                         element={<WorkspaceDocuments />}
+                      />
+                      <Route
+                        path="/w/:workspaceId/chat/:channelId?"
+                        element={<WorkspaceChat />}
                       />
                       <Route
                         path="/w/:workspaceId/templates"
@@ -148,7 +194,11 @@ function App() {
                       />
                       <Route
                         path="/w/:workspaceId/datasources"
-                        element={<WorkspaceDataSources />}
+                        element={<WorkspaceDataSourcesRedirect />}
+                      />
+                      <Route
+                        path="/w/:workspaceId/trash"
+                        element={<WorkspaceTrash />}
                       />
                       <Route
                         path="/w/:workspaceId/analytics"
@@ -158,8 +208,13 @@ function App() {
                         path="/w/:workspaceId/settings"
                         element={<WorkspaceSettings />}
                       />
+                      <Route
+                        path="/w/:workspaceId/settings/webhooks/:webhookId"
+                        element={<WebhookDetailPage />}
+                      />
                       <Route path="/documents" element={<Documents />} />
-                      <Route path="/datasources" element={<DataSourcesPage />} />
+                      {/* Workspace-less: "/" resolves the user's workspace. */}
+                      <Route path="/datasources" element={<Navigate to="/" replace />} />
                       {/* The reviewer allowlist lives in the backend, so this
                           route is behind PrivateRoute and nothing more: a
                           non-reviewer who reaches it gets a 403 from the queue
@@ -168,6 +223,9 @@ function App() {
                         path="/admin/templates"
                         element={<TemplateReviewQueue />}
                       />
+                      {/* Gated by the backend's moderator allowlist, like
+                          /admin/templates. */}
+                      <Route path="/admin/reports" element={<ReportQueue />} />
                       <Route path="/settings" element={<Settings />} />
                       {/* Nested under the workspace so Layout resolves the
                           current workspace for the sidebar, and inside Layout so
@@ -178,6 +236,10 @@ function App() {
                       />
                     </Route>
                     <Route path="/invite/:token" element={<InviteAccept />} />
+                    {/* "Copy to my workspace" on the homepage demo. Private so
+                        a signed-out visitor signs in with returnTo and comes
+                        back here (docs/design/onboarding.md). */}
+                    <Route path="/demo/copy" element={<CopyDemoPage />} />
                     <Route path="/d/:id" element={<DocsDetail />} />
                     <Route path="/p/:id" element={<SlidesDetail />} />
                     <Route path="/s/:id" element={<DocumentDetail />} />
@@ -185,6 +247,14 @@ function App() {
                     <Route path="/n/:id" element={<NotesDetail />} />
                     <Route path="/b/:id" element={<BoardDetail />} />
                   </Route>
+                  {/* Anything no route above claims, signed in or not: a
+                      public brand page with a way back to `/`. Top level, not
+                      inside PrivateRoute, so a stranger's mistyped link is not
+                      bounced to sign-in first, and an unknown `/w/<ws>/…` is
+                      answered as missing rather than as an empty workspace
+                      screen. `/docs` never reaches it: the dev server proxies
+                      it and production serves it as its own site. */}
+                  <Route path="*" element={<NotFoundPage />} />
                 </Routes>
               </Suspense>
             </NavigationGuardProvider>

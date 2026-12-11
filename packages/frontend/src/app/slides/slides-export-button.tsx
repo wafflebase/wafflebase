@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId } from "react";
 import {
   IconFileTypePdf,
   IconFileTypePpt,
@@ -6,11 +6,15 @@ import {
   IconLoader2,
 } from "@tabler/icons-react";
 import { toast } from "sonner";
+import { userFacingError } from "@/api/http-error";
 import type { SlidesStore } from "@wafflebase/slides";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -18,6 +22,11 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  HEADER_CONTROL_SIZE,
+  useHeaderBusy,
+  useHeaderPlacement,
+} from "@/components/header-placement";
 import { exportSlidesPdfAndDownload } from "./pdf-actions";
 import { exportSlidesPptxAndDownload } from "./pptx-actions";
 import { updateExportToast } from "../docs/export-utils";
@@ -39,7 +48,11 @@ export function SlidesExportButton({
   title,
   disabled,
 }: SlidesExportButtonProps) {
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useHeaderBusy("slides-export");
+  const placement = useHeaderPlacement();
+  // Inset in the menu so the rows line up with its checked panel rows.
+  const inMenu = placement === "menu";
+  const labelId = useId();
 
   const runExport = async (
     label: string,
@@ -62,14 +75,60 @@ export function SlidesExportButton({
       else toast.success(message);
     } catch (err) {
       console.error(`Slides ${label} export failed`, err);
-      const message =
-        err instanceof Error ? `Export failed: ${err.message}` : "Export failed";
+      // Export runs client-side (pdf-lib, font fetches, the DOCX writer),
+      // so its errors are a library's wording, not the reader's: log the
+      // detail and toast the recovery.
+      const message = userFacingError(err, `Couldn't export "${t}". Try again.`);
       if (toastId !== undefined) toast.error(message, { id: toastId });
       else toast.error(message);
     } finally {
       setExporting(false);
     }
   };
+
+  // The menu placement has no trigger to disable, so the rows carry it.
+  const unavailable = disabled || !store || exporting;
+  const formats = (
+    <>
+      <DropdownMenuItem
+        className="cursor-pointer"
+        inset={inMenu}
+        disabled={unavailable}
+        onSelect={() => runExport("PDF", exportSlidesPdfAndDownload)}
+      >
+        <IconFileTypePdf size={16} />
+        PDF (.pdf)
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        className="cursor-pointer"
+        inset={inMenu}
+        disabled={unavailable}
+        onSelect={() => runExport("PPTX", exportSlidesPptxAndDownload)}
+      >
+        <IconFileTypePpt size={16} />
+        PowerPoint (.pptx)
+      </DropdownMenuItem>
+    </>
+  );
+
+  // On a phone the formats are rows of the header's More menu: a flat
+  // labelled group rather than a submenu, which is fiddly to open by touch.
+  if (inMenu) {
+    return (
+      <>
+        {/* Hidden when it would open the menu or follow the primary's. */}
+        <DropdownMenuSeparator className="first:hidden [[role=separator]+&]:hidden" />
+        {/* A group named by its label, so a screen reader hears "Export"
+            with the rows rather than a bare "PDF (.pdf)". */}
+        <DropdownMenuGroup aria-labelledby={labelId}>
+          <DropdownMenuLabel inset id={labelId}>
+            Export
+          </DropdownMenuLabel>
+          {formats}
+        </DropdownMenuGroup>
+      </>
+    );
+  }
 
   return (
     <DropdownMenu>
@@ -80,7 +139,7 @@ export function SlidesExportButton({
               type="button"
               disabled={disabled || !store || exporting}
               aria-label="Export presentation"
-              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
+              className={`focus-ring inline-flex ${HEADER_CONTROL_SIZE} cursor-pointer items-center justify-center rounded-md border hover:bg-muted disabled:pointer-events-none disabled:opacity-50`}
             >
               {exporting ? (
                 <IconLoader2 size={16} className="animate-spin" />
@@ -92,24 +151,7 @@ export function SlidesExportButton({
         </TooltipTrigger>
         <TooltipContent>Export</TooltipContent>
       </Tooltip>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem
-          className="cursor-pointer"
-          disabled={exporting}
-          onSelect={() => runExport("PDF", exportSlidesPdfAndDownload)}
-        >
-          <IconFileTypePdf size={16} />
-          PDF (.pdf)
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          className="cursor-pointer"
-          disabled={exporting}
-          onSelect={() => runExport("PPTX", exportSlidesPptxAndDownload)}
-        >
-          <IconFileTypePpt size={16} />
-          PowerPoint (.pptx)
-        </DropdownMenuItem>
-      </DropdownMenuContent>
+      <DropdownMenuContent align="end">{formats}</DropdownMenuContent>
     </DropdownMenu>
   );
 }

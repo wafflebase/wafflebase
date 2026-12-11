@@ -19,6 +19,8 @@ import {
 } from "@/app/notes/notes-settings";
 import { shareTokenImageUploader } from "@/app/docs/image-insert";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { usePanelsDocked } from "@/lib/breakpoints";
+import { setPageTitle } from "@/lib/page-title";
 
 // The notes toolbar pulls the shared toolbar/dropdown primitives and ~20
 // tabler icons. Lazy-load it for the same reason `shared-document.tsx` does
@@ -60,14 +62,15 @@ export function SharedNotesLayout({
   const [keymap, setKeymap] = useState<NoteKeymap>(readKeymap);
   const [showAuthors, setShowAuthors] = useState<boolean>(readShowAuthors);
   const isMobile = useIsMobile();
+  const docked = usePanelsDocked();
 
   // Split is a fixed 50/50 pane layout (`packages/notes` `editor.ts`), so on a
-  // 375px phone it is two ~187px panes. The toolbar stops offering the mode
-  // below the breakpoint, so demote a stored `both` for the render only —
+  // 375px phone it is two ~187px panes, and at 640–767px ~200px. The toolbar
+  // stops offering the mode below `dock` (768px), so demote a stored `both` for the render only —
   // exactly as `notes-detail` does. Now that this route has a view menu the
   // demotion is reversible, which is what previously ruled it out here.
   const effectiveViewMode: NoteViewMode =
-    isMobile && viewMode === "both" ? "edit" : viewMode;
+    (isMobile || !docked) && viewMode === "both" ? "edit" : viewMode;
 
   // An anonymous visitor has no session, so the authenticated uploader's
   // `POST /images` is a 401 — and `fetchWithAuth` reads that 401 as an expired
@@ -104,9 +107,11 @@ export function SharedNotesLayout({
   }, [token, readOnly]);
 
   useEffect(() => {
-    document.title = resolved.title
-      ? `${resolved.title} — Wafflebase`
-      : "Wafflebase";
+    setPageTitle(
+      resolved.title
+        ? `${resolved.title} — Wafflebase`
+        : "Wafflebase",
+    );
   }, [resolved.title]);
 
   const handleModeChange = useCallback((next: NoteViewMode) => {
@@ -114,7 +119,7 @@ export function SharedNotesLayout({
   }, []);
 
   return (
-    <div className="flex h-screen w-full flex-col">
+    <div className="flex h-app w-full flex-col">
       <header className="flex h-14 shrink-0 items-center justify-between border-b px-4">
         <div className="flex items-center gap-2">
           <h1 className="text-base font-medium">{resolved.title}</h1>

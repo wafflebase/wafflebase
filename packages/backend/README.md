@@ -20,6 +20,15 @@ Create a `.env` file in this package:
 ```env
 FRONTEND_URL=http://localhost:5173
 DATABASE_URL=postgresql://wafflebase:wafflebase@localhost:5432/wafflebase
+CHAT_LISTEN_DATABASE_URL=               # Optional. The connection chat's
+                                        # LISTEN/NOTIFY listener uses; unset
+                                        # falls back to DATABASE_URL. Point it
+                                        # at Postgres directly when
+                                        # DATABASE_URL goes through a
+                                        # transaction-mode pooler (PgBouncer),
+                                        # which silently drops LISTEN — a
+                                        # probe on every connect logs a
+                                        # warning when it does not round-trip.
 JWT_SECRET=your_jwt_secret
 JWT_REFRESH_SECRET=your_refresh_secret   # Optional, defaults to JWT_SECRET
 JWT_ACCESS_EXPIRES_IN=1h                # Optional
@@ -60,6 +69,29 @@ GOOGLE_CALLBACK_URL=                     # GitHub button, e.g.
                                         # change nothing. A *partially*
                                         # configured install logs one warning
                                         # at boot naming what is missing.
+APPLE_SIGNIN_CLIENT_ID=                  # Optional. Set all five to offer
+APPLE_SIGNIN_TEAM_ID=                    # "Continue with Apple": the Services
+APPLE_SIGNIN_KEY_ID=                     # ID, the Apple team id, the Sign in
+APPLE_SIGNIN_PRIVATE_KEY=                # with Apple key's id and its .p8 PEM
+APPLE_SIGNIN_CALLBACK_URL=               # text (`\n` escapes are accepted),
+                                        # and the return URL registered on the
+                                        # Services ID, e.g.
+                                        #   https://api.example.com/auth/apple/callback
+                                        # It must be https (Apple requires it,
+                                        # and the flow's state cookie is
+                                        # SameSite=None, which needs Secure).
+                                        # Unset, /auth/apple answers 404 and
+                                        # GET /auth/providers reports
+                                        # `apple: false`; a partial or http
+                                        # setup logs one warning at boot.
+                                        # Each Apple sign-in keeps Apple's
+                                        # refresh token, encrypted under
+                                        # WAFFLEBASE_SECRETS_ENCRYPTION_KEY
+                                        # (or DATASOURCE_ENCRYPTION_KEY), so
+                                        # DELETE /users/me can revoke it at
+                                        # Apple as App Review requires. With
+                                        # neither key set nothing is kept and
+                                        # deletion cannot revoke.
 COOKIE_SECURE=                          # Optional. Whether session and login
                                         # cookies carry `Secure` (and so the
                                         # `__Host-` prefix). Unset — the normal
@@ -88,6 +120,46 @@ COOKIE_SECURE=                          # Optional. Whether session and login
                                         # `NODE_ENV=production` with a
                                         # non-loopback `http://` callback URL
                                         # logs a warning for that reason.
+WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN=      # Optional. The literal `false` —
+                                        # trimmed, case-insensitive — stops
+                                        # `POST /auth/desktop/session`
+                                        # accepting `http://tauri.localhost`,
+                                        # the origin the desktop app's webview
+                                        # has on Windows. Unlike
+                                        # `tauri://localhost`, that one is a
+                                        # name an ordinary browser can reach
+                                        # (Chrome and Firefox resolve
+                                        # `.localhost` to loopback, and
+                                        # `tauri.localhost` is also a real DNS
+                                        # name), so a local listener on port
+                                        # 80 — or a resolver that answers for
+                                        # it — can POST somebody else's login
+                                        # code with an `Origin` the allowlist
+                                        # trusts. Anything else, unset
+                                        # included, keeps it accepted, since
+                                        # dropping it costs the Windows app
+                                        # its in-webview sign-in. macOS and
+                                        # Linux are unaffected either way.
+WAFFLEBASE_MOBILE_SIGNIN=               # Optional. Only the literal `true` —
+                                        # trimmed, case-insensitive — turns on
+                                        # sign-in from the iOS app
+                                        # (`GET /auth/github?mode=mobile`);
+                                        # unset or anything else leaves it off.
+                                        # Its code returns on the `wafflebase`
+                                        # URL scheme, which any app on the
+                                        # device can claim, and such an app can
+                                        # start its own login and redeem the
+                                        # code with a forged `Origin` (client
+                                        # impersonation, RFC 8252 §8.6). The
+                                        # App Store app is out, but a
+                                        # deployment carries that risk only
+                                        # when its operator opts in for users
+                                        # who run it. Off, `GET /auth/providers`
+                                        # reports `mobile: { github: false }`,
+                                        # a mobile start answers 400, and
+                                        # `POST /auth/desktop/session` refuses
+                                        # mobile codes. Needs the CLI login's
+                                        # https gate as well.
 PORT=3000
 LOG_LEVEL=info                          # Optional, Pino level
 BACKEND_TRUST_PROXY=0                   # Optional, set to 1 behind a proxy
@@ -106,6 +178,36 @@ IMAGE_STORAGE_PREFIX=                   # Optional, the same for the image
                                         # per-workspace key prefix.
 DATASOURCE_ENCRYPTION_KEY=              # Required for datasource/lakehouse
                                         # credentials: 64 hex characters
+WAFFLEBASE_SECRETS_ENCRYPTION_KEY=      # Optional, 64 hex characters. Encrypts
+                                        # webhook signing secrets at rest.
+                                        # Unset falls back to
+                                        # DATASOURCE_ENCRYPTION_KEY; with
+                                        # neither, creating a webhook answers
+                                        # 503 and the boot log says why.
+                                        # Changing the key in effect after
+                                        # webhooks exist makes their secrets
+                                        # unreadable: delete and re-create them.
+WAFFLEBASE_WEBHOOKS_ENABLED=            # Optional. The literal `true` turns on
+                                        # workspace webhooks (emission, the
+                                        # delivery worker, the management
+                                        # routes). Anything else is off: no
+                                        # event rows, no outbound requests,
+                                        # and every webhook route but the list
+                                        # answers 404.
+WAFFLEBASE_WEBHOOK_ALLOWED_CIDRS=       # Optional, comma-separated exact CIDRs
+                                        # (`10.0.4.0/24,fd00::/8`) the SSRF
+                                        # guard lets through although they are
+                                        # private — an n8n on the same network.
+                                        # An entry that does not parse is
+                                        # dropped, never widened.
+WAFFLEBASE_WEBHOOK_ALLOW_HTTP=          # Optional. The literal `true` permits
+                                        # `http://` endpoints; anything else
+                                        # keeps https only.
+WAFFLEBASE_WEBHOOK_QUIET_MS=60000       # Optional. `document.content_updated`
+                                        # is sent once a document has been
+                                        # quiet this long…
+WAFFLEBASE_WEBHOOK_MAX_WAIT_MS=300000   # …or at most this long after the
+                                        # first edit of the window.
 LAKEHOUSE_ALLOWED_ENDPOINTS=            # Optional comma-separated exact HTTP(S)
                                         # origins for custom S3/Azure/GCS-interop
                                         # endpoints and Iceberg REST catalogs
@@ -164,6 +266,15 @@ WAFFLEBASE_TEMPLATE_REVIEWER_IDS=       # Optional, comma-separated user ids
                                         # not a positive integer is dropped,
                                         # so a typo cannot grant review
                                         # authority to user 0.
+WAFFLEBASE_MODERATOR_IDS=               # Comma-separated user ids who work
+                                        # the content report queue
+                                        # (/admin/reports) and get a bell +
+                                        # push per report. Unset falls back
+                                        # to the template reviewers; empty
+                                        # everywhere means nobody, and every
+                                        # report logs an error. App Store
+                                        # Guideline 1.2 expects reports acted
+                                        # on within 24 hours.
 WAFFLEBASE_KAFKA_ADDRESSES=             # Optional, comma-separated Kafka
                                         # broker addresses for the view-event
                                         # analytics producer. Unset disables
@@ -208,6 +319,54 @@ WAFFLEBASE_STARROCKS_DSN=               # Optional, StarRocks DSN
                                         # Unset disables the document
                                         # analytics dashboard (returns
                                         # `enabled: false`).
+WAFFLEBASE_DEMO_RESET_TARGETS=          # Optional, comma-separated
+                                        # `<shareToken>:<revisionId>` pairs
+                                        # for the homepage demo documents
+                                        # (tokens = the frontend's
+                                        # VITE_DEMO_*_SHARED_TOKEN values).
+                                        # Editor tokens are write
+                                        # credentials: set this from a
+                                        # secret, not a committed manifest.
+                                        # Once a day each is restored to that
+                                        # revision so visitor edits do not
+                                        # pile up. Unset arms no timer.
+                                        # Pinned by id, never by label:
+                                        # CreateRevision is not gated by the
+                                        # auth webhook, so any editor-link
+                                        # visitor can name a revision
+                                        # anything. A token with no
+                                        # `:<revisionId>` is not reset; at
+                                        # boot its newest revisions labelled
+                                        # WAFFLEBASE_DEMO_RESET_LABEL are
+                                        # logged with their ids, to pin one.
+WAFFLEBASE_DEMO_RESET_LABEL=demo-golden # Optional, the label that boot-time
+                                        # candidate listing filters on. Name
+                                        # it with the history panel's "Name
+                                        # current version".
+WAFFLEBASE_DEMO_RESET_HOUR_UTC=15       # Optional, 0..23. 15 = 00:00 KST.
+                                        # Anything else falls back to 15.
+WAFFLEBASE_DEMO_COPY_TOKENS=            # Optional, comma-separated share
+                                        # tokens that `POST /demo/copy` may
+                                        # copy ("Copy to my workspace" on the
+                                        # homepage demo), in addition to every
+                                        # WAFFLEBASE_DEMO_RESET_TARGETS token.
+                                        # Any other token answers 404, so a
+                                        # share link is not copyable unless
+                                        # listed here or reset daily.
+APNS_KEY_ID=                            # Optional. Set the first three to push
+APNS_TEAM_ID=                           # notifications to the iOS app over
+APNS_PRIVATE_KEY=                       # APNs (token auth): the key's id, the
+                                        # Apple team id, and the `.p8` file's
+                                        # PEM text (literal `\n`s are accepted
+                                        # for one-line env files). With any
+                                        # unset, nothing is pushed — the boot
+                                        # log says so once, as a warning when
+                                        # only some are set or the key does
+                                        # not parse — and the in-app bell is
+                                        # unaffected. Devices still register.
+APNS_TOPIC=                             # Optional, the iOS bundle ID pushes
+                                        # are addressed to. Default
+                                        # `io.wafflebase.app`.
 ```
 
 `GITHUB_CALLBACK_URL`'s scheme is read as the deployment's public scheme: it
@@ -353,6 +512,11 @@ docker compose up -d              # Start PostgreSQL + Yorkie
 # Run database migrations:
 pnpm backend migrate
 
+# Build the workspace packages the backend loads at runtime (Node resolves
+# them to their built dist, not to source; re-run after pulling changes to
+# packages/core or an engine, or `nest start` fails with "Cannot find module"):
+pnpm core build && pnpm --filter @wafflebase/docs build && pnpm sheets build && pnpm slides build && pnpm --filter @wafflebase/board build
+
 # Start dev server:
 pnpm dev                          # Starts frontend (:5173) + backend (:3000)
 
@@ -420,14 +584,27 @@ pnpm --filter @wafflebase/backend exec prisma migrate deploy
 
 | Method | Route | Auth | Description |
 |--------|-------|------|-------------|
-| `GET` | `/auth/github` | - | Initiate GitHub OAuth flow (mints the OAuth `state`; `?mode=cli` is gated on a confirmation click) |
+| `GET` | `/auth/github` | - | Initiate GitHub OAuth flow (mints the OAuth `state`; `?mode=cli`, `?mode=desktop` and `?mode=mobile` are gated on a confirmation click; `mobile` answers `400` unless `WAFFLEBASE_MOBILE_SIGNIN=true`, takes `nonce` and `challenge` but no `port`, `400`s without both, and `400`s a start whose `Sec-Fetch-Site` is not `none` or `same-origin` instead of showing it the page) |
 | `GET` | `/auth/github/callback` | - | OAuth callback; requires a matching `state`, sets access/refresh cookies, redirects to frontend |
 | `GET` | `/auth/google` | - | Initiate Google OAuth flow (browser only — no `?mode=cli`). `404` unless `GOOGLE_*` is configured |
 | `GET` | `/auth/google/callback` | - | OAuth callback; same browser `state` check as GitHub's, then session cookies |
-| `GET` | `/auth/providers` | - | `{ github, google }` — which sign-in buttons the login page should offer |
+| `GET` | `/auth/apple` | - | Initiate Sign in with Apple (`response_mode=form_post`; mints the `state`, a `nonce` derived from the same secret, and the `SameSite=None` Apple state cookie). `?mode=desktop` and `?mode=mobile` take the same parameters, consent page and gates as GitHub's; `?mode=cli` answers `400`. `404` unless `APPLE_SIGNIN_*` is configured with an https callback |
+| `POST` | `/auth/apple/callback` | - | Apple's `form_post` return: requires a `state` matching the Apple state cookie, redeems `code` with an ES256 client secret, verifies the ID token (Apple's keys, `iss`, `aud`, `exp`, `nonce`), resolves the user by Apple `sub` then verified email, then session cookies (browser) or a PKCE-bound code to the loopback port or `wafflebase://auth/callback` (native) |
+| `GET` | `/auth/providers` | - | `{ github, google, apple, desktop: { github, google, apple, windowsOrigin }, mobile: { github, apple } }` — which sign-in buttons the login page should offer, which the desktop and iOS apps can run (`mobile.*` is `false` unless `WAFFLEBASE_MOBILE_SIGNIN=true`), and whether the Windows app's handoff origin is still accepted |
+| `POST` | `/auth/desktop/session` | Desktop `Origin` | Form `code`, `verifier` from a `?mode=desktop` or `?mode=mobile` login (`mobile` only while `WAFFLEBASE_MOBILE_SIGNIN=true`) → session cookies + `303 FRONTEND_URL`; `403` from any origin but `tauri://localhost` and `http://tauri.localhost` (the latter droppable with `WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN=false`) |
 | `GET` | `/auth/me` | JWT | Get current authenticated user |
 | `POST` | `/auth/refresh` | Refresh cookie | Rotate access/refresh cookies |
 | `POST` | `/auth/logout` | - | Clear session cookies |
+
+### Account (`/users/me`)
+
+JWT only (an API key cannot reach these). A JWT whose user no longer exists
+is refused on every route, which is what ends a deleted account's sessions.
+
+| Method | Route | Auth | Description |
+|--------|-------|------|-------------|
+| `GET` | `/users/me/deletion` | JWT | `{ deleteWorkspaces, leaveWorkspaces, blockingWorkspaces }` (each `{ id, name, slug }`): what deleting the account would do right now |
+| `DELETE` | `/users/me` | JWT | Body `{ confirmation }` = the account's email (case-insensitive). Deletes the account → `204` with session cookies expired. `400` on a wrong confirmation; `409` with `blockingWorkspaces` while a workspace the user solely owns has other people in it. Workspaces with no other person are deleted with their documents; the rest are left as on a member removal. Documents, folders and chat messages they wrote stay unattributed; share links, template listings and data sources pass to the workspace's earliest remaining owner |
 
 ### Documents (`/documents`)
 
@@ -440,7 +617,19 @@ All document endpoints require JWT authentication.
 | `POST` | `/documents` | Create a new document (`{ title }`) |
 | `PATCH` | `/documents/:id` | Rename (any member) or move (`{ workspaceId }`, manager only) |
 | `POST` | `/documents/:id/copy` | Duplicate a document into the same workspace + folder as `<title> (copy)` (any member — copying never touches the source) |
-| `DELETE` | `/documents/:id` | Delete document (manager: workspace owner or author) |
+| `DELETE` | `/documents/:id` | Move to the trash (manager: workspace owner or author); `?permanent=true` deletes a trashed document for good, blob included (`404` while it is live) |
+| `POST` | `/documents/delete` | Bulk trash (`{ ids }`), or bulk permanent delete of trashed ids (`{ ids, permanent: true }`); manager of every id |
+| `POST` | `/documents/:id/restore` | Restore a trashed document (manager); `404` if it is not in the trash |
+| `GET` | `/workspaces/:wid/trash` | Trashed documents of a workspace, most recent first (member); rows carry `canManage` + `deletedAt` |
+
+**Trash.** Deleting a document moves it to the trash (`Document.deletedAt`)
+rather than destroying it, and a trashed document is invisible everywhere a live
+one is visible — every list, `GET /documents/:id`, share-link resolution, the
+Yorkie auth webhook (denied), templates, copy, file serving and all of
+`/api/v1` answer as if it did not exist (`404`). Share links and template
+listings survive and come back on restore; the blob is kept until the
+permanent delete. There is **no automatic purge** yet. Design:
+[`docs/design/document-trash.md`](../../docs/design/document-trash.md).
 
 ### Folders (`/workspaces/:workspaceId/folders`)
 
@@ -457,6 +646,22 @@ purely organizational — they do not affect document access.
 Documents gain folder support: `GET /workspaces/:wid/documents?folderId=` filters
 to a folder (omitted = workspace root); document create and `PATCH /documents/:id`
 accept `folderId` (`null` = move to root, manager-gated like the workspace move).
+
+### Demo copy (`/demo/copy`)
+
+"Copy to my workspace" on the homepage's live demo
+(design: [`docs/design/onboarding.md`](../../docs/design/onboarding.md)).
+
+| Method | Route | Auth | Description |
+|--------|-------|------|-------------|
+| `POST` | `/demo/copy` | JWT (member of the destination, throttled per user) | Copy a demo document (`{ token, workspaceId }`) to the workspace root |
+
+Only tokens in `WAFFLEBASE_DEMO_RESET_TARGETS` or `WAFFLEBASE_DEMO_COPY_TOKENS`
+are copyable; anything else is `404`, so copying stays a property of the
+homepage demos rather than of every share link. The source is read through the
+live-only share-link lookup, and the copy is the same cross-workspace
+`DocumentCopyService` path as `POST /templates/:id/use` (images re-hosted,
+named after the source).
 
 ### Templates (`/templates`)
 
@@ -557,49 +762,135 @@ teaching every deployment a new setting.
 
 #### Seeding the gallery
 
-Two operator commands fill a deployment's public gallery from the catalogue in
+Five operator commands fill a deployment's public gallery from the catalogue in
 `src/template/seed/catalog/` (everything there is authored for this repo and
 Apache-2.0 licensed; see that directory's `README.md` before adding to it).
 
 ```bash
 pnpm backend seed:templates:build --workspace <workspaceId> --author <userId>
+pnpm backend template:dump --out catalog.json
+pnpm frontend render:thumbnails catalog.json --out thumbs/
+pnpm backend sync:templates:build --author <userId> --thumbnails thumbs/ \
+  [--workspace <workspaceId>] [--event-timeout <seconds>] [slug...]
 pnpm backend register:templates:build --author <userId> [--frontend URL] [--reset]
 ```
 
-They run from `dist`, not through `tsx`: esbuild emits no
+**Two publishing commands until the Phase 2 renderers land.**
+`sync:templates` publishes slides and note seeds; sheet, doc and board seeds
+have no offline thumbnail yet, so sync skips them (its message says to use
+`register:templates`) and the Playwright `register:templates` publishes them
+through the real Share dialog instead — refusing slides and note, which are
+sync's. It needs Chromium
+(`pnpm --filter @wafflebase/frontend exec playwright install chromium`) and a
+running frontend and API. It approves in-process through
+`TemplateService.review()` by the id of the listing it just published (the
+review queue renders no listing id, so no UI row is ever matched). Without
+`--reset` an existing listing is not republished, but a card that drifted from
+the catalogue is updated and re-approved, and only while the listing is public
+and its reviewed content is still the current content; `--reset` unpublishes
+first. It is deleted, with the backend Playwright devDependency, once every type renders
+offline.
+
+The Nest commands run from `dist`, not through `tsx`: esbuild emits no
 `design:paramtypes`, so a Nest context booted under `tsx` resolves every
 injected dependency to `undefined`. The `:build` variants compile first.
+`template:dump` boots no Nest context and runs through `tsx`.
 
 **`seed:templates` only creates the documents** and writes their content
-through the same writers the v1 content endpoints use. It deliberately does
-*not* publish them. Registering happens through the product's own Share dialog,
-driven by `register:templates` with Playwright, because a template's thumbnail
-is captured by whichever editor is mounted at publish time — a headless publish
-has no editor and therefore no picture. That ordering is also the only one the
-review rules allow: `thumbnailId` is a `CARD_FIELD`, so attaching it after
-approval returns the listing to review, and attaching it while `pending` is
-refused outright.
+through the same writers the v1 content endpoints use. It does not publish
+them.
 
-`register:templates` mints the same session cookie the OAuth callback writes,
-publishes each document, sets its category and tags, submits it, then approves
-the queue at `/admin/templates`. It needs Chromium
-(`pnpm --filter @wafflebase/frontend exec playwright install chromium`) and a
-running frontend and API. It is **not** idempotent — a document that already
-has a listing is skipped, since the dialog shows the listing form rather than
-the publish block once one exists; `--reset` unpublishes first.
+**`template:dump` + `render:thumbnails` take the pictures offline.** The dump
+is the catalogue as JSON, each seed with a `contentHash`; the renderer paints
+each one in headless Chromium with the same model-driven function its editor
+registers as a thumbnail source, encodes it with `encodeThumbnail` (the
+1280 px WebP the Share dialog uploads), blocks every non-loopback request, and
+writes `<slug>.webp` plus a `manifest.json` carrying each file's sha256 and the
+`contentHash` it was rendered from. Slides and notes are covered; sheet, board
+and doc seeds are listed as `skipped` until their renderers land, and
+`sync:templates` leaves them unpublished rather than publish an icon-only card.
 
-**`register:templates` requires the webhook to be enforcing** — the same
+**`sync:templates` publishes, updates and approves**, in-process, through the
+guarded `TemplateService` methods only (`publish`, `update`, `submit`,
+`review`) — no HTTP route, no session cookie, no API key. The thumbnail goes
+into `publish()` itself, the one moment the review rules allow it:
+`thumbnailId` is a `CARD_FIELD`, so attaching it after approval returns the
+listing to review, and attaching it while `pending` is refused outright.
+
+It is idempotent and resumable. A `TemplateSeedRecord` per seed holds only
+what nothing else knows: the catalogue content it last wrote (`contentHash`)
+and the root that write must leave (`writtenHash`), the thumbnail bytes it
+uploaded as which image (`thumbnailHash`, `thumbnailId`), and the content
+watermark it attests to (`appliedAt`). Card drift is read from the listing's
+own columns, so an edit made in the Share dialog is seen. A re-run does only
+what changed:
+
+| Listing | What the run does |
+| --- | --- |
+| none (also after an unpublish: the leftover record is discarded) | upload thumbnail → `publish` (unlisted, licensed) → write the catalogue content → wait for its event → quiet `submit` → approve |
+| public + listed, nothing changed | nothing |
+| card drifted (listing columns vs the catalogue), or thumbnail bytes changed / replaced from the dialog | `update` (returns it to review; the preview link is kept) → approve. Identical thumbnail bytes are not re-uploaded; a tags-only change needs no review |
+| content changed, no record of a write of ours, or the document no longer holds what we wrote (edited by somebody else) | rewrite the document, wait for its `DocumentRootChanged` event to reach the listing, approve that watermark |
+| pending, nothing changed | approve (an interrupted run) |
+| rejected below the public tier | quiet `submit` → approve |
+| removed, or public + rejected | skipped and reported — moderation is never reversed, and the service cannot resubmit a public listing |
+| pending with a title, description, category or thumbnail it has not applied | skipped, naming which; decide it in `/admin/templates` first (a pending card is frozen). A tags-only drift is applied |
+
+Every approval attests only to content this command wrote and saw land. A write
+snapshots the listing's `contentChangedAt` first and waits, up to
+`--event-timeout` seconds (default 30), for it to strictly advance past that
+snapshot — a Yorkie-issued instant, never compared with this host's clock.
+**It fails closed:** with the Yorkie event webhook unregistered no event
+arrives, nothing is approved, and the seed fails with a message saying so; the
+next run rewrites and waits again. A write replaces the document's **whole
+root** — nothing that was there before survives — and records the hash of the
+root the catalogue defines (`writtenHash`); it refuses to push unless the
+document matches it. Because the first watermark advance is not necessarily
+ours, approval does not trust it: before approving the command reads the
+listing's watermark, re-reads the document, and refuses unless it still hashes
+to the catalogue's root — somebody else edited it. That refusal fails one run,
+not every run: a seed document belongs to the catalogue, so the next run sees
+that the document no longer holds what it wrote and rewrites it (the
+stranger's edit is replaced, never approved). Approval is by listing id, only
+for seeds with a record, and echoes that watermark, so an edit whose event
+lands afterwards makes `review()` refuse it — the check and the conditional
+write behind it both carry the watermark. An edit whose event has *not* landed
+when `review()` runs is approved against the older watermark and is public
+until that event arrives (then hidden and returned to review); copies made in
+that window are not recalled. Approval is also bound to the card the run
+checked: after `submit()` freezes it, the listing is re-read and approval is
+refused unless its title, description, category and thumbnail are still the
+catalogue's. Submissions are made without the reviewer notification, since the
+same run decides them; when anything after a quiet submit fails, the run sends
+that notification after all, so a `pending` listing is never left with nobody
+told. One run at a time: a
+`pg_try_advisory_lock` on a dedicated connection refuses a second run
+(`DATABASE_URL` must be a session-mode connection for that). A seed that fails
+does not stop the others; the run exits non-zero if any did.
+`test/template-sync.e2e-spec.ts` runs the command against the real
+`TemplateService` on Postgres (`RUN_DB_INTEGRATION_TESTS=true`), and
+`test/seed-content-attached.e2e-spec.ts` runs the content write and read-back
+against a real Yorkie server for every seed type
+(`RUN_YORKIE_INTEGRATION_TESTS=true`).
+
+**`sync:templates` requires the webhook to be enforcing** — the same
 `YORKIE_AUTH_WEBHOOK_ENFORCE=true` the server demands, because a public
-listing's preview token would otherwise also grant write access. `seed:templates`
-needs no such ordering: it writes content through `YorkieService`, which
-authenticates to the webhook as this backend
-(`src/yorkie/yorkie-service-token.ts`), so its writes survive enforcement. The
-same token is what keeps the v1 content endpoints and `DocumentCopyService`
-working with the webhook methods registered.
-
-Both commands also require `WAFFLEBASE_TEMPLATE_REVIEWER_IDS` to name the
-`--author`, who approves their own submissions — which is what a seed is, and
-why the command mints no authority of its own.
+listing's preview token would otherwise also grant write access — and
+`WAFFLEBASE_TEMPLATE_REVIEWER_IDS` to name the `--author`, who approves their
+own submissions. The reviewer guard sits on the HTTP route, so the
+`TemplateSync` class re-checks the allowlist and the enforcement setting itself
+— at construction and before every seed — rather than leaving it to the CLI
+that happens to call it; it mints no authority of its own. Before touching a
+seed it also requires the `--author` to manage its document (workspace owner
+or document author), since the content write goes through the backend's own
+Yorkie identity ahead of any `TemplateService` method that would check it.
+`--workspace` is an optional consistency check on where `seed:templates` put
+the documents (an empty value is refused); `--event-timeout` is capped at
+3600 seconds. `seed:templates` needs no such
+ordering: it writes content through `YorkieService`, which authenticates to the
+webhook as this backend (`src/yorkie/yorkie-service-token.ts`), so its writes
+survive enforcement. The same token is what keeps the v1 content endpoints and
+`DocumentCopyService` working with the webhook methods registered.
 
 #### Reports
 
@@ -655,15 +946,29 @@ manager-gated (workspace owner or document author); it queries the
 StarRocks warehouse and returns `enabled: false` with empty metrics when
 `WAFFLEBASE_STARROCKS_DSN` is unset.
 
-`GET /workspaces/:workspaceId/analytics` is workspace-member-gated and
-aggregates views across the workspace's documents (totals + per-document
-ranking), reusing the same StarRocks warehouse.
+`GET /workspaces/:workspaceId/analytics` (the Overview tab) is
+workspace-member-gated and aggregates views across the workspace's documents
+(totals + per-document ranking), reusing the same StarRocks warehouse.
 
 | Method | Route | Auth | Description |
 |--------|-------|------|-------------|
 | `POST` | `/internal/analytics/view-events` | Optional JWT (share token) | Ingest a batch of client view events (`{ shareToken, events }`) |
 | `GET` | `/documents/:id/analytics` | JWT (manager) | Get document view analytics (`?from=&to=`, defaults to last 30 days) |
-| `GET` | `/workspaces/:wid/analytics` | JWT (member) | Workspace-aggregate analytics: totals + per-document ranking (`?from=&to=`) |
+| `GET` | `/workspaces/:wid/analytics` | JWT (member) | Workspace-aggregate analytics: totals, members vs share links, audience, by type, per-document ranking (`?from=&to=`) |
+| `POST` | `/internal/analytics/member-view-events` | JWT | Ingest a signed-in member's editor view events (`{ documentId, events }`); stored under a keyed pseudonym, dropped when the member opted out |
+| `GET` / `PUT` | `/analytics/record-views` | JWT | Read / set the caller's "Record my document views" setting (`{ recordViews }`) |
+| `GET` | `/workspaces/:wid/analytics/realtime` | JWT (member) | Who is in which document now, edited in the last 30 min, live share viewers (Postgres; no warehouse needed — only `shareViewersNow` reads the warehouse, and is `null` without one or when it does not answer within ~2.5 s) |
+| `GET` | `/workspaces/:wid/analytics/content` | JWT (member) | Document counts, by type, created/edited in range, stale, most discussed in chat (`?from=&to=`) |
+| `GET` | `/workspaces/:wid/analytics/sharing` | JWT (owner) | Live share links: totals, by role, never/soon expiring, newest 100 |
+
+Member view pseudonyms are keyed by `ANALYTICS_PSEUDONYM_KEY`, falling back to
+`JWT_SECRET`; with neither, or a key under 32 characters, member views are
+not recorded. Rotating the key
+counts every member as a new unique viewer from then on. Every workspace
+analytics route — Overview (`/workspaces/:wid/analytics`) included — answers
+404, not 403, to a non-member, and Sharing answers the same 404 to a member
+who is not the owner. See
+[workspace-analytics-tabs.md](../../docs/design/workspace-analytics-tabs.md).
 
 #### Local smoke test
 
@@ -730,6 +1035,216 @@ same replica) merged with a 60-second database re-check, which is what makes
 the stream correct across multiple replicas without Redis or Kafka. No
 environment variable configures any of this.
 
+### Push devices (`/push/devices`)
+
+Every new notification row is also pushed to the recipient's iOS devices
+through APNs, when `APNS_*` is configured (see the environment variables).
+Both routes need the session cookie (an API key has no device) and are
+throttled to 30 per minute per user.
+
+| Method | Route | Description |
+|--------|-------|-------------|
+| `POST` | `/push/devices` | `{ token, platform: "ios", environment: "sandbox" \| "production" }` → 204. Idempotent upsert on the token; a token another account registered moves to the caller. The oldest devices beyond 10 per user are dropped |
+| `DELETE` | `/push/devices/:token` | → 204. Removes the caller's own device; anybody else's token, or an unknown one, is a no-op |
+
+`token` is the APNs device token in lowercase hex. The iOS app hands it to
+the page as `window.__WAFFLEBASE_APNS__` plus a `wafflebase:apns-token`
+event; the frontend registers it while signed in and unregisters it on
+sign-out (`src/lib/apns-token.ts` in the frontend).
+
+The push is fanned out from `NotificationService`'s insert, after the rows
+are written and only for the rows actually written (a deduplicated repeat
+pushes nothing), and is never awaited by the request that created it: a push
+failure is logged and dropped, never a failed notification. The title is the
+sentence the bell shows, the body is the row's preview, and `path` is the
+route the bell row opens: `src/push/push-message.ts` calls the bell's own
+`notificationSentence` / `notificationHref` from
+`@wafflebase/core/notification`. Pushes about one document stack together
+(`thread-id`), and a template's or webhook's newer state replaces the older
+push (`apns-collapse-id`). A device APNs reports gone — 410, `Unregistered`
+or `BadDeviceToken` — is deleted; a 410 spares a device registered again
+after the token died.
+
+### Chat (`/workspaces/:workspaceId/chat`)
+
+Workspace chat: public and private channels, DMs of 2–8 people, threads,
+edit and soft delete, and a per-member read position that drives unread
+counts (design: [`docs/design/chat.md`](../../docs/design/chat.md)). All
+routes require JWT authentication; `:workspaceId` accepts the workspace id
+or its slug. A channel the caller cannot read — another workspace's, a private
+one they are not in, any channel once they leave the workspace — answers
+`404`, the same as an unknown id.
+
+| Method | Route | Description |
+|--------|-------|-------------|
+| `GET` | `/workspaces/:wid/chat/channels` | Channels the caller can see, with `unreadCount` / `mentionCount` |
+| `POST` | `/workspaces/:wid/chat/channels` | Create a public/private channel (`{ kind, name, topic? }`), or find-or-create a DM (`{ kind: 'dm', userIds }`) |
+| `PATCH` | `/workspaces/:wid/chat/channels/:cid` | Rename, topic, archive/unarchive — channel creator or workspace owner; never a DM |
+| `GET` | `/workspaces/:wid/chat/channels/:cid/members` | Who is in a public or private channel, each row with the caller's `canRemove` |
+| `POST` | `/workspaces/:wid/chat/channels/:cid/members` | No `userIds`: join a public channel. With `userIds`: invite |
+| `DELETE` | `/workspaces/:wid/chat/channels/:cid/members/me` | Leave (not a DM, not the default channel) |
+| `DELETE` | `/workspaces/:wid/chat/channels/:cid/members/:userId` | Remove someone else — the channel's creator or a workspace owner (an owner only by an owner); not a DM or the default channel |
+| `GET` | `/workspaces/:wid/chat/channels/:cid/messages` | 50 per page, ascending `seq`: `?before=` / `?after=<seq>`, `?thread=<rootId>` |
+| `POST` | `/workspaces/:wid/chat/channels/:cid/messages` | `{ body, threadRootId?, alsoInChannel?, clientId? }`; 30 per 10 s per user. A repeated `clientId` returns the first message; a reply to a deleted root is `409` |
+| `GET` | `/workspaces/:wid/chat/documents/:documentId/channels` | Channels the caller is in where the document was most recently shared (≤20), for the editor chat panel |
+| `GET` | `/workspaces/:wid/chat/channels/:cid/files` | Documents linked in the channel, newest share first, one row per document (`?limit=` 1–100, `?before=<cursor>`); 120 per minute per user, as is the shared-in read |
+| `POST` | `/workspaces/:wid/chat/channels/:cid/read` | `{ seq }` — never moves backwards, capped at the channel's last `seq` |
+| `POST` | `/workspaces/:wid/chat/channels/:cid/unread` | `{ seq }` — Mark unread: read position to `seq - 1`, backwards too; returns the channel summary |
+| `GET` | `/workspaces/:wid/chat/messages/:mid` | One message (a bell deep link learns whether it is a thread reply) |
+| `PATCH` | `/workspaces/:wid/chat/messages/:mid` | Edit one's own message (`{ body }`) |
+| `DELETE` | `/workspaces/:wid/chat/messages/:mid` | Soft-delete one's own message, or (a workspace owner) anyone's in a channel the owner can read: the row and its `seq` stay, the body is cleared |
+| `GET` | `/workspaces/:wid/chat/search` | `?q=` (2+ characters): live messages in the caller's member channels, newest first, as `{ results: [{ messageId, channelId, seq, threadRootId, author, createdAt, snippet }], cursor }` (`?limit=` 1–50, `?before=<cursor>`); 120 per minute per user. `pg_trgm` index (migration `20261204000000_chat_message_search`) |
+| `GET` | `/workspaces/:wid/chat/channels/:cid/context` | A two-way window around `?message=<id>`, `?around=<seq>` or `?at=<date>` (`?thread=`, `?limit=` 1–100) so a message link or **Jump to…** reaches its target without marking anything read ([`chat-message-links.md`](../../docs/design/chat-message-links.md)) |
+| `GET` | `/workspaces/:wid/chat/messages/:mid/reactions` | Reactions on a message, counted per emoji ([`chat-reactions.md`](../../docs/design/chat-reactions.md)) |
+| `GET` | `/workspaces/:wid/chat/messages/:mid/reactions/:code` | Who reacted with one emoji |
+| `PUT` / `DELETE` | `/workspaces/:wid/chat/messages/:mid/reactions/:code` | Add or remove the caller's reaction; idempotent, throttled |
+| `GET` | `/chat/emoji/recent` | The caller's recently used emoji for the picker |
+| `POST` | `/workspaces/:wid/chat/channels/:cid/typing` | Relay a typing signal to the channel's connected members; stored nowhere ([`chat-presence.md`](../../docs/design/chat-presence.md)) |
+| `GET` | `/workspaces/:wid/chat/presence` | Active/away state of the workspace's members |
+| `PUT` | `/chat/presence` | Heartbeat for this connection's `ChatPresence` row: `{ connectionId, state, documentId? }`, the document the tab shows |
+| `GET` / `PUT` | `/chat/presence/away` | Read or set **Set yourself away** |
+| `GET` / `PUT` | `/chat/presence/show-document` | Read or set **Show which document I'm in** (`{ show }`) |
+| `GET` | `/workspaces/:wid/chat/presence/:userId/location` | Where a member is: `{ location: { kind: 'document', id, type, title } \| { kind: 'restricted' } \| { kind: 'none' } \| null }`; a title only for a live document of `:wid` ([`chat-presence.md`](../../docs/design/chat-presence.md#where-a-person-is)) |
+| `GET` | `/chat/stream` | Per-user SSE across every workspace: `ready`, `message`, `update`, `channel`, `reaction`, `typing`, `presence`, `location`, `ping` |
+
+A post allocates the channel's next `seq` under its row lock inside the
+insert transaction, so a channel's order is total and gap-free, and
+`?after=<seq>` is the catch-up cursor. An archived channel is read-only:
+posting, editing and deleting answer `409`. Mention tokens
+(`@[username](userId)`) are rewritten to the target's real username on post
+and edit, and a token naming somebody outside the workspace is flattened to
+plain `@name`. Mentions and thread replies reach the bell through the
+`Notification` table (`chat_mention`, `chat_thread_reply`), each recipient
+checked against their own access to the channel; a message in a DM raises
+one folded `chat_dm` row per DM per recipient, read once they have read
+that far.
+
+A message body's links to this deployment's documents become
+`ChatDocumentRef` rows, each stored only for a live document in the
+channel's own workspace, and come back on the message as `refs` (title and
+type read at read time). An edit replaces them and a delete clears them.
+
+The stream carries ids only. `ready` opens every (re)connect and is the
+client's cue to re-read unread counts and catch the open channel up;
+`message` is `{ workspaceId, channelId, seq, threadRootId, authorId }`;
+`update` (an edit or delete) is `{ workspaceId, channelId, messageId,
+threadRootId }` and the client refetches that message; `channel` (a rename,
+topic, archive or unarchive) is `{ workspaceId, channelId }` and the client
+refetches its channel list; `reaction`, `typing` and `presence` carry ids
+and state for those features; `ping` is a 25 s keep-alive. A public channel's
+events go to every connected member of its workspace — any of them may read
+it — and a private channel's or DM's to its members. Delivery across replicas is Postgres `LISTEN/NOTIFY` on the
+`chat` channel (`ChatBus`), fanned out per replica by `ChatHub` to the
+connected members of the channel from a member cache that a membership event
+evicts, that expires after 60 s in case that event was lost, and that a
+listener reconnect clears. A reconnect also sends `ready` down every open
+stream, since whatever was NOTIFYed during the outage never arrived. On
+`ready` the client re-reads the open channel's whole loaded range (so it
+picks up missed edits and deletes, not only appends) and invalidates its
+threads and other cached channels. A missed event costs latency, never
+messages. The listener's connect and `LISTEN` are bounded at 10 s, so a
+database that accepts TCP and then stalls reaches the retry path instead of
+holding boot open.
+
+### Bots (`/workspaces/:workspaceId/bots`)
+
+Chat **bot members** that a member's own host answers for (design:
+[`docs/design/agent-runner.md`](../../docs/design/agent-runner.md); user
+guide: `packages/documentation/developers/bots.md`). JWT authentication
+except `/auth/pair`.
+
+| Method | Route | Description |
+|--------|-------|-------------|
+| `GET` | `/workspaces/:wid/bots` | The workspace's bots, owners and connected hosts |
+| `POST` | `/workspaces/:wid/bots` | Create a bot |
+| `DELETE` | `/workspaces/:wid/bots/:botId` | Delete a bot and revoke its keys — its creator or a workspace owner |
+| `DELETE` | `/workspaces/:wid/bots/:botId/hosts/:apiKeyId` | Disconnect one host |
+| `POST` | `/workspaces/:wid/bots/:botId/pairing-codes` | A one-time pairing code, valid 10 minutes |
+| `POST` | `/auth/pair` | Exchange a pairing code for the bot's key (unauthenticated; 10 per minute) |
+
+A host then works the bot's tasks over
+`/api/v1/workspaces/:wid/agent/tasks` (`next?wait=0..240`, `:taskId/thread`,
+`:taskId/reply`, `:taskId/complete`) with a key whose only scope is `agent`;
+that key gets `403` on every other route.
+
+### Reports and blocks
+
+Users report chat messages and document comments, and block other users
+(`docs/design/report-and-block.md`, App Store Guideline 1.2).
+
+| Route | Who |
+| --- | --- |
+| `POST /workspaces/:workspaceId/reports` | Anyone who can read the message (chat) or is a member (comment) |
+| `POST /documents/:documentId/reports` | A member of the document's workspace, or a signed-in reader with `shareToken` for a live share link to it (comments) |
+| `GET /documents/:documentId/reports/mine` | Any signed-in user; only the comments they reported there, to hide them |
+| `GET /admin/reports?status=open` | `WAFFLEBASE_MODERATOR_IDS` |
+| `POST /admin/reports/:id` `{ outcome, note?, removeContent? }` | `WAFFLEBASE_MODERATOR_IDS` |
+| `GET /users/me/blocks`, `PUT`/`DELETE /users/me/blocks/:userId` | The caller |
+
+A report notifies the workspace owners who can read the content and every
+moderator, and logs a `warn` line. A deployment with no moderator logs an
+`error` per report instead. A workspace owner can delete any message in a
+channel they can read; that closes the open reports about it.
+
+### Webhooks (`/workspaces/:workspaceId/webhooks`)
+
+Outbound, owner-managed webhooks: Wafflebase POSTs a thin, signed
+[Standard Webhooks](https://www.standardwebhooks.com/) event when something
+happens in the workspace (design:
+[`docs/design/webhooks.md`](../../docs/design/webhooks.md)). All routes are
+**JWT only** — a leaked `write`-scoped API key must not be able to register an
+exfiltration endpoint — and every route except the list is **owner only**.
+Another workspace's webhook or delivery id answers `404`.
+
+| Method | Route | Description |
+|--------|-------|-------------|
+| `GET` | `/workspaces/:wid/webhooks` | `{ enabled, canManage, webhooks }`; members get host-only rows (no `url`) |
+| `POST` | `/workspaces/:wid/webhooks` | Create (`{ name, url, events, documentTypes, folderIds }`, empty list = all) → `{ webhook, test }` |
+| `GET` | `/workspaces/:wid/webhooks/:id` | Detail |
+| `PATCH` | `/workspaces/:wid/webhooks/:id` | Partial update → `{ webhook, test }`; `test` only when the URL changed |
+| `DELETE` | `/workspaces/:wid/webhooks/:id` | Delete, deliveries included (`204`) |
+| `POST` | `/workspaces/:wid/webhooks/:id/test` | Send a signed `webhook.test` now |
+| `POST` | `/workspaces/:wid/webhooks/:id/reveal-secret` | `{ secret, previousSecret, previousExpiresAt }` |
+| `POST` | `/workspaces/:wid/webhooks/:id/rotate-secret` | `{ overlapHours? }` (1–168, default 24); `409 rotation_in_progress` during an overlap |
+| `POST` | `/workspaces/:wid/webhooks/:id/enable` | `{ recoverSince? }` re-queues failed deliveries created since then; the caller becomes `createdBy` |
+| `POST` | `/workspaces/:wid/webhooks/:id/disable` | Turn off (`manual`); queued deliveries are marked failed |
+| `GET` | `/workspaces/:wid/webhooks/:id/deliveries` | Delivery log, newest first (`?status=failed&before=&beforeId=&limit=`) |
+| `GET` | `/workspaces/:wid/webhooks/:id/deliveries/:deliveryId` | One delivery with payload and response excerpt |
+| `POST` | `/workspaces/:wid/webhooks/:id/deliveries/:deliveryId/redeliver` | Pull the next attempt to now, same `webhook-id` |
+| `GET` | `/workspaces/:wid/members/:userId/removal-impact` | `{ privateChannelsDeleted, webhooksDisabled }` for the removal confirm (owner, or the member themself) |
+
+Refusals carry a `code`: a URL the SSRF guard refuses is a `400` with
+`{ code, message, address? }` (`private_address`, `scheme_not_allowed`,
+`dns_failed`, …); the eleventh webhook is `409 limit_reached`; a redeliver on a
+disabled webhook is `409 webhook_disabled`; a create without an encryption key
+is `503 secrets_key_missing`.
+
+**Delivery.** Events are written to `WebhookDelivery` inside the domain
+write's transaction (a transactional outbox), and `pg_notify('webhook', …)`
+wakes `WebhookDeliveryWorker` on every replica on commit, with a 5 s poll as
+the fallback. Claims use `FOR UPDATE SKIP LOCKED` under one advisory lock, so
+two replicas never send the same row and an endpoint never has more than two
+requests open; rows are picked per webhook, so one webhook's backlog never
+holds up another's. Sends go through `common/safe-outbound.ts`, which re-resolves
+the host, connects only to the address it checked, refuses redirects, and
+caps the response. Retries: immediately, 5 s, 5 m, 30 m, 2 h, 5 h, 10 h,
+10 h (±10 %), then `failed`; a `410` turns the webhook off at once; a `429`
+honours `Retry-After` up to an hour. A webhook failing for three days is
+turned off, with a `webhook_failing` notification to every owner after two
+days (always at least a day before the disable) and `webhook_disabled` when it
+happens; a failure more than a day after the previous attempt starts a new
+streak. Any disable fails the webhook's queued rows and records the oldest
+as `recoverFrom`, the default re-enable recovery point. Delivery rows are kept 30 days. The per-webhook cap is 1,000
+deliveries an hour; rows over it wait and the overflow is logged.
+
+**`document.content_updated`** comes from the Yorkie `DocumentRootChanged`
+webhook, which only upserts a `WebhookContentPending` row and returns. The
+worker flushes a row once the document has been quiet for
+`WAFFLEBASE_WEBHOOK_QUIET_MS`, or `WAFFLEBASE_WEBHOOK_MAX_WAIT_MS` after the
+window opened. `/api/v1` content writes record their API key on that row
+(`data.api_writers`), so an agent can recognize its own writes. The event has
+no actor and is lost if Yorkie's event is.
+
 ### API Keys (`/workspaces/:workspaceId/api-keys`)
 
 All API key endpoints require JWT authentication.
@@ -776,7 +1291,8 @@ unaffected; their authority is workspace membership and document ownership.
 | `GET` | `/api/v1/workspaces/:wid/documents/:did` | Get document metadata |
 | `PATCH` | `/api/v1/workspaces/:wid/documents/:did` | Update document (`{ title }`) or file it (`{ folderId }`, `null` = root) |
 | `POST` | `/api/v1/workspaces/:wid/documents/:did/copy` | Duplicate as `<title> (copy)` |
-| `DELETE` | `/api/v1/workspaces/:wid/documents/:did` | Delete document |
+| `DELETE` | `/api/v1/workspaces/:wid/documents/:did` | Move to the trash; `?permanent=true` deletes a trashed document for good |
+| `POST` | `/api/v1/workspaces/:wid/documents/:did/restore` | Restore a trashed document |
 
 `PATCH` reads `title` and `folderId` independently — omitting `folderId` leaves
 the document where it is, and `null` returns it to the workspace root. A rename
@@ -817,7 +1333,7 @@ if the row fails) and derives `type` from the stored extension — `.pdf` →
 `pdf`, `png|jpg|jpeg|gif|webp` → `image`, everything else → `file`. Nothing is
 parsed: an uploaded `.xlsx` is stored as bytes. Download reuses
 `fileResponseHeaders()`, so the derived-`Content-Type` rule is shared with
-`GET /documents/:id/file`. Caps are unchanged (50 MB; 25 MB for images).
+`GET /documents/:id/file`. Caps: 100 MB; 25 MB for images.
 
 `title` defaults to the whole filename, **extension included** — a blob
 document is the file, and the title is the only copy of an extension that
@@ -894,6 +1410,27 @@ pivot-output tab or a `datasource`/`lakehouse` tab return `400`.
 
 See [`docs/design/rest-api.md`](../../docs/design/rest-api.md) §5.4.
 
+#### Board
+
+| Method | Route | Description |
+|--------|-------|-------------|
+| `GET` | `.../documents/:did/board/elements` | Compact element list: `id`, `kind` (sticky / section / shape / freeform / text / connector / image / group / …), plain `text`, `color`, `frame`, innermost `section`, `stamps`, ended-vote `votes`, `author` (not on an anonymous board) |
+| `POST` | `.../documents/:did/board/stickies` | Add stickies: `[{ text, color?, x?, y? }]`, or `{ texts, color?, near?, columns? }` laid out as a grid in free space → `{ ids }` |
+| `POST` | `.../documents/:did/board/sections` | Add a section: `{ title, elementIds?, layout?: 'grid', at?, columns?, frame?, color? }` — wraps the elements, grids then wraps them, or fills `frame` → `{ id, frame, members, moved }` |
+| `PATCH` | `.../documents/:did/board/elements` | Batch move / resize `[{ id, x, y, w?, h? }]`; a moved section carries its members, glued connectors follow → `{ moved, carried }` |
+| `POST` | `.../documents/:did/board/text` | Add a text box `{ text, x?, y?, w?, fontSize?, bold?, near?, side? }` → `{ id, frame }` |
+
+What an agent clusters a brainstorm with, through the CLI's `board elements`
+/ `add-stickies` / `add-section` / `move` / `add-text`. Elements are built by
+`@wafflebase/board`'s own factories (its `node` entry, which is why the image
+builds `packages/board`), so they are the elements the canvas makes, and each
+request is one `doc.update` of granular writes rather than a whole-board
+replace. A non-board document is a `400`; an unknown element id a `404`; a
+locked section, or anything in one, a `409` on move. A board past 50,000
+top-level elements, or with sections stacked so deep over its elements that
+membership would cost more than 2,000,000 checks, is a `400`. See
+[`docs/design/rest-api.md`](../../docs/design/rest-api.md) §5.10.
+
 ## Auth Flow
 
 ```
@@ -902,7 +1439,8 @@ See [`docs/design/rest-api.md`](../../docs/design/rest-api.md) §5.4.
    a double-submit pair for the browser (secret in the
    `__Host-wafflebase_oauth_state` cookie, its SHA-256 sent as
    `web.<hash>`), or
-   a CliAuthStore token for `?mode=cli`, paired with a secret in the
+   a CliAuthStore token for `?mode=cli` (or `?mode=desktop`, `?mode=mobile`), paired
+   with a secret in the
    `__Host-wafflebase_cli_state` cookie so the CLI state is bound to
    this browser too
 3. Passport redirects to GitHub OAuth consent screen, carrying `state`
@@ -911,7 +1449,8 @@ See [`docs/design/rest-api.md`](../../docs/design/rest-api.md) §5.4.
 6. The callback requires `state`: the browser's must match its cookie
    (cleared on use), a CLI token must match its own
    `__Host-wafflebase_cli_state` cookie before it is consumed and
-   redirected to the loopback port. A stateless or mismatched callback
+   redirected to the loopback port (`cli`, `desktop`) or to
+   `wafflebase://auth/callback` (`mobile`). A stateless or mismatched callback
    issues no session and returns the browser to
    FRONTEND_URL/login?error=oauth_state
 7. AuthService signs access and refresh JWTs with { sub, username, email, photo }
@@ -927,6 +1466,25 @@ answers it with a confirmation page first; only the click through it
 (which carries the `__Host-wafflebase_cli_confirm` cookie secret back as
 `?confirm=`) reaches the guard. Design:
 [`docs/design/backend.md`](../../docs/design/backend.md).
+
+The desktop app's sign-in (`?mode=desktop`) is the same loopback flow with
+the page worded for the app; the code it ends in redeems only at
+`POST /auth/desktop/session`, which the app's bundled handoff page posts from
+its webview to get the session cookies there. Design:
+[`docs/design/desktop-app.md`](../../docs/design/desktop-app.md) §3.
+
+The iOS app's sign-in (`?mode=mobile&nonce=…&challenge=…`, no port) is off
+unless the deployment sets `WAFFLEBASE_MOBILE_SIGNIN=true`. Once on, it is the
+desktop flow with one difference: the callback redirects to the app's URL
+scheme, `wafflebase://auth/callback?code=…&state=<nonce>` (or `?error=…`),
+instead of a loopback port. Any app can register that scheme (RFC 8252 §7.1),
+so the start is refused without both the nonce and the PKCE challenge; an
+intercepted code is useless without the verifier only the app holds. Its
+code redeems at `POST /auth/desktop/session` like a desktop one — the iOS
+webview's origin is `tauri://localhost` too — and is refused at
+`POST /auth/cli/exchange`. A start the browser reports as anything but `none`
+(the app opening it) or `same-origin` (the consent page's Continue click) is
+refused, so a sibling subdomain cannot start one either.
 
 ## Database Schema
 
@@ -960,6 +1518,7 @@ blob with none (see
 | `authorID` | Int? | FK to User |
 | `workspaceId` | String | FK to Workspace (CASCADE) |
 | `folderId` | String? | FK to Folder (`SetNull`); null = workspace root |
+| `deletedAt` | DateTime? | Null while live; set when moved to the trash. `@@index([workspaceId, deletedAt])` |
 | `createdAt` | DateTime | Auto-set |
 | `updatedAt` | DateTime | Last-modified ordering, fed by the Yorkie event webhook |
 
@@ -984,7 +1543,7 @@ blob with none (see
 | Column | Type | Notes |
 |--------|------|-------|
 | `id` | String (PK) | UUID |
-| `type` | String | `comment_mention` / `comment_reply` / `thread_resolved` / `workspace_member_joined` / `template_approved` / `template_rejected` / `template_removed` / `template_needs_review` / `template_review_queued` |
+| `type` | String | `comment_mention` / `comment_reply` / `thread_resolved` / `workspace_member_joined` / `template_approved` / `template_rejected` / `template_removed` / `template_needs_review` / `template_review_queued` / `chat_mention` / `chat_thread_reply` / `chat_dm` (channel id in `threadId`, message id in `commentId`) / `webhook_failing` / `webhook_disabled` (webhook id in `threadId`, no `documentId`) |
 | `recipientId` | Int | FK to User (`Cascade`) |
 | `actorId` | Int? | FK to User (`SetNull`) — the notification outlives a deleted actor |
 | `workspaceId` | String | FK to Workspace (`Cascade`) |
@@ -1014,6 +1573,57 @@ blob with none (see
 | `originId` | String? | The publisher's original, once `documentId` points at the frozen copy a public listing is promoted to |
 | `publishedAt` / `createdAt` / `updatedAt` | DateTime | `@@index([visibility, status, useCount])` covers the public browse query; `@@index([workspaceId, visibility])` the workspace one |
 
+**ChatChannel** — a public or private channel, or a DM
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | String (PK) | UUID |
+| `workspaceId` | String | FK to Workspace (`Cascade`) — a workspace takes its whole chat with it |
+| `kind` | String | `public` / `private` / `dm` |
+| `name` | String? | Null for a DM, which is labelled by its members. `@@unique([workspaceId, name])` |
+| `topic` | String? | |
+| `createdBy` | Int? | Creator; with workspace owners, the only one who may rename or archive |
+| `archivedAt` | DateTime? | Set = read-only |
+| `lastSeq` | BigInt | Last allocated message `seq`, bumped under the row lock |
+| `dmKey` | String? | Unique; DM only, `<workspaceId>:<sorted member ids>`, so concurrent opens land in one channel |
+| `defaultKey` | String? | Unique; the workspace id on its default channel (#general), null elsewhere. Created with the workspace, joined on invite accept, cannot be left or archived |
+| `lastMessageAt` | DateTime? | Recency ordering (the DM list sorts by it) |
+| `createdAt` | DateTime | Auto-set |
+
+**ChatChannelMember** — one user's membership and read position
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `channelId` / `userId` | | Composite PK; both FKs `Cascade`. Removing a workspace member drops their rows in the same transaction |
+| `lastReadSeq` | BigInt | Unread = top-level messages above it. Starts at the channel tail on join or invite |
+| `joinedAt` | DateTime | Auto-set |
+
+**ChatMessage** — a message or thread reply
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | String (PK) | UUID |
+| `channelId` | String | FK to ChatChannel (`Cascade`) |
+| `seq` | BigInt | Per-channel monotonic; `@@unique([channelId, seq])`. The pagination and catch-up cursor |
+| `authorId` | Int? | FK to User (`SetNull`) — a message survives its author |
+| `apiKeyId` | String? | Reserved for posts made with an API key (P3) |
+| `clientId` | String? | The poster's own id for a send; `@@unique([channelId, authorId, clientId])` makes a retry return the first copy |
+| `body` | String | Plain text, mentions as canonical `@[username](userId)`. Cleared on soft delete |
+| `threadRootId` | String? | Null = top-level |
+| `alsoInChannel` | Boolean | A reply also shown in the channel flow |
+| `replyCount` / `lastReplyAt` | | Thread summary on the root |
+| `editedAt` / `deletedAt` | DateTime? | Soft delete keeps the row so `seq` stays gap-free and a root keeps its replies |
+| `createdAt` | DateTime | Auto-set |
+
+**ChatDocumentRef** — a document a message links to
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `messageId` / `documentId` | | Composite PK; both FKs `Cascade`, so a deleted message or document leaves no ref |
+| `channelId` | String | The message's channel, denormalized (no FK) so the Files list reads `@@index([channelId, createdAt])` alone |
+| `anchor` | Json? | The parsed `?at=` anchor (sheet axis ids / doc block / slide, plus a display `label`), null for a document-level link or one that did not parse |
+| `createdAt` | DateTime | When it was first shared; an edit that keeps the link keeps it |
+
 ## Module Structure
 
 ```
@@ -1028,7 +1638,7 @@ src/
 │   ├── github-auth.guard.ts   # Mints the OAuth `state` (web + CLI)
 │   ├── oauth-state.ts         # Browser double-submit state cookie
 │   ├── cli-auth.store.ts      # CLI login state/code store
-│   ├── cli-login-confirm.middleware.ts # Consent gate for ?mode=cli
+│   ├── cli-login-confirm.middleware.ts # Consent gate for ?mode=cli|desktop
 │   ├── jwt.strategy.ts        # Passport JWT-from-cookie strategy
 │   └── jwt-auth.guard.ts      # Route guard
 ├── user/
@@ -1066,6 +1676,9 @@ src/
 ├── image/                     # Image document type upload/serve (image-viewer.md)
 ├── analytics/                 # View-event Kafka producer + StarRocks reader (share-link-analytics.md)
 ├── notification/              # In-app notifications: REST + SSE, in-process hub (notifications.md)
+├── push/                      # iOS device registration + APNs sender (HTTP/2, ES256 token auth)
+├── webhook/                   # Workspace webhooks: outbox, delivery worker, management (webhooks.md)
+├── chat/                      # Workspace chat: channels, DMs, messages, LISTEN/NOTIFY bus + SSE hub (chat.md)
 ├── user-doc-styles/           # Per-user default docs named styles
 ├── health/                    # Health-check endpoint
 └── database/

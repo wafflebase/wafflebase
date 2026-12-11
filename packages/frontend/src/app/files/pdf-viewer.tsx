@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { applyTextLayerBox, textLayerBox } from "./pdf-text-layer.ts";
+import { HttpError, userFacingError } from "@/api/http-error";
+import { WaffleLogo } from "@/components/waffle-logo";
 // Use the legacy build: it ships polyfills (e.g. `Uint8Array.prototype.toHex`,
 // which pdf.js calls when computing document fingerprints during
 // getDocument()). The modern build assumes those TC39 APIs exist and throws
@@ -25,6 +27,8 @@ type TextLayerLike = { render: () => Promise<unknown>; cancel: () => void };
 // specifier from N pages at once is N concurrent resolutions of one module.
 type PdfjsModule = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 
+const LOAD_FAILED = "Couldn't open this PDF. Reload the page to try again.";
+
 /**
  * Fetch the PDF while reporting download progress. Streams the body when the
  * server provides `Content-Length`; otherwise falls back to a single read and
@@ -35,7 +39,7 @@ async function fetchPdf(
   onProgress: (fraction: number | null) => void,
 ): Promise<ArrayBuffer> {
   const res = await fetch(url, { credentials: "include" });
-  if (!res.ok) throw new Error(`Failed to load PDF (${res.status})`);
+  if (!res.ok) throw new HttpError(LOAD_FAILED, res.status);
   const total = Number(res.headers?.get?.("Content-Length")) || 0;
   if (!res.body || !total) {
     onProgress(null);
@@ -135,7 +139,9 @@ export function PdfViewer({
         setStatus("ready");
       } catch (e) {
         if (!cancelled) {
-          setErrorMsg(e instanceof Error ? e.message : "PDF error");
+          // pdf.js rejects with parser text ("Invalid PDF structure"), which
+          // is not written for a reader — only an HTTP refusal is shown as is.
+          setErrorMsg(userFacingError(e, LOAD_FAILED));
           setStatus("error");
         }
       }
@@ -156,7 +162,7 @@ export function PdfViewer({
   }, [fileUrl]);
 
   if (status === "error") {
-    return <div className="p-8 text-center text-red-500">{errorMsg}</div>;
+    return <div className="p-8 text-center text-destructive">{errorMsg}</div>;
   }
 
   return (
@@ -190,25 +196,20 @@ export function PdfViewer({
 
 /**
  * The one loading indicator that is deliberately not `<Loader />`: pdf.js
- * reports real byte progress, so this shows a determinate bar and a
- * percentage rather than an indeterminate spinner. Everything else about it —
- * the label's size and colour, the `primary` token the bar is filled with —
- * matches `Loader`, so the two read as the same family, not as two designs.
+ * reports real byte progress, so the mark fills pocket by pocket with the
+ * download and the label carries the percentage. When the server sends no
+ * length the progress is unknown (`null`) and the mark pours as `Loader`'s
+ * does. Size, gap and label match `Loader`, so the two read as one family.
  */
 function LoadingOverlay({ progress }: { progress: number | null }) {
   const pct = progress === null ? null : Math.round(progress * 100);
   return (
-    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3">
-      <div className="h-1.5 w-48 overflow-hidden rounded-full bg-muted-foreground/20">
-        <div
-          className={
-            pct === null
-              ? "h-full w-1/3 animate-pulse rounded-full bg-primary"
-              : "h-full rounded-full bg-primary transition-[width] duration-150"
-          }
-          style={pct === null ? undefined : { width: `${pct}%` }}
-        />
-      </div>
+    <div
+      className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4"
+      role="status"
+      aria-live="polite"
+    >
+      <WaffleLogo size={40} motion="pour" progress={progress ?? undefined} />
       <span className="text-sm text-muted-foreground">
         {pct === null ? "Loading PDF…" : `Loading PDF… ${pct}%`}
       </span>

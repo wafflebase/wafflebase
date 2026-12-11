@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { densifyDaily } from "./series";
+import { densifyDaily, densifyDailyWith } from "./series";
 
 describe("densifyDaily", () => {
   it("returns sparse input unchanged when under two points", () => {
@@ -33,5 +33,22 @@ describe("densifyDaily", () => {
       "2026-07-03",
     ]);
     expect(out[1].value).toBe(0);
+  });
+});
+
+describe("densifyDailyWith", () => {
+  it("fills a skipped day with the row the caller builds", () => {
+    const out = densifyDailyWith(
+      [
+        { date: "2026-12-03", members: 4, shareLinks: 2 },
+        { date: "2026-12-01", members: 2, shareLinks: 1 },
+      ],
+      (date) => ({ date, members: 0, shareLinks: 0 }),
+    );
+    expect(out).toEqual([
+      { date: "2026-12-01", members: 2, shareLinks: 1 },
+      { date: "2026-12-02", members: 0, shareLinks: 0 },
+      { date: "2026-12-03", members: 4, shareLinks: 2 },
+    ]);
   });
 });

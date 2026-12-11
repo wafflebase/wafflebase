@@ -42,10 +42,10 @@
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "./gh-checks.mjs";
 import { BLOCKING, normalizeSeverity } from "./severity.mjs";
 import { findingLocation } from "./novelty.mjs";
+import { isDirectRun } from "./direct-run.mjs";
 
 /**
  * The check-run name, and it is load-bearing that it is OUTSIDE
@@ -205,6 +205,29 @@ export function deferredRecord(finding, lens) {
     ...(stamped && str(finding.lane) ? { lane: str(finding.lane) } : {}),
     ...(stamped && str(finding.novelty?.origin) ? { noveltyOrigin: str(finding.novelty.origin) } : {}),
     ...(stamped && str(finding.surface?.scope) ? { surfaceScope: str(finding.surface.scope) } : {}),
+    // The out-of-diff gate's two facts, primitives only, for the same reason as
+    // the three above: `anchor` is git's answer and `causation` the judge's, and
+    // a reader (or `follow-up-issues.mjs`) decides from both rather than from a
+    // derived "why". `outOfDiffDemoted` is the gate's own boolean, carried so a
+    // record need not re-implement `isIndependentVerdict` to know.
+    ...(stamped && str(finding.outOfDiff?.anchor) ? { anchorScope: clip(finding.outOfDiff.anchor, 20) } : {}),
+    ...(stamped && str(finding.outOfDiff?.causation) ? { causation: clip(finding.outOfDiff.causation, 20) } : {}),
+    ...(stamped && finding.outOfDiff?.demotes === true ? { outOfDiffDemoted: true } : {}),
+    // The judge's reason and citations, on DEMOTED records only. They are what
+    // the follow-up issue filed at merge shows a maintainer, and that workflow
+    // reads this record, not `verdict.json`. On a kept finding they would be
+    // bytes with no reader. Clipped to the widths `outOfDiffRecord` applies.
+    ...(stamped && finding.outOfDiff?.demotes === true && str(finding.outOfDiff?.reason)
+      ? { outOfDiffReason: clip(finding.outOfDiff.reason, 600) }
+      : {}),
+    ...(stamped && finding.outOfDiff?.demotes === true && Array.isArray(finding.outOfDiff?.groundedIn)
+      ? {
+        outOfDiffGrounds: finding.outOfDiff.groundedIn
+          .filter((s) => typeof s === "string")
+          .slice(0, 8)
+          .map((s) => clip(s, 200)),
+      }
+      : {}),
   };
 }
 
@@ -463,6 +486,6 @@ function main(argv) {
   );
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
+if (isDirectRun(import.meta.url)) {
   main(process.argv);
 }

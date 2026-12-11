@@ -105,6 +105,7 @@ function makeFakeSheet(): Record<string, unknown> {
     getSelectedIndices: vi.fn(() => null),
     getSelectionType: vi.fn(() => 'cell'),
     getSelectionRangeOrActiveCell: vi.fn(() => null),
+    getFreezePane: vi.fn(() => ({ frozenRows: 0, frozenCols: 0 })),
     onSelectionChange: vi.fn((cb: () => void) => {
       selectionChangeHandlers.push(cb);
       return () => {};
@@ -114,6 +115,8 @@ function makeFakeSheet(): Record<string, unknown> {
         mobileEditCallback = cb;
       },
     ),
+    // Async on the engine; the view chains `.catch` onto it.
+    setMobileMode: vi.fn(async () => {}),
   };
   return new Proxy(base, {
     get(target, prop) {

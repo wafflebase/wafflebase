@@ -1,3 +1,4 @@
+import { avatarInitials } from "@/components/avatar-size";
 import {
   FormEvent,
   MouseEvent,
@@ -8,13 +9,14 @@ import {
   useRef,
   useState,
 } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Column,
   ColumnDef,
   ColumnFiltersState,
   OnChangeFn,
+  RowSelectionState,
   SortingState,
   VisibilityState,
   flexRender,
@@ -41,6 +43,7 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  SearchX,
   Trash2,
   X,
 } from "lucide-react";
@@ -88,7 +91,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 
-import { useDateFormat } from "@/lib/date-format-preference";
 import type { Document, DocumentType, Folder } from "@/types/documents";
 import {
   allManageable,
@@ -96,13 +98,23 @@ import {
   encodeDocDrag,
   isDocDrag,
 } from "./document-bulk";
+import { DateCell } from "./date-cell";
+import { DiscussionChip } from "./discussion-chip";
 import { DocumentPresenceAvatars } from "./document-presence-avatars";
 import { FolderBreadcrumb } from "./folder-breadcrumb";
+import {
+  DocumentSearchBox,
+  HighlightedTitle,
+  ResultLocation,
+  SearchScopeBar,
+} from "./document-search";
+import {
+  useDocumentSearch,
+  type DocumentSearchState,
+} from "./use-document-search";
 import { folderPath } from "./folder-path";
 import {
   compareDates,
-  formatFullDateTime,
-  formatListDate,
   getDocumentPath,
   isBlobBacked,
   lastModified,
@@ -116,7 +128,12 @@ import {
   deleteDocuments,
   moveDocuments,
   renameDocument,
+  restoreDocuments,
 } from "@/api/documents";
+import { userFacingError } from "@/api/http-error";
+import { SampleBadge } from "./sample-badge";
+import { RemoveSamplesButton } from "./remove-samples-button";
+import { useDiscussedDocuments } from "@/components/chat/use-discussion-signal";
 import {
   createFolder,
   deleteFolder,
@@ -135,7 +152,11 @@ import { enqueue, startUploads, type UploadItem } from "./upload-queue";
 import { pickFiles } from "./pick-files";
 import { ImageThumb } from "./image-thumb";
 import { MiroImportDialog } from "./miro-import-dialog";
+import { CREATE_ITEMS } from "./create-items";
 import { TYPE_META, TYPE_OPTIONS } from "./document-type-meta";
+import { ListEmptyState } from "./list-empty-state";
+import { StartNewPanel } from "./start-new-panel";
+import { OpenInNewWindowItem } from "./open-in-new-window-item";
 import { NewFromTemplateDialog } from "@/app/templates/new-from-template-dialog";
 
 /**
@@ -181,6 +202,54 @@ const rowCreated = (row: ListRow): string => row.item.createdAt;
 const DOC_KEY_PREFIX = "doc:";
 const FOLDER_KEY_PREFIX = "folder:";
 
+/**
+ * Per-column width and breakpoint classes, applied to the header cell and to
+ * every body cell alike.
+ *
+ * Applying them to the header too is what keeps the layout still when a
+ * filter empties the body: the column widths no longer depend on which rows
+ * happen to be rendered. The breakpoints are container queries on the table's
+ * own box, not the viewport, because the open sidebar takes 256px of a
+ * 640–900px tablet viewport (an unfolded iPhone Duo is 669pt): Modified needs
+ * a 28rem table, Owner 36rem and Created 48rem, so on a phone the checkbox,
+ * the title and the row menu are all that compete for 356px. The title takes
+ * whatever is left and truncates inside it (`max-w-0` is what lets a
+ * `table-layout: auto` cell shrink below its content).
+ */
+const COLUMN_CLASS: Record<string, string> = {
+  select: "w-10",
+  title: "w-full max-w-0 @3xl:min-w-64",
+  owner: "hidden w-20 @xl:table-cell",
+  updatedAt: "hidden w-32 @md:table-cell",
+  createdAt: "hidden w-32 @3xl:table-cell",
+  actions: "w-12",
+};
+
+/**
+ * A mixed delete trashes its documents, then deletes its folders, as separate
+ * requests. This is the second one failing after the first succeeded: it
+ * carries the ids that did reach the Trash, so they can still be undone.
+ */
+class FolderDeleteError extends Error {
+  constructor(
+    readonly trashedDocIds: string[],
+    readonly cause: unknown,
+  ) {
+    super("Couldn't delete the folder");
+    this.name = "FolderDeleteError";
+  }
+}
+
+/**
+ * The toast for documents that just moved to the Trash. Names the document
+ * when there is one, since "Moved to Trash" alone does not say which.
+ */
+function trashedMessage(titles: string[]): string {
+  return titles.length === 1
+    ? `Moved “${titles[0]}” to Trash`
+    : `Moved ${titles.length} documents to Trash`;
+}
+
 
 /**
  * Clickable column header that toggles this column's sort and shows the
@@ -218,21 +287,6 @@ function SortableHeader<TData>({
 }
 
 /**
- * A date cell's visible text: relative ("3 days ago") or an exact locale date
- * ("Jul 25"), per the user's Settings preference. The full localized date and
- * time is always the tooltip, so the exact timestamp stays reachable in either
- * format — and a missing or unparseable value renders an em dash in both.
- */
-export function DateCell({ value }: { value: string | undefined }) {
-  const format = useDateFormat();
-  return (
-    <div className="text-right font-medium" title={formatFullDateTime(value)}>
-      {formatListDate(value, format)}
-    </div>
-  );
-}
-
-/**
  * A right-aligned, time-based sortable column. Used by the Modified and
  * Created columns. Sorting compares the raw accessor values, so the order is
  * independent of how the cell chooses to display them.
@@ -256,18 +310,54 @@ function dateColumn(
   };
 }
 
-/** The blank-document entries, in the order the menu presents them. */
-const CREATE_ITEMS: ReadonlyArray<{
-  type: DocumentType;
-  title: string;
-  label: string;
-}> = [
-  { type: "doc", title: "New Document", label: "New Document" },
-  { type: "sheet", title: "New Sheet", label: "New Sheet" },
-  { type: "slides", title: "New Presentation", label: "New Presentation" },
-  { type: "note", title: "New Note", label: "New Note" },
-  { type: "board", title: "Untitled board", label: "New Board" },
-];
+/**
+ * The outline "New" menu inside the list's empty states. Outline, not
+ * primary: the toolbar's "New" is the view's one primary action (DESIGN.md,
+ * One Accent Rule). It offers "New from template" like the toolbar does
+ * (workspace lists only: a template use needs a destination workspace).
+ */
+function EmptyStateNewMenu({
+  workspaceId,
+  onCreate,
+  onNewFromTemplate,
+  onImport,
+  onImportMiro,
+}: {
+  workspaceId?: string;
+  onCreate: (payload: { title: string; type: DocumentType }) => void;
+  onNewFromTemplate: () => void;
+  onImport: (accept: string) => void;
+  onImportMiro: () => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="sm" variant="outline">
+          <Plus className="w-4 h-4 mr-1" />
+          New
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent>
+        <CreateMenuItems onCreate={onCreate} />
+        {workspaceId && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={onNewFromTemplate}>
+              <LayoutTemplate className="mr-2 h-4 w-4 text-muted-foreground" />
+              New from template
+            </DropdownMenuItem>
+          </>
+        )}
+        <DropdownMenuSeparator />
+        <ImportMenuItems
+          onImport={onImport}
+          onImportMiro={onImportMiro}
+          workspaceId={workspaceId}
+        />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 /**
  * The "create a blank document" entries shared by both "New" dropdown copies
@@ -333,7 +423,7 @@ function ImportMenuItems({
       */}
       {workspaceId && (
         <DropdownMenuItem onClick={onImportMiro}>
-          <Frame className="mr-2 h-4 w-4 text-fuchsia-600" />
+          <Frame className="mr-2 h-4 w-4 text-type-board" />
           Import from Miro…
         </DropdownMenuItem>
       )}
@@ -350,12 +440,19 @@ export function DocumentList({
   folders = NO_FOLDERS,
   folderId = null,
   onNavigateFolder,
+  search: searchState,
 }: {
   data: Document[];
   workspaceId?: string;
   folders?: Folder[];
   folderId?: string | null;
   onNavigateFolder?: (id: string | null) => void;
+  /**
+   * Workspace search (docs/design/document-search.md). Given, the box
+   * searches the whole workspace on the server; absent (the cross-workspace
+   * `/documents` list), it filters the loaded rows by title.
+   */
+  search?: DocumentSearchState;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -386,10 +483,30 @@ export function DocumentList({
   const [miroImportOpen, setMiroImportOpen] = useState(false);
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
 
+  // Where each document is being discussed (docs/design/chat-first-workspace.md).
+  // Empty on the cross-workspace list, which has no chat to point at.
+  const discussed = useDiscussedDocuments(workspaceId);
+
+  const [typeFilters, setTypeFilters] = useState<Set<DocumentType>>(new Set());
+
+  // Search mode: while the box holds a query, the rows are the workspace's
+  // matches (or the current folder subtree's) instead of this folder's.
+  const searchScopeFolderId =
+    searchState?.scope === "folder" ? folderId : null;
+  const search = useDocumentSearch({
+    workspaceId: searchState ? workspaceId : undefined,
+    query: searchState?.query ?? "",
+    scopeFolderId: searchScopeFolderId,
+    types: typeFilters,
+    folders,
+  });
+  // The documents the rows, the selection and the bulk actions work on.
+  const docs = search.active ? search.documents : data;
+
   // The current workspace's real UUID. Every document in a workspace-scoped
   // list shares it — used to gate folder moves (moveFolder has no workspace
   // param, so folders can only be reparented within their own workspace).
-  const listWorkspaceId = data[0]?.workspaceId ?? "";
+  const listWorkspaceId = (data[0] ?? docs[0])?.workspaceId ?? "";
 
   // Folders that live directly under the folder currently being viewed.
   const childFolders = useMemo(
@@ -419,6 +536,8 @@ export function DocumentList({
           })
         : await createDocument(data),
     onSuccess: (doc) => navigate(getDocumentPath(doc)),
+    onError: (err) =>
+      toast.error(userFacingError(err, "Couldn't create the document. Try again.")),
   });
 
   // Route a picked batch through the upload queue instead of the old
@@ -467,15 +586,15 @@ export function DocumentList({
       if (item.status === "done") {
         scheduleListRefresh(item.workspaceId);
         if (item.warning) {
-          toast.warning(`Imported "${item.fileName}" — ${item.warning}`);
+          toast.warning(`Imported "${item.fileName}". ${item.warning}`);
         }
       } else if (item.status === "error") {
         // "Upload" is wrong for a row that never had a file: an externally
         // driven import (Miro) fails at an import, not at an upload.
-        const verb = item.kind === "board" ? "Import" : "Upload";
+        const verb = item.kind === "board" ? "import" : "upload";
         toast.error(
-          `${verb} failed: ${item.fileName}${
-            item.reason ? ` — ${item.reason}` : ""
+          `Couldn't ${verb} ${item.fileName}${
+            item.reason ? `. ${item.reason}` : ""
           }`,
         );
       }
@@ -516,9 +635,58 @@ export function DocumentList({
     queryClient.invalidateQueries({ queryKey: ["workspaces"] });
   }, [queryClient]);
 
-  // Delete documents and folders in one confirm. Folders are deleted
-  // non-destructively server-side (their documents return to the workspace
-  // root), so a mixed selection is safe.
+  // Undo for a move to the Trash. Restoring puts each document back in its
+  // folder (or the workspace root if that folder is gone), so the list only
+  // needs a refetch.
+  const restoreDocumentsMutation = useMutation({
+    mutationFn: (ids: string[]) => restoreDocuments(ids),
+    onSuccess: (_res, ids) =>
+      toast.success(
+        ids.length === 1 ? "Document restored" : `${ids.length} documents restored`,
+      ),
+    onError: (err) =>
+      toast.error(
+        userFacingError(err, "Couldn't restore. Open Trash to try again."),
+      ),
+    // Settled, not success: a parallel restore that fails part-way has still
+    // brought some documents back.
+    onSettled: () => invalidateLists(),
+  });
+
+  // Tell the user what went to the Trash and offer the way back. Undo replaces
+  // a confirm: a move to the Trash loses nothing, so asking first would only
+  // slow down the common case (the Google Drive model).
+  const announceTrashed = (docIds: string[]) => {
+    const titles = docIds.map(
+      (id) => docs.find((d) => String(d.id) === id)?.title ?? "Untitled",
+    );
+    toast.success(trashedMessage(titles), {
+      // Longer than the 4s default: the toast is the only way back short of
+      // opening the Trash, so it has to stay long enough to be read and used.
+      duration: 10_000,
+      action: {
+        label: "Undo",
+        onClick: () => restoreDocumentsMutation.mutate(docIds),
+      },
+    });
+  };
+
+  // Documents alone go straight to the Trash, with an undo toast.
+  const trashDocumentsMutation = useMutation({
+    mutationFn: (ids: string[]) => deleteDocuments(ids),
+    onSuccess: (_res, ids) => {
+      invalidateLists();
+      deselect(ids.map((id) => DOC_KEY_PREFIX + id));
+      announceTrashed(ids);
+    },
+    onError: (err) =>
+      toast.error(userFacingError(err, "Couldn't move to Trash. Try again.")),
+  });
+
+  // A selection that includes a folder goes through the confirm dialog, since
+  // deleting a folder is not undoable (its documents return to the workspace
+  // root; the folder itself is gone). The documents in it still go to the
+  // Trash and get the same undo.
   const deleteItemsMutation = useMutation({
     mutationFn: async ({
       docIds,
@@ -528,7 +696,13 @@ export function DocumentList({
       folderIds: string[];
     }) => {
       if (docIds.length) await deleteDocuments(docIds);
-      await Promise.all(folderIds.map((id) => deleteFolder(id)));
+      try {
+        await Promise.all(folderIds.map((id) => deleteFolder(id)));
+      } catch (cause) {
+        // The documents are already in the Trash by now; say so in the error
+        // so `onError` can still offer their Undo.
+        throw new FolderDeleteError(docIds, cause);
+      }
     },
     onSuccess: (_res, vars) => {
       invalidateLists();
@@ -537,11 +711,45 @@ export function DocumentList({
         ...vars.folderIds.map((id) => FOLDER_KEY_PREFIX + id),
       ]);
       setDeleting(null);
-      const total = vars.docIds.length + vars.folderIds.length;
-      toast.success(total > 1 ? `${total} items deleted` : "Deleted");
+      if (vars.docIds.length) {
+        announceTrashed(vars.docIds);
+      } else {
+        toast.success(
+          vars.folderIds.length > 1
+            ? `${vars.folderIds.length} folders deleted`
+            : "Folder deleted",
+        );
+      }
     },
-    onError: () => toast.error("Failed to delete"),
+    onError: (err) => {
+      if (err instanceof FolderDeleteError) {
+        if (err.trashedDocIds.length) announceTrashed(err.trashedDocIds);
+        toast.error(
+          userFacingError(err.cause, "Couldn't delete the folder. Try again."),
+        );
+      } else {
+        toast.error(
+          userFacingError(err, "Couldn't delete the selected items. Try again."),
+        );
+      }
+    },
+    // A partial failure has still changed the server: refetch either way.
+    onSettled: () => invalidateLists(),
   });
+
+  // Route a delete: straight to the Trash when only documents are involved,
+  // through the confirm when a folder is.
+  const requestDelete = (target: {
+    docIds: string[];
+    folderIds: string[];
+    title: string;
+  }) => {
+    if (target.folderIds.length === 0) {
+      trashDocumentsMutation.mutate(target.docIds);
+    } else {
+      setDeleting(target);
+    }
+  };
 
   const renameDocumentMutation = useMutation({
     mutationFn: async ({ id, title }: { id: string; title: string }) =>
@@ -550,6 +758,8 @@ export function DocumentList({
       invalidateLists();
       setRenamingDoc(null);
     },
+    onError: (err) =>
+      toast.error(userFacingError(err, "Couldn't rename the document. Try again.")),
   });
 
   // Duplicate documents. Each copy is an independent server-side operation
@@ -573,8 +783,11 @@ export function DocumentList({
     onError: (err) =>
       toast.error(
         err instanceof BulkCopyError && err.copied.length > 0
-          ? `Copied ${err.copied.length}, then failed`
-          : "Failed to copy",
+          ? `Copied ${err.copied.length}, then couldn't copy the rest`
+          : userFacingError(
+              err instanceof BulkCopyError ? err.cause : err,
+              "Couldn't copy the document. Try again.",
+            ),
       ),
     // Refetch on settled, not just on success: a bulk copy that fails partway
     // has already created the copies before it, and they must appear in the
@@ -614,10 +827,16 @@ export function DocumentList({
       const moved =
         vars.docIds.length +
         (vars.workspaceId === listWorkspaceId ? vars.folderIds.length : 0);
-      toast.success(moved > 1 ? `${moved} items moved` : "Moved");
+      toast.success(
+        moved > 1
+          ? `${moved} items moved`
+          : vars.docIds.length === 1
+            ? "Document moved"
+            : "Folder moved",
+      );
       if (vars.folderIds.length && vars.workspaceId !== listWorkspaceId) {
         toast.warning(
-          "Folders can't move to another workspace — only the documents moved.",
+          "Folders can't move to another workspace. Only the documents moved.",
         );
       }
       setMoving(null);
@@ -628,7 +847,10 @@ export function DocumentList({
         ...vars.folderIds.map((id) => FOLDER_KEY_PREFIX + id),
       ]);
     },
-    onError: () => toast.error("Failed to move"),
+    onError: (err) =>
+      toast.error(
+        userFacingError(err, "Couldn't move the selected items. Try again."),
+      ),
   });
 
   // Document-only move used by drag-and-drop onto a folder row and onto the
@@ -647,11 +869,12 @@ export function DocumentList({
       toast.success(
         vars.ids.length > 1
           ? `${vars.ids.length} documents moved`
-          : "Document moved successfully",
+          : "Document moved",
       );
       deselect(vars.ids.map((id) => DOC_KEY_PREFIX + id));
     },
-    onError: () => toast.error("Failed to move documents"),
+    onError: (err) =>
+      toast.error(userFacingError(err, "Couldn't move the documents. Try again.")),
   });
 
   const createFolderMutation = useMutation({
@@ -664,7 +887,8 @@ export function DocumentList({
       setCreatingFolder(false);
       setNewFolderName("");
     },
-    onError: () => toast.error("Failed to create folder"),
+    onError: (err) =>
+      toast.error(userFacingError(err, "Couldn't create the folder. Try again.")),
   });
 
   const renameFolderMutation = useMutation({
@@ -676,7 +900,8 @@ export function DocumentList({
       });
       setRenamingFolder(null);
     },
-    onError: () => toast.error("Failed to rename folder"),
+    onError: (err) =>
+      toast.error(userFacingError(err, "Couldn't rename the folder. Try again.")),
   });
 
   // Default to most-recently-modified first (Google-Drive-style). Folders are
@@ -685,8 +910,16 @@ export function DocumentList({
   const [sorting, setSorting] = useState<SortingState>([
     { id: "updatedAt", desc: true },
   ]);
+  // Search results start in relevance order (the server's); a header click
+  // sorts them like a folder, until the search ends.
+  const [searchSorting, setSearchSorting] = useState<SortingState>([]);
+  useEffect(() => {
+    if (!search.active) setSearchSorting([]);
+  }, [search.active]);
+  const userSorting = search.active ? searchSorting : sorting;
+  const setUserSorting = search.active ? setSearchSorting : setSorting;
   const handleSortingChange: OnChangeFn<SortingState> = (updater) =>
-    setSorting((prev) => {
+    setUserSorting((prev) => {
       const prevFull: SortingState = [{ id: "kind", desc: false }, ...prev];
       const next =
         typeof updater === "function" ? updater(prevFull) : updater;
@@ -697,24 +930,24 @@ export function DocumentList({
   // Folders first (kind asc), then the user's chosen column — independent of
   // the user's sort direction, so folders stay on top either way.
   const fullSorting: SortingState = useMemo(
-    () => [{ id: "kind", desc: false }, ...sorting],
-    [sorting],
+    () => [{ id: "kind", desc: false }, ...userSorting],
+    [userSorting],
   );
 
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({
     kind: false,
   });
-  const [rowSelection, setRowSelection] = useState({});
+  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
 
   // Reset the multi-selection when navigating to a different folder/workspace
   // so a stale selection can't leave the bulk bar showing disabled actions.
+  // Likewise when the search results change underneath it.
   useEffect(() => {
     setRowSelection({});
     lastSelectedId.current = null;
-  }, [folderId, workspaceId]);
+  }, [folderId, workspaceId, search.active, search.shownQuery, searchScopeFolderId]);
 
-  const [typeFilters, setTypeFilters] = useState<Set<DocumentType>>(new Set());
   // Which folder row is currently under an in-flight document drag, for hover
   // highlighting.
   const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
@@ -743,6 +976,9 @@ export function DocumentList({
     }
     return counts;
   }, [data]);
+  // Search results arrive already filtered by type on the server, so their
+  // counts would zero every unchecked type; the menu shows none instead.
+  const showTypeCounts = !search.active;
 
   const showFolders = !!workspaceId && !!onNavigateFolder;
 
@@ -752,15 +988,16 @@ export function DocumentList({
   // chosen column, and type filtering runs here so it composes cleanly
   // with the table's own text search and sorting.
   const rows = useMemo<ListRow[]>(() => {
+    const visibleFolders = search.active ? search.folders : childFolders;
     const folderRows: ListRow[] =
       showFolders && typeFilters.size === 0
-        ? childFolders.map((f) => ({ kind: "folder", item: f }))
+        ? visibleFolders.map((f) => ({ kind: "folder", item: f }))
         : [];
-    const docRows: ListRow[] = data
+    const docRows: ListRow[] = docs
       .filter((doc) => matchesTypes(doc, typeFilters))
       .map((d) => ({ kind: "doc", item: d }));
     return [...folderRows, ...docRows];
-  }, [showFolders, typeFilters, childFolders, data]);
+  }, [showFolders, typeFilters, childFolders, docs, search.active, search.folders]);
 
   const columns: Array<ColumnDef<ListRow>> = [
     {
@@ -782,10 +1019,12 @@ export function DocumentList({
         />
       ),
       cell: ({ row, table }) => (
-        // A miss on the 16x16 box opens the document instead of selecting it,
-        // so `::after` widens the hit area to 32x32 without resizing the box.
+        // A miss on the 16x16 box would open the document instead of
+        // selecting it, so the box takes a widened hit area: 32px for a
+        // mouse, 44px for a finger. Rows are taller than either, so it
+        // never reaches the next row's box.
         <Checkbox
-          className="relative after:absolute after:top-1/2 after:left-1/2 after:size-8 after:-translate-x-1/2 after:-translate-y-1/2 after:content-['']"
+          className="after:absolute after:-inset-2 pointer-coarse:after:-inset-3.5"
           checked={row.getIsSelected()}
           onCheckedChange={(v) => row.toggleSelected(!!v)}
           onClick={(e) => {
@@ -828,28 +1067,76 @@ export function DocumentList({
         ),
       cell: ({ row }) => {
         const r = row.original;
+        // The title is the row's one real control: a link for a document (so
+        // it opens with Enter and in a new tab with a modifier), a button for
+        // a folder (which navigates in place). The row's own click handler is
+        // only a larger pointer target for the same action.
         if (r.kind === "folder") {
           return (
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               <FolderIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <span className="truncate">{r.item.name}</span>
+              <div className="flex min-w-0 flex-col items-start">
+                <button
+                  type="button"
+                  className="focus-ring min-w-0 max-w-full truncate rounded-xs text-left"
+                  title={r.item.name}
+                  onClick={() => onNavigateFolder?.(r.item.id)}
+                >
+                  <HighlightedTitle
+                    title={r.item.name}
+                    query={search.shownQuery}
+                  />
+                </button>
+                {search.active && (
+                  <ResultLocation
+                    folders={folders}
+                    folderId={r.item.parentId}
+                    onOpen={(id) => onNavigateFolder?.(id)}
+                  />
+                )}
+              </div>
             </div>
           );
         }
         const doc = r.item;
         const { Icon, color } = TYPE_META[doc.type];
         return (
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             {doc.type === "image" ? (
-              <ImageThumb documentId={String(doc.id)} />
+              <ImageThumb documentId={String(doc.id)} fileSize={doc.fileSize} />
             ) : (
               <Icon className={`h-4 w-4 shrink-0 ${color}`} />
             )}
-            <span className="capitalize">{doc.title}</span>
+            {/* Shown exactly as typed: the editor header and the folder rows
+                beside it do not re-case titles, so neither does the list. */}
+            <div className="flex min-w-0 flex-col items-start">
+              <Link
+                to={getDocumentPath(doc)}
+                // The row is the drag source; a draggable link would start a
+                // URL drag of its own instead of the document drag.
+                draggable={false}
+                className="focus-ring min-w-0 max-w-full truncate rounded-xs"
+                title={doc.title}
+              >
+                <HighlightedTitle title={doc.title} query={search.shownQuery} />
+              </Link>
+              {/* Results from different folders look identical without it. */}
+              {search.active && (
+                <ResultLocation
+                  folders={folders}
+                  folderId={doc.folderId ?? null}
+                  onOpen={(id) => onNavigateFolder?.(id)}
+                />
+              )}
+            </div>
+            {doc.sampleKey && <SampleBadge />}
             {/* Live "currently editing" avatars sit next to the title rather
                 than in their own column. Presentational only — Title still
                 sorts by its own value. */}
             <DocumentPresenceAvatars editors={doc.editors} />
+            {/* Where it is being discussed: the one signal a phone shows,
+                since the title is the column that survives there. */}
+            <DiscussionChip doc={doc} signal={discussed.get(String(doc.id))} />
           </div>
         );
       },
@@ -879,8 +1166,8 @@ export function DocumentList({
                 {author.photo && (
                   <AvatarImage src={author.photo} alt={author.username} />
                 )}
-                <AvatarFallback className="text-[10px]">
-                  {author.username.slice(0, 2).toUpperCase() || "??"}
+                <AvatarFallback className="text-2xs">
+                  {avatarInitials(author.username)}
                 </AvatarFallback>
               </Avatar>
             </TooltipTrigger>
@@ -903,10 +1190,10 @@ export function DocumentList({
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  className="h-8 w-8 p-0"
+                  size="icon"
+                  className="size-8"
                   aria-label={`Actions for ${folder.name}`}
                 >
-                  <span className="sr-only">Open menu</span>
                   <MoreHorizontal />
                 </Button>
               </DropdownMenuTrigger>
@@ -940,7 +1227,7 @@ export function DocumentList({
                   className="text-destructive focus:text-destructive"
                   onClick={(e: MouseEvent<HTMLElement>) => {
                     e.stopPropagation();
-                    setDeleting({
+                    requestDelete({
                       docIds: [],
                       folderIds: [folder.id],
                       title: folder.name,
@@ -958,12 +1245,19 @@ export function DocumentList({
         return (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className="h-8 w-8 p-0">
-                <span className="sr-only">Open menu</span>
+              {/* `icon`, not a bare `h-8 w-8`: the icon size is what takes
+                  the 44px width floor on a coarse pointer. */}
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-8"
+                aria-label={`Actions for ${doc.title}`}
+              >
                 <MoreHorizontal />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+              <OpenInNewWindowItem path={getDocumentPath(doc)} />
               {isBlobBacked(doc.type) && (
                 <DropdownMenuItem
                   onClick={(e: MouseEvent<HTMLElement>) => {
@@ -1020,7 +1314,7 @@ export function DocumentList({
                   className="text-destructive focus:text-destructive"
                   onClick={(e: MouseEvent<HTMLElement>) => {
                     e.stopPropagation();
-                    setDeleting({
+                    requestDelete({
                       docIds: [String(doc.id)],
                       folderIds: [],
                       title: doc.title,
@@ -1028,7 +1322,7 @@ export function DocumentList({
                   }}
                 >
                   <Trash2 className="mr-2 h-4 w-4" />
-                  Delete
+                  Move to Trash
                 </DropdownMenuItem>
               )}
             </DropdownMenuContent>
@@ -1062,6 +1356,37 @@ export function DocumentList({
     },
   });
 
+  // An empty table means two different things: nothing is here, or the
+  // search / type filter hid everything that is. Only the first earns "New".
+  const titleQuery = searchState
+    ? searchState.query
+    : String(table.getColumn("title")?.getFilterValue() ?? "");
+  const isFiltered = titleQuery.trim() !== "" || typeFilters.size > 0;
+  const setTitleQuery = (value: string) => {
+    if (searchState) searchState.onQueryChange(value);
+    else table.getColumn("title")?.setFilterValue(value);
+  };
+  const clearFilters = () => {
+    setTitleQuery("");
+    setTypeFilters(new Set());
+  };
+  // Searching inside a folder narrowed to it, so an empty result can offer
+  // the wider scope instead of a dead end.
+  const currentFolderName = folderId
+    ? (folders.find((f) => f.id === folderId)?.name ?? null)
+    : null;
+  const searchScopedToFolder =
+    search.active && searchScopeFolderId !== null && currentFolderName !== null;
+  const searchStatus = !search.active
+    ? ""
+    : search.pending
+      ? ""
+      : search.error
+        ? "Search failed"
+        : search.hasMore
+          ? `First ${search.documents.length} documents — type more to narrow`
+          : `${rows.length} ${rows.length === 1 ? "result" : "results"}`;
+
   const selectedKeys = Object.keys(rowSelection);
   const selectedDocIds = selectedKeys
     .filter((k) => k.startsWith(DOC_KEY_PREFIX))
@@ -1070,12 +1395,16 @@ export function DocumentList({
     .filter((k) => k.startsWith(FOLDER_KEY_PREFIX))
     .map((k) => k.slice(FOLDER_KEY_PREFIX.length));
   const selectedCount = selectedKeys.length;
+  const rowTitleForKey = (key: string) => {
+    const row = rows.find((r) => rowKey(r) === key);
+    return row ? rowTitle(row) : "1 item";
+  };
 
   // Resolve the selection against the FULL data set, not the filtered rows: a
   // type filter hides rows but does not deselect them, so gating the bulk
   // actions on filtered data would wrongly read a still-selected but hidden doc
   // as unmanageable. `manageableSource` covers every doc that can be selected.
-  const manageableSource = data.map((d) => ({
+  const manageableSource = docs.map((d) => ({
     id: String(d.id),
     canManage: d.canManage ?? false,
   }));
@@ -1091,7 +1420,7 @@ export function DocumentList({
   // the global /documents list). Falls back to the current workspace when only
   // folders are selected.
   const selectedWorkspaceId = (() => {
-    const set = data.filter((d) => selectedDocIds.includes(String(d.id)));
+    const set = docs.filter((d) => selectedDocIds.includes(String(d.id)));
     const wss = new Set(set.map((d) => d.workspaceId));
     if (wss.size === 1) return [...wss][0];
     if (selectedDocIds.length === 0) return listWorkspaceId;
@@ -1133,7 +1462,7 @@ export function DocumentList({
     // updatedAt and reshuffle the list.
     const toMove = ids.filter(
       (id) =>
-        (data.find((d) => String(d.id) === id)?.folderId ?? null) !==
+        (docs.find((d) => String(d.id) === id)?.folderId ?? null) !==
         destinationFolderId,
     );
     if (toMove.length === 0) return;
@@ -1156,13 +1485,13 @@ export function DocumentList({
         fileId: doc.fileId,
       });
     } catch {
-      toast.error(`Failed to download "${doc.title}"`);
+      toast.error(`Couldn't download "${doc.title}"`);
     }
   };
 
   // The blob-backed documents in the current selection — what a bulk
   // "Download" acts on.
-  const downloadableSelected = data.filter(
+  const downloadableSelected = docs.filter(
     (d) => selectedDocIds.includes(String(d.id)) && isBlobBacked(d.type),
   );
 
@@ -1192,17 +1521,34 @@ export function DocumentList({
           // Selection mode: swap the toolbar's contents in place. Both states
           // keep the same layout at every width (one row on sm+, two rows on
           // mobile), so toggling a selection never changes the toolbar height.
+          // That only holds if neither row wraps: Clear (✕) leads the count
+          // row rather than trailing the actions, and on a phone the actions
+          // drop their labels (kept for screen readers) and share the width.
           <>
-            <div className="flex h-9 items-center">
+            {/* No fixed height: the ✕ sizes the row as the search field
+                sizes the other state's (36px, or the 44px coarse floor). */}
+            <div className="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="-ml-2"
+                aria-label="Clear selection"
+                onClick={() => {
+                  setRowSelection({});
+                  lastSelectedId.current = null;
+                }}
+              >
+                <X className="h-4 w-4" />
+              </Button>
               <span className="text-sm font-medium">
                 {selectedCount} selected
               </span>
             </div>
-            <div className="flex w-full items-center gap-1 sm:w-auto sm:flex-1 sm:justify-end">
+            <div className="flex w-full items-center gap-2 sm:w-auto sm:flex-1 sm:justify-end [&>button]:flex-1 sm:[&>button]:flex-none">
               {downloadableSelected.length > 0 && (
                 <Button variant="outline" onClick={handleBulkDownload}>
-                  <Download className="mr-1 h-4 w-4" />
-                  Download
+                  <Download className="h-4 w-4" />
+                  <span className="sr-only sm:not-sr-only">Download</span>
                 </Button>
               )}
               {/* Documents only — copying a folder tree is a different
@@ -1215,8 +1561,8 @@ export function DocumentList({
                     copyDocumentsMutation.mutate({ ids: selectedDocIds })
                   }
                 >
-                  <Copy className="mr-1 h-4 w-4" />
-                  Make a copy
+                  <Copy className="h-4 w-4" />
+                  <span className="sr-only sm:not-sr-only">Make a copy</span>
                 </Button>
               )}
               <Button
@@ -1229,52 +1575,42 @@ export function DocumentList({
                 }
                 onClick={openBulkMove}
               >
-                <FolderOutput className="mr-1 h-4 w-4" />
-                Move to…
+                <FolderOutput className="h-4 w-4" />
+                <span className="sr-only sm:not-sr-only">Move to…</span>
               </Button>
               <Button
                 variant="outline"
                 className="text-destructive"
-                disabled={!selectedCanManage}
+                disabled={!selectedCanManage || trashDocumentsMutation.isPending}
                 title={
                   selectedCanManage
                     ? undefined
                     : "You can only delete documents you own"
                 }
                 onClick={() =>
-                  setDeleting({
+                  requestDelete({
                     docIds: selectedDocIds,
                     folderIds: selectedFolderIds,
-                    title: `${selectedCount} items`,
+                    title:
+                      selectedCount === 1
+                        ? rowTitleForKey(selectedKeys[0])
+                        : `${selectedCount} items`,
                   })
                 }
               >
-                <Trash2 className="mr-1 h-4 w-4" />
-                Delete
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Clear selection"
-                onClick={() => {
-                  setRowSelection({});
-                  lastSelectedId.current = null;
-                }}
-              >
-                <X className="h-4 w-4" />
+                <Trash2 className="h-4 w-4" />
+                <span className="sr-only sm:not-sr-only">
+                  {selectedFolderIds.length > 0 ? "Delete" : "Move to Trash"}
+                </span>
               </Button>
             </div>
           </>
         ) : (
           <>
-        <Input
-          placeholder="Search by title..."
-          aria-label="Search documents by title"
-          value={(table.getColumn("title")?.getFilterValue() as string) ?? ""}
-          onChange={(e) =>
-            table.getColumn("title")?.setFilterValue(e.target.value)
-          }
-          className="w-full min-w-0 sm:max-w-xs"
+        <DocumentSearchBox
+          value={titleQuery}
+          onChange={setTitleQuery}
+          placeholder={searchState ? "Search documents" : "Search by title"}
         />
         <div className="flex w-full items-center gap-2 sm:w-auto sm:flex-1">
         {/*
@@ -1300,7 +1636,9 @@ export function DocumentList({
               <ListFilter className="h-4 w-4" />
               Type
               {typeFilters.size > 0 && (
-                <span className="rounded-full bg-primary px-1.5 text-xs font-medium text-primary-foreground tabular-nums">
+                // Neutral, not `bg-primary`: the New button beside it is the
+                // view's one syrup control (DESIGN.md, One Accent Rule).
+                <span className="rounded-full border bg-background px-1.5 text-xs font-medium tabular-nums">
                   {typeFilters.size}
                   <span className="sr-only"> filters active</span>
                 </span>
@@ -1308,7 +1646,14 @@ export function DocumentList({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-56">
-            <DropdownMenuLabel>Filter by type</DropdownMenuLabel>
+            {/* Inset to the items' text, and a Label (12px muted) so it reads
+                as a section caption rather than one more option. */}
+            <DropdownMenuLabel
+              inset
+              className="text-xs text-muted-foreground"
+            >
+              Filter by type
+            </DropdownMenuLabel>
             {TYPE_OPTIONS.map((type) => {
               const { label, Icon, color } = TYPE_META[type];
               return (
@@ -1322,9 +1667,11 @@ export function DocumentList({
                 >
                   <Icon className={`h-4 w-4 ${color}`} />
                   <span className="flex-1">{label}</span>
-                  <span className="text-xs tabular-nums text-muted-foreground">
-                    {typeCounts.get(type) ?? 0}
-                  </span>
+                  {showTypeCounts && (
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      {typeCounts.get(type) ?? 0}
+                    </span>
+                  )}
                 </DropdownMenuCheckboxItem>
               );
             })}
@@ -1338,6 +1685,9 @@ export function DocumentList({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
+        {workspaceId && (
+          <RemoveSamplesButton workspaceId={workspaceId} documents={data} />
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button className="ml-auto flex items-center gap-2">
@@ -1377,14 +1727,47 @@ export function DocumentList({
           </>
         )}
       </div>
-      <div className="rounded-md border">
+      {/* A brand-new workspace holds only the seeded samples, so the list is
+          never empty for the user who most needs the starting points
+          (docs/design/onboarding.md section 3). */}
+      {workspaceId &&
+        !folderId &&
+        !isFiltered &&
+        rows.length > 0 &&
+        rows.every((r) => r.kind === "doc" && !!r.item.sampleKey) && (
+          <StartNewPanel
+            variant="compact"
+            workspaceId={workspaceId}
+            onCreate={(payload) => createDocumentMutation.mutate(payload)}
+            onBrowseTemplates={() => setTemplatePickerOpen(true)}
+          />
+        )}
+      {search.active && searchState && (
+        <SearchScopeBar
+          folderName={currentFolderName}
+          scope={searchState.scope}
+          onScopeChange={searchState.onScopeChange}
+          status={searchStatus}
+        />
+      )}
+      <div
+        className={`@container rounded-md border transition-opacity ${
+          search.active && search.refreshing && !search.pending
+            ? "opacity-70"
+            : ""
+        }`}
+        aria-busy={search.active && search.refreshing}
+      >
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => {
                   return (
-                    <TableHead key={header.id}>
+                    <TableHead
+                      key={header.id}
+                      className={COLUMN_CLASS[header.column.id]}
+                    >
                       {header.isPlaceholder
                         ? null
                         : flexRender(
@@ -1406,10 +1789,7 @@ export function DocumentList({
                   <TableRow
                     key={row.id}
                     data-state={row.getIsSelected() && "selected"}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`Open ${rowTitle(r)}`}
-                    className={`cursor-pointer hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
+                    className={`cursor-pointer hover:bg-muted ${
                       isFolder && dragOverFolderId === r.item.id
                         ? "ring-2 ring-primary ring-inset"
                         : ""
@@ -1454,25 +1834,26 @@ export function DocumentList({
                           }
                         : undefined
                     }
+                    // Pointer-only enhancement: the whole row is a target for
+                    // the title's action. Keyboard and assistive tech reach the
+                    // title link/button itself, so the row is not a button.
                     onClick={(e: MouseEvent<HTMLElement>) => {
-                      if ((e.target as HTMLElement).closest("input, button")) {
+                      if (
+                        (e.target as HTMLElement).closest("input, button, a")
+                      ) {
                         return;
                       }
-                      if (isFolder) onNavigateFolder?.(r.item.id);
-                      else navigate(getDocumentPath(r.item));
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key !== "Enter" && e.key !== " ") return;
-                      if ((e.target as HTMLElement).closest("input, button")) {
-                        return;
-                      }
-                      e.preventDefault();
+                      // A click that ends a text selection is not an open.
+                      if (window.getSelection()?.toString()) return;
                       if (isFolder) onNavigateFolder?.(r.item.id);
                       else navigate(getDocumentPath(r.item));
                     }}
                   >
                     {row.getVisibleCells().map((cell) => (
-                      <TableCell key={cell.id}>
+                      <TableCell
+                        key={cell.id}
+                        className={COLUMN_CLASS[cell.column.id]}
+                      >
                         {flexRender(
                           cell.column.columnDef.cell,
                           cell.getContext(),
@@ -1484,41 +1865,113 @@ export function DocumentList({
               })
             ) : (
               <TableRow>
-                <TableCell
-                  colSpan={columns.length}
-                  className="h-48"
-                >
-                  <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
-                    <FileText className="h-10 w-10 stroke-1" />
-                    <p className="text-sm font-medium">No documents yet</p>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button size="sm">
-                          <Plus className="w-4 h-4 mr-1" />
-                          New
+                <TableCell colSpan={columns.length} className="h-48">
+                  {search.active && search.pending ? (
+                    <p className="text-center text-sm text-muted-foreground">
+                      Searching…
+                    </p>
+                  ) : search.active && search.error ? (
+                    <ListEmptyState
+                      icon={SearchX}
+                      title="Couldn't search documents"
+                      hint="Check your connection and try again."
+                      action={
+                        <Button size="sm" variant="outline" onClick={search.retry}>
+                          Try again
                         </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent>
-                        <CreateMenuItems
-                          onCreate={(payload) =>
-                            createDocumentMutation.mutate(payload)
-                          }
-                        />
-                        <DropdownMenuSeparator />
-                        <ImportMenuItems
+                      }
+                    />
+                  ) : searchScopedToFolder ? (
+                    <ListEmptyState
+                      icon={SearchX}
+                      title={`No results in “${currentFolderName}”`}
+                      hint="It may be in another folder."
+                      action={
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => searchState?.onScopeChange("all")}
+                        >
+                          Search everywhere
+                        </Button>
+                      }
+                    />
+                  ) : search.active ? (
+                    <ListEmptyState
+                      icon={SearchX}
+                      title={`No documents match “${search.shownQuery}”`}
+                      hint={
+                        typeFilters.size > 0
+                          ? "Try clearing the type filter."
+                          : "Check the spelling, or search for part of the title."
+                      }
+                      action={
+                        <Button size="sm" variant="outline" onClick={clearFilters}>
+                          {typeFilters.size > 0 ? "Clear filters" : "Clear search"}
+                        </Button>
+                      }
+                    />
+                  ) : isFiltered ? (
+                    <ListEmptyState
+                      icon={SearchX}
+                      title="No documents match your filters"
+                      hint="Try another title, or clear the type filter."
+                      action={
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={clearFilters}
+                        >
+                          Clear filters
+                        </Button>
+                      }
+                    />
+                  ) : folderId ? (
+                    <ListEmptyState
+                      icon={FileText}
+                      title="This folder is empty"
+                      hint="Create a document here, or move one in with Move to…"
+                      action={
+                        <EmptyStateNewMenu
+                          workspaceId={workspaceId}
+                          onCreate={(payload) => createDocumentMutation.mutate(payload)}
+                          onNewFromTemplate={() => setTemplatePickerOpen(true)}
                           onImport={handleImportPick}
                           onImportMiro={() => setMiroImportOpen(true)}
-                          workspaceId={workspaceId}
                         />
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
+                      }
+                    />
+                  ) : (
+                    // The root's empty state is the first-run "Start a new…"
+                    // panel (docs/design/onboarding.md section 3). The outline
+                    // New menu stays beneath it so Import is one click away.
+                    <>
+                      <StartNewPanel
+                        variant="empty"
+                        workspaceId={workspaceId}
+                        onCreate={(payload) =>
+                          createDocumentMutation.mutate(payload)
+                        }
+                        onBrowseTemplates={() => setTemplatePickerOpen(true)}
+                      />
+                      <div className="px-2 pb-4">
+                        <EmptyStateNewMenu
+                          workspaceId={workspaceId}
+                          onCreate={(payload) => createDocumentMutation.mutate(payload)}
+                          onNewFromTemplate={() => setTemplatePickerOpen(true)}
+                          onImport={handleImportPick}
+                          onImportMiro={() => setMiroImportOpen(true)}
+                        />
+                      </div>
+                    </>
+                  )}
                 </TableCell>
               </TableRow>
             )}
           </TableBody>
         </Table>
       </div>
+      {table.getPageCount() > 1 && (
       <div className="flex items-center justify-end space-x-2 py-4">
         <div className="flex-1" />
         <div className="space-x-2">
@@ -1540,6 +1993,7 @@ export function DocumentList({
           </Button>
         </div>
       </div>
+      )}
 
       <Dialog
         open={renamingDoc !== null}
@@ -1547,7 +2001,7 @@ export function DocumentList({
           if (!open) setRenamingDoc(null);
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
           <form
             onSubmit={(e: FormEvent) => {
               e.preventDefault();
@@ -1563,10 +2017,7 @@ export function DocumentList({
             }}
           >
             <DialogHeader>
-              <DialogTitle>Rename Document</DialogTitle>
-              <DialogDescription>
-                Enter a new name for this document.
-              </DialogDescription>
+              <DialogTitle>Rename document</DialogTitle>
             </DialogHeader>
             <div className="grid gap-4 py-2">
               <div className="grid gap-2">
@@ -1607,11 +2058,13 @@ export function DocumentList({
         }}
       >
         <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Move</DialogTitle>
+          {/* pr-6 keeps a long title out from under the close button. */}
+          <DialogHeader className="pr-6">
+            <DialogTitle className="[overflow-wrap:anywhere]">
+              Move &ldquo;{moving?.title}&rdquo;
+            </DialogTitle>
             <DialogDescription>
-              Select a workspace and folder to move &ldquo;{moving?.title}
-              &rdquo; to.
+              Choose the workspace and folder to move it to.
               {moving && moving.folderIds.length > 0 && (
                 <>
                   {" "}
@@ -1705,18 +2158,24 @@ export function DocumentList({
         }}
       >
         <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Delete</DialogTitle>
-            <DialogDescription>
+          <DialogHeader className="pr-6">
+            <DialogTitle className="[overflow-wrap:anywhere]">
               {deleting &&
               deleting.docIds.length + deleting.folderIds.length > 1
                 ? `Delete ${
                     deleting.docIds.length + deleting.folderIds.length
                   } items?`
-                : `Delete “${deleting?.title}”?`}{" "}
-              {deleting && deleting.folderIds.length > 0
-                ? "Documents inside deleted folders (and any subfolders' documents) move back to the workspace root — they are not deleted."
-                : "This action cannot be undone."}
+                : `Delete “${deleting?.title}”?`}
+            </DialogTitle>
+            {/* Only a selection with a folder reaches this dialog: documents
+                alone go straight to the Trash with an undo toast. */}
+            <DialogDescription>
+              {deleting && deleting.folderIds.length > 1
+                ? "The folders are deleted. Documents inside them, and inside their subfolders, move back to the workspace root."
+                : "The folder is deleted. Documents inside it, and inside its subfolders, move back to the workspace root."}
+              {deleting && deleting.docIds.length > 0
+                ? " The selected documents move to Trash, where you can restore them."
+                : ""}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -1754,7 +2213,7 @@ export function DocumentList({
           }
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
           <DialogHeader>
             <DialogTitle>New folder</DialogTitle>
           </DialogHeader>
@@ -1800,7 +2259,7 @@ export function DocumentList({
           if (!open) setRenamingFolder(null);
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
           <DialogHeader>
             <DialogTitle>Rename folder</DialogTitle>
           </DialogHeader>

@@ -3,6 +3,9 @@ import { fetchMeOptional } from "@/api/auth";
 import { fetchWorkspaces } from "@/api/workspaces";
 import { NavBar } from "./nav-bar";
 import { Footer } from "./footer";
+import { useBrandFonts } from "@/lib/brand-fonts";
+import { useBrandGround } from "./brand-ground";
+import { workspaceHomePath } from "@/app/workspaces/workspace-paths";
 
 /**
  * The page chrome every **public** route shares with the landing page: the
@@ -30,6 +33,8 @@ export function MarketingPage({
    */
   signInTo?: string;
 }) {
+  useBrandFonts();
+  useBrandGround();
   const me = useQuery({
     queryKey: ["me-optional"],
     queryFn: fetchMeOptional,
@@ -46,10 +51,10 @@ export function MarketingPage({
   // Null for a signed-out visitor *and* for a signed-in one with no workspace
   // yet, which is the same thing the landing page does with them.
   const first = workspaces.data?.[0];
-  const workspacePath = first ? `/w/${first.slug}` : null;
+  const workspacePath = first ? workspaceHomePath(first.slug) : null;
 
   return (
-    <div className="flex min-h-screen flex-col bg-[color:var(--wb-bg)]">
+    <div className="flex min-h-app flex-col bg-[color:var(--wb-bg)]">
       <NavBar workspacePath={workspacePath} signInTo={signInTo} />
       <main className="flex-1">{children}</main>
       <Footer />

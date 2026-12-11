@@ -16,6 +16,8 @@ import {
 import { DocumentService, DocumentWithAuthor } from './document.service';
 import { DocumentCopyService } from './document-copy.service';
 import { Document as DocumentModel, Prisma } from '@prisma/client';
+import { Throttle } from '@nestjs/throttler';
+import { UserThrottlerGuard } from 'src/notification/user-throttler.guard';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { AuthenticatedRequest } from 'src/auth/auth.types';
 import { WorkspaceService } from '../workspace/workspace.service';
@@ -26,6 +28,8 @@ import {
   MoveDocumentsDto,
   UpdateDocumentDto,
 } from './document.dto';
+import { DocumentSearchService } from './document-search';
+import { SearchDocumentsDto } from './document-search.dto';
 import {
   PresenceUser,
   YorkieAdminService,
@@ -36,10 +40,11 @@ import { VALID_FILE_ID_PATTERN } from '../file/file.constants';
 import { isDocumentManager } from './document-access';
 import { assertFileIdAllowed } from './document-file-id.util';
 import { FolderService } from '../folder/folder.service';
+import type { DocumentSource } from '../webhook/webhook.types';
 
 // `folderId` is part of the row via the `...d` spread below (the `Document`
 // model now carries it — see `document.dto.ts` / Task 1's Prisma migration).
-type DocumentListItem = Omit<DocumentWithAuthor, 'updatedAt'> & {
+type DocumentListItem = Omit<DocumentWithAuthor, 'updatedAt' | 'deletedAt'> & {
   editors?: PresenceUser[];
   // Last-modified time (ISO). Sourced from the Postgres `Document.updatedAt`
   // column, which the Yorkie `DocumentRootChanged` event webhook advances on
@@ -51,7 +56,31 @@ type DocumentListItem = Omit<DocumentWithAuthor, 'updatedAt'> & {
   // the document's author (see `resolveDocManager`). Lets the client gate the
   // Delete/Move menu items without re-deriving roles per workspace.
   canManage: boolean;
+  // When the document was moved to the trash (ISO), or null while it is live.
+  // Only the trash list ever carries a non-null value.
+  deletedAt: string | null;
 };
+
+/**
+ * What a web-created document reports as its `document.created` source. A
+ * row that arrives carrying a `fileId` is the second half of an upload (the
+ * blob went up first, see the upload queue); every other web create is blank.
+ * Client-side imports (xlsx / docx / pptx, Miro) also create a blank row and
+ * fill it afterwards, so the server cannot tell them apart and calls them
+ * `blank`.
+ */
+function creationSource(fileId: string | undefined): DocumentSource {
+  return { kind: fileId ? 'upload' : 'blank' };
+}
+
+/**
+ * `?permanent=true` on `DELETE /documents/:id`. Only the literal `true`
+ * opts into a hard delete, so a typo falls back to the recoverable trash
+ * rather than destroying the document.
+ */
+function isPermanent(value: string | undefined): boolean {
+  return value === 'true';
+}
 
 @Controller()
 @UseGuards(JwtAuthGuard)
@@ -63,6 +92,7 @@ export class DocumentController {
     private readonly yorkieAdminService: YorkieAdminService,
     private readonly fileService: FileService,
     private readonly folderService: FolderService,
+    private readonly documentSearchService: DocumentSearchService,
   ) {}
 
   private async attachMeta(
@@ -80,6 +110,7 @@ export class DocumentController {
       const item: DocumentListItem = {
         ...d,
         updatedAt: d.updatedAt.toISOString(),
+        deletedAt: d.deletedAt ? d.deletedAt.toISOString() : null,
         canManage: isDocumentManager(
           roleByWorkspace.get(d.workspaceId),
           d.authorID,
@@ -131,15 +162,20 @@ export class DocumentController {
     if (body.folderId) {
       await this.folderService.assertSameWorkspace(body.folderId, workspaceId);
     }
-    return this.documentService.createDocument({
-      title: body.title,
-      type: body.type ?? 'sheet',
-      fileId: body.fileId,
-      ...blobMeta,
-      author: { connect: { id: userId } },
-      workspace: { connect: { id: workspaceId } },
-      ...(body.folderId ? { folder: { connect: { id: body.folderId } } } : {}),
-    });
+    return this.documentService.createDocument(
+      {
+        title: body.title,
+        type: body.type ?? 'sheet',
+        fileId: body.fileId,
+        ...blobMeta,
+        author: { connect: { id: userId } },
+        workspace: { connect: { id: workspaceId } },
+        ...(body.folderId
+          ? { folder: { connect: { id: body.folderId } } }
+          : {}),
+      },
+      { actorId: userId, source: creationSource(body.fileId) },
+    );
   }
 
   @Get('workspaces/:workspaceId/documents')
@@ -151,12 +187,119 @@ export class DocumentController {
     const userId = Number(req.user.id);
     const workspaceId =
       await this.workspaceService.resolveId(workspaceIdOrSlug);
-    const member = await this.workspaceService.assertMember(workspaceId, userId);
+    const member = await this.workspaceService.assertMember(
+      workspaceId,
+      userId,
+    );
     const docs = await this.documentService.listDocumentsWithAuthor({
       where: { workspaceId, folderId: folderId ?? null },
       orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
     });
     return this.attachMeta(docs, new Map([[workspaceId, member.role]]), userId);
+  }
+
+  /**
+   * Title search across the workspace (docs/design/document-search.md),
+   * optionally narrowed to a folder's subtree and to some types, in the
+   * list's row shape. Member-gated like the list, but a non-member gets 404
+   * rather than the list's 403. Throttled per user: the
+   * list searches as the person types (debounced), and 120 a minute is the
+   * global per-IP bucket, so this never loosens it.
+   */
+  @Get('workspaces/:workspaceId/documents/search')
+  @UseGuards(UserThrottlerGuard)
+  @Throttle({ default: { ttl: 60_000, limit: 120 } })
+  async search(
+    @Param('workspaceId') workspaceIdOrSlug: string,
+    @Req() req: AuthenticatedRequest,
+    @Query() query: SearchDocumentsDto,
+  ): Promise<{ documents: DocumentListItem[]; hasMore: boolean }> {
+    const userId = Number(req.user.id);
+    const workspaceId =
+      await this.workspaceService.resolveId(workspaceIdOrSlug);
+    // A workspace the caller may not see answers 404, as if it did not
+    // exist: a 403 would confirm a slug. `assertMember` says 403 for every
+    // route that shares it; moving them all is its own change.
+    const member = await this.workspaceService
+      .assertMember(workspaceId, userId)
+      .catch((err: unknown) => {
+        if (err instanceof ForbiddenException) {
+          throw new NotFoundException('Workspace not found');
+        }
+        throw err;
+      });
+    const { documents, hasMore } = await this.documentSearchService.search(
+      workspaceId,
+      query,
+    );
+    return {
+      documents: await this.attachMeta(
+        documents,
+        new Map([[workspaceId, member.role]]),
+        userId,
+      ),
+      hasMore,
+    };
+  }
+
+  /**
+   * The workspace's trash: every trashed document, most recently trashed
+   * first, in the same row shape as the workspace list. Member-gated like
+   * that list — a member could see these documents before they were trashed.
+   * `canManage` says which rows the caller may restore or delete for good.
+   */
+  @Get('workspaces/:workspaceId/trash')
+  async findTrashByWorkspace(
+    @Param('workspaceId') workspaceIdOrSlug: string,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<DocumentListItem[]> {
+    const userId = Number(req.user.id);
+    const workspaceId =
+      await this.workspaceService.resolveId(workspaceIdOrSlug);
+    const member = await this.workspaceService.assertMember(
+      workspaceId,
+      userId,
+    );
+    const docs = await this.documentService.listTrash(workspaceId);
+    return this.attachMeta(docs, new Map([[workspaceId, member.role]]), userId);
+  }
+
+  /**
+   * "Remove samples": move every live sample document of the workspace (the
+   * seeded welcome note, see docs/design/onboarding.md § 2) to the trash, so
+   * each is restorable and emits `document.trashed` like any other trash.
+   * Owner-only: a member gets 403, a non-member 404 (they may not see the
+   * workspace at all). Idempotent — with nothing left it trashes nothing.
+   */
+  @Delete('workspaces/:workspaceId/samples')
+  async removeSamples(
+    @Param('workspaceId') workspaceIdOrSlug: string,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<{ removed: number }> {
+    const userId = Number(req.user.id);
+    const workspaceId =
+      await this.workspaceService.resolveId(workspaceIdOrSlug);
+    const member = await this.workspaceService
+      .assertMember(workspaceId, userId)
+      .catch((error: unknown) => {
+        if (error instanceof ForbiddenException) {
+          throw new NotFoundException('Workspace not found');
+        }
+        throw error;
+      });
+    if (member.role !== 'owner') {
+      throw new ForbiddenException(
+        'Only the workspace owner can remove sample documents',
+      );
+    }
+    const samples = await this.documentService.documents({
+      where: { workspaceId, sampleKey: { not: null } },
+    });
+    const removed = await this.documentService.trashDocuments(
+      samples.map((doc) => doc.id),
+      userId,
+    );
+    return { removed };
   }
 
   // --- Legacy / backward-compatible endpoints ---
@@ -182,7 +325,8 @@ export class DocumentController {
     @Req() req: AuthenticatedRequest,
   ): Promise<DocumentListItem[]> {
     const userId = Number(req.user.id);
-    const memberships = await this.workspaceService.findMembershipsByUser(userId);
+    const memberships =
+      await this.workspaceService.findMembershipsByUser(userId);
     const roleByWorkspace = new Map(
       memberships.map((m) => [m.workspaceId, m.role]),
     );
@@ -213,15 +357,20 @@ export class DocumentController {
         body.workspaceId,
       );
     }
-    return this.documentService.createDocument({
-      title: body.title,
-      type: body.type ?? 'sheet',
-      fileId: body.fileId,
-      ...blobMeta,
-      author: { connect: { id: userId } },
-      workspace: { connect: { id: body.workspaceId } },
-      ...(body.folderId ? { folder: { connect: { id: body.folderId } } } : {}),
-    });
+    return this.documentService.createDocument(
+      {
+        title: body.title,
+        type: body.type ?? 'sheet',
+        fileId: body.fileId,
+        ...blobMeta,
+        author: { connect: { id: userId } },
+        workspace: { connect: { id: body.workspaceId } },
+        ...(body.folderId
+          ? { folder: { connect: { id: body.folderId } } }
+          : {}),
+      },
+      { actorId: userId, source: creationSource(body.fileId) },
+    );
   }
 
   // Bulk move must be declared before `documents/:id` so the literal `move`
@@ -280,7 +429,7 @@ export class DocumentController {
       }
       updates.push({ id: doc!.id, data });
     }
-    await this.documentService.moveDocuments(updates);
+    await this.documentService.moveDocuments(updates, userId);
     return { moved: updates.map((u) => u.id) };
   }
 
@@ -363,40 +512,92 @@ export class DocumentController {
       }
     }
 
-    return this.documentService.updateDocument({
-      where: { id },
-      data,
-    });
+    return this.documentService.updateDocument({ where: { id }, data }, userId);
   }
 
+  /**
+   * Move a document to the trash, or with `?permanent=true` delete it for
+   * good. Both are manager-gated. Each reaches only one side of the trash: a
+   * soft delete only live documents (trashing an already-trashed one is a
+   * 404), a permanent delete only trashed ones (a live id is a 404). The
+   * latter is what keeps a stale Trash page from destroying a document a
+   * collaborator restored after it loaded — and the condition is re-checked
+   * in the delete itself, so a restore that lands between the read and the
+   * write still wins.
+   */
   @Delete('documents/:id')
   async deleteDocument(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
+    @Query('permanent') permanent?: string,
   ): Promise<DocumentModel> {
-    const doc = await this.documentService.document({ id });
+    const hard = isPermanent(permanent);
+    const doc = hard
+      ? await this.documentService.trashedDocument({ id })
+      : await this.documentService.document({ id });
     if (!doc) {
       throw new NotFoundException('Document not found');
     }
-    if (!(await this.resolveDocManager(doc, Number(req.user.id)))) {
+    const userId = Number(req.user.id);
+    if (!(await this.resolveDocManager(doc, userId))) {
       throw new ForbiddenException(
         'Only the workspace owner or document owner can delete this document',
       );
     }
-    const deleted = await this.documentService.deleteDocument({ id });
-    if (doc.fileId && VALID_FILE_ID_PATTERN.test(doc.fileId)) {
-      // Best-effort: a failed blob cleanup must not fail the delete, but log
-      // it so an orphaned object has operational visibility.
-      await this.fileService.delete(doc.fileId).catch((err) => {
-        console.warn(
-          `[DocumentController] Failed to delete blob ${doc.fileId}:`,
-          err instanceof Error ? err.message : err,
-        );
+    if (!hard) {
+      await this.documentService.trashDocuments([id], userId);
+      const trashed = await this.documentService.documentIncludingTrashed({
+        id,
       });
+      if (!trashed) throw new NotFoundException('Document not found');
+      return trashed;
     }
-    return deleted;
+    if (!(await this.documentService.purgeTrashedDocument(id, userId))) {
+      // Restored or purged by somebody else between the read and the write.
+      throw new NotFoundException('Document not found in trash');
+    }
+    await this.deleteBlobs([doc]);
+    return doc;
   }
 
+  /**
+   * Restore a trashed document. Manager-gated, the same tier that trashed it.
+   * A live or missing id is a 404. A document whose folder was deleted while
+   * it sat in the trash comes back at the workspace root (`folderId` was
+   * already `SetNull`ed by the folder delete).
+   */
+  @Post('documents/:id/restore')
+  async restoreDocument(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ): Promise<DocumentModel> {
+    const doc = await this.documentService.documentIncludingTrashed({ id });
+    if (!doc || doc.deletedAt === null) {
+      throw new NotFoundException('Document not found in trash');
+    }
+    const userId = Number(req.user.id);
+    if (!(await this.resolveDocManager(doc, userId))) {
+      throw new ForbiddenException(
+        'Only the workspace owner or document owner can restore this document',
+      );
+    }
+    const restored = await this.documentService.restoreDocument(id, userId);
+    if (!restored) {
+      // Restored or purged by somebody else between the read and the write.
+      throw new NotFoundException('Document not found in trash');
+    }
+    return restored;
+  }
+
+  /**
+   * Bulk counterpart of `DELETE /documents/:id`: trash by default, delete for
+   * good with `{ permanent: true }`. Atomic in its gate — any missing or
+   * non-manageable id rejects the whole request before any write. For a
+   * permanent delete a live id counts as missing: only the trash can be
+   * emptied. Each destruction is then its own compare-and-set, so an id
+   * restored after the gate survives, and `deleted` names only the ids that
+   * were actually destroyed.
+   */
   @Post('documents/delete')
   async deleteDocuments(
     @Req() req: AuthenticatedRequest,
@@ -406,8 +607,13 @@ export class DocumentController {
     if (body.ids.length === 0) {
       throw new BadRequestException('No documents specified');
     }
+    const hard = body.permanent === true;
     const docs = await Promise.all(
-      body.ids.map((id) => this.documentService.document({ id })),
+      body.ids.map((id) =>
+        hard
+          ? this.documentService.trashedDocument({ id })
+          : this.documentService.document({ id }),
+      ),
     );
     const denied: string[] = [];
     for (let i = 0; i < docs.length; i++) {
@@ -421,9 +627,28 @@ export class DocumentController {
         `Cannot delete documents you do not manage: ${denied.join(', ')}`,
       );
     }
-    await this.documentService.deleteDocuments(body.ids);
-    // Best-effort blob cleanup for file-backed docs (parity with the single
-    // delete); a failed cleanup must not fail the delete.
+    if (!hard) {
+      await this.documentService.trashDocuments(body.ids, userId);
+      return { deleted: body.ids };
+    }
+    const purged = await this.documentService.purgeTrashedDocuments(
+      body.ids,
+      userId,
+    );
+    const purgedIds = new Set(purged);
+    await this.deleteBlobs(docs.filter((doc) => doc && purgedIds.has(doc.id)));
+    return { deleted: purged };
+  }
+
+  /**
+   * Best-effort blob cleanup after a permanent delete. A trashed document
+   * keeps its blob (it can be restored), so this runs only once the row is
+   * gone. A failed cleanup must not fail the delete, but is logged so an
+   * orphaned object has operational visibility.
+   */
+  private async deleteBlobs(
+    docs: Array<Pick<DocumentModel, 'fileId'> | null>,
+  ): Promise<void> {
     for (const doc of docs) {
       if (doc?.fileId && VALID_FILE_ID_PATTERN.test(doc.fileId)) {
         await this.fileService.delete(doc.fileId).catch((err) => {
@@ -434,6 +659,5 @@ export class DocumentController {
         });
       }
     }
-    return { deleted: body.ids };
   }
 }

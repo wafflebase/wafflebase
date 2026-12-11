@@ -7,6 +7,7 @@ import {
   Ref,
   Sref,
   getWorksheetCell,
+  MemStore,
   buildMergeCoverMap,
   parseRef,
   toSref,
@@ -14,8 +15,10 @@ import {
   type Thread,
   type CommentAuthor,
   type CommentAnchor,
+  LinkCardAttribute,
   type LinkHoverInfo,
   type UndoSelection,
+  type Worksheet,
 } from "@wafflebase/sheets";
 import {
   type DragEvent as ReactDragEvent,
@@ -43,27 +46,36 @@ import { useDocument } from "@yorkie-js/react";
 import type { SheetImage } from "@wafflebase/sheets";
 import { SheetChart, SpreadsheetDocument } from "@/types/worksheet";
 import { uploadImageFile } from "./image-upload";
+import { selectionToA1 } from "./rule-panel-utils";
 import { YorkieStore } from "./yorkie-store";
 import { needsRecalc } from "./remote-change-utils";
 import { UserPresence } from "@/types/users";
-import {
-  registerDebugSurface,
-  sheetSurface,
-} from "@/debug/surface-registry";
 import { useMobileSheetGestures } from "@/hooks/use-mobile-sheet-gestures";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { MobileEditPanel } from "@/components/mobile-edit-panel";
 import { SheetContextMenu } from "@/components/sheet-context-menu";
+import { useSendToChat } from "@/components/chat/use-send-to-chat";
+import { sheetSendToChatAnchor } from "./chat-anchor";
 import { FindBar } from "@/components/find-bar";
 import { toast } from "sonner";
-import { getDefaultChartColumns } from "./chart-utils";
+import {
+  computeNewChartPlacement,
+  detectChartSourceLayout,
+  getDefaultChartColumns,
+  getDefaultChartTitle,
+} from "./chart-utils";
 import { CommentPopover } from "./components/comments/CommentPopover";
 import { SheetLinkPopover } from "./components/SheetLinkPopover";
 import { useWorkspaceMembers } from "@/components/comments/use-workspace-members";
 import { copyThread } from "./yorkie-worksheet-comments";
 import { SheetsShortcutsHelp } from "./sheets-shortcuts-help";
+import { prepareSheetThumbnail, waitForRender } from "./sheet-thumbnail";
 import {
+  THUMBNAIL_ASPECT,
+  THUMBNAIL_MAX_EDGE,
   captureFromContainer,
+  frameContent,
+  mountOffscreenHost,
   registerThumbnailSource,
 } from "@/lib/thumbnail-capture";
 
@@ -198,15 +210,6 @@ export function SheetView({
 }) {
   const { resolvedTheme: theme } = useTheme();
   const containerRef = useRef<HTMLDivElement>(null);
-  /**
-   * The active tab's name, for the DEV-only debug-report surface.
-   *
-   * Held in a ref rather than read from `root` inside the mount effect: that
-   * effect initialises the whole engine, and taking a dependency on the tab
-   * name would tear the sheet down and rebuild it every time someone renames a
-   * tab.
-   */
-  const debugTabNameRef = useRef<string | undefined>(undefined);
   const [didMount, setDidMount] = useState(false);
   const [sheetRenderVersion, setSheetRenderVersion] = useState(0);
   const [selectedChartId, setSelectedChartId] = useState<string | null>(null);
@@ -255,12 +258,18 @@ export function SheetView({
   const [paintFormatSourceIndicatorVisible, setPaintFormatSourceIndicatorVisible] =
     useState(false);
   const [findBarOpen, setFindBarOpen] = useState(false);
+  // Bumped per Cmd/Ctrl+F so an already-open find bar refocuses its query.
+  const [findFocusRequest, setFindFocusRequest] = useState(0);
   const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
   const isMobile = useIsMobile();
   const [mobileEditState, setMobileEditState] = useState<{
     cellRef: string;
     value: string;
   } | null>(null);
+  // Mirrors `mobileEditState` for effects that must read the open draft
+  // without re-running whenever it changes (the viewport-switch effect).
+  const mobileEditStateRef = useRef(mobileEditState);
+  mobileEditStateRef.current = mobileEditState;
   const mobileEditValueRef = useRef<string>("");
   const mobileEditOpenedAtRef = useRef<number>(0);
   const isMobileRef = useRef(isMobile);
@@ -292,7 +301,7 @@ export function SheetView({
   const lastHandledPeerJumpRequestIdRef = useRef(0);
   const lastHandledCommentJumpRequestIdRef = useRef(0);
   const lastHandledUndoJumpRequestIdRef = useRef(0);
-  // Held in a ref for the same reason as `debugTabNameRef`: the mount effect
+  // Held in a ref rather than read inside the mount effect: that effect
   // registers this on the engine, and depending on the prop would rebuild the
   // whole sheet whenever the host re-renders.
   const onUndoJumpRef = useRef(onUndoJump);
@@ -321,7 +330,6 @@ export function SheetView({
 
   const [pivotEditorOpen, setPivotEditorOpen] = useState(false);
   const root = doc?.getRoot();
-  debugTabNameRef.current = root?.tabs?.[tabId]?.name;
   const hasCharts = !!root && Object.keys(root.sheets[tabId]?.charts || {}).length > 0;
   const hasImages = !!root && Object.keys(root.sheets[tabId]?.images || {}).length > 0;
   const selectedChart =
@@ -486,8 +494,22 @@ export function SheetView({
 
     const chartId = `chart-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const sourceRange = `${toSref(range[0])}:${toSref(range[1])}`;
-    const anchor = toSref(range[0]);
-    const defaults = getDefaultChartColumns([range[0], range[1]] as const);
+    const parsed = [range[0], range[1]] as const;
+    const current = doc.getRoot();
+    const defaults = getDefaultChartColumns(
+      parsed,
+      detectChartSourceLayout(current.sheets[tabId], parsed),
+    );
+    const columns = {
+      sourceTabId: tabId,
+      sourceRange,
+      xAxisColumn: defaults.xAxisColumn ?? undefined,
+      seriesColumns: defaults.seriesColumns,
+    };
+    const size = { width: 420, height: 260 };
+    // Beside the data, never on top of it (Google Sheets parity).
+    const placement = computeNewChartPlacement(sheet, parsed, size);
+    const title = getDefaultChartTitle(current, columns);
 
     doc.update((root) => {
       const ws = root.sheets[tabId];
@@ -498,16 +520,10 @@ export function SheetView({
       ws.charts[chartId] = {
         id: chartId,
         type: "bar",
-        title: "Chart",
-        sourceTabId: tabId,
-        sourceRange,
-        xAxisColumn: defaults.xAxisColumn || undefined,
-        seriesColumns: defaults.seriesColumns,
-        anchor,
-        offsetX: 8,
-        offsetY: 8,
-        width: 420,
-        height: 260,
+        title,
+        ...columns,
+        ...placement,
+        ...size,
       } as SheetChart;
     });
 
@@ -642,7 +658,14 @@ export function SheetView({
 
         setSelectedImageId(imageId);
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Image upload failed');
+        // `uploadImageFile` throws a plain `Error` with reader text for every
+        // refusal it explains (type, size, the server's reason); anything else
+        // — a `TypeError` from `fetch`, a decode failure — is developer text.
+        toast.error(
+          err instanceof Error && err.name === 'Error' && err.message
+            ? err.message
+            : "Couldn't insert the image. Check your connection and try again.",
+        );
       }
     },
     [doc, readOnly, tabId, workspaceId],
@@ -772,14 +795,7 @@ export function SheetView({
 
   const getSelectionRange = useCallback(() => {
     const sheet = sheetRef.current;
-    if (!sheet) return null;
-    if (sheet.getSelectionType() !== "cell") return null;
-
-    const ranges = sheet.getSelectionRanges();
-    if (ranges.length === 0) return null;
-    return ranges
-      .map((r) => `${toSref(r[0])}:${toSref(r[1])}`)
-      .join(", ");
+    return sheet ? selectionToA1(sheet) : null;
   }, []);
 
   const handleGridPointerDown = useCallback(
@@ -825,6 +841,52 @@ export function SheetView({
       selectedImageId,
     ],
   );
+
+  // Phone-only engine chrome and editing: no formula bar or autofill handle,
+  // touch selection handles, and a double-tap that opens `MobileEditPanel`
+  // instead of the inline editor. It follows `isMobile` live — a foldable
+  // crosses the breakpoint on every fold — on the mounted engine, so the
+  // selection, scroll and any half-typed state survive the switch.
+  const applyMobileMode = useCallback(
+    (sheet: Spreadsheet, mobile: boolean) => {
+      sheet.setMobileMode(mobile).catch((error) => {
+        console.error("Failed to switch the sheet's mobile mode", error);
+      });
+      sheet.setMobileEditCallback(
+        mobile && !readOnly
+          ? (cellRef, value) => {
+              mobileEditValueRef.current = value;
+              mobileEditOpenedAtRef.current = Date.now();
+              setMobileEditState({ cellRef, value });
+            }
+          : null,
+      );
+    },
+    [readOnly],
+  );
+
+  useEffect(() => {
+    const sheet = sheetRef.current;
+    if (!sheet) return;
+    // The panel renders only on a phone, so a draft left open would vanish
+    // and then resurface, stale, on the next fold. Commit it the way moving
+    // off the cell does — unless a revision preview is withholding it, where
+    // a commit would write to the live sheet; that branch keeps it as is.
+    // The commit runs here, not in a state updater (StrictMode may call one
+    // twice), and before `setMobileMode`, so it targets the active cell
+    // ahead of the engine's queued finishEditing and re-prime.
+    const draft = mobileEditStateRef.current;
+    if (!isMobile && draft && !previewingRef.current) {
+      const currentValue = mobileEditValueRef.current;
+      if (currentValue !== draft.value) {
+        sheet.commitExternalEdit(currentValue).catch((error) => {
+          console.error("Failed to commit the mobile edit draft", error);
+        });
+      }
+      setMobileEditState(null);
+    }
+    applyMobileMode(sheet, isMobile);
+  }, [applyMobileMode, isMobile]);
 
   const handleMobileEditCommit = useCallback(
     async (value: string) => {
@@ -900,6 +962,17 @@ export function SheetView({
     }
   }, []);
 
+  // "Send to chat": a link to the selection, anchored by the axis ids of its
+  // top-left cell (`chat-anchor.ts`). Selecting already grew the axis to
+  // cover it wherever this mount may write, so this only reads; where the
+  // ids are missing (a viewer past the written area) the link goes out
+  // document-level rather than pointing at the wrong cells.
+  const sendToChat = useSendToChat("sheet", documentId);
+  const handleSendToChat = useCallback(() => {
+    if (!sendToChat) return;
+    sendToChat(sheetSendToChatAnchor(sheetRef.current, doc?.getRoot(), tabId));
+  }, [sendToChat, doc, tabId]);
+
   // Open the comment popover/composer for the currently active cell,
   // even if the cell has no existing threads yet. Pin activeCellForComment
   // here too — onSelectionChange may not have fired yet (e.g., right after
@@ -945,6 +1018,7 @@ export function SheetView({
         // nothing will render.
         if (previewing) return;
         setFindBarOpen(true);
+        setFindFocusRequest((n) => n + 1);
       }
       // Open-only (Esc closes via Radix) matches the Slides binding;
       // `e.repeat` is filtered so auto-repeat on a held chord doesn't
@@ -986,6 +1060,14 @@ export function SheetView({
 
   const handleFindBarClose = useCallback(() => {
     setFindBarOpen(false);
+  }, []);
+
+  // The shortcut sheet opens from a keyboard chord, so it has no trigger for
+  // Radix to hand focus back to and the keyboard would land on <body>.
+  // Return it to the grid, on the cell that was selected.
+  const handleShortcutsHelpOpenChange = useCallback((open: boolean) => {
+    setShortcutsHelpOpen(open);
+    if (!open) sheetRef.current?.returnFocusToGrid();
   }, []);
 
   // Withholding the find bar unmounts it, and its query lives in its own
@@ -1117,7 +1199,6 @@ export function SheetView({
     let sheet: Awaited<ReturnType<typeof initialize>> | undefined;
     const unsubs: Array<() => void> = [];
     let cancelled = false;
-    let unregisterDebugSurface: (() => void) | undefined;
     let recalcInFlight = false;
     let recalcPending = false;
     let selectionFrame: number | null = null;
@@ -1158,16 +1239,6 @@ export function SheetView({
       // the user has already left.
       s.publishSelection();
 
-      // DEV only: let the debug-report overlay turn a point on the grid into
-      // `Sheet1!C7`. Nothing outside the engine can answer that — the canvases
-      // are `pointer-events: none`, so even hit-testing does not find them.
-      // See `docs/design/agent-pipeline/debug-report.md`.
-      if (import.meta.env.DEV && container) {
-        unregisterDebugSurface = registerDebugSurface(
-          sheetSurface(s, container, () => debugTabNameRef.current),
-        );
-      }
-
       // Surface data-validation rejections (e.g. a value that isn't in a
       // reject-mode dropdown list) as a toast.
       s.onValidationError((message) => {
@@ -1180,9 +1251,10 @@ export function SheetView({
         toast.error(message);
       });
 
-      // Hyperlink hover card. The engine reports `null` as soon as the pointer
-      // leaves the cell — including when it is on its way into the card — so
-      // closing is deferred and the card cancels it on enter.
+      // Hyperlink hover card. The engine reports `null` once the pointer leaves
+      // the cell for anywhere but the card (the wrapper carries
+      // `LinkCardAttribute`), so closing is deferred to let the pointer cross
+      // the gap, and the card cancels it on enter.
       s.onLinkHover((info) => {
         if (info) {
           cancelLinkHoverClose();
@@ -1199,13 +1271,9 @@ export function SheetView({
         onUndoJumpRef.current?.(selection);
       });
 
-      if (isMobileRef.current && !readOnly) {
-        s.setMobileEditCallback((cellRef, value) => {
-          mobileEditValueRef.current = value;
-          mobileEditOpenedAtRef.current = Date.now();
-          setMobileEditState({ cellRef, value });
-        });
-      }
+      // The options above were read when `initialize` started; the viewport
+      // may have crossed the phone breakpoint while it was awaited.
+      applyMobileMode(s, isMobileRef.current);
 
       // Track sheet render cycles (scroll/selection/edits) so floating chart
       // objects stay aligned with the canvas viewport.
@@ -1473,6 +1541,12 @@ export function SheetView({
       // re-render without the expensive recalc pass.
       unsubs.push(
         doc.subscribe((e) => {
+          // A `snapshot` replaced the whole root and carries no operations
+          // to inspect, so it always takes the recalc path.
+          if (e.type === "snapshot") {
+            scheduleRemoteSync(!readOnly);
+            return;
+          }
           if (e.type !== "remote-change") return;
           const ops = (
             e as { value?: { operations?: Array<{ path?: string }> } }
@@ -1487,8 +1561,6 @@ export function SheetView({
 
     return () => {
       cancelled = true;
-      unregisterDebugSurface?.();
-      unregisterDebugSurface = undefined;
       if (sheet) {
         sheet.cleanup();
       }
@@ -1515,6 +1587,7 @@ export function SheetView({
       }
     };
   }, [
+    applyMobileMode,
     cancelLinkHoverClose,
     clearPaintFormatState,
     didMount,
@@ -1527,16 +1600,18 @@ export function SheetView({
   ]);
 
   // The sheet's picture for the template gallery
-  // (docs/design/template-gallery.md). The grid renderer belongs to the
-  // mounted engine, so the capture composites the canvases it already painted
-  // — the grid and the selection overlay are separate layers and only the pair
-  // is the picture.
+  // (docs/design/template-gallery.md): this tab's used range, painted by a
+  // second, offscreen, read-only engine in the light theme. Photographing the
+  // live grid carried the author's theme (a black grid from a dark-mode
+  // session), their selection, and their viewport — on a large screen a
+  // wide expanse of empty cells with the data a speck in one corner.
   useEffect(() => {
-    if (!documentId) return;
-    return registerThumbnailSource(documentId, () =>
-      captureFromContainer(containerRef.current),
-    );
-  }, [documentId]);
+    if (!documentId || !doc) return;
+    return registerThumbnailSource(documentId, () => {
+      const worksheet = doc.getRoot().sheets?.[tabId];
+      return worksheet ? renderSheetThumbnail(worksheet) : null;
+    });
+  }, [documentId, doc, tabId]);
 
   useEffect(() => {
     if (!selectedChartId) return;
@@ -1776,8 +1851,22 @@ export function SheetView({
     top: number;
   } | null>(null);
 
+  // A preview withholds the card (see the render gate below). Close it rather
+  // than just hide it, so the engine is told the card is gone and the card does
+  // not come back, unasked, when the preview closes.
   useEffect(() => {
-    if (!linkHover) setLinkPopoverPos(null);
+    if (!previewing) return;
+    cancelLinkHoverClose();
+    setLinkHover(null);
+  }, [previewing, cancelLinkHoverClose]);
+
+  useEffect(() => {
+    if (linkHover) return;
+    setLinkPopoverPos(null);
+    // The engine keeps its hover while the pointer is in the card; once the
+    // card is gone it has to let go of it, or a repaint of the cell would
+    // reopen a card nobody is pointing at.
+    sheetRef.current?.releaseLinkCardHover();
   }, [linkHover]);
 
   useLayoutEffect(() => {
@@ -1828,7 +1917,7 @@ export function SheetView({
   if (error) {
     return (
       <div className="flex h-full w-full items-center justify-center">
-        <div className="text-red-500">{error.message}</div>
+        <div className="text-destructive">{error.message}</div>
       </div>
     );
   }
@@ -1853,6 +1942,7 @@ export function SheetView({
         <SheetContextMenu
           spreadsheet={sheetRef.current}
           readOnly={readOnly}
+          structureLocked={isPivotTab}
           // Its content is a `document.body` portal at `z-50`, so it leaves
           // this surface box entirely and outranks the overlay — Cut, Paste,
           // Insert, Delete and Insert comment all write the LIVE sheet. The
@@ -1874,6 +1964,7 @@ export function SheetView({
             }
           }}
           onInsertComment={readOnly ? undefined : openCommentComposerForActiveCell}
+          onSendToChat={sendToChat ? handleSendToChat : undefined}
           onOpenDataValidation={readOnly ? undefined : handleOpenDataValidation}
         >
           <div className="relative h-full w-full">
@@ -1912,12 +2003,13 @@ export function SheetView({
         {findBarOpen && !previewing && (
           <FindBar
             spreadsheet={sheetRef.current}
+            focusRequest={findFocusRequest}
             onClose={handleFindBarClose}
           />
         )}
         <SheetsShortcutsHelp
           open={shortcutsHelpOpen}
-          onOpenChange={setShortcutsHelpOpen}
+          onOpenChange={handleShortcutsHelpOpenChange}
         />
         {paintFormatSourceIndicator}
         {root && hasCharts && (
@@ -2048,6 +2140,10 @@ export function SheetView({
         {linkHover && !previewing && (
           <div
             ref={linkPopoverWrapperRef}
+            // Tells the engine the pointer moving in here has not left the
+            // cell, so it keeps the hover — and can still close the card on a
+            // scroll — while the pointer rests in it.
+            {...{ [LinkCardAttribute]: "true" }}
             className="absolute z-30"
             style={{
               left: linkPopoverPos?.left ?? 0,
@@ -2057,7 +2153,13 @@ export function SheetView({
           >
             <SheetLinkPopover
               urls={linkHover.urls}
-              onPointerEnter={cancelLinkHoverClose}
+              onPointerEnter={() => {
+                cancelLinkHoverClose();
+                // However the pointer got here — straight from the cell, or
+                // through the gap where the engine already let the hover go —
+                // the card's cell is what is hovered now.
+                sheetRef.current?.holdLinkCardHover(linkHover);
+              }}
               onPointerLeave={scheduleLinkHoverClose}
             />
           </div>
@@ -2068,3 +2170,91 @@ export function SheetView({
 }
 
 export default SheetView;
+
+/**
+ * The largest grid a sheet thumbnail shows, in CSS pixels at 100% zoom: the
+ * card's 16:10 at the encoder's own longest edge. Past it the cells would be
+ * downscaled below legibility, so a larger used range is cropped to its
+ * top-left — where a sheet's headers and first rows are — instead.
+ */
+const SHEET_THUMBNAIL_MAX = {
+  width: THUMBNAIL_MAX_EDGE,
+  height: THUMBNAIL_MAX_EDGE / THUMBNAIL_ASPECT,
+};
+
+/**
+ * The smallest: half of that. A three-cell sheet framed to its own extent
+ * would be enlarged into a few giant cells; this keeps it at the scale every
+ * other card shows its grid at, with empty grid around it.
+ */
+const SHEET_THUMBNAIL_MIN = {
+  width: SHEET_THUMBNAIL_MAX.width / 2,
+  height: SHEET_THUMBNAIL_MAX.height / 2,
+};
+
+/**
+ * Paint `worksheet`'s used range — every stored cell and merge, plus one
+ * empty row and column so the data does not end at the picture's edge — in
+ * the light theme, framed to the gallery card, and return the composite.
+ * `null` for a sheet with nothing in it.
+ *
+ * The engine is the editor's own (`initialize`) over a `MemStore` copy, the
+ * mount the revision preview uses, so the pixels are the grid's real ones; it
+ * is read-only and never touches the live document or its presence.
+ */
+async function renderSheetThumbnail(
+  worksheet: Worksheet,
+): Promise<HTMLCanvasElement | null> {
+  const prepared = prepareSheetThumbnail(worksheet);
+  if (!prepared) return null;
+  const { worksheet: plain, lastRow, lastCol } = prepared;
+
+  const { host, dispose } = mountOffscreenHost(
+    SHEET_THUMBNAIL_MAX.width,
+    SHEET_THUMBNAIL_MAX.height,
+  );
+  let sheet: Spreadsheet | undefined;
+  try {
+    const store = new MemStore();
+    store.load(plain);
+    sheet = await initialize(host, {
+      theme: "light",
+      store,
+      readOnly: true,
+      hideFormulaBar: true,
+      hideAutofillHandle: true,
+    });
+    // A fresh engine puts its active cell on A1, which lights the A and 1
+    // headers in butter — a selection nobody made, in every card. Parking it
+    // far past the frame leaves no header lit inside the picture.
+    // `selectStart` repaints without scrolling to the cell.
+    sheet.selectStart({ r: lastRow + 1000, c: lastCol + 1000 });
+    const engine = sheet;
+    const rendered = waitForRender((onRendered) => engine.onSelectionChange(onRendered));
+    engine.render();
+    // No completed paint (a hidden tab gets no frames): publish without a
+    // picture rather than with a blank one.
+    if (!(await rendered)) return null;
+    // The far corner of the padding cell, in the grid canvas's coordinates —
+    // which, with the formula bar hidden, are the host's.
+    const end = sheet.getCellRect({ r: lastRow + 1, c: lastCol + 1 });
+    const frame = frameContent(
+      { x: 0, y: 0, width: end.left + end.width, height: end.top + end.height },
+      {
+        anchor: "start",
+        aspect: THUMBNAIL_ASPECT,
+        minWidth: SHEET_THUMBNAIL_MIN.width,
+        minHeight: SHEET_THUMBNAIL_MIN.height,
+        maxWidth: SHEET_THUMBNAIL_MAX.width,
+        maxHeight: SHEET_THUMBNAIL_MAX.height,
+      },
+    );
+    // The grid paints every pixel it owns; the fill only shows where the
+    // frame runs past it, and there it is the light grid's own cell colour
+    // (`LightTheme.cellBGColor`, which the engine does not export).
+    return captureFromContainer(host, { frame, background: "#ffffff" });
+  } finally {
+    sheet?.cleanup();
+    dispose();
+  }
+}

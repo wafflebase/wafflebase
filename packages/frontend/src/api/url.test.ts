@@ -47,6 +47,11 @@ import {
 import { fileUrl } from "./files";
 import { moveDocument } from "./documents";
 import { getDocumentAnalytics } from "./analytics";
+import {
+  getWorkspaceContent,
+  getWorkspaceRealtime,
+  getWorkspaceSharing,
+} from "./workspace-insights";
 import { openMiroImportStream } from "./miro";
 
 const mockFetch = vi.mocked(fetchWithAuth);
@@ -139,6 +144,9 @@ describe("route-param ids are pinned to one path segment", () => {
       () => moveDocument(TRAVERSAL, { workspaceId: "ws" }),
     ],
     ["analytics: document", () => getDocumentAnalytics(TRAVERSAL)],
+    ["insights: realtime", () => getWorkspaceRealtime(TRAVERSAL)],
+    ["insights: content", () => getWorkspaceContent(TRAVERSAL)],
+    ["insights: sharing", () => getWorkspaceSharing(TRAVERSAL)],
     [
       "miro: import",
       () => openMiroImportStream(TRAVERSAL, { token: "t", boardUrl: "b" }),

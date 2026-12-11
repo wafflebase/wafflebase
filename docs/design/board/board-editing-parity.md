@@ -355,6 +355,14 @@ Board side (`board-view.tsx`):
 - `pointerleave` publishes `null` so a departed cursor does not stick.
 - `mapBoardPeers` forwards `presence.cursor` into `PeerView.cursor`.
 
+> **Superseded by peer cursors v2** ([board-figjam-parity.md](board-figjam-parity.md)
+> § Second pass B). The send is now a 40 ms throttle with a dead-band and a
+> 100 ms rest send (`board-cursor-publish.ts`), peers are drawn on a
+> board-local spring-animated layer (`board-peer-layer.ts`) wired by
+> `board-presence.ts`, and `mapBoardPeers` no longer forwards
+> `presence.cursor` to the slides overlay. The write path and the audience
+> gate / `resend()` rules below are unchanged.
+
 Both writes go through `YorkieBoardStore.updatePresence()`, never
 `doc.update` directly. `batch()` holds one `doc.update` open for the
 whole batch, and the selection listener fires synchronously from inside
@@ -455,7 +463,9 @@ packages/frontend/src/app/board/
   themed role behaves as a stable 12-color palette. The pre-existing
   oddity that themed colors stay light-derived on a dark-mode canvas is
   inherited from SP1 and explicitly **not** addressed here; introducing
-  a board theme is a separate design.
+  a board theme is a separate design. (Since resolved the other way:
+  the plane no longer follows the app theme — see
+  [board-figjam-parity.md](board-figjam-parity.md) § Board plane.)
 - **Slides is the high-blast-radius consumer of the shared toolbar and
   overlay.** *Mitigation:* every slides-side change is additive with a
   slides-preserving default (`minAlignSelection ?? 1`, absent
@@ -505,17 +515,7 @@ packages/frontend/src/app/board/
   `docs/src/view/text-box-editor.ts` wires blur → `cancelComposition()` →
   `onCommit`, so by the time it would run the session has already
   committed and the IME composition is gone.
-- The board toolbar does **not** release focus back to the canvas after a
-  control is used, so board inherits issue #882: once a toolbar `<button>`
-  is focused, `isEditableTarget()` makes the document-level `keydown`
-  handler skip every selection shortcut until the canvas is clicked again.
-  Slides fixes this with the opt-in `useCanvasFocusRelease()` hook
-  (`docs/design/slides/slides-keyboard-shortcuts.md`, "Toolbar focus
-  release"), and board could mark its `<Toolbar>` with
-  `data-canvas-toolbar` to inherit it — but that would also change what the
-  *next* `Space` does. The board `BUTTON` branch in
-  `packages/frontend/src/app/board/is-editable-target.ts` exists so `Space`
-  on a focused toggle re-activates the toggle rather than entering pan
-  mode; with focus dropped to the body, `Space` would enter pan mode
-  instead. Adopting the hook on board therefore means deciding that
-  trade-off (or keeping toggles out of the release), which is deferred.
+- ~~The board toolbar does not release focus back to the canvas (#882).~~
+  Fixed: the board toolbar adopts `useCanvasFocusRelease()`. The Space
+  trade-off resolved itself, because the hook keeps focus the user reached
+  by Tab. See `board-figjam-parity.md` § Second pass.

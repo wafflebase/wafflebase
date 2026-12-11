@@ -6,7 +6,11 @@ import { parseContentDispositionFilename } from './content-disposition.js';
 // and the two non-v1 URL shapes come from the same builders the `--dry-run`
 // preview prints — see `./url.js` for why escaping alone is not enough.
 import {
+  agentTasksPath,
   apiKeysUrl,
+  botsUrl,
+  pairUrl,
+  webhooksUrl,
   apiV1Base,
   documentTemplateUrl,
   seg,
@@ -170,6 +174,24 @@ export interface SlideOpResult {
 export interface BoardContent {
   meta: { title: string; unit?: 'in' | 'cm'; recentColors?: string[] };
   elements: Record<string, unknown>[];
+}
+
+/** One board element as `GET .../board/elements` summarizes it. */
+export interface BoardElementSummary {
+  id: string;
+  kind: string;
+  text?: string;
+  color?: string;
+  frame: { x: number; y: number; w: number; h: number; rotation: number };
+  section?: string;
+  title?: string;
+  hidden?: true;
+  locked?: true;
+  from?: string;
+  to?: string;
+  stamps?: Record<string, number>;
+  votes?: number;
+  author?: string;
 }
 
 /** A comment thread as the comments endpoint returns it. */
@@ -488,7 +510,7 @@ export class HttpClient {
         // A Blob part must be `Uint8Array<ArrayBuffer>`; a Node `Buffer` is
         // typed over `ArrayBufferLike` to admit `SharedArrayBuffer`, which
         // `readFileSync` never returns. Re-view the same memory rather than
-        // copying — these bytes can be 50 MB.
+        // copying — these bytes can be 100 MB.
         const part = new Uint8Array(
           bytes.buffer as ArrayBuffer,
           bytes.byteOffset,
@@ -695,6 +717,42 @@ export class HttpClient {
       'PUT',
       `/documents/${seg(docId)}/content`,
       board,
+    );
+  }
+
+  // Granular board editing — what an agent clusters a brainstorm with.
+  listBoardElements(docId: string) {
+    return this.request<{ elements: BoardElementSummary[] }>(
+      'GET',
+      `/documents/${seg(docId)}/board/elements`,
+    );
+  }
+  addBoardStickies(docId: string, body: unknown) {
+    return this.request<{ ids: string[] }>(
+      'POST',
+      `/documents/${seg(docId)}/board/stickies`,
+      body,
+    );
+  }
+  addBoardSection(docId: string, body: unknown) {
+    return this.request<{ id: string; members: string[]; moved: string[] }>(
+      'POST',
+      `/documents/${seg(docId)}/board/sections`,
+      body,
+    );
+  }
+  moveBoardElements(docId: string, body: unknown) {
+    return this.request<{ moved: string[]; carried: string[] }>(
+      'PATCH',
+      `/documents/${seg(docId)}/board/elements`,
+      body,
+    );
+  }
+  addBoardText(docId: string, body: unknown) {
+    return this.request<{ id: string }>(
+      'POST',
+      `/documents/${seg(docId)}/board/text`,
+      body,
     );
   }
 
@@ -1143,6 +1201,49 @@ export class HttpClient {
   }
   revokeApiKey(id: string) {
     return this.sendJson('DELETE', apiKeysUrl(this.config, id));
+  }
+
+  // Webhooks. JWT-only workspace routes like the API-key ones; owner-only
+  // except the list. Every URL comes from `webhooksUrl()`, which the
+  // `--dry-run` preview prints too.
+  webhookRequest<T = unknown>(
+    method: string,
+    segments: string[] = [],
+    body?: unknown,
+    query?: URLSearchParams,
+  ) {
+    return this.sendJson<T>(
+      method,
+      webhooksUrl(this.config, segments, query),
+      body,
+    );
+  }
+
+  // Bots. JWT workspace routes like the API-key ones; every URL comes from
+  // `botsUrl()`, which the `--dry-run` preview prints too.
+  botRequest<T = unknown>(method: string, segments: string[] = [], body?: unknown) {
+    return this.sendJson<T>(method, botsUrl(this.config, segments), body);
+  }
+
+  /**
+   * Exchange a pairing code for a bot key. The route is unauthenticated, and
+   * `agent pair` calls it on a client built with `authMode: 'none'` so that
+   * neither the member's session nor an env key travels with the code.
+   */
+  pairHost<T = unknown>(code: string, hostName: string) {
+    return this.sendJson<T>('POST', pairUrl(this.config), { code, hostName });
+  }
+
+  // A bot's own task queue (`/api/v1/workspaces/:wid/agent/tasks/…`), called
+  // with the bot key from the agent file. The path comes from
+  // `agentTasksPath()`, shared with the `--dry-run` preview.
+  agentRequest<T = unknown>(
+    method: string,
+    segments: string[],
+    body?: unknown,
+    query?: URLSearchParams,
+  ) {
+    return this.request<T>(method, agentTasksPath(segments, query), body);
   }
 
   // Templates (the gallery). Outside the `/api/v1` base like the API-key

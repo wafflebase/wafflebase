@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -19,8 +20,14 @@ import {
   IconDropletOff,
   IconPalette,
   IconTableOff,
+  IconMessages,
 } from "@tabler/icons-react";
 import { InsertCommentMenuItem } from "./comments/InsertCommentMenuItem";
+import {
+  handleMenuKeyDown,
+  handleMenuPointerMove,
+  menuItems,
+} from "@/components/menu-focus";
 
 interface DocsTableContextMenuProps {
   editor: EditorAPI | null;
@@ -39,6 +46,12 @@ interface DocsTableContextMenuProps {
    * table cell. Runs `beginCompose`. Omitted / read-only hides the item.
    */
   onInsertComment?: () => void;
+  /**
+   * "Send to chat", given the right-clicked point — as in the body menu,
+   * which leaves an editable in-table right-click to this one. Omitted
+   * where there is no chat panel to send to.
+   */
+  onSendToChat?: (point: MenuPosition) => void;
 }
 
 interface MenuPosition {
@@ -58,8 +71,11 @@ export function DocsTableContextMenu({
   readOnly = false,
   canComment,
   onInsertComment,
+  onSendToChat,
 }: DocsTableContextMenuProps) {
   const [position, setPosition] = useState<MenuPosition | null>(null);
+  // Where the user right-clicked; `position` is later clamped on screen.
+  const [point, setPoint] = useState<MenuPosition | null>(null);
   const [showColors, setShowColors] = useState(false);
   const [mergeCtx, setMergeCtx] = useState<TableMergeContext>({ state: 'none' });
   // Whether a non-empty selection existed when the menu opened — comments
@@ -67,6 +83,13 @@ export function DocsTableContextMenu({
   // collapsed caret), so the item only appears when there's text selected.
   const [hasSelection, setHasSelection] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const colorsTriggerRef = useRef<HTMLButtonElement>(null);
+  const colorsMenuRef = useRef<HTMLDivElement>(null);
+  // Set when the keyboard opens the colour submenu, so focus follows into
+  // it; a mouse click only toggles it open.
+  const focusColorsOnOpenRef = useRef(false);
+  const rowLabelId = useId();
+  const columnLabelId = useId();
 
   const handleContextMenu = useCallback(
     (e: MouseEvent) => {
@@ -80,6 +103,7 @@ export function DocsTableContextMenu({
       if (!editor?.isInTable()) return;
       e.preventDefault();
       setPosition({ x: e.clientX, y: e.clientY });
+      setPoint({ x: e.clientX, y: e.clientY });
       setMergeCtx(editor.getTableMergeContext());
       setHasSelection(!!editor.getActiveSelection());
       setShowColors(false);
@@ -117,6 +141,21 @@ export function DocsTableContextMenu({
     };
   }, [position, close]);
 
+  // Move focus into the menu when it opens, so the arrow keys reach it.
+  // Keyed on open/closed: the viewport clamp below rewrites `position`,
+  // which must not pull focus back out of a row.
+  const isOpen = position !== null;
+  useEffect(() => {
+    if (isOpen) menuRef.current?.focus({ preventScroll: true });
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!showColors || !focusColorsOnOpenRef.current) return;
+    focusColorsOnOpenRef.current = false;
+    const submenu = colorsMenuRef.current;
+    if (submenu) menuItems(submenu)[0]?.focus();
+  }, [showColors]);
+
   // Keep the menu inside the viewport. Measures after render and shifts
   // left/up if the menu would overflow the right/bottom edges. Re-runs
   // when `showColors` toggles because that changes the menu's height.
@@ -125,14 +164,22 @@ export function DocsTableContextMenu({
   // menu has a zoom-in CSS animation — during the animation the bounding
   // rect reports the scaled size, which would leave the bottom clipped
   // after the animation finishes.
+  //
+  // The menu is also capped at the viewport height and scrolls: with the
+  // phone keyboard up the window is ~400px tall, and the expanded colour
+  // grid makes the menu ~590px — pinning it to the top alone left most
+  // rows cut off and unreachable.
   useLayoutEffect(() => {
     const el = menuRef.current;
     if (!position || !el) return;
-    const width = el.offsetWidth;
-    const height = el.offsetHeight;
     const vpW = window.innerWidth;
     const vpH = window.innerHeight;
     const PAD = 8;
+    el.style.maxHeight = `${Math.max(0, vpH - 2 * PAD)}px`;
+    const width = el.offsetWidth;
+    const height = el.offsetHeight;
+    // Bring a just-expanded colour grid into the scrolled view.
+    if (showColors) colorsMenuRef.current?.scrollIntoView?.({ block: "nearest" });
 
     let x = position.x;
     let y = position.y;
@@ -149,11 +196,26 @@ export function DocsTableContextMenu({
 
   if (!position || !editor) return null;
 
+  // The highlight is focus, not hover: the pointer moves focus (see
+  // `handleMenuPointerMove`), so the mouse and the arrow keys light the
+  // same single row.
   const item =
-    "flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none hover:bg-accent hover:text-accent-foreground";
+    "flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent focus:text-accent-foreground";
   const sep = "my-1 h-px bg-border -mx-1";
   const label = "px-2 pt-2 pb-1 text-xs font-medium text-muted-foreground";
   const iconSize = 16;
+
+  /** Escape: close, and hand focus back to the editor's caret. */
+  const dismiss = () => {
+    close();
+    editor.focus();
+  };
+
+  /** ArrowLeft / Escape inside the colour submenu: back to its trigger. */
+  const closeColors = () => {
+    setShowColors(false);
+    colorsTriggerRef.current?.focus();
+  };
 
   const act = (fn: () => void) => () => {
     fn();
@@ -164,51 +226,80 @@ export function DocsTableContextMenu({
   return (
     <div
       ref={menuRef}
-      className="fixed z-50 min-w-[12rem] overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md animate-in fade-in-0 zoom-in-95"
+      role="menu"
+      aria-orientation="vertical"
+      tabIndex={-1}
+      className="fixed z-50 min-w-[12rem] overflow-y-auto overflow-x-hidden overscroll-contain rounded-md border bg-popover p-1 text-popover-foreground shadow-md outline-none animate-in fade-in-0 zoom-in-95"
       style={{ left: position.x, top: position.y }}
+      onKeyDown={(e) =>
+        handleMenuKeyDown(e, {
+          onClose: dismiss,
+          onOpenSubmenu: (el) => {
+            if (el !== colorsTriggerRef.current) return false;
+            focusColorsOnOpenRef.current = true;
+            if (showColors) {
+              // Already open from a click: just step inside.
+              focusColorsOnOpenRef.current = false;
+              const submenu = colorsMenuRef.current;
+              if (submenu) menuItems(submenu)[0]?.focus();
+            } else {
+              setShowColors(true);
+            }
+            return true;
+          },
+        })
+      }
+      onPointerMove={handleMenuPointerMove}
+      onPointerLeave={handleMenuPointerMove}
     >
       {/* Row */}
-      <div className={label}>Row</div>
-      <button className={item} onClick={act(() => editor.insertTableRow(true))}>
-        <IconRowInsertTop size={iconSize} className="text-muted-foreground" />
-        Insert above
-      </button>
-      <button className={item} onClick={act(() => editor.insertTableRow(false))}>
-        <IconRowInsertBottom size={iconSize} className="text-muted-foreground" />
-        Insert below
-      </button>
-      <button className={item} onClick={act(() => editor.deleteTableRow())}>
-        <IconRowRemove size={iconSize} className="text-muted-foreground" />
-        Delete row
-      </button>
+      <div role="group" aria-labelledby={rowLabelId}>
+        <div id={rowLabelId} className={label}>Row</div>
+        <button role="menuitem" tabIndex={-1} className={item} onClick={act(() => editor.insertTableRow(true))}>
+          <IconRowInsertTop size={iconSize} className="text-muted-foreground" />
+          Insert above
+        </button>
+        <button role="menuitem" tabIndex={-1} className={item} onClick={act(() => editor.insertTableRow(false))}>
+          <IconRowInsertBottom size={iconSize} className="text-muted-foreground" />
+          Insert below
+        </button>
+        <button role="menuitem" tabIndex={-1} className={item} onClick={act(() => editor.deleteTableRow())}>
+          <IconRowRemove size={iconSize} className="text-muted-foreground" />
+          Delete row
+        </button>
+      </div>
 
-      <div className={sep} />
+      <div role="separator" className={sep} />
 
       {/* Column */}
-      <div className={label}>Column</div>
-      <button className={item} onClick={act(() => editor.insertTableColumn(true))}>
-        <IconColumnInsertLeft size={iconSize} className="text-muted-foreground" />
-        Insert left
-      </button>
-      <button className={item} onClick={act(() => editor.insertTableColumn(false))}>
-        <IconColumnInsertRight size={iconSize} className="text-muted-foreground" />
-        Insert right
-      </button>
-      <button className={item} onClick={act(() => editor.deleteTableColumn())}>
-        <IconColumnRemove size={iconSize} className="text-muted-foreground" />
-        Delete column
-      </button>
+      <div role="group" aria-labelledby={columnLabelId}>
+        <div id={columnLabelId} className={label}>Column</div>
+        <button role="menuitem" tabIndex={-1} className={item} onClick={act(() => editor.insertTableColumn(true))}>
+          <IconColumnInsertLeft size={iconSize} className="text-muted-foreground" />
+          Insert left
+        </button>
+        <button role="menuitem" tabIndex={-1} className={item} onClick={act(() => editor.insertTableColumn(false))}>
+          <IconColumnInsertRight size={iconSize} className="text-muted-foreground" />
+          Insert right
+        </button>
+        <button role="menuitem" tabIndex={-1} className={item} onClick={act(() => editor.deleteTableColumn())}>
+          <IconColumnRemove size={iconSize} className="text-muted-foreground" />
+          Delete column
+        </button>
+      </div>
 
-      <div className={sep} />
+      <div role="separator" className={sep} />
 
       {/* Cell merge / unmerge — single hybrid slot */}
       {mergeCtx.state === 'canUnmerge' ? (
-        <button className={item} onClick={act(() => editor.splitTableCell())}>
+        <button role="menuitem" tabIndex={-1} className={item} onClick={act(() => editor.splitTableCell())}>
           <IconArrowsSplit size={iconSize} className="text-muted-foreground" />
           Unmerge cells
         </button>
       ) : (
         <button
+          role="menuitem"
+          tabIndex={-1}
           className={`${item} disabled:opacity-50 disabled:pointer-events-none`}
           disabled={mergeCtx.state !== 'canMerge'}
           onClick={
@@ -222,6 +313,11 @@ export function DocsTableContextMenu({
         </button>
       )}
       <button
+        ref={colorsTriggerRef}
+        role="menuitem"
+        tabIndex={-1}
+        aria-haspopup="menu"
+        aria-expanded={showColors}
         className={item}
         onClick={(e) => {
           e.stopPropagation();
@@ -232,9 +328,22 @@ export function DocsTableContextMenu({
         Cell background
       </button>
       {showColors && (
-        <div className="px-2 py-1.5">
+        <div
+          ref={colorsMenuRef}
+          role="menu"
+          aria-label="Cell background"
+          tabIndex={-1}
+          className="px-2 py-1.5 outline-none"
+          onKeyDown={(e) =>
+            handleMenuKeyDown(e, { isSubmenu: true, onClose: closeColors })
+          }
+          onPointerMove={handleMenuPointerMove}
+          onPointerLeave={handleMenuPointerMove}
+        >
           <button
-            className="mb-2 flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs hover:bg-muted"
+            role="menuitem"
+            tabIndex={-1}
+            className="mb-2 flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs outline-none focus:bg-muted"
             onClick={act(() =>
               // Clear the fill rather than storing an empty string, so the
               // attribute is removed from the CRDT node instead of merged
@@ -247,11 +356,13 @@ export function DocsTableContextMenu({
             <IconDropletOff size={14} />
             Reset
           </button>
-          <div className="grid grid-cols-5 gap-1">
+          <div className="grid grid-cols-5 gap-1 pointer-coarse:gap-2">
             {BG_COLORS.map((color) => (
               <button
                 key={color}
-                className="h-5 w-5 cursor-pointer rounded border border-border hover:scale-125 transition-transform"
+                role="menuitem"
+                tabIndex={-1}
+                className="h-5 w-5 cursor-pointer rounded border border-border pointer-coarse:h-8 pointer-coarse:w-8 focus-ring focus:scale-125 transition-transform motion-reduce:transition-none"
                 style={{ backgroundColor: color }}
                 onClick={act(() =>
                   editor.applyTableCellStyle({ backgroundColor: color }),
@@ -271,7 +382,7 @@ export function DocsTableContextMenu({
       */}
       {onInsertComment && !readOnly && canComment && hasSelection && (
         <>
-          <div className={sep} />
+          <div role="separator" className={sep} />
           <InsertCommentMenuItem
             className={item}
             onSelect={() => {
@@ -282,10 +393,32 @@ export function DocsTableContextMenu({
         </>
       )}
 
-      <div className={sep} />
+      {onSendToChat && point && (
+        <>
+          <div role="separator" className={sep} />
+          <button
+            role="menuitem"
+            tabIndex={-1}
+            className={item}
+            // Not `act`: the chat panel's composer takes focus, and handing
+            // it back to the caret would pull it away again.
+            onClick={() => {
+              onSendToChat(point);
+              close();
+            }}
+          >
+            <IconMessages size={iconSize} className="text-muted-foreground" />
+            Send to chat
+          </button>
+        </>
+      )}
+
+      <div role="separator" className={sep} />
 
       {/* Table */}
       <button
+        role="menuitem"
+        tabIndex={-1}
         className={item}
         onClick={act(() => {
           editor.deleteTable();

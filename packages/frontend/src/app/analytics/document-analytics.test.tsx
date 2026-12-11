@@ -45,7 +45,7 @@ describe("DocumentAnalyticsPage error states", () => {
     await waitFor(() =>
       expect(screen.getByText(/don't have permission/i)).toBeTruthy(),
     );
-    expect(screen.queryByText(/failed to load analytics/i)).toBeNull();
+    expect(screen.queryByText(/couldn.t load analytics/i)).toBeNull();
   });
 
   it("falls back to the generic message on a non-403 failure", async () => {
@@ -54,16 +54,37 @@ describe("DocumentAnalyticsPage error states", () => {
     );
     renderPage();
     await waitFor(() =>
-      expect(screen.getByText(/failed to load analytics/i)).toBeTruthy(),
+      expect(screen.getByText(/couldn.t load analytics/i)).toBeTruthy(),
     );
     expect(screen.queryByText(/don't have permission/i)).toBeNull();
+  });
+
+  it("counts member views beside the share-link totals", async () => {
+    vi.mocked(getDocumentAnalytics).mockResolvedValue({
+      enabled: true,
+      totalViews: 10,
+      uniqueVisitors: 4,
+      returningVisitors: 1,
+      avgDwellSeconds: 30,
+      memberViews: 6,
+      memberUniqueViewers: 2,
+      viewsByDay: [],
+      byShareLink: [],
+      byTarget: [],
+    });
+    renderPage();
+    await waitFor(() => expect(screen.getByText("Member views")).toBeTruthy());
+    expect(screen.getByText("Member views").previousSibling?.textContent).toBe(
+      "6",
+    );
+    expect(screen.getByText("Members").previousSibling?.textContent).toBe("2");
   });
 
   it("falls back to the generic message on a non-HTTP failure", async () => {
     vi.mocked(getDocumentAnalytics).mockRejectedValue(new Error("network"));
     renderPage();
     await waitFor(() =>
-      expect(screen.getByText(/failed to load analytics/i)).toBeTruthy(),
+      expect(screen.getByText(/couldn.t load analytics/i)).toBeTruthy(),
     );
   });
 });

@@ -18,7 +18,14 @@ export interface WorkspaceMember {
   id: string;
   role: string;
   joinedAt: string;
-  user: { id: number; username: string; email: string; photo?: string };
+  user: {
+    id: number;
+    username: string;
+    email: string;
+    photo?: string;
+    /** "bot" for a bot member (docs/design/chat.md § Bot Members). */
+    kind?: "person" | "bot";
+  };
 }
 
 export interface WorkspaceDetail extends Workspace {
@@ -38,7 +45,7 @@ export interface WorkspaceInvite {
  */
 export async function fetchWorkspaces(): Promise<Workspace[]> {
   const res = await fetchWithAuth(BASE);
-  await assertOk(res, "Failed to fetch workspaces");
+  await assertOk(res, "Couldn't load workspaces");
   return res.json();
 }
 
@@ -47,7 +54,7 @@ export async function fetchWorkspaces(): Promise<Workspace[]> {
  */
 export async function fetchWorkspace(id: string): Promise<WorkspaceDetail> {
   const res = await fetchWithAuth(`${BASE}/${seg(id)}`);
-  await assertOk(res, "Failed to fetch workspace");
+  await assertOk(res, "Couldn't load the workspace");
   return res.json();
 }
 
@@ -62,7 +69,7 @@ export async function createWorkspace(data: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  await assertOk(res, "Failed to create workspace");
+  await assertOk(res, "Couldn't create the workspace");
   return res.json();
 }
 
@@ -78,7 +85,7 @@ export async function updateWorkspace(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  await assertOk(res, "Failed to update workspace");
+  await assertOk(res, "Couldn't update the workspace");
   return res.json();
 }
 
@@ -89,7 +96,7 @@ export async function deleteWorkspace(id: string): Promise<void> {
   const res = await fetchWithAuth(`${BASE}/${seg(id)}`, {
     method: "DELETE",
   });
-  await assertOk(res, "Failed to delete workspace");
+  await assertOk(res, "Couldn't delete the workspace");
 }
 
 /**
@@ -103,7 +110,7 @@ export async function removeMember(
     `${BASE}/${seg(workspaceId)}/members/${seg(String(userId))}`,
     { method: "DELETE" },
   );
-  await assertOk(res, "Failed to remove member");
+  await assertOk(res, "Couldn't remove the member");
 }
 
 /**
@@ -118,7 +125,7 @@ export async function createInvite(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data || {}),
   });
-  await assertOk(res, "Failed to create invite");
+  await assertOk(res, "Couldn't create the invite link");
   return res.json();
 }
 
@@ -129,7 +136,7 @@ export async function fetchInvites(
   workspaceId: string,
 ): Promise<WorkspaceInvite[]> {
   const res = await fetchWithAuth(`${BASE}/${seg(workspaceId)}/invites`);
-  await assertOk(res, "Failed to fetch invites");
+  await assertOk(res, "Couldn't load invite links");
   return res.json();
 }
 
@@ -144,7 +151,7 @@ export async function revokeInvite(
     `${BASE}/${seg(workspaceId)}/invites/${seg(inviteId)}`,
     { method: "DELETE" },
   );
-  await assertOk(res, "Failed to revoke invite");
+  await assertOk(res, "Couldn't revoke the invite link");
 }
 
 /**
@@ -157,7 +164,7 @@ export async function acceptInvite(
     `${import.meta.env.VITE_BACKEND_API_URL}/invites/${seg(token)}/accept`,
     { method: "POST" },
   );
-  await assertOk(res, "Failed to accept invite");
+  await assertOk(res, "Couldn't accept the invite");
   return res.json();
 }
 
@@ -189,7 +196,7 @@ export interface ApiKeyCreateResponse {
  */
 export async function fetchApiKeys(workspaceId: string): Promise<ApiKey[]> {
   const res = await fetchWithAuth(`${BASE}/${seg(workspaceId)}/api-keys`);
-  await assertOk(res, "Failed to fetch API keys");
+  await assertOk(res, "Couldn't load API keys");
   return res.json();
 }
 
@@ -205,7 +212,7 @@ export async function createApiKey(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  await assertOk(res, "Failed to create API key");
+  await assertOk(res, "Couldn't create the API key");
   return res.json();
 }
 
@@ -219,7 +226,7 @@ export async function revokeApiKey(
   const res = await fetchWithAuth(`${BASE}/${seg(workspaceId)}/api-keys/${seg(keyId)}`, {
     method: "DELETE",
   });
-  await assertOk(res, "Failed to revoke API key");
+  await assertOk(res, "Couldn't revoke the API key");
 }
 
 /**
@@ -232,7 +239,38 @@ export async function fetchWorkspaceDocuments(
 ): Promise<Document[]> {
   const qs = folderId ? `?folderId=${encodeURIComponent(folderId)}` : "";
   const res = await fetchWithAuth(`${BASE}/${seg(workspaceId)}/documents${qs}`);
-  await assertOk(res, "Failed to fetch documents");
+  await assertOk(res, "Couldn't load documents");
+  return res.json();
+}
+
+/** One page of a workspace title search (docs/design/document-search.md). */
+export interface DocumentSearchResult {
+  /** Best match first: exact title, prefix, then substring; newest within. */
+  documents: Document[];
+  /** More documents matched than were returned. */
+  hasMore: boolean;
+}
+
+/**
+ * Searches every live document in the workspace by title. `folderId`
+ * narrows to that folder and every folder under it; `types` to those
+ * document types.
+ */
+export async function searchWorkspaceDocuments(
+  workspaceId: string,
+  params: { q: string; folderId?: string | null; types?: readonly string[] },
+  signal?: AbortSignal,
+): Promise<DocumentSearchResult> {
+  const qs = new URLSearchParams({ q: params.q });
+  if (params.folderId) qs.set("folderId", params.folderId);
+  if (params.types && params.types.length > 0) {
+    qs.set("types", [...params.types].sort().join(","));
+  }
+  const res = await fetchWithAuth(
+    `${BASE}/${seg(workspaceId)}/documents/search?${qs}`,
+    { signal },
+  );
+  await assertOk(res, "Couldn't search documents");
   return res.json();
 }
 
@@ -250,19 +288,21 @@ export interface WorkspaceAnalytics {
      * dashboard. False rows must not be linked — they would 403. */
     canManage: boolean;
   }[];
-}
-
-/**
- * Whether the deployment has analytics configured (a StarRocks warehouse to
- * read from). Used to hide the Analytics nav entry when it is not.
- */
-export async function fetchAnalyticsEnabled(): Promise<boolean> {
-  const res = await fetchWithAuth(
-    `${import.meta.env.VITE_BACKEND_API_URL}/analytics/enabled`,
-  );
-  if (!res.ok) return false;
-  const data = (await res.json()) as { enabled?: boolean };
-  return Boolean(data.enabled);
+  /** The totals above, split by who viewed: members in the editor, or
+   * visitors through a share link. */
+  bySource: {
+    members: { views: number; uniqueVisitors: number };
+    shareLinks: { views: number; uniqueVisitors: number };
+  };
+  viewsByDayBySource: { date: string; members: number; shareLinks: number }[];
+  /** Share-link opens only. */
+  audience: {
+    signedIn: number;
+    anonymous: number;
+    byBrowser: { key: string; views: number }[];
+  };
+  /** Views by document type, both sources. */
+  byDocType: { key: string; views: number }[];
 }
 
 /**
@@ -277,7 +317,7 @@ export async function getWorkspaceAnalytics(
   if (range?.to) qs.set("to", range.to);
   const suffix = qs.toString() ? `?${qs}` : "";
   const res = await fetchWithAuth(`${BASE}/${seg(workspaceId)}/analytics${suffix}`);
-  await assertOk(res, "Failed to load analytics");
+  await assertOk(res, "Couldn't load analytics");
   return res.json();
 }
 
@@ -300,7 +340,7 @@ export async function createWorkspaceDocument(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  await assertOk(res, "Failed to create document");
+  await assertOk(res, "Couldn't create the document");
   return res.json();
 }
 
@@ -309,7 +349,7 @@ export async function createWorkspaceDocument(
  */
 export async function fetchWorkspaceDataSources(workspaceId: string) {
   const res = await fetchWithAuth(`${BASE}/${seg(workspaceId)}/datasources`);
-  await assertOk(res, "Failed to fetch datasources");
+  await assertOk(res, "Couldn't load data sources");
   return res.json();
 }
 
@@ -325,7 +365,7 @@ export async function createWorkspaceDataSource(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  await assertOk(res, "Failed to create datasource");
+  await assertOk(res, "Couldn't create the data source");
   return res.json();
 }
 
@@ -348,6 +388,6 @@ export async function testWorkspaceDataSourceConfig(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  await assertOk(res, "Failed to test connection");
+  await assertOk(res, "Couldn't test the connection");
   return res.json();
 }

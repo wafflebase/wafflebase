@@ -173,7 +173,11 @@ the `exp` claim, converted to ISO 8601.
 ### 3. Authentication
 
 The CLI supports two authentication paths. OAuth is the default for
-developers; API keys are the path for CI and headless environments.
+developers; API keys are the path for CI and headless environments. A third,
+narrower credential belongs to bots: `wafflebase agent pair <code>` stores
+a bot key in `~/.wafflebase/agents/<bot>.json`, read only by the
+`agent` commands and never by `resolveConfig`
+([agent-runner.md](agent-runner.md) § 4).
 
 #### 3.1 Login flow (OAuth)
 
@@ -402,6 +406,18 @@ wafflebase
   │     ├── list                             List API keys in workspace
   │     └── revoke <key-id>                  Revoke an API key
   │
+  ├── webhooks (alias: webhook)              Owner-only, login only (webhooks.md)
+  │     ├── list | get <id>                  Members see host only
+  │     ├── create <name> <url>              [--event <t>] [--document-type <t>] [--folder <id>] (repeatable)
+  │     ├── update <id>                      [--name] [--url] [--all-events] [--all-document-types] [--all-folders]
+  │     ├── delete <id> | test <id>
+  │     ├── reveal-secret <id>
+  │     ├── rotate-secret <id>               [--overlap-hours <1-168>]
+  │     ├── enable <id>                      [--recover-since <iso>]
+  │     ├── disable <id>
+  │     ├── deliveries <id> [delivery-id]    [--status failed|all] [--limit] [--before] [--before-id]
+  │     └── redeliver <id> <delivery-id>
+  │
   ├── templates (alias: template)            The gallery; publish/use need login
   │     ├── list                             [--scope workspace|public] (default: workspace)
   │     │     [--type <type>] [--category <c>] [--tag <t>] [--query <text>]
@@ -420,7 +436,7 @@ wafflebase
   │     ├── rename <doc-id> <title>          Rename a document
   │     ├── copy <doc-id>                    Duplicate as "<title> (copy)"
   │     ├── move <doc-id> [folder-id]        File it under a folder (omit → root)
-  │     ├── delete <doc-id>                  Delete a document
+  │     ├── delete <doc-id>                  Move a document to the trash
   │     ├── content <doc-id>
   │     │     [--format json|md|text]        (default: json)
   │     │     [--pages <range>]
@@ -559,6 +575,23 @@ wafflebase
   │     │     [--replace <doc-id> --yes]      (destructive; required together)
   │     └── set-content <doc-id>             [--data <json>] (replaces the whole note)
   │
+  ├── board (alias: boards)                  Infinite-canvas documents
+  │     ├── content <doc-id>                 Whole board as JSON
+  │     ├── set-content <doc-id>             [--data <json>] (replaces the whole board)
+  │     ├── elements <doc-id>                Compact element list (agent read)
+  │     │     [--kind sticky|section|…]      (table/csv: one flat row each)
+  │     ├── add-stickies <doc-id>            Grid of stickies in free space
+  │     │     [--text <t>]…  [--file <path>|-] (one sticky per line)
+  │     │     [--color <c>] [--near <id>] [--columns <n>]
+  │     ├── add-section <doc-id> --title <t> Wrap --ids, grid them first, or fill --frame
+  │     │     [--ids a,b,c] [--grid] [--at x,y] [--columns <n>]
+  │     │     [--frame x,y,w,h] [--color <c>]
+  │     ├── move <doc-id>                    --file <path>|- or --data <json>:
+  │     │                                    [{ id, x, y, w?, h? }] (sections carry contents)
+  │     └── add-text <doc-id>                --text <t> | --file <path>|-
+  │           [--near <id> --side right|left|below|above] [--x <x> --y <y>]
+  │           [--width <w>] [--font-size <n>] [--bold]
+  │
   ├── files (alias: file)
   │     ├── upload <file>                    Upload any file as a document
   │     │     [--title <title>]               (default: filename, with ext)
@@ -600,8 +633,14 @@ document is listed, never who can read it. `folders delete` is annotated
 `destructive` because it removes folders, but it never deletes a document: the
 descendants cascade and their documents return to the workspace root.
 
-`templates` is the second namespace that does **not** hang off the v1 API base;
-`api-keys` is the other. The gallery
+`templates` is one of three namespaces that do **not** hang off the v1 API
+base; `api-keys` and `webhooks` are the others. `webhooks` calls
+`workspaces/:wid/webhooks`, which is `JwtAuthGuard`-only by design — a leaked
+`write`-scoped API key must not register an exfiltration endpoint
+([webhooks.md](webhooks.md)) — so it needs `wafflebase login`. Its `create`,
+`update`, `enable`, `reveal-secret` and `rotate-secret` are in the plugin's
+never-auto-approve set, since each either points workspace data somewhere new
+or prints a credential. The gallery
 ([template-gallery.md](template-gallery.md)) lives at the browser routes —
 `GET /templates`, `POST /documents/:id/template`, `POST /templates/:id/use` —
 because a listing is workspace-scoped through its document rather than through
@@ -636,10 +675,10 @@ Three rules define the namespace:
   the three verbs a publisher needs, not the moderation pipeline.
 
 A CLI publish also carries no thumbnail: a listing's picture is captured by
-whichever editor is mounted at publish time, and a terminal has no editor (the
-same reason `register:templates` drives the real Share dialog through
-Playwright). The listing works without one; the card simply shows no preview
-image.
+whichever editor is mounted at publish time, and a terminal has no editor. (The
+operator-only `sync:templates` renders seed thumbnails offline instead; see
+[template-catalog-scaling.md](template-catalog-scaling.md) §3.) The listing
+works without one; the card simply shows no preview image.
 
 The Slides `content` command is text-only for `md`/`text`: it walks each
 slide's elements (text boxes, shape labels, table cells, flattened
@@ -695,7 +734,7 @@ blob if the document row fails. The browser's queue splits these two steps
 because it must survive a reload and resume without orphaning a second blob; a
 CLI invocation has no resumable state, so the one-call form is both simpler and
 safer. Size caps are checked client-side before the bytes go over the wire
-(50 MB, or 25 MB for image extensions), mirroring `packages/backend/src/file/file.constants.ts`.
+(100 MB, or 25 MB for image extensions), mirroring `packages/backend/src/file/file.constants.ts`.
 
 `files download` writes to the filename the server advertises in
 `Content-Disposition` unless a path (or `-`) is given. That header comes from
@@ -896,12 +935,19 @@ wafflebase api-keys revoke key-uuid
 
 # Templates (the gallery; publish/use need `wafflebase login`, not an API key)
 wafflebase templates list                       # what this workspace published
-wafflebase templates list --scope public --category Finance --sort popular
+wafflebase templates list --scope public --category finance --sort popular
 wafflebase templates publish abc-123 \
-  --title "Weekly Report" --category Business --tag weekly \
+  --title "Weekly Report" --category work/meeting --tag weekly \
   --visibility workspace                        # default tier is `unlisted`
 wafflebase templates use tpl-uuid               # → a new doc in this workspace
 wafflebase templates use tpl-uuid --into other-workspace
+
+# Boards: cluster a brainstorm's stickies (recipe-board-cluster.md)
+wafflebase board elements abc-123 --kind sticky        # { elements: [{ id, text, section?, … }] }
+wafflebase board add-section abc-123 --title "Speed" --ids s1,s2,s3 --grid --color green
+wafflebase board add-text abc-123 --near <section-id> --side above --bold --text "Summary: …"
+wafflebase board move abc-123 --data '[{"id":"<section-id>","x":0,"y":1200}]'
+wafflebase board add-stickies abc-123 --file ideas.txt --near <section-id>
 ```
 
 ### 6. Docs Pipeline Internals
@@ -1740,6 +1786,13 @@ Schema entries by command (canonical plural names):
 | `notes.export`           | read-only     | file write is local; Markdown only                     |
 | `notes.import`           | write         | `safety` becomes `destructive` with `--replace`        |
 | `notes.set-content`      | destructive   | whole-note replace                                     |
+| `board.content`          | read-only     | whole board JSON                                       |
+| `board.set-content`      | destructive   | whole-board replace                                    |
+| `board.elements`         | read-only     | compact summary for agents                             |
+| `board.add-stickies`     | write         | `--file` reads a local file and sends it (the plugin guard asks) |
+| `board.add-section`      | write         | `--grid` also moves the listed elements                 |
+| `board.move`             | write         | all-or-nothing; `--file` like `add-stickies`           |
+| `board.add-text`         | write         | `--file` like `add-stickies`                           |
 | `files.upload`           | write         | stores bytes verbatim; never parses                    |
 | `files.download`         | read-only     | file write is local                                    |
 | `files.list`             | read-only     | filtered to `file`/`pdf`/`image`                       |

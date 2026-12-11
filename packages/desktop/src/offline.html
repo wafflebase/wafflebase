@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- viewport-fit=cover: on iOS the page spans the whole screen, as the
+         launch screen behind it does, so the status can be placed below
+         the lockup from env(safe-area-inset-*). -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Connecting · Wafflebase</title>
+    <!-- Not deferred: it picks the layout before the first paint. -->
+    <script src="launch.js"></script>
+    <link rel="stylesheet" href="style.css" />
+    <script src="offline.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <!-- The desktop's mark. Not drawn on iOS, where the launch screen
+           behind the page shows the logo (style.css). Inline, with
+           mark.svg's rects, so it paints with the page's first frame. -->
+      <svg class="mark" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+        <rect x="13.2" y="3.3" width="5.6" height="5.6" rx="1" transform="rotate(45 16 6.1)"/>
+        <rect x="8.25" y="8.25" width="5.6" height="5.6" rx="1" transform="rotate(45 11.05 11.05)"/>
+        <rect x="3.3" y="13.2" width="5.6" height="5.6" rx="1" transform="rotate(45 6.1 16)"/>
+        <rect x="18.15" y="8.25" width="5.6" height="5.6" rx="1" transform="rotate(45 20.95 11.05)"/>
+        <rect x="13.2" y="13.2" width="5.6" height="5.6" rx="1" transform="rotate(45 16 16)"/>
+        <rect x="8.25" y="18.15" width="5.6" height="5.6" rx="1" transform="rotate(45 11.05 20.95)"/>
+        <rect x="23.1" y="13.2" width="5.6" height="5.6" rx="1" transform="rotate(45 25.9 16)"/>
+        <rect x="18.15" y="18.15" width="5.6" height="5.6" rx="1" transform="rotate(45 20.95 20.95)"/>
+        <rect x="13.2" y="23.1" width="5.6" height="5.6" rx="1" transform="rotate(45 16 25.9)"/>
+      </svg>
+      <div class="status">
+        <!-- Announces status changes only: the countdown below ticks every
+             second and stays out of the live region. -->
+        <div aria-live="polite">
+          <h1 id="title">Connecting…</h1>
+          <p id="message">Checking the server.</p>
+        </div>
+        <p id="retry" class="hint" hidden></p>
+        <div class="actions">
+          <button id="change" type="button">Change server…</button>
+          <button id="again" class="primary" type="button" hidden>Try again</button>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>

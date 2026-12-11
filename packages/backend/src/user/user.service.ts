@@ -1,7 +1,14 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { User, Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
+import { announceMembershipRaw } from 'src/chat/chat-bus';
+import {
+  createDefaultChannel,
+  joinDefaultChannel,
+} from 'src/chat/default-channel';
 import { PrismaService } from 'src/database/prisma.service';
+import { SampleSeedService } from 'src/sample/sample-seed.service';
+import { WebhookEventService } from 'src/webhook/webhook-event.service';
 
 /**
  * A sign-in through one provider that would land in an account created by
@@ -19,6 +26,22 @@ export class EmailProviderConflictError extends Error {
         `it, then this provider will work too.`,
     );
     this.name = 'EmailProviderConflictError';
+  }
+}
+
+/**
+ * A sign-in that matched a bot's row. A bot is driven only by an agent host,
+ * through its API key (`docs/design/agent-runner.md`), and never gets a
+ * session.
+ *
+ * Its `.invalid` address cannot be verified by any provider, so this is the
+ * second wall, not the first. Turned into a refusal by the OAuth callbacks
+ * (`?error=bot_account`), never a 500.
+ */
+export class BotSignInRefusedError extends Error {
+  constructor() {
+    super('This is a bot account. Bots cannot sign in.');
+    this.name = 'BotSignInRefusedError';
   }
 }
 
@@ -64,12 +87,20 @@ function isSlugConflict(error: unknown): boolean {
   if (code !== 'P2002') return false;
   const target = meta?.target;
   const fields = Array.isArray(target) ? target : [target];
-  return fields.some((field) => typeof field === 'string' && field.includes('slug'));
+  return fields.some(
+    (field) => typeof field === 'string' && field.includes('slug'),
+  );
 }
 
 @Injectable()
 export class UserService {
-  constructor(private prisma: PrismaService) {}
+  private readonly logger = new Logger(UserService.name);
+
+  constructor(
+    private prisma: PrismaService,
+    private readonly webhookEvents: WebhookEventService,
+    private readonly samples: SampleSeedService,
+  ) {}
 
   async user(
     userWhereUniqueInput: Prisma.UserWhereUniqueInput,
@@ -132,6 +163,7 @@ export class UserService {
       },
     });
     if (user) {
+      if (user.kind === 'bot') throw new BotSignInRefusedError();
       if (user.emailVerifiedAt) return user;
       if (user.authProvider !== data.authProvider) {
         throw new EmailProviderConflictError(user.authProvider);
@@ -165,10 +197,28 @@ export class UserService {
    * the slug is uniquified the way `WorkspaceService.generateUniqueSlug`
    * already does it, retried on the unique-constraint race between the check
    * and the insert.
+   *
+   * The sample welcome note is seeded only after the transaction commits: it
+   * writes a Yorkie document, which no Prisma transaction can hold, and it
+   * never throws, so it cannot fail the sign-in (docs/design/onboarding.md).
    */
   private async createUserWithWorkspace(
     data: Prisma.UserCreateInput,
   ): Promise<User> {
+    const { user, workspaceId } = await this.insertUserWithWorkspace(data);
+    try {
+      await this.samples.seedWelcome(workspaceId);
+    } catch (error) {
+      // `seedWelcome` swallows its own errors; this is the second wall.
+      this.logger.warn(`welcome sample seed threw: ${String(error)}`);
+    }
+    return user;
+  }
+
+  /** The transactional half of {@link createUserWithWorkspace}. */
+  private async insertUserWithWorkspace(
+    data: Prisma.UserCreateInput,
+  ): Promise<{ user: User; workspaceId: string }> {
     const base = workspaceSlugBase(data.username);
 
     for (let attempt = 0; ; attempt++) {
@@ -177,7 +227,10 @@ export class UserService {
           const newUser = await tx.user.create({
             // Every caller has verified the address (see `findOrCreateUser`),
             // so the row starts out in the mergeable population.
-            data: { ...data, emailVerifiedAt: data.emailVerifiedAt ?? new Date() },
+            data: {
+              ...data,
+              emailVerifiedAt: data.emailVerifiedAt ?? new Date(),
+            },
           });
           const slug = await freeSlug(tx, base, attempt);
           const workspace = await tx.workspace.create({
@@ -190,7 +243,17 @@ export class UserService {
               role: 'owner',
             },
           });
-          return newUser;
+          await createDefaultChannel(tx, workspace.id, newUser.id);
+          // Reaches nobody today (the workspace is seconds old); emitted so
+          // that every membership path emits — docs/design/webhooks.md.
+          await this.webhookEvents.emitMemberEvent(tx, {
+            type: 'member.joined',
+            workspaceId: workspace.id,
+            actor: newUser.id,
+            userId: newUser.id,
+            role: 'owner',
+          });
+          return { user: newUser, workspaceId: workspace.id };
         });
       } catch (error) {
         // A slug taken between the lookup and the insert: retry with a fresh
@@ -246,8 +309,18 @@ export class UserService {
           where: { id: claim.id, claimedAt: null },
           data: { claimedAt: new Date(), claimedBy: userId },
         });
-        if (count === 0) return false;
+        if (count === 0) return null;
 
+        // Read first so only a membership this claim *created* is a join; a
+        // claimer who was already a member is promoted, not joined.
+        const existing = this.webhookEvents.enabled
+          ? await tx.workspaceMember.findUnique({
+              where: {
+                workspaceId_userId: { workspaceId: claim.workspaceId, userId },
+              },
+              select: { userId: true },
+            })
+          : null;
         await tx.workspaceMember.upsert({
           where: {
             workspaceId_userId: { workspaceId: claim.workspaceId, userId },
@@ -255,13 +328,32 @@ export class UserService {
           create: { workspaceId: claim.workspaceId, userId, role: 'owner' },
           update: { role: 'owner' },
         });
+        if (!existing) {
+          await this.webhookEvents.emitMemberEvent(tx, {
+            type: 'member.joined',
+            workspaceId: claim.workspaceId,
+            actor: userId,
+            userId,
+            role: 'owner',
+          });
+        }
         await tx.document.updateMany({
           where: { workspaceId: claim.workspaceId, authorID: null },
           data: { authorID: userId },
         });
-        return true;
+        // Every member is in #general, the claimer included.
+        const channelId = await joinDefaultChannel(
+          tx,
+          claim.workspaceId,
+          userId,
+        );
+        return { channelId };
       });
-      if (took) claimed++;
+      if (!took) continue;
+      claimed++;
+      if (took.channelId) {
+        await announceMembershipRaw(this.prisma, [took.channelId], this.logger);
+      }
     }
     return claimed;
   }

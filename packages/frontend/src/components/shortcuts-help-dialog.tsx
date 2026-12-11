@@ -1,4 +1,6 @@
 import { useMemo } from "react";
+
+import { isMac } from "@/components/text-formatting/platform";
 import {
   Dialog,
   DialogContent,
@@ -32,11 +34,6 @@ interface ShortcutsHelpDialogProps {
   formatCombo: (combo: string, isMac: boolean) => string;
 }
 
-function isMacPlatform(): boolean {
-  if (typeof navigator === "undefined") return false;
-  return /Mac|iPhone|iPad|iPod/.test(navigator.platform);
-}
-
 export function ShortcutsHelpDialog({
   open,
   onOpenChange,
@@ -45,12 +42,14 @@ export function ShortcutsHelpDialog({
   categoryOrder,
   formatCombo,
 }: ShortcutsHelpDialogProps) {
-  const isMac = useMemo(() => isMacPlatform(), []);
   const grouped = useMemo(() => groupByCategory(shortcuts), [shortcuts]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-h-[80dvh]"
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
@@ -60,7 +59,7 @@ export function ShortcutsHelpDialog({
             if (!entries || entries.length === 0) return null;
             return (
               <section key={category}>
-                <h3 className="text-sm font-semibold text-muted-foreground uppercase tracking-wide mb-2">
+                <h3 className="text-sm font-semibold text-muted-foreground mb-2">
                   {category}
                 </h3>
                 <ul className="space-y-1">

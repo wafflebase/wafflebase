@@ -1,0 +1,277 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChatMessageDto, ChatReactionDto } from "@/api/chat";
+import { chatKeys } from "@/components/chat/chat-cache";
+import { MessageGroupView } from "@/components/chat/message-item";
+import { resetReactionRefresh } from "@/components/chat/reaction-refresh";
+
+vi.mock("@/components/chat/use-chat", () => ({
+  useDeleteMessage: () => ({ mutate: vi.fn(), isPending: false }),
+  useEditMessage: () => ({ mutate: vi.fn(), isPending: false }),
+}));
+
+type Write = (w: string, m: string, e: string) => Promise<ChatReactionDto[]>;
+const addReaction = vi.fn<Write>();
+const removeReaction = vi.fn<Write>();
+vi.mock("@/api/chat-reactions", () => ({
+  addReaction: (w: string, m: string, e: string) => addReaction(w, m, e),
+  removeReaction: (w: string, m: string, e: string) => removeReaction(w, m, e),
+  fetchReactions: () => Promise.resolve([]),
+  fetchReactors: () => Promise.resolve([]),
+  fetchEmojiRecents: () => Promise.resolve([]),
+}));
+
+// The real picker is `frimousse` over a fetched dataset; the line only
+// needs to know it opened and what it picks.
+vi.mock("@/components/chat/emoji-picker", () => ({
+  default: ({ onPick }: { onPick: (e: string, keep: boolean) => void }) => (
+    <div>
+      <input aria-label="Search emoji" autoFocus />
+      <button type="button" onClick={() => onPick("🎉", false)}>
+        party popper
+      </button>
+    </div>
+  ),
+}));
+
+const ME = 1;
+const thumbs = (over: Partial<ChatReactionDto> = {}): ChatReactionDto => ({
+  emoji: "👍",
+  count: 3,
+  me: true,
+  users: [
+    { id: ME, username: "me", photo: null },
+    { id: 2, username: "Minji", photo: null },
+    { id: 3, username: "Joe", photo: null },
+  ],
+  ...over,
+});
+const msg = (over: Partial<ChatMessageDto> = {}): ChatMessageDto => ({
+  id: "m1",
+  channelId: "c1",
+  seq: 1,
+  author: { id: 2, username: "Minji", photo: null },
+  body: "Can you check these numbers?",
+  threadRootId: null,
+  alsoInChannel: false,
+  replyCount: 0,
+  lastReplyAt: null,
+  editedAt: null,
+  deleted: false,
+  createdAt: "2026-12-01T10:00:00.000Z",
+  reactions: [thumbs()],
+  ...over,
+});
+
+function setPointer(coarse: boolean) {
+  window.matchMedia = vi.fn((query: string) => ({
+    matches: coarse && query.includes("pointer: coarse"),
+    media: query,
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })) as unknown as typeof window.matchMedia;
+}
+
+function renderLine(
+  message: ChatMessageDto & { localState?: "pending" | "failed" },
+  opts: { readOnly?: boolean; recents?: string[] } = {},
+) {
+  const qc = new QueryClient();
+  qc.setQueryData(["me"], { id: ME, username: "me", photo: "" });
+  qc.setQueryData(chatKeys.emojiRecent, opts.recents ?? []);
+  qc.setQueryData(chatKeys.messages("c1"), [message]);
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+  );
+  render(
+    <ol>
+      <MessageGroupView
+        group={{ author: message.author, first: message, rest: [] }}
+        workspaceId="w1"
+        me={ME}
+        readOnly={opts.readOnly}
+        // The roving tab stop: the row itself is focusable.
+        activeId={message.id}
+        onOpenThread={vi.fn()}
+      />
+    </ol>,
+    { wrapper },
+  );
+  return {
+    qc,
+    line: document.getElementById(`chat-message-${message.id}`)!,
+  };
+}
+
+const originalMatchMedia = window.matchMedia;
+beforeEach(() => {
+  addReaction.mockReset().mockResolvedValue([]);
+  removeReaction.mockReset().mockResolvedValue([]);
+});
+afterEach(() => {
+  window.matchMedia = originalMatchMedia;
+  resetReactionRefresh();
+});
+
+describe("reaction chips", () => {
+  beforeEach(() => setPointer(false));
+
+  it("draws a toggle per emoji, named with its count and my state", () => {
+    renderLine(msg());
+    const group = screen.getByRole("group", { name: "Reactions" });
+    const chip = screen.getByRole("button", {
+      name: "👍, 3 reactions, including you",
+    });
+    expect(group).toContainElement(chip);
+    expect(chip).toHaveAttribute("aria-pressed", "true");
+    expect(chip).toHaveAccessibleDescription("You, Minji and Joe reacted with 👍");
+  });
+
+  it("toggles mine off by DELETE, someone else's on by PUT", async () => {
+    renderLine(
+      msg({ reactions: [thumbs(), thumbs({ emoji: "🎉", count: 1, me: false })] }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^👍/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^🎉/ }));
+    await waitFor(() => {
+      expect(removeReaction).toHaveBeenCalledWith("w1", "m1", "👍");
+      expect(addReaction).toHaveBeenCalledWith("w1", "m1", "🎉");
+    });
+  });
+
+  it("keeps chips on an archived channel, read-only, with no way to add", () => {
+    renderLine(msg(), { readOnly: true });
+    const chip = screen.getByRole("button", { name: /^👍/ });
+    expect(chip).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(chip);
+    expect(removeReaction).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Add reaction" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /React with/ })).toBeNull();
+  });
+
+  it.each([
+    ["an old backend (no reactions field)", { reactions: undefined }],
+    ["a deleted message", { deleted: true, body: "" }],
+    ["a pending send", { localState: "pending" as const }],
+    ["a failed send", { localState: "failed" as const, clientId: "x" }],
+  ])("offers nothing reaction-related on %s", (_label, over) => {
+    renderLine(msg(over));
+    expect(screen.queryByRole("group", { name: "Reactions" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add reaction" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /React with/ })).toBeNull();
+  });
+});
+
+describe("hover bar quick reactions", () => {
+  beforeEach(() => setPointer(false));
+
+  it("falls back to the board's first three", () => {
+    renderLine(msg({ reactions: [] }));
+    expect(
+      screen.getAllByRole("button", { name: /^React with|^Remove .* reaction$/ })
+        .map((b) => b.textContent),
+    ).toEqual(["👍", "❤️", "😂"]);
+  });
+
+  it("uses my recents first, pressed when already mine", () => {
+    renderLine(msg(), { recents: ["✅", "👍"] });
+    const quick = screen.getAllByRole("button", {
+      name: /^React with|^Remove .* reaction$/,
+    });
+    expect(quick.map((b) => b.textContent)).toEqual(["✅", "👍", "❤️"]);
+    expect(quick[1]).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+describe("the picker", () => {
+  beforeEach(() => setPointer(false));
+
+  it("opens on R from the focused row and returns focus there on Esc", async () => {
+    const { line } = renderLine(msg({ reactions: [] }));
+    line.focus();
+    fireEvent.keyDown(line, { key: "r" });
+    const search = await screen.findByRole("textbox", { name: "Search emoji" });
+    await waitFor(() => expect(search).toHaveFocus());
+
+    fireEvent.keyDown(search, { key: "Escape" });
+
+    await waitFor(() => expect(line).toHaveFocus());
+  });
+
+  it("adds what is picked and closes", async () => {
+    const { line } = renderLine(msg({ reactions: [] }));
+    line.focus();
+    fireEvent.keyDown(line, { key: "r" });
+    fireEvent.click(await screen.findByRole("button", { name: "party popper" }));
+    await waitFor(() =>
+      expect(addReaction).toHaveBeenCalledWith("w1", "m1", "🎉"),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox", { name: "Search emoji" })).toBeNull(),
+    );
+  });
+
+  it("ignores R with a modifier and on an archived channel", () => {
+    const { line } = renderLine(msg(), { readOnly: true });
+    fireEvent.keyDown(line, { key: "r" });
+    fireEvent.keyDown(line, { key: "r", metaKey: true });
+    expect(screen.queryByRole("textbox", { name: "Search emoji" })).toBeNull();
+  });
+});
+
+describe("the touch action sheet", () => {
+  beforeEach(() => setPointer(true));
+
+  it("leads with six quick reactions and Add reaction", async () => {
+    renderLine(msg({ reactions: [] }));
+    fireEvent.click(screen.getByRole("button", { name: "Message actions" }));
+    const row = await screen.findByRole("group", { name: "React" });
+    const buttons = row.querySelectorAll("button");
+    expect([...buttons].map((b) => b.getAttribute("aria-label"))).toEqual([
+      "React with 👍",
+      "React with ❤️",
+      "React with 😂",
+      "React with 🎉",
+      "React with 🤔",
+      "React with 👀",
+      "Add reaction",
+    ]);
+    fireEvent.click(buttons[3]);
+    await waitFor(() =>
+      expect(addReaction).toHaveBeenCalledWith("w1", "m1", "🎉"),
+    );
+  });
+});
+
+describe("the picker stays out of eager code", () => {
+  const dir = path.resolve(__dirname, "../../../src/components/chat");
+  const sources = readdirSync(dir)
+    .filter((f) => /\.tsx?$/.test(f) && !f.includes(".test."))
+    .map((f) => ({ f, text: readFileSync(path.join(dir, f), "utf8") }));
+
+  it("imports frimousse only from the picker module", () => {
+    const importers = sources
+      .filter(({ text }) => /^import (?!type )[^;]*from ['"]frimousse['"]/m.test(text))
+      .map(({ f }) => f);
+    expect(importers).toEqual(["emoji-picker.tsx"]);
+  });
+
+  it("reaches the picker module only through a dynamic import", () => {
+    const statics = sources
+      .filter(({ text }) => /from ['"]\.\/emoji-picker['"]/.test(text))
+      .map(({ f }) => f);
+    expect(statics).toEqual([]);
+    const lazy = sources.filter(({ text }) =>
+      /import\(['"]\.\/emoji-picker['"]\)/.test(text),
+    );
+    expect(lazy.map(({ f }) => f)).toEqual(["emoji-picker-loader.ts"]);
+  });
+});

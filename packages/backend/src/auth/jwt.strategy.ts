@@ -3,11 +3,15 @@ import { PassportStrategy } from '@nestjs/passport';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Request } from 'express';
+import { UserService } from '../user/user.service';
 import { sessionCookieName } from './oauth-state';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor(configService: ConfigService) {
+  constructor(
+    configService: ConfigService,
+    private readonly users: UserService,
+  ) {
     super({
       jwtFromRequest: ExtractJwt.fromExtractors([
         (request: Request) => {
@@ -35,6 +39,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     // privilege escalation.
     if (payload?.tokenType !== 'access') {
       throw new UnauthorizedException('Invalid token type');
+    }
+    // A JWT outlives nothing on its own: it stays valid until it expires.
+    // Checking the account still exists is what revokes every session of a
+    // deleted account (`DELETE /users/me`) at once, rather than an hour
+    // later. One primary-key read per request.
+    const account = await this.users.user({ id: payload.sub });
+    if (!account || account.kind === 'bot') {
+      throw new UnauthorizedException('Account not found');
     }
     return {
       id: payload.sub,

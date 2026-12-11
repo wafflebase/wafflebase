@@ -6,6 +6,8 @@ export interface AuthenticatedRequest extends Request {
     isApiKey?: boolean;
     workspaceId?: string;
     scopes?: string[];
+    /** The API key's id, for the webhook `api_writers` loop guard. */
+    apiKeyId?: string;
   };
 }
 
@@ -25,6 +27,7 @@ export const OAUTH_REFUSAL_CODES = [
   'unverified_email',
   'no_email',
   'email_conflict',
+  'bot_account',
 ] as const;
 
 export type OAuthRefusalCode = (typeof OAUTH_REFUSAL_CODES)[number];

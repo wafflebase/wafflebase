@@ -11,7 +11,7 @@
  */
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { NoteEditorAPI, NoteInlineFormats } from "@wafflebase/notes";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -50,11 +50,16 @@ const FORMATS: NoteInlineFormats = {
   list: null,
   canIndent: true,
   canOutdent: true,
+  heading: 0,
 };
+
+/** Records the one editor command the toolbar issues on its own behalf. */
+const setShowCursors = vi.fn();
 
 /** Smallest editor that leaves every toolbar control enabled and clickable. */
 function stubEditor(): NoteEditorAPI {
   return {
+    setShowCursors,
     getActiveFormats: () => FORMATS,
     onSelectionChange: () => {},
     canUndo: () => true,
@@ -167,6 +172,7 @@ beforeEach(() => {
   viewProps.current = {};
   uploadFailure.current = null;
   toastError.mockClear();
+  setShowCursors.mockClear();
 });
 
 describe("SharedNotesLayout for an editor-role visitor", () => {
@@ -213,8 +219,7 @@ describe("SharedNotesLayout for an editor-role visitor", () => {
     await renderLayout("editor");
     expect(viewProps.current.viewMode).toBe("both");
 
-    await user.click(screen.getByRole("button", { name: /^View mode:/ }));
-    await user.click(screen.getByRole("menuitemcheckbox", { name: "Preview" }));
+    await user.click(screen.getByRole("button", { name: "Preview" }));
 
     expect(viewProps.current.viewMode).toBe("view");
     // An anonymous visitor must not overwrite a per-browser preference.
@@ -230,6 +235,18 @@ describe("SharedNotesLayout for an editor-role visitor", () => {
     expect(viewProps.current.viewMode).toBe("edit");
   });
 
+  it("starts in edit mode below the dock width, split from it", async () => {
+    window.localStorage.setItem("wafflebase:notes:viewMode", "both");
+    setViewportWidth(700);
+    await renderLayout("editor");
+    expect(viewProps.current.viewMode).toBe("edit");
+    cleanup();
+
+    setViewportWidth(800);
+    await renderLayout("editor");
+    expect(viewProps.current.viewMode).toBe("both");
+  });
+
   // The layout's promise is "the workspace route's state, minus every
   // `localStorage` write" — so it holds for all three settings the toolbar
   // exposes, not just the view mode above. Each is read on mount and applied
@@ -242,11 +259,11 @@ describe("SharedNotesLayout for an editor-role visitor", () => {
     expect(viewProps.current.keymap).toBe("default");
     expect(viewProps.current.showAuthors).toBe(false);
 
-    await user.click(screen.getByRole("button", { name: /^Keyboard:/ }));
+    await user.click(screen.getByRole("button", { name: "Editor settings" }));
     await user.click(screen.getByRole("menuitemcheckbox", { name: "Vim" }));
     expect(viewProps.current.keymap).toBe("vim");
 
-    await user.click(screen.getByRole("button", { name: /^View mode:/ }));
+    await user.click(screen.getByRole("button", { name: "Editor settings" }));
     await user.click(
       screen.getByRole("menuitemcheckbox", { name: "Show authors" }),
     );
@@ -259,13 +276,39 @@ describe("SharedNotesLayout for an editor-role visitor", () => {
       "false",
     );
   });
+
+  // The toolbar renders "Show cursors" on every mount, this one included. This
+  // layout owns no state for it, so the item runs on the toolbar's own
+  // uncontrolled fallback: checked to match what the preview draws, and the
+  // change issued straight to the editor. Before that fallback existed the
+  // pair was required, so the item here showed unchecked while the markers
+  // were on and clicking it called `undefined`.
+  it("applies a show-cursors change without persisting it", async () => {
+    const user = userEvent.setup();
+    await renderLayout("editor");
+
+    await user.click(screen.getByRole("button", { name: "Editor settings" }));
+    const item = screen.getByRole("menuitemcheckbox", {
+      name: "Show cursors",
+    });
+    // On by default, which is what the unwired `NotesView` below is drawing.
+    expect(item.getAttribute("aria-checked")).toBe("true");
+
+    await user.click(item);
+
+    expect(setShowCursors).toHaveBeenCalledWith(false);
+    // An anonymous visitor must not overwrite a per-browser preference.
+    expect(
+      window.localStorage.getItem("wafflebase:notes:showCursors"),
+    ).toBeNull();
+  });
 });
 
 describe("SharedNotesLayout for a viewer-role visitor", () => {
-  it("keeps the view menu but drops the formatting group", async () => {
+  it("keeps the view modes but drops the formatting group", async () => {
     const strip = await renderLayout("viewer");
     expect(
-      within(strip).getByRole("button", { name: /^View mode:/ }),
+      within(strip).getByRole("group", { name: "View mode" }),
     ).toBeDefined();
     expect(within(strip).queryByRole("button", { name: "Bold" })).toBeNull();
     expect(within(strip).queryByRole("button", { name: "Undo" })).toBeNull();
@@ -278,11 +321,10 @@ describe("SharedNotesLayout for a viewer-role visitor", () => {
     expect(viewProps.current.uploadImage).toBeUndefined();
   });
 
-  it("can reach the markdown source through the view menu", async () => {
+  it("can reach the markdown source through the view modes", async () => {
     const user = userEvent.setup();
     await renderLayout("viewer");
-    await user.click(screen.getByRole("button", { name: /^View mode:/ }));
-    await user.click(screen.getByRole("menuitemcheckbox", { name: "Editor" }));
+    await user.click(screen.getByRole("button", { name: "Editor" }));
     expect(viewProps.current.viewMode).toBe("edit");
   });
 });

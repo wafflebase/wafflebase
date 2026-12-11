@@ -9,12 +9,9 @@ on:
   # `push` to `main` is never path-filtered, so the run gating this is always the
   # complete suite. See docs/design/agent-pipeline/harness-engineering.md#deploy-gate.
   #
-  # CHAIN DEPTH IS UNCHANGED. GitHub allows three levels of `workflow_run`
-  # chaining, and `capture-collect.yml` documents that `ci.yml` →
-  # `agent-review-panel.yml` → `capture-collect.yml` already uses all three with
-  # no headroom. This adds a SIBLING at level 2, not a link between existing
-  # levels, so that chain is untouched. Do not insert anything between CI and
-  # this workflow either.
+  # CHAIN DEPTH. GitHub allows three levels of `workflow_run` chaining. This is a
+  # SIBLING of `agent-review-panel.yml` at level 2 (`ci.yml` → this), not a link
+  # between existing levels. Do not insert anything between CI and this workflow.
   workflow_run:
     workflows: ["CI"]
     types: [completed]
@@ -23,6 +20,9 @@ on:
   # CI-on-main run, so it keeps its own direct trigger.
   release:
     types: [published]
+
+# Nothing by default; each job below names its own grant.
+permissions: {}
 
 env:
   REGISTRY: docker.io
@@ -63,13 +63,25 @@ jobs:
     #                             otherwise pass the trigger filter. `event ==
     #                             'push'` already excludes it; this makes the
     #                             intent explicit rather than incidental.
+    #
+    # A RELEASE THE AGENT APP PUBLISHED is refused. The App's `contents: write`
+    # (it pushes the agent's branches) also lets it publish a release, and this
+    # job answers a release with the registry credentials. Nothing legitimate
+    # publishes a release as the App. This is not the whole answer: a release
+    # runs the workflow file at the TAGGED commit, which could predate this
+    # line, and the App can publish a draft a human created. Publish secrets
+    # behind a reviewed environment, or a `v*` tag ruleset, close those. Same
+    # guard as yorkie-team/yorkie's docker-publish.yml;
+    # scripts/test/release-guard.test.mjs pins it.
     if: >-
-      github.event_name != 'workflow_run' || (
+      (github.event_name != 'workflow_run' || (
         github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_branch == 'main' &&
         github.event.workflow_run.head_repository.full_name == github.repository
-      )
+      )) &&
+      (github.event_name != 'release' ||
+        github.event.release.author.login != 'yorkie-agent[bot]')
     strategy:
       fail-fast: false
       matrix:
@@ -101,19 +113,25 @@ jobs:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
 
+      # `cache-binary: false`: the buildx binary would otherwise come from the
+      # same main-scoped Actions cache the build step no longer reads.
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+        with:
+          cache-binary: false
 
       # Build natively on the matching runner architecture (no QEMU emulation)
       # and push by digest only; the merge job assembles the tagged manifest.
+      #
+      # No `cache-from`/`cache-to`: any job on main's ref, an agent's included,
+      # can write main-scoped Actions cache entries, and this job holds the
+      # registry login. scripts/test/trusted-cache.test.mjs pins it.
       - name: Build and push image by digest
         id: build
         uses: docker/build-push-action@v6
         with:
           context: .
           platforms: ${{ matrix.platform }}
-          cache-from: type=gha,scope=${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
           outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
 
       - name: Export digest
@@ -151,8 +169,11 @@ jobs:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PASSWORD }}
 
+      # `cache-binary: false`, as in the build job.
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+        with:
+          cache-binary: false
 
       # push to main -> :latest ; release -> :<tag_name> + :latest
       - name: Determine tags

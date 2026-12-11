@@ -1,5 +1,5 @@
 import { indentWithTab } from '@codemirror/commands';
-import { markdown } from '@codemirror/lang-markdown';
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import {
   Compartment,
   EditorSelection,
@@ -8,10 +8,9 @@ import {
   Transaction,
   type Extension,
 } from '@codemirror/state';
-import { EditorView, keymap } from '@codemirror/view';
+import { EditorView, keymap, placeholder, type KeyBinding } from '@codemirror/view';
 import { CodeMirror, vim } from '@replit/codemirror-vim';
 import { basicSetup } from '@uiw/codemirror-extensions-basic-setup';
-import { xcodeDark, xcodeLight } from '@uiw/codemirror-theme-xcode';
 import type { NoteStore, NoteSelection } from '../store/store.js';
 import { readOnlyNoteStore } from '../store/read-only.js';
 import { noteStoreFacet, noteSync } from './note-sync.js';
@@ -20,6 +19,16 @@ import {
   noteRemoteSelectionsTheme,
 } from './remote-selection.js';
 import { NotePreview } from './preview.js';
+import {
+  PreviewCursors,
+  type PreviewPeerCursor,
+} from './preview-cursors.js';
+import { noteCodeLanguage } from './code-languages.js';
+import {
+  NOTE_SOURCE_SURFACE,
+  noteEditorTheme,
+  noteMarkdownTags,
+} from './theme.js';
 import {
   computeActiveFormats,
   toggleBold,
@@ -30,6 +39,8 @@ import {
   insertCodeBlock,
   insertFoldout,
   insertTable,
+  setHeading,
+  type NoteHeadingLevel,
   type NoteInlineFormats,
 } from './commands.js';
 import {
@@ -50,6 +61,47 @@ import {
 import { noteCheckboxInput } from './checkbox-input.js';
 
 export type ThemeMode = 'light' | 'dark';
+
+/** Shown in an empty, writable note's source pane. */
+const PLACEHOLDER = 'Start writing. Markdown works: # heading, - list, **bold**';
+
+/**
+ * The formatting shortcuts, mirroring Google Docs (the docs package's
+ * `shortcuts-catalog.ts`) so a key a writer already knows does the same thing
+ * here. Each runs the same command as its toolbar button.
+ *
+ * `macOnly` binds them under `mac` alone, which CodeMirror reads only on a Mac.
+ * That is the vim keymap's variant: there `Mod` is Ctrl off the Mac, and
+ * Ctrl-B / Ctrl-I / Ctrl-K are vim's own page-up, jump-forward and digraph
+ * keys, which a vim user expects to keep. On a Mac `Mod` is Cmd, which vim
+ * never uses.
+ */
+function formattingBindings(macOnly: boolean): KeyBinding[] {
+  const run =
+    (command: (view: EditorView) => void) =>
+    (view: EditorView): boolean => {
+      command(view);
+      return true;
+    };
+  const bindings: [string, (view: EditorView) => void][] = [
+    ['Mod-b', toggleBold],
+    ['Mod-i', toggleItalic],
+    ['Mod-Shift-x', toggleStrikethrough],
+    ['Mod-k', toggleLink],
+    ['Mod-Shift-7', toggleOrderedList],
+    ['Mod-Shift-8', toggleBulletList],
+    ['Mod-Shift-9', toggleTaskList],
+  ];
+  for (let level = 0; level <= 6; level++) {
+    bindings.push([
+      `Mod-Alt-${level}`,
+      (view) => setHeading(view, level as NoteHeadingLevel),
+    ]);
+  }
+  return bindings.map(([key, command]) =>
+    macOnly ? { mac: key, run: run(command) } : { key, run: run(command) },
+  );
+}
 
 /**
  * Restore the caret/selection returned by `store.undo()/redo()`. The reverted
@@ -141,6 +193,23 @@ export interface NoteEditorAPI {
   setShowAuthors(show: boolean): void;
   /** Whether the blame gutter is currently shown. */
   getShowAuthors(): boolean;
+  /**
+   * Show or hide the participants' cursors drawn over the rendered preview.
+   * On unless switched off — a note shown in reading mode is usually being
+   * presented, and who is pointing where is the point of showing it — with
+   * the switch there for a clean, markerless read.
+   */
+  setShowCursors(show: boolean): void;
+  /** Whether the preview's participant cursors are shown. */
+  getShowCursors(): boolean;
+  /**
+   * Scroll the preview to the block a peer's caret sits in ("follow the
+   * presenter"). False when the preview is not on screen, or that peer has no
+   * position in it.
+   */
+  followPeer(clientID: string): boolean;
+  /** Whether `followPeer` would scroll anywhere for this peer. */
+  canFollowPeer(clientID: string): boolean;
   /** Toggle `**bold**` around the selection. */
   toggleBold(): void;
   /** Toggle `*italic*` around the selection. */
@@ -149,6 +218,11 @@ export interface NoteEditorAPI {
   toggleStrikethrough(): void;
   /** Wrap the selection as a `[text](url)` link, or unwrap the link at cursor. */
   toggleLink(): void;
+  /**
+   * Set the selected lines to heading `level` (1–6), or back to a plain line
+   * with 0. Not a toggle — re-applying the current level changes nothing.
+   */
+  setHeading(level: NoteHeadingLevel): void;
   /** Prefix the selected lines with `> `, or strip it when all are quoted. */
   toggleQuote(): void;
   /** Fence the selection as a ``` code block, or open an empty fence. */
@@ -231,6 +305,12 @@ export interface NoteEditorOptions {
    * reader sees and nothing about what a writer leaves behind.
    */
   showAuthors?: boolean;
+  /**
+   * Draw the participants' cursors over the rendered preview. Defaults to
+   * true: the preview is what gets put on screen when a note is presented,
+   * and the markers are what let the audience see where anyone is.
+   */
+  showCursors?: boolean;
 }
 
 export function initialize(
@@ -278,6 +358,8 @@ export function initialize(
   // (.note-preview > :first-child), so a first-line heading would otherwise
   // sit flush against the top edge.
   preview.el.style.padding = '16px 20px';
+  // Reading mode (`view`) centres the text in a ~75-character column; see
+  // `applyViewMode`.
   preview.el.style.minWidth = '0';
 
   // Draggable divider between the editor and preview (split mode only), so the
@@ -286,8 +368,9 @@ export function initialize(
   const divider = document.createElement('div');
   divider.dataset.role = 'note-divider';
   divider.style.flex = '0 0 auto';
-  // The painted band is the *content* box (`background-clip: content-box`), so
-  // the padding is pure hit area: 25px total around a 1px hairline. It used to
+  // The painted hairline is the middle pixel of 25px, so the rest is pure hit
+  // area. Its leading 12px carry the source pane's work surface, so the tint
+  // runs up to the hairline instead of stopping short of it. It used to
   // be 7px, which is a fingernail on a phone — and combined with the missing
   // `touch-action` below made the split read as fixed there. `box-sizing` is
   // stated rather than inherited because the host app's CSS reset decides it
@@ -297,9 +380,7 @@ export function initialize(
   divider.style.width = '25px';
   divider.style.cursor = 'col-resize';
   divider.style.alignSelf = 'stretch';
-  divider.style.background = 'var(--border, rgba(0,0,0,0.08))';
-  divider.style.backgroundClip = 'content-box';
-  divider.style.padding = '0 12px';
+  divider.style.background = `linear-gradient(to right, ${NOTE_SOURCE_SURFACE} 12px, var(--border, rgba(0,0,0,0.08)) 12px 13px, transparent 13px)`;
   divider.style.userSelect = 'none';
   // Without this the browser claims a horizontal drag on the divider as a pan
   // /scroll gesture, so `pointermove` never reaches the resize handler on
@@ -312,11 +393,49 @@ export function initialize(
   container.appendChild(divider);
   container.appendChild(preview.el);
 
-  const themeExt = (mode: ThemeMode) =>
-    mode === 'light' ? xcodeLight : xcodeDark;
+  const themeExt = (mode: ThemeMode) => noteEditorTheme(mode);
+
+  // Participant cursors over the rendered preview — the same peers, names and
+  // colors the editor pane draws through `noteRemoteSelections`, so a note
+  // being presented in `view` mode still shows who is where.
+  const cursors = new PreviewCursors(preview.el);
+  let showCursors = options.showCursors ?? true;
+  cursors.setEnabled(showCursors);
+
+  /**
+   * Peer selections in the preview's terms: source lines rather than
+   * character offsets. Endpoints are clamped to the local document first, as
+   * the editor's own decorations are — a peer's recorded selection can point
+   * past the end after a concurrent delete.
+   */
+  const peerCursors = (): PreviewPeerCursor[] => {
+    const doc = view.state.doc;
+    const lineOf = (pos: number) =>
+      doc.lineAt(Math.min(Math.max(0, pos), doc.length)).number - 1;
+    return store.getPeerSelections().map((peer) => {
+      const from = lineOf(Math.min(peer.from, peer.to));
+      const to = lineOf(Math.max(peer.from, peer.to));
+      return {
+        clientID: peer.clientID,
+        name: peer.name,
+        color: peer.color,
+        // The caret is the moving end of the selection, which is where the
+        // peer actually is; `from > to` means they are selecting backwards.
+        line: peer.from > peer.to ? from : to,
+        fromLine: from,
+        toLine: to,
+      };
+    });
+  };
 
   const currentDoc = () => view.state.doc.toString();
-  const renderPreview = () => preview.render(currentDoc());
+  const renderPreview = () => {
+    preview.render(currentDoc());
+    // `render()` replaces the preview's children, the cursor overlay
+    // included, so the markers are re-placed against the new blocks. A caret
+    // move takes the other path — `setPeers` alone, no markdown re-render.
+    cursors.setPeers(peerCursors());
+  };
 
   // Notifies the host (toolbar) of the active inline formats as the selection
   // or document changes, so it can highlight the format toggles.
@@ -397,10 +516,16 @@ export function initialize(
     // preventDefaults keys it actually handles), so indentWithTab drives Tab
     // indent in both modes; `vim()` sits ahead of it so vim still wins for every
     // key it does handle.
+    // Formatting keys are ahead of `basicSetup`'s keymaps (`Prec.high`), which
+    // bind `Mod-i` to "select parent syntax". A read-only mount gets none:
+    // every one of them is a write.
+    const formatting = (macOnly: boolean): Extension =>
+      readOnly ? [] : Prec.high(keymap.of(formattingBindings(macOnly)));
     if (currentKeymap === 'vim') {
-      return [vim(), keymap.of([indentWithTab])];
+      return [vim(), formatting(true), keymap.of([indentWithTab])];
     }
     return [
+      formatting(false),
       keymap.of([indentWithTab]),
       // Escape releases the Tab-indent focus trap (WCAG 2.1.2): with Tab bound
       // to indent it no longer moves focus out, so give keyboard users an
@@ -437,7 +562,18 @@ export function initialize(
       history: false,
       historyKeymap: false,
     }),
-    markdown(),
+    // GFM, as the preview renders it: without it the source parses task
+    // boxes as link references and has no strikethrough or table syntax.
+    // `noteMarkdownTags` gives the block marks the theme colours their own
+    // highlight tags; `codeLanguages` parses a fence's body in the language
+    // its info string names, loaded lazily on first use.
+    markdown({
+      base: markdownLanguage,
+      extensions: noteMarkdownTags,
+      codeLanguages: noteCodeLanguage,
+    }),
+    // Only where it can be acted on: a viewer cannot start writing.
+    readOnly ? [] : placeholder(PLACEHOLDER),
     // `[ ]` at the start of a line becomes a task item as the user types.
     noteCheckboxInput,
     themeCompartment.of(themeExt(mode)),
@@ -504,6 +640,14 @@ export function initialize(
   const view = new EditorView({ state, parent: editorEl });
   renderPreview();
 
+  // The preview's markers ride the same presence events the editor's remote
+  // selections do. Only the markers move: the rendered markdown is untouched,
+  // which is what keeps a peer typing from re-rendering the note on every
+  // viewer's screen.
+  const unsubPresence = store.subscribePresence(() => {
+    cursors.setPeers(peerCursors());
+  });
+
   let currentTheme = theme;
 
   // Toggle which panes are visible for the current layout mode. The preview
@@ -512,11 +656,26 @@ export function initialize(
   // re-measure the editor defensively on show.
   let currentViewMode: NoteViewMode = viewMode;
   let splitRatio = 0.5; // editor's share of the width in split mode
+  // The scroll sync's pending echoes (see the scroll sync below). Cleared on
+  // every mode change: a pane hidden before its echo fired never fires it,
+  // and a stale entry would swallow a genuine scroll to that position later.
+  const written = new Map<HTMLElement, number>();
   const applyViewMode = (mode: NoteViewMode) => {
     currentViewMode = mode;
+    written.clear();
     const showEditor = mode !== 'view';
     const showPreview = mode !== 'edit';
     const split = showEditor && showPreview;
+    // Alone in the pane, the preview is a reading surface: a larger type step
+    // (`note-preview-reading`, styled by the host) in a centred column of
+    // ~75 characters. Percentage padding resolves against the container's
+    // width, which is the preview's own width once it is the only pane, so
+    // this is a max-width that keeps the scrollbar at the pane's edge.
+    const reading = showPreview && !showEditor;
+    preview.el.classList.toggle('note-preview-reading', reading);
+    preview.el.style.paddingInline = reading
+      ? 'max(20px, calc((100% - 46rem) / 2))'
+      : '20px';
     editorEl.style.display = showEditor ? '' : 'none';
     preview.el.style.display = showPreview ? '' : 'none';
     divider.style.display = split ? '' : 'none';
@@ -589,24 +748,38 @@ export function initialize(
   // Proportional scroll sync between the editor scroller and the preview,
   // active only in split ('both') mode. Mirrors CodePair's react-scroll-sync,
   // which syncs by scroll percentage (not source-line mapping) and is on by
-  // default. A lock flag suppresses the echo scroll event on the destination.
+  // default.
+  //
+  // The echo of our own write is recognized by VALUE, not by time. A
+  // programmatic `scrollTop` write reaches the destination's `scroll`
+  // listener in the NEXT frame, so a lock released on `requestAnimationFrame`
+  // (which runs in the same frame as the write) had already lifted when the
+  // echo arrived: the echo then wrote the source back to where it was a frame
+  // ago while the user kept scrolling it, and the lock it took swallowed the
+  // user's next frame. Every other frame was lost — the source pane jerked
+  // back and the preview moved at half rate. Remembering the position we
+  // wrote and ignoring a `scroll` that lands exactly there leaves every
+  // genuine scroll, in either pane, to drive the other.
   const editorScroller = view.scrollDOM;
-  let scrollLock = false;
   const scrollRatioOf = (el: HTMLElement) => {
     const range = el.scrollHeight - el.clientHeight;
     return range > 0 ? el.scrollTop / range : 0;
   };
   const applyScrollRatio = (el: HTMLElement, ratio: number) => {
     const range = el.scrollHeight - el.clientHeight;
+    const before = el.scrollTop;
     el.scrollTop = ratio * range;
+    // Read back: the browser snaps to device pixels. A write that changed
+    // nothing fires no `scroll`, so there is no echo to wait for.
+    if (el.scrollTop !== before) written.set(el, el.scrollTop);
+    else written.delete(el);
   };
   const linkScroll = (src: HTMLElement, dst: HTMLElement) => () => {
-    if (scrollLock || currentViewMode !== 'both') return;
-    scrollLock = true;
+    if (currentViewMode !== 'both') return;
+    const echo = written.get(src);
+    written.delete(src);
+    if (echo !== undefined && Math.abs(src.scrollTop - echo) < 1) return;
     applyScrollRatio(dst, scrollRatioOf(src));
-    requestAnimationFrame(() => {
-      scrollLock = false;
-    });
   };
   const onEditorScroll = linkScroll(editorScroller, preview.el);
   const onPreviewScroll = linkScroll(preview.el, editorScroller);
@@ -655,10 +828,24 @@ export function initialize(
       });
     },
     getShowAuthors: () => showAuthors,
+    setShowCursors: (show: boolean) => {
+      if (show === showCursors) return;
+      showCursors = show;
+      cursors.setEnabled(show);
+    },
+    getShowCursors: () => showCursors,
+    followPeer: (clientID: string) => {
+      // Nothing to scroll to while the preview is not on screen.
+      if (currentViewMode === 'edit') return false;
+      return cursors.scrollToPeer(clientID);
+    },
+    canFollowPeer: (clientID: string) =>
+      currentViewMode !== 'edit' && cursors.canFollow(clientID),
     toggleBold: () => toggleBold(view),
     toggleItalic: () => toggleItalic(view),
     toggleStrikethrough: () => toggleStrikethrough(view),
     toggleLink: () => toggleLink(view),
+    setHeading: (level) => setHeading(view, level),
     toggleQuote: () => toggleQuote(view),
     insertCodeBlock: () => insertCodeBlock(view),
     insertFoldout: () => insertFoldout(view),
@@ -705,6 +892,8 @@ export function initialize(
       editorScroller.removeEventListener('scroll', onEditorScroll);
       preview.el.removeEventListener('scroll', onPreviewScroll);
       divider.removeEventListener('pointerdown', onDividerPointerDown);
+      unsubPresence();
+      cursors.destroy();
       view.destroy();
     },
   };
