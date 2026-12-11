@@ -10,7 +10,10 @@ import {
   HeadBucketCommand,
 } from '@aws-sdk/client-s3';
 import { randomUUID } from 'crypto';
-import { MAX_IMAGE_UPLOAD_BYTES } from './file.constants';
+import {
+  MAX_FILE_UPLOAD_BYTES,
+  MAX_IMAGE_UPLOAD_BYTES,
+} from './file.constants';
 import { safeExtension } from './file-extension.util';
 
 /**
@@ -19,6 +22,31 @@ import { safeExtension } from './file-extension.util';
  * decides whether the blob may back an `image` document.
  */
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
+
+/**
+ * Why a blob of `bytes` cannot be stored, or null when it can: the per-kind
+ * cap `upload` enforces, for a caller that checks a batch before storing any
+ * of it (the share extension's uploads).
+ *
+ * The image cap keys off BOTH signals on purpose. Keying off the MIME alone
+ * let a client upload `photo.png` as `application/octet-stream`, collect the
+ * 100 MB cap, and then attach that blob to an `image` document —
+ * `assertFileIdAllowed` only checks the extension — landing a 100 MB image
+ * and bypassing the 25 MB limit entirely.
+ */
+export function uploadSizeError(
+  bytes: number,
+  mimeType: string,
+  originalName: string,
+  maxFileSize: number = MAX_FILE_UPLOAD_BYTES,
+): string | null {
+  const ext = safeExtension(originalName);
+  const isImage =
+    mimeType.startsWith('image/') ||
+    (ext !== null && IMAGE_EXTENSIONS.has(ext));
+  const cap = isImage ? MAX_IMAGE_UPLOAD_BYTES : maxFileSize;
+  return bytes > cap ? `File too large (max ${cap / 1024 / 1024} MB)` : null;
+}
 
 @Injectable()
 export class FileService implements OnModuleInit {
@@ -93,21 +121,14 @@ export class FileService implements OnModuleInit {
     mimeType: string,
     originalName: string,
   ): Promise<{ id: string; size: number; mimeType: string }> {
+    const tooLarge = uploadSizeError(
+      file.length,
+      mimeType,
+      originalName,
+      this.maxFileSize,
+    );
+    if (tooLarge) throw new BadRequestException(tooLarge);
     const ext = safeExtension(originalName);
-    // The image cap keys off BOTH signals on purpose. Keying off the MIME
-    // alone let a client upload `photo.png` as `application/octet-stream`,
-    // collect the 100 MB cap, and then attach that blob to an `image` document
-    // — `assertFileIdAllowed` only checks the extension — landing a 100 MB
-    // image and bypassing the 25 MB limit entirely.
-    const isImage =
-      mimeType.startsWith('image/') ||
-      (ext !== null && IMAGE_EXTENSIONS.has(ext));
-    const cap = isImage ? MAX_IMAGE_UPLOAD_BYTES : this.maxFileSize;
-    if (file.length > cap) {
-      throw new BadRequestException(
-        `File too large (max ${cap / 1024 / 1024} MB)`,
-      );
-    }
     const contentType = mimeType || 'application/octet-stream';
     const id = ext ? `${randomUUID()}.${ext}` : randomUUID();
     await this.s3.send(

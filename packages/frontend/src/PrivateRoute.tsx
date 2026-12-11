@@ -8,6 +8,7 @@ import { YorkieProvider } from "@yorkie-js/react";
 import { ChatStreamHost } from "./components/chat/chat-stream-host";
 import { MemberViewTracker } from "./components/member-view-tracker";
 import { PushDeviceHost } from "./components/push-device-host";
+import { ShareExtensionHost } from "./components/share-extension-host";
 import { AccountSettingsProvider } from "./app/settings/account-settings-host";
 import { loginPathFor } from "./app/login/login-path";
 
@@ -46,6 +47,7 @@ export const PrivateRoute = (): ReactElement => {
       <ChatStreamHost />
       <MemberViewTracker />
       <PushDeviceHost />
+      <ShareExtensionHost user={me} />
       <AccountSettingsProvider>
         <Outlet />
       </AccountSettingsProvider>

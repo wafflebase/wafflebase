@@ -184,6 +184,32 @@ export class ChatMessageService {
   ) {}
 
   /**
+   * Whether `userId` may post in `channel` now, as resolved by
+   * `ChatChannelService.resolve`: a 409 for an archived channel, a 403 for a
+   * DM a block stands in, in either direction, including one that was open
+   * before it (docs/design/report-and-block.md). `post` runs it itself; a
+   * caller with work to do before posting (the share extension stores
+   * files first) runs it up front so a refusal costs nothing.
+   */
+  async assertCanPost(
+    userId: number,
+    channel: Pick<ChatChannel, 'id' | 'kind'>,
+    ctx: AccessContext,
+  ): Promise<void> {
+    if (!canPost(ctx)) throw new ConflictException('Channel is archived');
+    if (channel.kind !== 'dm') return;
+    const others = await this.prisma.chatChannelMember.findMany({
+      where: { channelId: channel.id, userId: { not: userId } },
+      select: { userId: true },
+    });
+    await assertNoDmBlock(
+      this.prisma,
+      userId,
+      others.map((m) => m.userId),
+    );
+  }
+
+  /**
    * Posts a message. One transaction allocates the next `seq` under the
    * channel's row lock, inserts, bumps a thread root's reply count, and moves
    * the author's read position to their own message — joining a public
@@ -227,21 +253,9 @@ export class ChatMessageService {
       const earlier = await this.findByClientId(userId, channelId, clientId);
       if (earlier) return replayed(earlier);
     }
-    if (!canPost(ctx)) throw new ConflictException('Channel is archived');
-    // A block refuses a DM in either direction, including one that was open
-    // before it (docs/design/report-and-block.md). After the replay above,
-    // so a send that landed before the block still reports success.
-    if (channel.kind === 'dm') {
-      const others = await this.prisma.chatChannelMember.findMany({
-        where: { channelId, userId: { not: userId } },
-        select: { userId: true },
-      });
-      await assertNoDmBlock(
-        this.prisma,
-        userId,
-        others.map((m) => m.userId),
-      );
-    }
+    // After the replay above, so a send that landed before the channel was
+    // archived or the block was placed still reports success.
+    await this.assertCanPost(userId, channel, ctx);
     const threadRootId = data.threadRootId ?? null;
     const body = await this.canonicalBody(data.body, channel, {
       mode: 'post',

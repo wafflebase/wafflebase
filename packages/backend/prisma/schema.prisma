@@ -71,6 +71,7 @@ model User {
   analyticsRecordViews   Boolean          @default(true)
   chatPresence           ChatPresence[]
   pushDevices            PushDevice[]
+  shareTokens            ShareToken[]
   contentReportsFiled    ContentReport[] @relation("ContentReporter")
   contentReportsAbout    ContentReport[] @relation("ContentReportTargetAuthor")
   blocksMade             UserBlock[]     @relation("UserBlockBlocker")
@@ -967,4 +968,26 @@ model PushDevice {
   lastSeenAt  DateTime @default(now())
 
   @@index([userId, lastSeenAt])
+}
+
+/// The iOS share extension's credential (docs/design/ios-share-extension.md).
+/// Minted from a live cookie session by `POST /auth/share-tokens`, accepted
+/// only by the `/share` routes (`ShareTokenGuard`). Only the sha256 of the
+/// token is stored, as for `ApiKey`. See `src/share/`.
+model ShareToken {
+  id          String    @id @default(uuid())
+  userId      Int
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The install's own UUID, kept in its Keychain. Minting again for the same
+  /// device revokes that user's earlier tokens for it.
+  deviceId    String
+  /// The token's first characters (`wfs_` + 4), for recognizing it in logs.
+  prefix      String
+  hashedToken String    @unique
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  lastUsedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, deviceId])
 }

@@ -24,6 +24,8 @@ mod navigation;
 #[cfg(any(target_os = "ios", test))]
 mod push;
 mod server;
+#[cfg(any(target_os = "ios", test))]
+mod share_token;
 mod signin;
 #[cfg(desktop)]
 mod update;
@@ -423,11 +425,13 @@ fn build_window<R: Runtime>(
                     let _ = window.navigate(bundled_url("signin.html"));
                 });
             }
-            // The push token and a tapped notification's page (push.rs).
+            // The push token and a tapped notification's page (push.rs),
+            // and the share extension's token (share_token.rs).
             #[cfg(target_os = "ios")]
             if on_frontend && window.label() == MAIN_WINDOW {
                 if let Some(frontend) = state.frontend() {
                     push::frontend_loaded(&window, &frontend);
+                    share_token::frontend_loaded(&window, &frontend);
                 }
             }
             #[cfg(debug_assertions)]
@@ -1460,6 +1464,41 @@ mod tests {
         )));
         let project = include_str!("../gen/apple/project.yml").replace("\r\n", "\n");
         assert!(project.contains(&format!("\n        CFBundleVersion: \"{build}\"\n")));
+    }
+
+    /// App Store Connect rejects an extension whose version strings differ
+    /// from its app's, and nothing copies the app's into the share
+    /// extension's: a release bumps both blocks of `project.yml` (and its
+    /// generated `ShareExtension/Info.plist`) by hand.
+    #[test]
+    fn the_share_extension_versions_follow_the_app() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.ios.conf.json")).unwrap();
+        let build = conf["bundle"]["iOS"]["bundleVersion"].as_str().unwrap();
+        let package: serde_json::Value =
+            serde_json::from_str(include_str!("../../package.json")).unwrap();
+        let version = package["version"].as_str().unwrap();
+
+        let project = include_str!("../gen/apple/project.yml").replace("\r\n", "\n");
+        let values = |key: &str| -> Vec<String> {
+            project
+                .lines()
+                .filter_map(|line| line.trim().strip_prefix(key))
+                .map(|v| v.trim().trim_matches('"').to_owned())
+                .collect()
+        };
+        assert_eq!(values("CFBundleVersion:"), vec![build; 2]);
+        assert_eq!(values("CFBundleShortVersionString:"), vec![version; 2]);
+
+        let plist: String = include_str!("../gen/apple/ShareExtension/Info.plist")
+            .split_whitespace()
+            .collect();
+        assert!(plist.contains(&format!(
+            "<key>CFBundleVersion</key><string>{build}</string>"
+        )));
+        assert!(plist.contains(&format!(
+            "<key>CFBundleShortVersionString</key><string>{version}</string>"
+        )));
     }
 
     /// `tauri ios build` signs with the configured team, so a release build

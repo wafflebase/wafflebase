@@ -1065,6 +1065,35 @@ push (`apns-collapse-id`). A device APNs reports gone — 410, `Unregistered`
 or `BadDeviceToken` — is deleted; a 410 spares a device registered again
 after the token died.
 
+### Share extension (`/auth/share-tokens`, `/share`)
+
+The iOS share extension's credential and routes
+([ios-share-extension.md](../../docs/design/ios-share-extension.md)). A
+share token is `wfs_` + 32 random bytes (base64url), stored as a sha256 in
+`ShareToken`, bound to one user and one device, and valid for 30 days. It is
+minted only from a session and accepted only by `ShareTokenGuard` on the
+`/share` routes: `JwtAuthGuard` and `CombinedAuthGuard` refuse it.
+
+| Method | Route | Auth | Description |
+|--------|-------|------|-------------|
+| `POST` | `/auth/share-tokens` | JWT | `{ deviceId: uuid }` → `{ token, expiresAt }`. Revokes the caller's earlier tokens for that device and deletes its revoked or expired rows. 20 per minute per user, shared by every `/auth/share-tokens` route |
+| `GET` | `/auth/share-tokens` | JWT | → `[{ deviceId, prefix, createdAt, lastUsedAt, expiresAt }]`: the caller's live (not revoked, not expired) tokens, newest first. Never the hash |
+| `DELETE` | `/auth/share-tokens` | JWT | → 204. Revokes every live token of the caller on every device; idempotent |
+| `DELETE` | `/auth/share-tokens/:deviceId` | JWT | → 204. Revokes the caller's tokens for the device (sign-out); idempotent |
+| `GET` | `/share/me` | Share token | `{ user: { id, name, email }, workspaces: [{ id, name }] }` |
+| `GET` | `/share/workspaces/:wid/channels` | Share token | `[{ id, kind, name, lastMessageAt }]`: the channels and DMs the user is in, not archived, most recent first. A DM's `name` is the other members' names |
+| `GET` | `/share/workspaces/:wid/folders` | Share token | `[{ id, name, parentId }]`, every folder, flat |
+| `POST` | `/share/workspaces/:wid/uploads` | Share token | Multipart: `files` (0–10), `target` (`channel` \| `folder`), `channelId`, `folderId`, `text`, `clientId` → `{ documents: [{ id, type, title, url }], message?: { id, channelId } }` |
+
+Each file becomes a pdf/image/file document, as an upload from the documents
+list does. A `folder` share needs a file and goes to `folderId` or the root.
+A `channel` share needs a file or `text`; its documents go to the workspace
+root and one message is posted, `text` then each document's URL on its own
+line, which chat turns into cards. Every refusal (membership, channel access,
+archive, size, body length) is checked before the first file is stored, and
+a retried `clientId` answers the earlier message without storing again.
+A workspace or channel the user cannot read is 404, as in chat.
+
 ### Chat (`/workspaces/:workspaceId/chat`)
 
 Workspace chat: public and private channels, DMs of 2–8 people, threads,
@@ -1677,6 +1706,7 @@ src/
 ├── analytics/                 # View-event Kafka producer + StarRocks reader (share-link-analytics.md)
 ├── notification/              # In-app notifications: REST + SSE, in-process hub (notifications.md)
 ├── push/                      # iOS device registration + APNs sender (HTTP/2, ES256 token auth)
+├── share/                     # iOS share extension: wfs_ share tokens + /share routes (ios-share-extension.md)
 ├── webhook/                   # Workspace webhooks: outbox, delivery worker, management (webhooks.md)
 ├── chat/                      # Workspace chat: channels, DMs, messages, LISTEN/NOTIFY bus + SSE hub (chat.md)
 ├── user-doc-styles/           # Per-user default docs named styles
