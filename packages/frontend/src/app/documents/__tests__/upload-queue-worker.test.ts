@@ -76,7 +76,7 @@ describe("upload-queue worker", () => {
     await flush();
     await flush();
 
-    expect(deps.importSheetFile).toHaveBeenCalledWith(json);
+    expect(deps.importSheetFile).toHaveBeenCalledWith(json, { workspaceId: "ws1" });
     expect(deps.createDoc).toHaveBeenCalledWith(
       "ws1",
       expect.objectContaining({ title: "people", type: "sheet" }),

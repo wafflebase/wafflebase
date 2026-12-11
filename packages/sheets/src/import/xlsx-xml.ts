@@ -1,6 +1,6 @@
-// Shared XLSX XML traversal helpers used by the workbook importer and the
-// style-table parser. XLSX parts are namespaced; we match by local name so the
-// same code works regardless of prefix.
+// Shared XLSX part helpers used by the workbook importer, the style-table
+// parser and the drawing reader. XLSX parts are namespaced; we match by local
+// name so the same code works regardless of prefix.
 
 export function childrenByLocalName(
   parent: Element | Document,
@@ -59,4 +59,33 @@ export function tryParseXml(xml: string): Document | undefined {
     return undefined;
   }
   return doc;
+}
+
+// Excel stores column widths in "character" units and row heights in points;
+// convert both to the pixel sizes the worksheet model uses (~7px per char at
+// the default font, plus 5px padding; 96/72 DPI ratio for points).
+export function columnWidthToPixels(width: number): number {
+  return Math.round(width * 7 + 5);
+}
+export function pointsToPixels(points: number): number {
+  return Math.round((points * 96) / 72);
+}
+
+/**
+ * Normalizes a zip entry path: forward slashes, no `.`/`..` segments, no
+ * leading slash.
+ */
+export function normalizeZipPath(path: string): string {
+  const parts: string[] = [];
+  for (const part of path.replace(/\\/g, '/').split('/')) {
+    if (!part || part === '.') {
+      continue;
+    }
+    if (part === '..') {
+      parts.pop();
+      continue;
+    }
+    parts.push(part);
+  }
+  return parts.join('/');
 }

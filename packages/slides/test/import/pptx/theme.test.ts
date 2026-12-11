@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { parseTheme } from '../../../src/import/pptx/theme';
+import { parseLineStyleWidths, parseTheme } from '../../../src/import/pptx/theme';
 
 const YORKIE_THEME_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Yorkie">
@@ -58,5 +58,19 @@ describe('parseTheme', () => {
 </a:themeElements></a:theme>`;
     const theme = parseTheme(xml, 't');
     expect(theme.fonts).toEqual({ heading: 'Fraunces', body: 'Inter' }); // factory defaults: typography.display / .body
+  });
+});
+
+describe('parseLineStyleWidths', () => {
+  it('reads <a:lnStyleLst> widths in order, undefined for a missing w', () => {
+    const xml = `<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+      <a:themeElements><a:fmtScheme><a:lnStyleLst>
+        <a:ln w="6350"/><a:ln/><a:ln w="19050"/>
+      </a:lnStyleLst></a:fmtScheme></a:themeElements></a:theme>`;
+    expect(parseLineStyleWidths(xml)).toEqual([6350, undefined, 19050]);
+  });
+
+  it('returns [] for a theme without a format scheme', () => {
+    expect(parseLineStyleWidths(YORKIE_THEME_XML)).toEqual([]);
   });
 });

@@ -44,6 +44,30 @@ export type SheetImage = {
   alt?: string;
 };
 
+/**
+ * A floating DrawingML object (Excel "Insert > Shapes": shape, text box,
+ * connector, or group) placed over the grid with the same anchor + offset
+ * pattern as {@link SheetImage}.
+ *
+ * `element` is a serialized `@wafflebase/slides` element (`type` is
+ * `'shape' | 'text' | 'connector' | 'group'`) at its authored frame; the
+ * painter refits it to `width` × `height`, so a resize only changes those. Sheets treats it as opaque JSON so this package
+ * stays free of a slides dependency; the frontend paints it with the slides
+ * renderer. Colors are resolved to concrete sRGB at import (sheets has no
+ * theme roles).
+ */
+export type SheetShape = {
+  id: string;
+  anchor: Sref;
+  offsetX: number;
+  offsetY: number;
+  width: number;
+  height: number;
+  element: { type: string; [key: string]: unknown };
+  /** Source object name (`<xdr:cNvPr name>`), when imported. */
+  name?: string;
+};
+
 export type WorksheetFilterState = {
   startRow: number;
   endRow: number;
@@ -90,6 +114,9 @@ export type Worksheet = {
   };
   images?: {
     [id: string]: SheetImage;
+  };
+  shapes?: {
+    [id: string]: SheetShape;
   };
   comments?: {
     [threadId: string]: Thread;
@@ -155,6 +182,7 @@ export function createWorksheet(overrides: Partial<Worksheet> = {}): Worksheet {
     merges: {},
     charts: {},
     images: {},
+    shapes: {},
     // Seed `comments` at creation for the same reason as the other map
     // containers: Yorkie resolves concurrent assignment of the same object
     // key by LWW. If the map were instead created lazily on first comment

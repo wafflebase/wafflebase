@@ -368,7 +368,7 @@ function replaceMerges(ws: Worksheet, nextMerges: Map<Sref, MergeSpan>): void {
 }
 
 /**
- * Shift anchors for any record of anchored objects (charts, images, etc.)
+ * Shift anchors for any record of anchored objects (charts, images, shapes)
  * when rows/columns are inserted or deleted. Uses key-based access so
  * mutations go through the Yorkie proxy.
  */
@@ -607,6 +607,7 @@ export function applyWorksheetShift(options: {
 
   shiftAnchors(ws.charts as Record<string, { anchor: Sref }>, axis, index, count);
   shiftAnchors(ws.images as Record<string, { anchor: Sref }>, axis, index, count);
+  shiftAnchors(ws.shapes as Record<string, { anchor: Sref }>, axis, index, count);
 
   shiftWorksheetViewState(ws, axis, index, count);
 
@@ -701,6 +702,7 @@ export function applyWorksheetMove(options: {
 
   moveAnchors(ws.charts as Record<string, { anchor: Sref }>, axis, srcIndex, count, dstIndex);
   moveAnchors(ws.images as Record<string, { anchor: Sref }>, axis, srcIndex, count, dstIndex);
+  moveAnchors(ws.shapes as Record<string, { anchor: Sref }>, axis, srcIndex, count, dstIndex);
 
   moveWorksheetViewState(ws, axis, srcIndex, count, dstIndex);
 }

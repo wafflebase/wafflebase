@@ -2,6 +2,10 @@
 // `DOMParser`; Node consumers should import from `@wafflebase/slides/node`
 // instead so the dual-entry build can keep the polyfill story explicit.
 export { importPptx } from './import/pptx';
+export {
+  parseXlsxDrawingObject,
+  type XlsxDrawingObjectInput,
+} from './import/xlsx-drawing';
 export type {
   ImportPptxOptions,
   ImportPptxResult,
