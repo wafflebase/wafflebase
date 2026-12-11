@@ -46,7 +46,7 @@
           "packages/frontend/tests/visual/fonts/fonts-googleapis-com-css2-family-Fraunces-ital-o-ac87b25b4b9f90c5.css"
         ],
         "createdAt": "2026-11-14T04:54:36.408Z",
-        "reason": "Claude: recorded Google Fonts response replayed by the visual lane (test fixture); Fraunces is the brand display face DESIGN.md commits to"
+        "reason": "agent triage: recorded Google Fonts fixtures for the visual lane (#823); Inter and Fraunces are the brand faces DESIGN.md pins, not a UI font choice"
       },
       {
         "rule": "overused-font",
@@ -148,6 +148,33 @@
         ],
         "createdAt": "2026-12-10T20:55:42.269Z",
         "reason": "agent triage: test fixture document content font, not UI"
+      },
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "files": [
+          "packages/frontend/tests/visual/google-font-cache.test.ts"
+        ],
+        "createdAt": "2026-12-11T00:36:12.274Z",
+        "reason": "agent triage: recorded Google Fonts fixtures for the visual lane (#823); Inter and Fraunces are the brand faces DESIGN.md pins, not a UI font choice"
+      },
+      {
+        "rule": "overused-font",
+        "value": "fraunces",
+        "files": [
+          "packages/frontend/tests/visual/google-font-cache.test.ts"
+        ],
+        "createdAt": "2026-12-11T00:36:12.298Z",
+        "reason": "agent triage: recorded Google Fonts fixtures for the visual lane (#823); Inter and Fraunces are the brand faces DESIGN.md pins, not a UI font choice"
+      },
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "files": [
+          "packages/frontend/tests/visual/fonts/fonts-googleapis-com-css2-family-Fraunces-ital-o-ac87b25b4b9f90c5.css"
+        ],
+        "createdAt": "2026-12-11T00:36:12.321Z",
+        "reason": "agent triage: recorded Google Fonts fixtures for the visual lane (#823); Inter and Fraunces are the brand faces DESIGN.md pins, not a UI font choice"
       }
     ]
   },
