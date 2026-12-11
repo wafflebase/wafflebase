@@ -48,6 +48,8 @@ function twoCell(obj: string) {
 
 type FixtureOptions = {
   drawing?: string;
+  /** Bytes stored at `xl/media/image1.png` (default: a 3x2 PNG). */
+  mediaBytes?: Uint8Array;
   withTheme?: boolean;
   sheetXml?: string;
 };
@@ -109,7 +111,7 @@ async function buildWorkbook(options: FixtureOptions = {}): Promise<Uint8Array> 
         <Relationship Id="rIdImg" Type="${IMAGE_REL_TYPE}" Target="../media/image1.png"/>
       </Relationships>`,
     );
-    zip.file('xl/media/image1.png', PNG_BYTES);
+    zip.file('xl/media/image1.png', options.mediaBytes ?? PNG_BYTES);
   }
   return zip.generateAsync({ type: 'uint8array' });
 }
@@ -383,6 +385,48 @@ describe('importXlsxWorkbook drawings', () => {
     });
     expect(sheet.worksheet.images?.[images[0].id]).toBe(images[0]);
     expect(sheet.worksheet.shapes).toEqual({});
+  });
+
+  it('stores only the SheetImage and SheetShape fields', async () => {
+    const { parser } = recordingParser();
+    const [sheet] = await importXlsxWorkbook(
+      await buildWorkbook({
+        drawing: twoCell(pic(5, 'Picture 1', 'rIdImg')) + twoCell(sp(6, 'Box')),
+      }),
+      { uploadImage: async () => 'u', parseDrawingObject: parser },
+    );
+
+    const [image] = Object.values(sheet.worksheet.images ?? {});
+    expect(Object.keys(image).sort()).toEqual([
+      'alt', 'anchor', 'height', 'id', 'offsetX', 'offsetY',
+      'originalHeight', 'originalWidth', 'src', 'width',
+    ]);
+    const [shape] = Object.values(sheet.worksheet.shapes ?? {});
+    expect(Object.keys(shape).sort()).toEqual([
+      'anchor', 'element', 'height', 'id', 'name', 'offsetX', 'offsetY', 'width',
+    ]);
+  });
+
+  it('types pictures by their bytes, not their file name', async () => {
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+    const asJpeg = vi.fn(async () => 'u');
+    await importXlsxWorkbook(
+      await buildWorkbook({ drawing: twoCell(pic(5, 'P', 'rIdImg')), mediaBytes: jpeg }),
+      { uploadImage: asJpeg },
+    );
+    expect(asJpeg).toHaveBeenCalledWith(jpeg, 'image/jpeg');
+
+    // Markup named `.png` is not an image: never uploaded.
+    const html = new Uint8Array(
+      [...'<html><script>x</script></html>'].map((c) => c.charCodeAt(0)),
+    );
+    const notImage = vi.fn(async () => 'u');
+    const [sheet] = await importXlsxWorkbook(
+      await buildWorkbook({ drawing: twoCell(pic(5, 'P', 'rIdImg')), mediaBytes: html }),
+      { uploadImage: notImage },
+    );
+    expect(notImage).not.toHaveBeenCalled();
+    expect(sheet.worksheet.images).toEqual({});
   });
 
   it('skips pictures without an uploader, a failing upload or missing media', async () => {

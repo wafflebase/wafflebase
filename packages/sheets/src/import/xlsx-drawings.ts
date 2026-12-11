@@ -42,20 +42,6 @@ const EXCEL_DEFAULT_ROW_PX = 20;
 const EXCEL_MAX_COLUMNS = 16384;
 const EXCEL_MAX_ROWS = 1048576;
 
-const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  bmp: 'image/bmp',
-  webp: 'image/webp',
-  svg: 'image/svg+xml',
-  tif: 'image/tiff',
-  tiff: 'image/tiff',
-  emf: 'image/x-emf',
-  wmf: 'image/x-wmf',
-};
-
 /**
  * One axis (columns or rows) of a sheet as Excel lays it out: a default size
  * plus sparse `[min, max]` spans that override it. Anchors are measured in
@@ -302,6 +288,14 @@ function readAnchorBox(
   }
 }
 
+/** The fields of a box that are stored on an image or shape. */
+function placement(
+  box: AnchorBox,
+): Pick<AnchorBox, 'anchor' | 'offsetX' | 'offsetY' | 'width' | 'height'> {
+  const { anchor, offsetX, offsetY, width, height } = box;
+  return { anchor, offsetX, offsetY, width, height };
+}
+
 /** Anchors a box whose top-left is at sheet pixel `(x, y)`. */
 function placeBox(
   layout: ExcelLayout,
@@ -458,6 +452,30 @@ function relationshipsPathFor(partPath: string): string {
 }
 
 /**
+ * The raster type a picture's bytes actually are (PNG, JPEG, GIF, WebP), or
+ * undefined. The zip entry name is attacker-controlled, so it never decides
+ * the type an upload is stored and served as; anything else (EMF, WMF, SVG,
+ * markup) is skipped.
+ */
+export function sniffImageMime(bytes: Uint8Array): string | undefined {
+  const ascii = (from: number, to: number) =>
+    String.fromCharCode(...bytes.subarray(from, to));
+  if (bytes.length >= 8 && bytes[0] === 0x89 && ascii(1, 4) === 'PNG') {
+    return 'image/png';
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (bytes.length >= 6 && (ascii(0, 6) === 'GIF87a' || ascii(0, 6) === 'GIF89a')) {
+    return 'image/gif';
+  }
+  if (bytes.length >= 12 && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') {
+    return 'image/webp';
+  }
+  return undefined;
+}
+
+/**
  * Natural pixel size from a PNG / GIF / JPEG header, or undefined for other
  * formats (the caller falls back to the anchor box).
  */
@@ -531,10 +549,8 @@ async function importPicture(
   const mediaPath = resolvePartTarget(context.drawingPartPath, rel.target);
   const bytes = await context.readBytes(mediaPath);
   if (!bytes) return;
-  const extension = mediaPath.slice(mediaPath.lastIndexOf('.') + 1);
-  const mime =
-    IMAGE_MIME_BY_EXTENSION[extension.toLowerCase()] ??
-    'application/octet-stream';
+  const mime = sniffImageMime(bytes);
+  if (!mime) return;
 
   let src: string;
   try {
@@ -547,7 +563,7 @@ async function importPicture(
   const image: SheetImage = {
     id,
     src,
-    ...box,
+    ...placement(box),
     originalWidth: natural?.width ?? box.width,
     originalHeight: natural?.height ?? box.height,
   };
@@ -581,7 +597,7 @@ async function importShape(
   }
   if (!element) return;
   const id = generateObjectId('shape');
-  const shape: SheetShape = { id, ...box, element };
+  const shape: SheetShape = { id, ...placement(box), element };
   const name = properties?.getAttribute('name');
   if (name) shape.name = name;
   context.worksheet.shapes ??= {};
