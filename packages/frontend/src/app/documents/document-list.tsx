@@ -146,7 +146,7 @@ import {
   fetchWorkspaces,
   type Workspace,
 } from "@/api/workspaces";
-import { downloadDocumentFile } from "@/api/download-file";
+import { downloadDocuments } from "./download-queue";
 import { useWindowFileDrop } from "./use-window-file-drop";
 import { enqueue, startUploads, type UploadItem } from "./upload-queue";
 import { pickFiles } from "./pick-files";
@@ -1475,18 +1475,16 @@ export function DocumentList({
     });
   };
 
-  // Download a single blob-backed document (pdf/image/file) through the
-  // authed file endpoint. Other document types have nothing to download.
-  const handleDownload = async (doc: Document) => {
-    try {
-      await downloadDocumentFile({
-        id: String(doc.id),
-        title: doc.title,
-        fileId: doc.fileId,
-      });
-    } catch {
-      toast.error(`Couldn't download "${doc.title}"`);
-    }
+  // Download blob-backed documents (pdf/image/file) through the authed file
+  // endpoint. Other document types have nothing to download. Progress,
+  // failures and retry live in the upload panel's download rows.
+  const toDownload = (doc: Document) => ({
+    id: String(doc.id),
+    title: doc.title,
+    fileId: doc.fileId,
+  });
+  const handleDownload = (doc: Document) => {
+    void downloadDocuments([toDownload(doc)]);
   };
 
   // The blob-backed documents in the current selection — what a bulk
@@ -1495,10 +1493,8 @@ export function DocumentList({
     (d) => selectedDocIds.includes(String(d.id)) && isBlobBacked(d.type),
   );
 
-  const handleBulkDownload = async () => {
-    for (const doc of downloadableSelected) {
-      await handleDownload(doc);
-    }
+  const handleBulkDownload = () => {
+    void downloadDocuments(downloadableSelected.map(toDownload));
   };
 
   return (

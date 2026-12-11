@@ -40,7 +40,9 @@ use serde::Serialize;
 #[cfg(desktop)]
 use tauri::menu::{Menu, MenuEvent, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
-use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Manager, Runtime, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
@@ -101,6 +103,11 @@ const PLATFORM: &str = if cfg!(target_os = "ios") {
 /// app shell here and not, for now, on the web (§10), and to offer what only
 /// the shell can do (on `"ios"`, the account menu's Change server…).
 ///
+/// `downloadEvents: true` says the shell reports every download the page
+/// starts with a `wafflebase:download-finished` event
+/// (`navigation::download_finished_script`). An older shell, without the
+/// field, sends none, and the frontend takes a requested save as done.
+///
 /// `launchScreen: true`, present only when `launch_screen`, says the shell
 /// keeps the launch screen behind a clear webview (`configure_ios_webview`),
 /// so a page that paints nothing while it loads shows the launch screen
@@ -113,7 +120,7 @@ fn desktop_marker_script(version: &str, platform: &str, launch_screen: bool) -> 
         ""
     };
     format!(
-        "Object.defineProperty(window, '__WAFFLEBASE_DESKTOP__', {{ value: Object.freeze({{ version: {version:?}, platform: {platform:?}{launch_screen} }}) }});"
+        "Object.defineProperty(window, '__WAFFLEBASE_DESKTOP__', {{ value: Object.freeze({{ version: {version:?}, platform: {platform:?}, downloadEvents: true{launch_screen} }}) }});"
     )
 }
 
@@ -251,6 +258,36 @@ fn decide_sign_in_link<R: Runtime>(app: &AppHandle<R>, label: &str, target: Url)
     });
 }
 
+/// The folder downloads are saved in: Downloads on the desktop. On iOS the
+/// app's `Documents`, the one container folder the Files app shows (under
+/// On My iPhone › Wafflebase, with `UIFileSharingEnabled` and
+/// `LSSupportsOpeningDocumentsInPlace` in `Info.plist`); `download_dir()`
+/// there is the container's `Downloads`, which nothing shows.
+fn download_folder<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<std::path::PathBuf> {
+    if cfg!(target_os = "ios") {
+        app.path().document_dir()
+    } else {
+        app.path().download_dir()
+    }
+}
+
+/// Tell the page in `webview` how its download of `url` ended
+/// (`navigation::download_finished_script`). Run off the download hook,
+/// which is a webview delegate call: on the main thread Tauri's `eval` is
+/// handled synchronously, re-entering the runtime from inside WebKit's
+/// callback (and on Windows, inside WebView2's, where window work from a
+/// webview callback deadlocks). Spawned, it goes through the event loop
+/// once the callback has returned, as the new-window hook does for
+/// `open_app_window`.
+fn report_download<R: Runtime>(webview: Webview<R>, url: &Url, success: bool) {
+    let script = navigation::download_finished_script(url, success);
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = webview.eval(script) {
+            dlog!("could not report a download to the page: {e}");
+        }
+    });
+}
+
 fn open_external<R: Runtime>(app: &AppHandle<R>, url: &Url) {
     if let Err(e) = app.opener().open_url(url.as_str(), None::<&str>) {
         dlog!("could not open {} externally: {e}", log_url(url));
@@ -270,6 +307,7 @@ fn build_window<R: Runtime>(
     let new_app = app.clone();
     let new_label = label.to_string();
     let dl_app = app.clone();
+    let dl_pending = std::sync::Mutex::new(navigation::PendingDownloads::default());
 
     let builder = WebviewWindowBuilder::new(app, label, url)
         .initialization_script(desktop_marker_script(
@@ -358,31 +396,47 @@ fn build_window<R: Runtime>(
             }
             NewWindowResponse::Deny
         })
-        .on_download(move |_webview, event| {
+        .on_download(move |webview, event| {
             match event {
                 DownloadEvent::Requested { url, destination } => {
                     let frontend = dl_app.state::<AppState>().frontend();
                     if !navigation::download_allowed(&url, frontend.as_ref()) {
+                        // Still reported: the page that clicked it would
+                        // otherwise wait out its timeout. The event names only
+                        // the URL that page itself clicked, in that page.
                         dlog!("download {} refused: not from the frontend", log_url(&url));
+                        report_download(webview, &url, false);
                         return false;
                     }
                     let suggested = destination
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_default();
-                    match dl_app.path().download_dir() {
+                    match download_folder(&dl_app) {
                         Ok(dir) => {
                             *destination = navigation::download_destination(&dir, &suggested);
                             dlog!("download {} -> {}", log_url(&url), destination.display());
+                            dl_pending
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .accepted(url);
                         }
                         Err(e) => {
-                            dlog!("no Downloads folder ({e}); refusing the download");
+                            dlog!("no downloads folder ({e}); refusing the download");
+                            report_download(webview, &url, false);
                             return false;
                         }
                     }
                 }
-                DownloadEvent::Finished { success, .. } => {
-                    dlog!("download finished, success: {success}");
+                DownloadEvent::Finished { url, success, .. } => {
+                    dlog!("download {} finished, success: {success}", log_url(&url));
+                    if dl_pending
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .finished(&url)
+                    {
+                        report_download(webview, &url, success);
+                    }
                 }
                 _ => {}
             }
@@ -1275,10 +1329,13 @@ mod tests {
         assert!(script.contains("version: \"0.6.18\""), "{script}");
         assert!(script.contains("platform: \"ios\""), "{script}");
         assert!(script.contains("launchScreen: true"), "{script}");
+        // Every shell from this one reports downloads to the page.
+        assert!(script.contains("downloadEvents: true"), "{script}");
         // Without the launch screen behind the webview the field is absent,
         // so the frontend keeps its own opaque splash.
         let script = super::desktop_marker_script("0.6.18", "macos", false);
         assert!(!script.contains("launchScreen"), "{script}");
+        assert!(script.contains("downloadEvents: true"), "{script}");
         assert!(script.ends_with("}) });"), "{script}");
         // Only iOS builds put the launch screen behind the webview
         // (`configure_ios_webview`).
@@ -1432,6 +1489,24 @@ mod tests {
         assert!(plist.contains("<key>ITSAppUsesNonExemptEncryption</key><false/>"));
         let project = include_str!("../gen/apple/project.yml").replace("\r\n", "\n");
         assert!(project.contains("\n        ITSAppUsesNonExemptEncryption: false\n"));
+    }
+
+    /// Downloads land in the app's `Documents` on iOS (`download_folder`),
+    /// which the Files app shows only when `Info.plist` shares it. XcodeGen
+    /// rewrites the plist from `project.yml`, so both carry the keys.
+    #[test]
+    fn the_ios_app_shows_its_downloads_in_files() {
+        let plist: String = include_str!("../gen/apple/wafflebase-desktop_iOS/Info.plist")
+            .split_whitespace()
+            .collect();
+        let project = include_str!("../gen/apple/project.yml").replace("\r\n", "\n");
+        for key in ["UIFileSharingEnabled", "LSSupportsOpeningDocumentsInPlace"] {
+            assert!(plist.contains(&format!("<key>{key}</key><true/>")), "{key}");
+            assert!(
+                project.contains(&format!("\n        {key}: true\n")),
+                "{key}"
+            );
+        }
     }
 
     /// `CFBundleVersion` is a plain integer counter, bumped for every App

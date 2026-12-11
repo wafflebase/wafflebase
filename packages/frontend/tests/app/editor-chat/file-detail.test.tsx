@@ -18,7 +18,10 @@ vi.mock("@/api/documents", async () => {
     })),
   };
 });
-vi.mock("@/api/download-file", () => ({ downloadDocumentFile: vi.fn() }));
+vi.mock("@/app/documents/download-queue", () => ({
+  downloadDocuments: vi.fn(),
+}));
+vi.mock("@/app/documents/upload-panel", () => ({ UploadPanel: () => null }));
 vi.mock("@/components/site-header", async () =>
   (await import("./harness")).siteHeaderMock,
 );

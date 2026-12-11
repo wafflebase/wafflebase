@@ -321,6 +321,14 @@ function manualChunks(id: string): string | undefined {
     return "vendor-yorkie";
   }
 
+  // JSZip resolves to its self-contained browser build. The editor engines
+  // (OOXML import/export) and the documents list's multi-file download both
+  // load it lazily; with no rule Rollup parks it in `slides-editor-engine`,
+  // so zipping two PDFs would fetch the whole slides editor (~750 kB gzip).
+  if (normalizedId.includes("node_modules/jszip/")) {
+    return "vendor-jszip";
+  }
+
   // Parquet decoding is only reachable from the lazy sheet import surface.
   // Keep its reader and codecs in the existing sheet core chunk instead of
   // emitting one chunk per dynamic import.

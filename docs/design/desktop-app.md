@@ -322,7 +322,7 @@ its own cookies.
 | The same link from any other page, or as a new window | System browser (a collaborator's hyperlink must not start sign-in against its host) |
 | New window (`window.open`, `target=_blank`) to the frontend origin | Open a new app window (`window-<n>`) |
 | Any other origin, same or new window | Cancel, open in the system browser |
-| Download (`<a download>`) | Saved to Downloads, without a dialog, only for `blob:` URLs the frontend minted or URLs on the frontend origin; anything else is refused. On macOS WebKit routes downloads to this handler before the navigation hook |
+| Download (`<a download>`) | Saved to Downloads (on iOS the app's `Documents`, shared with the Files app), without a dialog, only for `blob:` URLs the frontend minted or URLs on the frontend origin; anything else is refused. On macOS WebKit routes downloads to this handler before the navigation hook. The outcome goes back to the page as an event (below) |
 | `<backend>/auth/desktop/session` from the handoff page | Allowed once, in the window running sign-in. If that window then renders anything but the frontend or a bundled page, sign-in fails and the window shows the error |
 
 `tauri-plugin-opener` is registered without its link script
@@ -338,10 +338,25 @@ right place, and the document list's **Open in new window**
 same-origin `window.open(href, "_blank", "noopener")` that the table turns
 into an app window. **File > New Window** opens one the same way, at the
 server's root, without going through the page. Every download goes through one of two helpers,
-`downloadDocumentFile` (`api/download-file.ts`) and `downloadBlob`
+`downloadDocuments` (`app/documents/download-queue.ts`) and `downloadBlob`
 (`app/docs/export-utils.ts`). Both fetch with credentials and then click an
 `<a download>` on an object URL, so no download is a navigation to the backend
 that would reach the system browser without cookies.
+
+The page has no IPC, so the shell reports each download's outcome by running
+`window.dispatchEvent(new CustomEvent('wafflebase:download-finished',
+{ detail: { url, success } }))` in the window that started it
+(`navigation::download_finished_script`), `url` being the request's (the
+`blob:` URL the page clicked) and JSON-encoded. The filesystem path is never
+sent to the remote origin. Every download the frontend asks for gets exactly
+one event: an accepted one when WebKit finishes or fails it, a refused one
+(not from the frontend, or no downloads folder) at once with `success:
+false`, so the page never waits out its timeout
+(`navigation::PendingDownloads`). The event goes to the page that clicked,
+naming only the URL it clicked. The script runs
+off the download hook (a spawned `eval`), not inside WebKit's delegate call.
+The marker carries `downloadEvents: true` (§10); an older shell, without it,
+sends no event, and the frontend treats a requested save as done.
 
 ### 5. Desktop features
 
@@ -595,7 +610,8 @@ only inside the desktop app, which it recognizes by a marker the shell injects
 into every page (`window.__WAFFLEBASE_DESKTOP__`, carrying the app version and
 platform). Besides the worker, the frontend reads it only for presentation:
 the header's Back/Forward buttons (§5), the document list's "Open in new
-window" label, and the iOS affordances (§11). It gates no data or
+window" label, the iOS affordances (§11), and whether to wait for a
+download's outcome event (`downloadEvents`, §4). It gates no data or
 permission, and a browser page that fakes it gains nothing. The frontend design is in [frontend.md](frontend.md) § Offline app
 shell.
 

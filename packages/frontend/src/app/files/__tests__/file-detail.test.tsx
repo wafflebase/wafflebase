@@ -51,9 +51,10 @@ vi.mock("@/api/documents", () => ({
 vi.mock("@/api/workspaces", () => ({
   fetchWorkspaces: vi.fn(),
 }));
-vi.mock("@/api/download-file", () => ({
-  downloadDocumentFile: vi.fn(async () => {}),
+vi.mock("@/app/documents/download-queue", () => ({
+  downloadDocuments: vi.fn(async () => {}),
 }));
+vi.mock("@/app/documents/upload-panel", () => ({ UploadPanel: () => null }));
 
 // Chrome the layout mounts but this test is not about: the sidebar, the
 // notification bell (SSE), the share dialog, the chat panel, and the PDF
@@ -84,6 +85,7 @@ vi.mock("@/app/files/image-viewer", () => ({
 
 import { fetchDocument } from "@/api/documents";
 import { fetchWorkspaces } from "@/api/workspaces";
+import { downloadDocuments } from "@/app/documents/download-queue";
 import type { Document } from "@/types/documents";
 import { FileDetail } from "@/app/files/file-detail";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -214,6 +216,26 @@ describe("FileDetail image layout back navigation", () => {
         "/w/second/documents?folder=f1",
       ),
     );
+  });
+});
+
+describe("FileDetail download", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(fetchDocument).mockResolvedValue(imageDoc());
+    vi.mocked(fetchWorkspaces).mockResolvedValue(workspaces);
+  });
+
+  // The header button hands off to the download queue, whose rows in the
+  // transfers panel report progress and failure (no toast here any more).
+  it("queues the document through the download queue", async () => {
+    renderDetail();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Download image" }),
+    );
+    expect(downloadDocuments).toHaveBeenCalledWith([
+      { id: "d1", title: "cat.png", fileId: "abc.png" },
+    ]);
   });
 });
 

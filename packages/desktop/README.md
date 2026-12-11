@@ -266,6 +266,13 @@ it, the callback is dropped, and the user signs in again.
   reaches a child process's argv: the browser is handed the launch link.
 - Downloads go to the Downloads folder under the suggested name, reduced to
   its last path component, with ` (1)`, ` (2)`… added instead of overwriting.
+  On iOS they go to the app's `Documents`, which `UIFileSharingEnabled` and
+  `LSSupportsOpeningDocumentsInPlace` in `Info.plist` show in the Files app
+  (On My iPhone › Wafflebase). Each download the frontend starts ends with
+  one `wafflebase:download-finished` event in its window, `detail: { url,
+  success }` (a refused one, `success: false`, at once); the saved path is
+  never sent. The marker's `downloadEvents: true` tells the frontend to
+  wait for it.
 
 Known limits: on macOS the navigation hook cannot tell a subframe navigation
 from a top-level one (wry passes only the URL), so the policy applies to both.

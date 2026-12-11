@@ -322,8 +322,9 @@ pub fn dedupe_file_name(name: &str, exists: impl Fn(&str) -> bool) -> String {
         .expect("an unbounded counter finds a free name")
 }
 
-/// Where a download lands: the Downloads folder, under the suggested name,
-/// never overwriting a file already there.
+/// Where a download lands: the downloads folder (`download_folder` in
+/// `lib.rs`), under the suggested name, never overwriting a file already
+/// there.
 pub fn download_destination(downloads: &Path, suggested: &str) -> PathBuf {
     let name = dedupe_file_name(&sanitize_file_name(suggested), |candidate| {
         downloads.join(candidate).exists()
@@ -340,6 +341,52 @@ pub fn download_allowed(url: &Url, frontend: Option<&Url>) -> bool {
     frontend.is_some_and(|f| {
         matches!(url.scheme(), "blob" | "http" | "https") && url.origin() == f.origin()
     })
+}
+
+/// The script that tells the page how a download it started ended:
+/// `window.dispatchEvent(new CustomEvent('wafflebase:download-finished',
+/// { detail: { url, success } }))`, run in the window that started it. The
+/// frontend gets no IPC, so this is its only way to learn the outcome; it
+/// matches `url` to the `blob:` URL it clicked, and knows to wait for the
+/// event from the marker's `downloadEvents: true`. `url` is the request's,
+/// JSON-encoded into the script, never spliced in raw; the path the file was
+/// saved to is not sent, since the page is a remote origin.
+pub fn download_finished_script(url: &Url, success: bool) -> String {
+    let url = serde_json::Value::from(url.as_str());
+    format!(
+        "window.dispatchEvent(new CustomEvent('wafflebase:download-finished', \
+         {{ detail: {{ url: {url}, success: {success} }} }}));"
+    )
+}
+
+/// The downloads a window accepted and has not yet reported, so the page
+/// gets exactly one `download-finished` per download the frontend asked
+/// for. A refused request is reported at once, as a failure, and never
+/// enters here: whether WebKit then also reports it finished (failed) is
+/// WebKit's business, and that second report finds nothing here and is
+/// dropped.
+/// A URL can be downloaded twice at once (a frontend `https:` URL), so this
+/// is a multiset: each finish takes one entry.
+#[derive(Debug, Default)]
+pub struct PendingDownloads(Vec<Url>);
+
+impl PendingDownloads {
+    /// Record a download the window accepted.
+    pub fn accepted(&mut self, url: Url) {
+        self.0.push(url);
+    }
+
+    /// Whether a finished `url` was one this window accepted (and so is
+    /// reported to the page), taking its entry.
+    pub fn finished(&mut self, url: &Url) -> bool {
+        match self.0.iter().position(|u| u == url) {
+            Some(i) => {
+                self.0.swap_remove(i);
+                true
+            }
+            None => false,
+        }
+    }
 }
 
 /// The page a window shows, if it is one a person can share: an `http(s)`
@@ -390,6 +437,53 @@ mod tests {
             &Url::parse("blob:https://app.example.com/1").unwrap(),
             None
         ));
+    }
+
+    #[test]
+    fn a_finished_download_is_reported_with_its_url_only() {
+        let script = download_finished_script(&u("blob:https://app.example.com/1234-ab"), true);
+        assert_eq!(
+            script,
+            "window.dispatchEvent(new CustomEvent('wafflebase:download-finished', \
+             { detail: { url: \"blob:https://app.example.com/1234-ab\", success: true } }));"
+        );
+        assert!(
+            download_finished_script(&u("https://app.example.com/x"), false)
+                .ends_with("success: false } }));")
+        );
+        // A URL cannot break out of its string. A `blob:` URL's path is
+        // opaque, so the parser leaves quotes and backslashes in it; JSON
+        // escapes them.
+        let evil = u("blob:https://app.example.com/a'b\"c\\d'});alert(1)//");
+        assert!(evil.as_str().contains('"'), "{evil}");
+        let script = download_finished_script(&evil, true);
+        let literal = script
+            .strip_prefix(
+                "window.dispatchEvent(new CustomEvent('wafflebase:download-finished', \
+                 { detail: { url: ",
+            )
+            .and_then(|s| s.strip_suffix(", success: true } }));"))
+            .unwrap();
+        let parsed: String = serde_json::from_str(literal).unwrap();
+        assert_eq!(parsed, evil.as_str());
+    }
+
+    #[test]
+    fn each_accepted_download_is_reported_once() {
+        let mut pending = PendingDownloads::default();
+        let a = u("blob:https://app.example.com/a");
+        let x = u("https://app.example.com/export.pdf");
+        pending.accepted(a.clone());
+        pending.accepted(x.clone());
+        pending.accepted(x.clone());
+        assert!(pending.finished(&a));
+        assert!(!pending.finished(&a), "a second report of one download");
+        assert!(pending.finished(&x));
+        assert!(pending.finished(&x), "the same URL downloaded twice");
+        assert!(!pending.finished(&x));
+        // A refused download never entered, so a finish WebKit may still
+        // send for it is not reported again.
+        assert!(!pending.finished(&u("blob:https://app.example.com/refused")));
     }
 
     fn u(s: &str) -> Url {

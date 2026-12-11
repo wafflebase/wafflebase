@@ -108,7 +108,8 @@ export function saveBlob(blob: Blob, fileName: string): void {
   anchor.href = url;
   anchor.download = fileName;
   anchor.click();
-  // Revoke on a delay, like `api/download-file.ts`: revoking synchronously
-  // after click() can cancel the download before the browser reads the blob.
+  // Revoke on a delay, like `app/documents/download-queue.ts`: revoking
+  // synchronously after click() can cancel the download before the browser
+  // reads the blob.
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
