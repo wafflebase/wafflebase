@@ -161,6 +161,7 @@ describe("download queue — browser", () => {
 
     expect(clicks).toHaveLength(1);
     expect(clicks[0].download).toBe("Wafflebase-3-files.zip");
+    expect(q.getSnapshot().every((it) => it.bundled)).toBe(true);
     for (const it of q.getSnapshot()) {
       expect(it).toMatchObject({
         status: "done",

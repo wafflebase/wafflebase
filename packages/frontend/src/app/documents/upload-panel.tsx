@@ -115,7 +115,9 @@ function DownloadProgress({ item }: { item: DownloadItem }) {
     item.status === "pending"
       ? "Waiting…"
       : item.status === "saving"
-        ? "Saving…"
+        ? item.bundled
+          ? "Downloaded, waiting for the rest"
+          : "Saving…"
         : known
           ? `${formatFileSize(item.loaded)} of ${formatFileSize(item.total)}`
           : formatFileSize(item.loaded);

@@ -32,3 +32,8 @@
   shell's report. No round 4: the fix is flagged for the human reviewer.
 - Lesson: when two save paths exist, route both through one settle step —
   the round-1 fix added a second path without carrying the confirmation.
+- Impeccable `polish` on the panel's download rows: zipped rows that had
+  finished downloading read "Saving…" while waiting for the rest; they now
+  read "Downloaded, waiting for the rest". Deferred: 24px Retry/X targets on
+  touch (the panel's shared pattern with upload rows) and the panel covering
+  the viewer's zoom bar while open (eased by the 8 s auto-dismiss).

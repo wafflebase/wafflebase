@@ -71,6 +71,8 @@ export interface DownloadItem {
   confirmed?: boolean;
   /** The browser zip this file was saved inside, for a 2+ file batch. */
   zipName?: string;
+  /** Fetched into a zip batch: "saving" then means waiting for the rest. */
+  bundled?: boolean;
 }
 
 let seq = 0;
@@ -394,7 +396,7 @@ async function downloadZipped(ids: string[]): Promise<void> {
   await pool(ids, async (id) => {
     try {
       const blob = await fetchFile(id);
-      patch(id, { status: "saving" });
+      patch(id, { status: "saving", bundled: true });
       part.push({ id, blob });
       partBytes += blob.size;
       if (partBytes >= zipPartBytes) flush();
@@ -451,7 +453,12 @@ function dismissWhenSaved(ids: string[]): void {
 export async function retry(id: string): Promise<void> {
   const item = items.find((it) => it.id === id);
   if (!item || item.status !== "error") return;
-  patch(id, { status: "pending", reason: undefined, zipName: undefined });
+  patch(id, {
+    status: "pending",
+    reason: undefined,
+    zipName: undefined,
+    bundled: undefined,
+  });
   await downloadOne(id);
 }
 
