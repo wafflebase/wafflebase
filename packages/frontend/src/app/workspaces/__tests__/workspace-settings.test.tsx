@@ -71,6 +71,11 @@ vi.mock("@/api/bots", () => ({
   createPairingCode: vi.fn(),
 }));
 
+vi.mock("@/api/chat-emoji", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/chat-emoji")>()),
+  fetchCustomEmoji: vi.fn().mockResolvedValue([]),
+}));
+
 vi.mock("@/api/datasources", () => ({
   deleteDataSource: vi.fn(),
   testDataSourceConnection: vi.fn(),
@@ -760,7 +765,7 @@ describe("WorkspaceSettings bots", () => {
     ).toBe("#bots");
   });
 
-  it("lists the Bots section in the index, between API keys and Data sources", async () => {
+  it("lists Bots and Emoji in the index, between API keys and Data sources", async () => {
     renderAs(MEMBER.user.id);
     const nav = await screen.findByRole("navigation", {
       name: "Settings sections",
@@ -773,10 +778,13 @@ describe("WorkspaceSettings bots", () => {
       "Members",
       "API keys",
       "Bots",
+      "Emoji",
       "Data sources",
       "Webhooks",
     ]);
     expect(await screen.findByRole("heading", { name: "Bots" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Emoji" })).toBeTruthy();
+    expect(document.getElementById("emoji")).toBeTruthy();
     // Asked for by the workspace's real id, not the route's slug.
     await waitFor(() =>
       expect(vi.mocked(fetchBots)).toHaveBeenCalledWith(WORKSPACE.id),

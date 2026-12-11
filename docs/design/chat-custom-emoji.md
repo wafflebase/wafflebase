@@ -54,8 +54,8 @@ named emoji** (`:shipit:`) and use it everywhere chat already uses emoji:
 - `/api/v1` + CLI verbs and webhooks for emoji. Bots react with Unicode.
 - Server-side resizing. The backend has no image library and this design
   does not add one (see *Risks*).
-- Recording `:name:` written in a body into recents (only reactions and
-  picker inserts record custom recents).
+- Recording `:name:` written in a body into recents: only reactions
+  record custom recents.
 
 ## Proposal Details
 
@@ -92,7 +92,7 @@ characters and neither column has a check constraint.
 | --- | --- | --- |
 | Name | `^[a-z0-9_-]{2,32}$`, not an iamcal shortcode | `@wafflebase/core/emoji` `CUSTOM_EMOJI_NAME`; server re-checks |
 | Types | PNG, GIF, WebP, sniffed from magic bytes (not the multipart MIME) | server |
-| Bytes | ≤ 256 KB | client pre-check, server enforce (multer limit 256 KB + 1) |
+| Bytes | ≤ 256 KB | client pre-check, server enforce (multer limit 256 KB + 1 → 413) |
 | Size | static images downscaled on the client to fit 128×128; GIF/WebP sent as-is to keep animation | client |
 | Per workspace | 500 | server, 409 past it |
 | Uploads | 10 per minute per user | `UserThrottlerGuard` |
@@ -101,12 +101,14 @@ characters and neither column has a check constraint.
 
 All under `JwtAuthGuard`, membership resolved by
 `ChatChannelService.assertWorkspaceMember` (404 for a non-member), in a new
-`ChatEmojiController` / `ChatEmojiService` in `packages/backend/src/chat/`.
+`ChatCustomEmojiController` / `ChatEmojiService` in
+`packages/backend/src/chat/chat-emoji*.ts` (`ChatEmojiController` already
+serves `/chat/emoji/recent`).
 
 | Verb | Path | Body | Result |
 | --- | --- | --- | --- |
 | GET | `/workspaces/:wid/chat/emoji` | — | `{ emoji: CustomEmojiDto[] }`, by name |
-| POST | `/workspaces/:wid/chat/emoji` | multipart `name`, `file` | `CustomEmojiDto` (201); 400 bad name/type/size, 409 name taken or limit |
+| POST | `/workspaces/:wid/chat/emoji` | multipart `name`, `file` | `CustomEmojiDto` (201); 400 bad name/type, 413 over 256 KB, 409 name taken or limit |
 | DELETE | `/workspaces/:wid/chat/emoji/:id` | — | 204; 403 unless uploader or owner; 404 unknown |
 
 ```ts
@@ -119,11 +121,14 @@ type CustomEmojiDto = {
 };
 ```
 
-Upload stores the image through `ImageService.upload` with
-`keyPrefix = workspaceId`, then inserts the row; a unique-violation deletes
-the stored object and returns 409. Delete runs in one transaction:
-delete `ChatMessageReaction` and `ChatEmojiRecent` rows whose `emoji` is
-`custom:<id>`, delete the `WorkspaceEmoji` row; after commit, delete the
+Upload checks the name and the count, stores the image through
+`ImageService.upload` with `keyPrefix = workspaceId`, then inserts the row;
+a unique-violation (a racing duplicate) deletes the stored object and
+returns 409. Delete runs in one transaction: delete the `WorkspaceEmoji`
+row, then `ChatMessageReaction` and `ChatEmojiRecent` rows whose `emoji` is
+`custom:<id>`. `ChatReactionService.add` reads the emoji row `FOR SHARE`
+inside its own transaction, so an add racing a delete either commits first
+and is swept, or waits and gets 400 — no orphan reactions; after commit, delete the
 image object (best effort, logged) and announce. Messages whose reactions
 changed get no per-message `rct` event: the `emj` event makes clients
 refetch, and chips for an unknown custom id are dropped on render.
@@ -155,13 +160,15 @@ The client invalidates `chatKeys.customEmoji(w)`.
 
 `chat-markdown` gains an inline `{ t: 'emoji', name }` for
 `:name:` where `name` matches the custom-name pattern, the opening colon
-follows start-of-line, whitespace or `(` (the composer's rule), and the
-closing colon is followed by end, whitespace or punctuation. It is
+follows start-of-line, whitespace, `(` or an emphasis marker, and the
+closing colon is followed by end, whitespace, punctuation, an emphasis
+marker, or another valid `:name:` (row 3a of chat-markdown.md § Inlines). It is
 scanned after code spans and mentions, before links, so `10:30:45`, URLs
 and code are untouched. `inlineText` returns `:name:`;
 `jumbomojiCount(blocks, isKnown?)` counts emoji atoms the predicate
 accepts. The renderer looks the name up in the workspace's list and draws
-`<img class="custom-emoji" alt=":name:">` (1.375em, jumbo 2.5em); an
+`<img class="custom-emoji" alt=":name:">` (1.375em; jumbo 2.5rem, the
+jumbo line box); an
 unknown name renders as the text `:name:`. Plain-text surfaces (copy,
 bell, API) keep `:name:`.
 

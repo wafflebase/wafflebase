@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { customEmojiId } from "@wafflebase/core/emoji";
+import type { StreamEmojiEvent } from "@/api/chat";
 import { fetchCustomEmoji, type CustomEmojiDto } from "@/api/chat-emoji";
 import { chatKeys } from "./chat-cache";
 
@@ -20,6 +21,22 @@ const EMPTY: CustomEmojiSet = {
   byId: new Map(),
   byName: new Map(),
 };
+
+/** No custom emoji: the default where a caller has no workspace. */
+export const NO_CUSTOM_EMOJI = EMPTY;
+
+/** Parse an `emoji` stream frame, or null for anything that is not one. */
+export function parseStreamEmoji(raw: string): StreamEmojiEvent | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== "object" || parsed === null) return null;
+  const { workspaceId } = parsed as Record<string, unknown>;
+  return typeof workspaceId === "string" ? { workspaceId } : null;
+}
 
 /** The list query, for a caller that reads the cache without a hook. */
 export function customEmojiQuery(workspaceId: string) {

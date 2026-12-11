@@ -28,6 +28,7 @@ const M = (username: string, userId: string): Inline => ({
   userId,
 });
 const P = (...c: Inline[]): Block => ({ t: 'para', c });
+const J = (name: string): Inline => ({ t: 'emoji', name });
 
 /** The inlines of a one-paragraph body. */
 function inl(body: string): Inline[] {
@@ -238,6 +239,72 @@ describe('links', () => {
     expect(inl('[*a*](https://a.test)')).toEqual([
       { t: 'named', label: '*a*', url: 'https://a.test', start: 6 },
     ]);
+  });
+});
+
+describe('custom emoji', () => {
+  const parse = parseChatMarkdown;
+
+  it('reads :name: at line start, after whitespace or (', () => {
+    expect(parse(':shipit:')).toEqual([P(J('shipit'))]);
+    expect(parse('ship :shipit: now')).toEqual([
+      P(T('ship '), J('shipit'), T(' now')),
+    ]);
+    expect(parse('(:party-parrot:)')).toEqual([
+      P(T('('), J('party-parrot'), T(')')),
+    ]);
+    expect(parse('done :ok_1:.')).toEqual([P(T('done '), J('ok_1'), T('.'))]);
+    expect(parse(':ab:!')).toEqual([P(J('ab'), T('!'))]);
+    expect(parse('a\n:ab:')).toEqual([P(T('a\n'), J('ab'))]);
+  });
+
+  it('reads touching atoms as several, as Slack does', () => {
+    expect(parse(':aa::bb:')).toEqual([P(J('aa'), J('bb'))]);
+    expect(parse(':aa::bb::cc: x')).toEqual([
+      P(J('aa'), J('bb'), J('cc'), T(' x')),
+    ]);
+    // The run must end cleanly, or none of it is emoji.
+    expect(parse(':aa::bb:x')).toEqual([P(T(':aa::bb:x'))]);
+    expect(parse(':aa::b:')).toEqual([P(T(':aa::b:'))]);
+  });
+
+  it('reads :name: inside emphasis', () => {
+    expect(parse('*:shipit:*')).toEqual([P(S(J('shipit')))]);
+    expect(parse('_:ab:_')).toEqual([P(E(J('ab')))]);
+    expect(parse('~:ab: gone~')).toEqual([P(X(J('ab'), T(' gone')))]);
+  });
+
+  it('leaves times, words, urls and code alone', () => {
+    for (const body of [
+      '10:30:45',
+      'a:b:c',
+      'x:ab: y',
+      ':ab:c',
+      ':ab:가',
+      '::',
+      ':a:',
+      ':Ab:',
+      ':ab cd:',
+      `:${'a'.repeat(33)}:`,
+      ':ab',
+      '\\:ab:',
+    ]) {
+      expect(parse(body), body).toEqual([P(T(body))]);
+    }
+    expect(parse(`:${'a'.repeat(32)}:`)).toEqual([P(J('a'.repeat(32)))]);
+    expect(parse('`:ab:`')).toEqual([P(C(':ab:'))]);
+    expect(parse('```\n:ab:\n```')).toEqual([
+      { t: 'fence', lang: null, v: ':ab:', closed: true },
+    ]);
+    expect(parse('https://x.test/:ab:/c')).toEqual([
+      P({ t: 'link', url: 'https://x.test/:ab:/c', start: 0 }),
+    ]);
+  });
+
+  it('shows as :name: in plain text', () => {
+    expect(chatPlainText('ship *:shipit:* :aa::bb:')).toBe(
+      'ship :shipit: :aa::bb:',
+    );
   });
 });
 
@@ -467,6 +534,7 @@ const ALPHABET = [
   '- ',
   '1. ',
   '> ',
+  ':ab:',
 ];
 
 function randomBody(next: () => number): string {
@@ -496,6 +564,8 @@ function astChars(blocks: Block[], shown = false): string {
             return n.url;
           case 'named':
             return n.label + (shown ? '' : n.url);
+          case 'emoji':
+            return n.name;
           default:
             return inline(n.c);
         }
@@ -757,6 +827,26 @@ describe('jumbomojiCount', () => {
   it('is 0 for a text-style character written without U+FE0F', () => {
     expect(count('©')).toBe(0);
     expect(count('❤')).toBe(0);
+  });
+
+  it('counts known custom emoji with the predicate', () => {
+    const known = (name: string) => name !== 'nope';
+    const custom = (body: string) =>
+      jumbomojiCount(parseChatMarkdown(body), known);
+    expect(custom(':shipit:')).toBe(1);
+    expect(custom(' :aa: :bb: ')).toBe(2);
+    expect(custom(':aa::bb:👍')).toBe(0); // 👍 right after a closer: text
+    expect(custom(':aa: 👍 :bb:')).toBe(3);
+    expect(custom(':aa: 👍👍 :bb:')).toBe(0);
+    expect(custom(':nope:')).toBe(0);
+    expect(custom(':aa: ok')).toBe(0);
+    expect(custom('*:aa:*')).toBe(0);
+    expect(custom('👍')).toBe(1);
+  });
+
+  it('is 0 for custom emoji without the predicate', () => {
+    expect(count(':shipit:')).toBe(0);
+    expect(count(':aa: 👍')).toBe(0);
   });
 
   it('is 0 for emoji in code or formatting', () => {

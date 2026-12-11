@@ -23,13 +23,20 @@ import {
 
 import {
   loadShortcodes,
+  mergeShortcodeItems,
   peekShortcodes,
   shortcodeEmoji,
+  type ShortcodeItem,
 } from "./shortcode-data";
 import { ShortcodeListbox } from "./shortcode-listbox";
 import { loadSkinTone } from "./skin-tone";
 import type { MentionAutocomplete } from "./use-mention-autocomplete";
 import { emojiRecentsQuery } from "./use-reactions";
+import {
+  customEmojiQuery,
+  NO_CUSTOM_EMOJI,
+  peekCustomEmoji,
+} from "./use-custom-emoji";
 
 const MAX_RESULTS = 8;
 
@@ -51,6 +58,8 @@ export interface ShortcodeAutocompleteOptions {
    * the two lists share one keyboard and never both act on a keystroke.
    */
   inner: InputProps;
+  /** Set, the workspace's custom emoji join the suggestions. */
+  workspaceId?: string;
 }
 
 export interface ShortcodeAutocomplete {
@@ -74,11 +83,17 @@ export interface ShortcodeAutocomplete {
  * during an IME composition. The names are fetched the first time one is
  * typed, never bundled. Within each match group the reader's recent emoji
  * lead, then `POPULAR_EMOJI`, then name order.
+ *
+ * With a `workspaceId`, the workspace's custom emoji join the list
+ * (docs/design/chat-custom-emoji.md § Frontend), first within each match
+ * group. They have no Unicode form: a pick inserts `:name: `, and typing the
+ * closing `:` of an exact custom name leaves the text as typed.
  */
 export function useShortcodeAutocomplete({
   textareaRef,
   onChange,
   inner,
+  workspaceId,
 }: ShortcodeAutocompleteOptions): ShortcodeAutocomplete {
   const id = useId();
   const listboxId = `${id}-emoji`;
@@ -94,6 +109,17 @@ export function useShortcodeAutocomplete({
   // keystroke anyway. Absent outside the app's provider (a bare test).
   const client = useContext(QueryClientContext);
   const recents = client?.getQueryData<string[]>(emojiRecentsQuery.queryKey);
+  const custom =
+    client && workspaceId
+      ? peekCustomEmoji(client, workspaceId)
+      : NO_CUSTOM_EMOJI;
+
+  useEffect(() => {
+    // Usually cached already by the log's bodies and reactions.
+    if (client && workspaceId) {
+      void client.prefetchQuery(customEmojiQuery(workspaceId));
+    }
+  }, [client, workspaceId]);
 
   const typing = query !== null;
   useEffect(() => {
@@ -115,13 +141,19 @@ export function useShortcodeAutocomplete({
     };
   }, [wanted]);
 
-  const results =
-    query && names
-      ? searchShortcodes(names, query.query, MAX_RESULTS, [
-          ...(recents ?? []),
-          ...POPULAR_EMOJI,
-        ])
-      : [];
+  const results: ShortcodeItem[] = query
+    ? mergeShortcodeItems(
+        names
+          ? searchShortcodes(names, query.query, MAX_RESULTS, [
+              ...(recents ?? []),
+              ...POPULAR_EMOJI,
+            ])
+          : [],
+        custom.list,
+        query.query,
+        MAX_RESULTS,
+      )
+    : [];
   const isOpen = results.length > 0;
   const safeIndex = Math.min(activeIndex, results.length - 1);
   // The picker's default skin tone, read once a render (it is localStorage).
@@ -150,24 +182,35 @@ export function useShortcodeAutocomplete({
     });
   };
 
-  const pick = (s: Shortcode) => {
+  const pick = (item: ShortcodeItem) => {
     const ta = textareaRef.current;
     if (!ta || !query) return;
     const value = ta.value;
     const end = query.start + 1 + query.query.length;
     // A space after, as a picked mention gets, unless one is already there.
     const space = /^\s/.test(value.slice(end)) ? "" : " ";
-    replace(value, query.start, end, emojiOf(s) + space);
+    const text =
+      item.kind === "custom" ? `:${item.name}:` : emojiOf(item.shortcode);
+    replace(value, query.start, end, text + space);
   };
 
-  /** The closing `:` of an exact name: the emoji in place of the code. */
+  /**
+   * The closing `:` of an exact name: the emoji in place of the code, or,
+   * for a custom name, the code itself (lowercased, as the body syntax
+   * reads only lowercase names).
+   */
   const closeExact = (value: string, caret: number): boolean => {
-    if (!names) return false;
     const closed = detectShortcodeClose(value, caret);
     if (!closed || caretInCode(value, closed.start)) return false;
-    const match = names.find((s) => s.name === closed.name);
-    if (!match) return false;
-    replace(value, closed.start, caret, emojiOf(match));
+    const match = names?.find((s) => s.name === closed.name);
+    if (match) {
+      replace(value, closed.start, caret, emojiOf(match));
+      return true;
+    }
+    if (!custom.byName.has(closed.name)) return false;
+    const code = `:${closed.name}:`;
+    if (value.slice(closed.start, caret) === code) setQuery(null);
+    else replace(value, closed.start, caret, code);
     return true;
   };
 

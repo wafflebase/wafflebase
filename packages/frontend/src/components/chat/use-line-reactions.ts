@@ -1,6 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import type { ChatLine } from './chat-cache';
 import { CAN_REACT_ATTR, isReactKey, REACT_EVENT } from './react-shortcut';
+import { useCustomEmoji, type CustomEmojiSet } from './use-custom-emoji';
 import { useEmojiRecents, useToggleReaction } from './use-reactions';
 
 /*
@@ -11,6 +12,9 @@ import { useEmojiRecents, useToggleReaction } from './use-reactions';
  */
 
 export interface LineReactions {
+  workspaceId: string;
+  /** The workspace's custom emoji, to draw and offer `custom:<id>` keys. */
+  custom: CustomEmojiSet;
   /** The line can take a new reaction now. */
   canReact: boolean;
   /** The line has chips to show. */
@@ -44,6 +48,7 @@ export function useLineReactions(
   const canReact = live && !readOnly;
   const toggle = useToggleReaction(workspaceId);
   const recents = useEmojiRecents(supported).data ?? [];
+  const custom = useCustomEmoji(supported ? workspaceId : undefined);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [reactorsFor, setReactorsFor] = useState<string | null>(null);
   const [row, setRow] = useState<HTMLElement | null>(null);
@@ -61,6 +66,8 @@ export function useLineReactions(
   }, [row, canReact]);
 
   return {
+    workspaceId,
+    custom,
     canReact,
     hasReactions: live && (reactions?.length ?? 0) > 0,
     react: (emoji, add) => void toggle({ message, emoji, add }),

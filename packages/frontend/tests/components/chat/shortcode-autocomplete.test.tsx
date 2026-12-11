@@ -32,9 +32,11 @@ const MEMBERS = [{ userId: "1", username: "alice" }];
 function Harness({
   onKeyDown,
   members = MEMBERS,
+  workspaceId,
 }: {
   onKeyDown?: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
   members?: typeof MEMBERS;
+  workspaceId?: string;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState("");
@@ -48,6 +50,7 @@ function Harness({
     textareaRef: ref,
     onChange: setText,
     inner: m.inputProps,
+    workspaceId,
   });
   return (
     <div className="relative">
@@ -224,6 +227,73 @@ describe("useShortcodeAutocomplete", () => {
     expect(
       screen.getByRole("button", { name: "Insert emoji" }),
     ).toBeInTheDocument();
+  });
+
+  describe("custom emoji", () => {
+    const emoji = (id: string, name: string) => ({
+      id,
+      name,
+      url: `/emoji/${name}.png`,
+      createdBy: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+    });
+    function renderCustom(workspaceId?: string) {
+      const client = new QueryClient();
+      client.setQueryData(
+        ["chat", "custom-emoji", "w1"],
+        [emoji("e2", "jolly"), emoji("e1", "ojo"), emoji("e3", "shipit")],
+      );
+      render(
+        <QueryClientProvider client={client}>
+          <Harness workspaceId={workspaceId} />
+        </QueryClientProvider>,
+      );
+    }
+
+    it("joins the suggestions, first within each match group", async () => {
+      renderCustom("w1");
+      await typeAt("so :jo");
+      expect(options()).toEqual([
+        ":jolly:",
+        "😂:joy:",
+        "😹:joy_cat:",
+        ":ojo:",
+      ]);
+      const img = screen
+        .getByRole("option", { name: ":jolly:" })
+        .querySelector("img.custom-emoji");
+      expect(img).toHaveAttribute("alt", ":jolly:");
+      await typeAt("so :shipit");
+      expect(options()).toEqual([":shipit:"]);
+    });
+
+    it("stays out of the list without a workspace", async () => {
+      renderCustom();
+      await typeAt(":jo");
+      expect(options()).toEqual(["😂:joy:", "😹:joy_cat:"]);
+    });
+
+    it("inserts :name: and a space when picked", async () => {
+      renderCustom("w1");
+      await typeAt("so :jo");
+      fireEvent.keyDown(input(), { key: "Enter" });
+      expect(input()).toHaveValue("so :jolly: ");
+      await typeAt("so :jolly: :sh");
+      fireEvent.mouseDown(screen.getByRole("option", { name: ":shipit:" }));
+      expect(input()).toHaveValue("so :jolly: :shipit: ");
+    });
+
+    it("leaves an exact closed name as typed and closes the list", async () => {
+      renderCustom("w1");
+      await typeAt("ship :shipi");
+      expect(screen.getByRole("listbox")).toBeInTheDocument();
+      await typeAt("ship :shipit:");
+      expect(input()).toHaveValue("ship :shipit:");
+      expect(screen.queryByRole("listbox")).toBeNull();
+      // Lowercased, since the body syntax reads lowercase names only.
+      await typeAt("ship :SHIPIT:");
+      expect(input()).toHaveValue("ship :shipit:");
+    });
   });
 
   it("works where nobody can be mentioned", async () => {

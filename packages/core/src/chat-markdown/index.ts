@@ -44,6 +44,9 @@ function inlineText(inlines: Inline[]): string {
       case 'named':
         out += node.label;
         break;
+      case 'emoji':
+        out += `:${node.name}:`;
+        break;
       default:
         out += inlineText(node.c);
     }
@@ -98,16 +101,37 @@ const EMOJI_ONE = new RegExp(EMOJI_SEQUENCE, 'gu');
  * How many emoji a body is when it is one to three emoji and nothing else —
  * plain text in one paragraph, no code or formatting — and 0 otherwise.
  * The log draws such a body large ("jumbomoji"), as Slack does.
+ *
+ * A `:name:` atom counts when `isKnownCustom` accepts its name (the
+ * workspace has that custom emoji); without the predicate, or for a name it
+ * rejects, the atom is text and the body is not jumbo.
  */
-export function jumbomojiCount(blocks: Block[]): number {
+export function jumbomojiCount(
+  blocks: Block[],
+  isKnownCustom?: (name: string) => boolean,
+): number {
   if (blocks.length !== 1 || blocks[0].t !== 'para') return 0;
   const inlines = blocks[0].c;
-  if (inlines.length === 0 || inlines.some((node) => node.t !== 'text')) {
-    return 0;
+  if (inlines.length === 0) return 0;
+  let custom = 0;
+  let text = '';
+  for (const node of inlines) {
+    if (node.t === 'text') {
+      text += node.v;
+    } else if (node.t === 'emoji' && isKnownCustom?.(node.name)) {
+      custom += 1;
+      text += ' ';
+    } else {
+      return 0;
+    }
   }
-  const text = inlineText(inlines);
-  if (!EMOJI_ONLY.test(text)) return 0;
-  return text.match(EMOJI_ONE)?.length ?? 0;
+  let unicode = 0;
+  if (text.trim() !== '') {
+    if (!EMOJI_ONLY.test(text)) return 0;
+    unicode = text.match(EMOJI_ONE)?.length ?? 0;
+  }
+  const total = custom + unicode;
+  return total >= 1 && total <= 3 ? total : 0;
 }
 
 /**

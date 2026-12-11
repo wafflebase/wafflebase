@@ -28,6 +28,8 @@ import { cn } from "@/lib/utils";
 import { useOpenChatLink } from "./chat-link-context";
 import { parseChatMessageLink } from "./message-links";
 import { CodeBlock } from "./code-block";
+import { CustomEmojiImage } from "./emoji-glyph";
+import { useCustomEmoji, type CustomEmojiSet } from "./use-custom-emoji";
 import { ProfileCard } from "./profile-card";
 import {
   anchorLabel,
@@ -283,6 +285,10 @@ interface RenderContext {
   cardAt: ReadonlyMap<string, number>;
   /** Per document, how many of its links have been rendered so far. */
   seen: Map<string, number>;
+  /** The workspace's custom emoji: a `:name:` it has draws as the image. */
+  emoji: CustomEmojiSet;
+  /** Whether the body is drawn large (`jumbomojiCount`). */
+  jumbo: boolean;
 }
 
 /** Key-order-insensitive JSON, since a stored anchor comes back from jsonb. */
@@ -437,6 +443,23 @@ function renderInlines(
             />
           )
         );
+      case "emoji": {
+        const emoji = ctx.emoji.byName.get(node.name);
+        // A name the workspace lacks (never added, or deleted) stays text.
+        if (!emoji) return `:${node.name}:`;
+        return (
+          <CustomEmojiImage
+            key={key}
+            emoji={emoji}
+            // Jumbo matches the large Unicode glyphs' 2.5rem line.
+            className={
+              ctx.jumbo
+                ? "size-10 align-top"
+                : "size-[1.375em] align-[-0.3em]"
+            }
+          />
+        );
+      }
       case "strong":
         return (
           <strong key={key} className="font-semibold">
@@ -588,7 +611,11 @@ export function MessageBody({
   const tabIndex = tabbable ? undefined : -1;
   const blocks = useMemo(() => parseChatMarkdown(body), [body]);
   const links = useMemo(() => blocksLinks(blocks), [blocks]);
-  const jumbo = useMemo(() => jumbomojiCount(blocks) > 0, [blocks]);
+  const emoji = useCustomEmoji(workspaceId);
+  const jumbo = useMemo(
+    () => jumbomojiCount(blocks, (name) => emoji.byName.has(name)) > 0,
+    [blocks, emoji],
+  );
   const refMap = new Map((refs ?? []).map((r) => [r.documentId, r]));
   // Tokens carry the id as text.
   const self = me === undefined ? null : String(me);
@@ -605,6 +632,8 @@ export function MessageBody({
       userId === self || (addressed && isBroadcastId(userId)),
     cardAt: pickCards(links, refMap),
     seen: new Map(),
+    emoji,
+    jumbo,
   };
   const paragraphOnly = blocks.length === 1 && blocks[0].t === "para";
   const ref = useRef<HTMLDivElement & HTMLParagraphElement>(null);

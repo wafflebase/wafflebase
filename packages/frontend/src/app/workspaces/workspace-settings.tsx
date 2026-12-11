@@ -54,6 +54,7 @@ import { WEBHOOKS_SECTION_ID } from "./webhooks/webhook-paths";
 import { RemoveMemberDialog } from "./webhooks/remove-member-dialog";
 import { BotsSection } from "./bots/bots-section";
 import { BOTS_SECTION_ID } from "./bots/bot-status";
+import { EMOJI_SECTION_ID, EmojiSection } from "./emoji-section";
 import { CLI_DEFAULT_SERVER, apiServer } from "./cli-server";
 import { workspaceHomePath } from "@/app/workspaces/workspace-paths";
 import { SectionIndex, type IndexedSection } from "./section-index";
@@ -75,6 +76,7 @@ const SECTION_INDEX: IndexedSection[] = [
   { id: MEMBERS_SECTION_ID, label: "Members" },
   { id: API_KEYS_SECTION_ID, label: "API keys" },
   { id: BOTS_SECTION_ID, label: "Bots" },
+  { id: EMOJI_SECTION_ID, label: "Emoji" },
   { id: DATASOURCES_SECTION_ID, label: "Data sources" },
   { id: WEBHOOKS_SECTION_ID, label: "Webhooks" },
 ];
@@ -669,6 +671,13 @@ export default function WorkspaceSettings() {
             exact: true,
           })
         }
+      />
+
+      <Separator />
+      <EmojiSection
+        workspaceId={workspace.id}
+        meId={me?.id}
+        isOwner={!!isOwner}
       />
 
       <Separator />

@@ -11,6 +11,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { loadEmojiPicker } from './emoji-picker-loader';
+import type { CustomEmojiSet } from './use-custom-emoji';
 
 /*
  * The shell around the emoji picker: a popover on a fine pointer, a bottom
@@ -25,8 +26,18 @@ interface ReactionPickerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   recents: readonly string[];
-  /** `keepOpen` when Shift was held: add several without reopening. */
+  /**
+   * A Unicode emoji or `custom:<id>`. `keepOpen` when Shift was held: add
+   * several without reopening.
+   */
   onPick: (emoji: string, keepOpen: boolean) => void;
+  /** The workspace's custom emoji, offered in the picker's Workspace row. */
+  custom?: CustomEmojiSet;
+  /**
+   * The Workspace row's Add emoji. The caller closes the picker and opens
+   * the upload dialog.
+   */
+  onAddEmoji?: () => void;
   coarse: boolean;
   /** What a popover hangs from. */
   children: ReactNode;
@@ -69,6 +80,8 @@ export function ReactionPicker({
   onOpenChange,
   recents,
   onPick,
+  custom,
+  onAddEmoji,
   coarse,
   children,
   label = 'Add reaction',
@@ -97,6 +110,8 @@ export function ReactionPicker({
       <EmojiPickerPanel
         recents={recents}
         coarse={coarse}
+        custom={custom}
+        onAddEmoji={onAddEmoji}
         onPick={(emoji, keepOpen) => {
           onPick(emoji, keepOpen);
           if (!keepOpen) onOpenChange(false);

@@ -1,7 +1,15 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { EmojiPicker, type SkinTone } from "frimousse";
+import { IconPlus } from "@tabler/icons-react";
+import { customEmojiKey } from "@wafflebase/core/emoji";
 import { cn } from "@/lib/utils";
+import { CustomEmojiImage, EmojiGlyph } from "./emoji-glyph";
 import { loadSkinTone, saveSkinTone } from "./skin-tone";
+import {
+  NO_CUSTOM_EMOJI,
+  usableEmoji,
+  type CustomEmojiSet,
+} from "./use-custom-emoji";
 
 /*
  * The emoji picker (docs/design/chat-reactions.md § The picker). The only
@@ -18,12 +26,22 @@ export interface EmojiPickerPanelProps {
   /** The reader's recently used emoji, newest first. */
   recents: readonly string[];
   /**
-   * An emoji was picked. `keepOpen` when Shift was held, to add several
-   * without reopening.
+   * An emoji was picked: a Unicode emoji, or `custom:<id>` for one of the
+   * workspace's own. `keepOpen` when Shift was held, to add several without
+   * reopening.
    */
   onPick: (emoji: string, keepOpen: boolean) => void;
   /** A coarse pointer: 44px cells, 8 columns, a 16px search box. */
   coarse?: boolean;
+  /** The workspace's custom emoji, offered in a Workspace section. */
+  custom?: CustomEmojiSet;
+  /** Ends the Workspace section with Add emoji, which calls this. */
+  onAddEmoji?: () => void;
+}
+
+/** The search text as a custom name fragment: `:ship` and `ship:` match too. */
+function nameQuery(search: string): string {
+  return search.trim().toLowerCase().replace(/^:+|:+$/g, "");
 }
 
 const TONES: Exclude<SkinTone, "none">[] = [
@@ -38,6 +56,8 @@ export default function EmojiPickerPanel({
   recents,
   onPick,
   coarse = false,
+  custom = NO_CUSTOM_EMOJI,
+  onAddEmoji,
 }: EmojiPickerPanelProps) {
   const [skinTone, setSkinTone] = useState<SkinTone>(loadSkinTone);
   const [search, setSearch] = useState("");
@@ -45,6 +65,21 @@ export default function EmojiPickerPanel({
   const shift = useRef(false);
   const listId = useId();
   const cell = coarse ? "size-11" : "size-9";
+  // Recents span workspaces; another workspace's custom emoji is not here.
+  const usable = usableEmoji(custom, recents);
+  const query = nameQuery(search);
+  const workspace = query
+    ? custom.list.filter((e) => e.name.includes(query))
+    : custom.list;
+  // While searching, only matches; otherwise the section is where Add
+  // emoji lives, so it shows even before the workspace has any.
+  const showWorkspace = query
+    ? workspace.length > 0
+    : workspace.length > 0 || !!onAddEmoji;
+  const cellButton = cn(
+    "inline-flex items-center justify-center rounded-md outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50",
+    cell,
+  );
 
   const pick = (emoji: string) => onPick(emoji, shift.current);
   const noteShift = (e: { shiftKey: boolean }) => {
@@ -98,25 +133,64 @@ export default function EmojiPickerPanel({
           )}
         </EmojiPicker.SkinTone>
       </div>
-      {recents.length > 0 && search === "" && (
+      {usable.length > 0 && search === "" && (
         <div className="border-b px-2 pt-1.5 pb-1">
           <p className="px-1 pb-1 text-xs font-medium text-muted-foreground">
             Recently used
           </p>
           <div role="group" aria-label="Recently used" className="flex flex-wrap">
-            {recents.slice(0, coarse ? 8 : 9).map((emoji) => (
+            {usable.slice(0, coarse ? 8 : 9).map((emoji) => (
               <button
                 key={emoji}
                 type="button"
-                className={cn(
-                  "inline-flex items-center justify-center rounded-md text-xl outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                  cell,
-                )}
+                className={cn(cellButton, "text-xl")}
                 onClick={(e) => onPick(emoji, e.shiftKey)}
               >
-                {emoji}
+                <EmojiGlyph emoji={emoji} set={custom} />
               </button>
             ))}
+          </div>
+        </div>
+      )}
+      {showWorkspace && (
+        <div className="border-b px-2 pt-1.5 pb-1">
+          <p className="px-1 pb-1 text-xs font-medium text-muted-foreground">
+            Workspace
+          </p>
+          {/* Two rows, then it scrolls: a workspace can hold hundreds. */}
+          <div
+            role="group"
+            aria-label="Workspace"
+            className={cn(
+              "flex flex-wrap overflow-y-auto",
+              coarse ? "max-h-[5.5rem]" : "max-h-[4.5rem]",
+            )}
+          >
+            {workspace.map((emoji) => (
+              <button
+                key={emoji.id}
+                type="button"
+                aria-label={`:${emoji.name}:`}
+                className={cellButton}
+                onClick={(e) => onPick(customEmojiKey(emoji.id), e.shiftKey)}
+              >
+                <CustomEmojiImage
+                  emoji={emoji}
+                  className={coarse ? "size-7" : "size-6"}
+                />
+              </button>
+            ))}
+            {onAddEmoji && (
+              <button
+                type="button"
+                aria-label="Add emoji"
+                title="Add emoji"
+                className={cn(cellButton, "text-muted-foreground")}
+                onClick={onAddEmoji}
+              >
+                <IconPlus aria-hidden className="size-5" />
+              </button>
+            )}
           </div>
         </div>
       )}

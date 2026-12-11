@@ -1161,6 +1161,7 @@ function EditBox({
     textareaRef: ref,
     onChange: setText,
     inner: mention.inputProps,
+    workspaceId,
   });
   // Measured as sent: picked mentions expand into their tokens.
   const tooLong = mention.applyMentions(text).trim().length > CHAT_BODY_MAX;
@@ -1201,6 +1202,7 @@ function EditBox({
         <EmojiInsertButton
           textareaRef={ref}
           onChange={setText}
+          workspaceId={workspaceId}
           className="ml-auto"
         />
       </div>

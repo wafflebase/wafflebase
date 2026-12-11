@@ -1,8 +1,48 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ReactElement, ReactNode } from "react";
+import {
+  cleanup,
+  fireEvent,
+  render as rtlRender,
+  screen,
+} from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CustomEmojiDto } from "@/api/chat-emoji";
+import { chatKeys } from "@/components/chat/chat-cache";
 import { encodeAnchor } from "@/components/chat/document-link";
 import { MessageBody } from "@/components/chat/message-body";
+
+vi.mock("@/api/chat-emoji", async (importActual) => ({
+  ...(await importActual<typeof import("@/api/chat-emoji")>()),
+  fetchCustomEmoji: vi.fn(() => Promise.resolve([])),
+}));
+
+const SHIPIT: CustomEmojiDto = {
+  id: "0b6f3c2e-8a4d-4f1e-9c7b-2d5e6f708192",
+  name: "shipit",
+  url: "/emoji/shipit.png",
+  createdBy: null,
+  createdAt: "2026-12-01T00:00:00.000Z",
+};
+const PARROT: CustomEmojiDto = {
+  ...SHIPIT,
+  id: "1b6f3c2e-8a4d-4f1e-9c7b-2d5e6f708192",
+  name: "party-parrot",
+};
+
+/** Render inside a query client whose `w1` holds `:shipit:` and a parrot. */
+function render(ui: ReactElement) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  client.setQueryData(chatKeys.customEmoji("w1"), [SHIPIT, PARROT]);
+  return rtlRender(ui, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+}
 
 describe("MessageBody", () => {
   it("renders a mention token as a chip", () => {
@@ -16,6 +56,61 @@ describe("MessageBody", () => {
     expect(container.querySelector("[data-jumbomoji]")).not.toBeNull();
     rerender(<MessageBody body="party 🎉" />);
     expect(container.querySelector("[data-jumbomoji]")).toBeNull();
+  });
+
+  describe("custom emoji", () => {
+    const images = (container: HTMLElement) =>
+      [...container.querySelectorAll("img.custom-emoji")].map((img) =>
+        img.getAttribute("alt"),
+      );
+
+    it("draws a known :name: as its image and an unknown one as text", () => {
+      const { container } = render(
+        <MessageBody body="ship it :shipit: :nope: ok" workspaceId="w1" />,
+      );
+      expect(images(container)).toEqual([":shipit:"]);
+      const img = container.querySelector("img.custom-emoji")!;
+      expect(img.getAttribute("src")).toMatch(/\/emoji\/shipit\.png$/);
+      expect(img.className).toMatch(/size-\[1\.375em\]/);
+      expect(container.textContent).toBe("ship it  :nope: ok");
+      expect(container.querySelector("[data-jumbomoji]")).toBeNull();
+    });
+
+    it("keeps :name: as text without a workspace", () => {
+      const { container } = render(<MessageBody body=":shipit:" />);
+      expect(images(container)).toEqual([]);
+      expect(container.textContent).toBe(":shipit:");
+      expect(container.querySelector("[data-jumbomoji]")).toBeNull();
+    });
+
+    it("draws a body of only custom emoji large", () => {
+      const { container, rerender } = render(
+        <MessageBody body=":shipit::party-parrot: 🎉" workspaceId="w1" />,
+      );
+      expect(container.querySelector("[data-jumbomoji]")).not.toBeNull();
+      expect(images(container)).toEqual([":shipit:", ":party-parrot:"]);
+      expect(container.querySelector("img.custom-emoji")!.className).toMatch(
+        /size-10/,
+      );
+      // An unknown name is text, so the body is no longer only emoji.
+      rerender(<MessageBody body=":shipit: :nope:" workspaceId="w1" />);
+      expect(container.querySelector("[data-jumbomoji]")).toBeNull();
+    });
+
+    it("leaves :name: in code as text", () => {
+      const { container } = render(
+        <MessageBody body={"`:shipit:` and\n```\n:shipit:\n```"} workspaceId="w1" />,
+      );
+      expect(images(container)).toEqual([]);
+      expect(container.querySelector("code")).toHaveTextContent(":shipit:");
+    });
+
+    it("draws :name: inside emphasis", () => {
+      const { container } = render(
+        <MessageBody body="*:shipit:*" workspaceId="w1" />,
+      );
+      expect(container.querySelector("strong img.custom-emoji")).not.toBeNull();
+    });
   });
 
   it("makes a person's mention a profile-card button inside a workspace", () => {

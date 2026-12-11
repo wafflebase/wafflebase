@@ -60,7 +60,7 @@ export type ImageCodec = {
   ) => Promise<Blob | null>;
 };
 
-const browserCodec: ImageCodec = {
+export const browserCodec: ImageCodec = {
   // `from-image` because a phone photo carries its rotation in EXIF: an `<img>`
   // honours it, but a bitmap drawn to a canvas would bake in the unrotated
   // pixels and the image would come back sideways after downscaling.
@@ -149,7 +149,7 @@ export async function downscaleImageFile(
  * An unreadable file is treated as animated: refusing to shrink something is
  * recoverable, quietly flattening it is not.
  */
-async function isAnimated(file: File): Promise<boolean> {
+export async function isAnimated(file: File): Promise<boolean> {
   if (file.type === "image/gif") return true;
   if (file.type !== "image/webp" && file.type !== "image/png") return false;
 
