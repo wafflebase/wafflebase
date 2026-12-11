@@ -96,6 +96,13 @@ export function sniffEmojiType(bytes: Buffer): EmojiMimeType | null {
  * The canvas size an image's header declares, or null when the header is
  * cut short or unknown. PNG reads IHDR, GIF the logical screen, WebP its
  * `VP8 ` / `VP8L` / `VP8X` chunk.
+ *
+ * The same three headers are read by `imageNaturalSize`
+ * (`packages/slides/src/export/pptx/image-size.ts`) for the PPTX exporter,
+ * which neither slides entry point re-exports, so the upload path reads them
+ * here. The two must accept the same bytes: each WebP payload's fixed
+ * signature is checked rather than read out of an unexpected layout, as
+ * `imageNaturalSize` does.
  */
 export function emojiDimensions(
   bytes: Buffer,
@@ -113,12 +120,17 @@ export function emojiDimensions(
   }
   const chunk = bytes.toString('latin1', 12, 16);
   if (chunk === 'VP8 ' && bytes.length >= 30) {
+    // The key-frame start code precedes the two 14-bit fields.
+    if (bytes[23] !== 0x9d || bytes[24] !== 0x01 || bytes[25] !== 0x2a) {
+      return null;
+    }
     return {
       width: bytes.readUInt16LE(26) & 0x3fff,
       height: bytes.readUInt16LE(28) & 0x3fff,
     };
   }
   if (chunk === 'VP8L' && bytes.length >= 25) {
+    if (bytes[20] !== 0x2f) return null;
     const [b0, b1, b2, b3] = bytes.subarray(21, 25);
     return {
       width: 1 + (((b1 & 0x3f) << 8) | b0),

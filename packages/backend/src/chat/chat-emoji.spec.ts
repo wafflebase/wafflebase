@@ -328,6 +328,18 @@ describe('emojiDimensions', () => {
       emojiDimensions(webp('ALPH', Buffer.alloc(16)), 'image/webp'),
     ).toBeNull();
   });
+
+  it.each([
+    ['lossy WebP', webpVp8(300, 20), 25],
+    ['lossless WebP', webpVp8l(300, 20), 20],
+  ] as const)(
+    'is null for a %s whose payload signature is wrong',
+    (_l, bytes, at) => {
+      const corrupt = Buffer.from(bytes);
+      corrupt[at] ^= 0xff;
+      expect(emojiDimensions(corrupt, 'image/webp')).toBeNull();
+    },
+  );
 });
 
 describe('ChatEmojiService.list', () => {
