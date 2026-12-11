@@ -27,8 +27,8 @@ Design: [chat-custom-emoji.md](../../design/chat-custom-emoji.md)
 ## Finish
 - [x] verify:fast, backend lint, frontend typecheck on touched files
 - [x] local review round (`spec-to-pr.mjs review`)
-- [ ] verify:self
-- [ ] handoff draft PR
+- [x] verify:self
+- [x] handoff draft PR
 
 ## Review
 
