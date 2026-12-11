@@ -349,9 +349,11 @@ The page has no IPC, so the shell reports each download's outcome by running
 (`navigation::download_finished_script`), `url` being the request's (the
 `blob:` URL the page clicked) and JSON-encoded. The filesystem path is never
 sent to the remote origin. Every download the frontend asks for gets exactly
-one event: an accepted one when WebKit finishes or fails it, one refused for
-want of a downloads folder at once with `success: false`; a refusal for
-another origin gets none (`navigation::PendingDownloads`). The script runs
+one event: an accepted one when WebKit finishes or fails it, a refused one
+(not from the frontend, or no downloads folder) at once with `success:
+false`, so the page never waits out its timeout
+(`navigation::PendingDownloads`). The event goes to the page that clicked,
+naming only the URL it clicked. The script runs
 off the download hook (a spawned `eval`), not inside WebKit's delegate call.
 The marker carries `downloadEvents: true` (§10); an older shell, without it,
 sends no event, and the frontend treats a requested save as done.

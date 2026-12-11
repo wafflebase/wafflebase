@@ -364,7 +364,7 @@ pub fn download_finished_script(url: &Url, success: bool) -> String {
 /// for. A refused request is reported at once, as a failure, and never
 /// enters here: whether WebKit then also reports it finished (failed) is
 /// WebKit's business, and that second report finds nothing here and is
-/// dropped. A refused request from another origin is never reported at all.
+/// dropped.
 /// A URL can be downloaded twice at once (a frontend `https:` URL), so this
 /// is a multiset: each finish takes one entry.
 #[derive(Debug, Default)]

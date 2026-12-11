@@ -401,8 +401,11 @@ fn build_window<R: Runtime>(
                 DownloadEvent::Requested { url, destination } => {
                     let frontend = dl_app.state::<AppState>().frontend();
                     if !navigation::download_allowed(&url, frontend.as_ref()) {
-                        // Not the page's to hear about: no event.
+                        // Still reported: the page that clicked it would
+                        // otherwise wait out its timeout. The event names only
+                        // the URL that page itself clicked, in that page.
                         dlog!("download {} refused: not from the frontend", log_url(&url));
+                        report_download(webview, &url, false);
                         return false;
                     }
                     let suggested = destination

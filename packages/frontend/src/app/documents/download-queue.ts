@@ -35,6 +35,13 @@ const REVOKE_DELAY_MS = 10_000;
  */
 const ZIP_PART_BYTES = 512 * 1024 * 1024;
 let zipPartBytes = ZIP_PART_BYTES;
+/**
+ * How long a batch that saved without a failure stays in the panel. Long
+ * enough to read "Saved"; then it goes, so the panel stops covering the list
+ * or the viewer's zoom control. A batch with a failure stays until dismissed.
+ */
+const SAVED_LINGER_MS = 8_000;
+const lingerTimers = new Set<ReturnType<typeof setTimeout>>();
 export const SHELL_DOWNLOAD_EVENT = "wafflebase:download-finished";
 
 export type DownloadStatus =
@@ -311,7 +318,13 @@ type Fetched = { id: string; blob: Blob };
 /** Save one zip part: a lone file directly, two or more as an archive. */
 async function saveZip(files: Fetched[], part: number): Promise<void> {
   if (files.length === 1) {
-    await saveFile(files[0].id, files[0].blob);
+    // Caught here, not left to reject: parts are saved in a chain, and a
+    // rejection would leave every later part unsaved and stuck in "Saving…".
+    try {
+      await saveFile(files[0].id, files[0].blob);
+    } catch (err) {
+      fail(files[0].id, err);
+    }
     return;
   }
   const suffix = part > 1 ? `-part-${part}` : "";
@@ -398,6 +411,19 @@ export async function downloadDocuments(docs: DownloadDoc[]): Promise<void> {
   } else {
     await downloadZipped(ids);
   }
+  dismissWhenSaved(ids);
+}
+
+/** Drop a batch's rows a little after it saved cleanly (SAVED_LINGER_MS). */
+function dismissWhenSaved(ids: string[]): void {
+  const batch = new Set(ids);
+  const rows = items.filter((it) => batch.has(it.id));
+  if (rows.length === 0 || rows.some((it) => it.status !== "done")) return;
+  const timer = setTimeout(() => {
+    lingerTimers.delete(timer);
+    replace(items.filter((it) => !(batch.has(it.id) && it.status === "done")));
+  }, SAVED_LINGER_MS);
+  lingerTimers.add(timer);
 }
 
 /** Re-run a failed row on its own: one file, saved directly. */
@@ -423,6 +449,8 @@ export function __resetForTest(): void {
   progressTimer = undefined;
   shellWaiters.clear();
   zipPartBytes = ZIP_PART_BYTES;
+  for (const timer of lingerTimers) clearTimeout(timer);
+  lingerTimers.clear();
   if (listening) {
     window.removeEventListener(SHELL_DOWNLOAD_EVENT, onShellDownloadFinished);
     listening = false;

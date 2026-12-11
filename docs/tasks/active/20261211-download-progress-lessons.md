@@ -14,3 +14,15 @@
   `file-detail-downloads.test.tsx`. Also sanitised zip entry names.
 - Lesson: "silence past a timeout" is a failure signal once the other side
   promises exactly one report; don't paint it as success.
+- Round 2: blocked on (1) a lone-file zip part's rejection escaping
+  `saveZip` and stalling every later part, (2) a shell-refused download
+  sending no event (60 s wait, then a misleading error). Fixed both: the
+  lone-file branch catches, and the shell reports every refusal as
+  `success: false`. Regression test for the chain.
+- UI check (phone After shots, 393×659): the header's "1 of 3" read as one
+  file done while fetched files waited for the zip, and the panel covered
+  the viewer's zoom control. Header now counts files still arriving
+  ("Downloading 2 files…" / "Saving…"); a cleanly saved batch leaves the
+  panel after 8 s, a batch with a failure stays.
+- Lesson: a promise chain used as a serial queue needs every link to settle;
+  one rejection silently drops all later work.

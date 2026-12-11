@@ -182,12 +182,14 @@ function panelTitle(
   ).length;
   if (uploading > 0)
     return `Uploading ${uploading} item${uploading > 1 ? "s" : ""}…`;
-  const settled = downloadItems.filter(
-    (i) => i.status === "done" || i.status === "error",
+  // Files still arriving, not an ordinal: in a zipped batch the fetched ones
+  // wait in "Saving…" for the rest, and "1 of 3" read as one file done.
+  const fetching = downloadItems.filter(
+    (i) => i.status === "pending" || i.status === "downloading",
   ).length;
-  // "2 of 5": the ordinal of the file in hand, like a system download sheet.
-  if (settled < downloadItems.length)
-    return `Downloading ${settled + 1} of ${downloadItems.length}`;
+  if (fetching > 0)
+    return `Downloading ${fetching} file${fetching > 1 ? "s" : ""}…`;
+  if (downloadItems.some((i) => i.status === "saving")) return "Saving…";
   if (downloadItems.length === 0) return "Uploads";
   return uploads.length === 0 ? "Downloads" : "Uploads and downloads";
 }

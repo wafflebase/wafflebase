@@ -339,6 +339,31 @@ describe("download queue — large browser batches", () => {
     expect(q.getSnapshot().every((it) => it.status === "done")).toBe(true);
   });
 
+  it("saves later parts when saving an earlier lone-file part throws", async () => {
+    q.__setZipPartBytesForTest(1);
+    let first = true;
+    vi.mocked(HTMLAnchorElement.prototype.click).mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      if (first) {
+        first = false;
+        throw new Error("click failed");
+      }
+      clicks.push({ href: this.getAttribute("href")!, download: this.download });
+    });
+    fetchWithAuth
+      .mockResolvedValueOnce(fileResponse([bytes(1)]))
+      .mockResolvedValueOnce(fileResponse([bytes(1)]));
+
+    await q.downloadDocuments([doc("a"), doc("b")]);
+
+    expect(q.getSnapshot().map((it) => it.status).sort()).toEqual([
+      "done",
+      "error",
+    ]);
+    expect(clicks).toHaveLength(1);
+  });
+
   it("keeps a title with a slash one zip entry, not a folder", async () => {
     fetchWithAuth
       .mockResolvedValueOnce(fileResponse([bytes(1)]))
@@ -348,5 +373,33 @@ describe("download queue — large browser batches", () => {
 
     const zip = await JSZip.loadAsync(blobsByUrl.get(clicks[0].href)!);
     expect(Object.keys(zip.files).sort()).toEqual([".._Q3_report.pdf", "b.pdf"]);
+  });
+});
+
+describe("download queue — finished batches", () => {
+  it("drops a cleanly saved batch after a moment", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fetchWithAuth.mockResolvedValueOnce(fileResponse([bytes(1)]));
+    await q.downloadDocuments([doc("a")]);
+    expect(q.getSnapshot()[0].status).toBe("done");
+
+    await vi.advanceTimersByTimeAsync(7_999);
+    expect(q.getSnapshot()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(q.getSnapshot()).toEqual([]);
+  });
+
+  it("keeps a batch with a failure until it is dismissed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fetchWithAuth
+      .mockResolvedValueOnce(fileResponse([bytes(1)]))
+      .mockResolvedValueOnce(new Response("", { status: 404 }));
+    await q.downloadDocuments([doc("a"), doc("b")]);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(q.getSnapshot().map((it) => it.status).sort()).toEqual([
+      "done",
+      "error",
+    ]);
   });
 });
