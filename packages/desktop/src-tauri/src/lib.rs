@@ -814,9 +814,12 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let back = MenuItem::with_id(app, BACK_ID, "Back", true, None::<&str>)?;
     let forward = MenuItem::with_id(app, FORWARD_ID, "Forward", true, None::<&str>)?;
     let reload = MenuItem::with_id(app, RELOAD_ID, "Reload", true, None::<&str>)?;
-    // Without accelerators too: Board zooms its canvas on Cmd/Ctrl+= / - / 0.
-    let zoom_in = MenuItem::with_id(app, ZOOM_IN_ID, "Zoom In", true, None::<&str>)?;
-    let zoom_out = MenuItem::with_id(app, ZOOM_OUT_ID, "Zoom Out", true, None::<&str>)?;
+    // Page zoom takes Cmd/Ctrl+Alt: every editor route owns Cmd/Ctrl+= / - / 0
+    // as DOCUMENT zoom (docs/design/document-zoom.md), and a menu accelerator
+    // would win over the page. Actual Size stays without one: Cmd/Ctrl+Alt+0
+    // is Docs' "Reset block to paragraph".
+    let zoom_in = MenuItem::with_id(app, ZOOM_IN_ID, "Zoom In", true, Some("CmdOrCtrl+Alt+="))?;
+    let zoom_out = MenuItem::with_id(app, ZOOM_OUT_ID, "Zoom Out", true, Some("CmdOrCtrl+Alt+-"))?;
     let actual_size = MenuItem::with_id(app, ACTUAL_SIZE_ID, "Actual Size", true, None::<&str>)?;
     let separators = [
         PredefinedMenuItem::separator(app)?,

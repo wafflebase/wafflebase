@@ -79,6 +79,21 @@ const PALETTE = {
   },
 } as const;
 
+/** The source font size at 100% zoom; see {@link noteEditorFontSize}. */
+export const NOTE_FONT_SIZE_PX = 14;
+
+/**
+ * The source pane's font size at `zoom` (1 = 100%). Kept out of the colour
+ * theme so the editor can swap it in its own compartment: zoom is a font
+ * size, not a transform, so the text re-wraps to the pane at every level
+ * and browser page zoom still multiplies on top of it.
+ */
+export function noteEditorFontSize(zoom: number): Extension {
+  return EditorView.theme({
+    '&': { fontSize: `${NOTE_FONT_SIZE_PX * zoom}px` },
+  });
+}
+
 const MONO =
   'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace';
 
@@ -88,7 +103,6 @@ const chrome = (dark: boolean) =>
       '&': {
         color: FG,
         backgroundColor: SURFACE,
-        fontSize: '14px',
       },
       '.cm-scroller': {
         fontFamily: MONO,

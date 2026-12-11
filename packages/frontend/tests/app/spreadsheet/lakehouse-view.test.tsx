@@ -38,7 +38,23 @@ const mocks = vi.hoisted(() => ({
   loading: false,
   read: vi.fn(),
   history: vi.fn(),
+  setZoom: vi.fn(),
 }));
+
+/** The zoom half of an engine double, as `bindSheetZoom` reads it. */
+function zoomable() {
+  let zoom = 1;
+  return {
+    getZoom: () => zoom,
+    setZoom: vi.fn((level: number) => {
+      zoom = Math.min(2, Math.max(0.5, level));
+      mocks.setZoom(zoom);
+    }),
+  };
+}
+
+// Zoom wiring reads the phone breakpoint; jsdom has no matchMedia.
+vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
 
 vi.mock('@yorkie-js/react', () => ({
   useDocument: () => ({
@@ -138,11 +154,12 @@ describe('LakehouseView', () => {
     mocks.theme = 'light';
     mocks.loading = false;
     mocks.reloadDimensions.mockResolvedValue(undefined);
-    mocks.initialize.mockResolvedValue({
+    mocks.initialize.mockImplementation(async () => ({
       reloadDimensions: mocks.reloadDimensions,
       render: mocks.renderSheet,
       cleanup: mocks.cleanup,
-    });
+      ...zoomable(),
+    }));
     mocks.history.mockResolvedValue([]);
     mocks.read.mockResolvedValue(newResult);
     mocks.docUpdate.mockImplementation(
@@ -278,11 +295,13 @@ describe('LakehouseView', () => {
       reloadDimensions: vi.fn(() => staleReload.promise),
       render: vi.fn(),
       cleanup: vi.fn(),
+      ...zoomable(),
     };
     const currentSheet = {
       reloadDimensions: vi.fn().mockResolvedValue(undefined),
       render: vi.fn(),
       cleanup: vi.fn(),
+      ...zoomable(),
     };
     mocks.initialize
       .mockResolvedValueOnce(staleSheet)
@@ -337,5 +356,25 @@ describe('LakehouseView', () => {
     view.rerender(<LakehouseView tabId="lakehouse-1" />);
     await waitFor(() => expect(mocks.initialize).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(mocks.renderSheet).toHaveBeenCalledTimes(1));
+  });
+
+  // F2: the result grid zooms like a sheet tab, never the page.
+  it('zooms the result grid on ctrl+wheel instead of the page', async () => {
+    const view = render(<LakehouseView tabId="lakehouse-1" />);
+    await waitFor(() => expect(mocks.initialize).toHaveBeenCalled());
+    const grid = view.container.querySelector<HTMLElement>('[data-zoom-surface]');
+    expect(grid).not.toBeNull();
+    await act(async () => {});
+    const e = new WheelEvent('wheel', {
+      deltaY: -10,
+      ctrlKey: true,
+      cancelable: true,
+      bubbles: true,
+    });
+    act(() => {
+      grid!.dispatchEvent(e);
+    });
+    expect(e.defaultPrevented).toBe(true);
+    expect(mocks.setZoom).toHaveBeenLastCalledWith(expect.closeTo(Math.exp(0.1)));
   });
 });

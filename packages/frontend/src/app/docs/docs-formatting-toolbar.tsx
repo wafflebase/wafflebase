@@ -60,6 +60,8 @@ import {
   type DocsImageUpload,
 } from "./image-insert";
 import { DocsPageSetupDialog } from "./docs-page-setup-dialog";
+import { DOCS_FIT_LABEL } from "./docs-zoom";
+import { ZoomControl, type ZoomController } from "@/app/shared/zoom";
 import {
   TextStyleGroup,
   TextFormatGroup,
@@ -380,6 +382,11 @@ interface DocsFormattingToolbarProps {
    * share-link mount passes its editor-token uploader (issue #1037).
    */
   uploadImage?: DocsImageUpload;
+  /**
+   * The view's zoom. The dropdown sits after Paint format, where Google
+   * Docs keeps it; omitted, no dropdown renders.
+   */
+  zoom?: ZoomController | null;
 }
 
 /**
@@ -402,7 +409,7 @@ function ScrollingStrip({
   );
 }
 
-export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImage }: DocsFormattingToolbarProps) {
+export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImage, zoom }: DocsFormattingToolbarProps) {
   const isMobile = useIsMobile();
   // Controlled open state for the header/footer slim color palettes — the
   // swatches are plain <button>s, not DropdownMenuItem, so Radix can't
@@ -608,6 +615,12 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
         <span className="mr-2 text-xs text-muted-foreground">{contextLabel}</span>
 
         <ToolbarSeparator />
+        {zoom && (
+          <>
+            <ZoomControl controller={zoom} fitLabel={DOCS_FIT_LABEL} />
+            <ToolbarSeparator />
+          </>
+        )}
         <FontFamilyPicker
           value={familyValue}
           onChange={handleFontFamily}
@@ -800,6 +813,17 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
 
       <ToolbarSeparator />
 
+      {/* ── Zoom ── after Paint format, as in Google Docs. On a phone it
+          goes last in the strip instead (below), so it never pushes Bold,
+          Italic and Underline off screen; a pinch is the phone's main way
+          in. */}
+      {zoom && !isMobile && (
+        <>
+          <ZoomControl controller={zoom} fitLabel={DOCS_FIT_LABEL} />
+          <ToolbarSeparator />
+        </>
+      )}
+
       {/* ── Styles (desktop only) ── */}
       {!isMobile && (
         <>
@@ -865,6 +889,12 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
         </>
       )}
 
+      {isMobile && zoom && (
+        <>
+          <ToolbarSeparator />
+          <ZoomControl controller={zoom} fitLabel={DOCS_FIT_LABEL} />
+        </>
+      )}
       </ScrollingStrip>
 
       {/* ── Mobile overflow menu ── pinned outside the scrolling strip so

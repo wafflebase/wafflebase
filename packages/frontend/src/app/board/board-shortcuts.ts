@@ -119,8 +119,7 @@ export const BOARD_SHORTCUTS: ReadonlyArray<ShortcutItem> = [
   { category: "Canvas", keys: ["Mod"], description: "Zoom (hold, then scroll or pinch)" },
   { category: "Canvas", keys: ["Shift"], description: "Pan sideways (hold, then scroll)" },
   { category: "Canvas", keys: ["Mod+=", "Mod+-"], description: "Zoom in / out" },
-  { category: "Canvas", keys: ["Mod+0"], description: "Zoom to 100%" },
-  { category: "Canvas", keys: ["Shift+1"], description: "Zoom to fit" },
+  { category: "Canvas", keys: ["Mod+0", "Shift+1"], description: "Zoom to fit" },
   { category: "Canvas", keys: ["Shift+2"], description: "Zoom to selection" },
   { category: "Canvas", keys: ["Mod+F"], description: "Find on board" },
 
@@ -184,10 +183,6 @@ export interface BoardToolKeyContext {
   >;
   readOnly: boolean;
   fit: () => void;
-  /** Step the zoom to the next preset in `direction`, about the host centre. */
-  zoomStep: (direction: 1 | -1) => void;
-  /** Zoom to an absolute scale (Mod+0 → 1), about the host centre. */
-  zoomTo: (zoom: number) => void;
   /** Frame the current selection (Shift+2); a no-op with nothing selected. */
   fitSelection: () => void;
   /** Arm or disarm the hand (drag-to-pan) tool. */
@@ -212,25 +207,6 @@ export interface BoardToolKeyContext {
 }
 
 /**
- * The view action a zoom chord (`Mod+=`, `Mod++`, `Mod+-`, `Mod+0`) asks
- * for, or `null`. Matched on `code` as well as `key` so a layout that
- * puts `=` / `-` on a different shift level (or the numpad) still works.
- */
-export function zoomChordForKey(e: {
-  key: string;
-  code: string;
-  metaKey: boolean;
-  ctrlKey: boolean;
-  altKey: boolean;
-}): "in" | "out" | "reset" | null {
-  if (!(e.metaKey || e.ctrlKey) || e.altKey) return null;
-  if (e.key === "=" || e.key === "+" || e.code === "Equal" || e.code === "NumpadAdd") return "in";
-  if (e.key === "-" || e.key === "_" || e.code === "Minus" || e.code === "NumpadSubtract") return "out";
-  if (e.key === "0" || e.code === "Digit0" || e.code === "Numpad0") return "reset";
-  return null;
-}
-
-/**
  * Whether a keystroke is the bare Shift+digit view shortcut `digit`.
  * Matched on `code`: the produced `key` is `!` / `@` on US layouts and
  * something else elsewhere.
@@ -243,7 +219,10 @@ function isShiftDigit(e: KeyboardEvent, digit: 1 | 2): boolean {
 
 /**
  * The board's document-level keydown for single-key tools and view
- * shortcuts (zoom chords, Shift+1 fit, Shift+2 zoom to selection).
+ * shortcuts (Shift+1 fit, Shift+2 zoom to selection). The zoom chords
+ * (`Mod+=` / `Mod+-` / `Mod+0`) are not here: they are the shared kit's
+ * route-wide `useZoomShortcuts`, so they also work from a sticky being
+ * edited, the header or a side panel, as in every other document type.
  * Returns whether it handled the key.
  *
  * Registered in the CAPTURE phase by `BoardView`, ahead of the slides
@@ -255,9 +234,7 @@ function isShiftDigit(e: KeyboardEvent, digit: 1 | 2): boolean {
  * The gates, in order: a key someone else already took, a keystroke
  * aimed outside the board, one meant for a field / menu / dialog
  * ({@link isTextEntryTarget}), and a live text edit all pass through.
- * View shortcuts work read-only and with a selection; the zoom chords
- * also honour auto-repeat (hold Mod+= to keep zooming) and suppress the
- * browser's page zoom, which on a canvas app only blurs the UI. Tools
+ * View shortcuts work read-only and with a selection. Tools
  * ignore auto-repeat and need an editable board with nothing selected
  * (a read-only board pans on a plain drag already):
  * with a selection, a printable key is the slides editor's type-to-edit
@@ -281,16 +258,6 @@ export function handleBoardToolKey(e: KeyboardEvent, ctx: BoardToolKeyContext): 
   // An image crop owns the keyboard (Enter commits, Esc cancels); moving
   // the viewport under it is not something it expects.
   if (ctx.editor.isCropping()) return false;
-  const chord = zoomChordForKey(e);
-  if (chord) {
-    consume(e);
-    if (chord === "reset") {
-      if (!e.repeat) ctx.zoomTo(1);
-    } else {
-      ctx.zoomStep(chord === "in" ? 1 : -1);
-    }
-    return true;
-  }
   if (e.repeat) return false;
   if (isShiftDigit(e, 1)) {
     consume(e);

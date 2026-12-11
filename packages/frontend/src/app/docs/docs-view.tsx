@@ -40,6 +40,12 @@ import {
 import { clearPendingImport, peekPendingImport } from "./pending-imports";
 import { insertImageFromFile, type DocsImageUpload } from "./image-insert";
 import { toast } from "sonner";
+import {
+  ZoomToast,
+  useZoomShortcuts,
+  type ZoomController,
+} from "@/app/shared/zoom";
+import { DOCS_FIT_LABEL, isPhoneViewport, useDocsZoom } from "./docs-zoom";
 
 export type { EditorAPI } from "@wafflebase/docs";
 
@@ -162,6 +168,13 @@ interface DocsViewProps {
    * Hosts with no version history (the share-link view) omit it.
    */
   previewing?: boolean;
+  /**
+   * The view's zoom, owned by the host so its toolbar can show the same
+   * controller (see `createDocsZoomController`). The editor container
+   * becomes the zoom surface: shortcuts, ctrl/⌘+wheel, trackpad and touch
+   * pinch zoom the document, and a readout announces the level.
+   */
+  zoom?: ZoomController | null;
 }
 
 /**
@@ -181,6 +194,7 @@ export function DocsView({
   workspaceId,
   uploadImage,
   previewing = false,
+  zoom = null,
 }: DocsViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   // State-mirrored handle on the same DOM node, so effects that depend
@@ -206,6 +220,14 @@ export function DocsView({
   }, [uploadImage]);
   const [mountedEditor, setMountedEditor] = useState<EditorAPI | null>(null);
   const [didMount, setDidMount] = useState(false);
+
+  // Zoom. The device class is read synchronously (`useIsMobile` reports
+  // `false` on its first render): a phone hides rulers at a shrinking Fit
+  // width, a desktop always shows them.
+  const phone = isPhoneViewport();
+  useDocsZoom(mountedEditor, zoom, containerEl, { phone, enabled: !previewing });
+  // Route-scoped, never focus-scoped: owned while this view is mounted.
+  useZoomShortcuts(zoom, { enabled: !previewing });
   const [findBarOpen, setFindBarOpen] = useState(false);
   const [findBarShowReplace, setFindBarShowReplace] = useState(false);
   const [shortcutsHelpOpen, setShortcutsHelpOpen] = useState(false);
@@ -564,9 +586,11 @@ export function DocsView({
       const ed = editorRef.current;
       if (!ed) return;
 
+      // Peer pixels are document px; the pointer is screen px at the zoom.
       const containerRect = container.getBoundingClientRect();
-      const mouseX = e.clientX - containerRect.left + container.scrollLeft;
-      const mouseY = e.clientY - containerRect.top + container.scrollTop;
+      const scale = ed.getScaleFactor() || 1;
+      const mouseX = (e.clientX - containerRect.left + container.scrollLeft) / scale;
+      const mouseY = (e.clientY - containerRect.top + container.scrollTop) / scale;
 
       const peerPixels = ed.getPeerCursorPixels();
       let newHoveredID: string | null = null;
@@ -760,7 +784,21 @@ export function DocsView({
   }
 
   return (
-    <div ref={setContainerNode} className="relative flex-1 w-full min-h-0">
+    <div
+      ref={setContainerNode}
+      className="relative flex-1 w-full min-h-0"
+      // The browser keeps one-finger scrolling while a two-finger pinch
+      // zooms the document, never the page. No `data-zoom-surface` here:
+      // the comment box, find bar and link field render inside this
+      // container and keep the browser's keys; the engine marks its own
+      // IME textarea instead, so the shortcuts still fire while typing.
+      style={zoom ? { touchAction: "pan-x pan-y" } : undefined}
+    >
+      {zoom && (
+        // `fixed`: this container is the scroller, and an absolute
+        // readout would scroll away with the page.
+        <ZoomToast controller={zoom} fitLabel={DOCS_FIT_LABEL} className="fixed" />
+      )}
       <DocsShortcutsHelp
         open={shortcutsHelpOpen}
         onOpenChange={setShortcutsHelpOpen}

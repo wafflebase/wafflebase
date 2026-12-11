@@ -5,7 +5,6 @@ import {
   isTextEntryTarget,
   BOARD_SHORTCUTS,
   BOARD_SHORTCUT_CATEGORIES,
-  zoomChordForKey,
 } from "./board-shortcuts";
 
 const key = (k: string, mods: Partial<{ shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }> = {}) => ({
@@ -94,6 +93,12 @@ describe("BOARD_SHORTCUTS", () => {
       expect(BOARD_SHORTCUT_CATEGORIES).toContain(entry.category);
     }
   });
+
+  it("lists Mod+0 with Shift+1 as Zoom to fit, and no Mod+0 → 100% row", () => {
+    const fit = BOARD_SHORTCUTS.find((s) => s.description === "Zoom to fit");
+    expect(fit?.keys).toEqual(["Mod+0", "Shift+1"]);
+    expect(BOARD_SHORTCUTS.some((s) => s.description === "Zoom to 100%")).toBe(false);
+  });
 });
 
 describe("handleBoardToolKey", () => {
@@ -109,8 +114,6 @@ describe("handleBoardToolKey", () => {
       editor,
       readOnly: opts.readOnly ?? false,
       fit: vi.fn(),
-      zoomStep: vi.fn(),
-      zoomTo: vi.fn(),
       fitSelection: vi.fn(),
       setHand: vi.fn(),
       dropSticky: vi.fn(),
@@ -251,14 +254,16 @@ describe("handleBoardToolKey", () => {
     expect(handleBoardToolKey(press("t"), ctx)).toBe(false);
   });
 
-  it("steps the zoom on Mod+= / Mod+-, repeat included, and blocks page zoom", () => {
+  // The zoom chords are the shared kit's (`useZoomShortcuts`, route-wide),
+  // so they reach the board from a sticky being edited, the header or a
+  // side panel too; this handler must leave them alone.
+  it("leaves the zoom chords to the shared zoom shortcuts", () => {
     const ctx = setup({ selection: ["a"] });
-    const zin = press("=", { code: "Equal", metaKey: true });
-    expect(handleBoardToolKey(zin, ctx)).toBe(true);
-    expect(zin.defaultPrevented).toBe(true);
-    expect(ctx.zoomStep).toHaveBeenLastCalledWith(1);
-    expect(handleBoardToolKey(press("-", { code: "Minus", ctrlKey: true, repeat: true }), ctx)).toBe(true);
-    expect(ctx.zoomStep).toHaveBeenLastCalledWith(-1);
+    for (const [k, code] of [["=", "Equal"], ["-", "Minus"], ["0", "Digit0"]]) {
+      const e = press(k, { code, metaKey: true });
+      expect(handleBoardToolKey(e, ctx)).toBe(false);
+      expect(e.defaultPrevented).toBe(false);
+    }
   });
 
   it("keeps a consumed view key from reaching type-to-edit", () => {
@@ -273,10 +278,8 @@ describe("handleBoardToolKey", () => {
     expect(later).not.toHaveBeenCalled();
   });
 
-  it("zooms to 100% on Mod+0 and to the selection on Shift+2", () => {
+  it("zooms to the selection on Shift+2, read-only too", () => {
     const ctx = setup({ readOnly: true });
-    expect(handleBoardToolKey(press("0", { code: "Digit0", metaKey: true }), ctx)).toBe(true);
-    expect(ctx.zoomTo).toHaveBeenCalledWith(1);
     expect(handleBoardToolKey(press("@", { code: "Digit2", shiftKey: true }), ctx)).toBe(true);
     expect(ctx.fitSelection).toHaveBeenCalledTimes(1);
   });
@@ -290,37 +293,12 @@ describe("handleBoardToolKey", () => {
       expect(e.defaultPrevented).toBe(false);
       expect(stop).not.toHaveBeenCalled();
     }
-    expect(ctx.zoomStep).not.toHaveBeenCalled();
-    expect(ctx.zoomTo).not.toHaveBeenCalled();
-  });
-
-  it("leaves zoom chords to a text edit", () => {
-    const ctx = setup({ textEditing: true });
-    expect(handleBoardToolKey(press("=", { code: "Equal", metaKey: true }), ctx)).toBe(false);
-    expect(ctx.zoomStep).not.toHaveBeenCalled();
   });
 
   it("stands down during an image crop", () => {
     const ctx = setup({ cropping: true, selection: ["img"] });
-    expect(handleBoardToolKey(press("=", { code: "Equal", metaKey: true }), ctx)).toBe(false);
     expect(handleBoardToolKey(press("@", { code: "Digit2", shiftKey: true }), ctx)).toBe(false);
     expect(ctx.fitSelection).not.toHaveBeenCalled();
   });
 });
 
-describe("zoomChordForKey", () => {
-  const chord = (k: string, code: string, mods: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean }> = {}) =>
-    zoomChordForKey({ key: k, code, metaKey: false, ctrlKey: false, altKey: false, ...mods });
-
-  it("needs Mod and no Alt", () => {
-    expect(chord("=", "Equal")).toBeNull();
-    expect(chord("=", "Equal", { metaKey: true, altKey: true })).toBeNull();
-  });
-
-  it("matches shifted and numpad variants", () => {
-    expect(chord("+", "Equal", { ctrlKey: true })).toBe("in");
-    expect(chord("+", "NumpadAdd", { ctrlKey: true })).toBe("in");
-    expect(chord("_", "Minus", { metaKey: true })).toBe("out");
-    expect(chord("0", "Numpad0", { metaKey: true })).toBe("reset");
-  });
-});

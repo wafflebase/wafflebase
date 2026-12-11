@@ -113,6 +113,10 @@ The order shortcuts don't work while you type, so `⌘+↑` / `Ctrl+↑` still m
 |---|---|
 | Present from the current slide | `⌘+Enter` / `Ctrl+Enter` |
 | Present from the beginning | `⌘+Shift+Enter` / `Ctrl+Shift+Enter` |
+| Zoom in | `⌘+=` / `Ctrl+=` |
+| Zoom out | `⌘+-` / `Ctrl+-` |
+| Zoom to fit | `⌘+0` / `Ctrl+0` |
+| Zoom at the pointer | Hold `⌘` / `Ctrl` and scroll or pinch |
 | Show keyboard shortcuts | `⌘+/` / `Ctrl+/` |
 
 ### During a slideshow

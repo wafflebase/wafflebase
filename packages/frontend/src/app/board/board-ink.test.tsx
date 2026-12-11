@@ -45,7 +45,7 @@ describe("ink tool keys", () => {
       readOnly: false,
       fit: vi.fn(),
       zoomStep: vi.fn(),
-      zoomTo: vi.fn(),
+      zoomReset: vi.fn(),
       fitSelection: vi.fn(),
       setHand: vi.fn(),
       dropSticky: vi.fn(),

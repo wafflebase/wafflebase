@@ -51,6 +51,8 @@ import { YorkieStore } from "./yorkie-store";
 import { needsRecalc } from "./remote-change-utils";
 import { UserPresence } from "@/types/users";
 import { useMobileSheetGestures } from "@/hooks/use-mobile-sheet-gestures";
+import { ZoomToast } from "@/app/shared/zoom/zoom-toast";
+import { bindSheetZoom, useSheetZoom } from "./sheet-zoom";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { MobileEditPanel } from "@/components/mobile-edit-panel";
 import { SheetContextMenu } from "@/components/sheet-context-menu";
@@ -156,6 +158,7 @@ export function SheetView({
   addPivotTab,
   workspaceId,
   documentId,
+  zoomId,
   previewing = false,
   onToggleCommentsPanel,
 }: {
@@ -194,6 +197,12 @@ export function SheetView({
    */
   documentId?: string;
   /**
+   * What this viewer's zoom is remembered under when there is no
+   * `documentId`: the share-link view passes its token. Defaults to
+   * `documentId`.
+   */
+  zoomId?: string;
+  /**
    * True while a revision preview is open over this mount.
    *
    * The preview overlay covers this view, which contains every control
@@ -210,6 +219,9 @@ export function SheetView({
 }) {
   const { resolvedTheme: theme } = useTheme();
   const containerRef = useRef<HTMLDivElement>(null);
+  // The grid plus everything laid over it (charts, images, popovers): where
+  // ctrl+wheel and a tablet pinch zoom the grid.
+  const zoomSurfaceRef = useRef<HTMLDivElement>(null);
   const [didMount, setDidMount] = useState(false);
   const [sheetRenderVersion, setSheetRenderVersion] = useState(0);
   const [selectedChartId, setSelectedChartId] = useState<string | null>(null);
@@ -326,7 +338,21 @@ export function SheetView({
     SpreadsheetDocument,
     UserPresence
   >();
-  useMobileSheetGestures({ containerRef, sheetRef });
+  // The grid container only exists once the document has loaded; the input
+  // hooks attach when it does.
+  const gridMounted = !loading && !error;
+  const zoomController = useSheetZoom({
+    surfaceRef: zoomSurfaceRef,
+    sheetRef,
+    docId: zoomId ?? documentId,
+    enabled: gridMounted,
+  });
+  useMobileSheetGestures({
+    containerRef,
+    sheetRef,
+    zoomController,
+    enabled: gridMounted,
+  });
 
   const [pivotEditorOpen, setPivotEditorOpen] = useState(false);
   const root = doc?.getRoot();
@@ -1230,6 +1256,13 @@ export function SheetView({
       sheetRef.current = s;
       setSheetRenderVersion((v) => v + 1);
 
+      // Zoom is per viewer, not per engine: a tab switch or theme toggle
+      // remounts the engine at the level the controller holds. Every zoom
+      // change re-measures the React layers anchored to cells (charts,
+      // images, the comment and link popovers).
+      unsubs.push(bindSheetZoom(s, zoomController));
+      unsubs.push(s.onZoomChange(() => setSheetRenderVersion((v) => v + 1)));
+
       // Announce this tab's selection: a tab switch mounts the engine afresh
       // and `YorkieStore` moves only `activeTabId`, so until now presence
       // still carries the previous tab's selection
@@ -1597,6 +1630,7 @@ export function SheetView({
     readOnly,
     scheduleLinkHoverClose,
     theme,
+    zoomController,
   ]);
 
   // The sheet's picture for the template gallery
@@ -1936,9 +1970,10 @@ export function SheetView({
             void handleTogglePaintFormat();
           }}
           paintFormatActive={paintFormatActive}
+          zoomController={zoomController}
         />
       )}
-      <div className="relative flex-1 w-full">
+      <div ref={zoomSurfaceRef} className="relative flex-1 w-full">
         <SheetContextMenu
           spreadsheet={sheetRef.current}
           readOnly={readOnly}
@@ -1972,7 +2007,13 @@ export function SheetView({
               ref={containerRef}
               className="h-full w-full select-none"
               data-sheet-container
-              style={{ touchAction: "manipulation", WebkitTouchCallout: "none" }}
+              // Shortcuts typed into the cell editor and formula bar inside
+              // it zoom the grid, not the page.
+              data-zoom-surface
+              // One finger scrolls natively; a pinch is the grid's own zoom
+              // (`useSheetZoom`), never the page's. A phone sets `none`
+              // while `useMobileSheetGestures` owns every touch.
+              style={{ touchAction: "pan-x pan-y", WebkitTouchCallout: "none" }}
               onPointerDown={handleGridPointerDown}
               onDragOver={handleDragOver}
               onDrop={handleDrop}
@@ -2012,6 +2053,7 @@ export function SheetView({
           onOpenChange={handleShortcutsHelpOpenChange}
         />
         {paintFormatSourceIndicator}
+        <ZoomToast controller={zoomController} />
         {root && hasCharts && (
           <ChunkBoundary fallback={null}>
             <ChartObjectLayer

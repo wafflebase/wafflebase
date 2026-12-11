@@ -46,7 +46,7 @@
           "packages/frontend/tests/visual/fonts/fonts-googleapis-com-css2-family-Fraunces-ital-o-ac87b25b4b9f90c5.css"
         ],
         "createdAt": "2026-11-14T04:54:36.408Z",
-        "reason": "Claude: recorded Google Fonts response replayed by the visual lane (test fixture); Fraunces is the brand display face DESIGN.md commits to"
+        "reason": "agent triage: recorded Google Fonts fixtures for the visual lane (#823); Inter and Fraunces are the brand faces DESIGN.md pins, not a UI font choice"
       },
       {
         "rule": "overused-font",
@@ -121,6 +121,87 @@
         ],
         "createdAt": "2026-12-10T07:18:11.893Z",
         "reason": "lead agent: DESIGN.md pins Fraunces (display) and Inter (brand body) as the brand faces; support.html is a brand page that predates this session"
+      },
+      {
+        "rule": "border-accent-on-rounded",
+        "value": "*",
+        "files": [
+          "packages/frontend/src/app/shared/shared-document.tsx"
+        ],
+        "createdAt": "2026-12-10T18:49:42.798Z",
+        "reason": "agent triage: L350 is the shared sheet tab-bar active-tab underline (rounded-t + border-b-2, radius on top, border on bottom), pre-existing and untouched by the zoom diff"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "arial",
+        "files": [
+          "packages/sheets/src/view/cellinput.ts"
+        ],
+        "createdAt": "2026-12-10T20:55:42.248Z",
+        "reason": "agent triage: the cell editor must match the canvas-rendered cell text font (document content, not app chrome); pre-existing on main"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "arial",
+        "files": [
+          "packages/docs/test/view/editor-zoom.test.ts"
+        ],
+        "createdAt": "2026-12-10T20:55:42.269Z",
+        "reason": "agent triage: test fixture document content font, not UI"
+      },
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "files": [
+          "packages/frontend/tests/visual/google-font-cache.test.ts"
+        ],
+        "createdAt": "2026-12-11T00:36:12.274Z",
+        "reason": "agent triage: recorded Google Fonts fixtures for the visual lane (#823); Inter and Fraunces are the brand faces DESIGN.md pins, not a UI font choice"
+      },
+      {
+        "rule": "overused-font",
+        "value": "fraunces",
+        "files": [
+          "packages/frontend/tests/visual/google-font-cache.test.ts"
+        ],
+        "createdAt": "2026-12-11T00:36:12.298Z",
+        "reason": "agent triage: recorded Google Fonts fixtures for the visual lane (#823); Inter and Fraunces are the brand faces DESIGN.md pins, not a UI font choice"
+      },
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "files": [
+          "packages/frontend/tests/visual/fonts/fonts-googleapis-com-css2-family-Fraunces-ital-o-ac87b25b4b9f90c5.css"
+        ],
+        "createdAt": "2026-12-11T00:36:12.321Z",
+        "reason": "agent triage: recorded Google Fonts fixtures for the visual lane (#823); Inter and Fraunces are the brand faces DESIGN.md pins, not a UI font choice"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "calibri",
+        "files": [
+          "packages/slides/test/import/pptx/master.test.ts"
+        ],
+        "createdAt": "2026-12-11T02:41:44.308Z",
+        "reason": "agent triage: PPTX import test fixture asserting fonts carried by imported decks (document content, not app UI)"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "arial",
+        "files": [
+          "packages/slides/test/import/pptx/master.test.ts"
+        ],
+        "createdAt": "2026-12-11T02:41:44.344Z",
+        "reason": "agent triage: PPTX import test fixture asserting fonts carried by imported decks (document content, not app UI)"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "d2coding",
+        "files": [
+          "packages/backend/src/template/seed/compositions.spec.ts"
+        ],
+        "createdAt": "2026-12-11T02:45:38.613Z",
+        "reason": "agent triage: template seed test asserting a code-block font inside seeded document content (D2Coding), not app UI; arrived via the main merge"
       }
     ]
   },

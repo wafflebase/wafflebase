@@ -20,7 +20,7 @@ describe('shortcuts catalog', () => {
   it('every entry uses a known category', () => {
     const allowed = new Set([
       'Editing', 'Navigation', 'Format', 'Paragraph',
-      'Find', 'Comments', 'History', 'Help',
+      'Find', 'Comments', 'History', 'View', 'Help',
     ]);
     for (const entry of SHORTCUTS) {
       expect(allowed.has(entry.category)).toBe(true);
@@ -39,6 +39,11 @@ describe('shortcuts catalog', () => {
     expect(combos.has('WordMod+Arrow ←/→')).toBe(true);
     expect(combos.has('WordMod+Backspace')).toBe(true);
     expect(combos.has('WordMod+Delete')).toBe(true);
+  });
+
+  it('lists the zoom chords the frontend zoom kit binds', () => {
+    const view = SHORTCUTS.filter((s) => s.category === 'View').flatMap((s) => s.keys);
+    expect(view).toEqual(['Mod+=', 'Mod+-', 'Mod+0']);
   });
 
   it('covers the high-visibility shortcuts', () => {

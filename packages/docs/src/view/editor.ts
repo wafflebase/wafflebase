@@ -18,7 +18,15 @@ import type { TextMeasurer } from './measurer.js';
 import type { DocPosition, DocRange, HeaderFooter } from '../model/types.js';
 import { findMarkerAt, type CommentMarker, type HighlightRect } from './comment-markers.js';
 import { Ruler, RULER_SIZE } from './ruler/index.js';
-import { computeScaleFactor } from './scale.js';
+import {
+  anchoredZoomScroll,
+  computeCanvasWidths,
+  computeScaleFactor,
+  docRectToScreen,
+  resolveRenderScale,
+  rulersVisible,
+  type DocZoom,
+} from './scale.js';
 import { Theme, setThemeMode, getThemeMode, lineContentBottom, type ThemeMode } from './theme.js';
 import { defaultColorResolver, resolveColorAtPosition } from '../model/color.js';
 import { type PeerCursor, resolvePositionPixel } from './peer-cursor.js';
@@ -183,6 +191,27 @@ export interface EditorAPI {
   isComposing(): boolean;
   /** Get last-computed peer cursor pixel positions (for hover hit-testing) */
   getPeerCursorPixels(): Array<{ clientID: string; x: number; y: number; height: number }>;
+  /**
+   * Set the view zoom: an absolute factor (`1` = 100%, above 1 allowed) or
+   * `'fit'` (fit the page to the container width, capped at 100% — the
+   * default). With `anchor` (client px) the document point under it stays
+   * put; otherwise the viewport centre does. A zoom that is not a positive
+   * number is ignored. View-local: never written to the store.
+   */
+  setZoom(zoom: DocZoom, anchor?: { clientX: number; clientY: number }): void;
+  /** The zoom last set (`'fit'` until a host sets one). */
+  getZoom(): DocZoom;
+  /** The effective render scale: screen px per document px. */
+  getScaleFactor(): number;
+  /** The fit-width factor (capped at 1) for the current container width. */
+  getFitScale(): number;
+  /** Called when the fit-width factor changes; returns an unsubscribe. */
+  onFitScaleChange(cb: (scale: number) => void): () => void;
+  /**
+   * Whether a Fit that shrinks the page also hides the rulers (default
+   * true). A phone sets it; a desktop host clears it so rulers always show.
+   */
+  setFitHidesRulers(hide: boolean): void;
   /** Get the block type at the cursor position */
   getBlockType(): { type: BlockType; headingLevel?: HeadingLevel; listKind?: 'ordered' | 'unordered'; listLevel?: number };
   /**
@@ -1501,9 +1530,17 @@ export function initialize(
   let spellEnabled = true;
   // Debounce handle for re-checking after edits / cursor moves.
   let spellTimer: ReturnType<typeof setTimeout> | null = null;
+  // Effective render scale (screen px per document px), recomputed by every
+  // paint from the user's zoom and the fit-width factor. View-local: zoom is
+  // how one viewer looks at the document, never part of it.
   let scaleFactor = 1;
+  let userZoom: DocZoom = 'fit';
+  let fitScale = 1;
+  let fitHidesRulers = true;
+  const fitScaleListeners = new Set<(scale: number) => void>();
   let lastCanvasHeight = 0;
   let lastLogicalCanvasWidth = 0;
+  let lastRulerSize = RULER_SIZE;
 
   // Position of the currently selected image. When set, the text caret
   // is suppressed and the image selection overlay (Milestone 2) renders
@@ -1897,6 +1934,13 @@ export function initialize(
     return cursor.getPixelPosition(paginatedLayout, layout, measurer, logicalWidth);
   };
 
+  /** The canvas widths at the current scale, read the way paint() reads them. */
+  const measureCanvasWidths = () => {
+    const vw = (container.parentElement ?? container).getBoundingClientRect().width;
+    const pw = paginatedLayout.pages[0]?.width ?? 0;
+    return computeCanvasWidths(vw, pw, scaleFactor);
+  };
+
   // Paint helper — repaints using cached layout (no recomputation)
   const paint = () => {
     // Read width from the parent element whose size is determined by CSS
@@ -1911,21 +1955,34 @@ export function initialize(
     const pageWidth = paginatedLayout.pages[0]?.width ?? 0;
     const totalHeight = getTotalHeight(paginatedLayout);
 
-    // Compute scale factor for mobile zoom-to-fit
-    scaleFactor = computeScaleFactor(viewportWidth, pageWidth);
+    // Render scale: the user's absolute zoom, or at Fit the fit-width
+    // factor (capped at 1). The fit factor is reported to the host at every
+    // zoom so a Fit menu entry can show what it would be.
+    const nextFitScale = computeScaleFactor(viewportWidth, pageWidth);
+    if (nextFitScale !== fitScale) {
+      fitScale = nextFitScale;
+      for (const cb of [...fitScaleListeners]) cb(fitScale);
+    }
+    scaleFactor = resolveRenderScale(userZoom, fitScale);
 
-    // When scaled, canvas width = viewport width (page fits inside via ctx.scale).
-    // When not scaled, canvas width >= page width (for centering with scroll).
-    const canvasWidth = scaleFactor < 1 ? viewportWidth : Math.max(viewportWidth, pageWidth);
+    // The canvas fills the viewport and grows past it when the scaled page
+    // is wider (the container then scrolls horizontally). The page itself
+    // is centred in the logical width, so it stays centred whenever it fits.
+    const { physical: canvasWidth, logical: logicalCanvasWidth } =
+      computeCanvasWidths(viewportWidth, pageWidth, scaleFactor);
+    lastLogicalCanvasWidth = logicalCanvasWidth;
 
-    // When scaled, hide rulers and use full container height for canvas
-    const rulerSize = scaleFactor < 1 ? 0 : RULER_SIZE;
-    if (scaleFactor < 1) {
-      ruler.hide();
-      canvas.style.top = '0';
-    } else {
+    // Rulers scale with the page; only a host-requested Fit that shrinks the
+    // page (a phone) hides them and gives the canvas the full height.
+    const showRulers = rulersVisible(userZoom, scaleFactor, fitHidesRulers);
+    const rulerSize = showRulers ? RULER_SIZE : 0;
+    lastRulerSize = rulerSize;
+    if (showRulers) {
       ruler.show();
       canvas.style.top = `${RULER_SIZE}px`;
+    } else {
+      ruler.hide();
+      canvas.style.top = '0';
     }
 
     const canvasHeight = height - rulerSize;
@@ -1933,10 +1990,6 @@ export function initialize(
     docCanvas.resize(canvasWidth, canvasHeight);
     spacer.style.height = `${totalHeight * scaleFactor}px`;
     spacer.style.marginTop = `${-height - rulerSize}px`;
-
-    // Logical canvas width in unscaled document coordinates
-    const logicalCanvasWidth = scaleFactor < 1 ? canvasWidth / scaleFactor : canvasWidth;
-    lastLogicalCanvasWidth = logicalCanvasWidth;
 
     // Hide cursor when in cell-range selection mode. In header/footer edit
     // context the caret lives in the header/footer layout (including table
@@ -1978,6 +2031,18 @@ export function initialize(
       } else if (cursorTop < viewportTop + scrollMargin) {
         container.scrollTop = Math.max(0, cursorTop - scrollMargin);
       }
+
+      // A page zoomed wider than the viewport scrolls sideways too: keep
+      // the caret in view as typing carries it past either edge.
+      if (canvasWidth > viewportWidth) {
+        const viewportLeft = container.scrollLeft;
+        const cursorX = cursorPixel.x * scaleFactor;
+        if (cursorX > viewportLeft + viewportWidth - scrollMargin) {
+          container.scrollLeft = cursorX - viewportWidth + scrollMargin;
+        } else if (cursorX < viewportLeft + scrollMargin) {
+          container.scrollLeft = Math.max(0, cursorX - scrollMargin);
+        }
+      }
     }
 
     const scrollY = container.scrollTop / scaleFactor;
@@ -2008,10 +2073,13 @@ export function initialize(
     const isBlockVisible = (blockId: string): boolean => isRangeVisible(blockId, blockId);
 
     // Keep the hidden textarea at the cursor's screen position so the
-    // browser doesn't scroll the container to bring it into view.
+    // browser doesn't scroll the container to bring it into view (and so
+    // the IME candidate window opens at the caret). The canvas scrolls
+    // horizontally with the content, hence the `scrollLeft`.
     if (cursorPixel) {
       const containerRect = container.getBoundingClientRect();
-      const screenX = containerRect.left + cursorPixel.x * scaleFactor;
+      const screenX =
+        containerRect.left + cursorPixel.x * scaleFactor - container.scrollLeft;
       const screenY = containerRect.top + (cursorPixel.y - scrollY) * scaleFactor;
       textEditor?.updateTextareaPosition(screenX, screenY);
     }
@@ -2323,21 +2391,22 @@ export function initialize(
     );
 
     // Draw drag guideline if active. Guideline coords are in unscaled
-    // document space, but this draws after `docCanvas.render()` has
-    // already restored the canvas context to identity. Convert to canvas
-    // pixels manually so the line stays under the cursor regardless of
-    // scroll or zoom; otherwise vertical scroll on page 2+ pushes the
-    // horizontal (row) guideline off-screen — only the column guideline
-    // ever appeared because horizontal scroll happens to be zero.
+    // document space (logical canvas x, document y) — both the table
+    // border drag and the ruler report them so — but this draws after
+    // `docCanvas.render()` has already restored the canvas context to
+    // identity. Convert to canvas pixels manually so the line stays under
+    // the cursor regardless of scroll or zoom; otherwise vertical scroll on
+    // page 2+ pushes the horizontal (row) guideline off-screen. Only y
+    // takes the scroll: the canvas is sticky vertically but scrolls
+    // horizontally with the content, so canvas x is document x × scale.
     if (dragGuideline) {
       const ctx = docCanvas.getContext();
-      const scrollX = container.scrollLeft / scaleFactor;
       ctx.save();
       ctx.setLineDash([4, 4]);
       ctx.strokeStyle = Theme.objectSelectionColor;
       ctx.lineWidth = 1;
       if (dragGuideline.x != null) {
-        const x = (dragGuideline.x - scrollX) * scaleFactor;
+        const x = dragGuideline.x * scaleFactor;
         ctx.beginPath();
         ctx.moveTo(x, 0);
         ctx.lineTo(x, canvasHeight);
@@ -2380,7 +2449,7 @@ export function initialize(
       if (pageInfo) cursorPageIndex = pageInfo.pageIndex;
     }
 
-    if (scaleFactor >= 1) {
+    if (showRulers) {
       ruler.render(
         paginatedLayout,
         scrollY,
@@ -2388,6 +2457,8 @@ export function initialize(
         canvasHeight,
         cursorBlock?.style ?? null,
         cursorPageIndex,
+        scaleFactor,
+        container.scrollLeft,
       );
     }
   };
@@ -2602,16 +2673,16 @@ export function initialize(
     if (cursorLinkChangeCallback && textEditorRef) {
       const linkInfo = textEditorRef.getLinkAtCursorPosition();
       if (linkInfo) {
-        const canvasRect = canvas.getBoundingClientRect();
-        const scrollY = container.scrollTop;
+        // The rect is in document coordinates; the popover needs client px
+        // at the current zoom.
         cursorLinkChangeCallback({
           href: linkInfo.href,
-          rect: {
-            x: canvasRect.left + linkInfo.rect.x,
-            y: canvasRect.top + (linkInfo.rect.y - scrollY),
-            width: linkInfo.rect.width,
-            height: linkInfo.rect.height,
-          },
+          rect: docRectToScreen(
+            linkInfo.rect,
+            canvas.getBoundingClientRect(),
+            container.scrollTop,
+            scaleFactor,
+          ),
         });
       } else {
         cursorLinkChangeCallback(undefined);
@@ -2667,14 +2738,11 @@ export function initialize(
     () => layout,
     () => paginatedLayout,
     () => measurer,
-    () => {
-      const vw = (container.parentElement ?? container).getBoundingClientRect().width;
-      const pw = paginatedLayout.pages[0]?.width ?? 0;
-      // When scaled, canvas width = viewport width (not max with page width),
-      // matching the canvasWidth used in paint() for consistent page centering.
-      const physical = scaleFactor < 1 ? vw : Math.max(vw, pw);
-      return scaleFactor < 1 ? physical / scaleFactor : physical;
-    },
+    // Same logical width paint() lays the page out in, for consistent page
+    // centering in hit tests.
+    () => measureCanvasWidths().logical,
+    // The effective render scale. The slides text-box editor passes its own
+    // host scale here; both mean "screen px per document px".
     () => scaleFactor,
     () => canvas.getBoundingClientRect().top - container.getBoundingClientRect().top,
     renderWithScroll,
@@ -3650,6 +3718,53 @@ export function initialize(
       };
     },
     getPeerCursorPixels: () => lastPeerPixels,
+    setZoom: (zoom: DocZoom, anchor?: { clientX: number; clientY: number }) => {
+      if (zoom !== 'fit' && !(Number.isFinite(zoom) && zoom > 0)) return;
+      if (zoom === userZoom) return;
+      // The anchor in container px: the given client point, or the centre
+      // of what is on screen (menu and keyboard zooms).
+      const containerRect = container.getBoundingClientRect();
+      const viewportWidth = (container.parentElement ?? container)
+        .getBoundingClientRect().width;
+      const point = anchor
+        ? { x: anchor.clientX - containerRect.left, y: anchor.clientY - containerRect.top }
+        : { x: viewportWidth / 2, y: lastRulerSize + lastCanvasHeight / 2 };
+      const before = {
+        scale: scaleFactor,
+        scrollLeft: container.scrollLeft,
+        scrollTop: container.scrollTop,
+        pageX: getPageXOffset(paginatedLayout, lastLogicalCanvasWidth),
+        canvasTop: lastRulerSize,
+      };
+      userZoom = zoom;
+      // Paint once at the new scale so the spacer and canvas give the
+      // container its new scroll range, then scroll and paint again.
+      paint();
+      const next = anchoredZoomScroll(before, {
+        scale: scaleFactor,
+        pageX: getPageXOffset(paginatedLayout, lastLogicalCanvasWidth),
+        canvasTop: lastRulerSize,
+      }, point);
+      container.scrollLeft = next.scrollLeft;
+      container.scrollTop = next.scrollTop;
+      // The link popover is anchored in screen px that just moved.
+      cursorLinkChangeCallback?.(undefined);
+      paint();
+    },
+    getZoom: () => userZoom,
+    getScaleFactor: () => scaleFactor,
+    getFitScale: () => fitScale,
+    onFitScaleChange: (cb: (scale: number) => void) => {
+      fitScaleListeners.add(cb);
+      return () => {
+        fitScaleListeners.delete(cb);
+      };
+    },
+    setFitHidesRulers: (hide: boolean) => {
+      if (hide === fitHidesRulers) return;
+      fitHidesRulers = hide;
+      paint();
+    },
     getBlockType() {
       const block = doc.findBlock(cursor.position.blockId);
       if (!block) {
@@ -4018,23 +4133,19 @@ export function initialize(
       };
     },
     getCursorScreenRect: () => {
-      const vw = (container.parentElement ?? container).getBoundingClientRect().width;
-      const pw = paginatedLayout.pages[0]?.width ?? 0;
-      const physicalWidth = scaleFactor < 1 ? vw : Math.max(vw, pw);
-      const logicalWidth = scaleFactor < 1 ? physicalWidth / scaleFactor : physicalWidth;
       // Header/footer aware: the caret can live in either region, and the
       // body resolver answers undefined there. Callers (the link popover)
       // treat undefined as "no anchor" and give up silently, which is how
       // "Add link" / ⌘K came to be dead in a header or footer.
-      const cursorPixel = resolveActiveCursorPixel(logicalWidth);
+      const cursorPixel = resolveActiveCursorPixel(measureCanvasWidths().logical);
       if (!cursorPixel) return undefined;
-      const canvasRect = canvas.getBoundingClientRect();
-      const sy = container.scrollTop / scaleFactor;
-      return {
-        x: canvasRect.left + cursorPixel.x * scaleFactor,
-        y: canvasRect.top + (cursorPixel.y - sy) * scaleFactor,
-        height: cursorPixel.height * scaleFactor,
-      };
+      const { x, y, height } = docRectToScreen(
+        { ...cursorPixel, width: 0 },
+        canvas.getBoundingClientRect(),
+        container.scrollTop,
+        scaleFactor,
+      );
+      return { x, y, height };
     },
     requestLink: () => {
       textEditor?.onLinkRequest?.();
@@ -4059,11 +4170,7 @@ export function initialize(
       // Scroll active match into view
       if (activeIndex >= 0 && activeIndex < matches.length) {
         const match = matches[activeIndex];
-        const measureEl = container.parentElement ?? container;
-        const viewportWidth = measureEl.getBoundingClientRect().width;
-        const pageWidth = paginatedLayout.pages[0]?.width ?? 0;
-        const cw = Math.max(viewportWidth, pageWidth);
-        const logicalCw = scaleFactor < 1 ? cw / scaleFactor : cw;
+        const logicalCw = measureCanvasWidths().logical;
         const rects = computeSelectionRects(
           { anchor: { blockId: match.blockId, offset: match.startOffset }, focus: { blockId: match.blockId, offset: match.endOffset } },
           paginatedLayout,
@@ -4075,14 +4182,27 @@ export function initialize(
           const matchTop = rects[0].y * scaleFactor;
           const matchBottom = (rects[rects.length - 1].y + rects[rects.length - 1].height) * scaleFactor;
           const viewportTop = container.scrollTop;
-          const rulerSize = scaleFactor < 1 ? 0 : RULER_SIZE;
-          const viewportHeight = container.getBoundingClientRect().height - rulerSize;
+          // The canvas height paint() just measured, rulers excluded.
+          const viewportHeight = lastCanvasHeight;
           const scrollMargin = 60;
 
           if (matchBottom > viewportTop + viewportHeight - scrollMargin) {
             container.scrollTop = matchTop - viewportHeight / 3;
           } else if (matchTop < viewportTop + scrollMargin) {
             container.scrollTop = Math.max(0, matchTop - viewportHeight / 3);
+          }
+
+          // Zoomed wider than the viewport: bring the match in sideways too.
+          const viewportWidth = (container.parentElement ?? container)
+            .getBoundingClientRect().width;
+          const matchLeft = rects[0].x * scaleFactor;
+          const matchRight = matchLeft + rects[0].width * scaleFactor;
+          const viewportLeft = container.scrollLeft;
+          if (
+            matchRight > viewportLeft + viewportWidth ||
+            matchLeft < viewportLeft
+          ) {
+            container.scrollLeft = Math.max(0, matchLeft - viewportWidth / 3);
           }
         }
       }

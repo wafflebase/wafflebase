@@ -6,12 +6,13 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 726
+Total archived tasks: 728
 
-## 2026/12 (26 tasks)
+## 2026/12 (28 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| document zoom (2026-12-11) | [20261211-document-zoom-todo.md](./2026/12/20261211-document-zoom-todo.md) | [20261211-document-zoom-lessons.md](./2026/12/20261211-document-zoom-lessons.md) |
 | analytics tabs (2026-12-10) | [20261210-analytics-tabs-todo.md](./2026/12/20261210-analytics-tabs-todo.md) | [20261210-analytics-tabs-lessons.md](./2026/12/20261210-analytics-tabs-lessons.md) |
 | docs chat ios (2026-12-10) | [20261210-docs-chat-ios-todo.md](./2026/12/20261210-docs-chat-ios-todo.md) | [20261210-docs-chat-ios-lessons.md](./2026/12/20261210-docs-chat-ios-lessons.md) |
 | duo tablet breakpoint (2026-12-10) | [20261210-duo-tablet-breakpoint-todo.md](./2026/12/20261210-duo-tablet-breakpoint-todo.md) | [20261210-duo-tablet-breakpoint-lessons.md](./2026/12/20261210-duo-tablet-breakpoint-lessons.md) |

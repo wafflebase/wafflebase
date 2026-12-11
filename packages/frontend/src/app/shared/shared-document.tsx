@@ -63,6 +63,8 @@ import { Button } from "@/components/ui/button";
 import { Download } from "lucide-react";
 import { DocsFormattingToolbar } from "@/app/docs/docs-formatting-toolbar";
 import { shareTokenImageUploader } from "@/app/docs/image-insert";
+import { DOCS_FIT_LABEL, useDocsZoomController } from "@/app/docs/docs-zoom";
+import { ZoomControl } from "@/app/shared/zoom";
 import { setImageUrlResolver as setDocsImageUrlResolver } from "@wafflebase/docs";
 import type { SlidesEditor, Theme } from "@wafflebase/slides";
 import { setImageUrlResolver as setSlidesImageUrlResolver } from "@wafflebase/slides";
@@ -70,11 +72,12 @@ import { setImageUrlResolver as setNotesImageUrlResolver } from "@wafflebase/not
 import { setImageUrlResolver as setSheetsImageUrlResolver } from "@/app/spreadsheet/image-cache";
 import { appendShareTokenToImageUrl } from "@/api/share-image-url";
 import type { YorkieSlidesStore } from "@/app/slides/yorkie-slides-store";
+import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
+import { usePersistedZoom } from "@/app/shared/zoom/zoom-persistence";
 import {
-  createZoomController,
-  FIT_ZOOM,
-  type ZoomController,
-} from "@/app/slides/zoom-controller";
+  createSlidesZoomController,
+  deviceSlidesZoomRange,
+} from "@/app/slides/slides-zoom";
 import {
   SlidesMemoryContext,
   useSlidesMemory,
@@ -209,8 +212,11 @@ const MotionPanel = lazyWithRetry(() =>
 
 function SharedDocumentLayout({
   resolved,
+  token,
 }: {
   resolved: ResolvedShareLink;
+  /** Keys this viewer's remembered zoom; a share link has no document id. */
+  token?: string;
 }) {
   const readOnly = resolved.role === "viewer";
   const { doc } = useDocument<SpreadsheetDocument, UserPresenceType>();
@@ -342,6 +348,7 @@ function SharedDocumentLayout({
                 peerJumpTarget={peerJumpTarget}
                 undoJumpTarget={undoJumpTarget}
                 onUndoJump={handleUndoJump}
+                zoomId={token}
               />
             )}
           </Suspense>
@@ -384,6 +391,8 @@ function SharedDocsLayout({
   const readOnly = resolved.role === "viewer";
   const [editor, setEditor] = useState<EditorAPI | null>(null);
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(false);
+  // A share-link visitor's zoom is remembered under the token.
+  const zoom = useDocsZoomController(token);
 
   // An anonymous visitor has no session, so the default (owner) uploader's
   // `POST /images` is a 401 — and `fetchWithAuth` reads that 401 as an expired
@@ -403,6 +412,8 @@ function SharedDocsLayout({
           <SharedHeaderStatus readOnly={readOnly} />
         </div>
         <div className="flex items-center gap-2">
+          {/* A viewer has no formatting toolbar to carry the dropdown. */}
+          {readOnly && <ZoomControl controller={zoom} fitLabel={DOCS_FIT_LABEL} />}
           <button
             type="button"
             className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-sm hover:bg-muted ${
@@ -419,11 +430,12 @@ function SharedDocsLayout({
       </header>
       <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
         {!readOnly && (
-          <DocsFormattingToolbar editor={editor} uploadImage={uploadImage} />
+          <DocsFormattingToolbar editor={editor} uploadImage={uploadImage} zoom={zoom} />
         )}
         <DocsView
           onEditorReady={setEditor}
           readOnly={readOnly}
+          zoom={zoom}
           commentsPanelOpen={commentsPanelOpen}
           onCommentsPanelOpenChange={setCommentsPanelOpen}
           uploadImage={uploadImage}
@@ -473,7 +485,13 @@ function SharedBoardLayout({ resolved }: { resolved: ResolvedShareLink }) {
   );
 }
 
-function SharedSlidesLayout({ resolved }: { resolved: ResolvedShareLink }) {
+function SharedSlidesLayout({
+  resolved,
+  token,
+}: {
+  resolved: ResolvedShareLink;
+  token?: string;
+}) {
   // The share-link role decides whether the visitor gets the editing
   // toolbar + an interactive canvas, or a viewer-only mount with every
   // pointer/keyboard handler suppressed. Interaction gating lives in
@@ -497,9 +515,17 @@ function SharedSlidesLayout({ resolved }: { resolved: ResolvedShareLink }) {
   return (
     <SlidesMemoryContext.Provider value={viewMemory}>
       {isMobile ? (
-        <SharedMobileSlidesLayout resolved={resolved} readOnly={readOnly} />
+        <SharedMobileSlidesLayout
+          resolved={resolved}
+          readOnly={readOnly}
+          token={token}
+        />
       ) : (
-        <SharedDesktopSlidesLayout resolved={resolved} readOnly={readOnly} />
+        <SharedDesktopSlidesLayout
+          resolved={resolved}
+          readOnly={readOnly}
+          token={token}
+        />
       )}
     </SlidesMemoryContext.Provider>
   );
@@ -508,9 +534,11 @@ function SharedSlidesLayout({ resolved }: { resolved: ResolvedShareLink }) {
 function SharedDesktopSlidesLayout({
   resolved,
   readOnly,
+  token,
 }: {
   resolved: ResolvedShareLink;
   readOnly: boolean;
+  token?: string;
 }) {
   const [editor, setEditor] = useState<SlidesEditor | null>(null);
   const [store, setStore] = useState<YorkieSlidesStore | null>(null);
@@ -522,10 +550,15 @@ function SharedDesktopSlidesLayout({
   const [rightPanel, setRightPanel] = useState<RightPanel>(null);
   // Session-scoped zoom controller shared between SlidesView (drives
   // refitCanvas) and SlidesToolbar (renders the dropdown). useRef keeps
-  // identity stable across the layout's lifetime.
+  // identity stable across the layout's lifetime. Remembered under the
+  // share token: a link visitor has no document id of their own.
   const zoomControllerRef = useRef<ZoomController>(
-    createZoomController(FIT_ZOOM),
+    createSlidesZoomController(undefined, deviceSlidesZoomRange(false)),
   );
+  usePersistedZoom(zoomControllerRef.current, {
+    docType: "slides",
+    docId: token,
+  });
 
   useEffect(() => {
     if (!store) return;
@@ -643,9 +676,11 @@ const MOBILE_PANEL_META = {
 function SharedMobileSlidesLayout({
   resolved,
   readOnly,
+  token,
 }: {
   resolved: ResolvedShareLink;
   readOnly: boolean;
+  token?: string;
 }) {
   const [editor, setEditor] = useState<SlidesEditor | null>(null);
   const [store, setStore] = useState<YorkieSlidesStore | null>(null);
@@ -655,6 +690,15 @@ function SharedMobileSlidesLayout({
   type RightPanel = "theme" | "format" | "motion" | null;
   const [rightPanel, setRightPanel] = useState<RightPanel>(null);
   const panelMeta = rightPanel ? MOBILE_PANEL_META[rightPanel] : null;
+  // The phone canvas's zoom (pinch, double-tap, Fit chip, the ⋮ menu for
+  // an editor), remembered under the share token.
+  const zoomControllerRef = useRef<ZoomController>(
+    createSlidesZoomController(undefined, deviceSlidesZoomRange(true)),
+  );
+  usePersistedZoom(zoomControllerRef.current, {
+    docType: "slides",
+    docId: token,
+  });
 
   useEffect(() => {
     if (!store) return;
@@ -703,12 +747,14 @@ function SharedMobileSlidesLayout({
                 setRightPanel((p) => (p === "motion" ? null : "motion"))
               }
               motionPanelOpen={rightPanel === "motion"}
+              zoomController={zoomControllerRef.current}
             />
           )}
           <MobileSlidesView
             mode={readOnly ? "view" : "edit"}
             onEditorReady={setEditor}
             onStoreReady={setStore}
+            zoomController={zoomControllerRef.current}
           />
         </Suspense>
       </div>
@@ -1090,7 +1136,7 @@ function SharedDocumentBody({
           initialPresence={presence}
           enableDevtools={import.meta.env.DEV}
         >
-          <SharedSlidesLayout resolved={resolved} />
+          <SharedSlidesLayout resolved={resolved} token={token} />
         </CollabDocumentProvider>
       ) : resolved.type === "note" ? (
         <CollabDocumentProvider<Partial<YorkieNotesRoot>>
@@ -1127,7 +1173,7 @@ function SharedDocumentBody({
           initialPresence={presence}
           enableDevtools={import.meta.env.DEV}
         >
-          <SharedDocumentLayout resolved={resolved} />
+          <SharedDocumentLayout resolved={resolved} token={token} />
         </CollabDocumentProvider>
       )}
     </YorkieProvider>

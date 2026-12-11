@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Frame } from "@wafflebase/slides";
 import { DEFAULT_VIEWPORT } from "@wafflebase/board";
-import { FIT_ZOOM } from "../slides/zoom-controller";
+import { FIT_ZOOM } from "@/app/shared/zoom/zoom-controller";
+import { ZOOM_LADDER, ZOOM_RANGES } from "@/app/shared/zoom/zoom-ladder";
 import {
   selectionFitViewport,
-  stepZoomPreset,
   BOARD_MAX_ZOOM,
   BOARD_MIN_ZOOM,
   applyZoomValue,
@@ -17,6 +17,14 @@ const host = { w: 800, h: 600 };
 const frames: Frame[] = [{ x: 0, y: 0, w: 400, h: 300, rotation: 0 }];
 
 describe("createBoardZoomController", () => {
+  it("uses the shared board range and the whole ladder as presets", () => {
+    const c = createBoardZoomController();
+    expect(c.range).toEqual(ZOOM_RANGES.board);
+    expect(c.presets).toEqual([...ZOOM_LADDER]);
+    expect(c.supportsFit).toBe(true);
+    expect(c.resetTo).toBe(FIT_ZOOM);
+  });
+
   it("clamps to the board range, not the slides range", () => {
     const c = createBoardZoomController();
     c.set(0.15);
@@ -237,18 +245,84 @@ describe("createBoardZoomBinding", () => {
   });
 });
 
-describe("stepZoomPreset", () => {
-  it("steps to the next preset strictly past the current zoom", () => {
-    expect(stepZoomPreset(1, 1)).toBe(2);
-    expect(stepZoomPreset(1, -1)).toBe(0.5);
-    expect(stepZoomPreset(1.37, 1)).toBe(2);
-    expect(stepZoomPreset(1.37, -1)).toBe(1);
+
+describe("createBoardZoomBinding — the full controller", () => {
+  function harness(initialZoom = FIT_ZOOM) {
+    const controller = createBoardZoomController(initialZoom);
+    let viewport: Viewport = { panX: 0, panY: 0, zoom: 1 };
+    const commits: Viewport[] = [];
+    const binding = createBoardZoomBinding(controller, {
+      getViewport: () => viewport,
+      getHost: () => host,
+      getFrames: () => frames,
+      commit: (next) => {
+        viewport = next;
+        commits.push(next);
+      },
+    });
+    return {
+      binding,
+      controller,
+      commits,
+      get viewport() {
+        return viewport;
+      },
+      panAway: () => {
+        viewport = { ...viewport, panX: viewport.panX - 5000 };
+      },
+    };
+  }
+
+  // Shared-ladder steps replace the board's own preset list: 100% now
+  // steps to 125% / 90% rather than 200% / 50%.
+  it("zoomIn / zoomOut step the shared ladder about the host centre", () => {
+    const h = harness(1);
+    h.binding.controller.zoomIn("shortcut");
+    expect(h.viewport.zoom).toBe(1.25);
+    expect(h.controller.getSource()).toBe("shortcut");
+    h.binding.controller.zoomOut("shortcut");
+    h.binding.controller.zoomOut("shortcut");
+    expect(h.viewport.zoom).toBe(0.9);
+    expect(h.commits).toHaveLength(3);
   });
 
-  it("clamps at the ends of the range", () => {
-    expect(stepZoomPreset(8, 1)).toBe(8);
-    expect(stepZoomPreset(0.1, -1)).toBe(0.1);
+  it("steps from the fitted scale while at Fit", () => {
+    const h = harness();
+    h.binding.fit(); // frames 400×300 in 800×600: zoom 1 (MAX_FIT_ZOOM)
+    const fitted = h.viewport.zoom;
+    expect(h.controller.getFitScale()).toBeCloseTo(fitted);
+    h.binding.controller.zoomOut();
+    expect(h.viewport.zoom).toBeLessThan(fitted);
   });
+
+  it("reset() returns to Fit and re-frames, even when already at Fit", () => {
+    const h = harness(2);
+    h.binding.controller.reset("shortcut");
+    expect(h.controller.get()).toBe(FIT_ZOOM);
+    expectFramed(h.viewport);
+    h.panAway();
+    h.binding.controller.reset("shortcut");
+    expect(h.commits).toHaveLength(2);
+    expectFramed(h.viewport);
+  });
+
+  it("markFitted records the open-time fit's scale", () => {
+    const h = harness();
+    h.binding.markFitted({ panX: 0, panY: 0, zoom: 0.4 });
+    expect(h.controller.getFitScale()).toBe(0.4);
+  });
+
+  it("reportViewportZoom carries the gesture's source", () => {
+    const h = harness(1);
+    h.binding.reportViewportZoom(1.5, "wheel");
+    expect(h.controller.getSource()).toBe("wheel");
+    expect(h.commits).toHaveLength(0);
+  });
+
+  function expectFramed(vp: Viewport) {
+    expect(200 * vp.zoom + vp.panX).toBeCloseTo(host.w / 2);
+    expect(150 * vp.zoom + vp.panY).toBeCloseTo(host.h / 2);
+  }
 });
 
 describe("selectionFitViewport", () => {

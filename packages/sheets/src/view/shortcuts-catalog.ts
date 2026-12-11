@@ -24,6 +24,7 @@ export type ShortcutCategory =
   | 'Find'
   | 'Comments'
   | 'History'
+  | 'View'
   | 'Help';
 
 export interface ShortcutEntry {
@@ -78,6 +79,12 @@ export const SHORTCUTS: ReadonlyArray<ShortcutEntry> = [
   // History ------------------------------------------------------------
   { category: 'History', keys: ['Mod+Z'],                description: 'Undo' },
   { category: 'History', keys: ['Mod+Shift+Z', 'Mod+Y'], description: 'Redo' },
+
+  // View ---------------------------------------------------------------
+  // Bound by the frontend zoom kit (`useZoomShortcuts`), not worksheet.ts.
+  { category: 'View', keys: ['Mod+='],                  description: 'Zoom in' },
+  { category: 'View', keys: ['Mod+-'],                  description: 'Zoom out' },
+  { category: 'View', keys: ['Mod+0'],                  description: 'Reset zoom to 100%' },
 
   // Help ---------------------------------------------------------------
   { category: 'Help', keys: ['Mod+/'],                   description: 'Show keyboard shortcuts' },

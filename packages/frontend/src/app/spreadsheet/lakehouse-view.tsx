@@ -10,6 +10,8 @@ import { fetchLakehouseHistory, readLakehouseSource } from '@/api/lakehouse';
 import { Loader } from '@/components/loader';
 import { useTheme } from '@/components/theme-provider';
 import { useMobileSheetGestures } from '@/hooks/use-mobile-sheet-gestures';
+import { ZoomToast } from '@/app/shared/zoom';
+import { bindSheetZoom, useSheetZoom } from './sheet-zoom';
 import type { SpreadsheetDocument } from '@/types/worksheet';
 import type { UserPresence } from '@/types/users';
 import {
@@ -68,7 +70,15 @@ export function LakehouseView({ tabId, readOnly = false }: LakehouseViewProps) {
 
   // A tab switch must never inherit the previous tab's ephemeral result grid.
   const store = useMemo(() => createTabStore(tabId), [tabId]);
-  useMobileSheetGestures({ containerRef, sheetRef });
+  // Zooms like a sheet tab. A read result is not a document of its own, so
+  // the level is not remembered.
+  const zoomController = useSheetZoom({
+    surfaceRef: containerRef,
+    sheetRef,
+    docId: null,
+    enabled: didMount && !loading && !error,
+  });
+  useMobileSheetGestures({ containerRef, sheetRef, zoomController });
 
   const tab = root?.tabs[tabId];
   const sourceId = tab?.lakehouseSourceId;
@@ -106,6 +116,7 @@ export function LakehouseView({ tabId, readOnly = false }: LakehouseViewProps) {
     const generation = ++sheetGenerationRef.current;
     let cancelled = false;
     let sheet: Spreadsheet | undefined;
+    let unbindZoom: (() => void) | undefined;
     setCanvasError(null);
 
     void initialize(container, {
@@ -120,6 +131,7 @@ export function LakehouseView({ tabId, readOnly = false }: LakehouseViewProps) {
         }
         sheet = nextSheet;
         sheetRef.current = nextSheet;
+        unbindZoom = bindSheetZoom(nextSheet, zoomController);
         await nextSheet.reloadDimensions();
         if (
           cancelled ||
@@ -149,10 +161,11 @@ export function LakehouseView({ tabId, readOnly = false }: LakehouseViewProps) {
       if (sheetGenerationRef.current === generation) {
         sheetGenerationRef.current += 1;
       }
+      unbindZoom?.();
       if (sheetRef.current === sheet) sheetRef.current = undefined;
       sheet?.cleanup();
     };
-  }, [didMount, error, loading, store, theme]);
+  }, [didMount, error, loading, store, theme, zoomController]);
 
   useEffect(() => {
     const sequence = ++historySequenceRef.current;
@@ -399,11 +412,17 @@ export function LakehouseView({ tabId, readOnly = false }: LakehouseViewProps) {
         </div>
       ) : null}
 
-      <div
-        ref={containerRef}
-        className="min-h-0 w-full flex-1"
-        style={{ touchAction: 'manipulation' }}
-      />
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={containerRef}
+          data-zoom-surface=""
+          className="min-h-0 w-full flex-1"
+          // One finger scrolls natively; a pinch is the grid's
+          // (`useSheetZoom`), never the page's.
+          style={{ touchAction: 'pan-x pan-y' }}
+        />
+        <ZoomToast controller={zoomController} />
+      </div>
     </div>
   );
 }

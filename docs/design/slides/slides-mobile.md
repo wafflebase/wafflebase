@@ -84,8 +84,9 @@ programmatic surface (`enterTextEditing`, `setSelection`,
   long-press to add to selection if it falls out cleanly from the spike;
   otherwise single-only.
 - Adjustment diamonds for parametric shapes. Hidden on mobile.
-- Pinch-to-zoom of the slide canvas. Canvas already fits viewport width;
-  deeper inspection deferred.
+- ~~Pinch-to-zoom of the slide canvas.~~ Shipped by
+  [document-zoom.md](../document-zoom.md): pinch and pan in view and edit
+  mode, double-tap Fit / 200%, and a Zoom entry in the overflow menu.
 - Tablet-specific layout (≥ 640px). Tablets still get the desktop
   editor.
 - Speaker-notes panel on mobile. Notes are not surfaced; reuse on mobile

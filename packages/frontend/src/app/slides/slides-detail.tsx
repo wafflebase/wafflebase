@@ -60,11 +60,12 @@ import {
   useRestoreRemount,
   useSlidesMemory,
 } from "./slides-view-memory";
+import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
+import { usePersistedZoom } from "@/app/shared/zoom/zoom-persistence";
 import {
-  createZoomController,
-  FIT_ZOOM,
-  type ZoomController,
-} from "./zoom-controller";
+  createSlidesZoomController,
+  deviceSlidesZoomRange,
+} from "./slides-zoom";
 import { CollabDocumentProvider } from "@/components/collab-document-provider";
 import { setPageTitle } from "@/lib/page-title";
 import {
@@ -261,10 +262,16 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
   // Session-scoped zoom controller shared between SlidesView (drives
   // refitCanvas) and SlidesToolbar (renders the dropdown). useRef
   // keeps identity stable so the SlidesView mount effect's captured
-  // controller stays valid across the lifetime of this layout.
+  // controller stays valid across the lifetime of this layout. On a
+  // tablet its ceiling is the touch canvas budget (`slidesZoomRange`).
   const zoomControllerRef = useRef<ZoomController>(
-    createZoomController(FIT_ZOOM),
+    createSlidesZoomController(undefined, deviceSlidesZoomRange(false)),
   );
+  // This viewer's last zoom for this deck on this kind of device.
+  usePersistedZoom(zoomControllerRef.current, {
+    docType: "slides",
+    docId: documentId,
+  });
   // Track the active theme id so the panel highlights the right swatch
   // and re-renders on remote theme changes. Subscribed to `store.onChange`
   // below — local applies notify after the batch commits, remote applies
@@ -569,6 +576,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
                 onStartPresentation={handleStartPresentation}
                 documentId={documentId}
                 zoomController={zoomControllerRef.current}
+                presenting={presentingFrom !== null}
                 uploadImage={uploadFn}
                 layoutEditTarget={layoutEditTarget}
                 onLayoutEditTargetChange={setLayoutEditTarget}
@@ -718,6 +726,16 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
   );
   const panelMeta =
     rightPanel && rightPanel !== "chat" ? MOBILE_PANEL_META[rightPanel] : null;
+  // The phone canvas's zoom, shared by `MobileSlidesView` (pinch,
+  // double-tap, Fit chip) and the toolbar's ⋮ menu, and remembered per
+  // viewer and deck like the desktop one.
+  const zoomControllerRef = useRef<ZoomController>(
+    createSlidesZoomController(undefined, deviceSlidesZoomRange(true)),
+  );
+  usePersistedZoom(zoomControllerRef.current, {
+    docType: "slides",
+    docId: documentId,
+  });
   // Mirror the active theme so the Format sheet's theme-bound pickers
   // (shape fill, text color, font family) get a non-null Theme to
   // resolve against. Without this they are gated behind a `!theme`
@@ -907,12 +925,15 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
               setRightPanel((p) => (p === "background" ? null : "background"))
             }
             backgroundPanelOpen={rightPanel === "background"}
+            zoomController={zoomControllerRef.current}
           />
           <MobileSlidesView
             mode="edit"
             documentId={documentId}
             onStoreReady={setStore}
             onEditorReady={setEditor}
+            zoomController={zoomControllerRef.current}
+            presenting={presentingFrom !== null}
           />
         </div>
         <Sheet

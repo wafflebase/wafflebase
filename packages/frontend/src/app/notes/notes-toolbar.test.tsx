@@ -20,6 +20,11 @@ import type {
 } from "@wafflebase/notes";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { NotesToolbar } from "./notes-toolbar";
+import {
+  ZOOM_RANGES,
+  createZoomController,
+  type ZoomController,
+} from "@/app/shared/zoom";
 
 // jsdom ships no matchMedia; `useIsMobile()` subscribes to it and then reads
 // `window.innerWidth` for the actual value, so the width is what each test
@@ -95,6 +100,7 @@ function renderToolbar(
     showCursors = true,
     onShowCursorsChange = vi.fn(),
     readOnly = false,
+    zoomController,
   }: {
     mode?: NoteViewMode;
     keymap?: NoteKeymap;
@@ -102,6 +108,7 @@ function renderToolbar(
     showCursors?: boolean;
     onShowCursorsChange?: (show: boolean) => void;
     readOnly?: boolean;
+    zoomController?: ZoomController;
   } = {},
 ) {
   render(
@@ -117,6 +124,7 @@ function renderToolbar(
         onShowCursorsChange={onShowCursorsChange}
         editor={editor}
         readOnly={readOnly}
+        zoomController={zoomController}
       />
     </TooltipProvider>,
   );
@@ -576,5 +584,68 @@ describe("NotesToolbar on a phone viewport", () => {
       name: "Text style: Normal text",
     });
     expect(trigger.textContent).toBe("Text");
+  });
+});
+
+describe("NotesToolbar zoom", () => {
+  const notesZoom = () => createZoomController({ range: ZOOM_RANGES.notes });
+
+  it("pins the zoom level beside the view modes", () => {
+    renderToolbar(stubEditor(), vi.fn(), { zoomController: notesZoom() });
+    expect(
+      within(strip()).getByRole("button", { name: "Zoom, 100%" }),
+    ).toBeDefined();
+  });
+
+  it("offers the notes ladder and no Fit — a note reflows to any width", async () => {
+    const user = userEvent.setup();
+    const controller = notesZoom();
+    renderToolbar(stubEditor(), vi.fn(), { zoomController: controller });
+
+    await user.click(within(strip()).getByRole("button", { name: "Zoom, 100%" }));
+    const items = screen
+      .getAllByRole("menuitemradio")
+      .map((item) => item.textContent);
+    expect(items).toEqual(["75%", "90%", "100%", "125%", "150%", "200%"]);
+
+    await user.click(screen.getByRole("menuitemradio", { name: "150%" }));
+    expect(controller.get()).toBe(1.5);
+  });
+
+  it("stays on a read-only mount, where the formatting group is gone", () => {
+    renderToolbar(stubEditor(), vi.fn(), {
+      readOnly: true,
+      mode: "view",
+      zoomController: notesZoom(),
+    });
+    expect(
+      within(strip()).getByRole("button", { name: "Zoom, 100%" }),
+    ).toBeDefined();
+  });
+
+  // On a phone the zoom trigger is a 66px control in a 393px row: ahead of
+  // the formatting strip it pushed Bold and Italic off screen, though pinch
+  // is the phone's main way in. It goes last in the scrolling strip.
+  it("sits after the formatting buttons on a phone", () => {
+    setViewportWidth(375);
+    renderToolbar(stubEditor(), vi.fn(), { zoomController: notesZoom() });
+    const zoom = within(strip()).getByRole("button", { name: "Zoom, 100%" });
+    // The formatting strip is the one holding Undo; the pinned right-hand
+    // cluster (Preview, settings) must not carry the zoom trigger.
+    const formatting = within(strip()).getByRole("button", { name: "Undo" })
+      .parentElement!;
+    expect(formatting.contains(zoom)).toBe(true);
+    const bold = within(formatting).getByRole("button", { name: /^Bold/ });
+    expect(
+      bold.compareDocumentPosition(zoom) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("stays on a phone, where pinch is the other way in", () => {
+    setViewportWidth(375);
+    renderToolbar(stubEditor(), vi.fn(), { zoomController: notesZoom() });
+    expect(
+      within(strip()).getByRole("button", { name: "Zoom, 100%" }),
+    ).toBeDefined();
   });
 });

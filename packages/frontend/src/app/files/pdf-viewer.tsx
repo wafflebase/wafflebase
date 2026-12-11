@@ -1,22 +1,95 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { applyTextLayerBox, textLayerBox } from "./pdf-text-layer.ts";
 import { HttpError, userFacingError } from "@/api/http-error";
 import { WaffleLogo } from "@/components/waffle-logo";
+import {
+  FIT_ZOOM,
+  ZOOM_RANGES,
+  ZoomControl,
+  ZoomToast,
+  createZoomController,
+  usePersistedZoom,
+  usePinchZoom,
+  useWheelZoom,
+  useZoomShortcuts,
+  type PinchPan,
+  type ZoomAnchor,
+} from "@/app/shared/zoom";
+import {
+  anchorScrollDelta,
+  captureZoomAnchor,
+  type ScrollZoomAnchor,
+} from "@/app/shared/zoom/zoom-anchor";
 // Use the legacy build: it ships polyfills (e.g. `Uint8Array.prototype.toHex`,
 // which pdf.js calls when computing document fingerprints during
 // getDocument()). The modern build assumes those TC39 APIs exist and throws
 // "a.toHex is not a function" on browsers below Chrome ~140 / Safari 18.2 /
 // Firefox 133, breaking PDF loading entirely.
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
+import { shouldRaster } from "./pdf-raster";
 
 // Cap page width so pages don't grow unreadably wide on large viewports.
 const MAX_PAGE_WIDTH = 1000;
+// The page column's horizontal padding (`px-4`), each side.
+const COLUMN_PAD_X = 16;
+// CSS px per PDF point: a page at 100% is its printed size on a 96dpi screen,
+// the convention pdf.js's own viewer uses.
+const CSS_PX_PER_PT = 96 / 72;
+// Raster ceiling in device pixels per page canvas (pdf.js's viewer default).
+// A Letter page at 400% on a 2× screen would otherwise ask for ~55M pixels;
+// past this the bitmap is CSS-upscaled slightly instead of exhausting memory.
+const MAX_CANVAS_PIXELS = 16_777_216;
 // Rasterize a page once it comes within this margin of the viewport, so
 // scrolling reveals sharp pages without rendering the whole document upfront.
 const PREFETCH_MARGIN = "600px 0px";
 
 type PageDim = { width: number; height: number };
+
+/** `page`'s CSS width at an absolute `zoom` (1 = 100%). */
+function pageCssWidth(page: PageDim, zoom: number): number {
+  return page.width * CSS_PX_PER_PT * zoom;
+}
+
+/**
+ * The scale Fit width shows `page` at in a viewer `viewWidth` wide: the
+ * column's width (capped at {@link MAX_PAGE_WIDTH}) minus its padding, over
+ * the page's natural CSS width.
+ */
+function pdfFitScale(page: PageDim, viewWidth: number): number | null {
+  const natural = pageCssWidth(page, 1);
+  const fitted = Math.min(viewWidth, MAX_PAGE_WIDTH) - 2 * COLUMN_PAD_X;
+  if (!(natural > 0) || !(fitted > 0)) return null;
+  return fitted / natural;
+}
+
+/**
+ * The page under `clientY` in `scroller`, or the nearest one when the
+ * point is in the gap between two — the page a wheel or pinch zooms about.
+ */
+function pageAt(scroller: HTMLElement, clientY: number): HTMLElement | null {
+  let best: HTMLElement | null = null;
+  let bestDist = Infinity;
+  for (const el of scroller.querySelectorAll<HTMLElement>("[data-pdf-page]")) {
+    const r = el.getBoundingClientRect();
+    const dist =
+      clientY < r.top ? r.top - clientY : clientY > r.bottom ? clientY - r.bottom : 0;
+    if (dist < bestDist) {
+      best = el;
+      bestDist = dist;
+    }
+    if (dist === 0) break;
+  }
+  return best;
+}
 // Structural subset of pdf.js's RenderTask (avoids depending on the exported
 // type name across versions).
 type RenderTaskLike = { promise: Promise<void>; cancel: () => void };
@@ -78,10 +151,16 @@ export function PdfViewer({
   fileUrl,
   renderPageOverlay,
   onActivePageChange,
+  zoomDocId,
 }: {
   fileUrl: string;
   renderPageOverlay?: (pageIndex: number) => React.ReactNode;
   onActivePageChange?: (pageIndex: number) => void;
+  /**
+   * Whose zoom to remember: the document id, or a share link's token.
+   * Omitted, the zoom works but is not remembered.
+   */
+  zoomDocId?: string;
 }) {
   const pdfRef = useRef<PDFDocumentProxy | null>(null);
   const pdfjsRef = useRef<PdfjsModule | null>(null);
@@ -94,6 +173,100 @@ export function PdfViewer({
     "loading",
   );
   const [errorMsg, setErrorMsg] = useState("");
+  const scrollerRef = useRef<HTMLDivElement>(null);
+
+  // Zoom: Fit width (the opening view and `Mod+0`) is the layout the viewer
+  // always had; an absolute level sizes each page from its natural width.
+  // One controller per file, so a different PDF opens at its own level.
+  const zoom = useMemo(
+    () => createZoomController({ range: ZOOM_RANGES.pdf, supportsFit: true }),
+    // The dep is the identity of the file, not an input to the factory.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [fileUrl],
+  );
+  usePersistedZoom(zoom, { docType: "pdf", docId: zoomDocId });
+  useZoomShortcuts(zoom);
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => zoom.subscribe(rerender), [zoom]);
+  const level = zoom.get();
+
+  // Report what Fit width shows the first page at, so Fit reads
+  // `Fit width · 119%` and a step from Fit starts at the size on screen.
+  const firstPage = pages[0];
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller || !firstPage) return;
+    const measure = () =>
+      zoom.setFitScale(pdfFitScale(firstPage, scroller.clientWidth));
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(scroller);
+    return () => ro.disconnect();
+  }, [zoom, firstPage]);
+
+  // A wheel or pinch holds the point under the pointer still: record where
+  // it sits on its page before the level changes, then scroll that spot
+  // back under the pointer once the new page sizes have laid out.
+  const pendingAnchor = useRef<{ page: number; anchor: ScrollZoomAnchor } | null>(
+    null,
+  );
+  // A pinch also pans: the spot under the previous midpoint lands under the
+  // new one.
+  const zoomAbout = (
+    factor: number,
+    at: ZoomAnchor,
+    source: "wheel" | "pinch",
+    pan: PinchPan = { dx: 0, dy: 0 },
+  ) => {
+    const scroller = scrollerRef.current;
+    const from = { clientX: at.clientX - pan.dx, clientY: at.clientY - pan.dy };
+    const page = scroller ? pageAt(scroller, from.clientY) : null;
+    const before = zoom.get();
+    pendingAnchor.current = page
+      ? {
+          page: Number(page.dataset.pdfPage),
+          anchor: {
+            ...captureZoomAnchor(page.getBoundingClientRect(), from),
+            clientX: at.clientX,
+            clientY: at.clientY,
+          },
+        }
+      : null;
+    zoom.set(zoom.effective() * factor, source);
+    // No new level (a range end): no layout pass will consume the anchor,
+    // so drop it rather than let it re-scroll the next shortcut or menu
+    // zoom, and apply the pan directly.
+    if (zoom.get() === before || !pendingAnchor.current) {
+      pendingAnchor.current = null;
+      if (scroller) {
+        scroller.scrollLeft -= pan.dx;
+        scroller.scrollTop -= pan.dy;
+      }
+    }
+  };
+  useLayoutEffect(() => {
+    const pending = pendingAnchor.current;
+    pendingAnchor.current = null;
+    const scroller = scrollerRef.current;
+    if (!pending || !scroller) return;
+    const page = scroller.querySelector<HTMLElement>(
+      `[data-pdf-page="${pending.page}"]`,
+    );
+    if (!page) return;
+    const { dx, dy } = anchorScrollDelta(page.getBoundingClientRect(), pending.anchor);
+    scroller.scrollLeft += dx;
+    scroller.scrollTop += dy;
+  }, [level]);
+  const ready = status === "ready";
+  useWheelZoom(scrollerRef, (factor, at) => zoomAbout(factor, at, "wheel"), {
+    enabled: status !== "error",
+  });
+  usePinchZoom(scrollerRef, {
+    enabled: status !== "error",
+    // Two fingers also pan, so a pinch can travel along the page.
+    onPinch: (factor, mid, pan) => zoomAbout(factor, mid, "pinch", pan),
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -165,31 +338,58 @@ export function PdfViewer({
     return <div className="p-8 text-center text-destructive">{errorMsg}</div>;
   }
 
+  const fit = level === FIT_ZOOM;
+
+  // The zoom control and readout float over the pages, outside the
+  // scroller, so they stay put while the document scrolls under them.
   return (
-    <div
-      className="relative flex-1 overflow-auto bg-muted/30"
-      // Names the element that actually scrolls, so a consumer can bring a
-      // page into view without reaching through the viewer's class names.
-      data-pdf-viewport=""
-      data-testid="pdf-pages"
-    >
-      {status === "loading" && <LoadingOverlay progress={progress} />}
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div
-        className="mx-auto flex w-full flex-col items-stretch px-4 py-4"
-        style={{ maxWidth: MAX_PAGE_WIDTH }}
+        ref={scrollerRef}
+        className="relative flex-1 overflow-auto bg-muted/30"
+        // Names the element that actually scrolls, so a consumer can bring a
+        // page into view without reaching through the viewer's class names.
+        data-pdf-viewport=""
+        data-testid="pdf-pages"
+        // One finger keeps native scrolling; the two-finger pinch is ours.
+        style={{ touchAction: "pan-x pan-y" }}
       >
-        {pages.map((dim, i) => (
-          <PdfPageView
-            key={i}
-            pdfRef={pdfRef}
-            pdfjsRef={pdfjsRef}
-            pageNumber={i + 1}
-            dim={dim}
-            overlay={renderPageOverlay?.(i)}
-            onActive={onActivePageChange ? () => onActivePageChange(i) : undefined}
-          />
-        ))}
+        {status === "loading" && <LoadingOverlay progress={progress} />}
+        {/*
+          The page column. At Fit width it is the viewer's width capped at
+          MAX_PAGE_WIDTH and the pages fill it. At an absolute level it is as
+          wide as the widest page and never narrower than the viewer, so a
+          narrow page centres and a wide one overflows to the right only —
+          the left edge of a zoomed page stays in scroll reach.
+        */}
+        <div
+          className={
+            fit
+              ? "mx-auto flex w-full flex-col items-stretch px-4 py-4"
+              : "flex w-max min-w-full flex-col items-center px-4 py-4"
+          }
+          style={fit ? { maxWidth: MAX_PAGE_WIDTH } : undefined}
+        >
+          {pages.map((dim, i) => (
+            <PdfPageView
+              key={i}
+              pdfRef={pdfRef}
+              pdfjsRef={pdfjsRef}
+              pageNumber={i + 1}
+              dim={dim}
+              width={fit ? undefined : pageCssWidth(dim, level)}
+              overlay={renderPageOverlay?.(i)}
+              onActive={onActivePageChange ? () => onActivePageChange(i) : undefined}
+            />
+          ))}
+        </div>
       </div>
+      {ready && (
+        <div className="absolute bottom-4 right-6 z-10 rounded-lg border bg-background p-0.5 shadow-sm">
+          <ZoomControl controller={zoom} fitLabel="Fit width" />
+        </div>
+      )}
+      <ZoomToast controller={zoom} fitLabel="Fit width" />
     </div>
   );
 }
@@ -222,6 +422,7 @@ function PdfPageView({
   pdfjsRef,
   pageNumber,
   dim,
+  width,
   overlay,
   onActive,
 }: {
@@ -229,6 +430,8 @@ function PdfPageView({
   pdfjsRef: React.RefObject<PdfjsModule | null>;
   pageNumber: number;
   dim: PageDim;
+  /** CSS width at an absolute zoom; omitted at Fit width (fills the column). */
+  width?: number;
   overlay?: React.ReactNode;
   onActive?: () => void;
 }) {
@@ -249,7 +452,12 @@ function PdfPageView({
     raw: { width: number; height: number };
     rotation: number;
   } | null>(null);
+  // `visible` latches: the text layer is built once and kept. `near` tracks
+  // the prefetch margin, and only a near page holds a bitmap.
   const [visible, setVisible] = useState(false);
+  const [near, setNear] = useState(false);
+  const nearRef = useRef(false);
+  nearRef.current = near;
   // Read via ref (not an effect dep) so a parent that passes a fresh inline
   // callback each render doesn't tear down and recreate the observer.
   const onActiveRef = useRef(onActive);
@@ -263,16 +471,22 @@ function PdfPageView({
     if (!pdf || !wrap || !canvas) return;
     const cssWidth = wrap.clientWidth;
     if (cssWidth <= 0) return;
-    const dpr = window.devicePixelRatio || 1;
+    const cssHeight = (cssWidth * dim.height) / dim.width;
+    // Device pixels per CSS pixel, held under the canvas ceiling.
+    const dpr = Math.min(
+      window.devicePixelRatio || 1,
+      Math.sqrt(MAX_CANVAS_PIXELS / (cssWidth * cssHeight)),
+    );
     const targetBitmapWidth = Math.round(cssWidth * dpr);
-    // Only (re)raster when the display grew beyond the current bitmap; CSS has
-    // already scaled the existing bitmap to fit, so shrinking needs no work.
-    if (targetBitmapWidth <= rasteredWidthRef.current) return;
+    if (!shouldRaster(targetBitmapWidth, rasteredWidthRef.current)) return;
 
-    // Cancel a still-running render before starting a wider one.
+    // Cancel a still-running render before starting another.
     renderTaskRef.current?.cancel();
 
     const page = await pdf.getPage(pageNumber);
+    // The page may have left range while pdf.js loaded it, and the release
+    // effect has already freed its bitmap; drawing now would undo that.
+    if (!nearRef.current) return;
     const base = page.getViewport({ scale: 1 });
     const viewport = page.getViewport({ scale: (cssWidth * dpr) / base.width });
     const ctx = canvas.getContext("2d");
@@ -296,7 +510,7 @@ function PdfPageView({
     } finally {
       if (renderTaskRef.current === task) renderTaskRef.current = null;
     }
-  }, [pdfRef, pageNumber]);
+  }, [pdfRef, pageNumber, dim.width, dim.height]);
 
   // Re-place the text layer at the current display width. Four style writes,
   // so it runs undebounced on resize while rasterizing stays debounced —
@@ -372,13 +586,17 @@ function PdfPageView({
     if (!el) return;
     if (typeof IntersectionObserver === "undefined") {
       setVisible(true);
+      setNear(true);
       return;
     }
     const io = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
           setVisible(true);
+          setNear(true);
           onActiveRef.current?.();
+        } else {
+          setNear(false);
         }
       },
       { rootMargin: PREFETCH_MARGIN },
@@ -388,15 +606,29 @@ function PdfPageView({
   }, []);
 
   useEffect(() => {
-    if (visible) void raster();
-  }, [visible, raster]);
+    if (near) void raster();
+  }, [near, raster]);
+
+  // Release the bitmap of a page that left the prefetch margin. Zoom can make
+  // one ~64MB, and a document scrolled through at 400% would keep them all;
+  // the page re-rasters when it comes back near.
+  useEffect(() => {
+    if (near) return;
+    const canvas = canvasRef.current;
+    if (!canvas || rasteredWidthRef.current === 0) return;
+    renderTaskRef.current?.cancel();
+    canvas.width = 0;
+    canvas.height = 0;
+    rasteredWidthRef.current = 0;
+  }, [near]);
 
   useEffect(() => {
     if (visible) void buildTextLayer();
   }, [visible, buildTextLayer]);
 
-  // Re-sharpen when the page grows (window resize, sidebar expand). CSS has
-  // already reflowed instantly; this only upgrades bitmap resolution.
+  // Re-raster when the page grows (window resize, sidebar expand, zoom in) or
+  // shrinks far below its bitmap (zoom out). CSS has already reflowed
+  // instantly; this only changes bitmap resolution, and only for a near page.
   useEffect(() => {
     if (!visible) return;
     const el = wrapRef.current;
@@ -408,7 +640,9 @@ function PdfPageView({
       // soft.
       syncTextLayer();
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => void raster(), 150);
+      timer = setTimeout(() => {
+        if (nearRef.current) void raster();
+      }, 150);
     });
     ro.observe(el);
     return () => {
@@ -423,8 +657,15 @@ function PdfPageView({
       // Names the page a DOM node belongs to, so a consumer can resolve a text
       // selection to a page without the viewer knowing what it is for.
       data-pdf-page={pageNumber - 1}
-      className="relative my-4 w-full self-center bg-white shadow"
-      style={{ aspectRatio: `${dim.width} / ${dim.height}` }}
+      className={
+        width === undefined
+          ? "relative my-4 w-full self-center bg-white shadow"
+          : "relative my-4 shrink-0 bg-white shadow"
+      }
+      style={{
+        aspectRatio: `${dim.width} / ${dim.height}`,
+        width: width === undefined ? undefined : `${width}px`,
+      }}
     >
       <canvas ref={canvasRef} className="block h-full w-full" />
       {/*

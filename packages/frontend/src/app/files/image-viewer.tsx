@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from "lucide-react";
@@ -7,10 +15,41 @@ import { Loader } from "@/components/loader";
 import { fetchWithAuth } from "@/api/auth";
 import { fetchDocument, fetchDocuments } from "@/api/documents";
 import { fileUrl } from "@/api/files";
+import {
+  FIT_ZOOM,
+  ZOOM_RANGES,
+  ZoomToast,
+  createZoomController,
+  usePersistedZoom,
+  usePinchZoom,
+  useWheelZoom,
+  useZoomShortcuts,
+  zoomReadout,
+  type PinchPan,
+  type ZoomAnchor,
+} from "@/app/shared/zoom";
+import {
+  anchorScrollDelta,
+  captureZoomAnchor,
+  type ScrollZoomAnchor,
+} from "@/app/shared/zoom/zoom-anchor";
 
-const ZOOM_STEP = 0.25;
-const MIN_ZOOM = 0.25;
-const MAX_ZOOM = 5;
+/** Float noise allowed when comparing a level with a range end. */
+const EPS = 1e-6;
+
+/**
+ * The Fit scale for an image of `natural` size in a `view`-sized box:
+ * the whole image visible, never enlarged past its own pixels — a small
+ * icon stays crisp at 100% rather than blowing up to the window.
+ */
+function imageFitScale(
+  natural: { width: number; height: number },
+  view: { width: number; height: number },
+): number {
+  if (!(natural.width > 0) || !(natural.height > 0)) return 1;
+  if (!(view.width > 0) || !(view.height > 0)) return 1;
+  return Math.min(1, view.width / natural.width, view.height / natural.height);
+}
 
 /**
  * Markup Radix renders for an open dismissable layer: the header's
@@ -58,8 +97,100 @@ export function ImageViewer({
   const navigate = useNavigate();
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState(false);
-  const [zoom, setZoom] = useState(1);
   const downloadName = useRef<string>("image");
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const [natural, setNatural] = useState<{ width: number; height: number } | null>(
+    null,
+  );
+
+  // One controller per image, so prev/next opens the next image at its own
+  // remembered level (or Fit) rather than inheriting this one's. Fit is the
+  // opening view and `Mod+0`; 100% is the image's natural pixels.
+  const zoom = useMemo(
+    () => createZoomController({ range: ZOOM_RANGES.image, supportsFit: true }),
+    // The deps are the identity of the image, not inputs to the factory.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [documentId, token],
+  );
+  usePersistedZoom(zoom, { docType: "image", docId: token ?? documentId });
+  useZoomShortcuts(zoom);
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => zoom.subscribe(rerender), [zoom]);
+
+  // Report the Fit scale for the current box, so Fit reads `Fit · 43%` and
+  // a step from Fit starts at the size on screen.
+  const measureFit = useCallback(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller || !natural) return;
+    zoom.setFitScale(
+      imageFitScale(natural, {
+        width: scroller.clientWidth,
+        height: scroller.clientHeight,
+      }),
+    );
+  }, [zoom, natural]);
+  useEffect(() => {
+    measureFit();
+    const scroller = scrollerRef.current;
+    if (!scroller || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measureFit);
+    ro.observe(scroller);
+    return () => ro.disconnect();
+  }, [measureFit]);
+
+  // A wheel or pinch holds the image point under the pointer still: record
+  // it before the level changes, then scroll it back once the new size has
+  // laid out (before paint, so the image never visibly jumps). A pinch also
+  // pans: the spot under the previous midpoint lands under the new one.
+  const pendingAnchor = useRef<ScrollZoomAnchor | null>(null);
+  const zoomAbout = (
+    factor: number,
+    at: ZoomAnchor,
+    source: "wheel" | "pinch",
+    pan: PinchPan = { dx: 0, dy: 0 },
+  ) => {
+    const img = imgRef.current;
+    const scroller = scrollerRef.current;
+    const before = zoom.get();
+    pendingAnchor.current = img
+      ? {
+          ...captureZoomAnchor(img.getBoundingClientRect(), {
+            clientX: at.clientX - pan.dx,
+            clientY: at.clientY - pan.dy,
+          }),
+          clientX: at.clientX,
+          clientY: at.clientY,
+        }
+      : null;
+    zoom.set(zoom.effective() * factor, source);
+    // No new level (a range end): no layout pass will consume the anchor,
+    // so drop it rather than let it re-scroll the next button zoom, and
+    // apply the pan directly.
+    if (zoom.get() === before || !pendingAnchor.current) {
+      pendingAnchor.current = null;
+      if (scroller) {
+        scroller.scrollLeft -= pan.dx;
+        scroller.scrollTop -= pan.dy;
+      }
+    }
+  };
+  const level = zoom.get();
+  useLayoutEffect(() => {
+    const anchor = pendingAnchor.current;
+    pendingAnchor.current = null;
+    const img = imgRef.current;
+    const scroller = scrollerRef.current;
+    if (!anchor || !img || !scroller) return;
+    const { dx, dy } = anchorScrollDelta(img.getBoundingClientRect(), anchor);
+    scroller.scrollLeft += dx;
+    scroller.scrollTop += dy;
+  }, [level]);
+  useWheelZoom(scrollerRef, (factor, at) => zoomAbout(factor, at, "wheel"));
+  // Two fingers also pan, as they do on any photo viewer.
+  usePinchZoom(scrollerRef, {
+    onPinch: (factor, mid, pan) => zoomAbout(factor, mid, "pinch", pan),
+  });
 
   // Load the current image bytes via the authed endpoint → object URL. A
   // share token (anonymous viewer) rides along in the URL so the backend's
@@ -69,7 +200,7 @@ export function ImageViewer({
     let cancelled = false;
     setSrc(null);
     setError(false);
-    setZoom(1);
+    setNatural(null);
     (async () => {
       try {
         const res = await fetchWithAuth(fileUrl(documentId, token));
@@ -173,20 +304,57 @@ export function ImageViewer({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [go, prevId, nextId, onClose]);
 
+  // Absolute size, from the image's own pixels: Fit uses the reported fit
+  // scale, any other level multiplies the natural size directly. Until the
+  // image has loaded its size is unknown and CSS keeps it inside the box.
+  const scale = zoom.effective();
+  const sized = natural
+    ? {
+        width: `${Math.round(natural.width * scale)}px`,
+        height: `${Math.round(natural.height * scale)}px`,
+      }
+    : undefined;
+  const atFit = level === FIT_ZOOM;
+
   return (
-    <div className="relative flex flex-1 items-center justify-center overflow-auto bg-muted/30">
-      {error ? (
-        <p className="text-sm text-muted-foreground">Couldn't load image.</p>
-      ) : src ? (
-        <img
-          src={src}
-          alt={downloadName.current}
-          style={{ transform: `scale(${zoom})` }}
-          className="max-h-full max-w-full object-contain transition-transform"
-        />
-      ) : (
-        <Loader />
-      )}
+    <div className="relative flex min-h-0 flex-1 overflow-hidden bg-muted/30">
+      {/*
+        The scroller. `safe` centring centres an image smaller than the box
+        and start-aligns one larger than it, so a zoomed image overflows to
+        the end only and its top and left edges stay in scroll reach — plain
+        `center` splits the overflow and strands the start edge off-screen.
+        `pan-x pan-y` keeps one-finger scrolling native and leaves the
+        two-finger pinch to `usePinchZoom`.
+      */}
+      <div
+        ref={scrollerRef}
+        style={{ touchAction: "pan-x pan-y" }}
+        className="absolute inset-0 flex items-center-safe justify-center-safe overflow-auto"
+      >
+        {error ? (
+          <p className="text-sm text-muted-foreground">Couldn't load image.</p>
+        ) : src ? (
+          <img
+            ref={imgRef}
+            src={src}
+            alt={downloadName.current}
+            onLoad={(e) =>
+              setNatural({
+                width: e.currentTarget.naturalWidth,
+                height: e.currentTarget.naturalHeight,
+              })
+            }
+            style={sized}
+            className={
+              sized
+                ? "block max-w-none shrink-0"
+                : "max-h-full max-w-full object-contain"
+            }
+          />
+        ) : (
+          <Loader />
+        )}
+      </div>
 
       {prevId && (
         <Button
@@ -216,22 +384,41 @@ export function ImageViewer({
           variant="ghost"
           size="icon"
           aria-label="Zoom out"
-          onClick={() => setZoom((z) => Math.max(MIN_ZOOM, z - ZOOM_STEP))}
+          disabled={scale <= zoom.range.min + EPS}
+          onClick={() => zoom.zoomOut("menu")}
         >
           <ZoomOut className="h-4 w-4" />
         </Button>
-        <span className="w-12 text-center text-xs tabular-nums">
-          {Math.round(zoom * 100)}%
-        </span>
+        {/* The level, and the way between the two views that matter: from
+            Fit to the image's own pixels, and from anywhere back to Fit. */}
+        <Button
+          variant="ghost"
+          size="sm"
+          data-testid="image-zoom-level"
+          aria-label={
+            atFit
+              ? `${zoomReadout(zoom)}. Show actual size`
+              : `${zoomReadout(zoom)}. Fit to window`
+          }
+          title={atFit ? "Actual size (100%)" : "Fit to window"}
+          className="min-w-16 px-2 text-xs tabular-nums"
+          onClick={() => zoom.set(atFit ? 1 : FIT_ZOOM, "menu")}
+        >
+          {zoomReadout(zoom)}
+        </Button>
         <Button
           variant="ghost"
           size="icon"
           aria-label="Zoom in"
-          onClick={() => setZoom((z) => Math.min(MAX_ZOOM, z + ZOOM_STEP))}
+          disabled={scale >= zoom.range.max - EPS}
+          onClick={() => zoom.zoomIn("menu")}
         >
           <ZoomIn className="h-4 w-4" />
         </Button>
       </div>
+      {/* Above the level pill, which already shows the level for its own
+          buttons; this one speaks for the shortcut, wheel and pinch. */}
+      <ZoomToast controller={zoom} className="bottom-20" />
     </div>
   );
 }

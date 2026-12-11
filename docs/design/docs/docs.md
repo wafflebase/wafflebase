@@ -520,7 +520,9 @@ Desktop is unchanged (the cap at 1.0 means no scaling).
   (`getPositionFromMouse`, `updateDragSelection`) divides out the factor
   via a `getScaleFactor` callback. The scroll spacer height is
   `totalHeight * scaleFactor` and `scrollY = scrollTop / scaleFactor`.
-  The ruler is hidden when `scaleFactor < 1`.
+  Since [document-zoom.md](../document-zoom.md) the factor is the user's
+  absolute zoom, or the fit-width factor at Fit; rulers scale with the
+  page and hide only at a shrinking Fit on phone.
 
 ## Package Structure
 

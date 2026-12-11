@@ -14,6 +14,7 @@ import {
   SYNTHETIC_SLIDE_ID,
   isSectionElement,
   screenToWorld,
+  zoomAt,
   type Viewport,
 } from "@wafflebase/board";
 import { getPeerCursorColor } from "@wafflebase/sheets";
@@ -109,12 +110,14 @@ import {
   frameContent,
   registerThumbnailSource,
 } from "@/lib/thumbnail-capture";
-import type { ZoomController } from "../slides/zoom-controller";
+import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
+import { attachWheelZoom } from "@/app/shared/zoom/use-wheel-zoom";
+import { ZoomToast } from "@/app/shared/zoom/zoom-toast";
+import { useZoomShortcuts } from "@/app/shared/zoom/use-zoom-shortcuts";
 import {
   selectionFitViewport,
   createBoardZoomBinding,
   createBoardZoomController,
-  stepZoomPreset,
 } from "./board-zoom";
 import {
   applyGridBackground,
@@ -334,6 +337,12 @@ export function BoardView({
   const [zoomController, setZoomController] = useState<ZoomController | null>(
     null,
   );
+  // Mod+= / Mod+- / Mod+0 for the whole route, like every document type
+  // (docs/design/document-zoom.md); a crop owns the keyboard, so it stands
+  // the chords down.
+  useZoomShortcuts(zoomController, {
+    shouldHandle: () => editorRef.current?.isCropping() !== true,
+  });
   // Board sections (Shift+S); lifted for the toolbar like `editor`.
   const [sections, setSections] = useState<BoardSections | null>(null);
   const { doc, loading, error } = useDocument<YorkieBoardRoot, BoardPresence>();
@@ -738,7 +747,6 @@ export function BoardView({
         commitViewport(fitted);
       },
     });
-    fitToContentOnce();
 
     // The zoom dropdown's actions (and the context menu's repeatable Fit
     // to content, which is NOT the one-shot latch above). Applying lives
@@ -774,6 +782,10 @@ export function BoardView({
     };
     markFitted = zoom.markFitted;
     const offZoomNote = viewportSignal.subscribe(zoom.noteViewport);
+    // Only now, with the binding listening: an open-time fit that lands
+    // here records its scale (the `Fit · N%` label, and what `Mod+=`
+    // steps from) and is not mistaken for leaving Fit.
+    fitToContentOnce();
     setNav({
       getViewport: () => vp.current,
       getHost: () => ({ w: hostW, h: hostH }),
@@ -977,29 +989,47 @@ export function BoardView({
       // Same predicate `applyWheelToViewport` branches on: only a
       // ctrl/cmd tick zooms, a plain tick pans.
       const zoomed = e.ctrlKey || e.metaKey;
-      commitViewport(
-        applyWheelToViewport(vp.current, {
-          ctrlKey: e.ctrlKey,
-          metaKey: e.metaKey,
-          deltaX: e.deltaX,
-          deltaY: e.deltaY,
-          deltaMode: e.deltaMode,
-          shiftKey: e.shiftKey,
-          pageWidth: hostW,
-          pageHeight: hostH,
-          offsetX: e.clientX - canvasRect.left,
-          offsetY: e.clientY - canvasRect.top,
-        }),
-      );
+      const next = applyWheelToViewport(vp.current, {
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        deltaX: e.deltaX,
+        deltaY: e.deltaY,
+        deltaMode: e.deltaMode,
+        shiftKey: e.shiftKey,
+        pageWidth: hostW,
+        pageHeight: hostH,
+        offsetX: e.clientX - canvasRect.left,
+        offsetY: e.clientY - canvasRect.top,
+      });
       // Reflect wheel/pinch zoom in the toolbar readout. LABEL-ONLY:
       // `reportViewportZoom` writes the value channel and nothing else,
-      // so this scale — already applied above, anchored at the CURSOR —
-      // is never re-resolved and re-committed about the host centre.
+      // so this scale — applied below, anchored at the CURSOR — is never
+      // re-resolved and re-committed about the host centre. Reported
+      // BEFORE the commit so the first tick out of Fit carries the
+      // `wheel` source (the readout flashes); after it, `noteViewport`
+      // would already have moved the label as a plain `program` write.
       // Skipped on a pan tick, which changes no scale; leaving "Fit" after
       // a pan is `zoom.noteViewport`'s job (via `commitViewport`).
-      if (zoomed) zoom.reportViewportZoom(vp.current.zoom);
+      if (zoomed) zoom.reportViewportZoom(next.zoom, "wheel");
+      commitViewport(next);
     };
     container.addEventListener("wheel", onWheel, { passive: false });
+    // Safari / the Tauri macOS app (WKWebView) send a trackpad pinch as
+    // `gesture*` events, never as ctrl+wheel; the kit turns them into
+    // incremental factors. `wheel: false` — the listener above owns it.
+    const detachGestureZoom = attachWheelZoom(
+      container,
+      (factor, at) => {
+        const next = zoomAt(
+          vp.current,
+          { x: at.clientX - canvasRect.left, y: at.clientY - canvasRect.top },
+          factor,
+        );
+        zoom.reportViewportZoom(next.zoom, "pinch");
+        commitViewport(next);
+      },
+      { wheel: false },
+    );
 
     // --- space-drag / middle-drag pan ---
     let spaceDown = false;
@@ -1095,7 +1125,7 @@ export function BoardView({
       syncPanCursor();
     };
     // Single-key tools (FigJam's V / H / T / S / R / O / L / X) and the
-    // view keys (zoom chords, Shift+1 / Shift+2); the gates live in
+    // view keys (Shift+1 / Shift+2); the gates live in
     // `handleBoardToolKey`. Capture phase, so the view keys win over the
     // editor's type-to-edit on a selection — see that function.
     const onToolKey = (e: KeyboardEvent) => {
@@ -1103,9 +1133,6 @@ export function BoardView({
         editor,
         readOnly: readOnly === true,
         fit: () => zoom.fit(),
-        zoomStep: (direction) =>
-          zoom.controller.set(stepZoomPreset(vp.current.zoom, direction)),
-        zoomTo: (z) => zoom.controller.set(z),
         fitSelection: () => {
           const fitted = selectionFitViewport(
             readTopLevel(),
@@ -1268,7 +1295,7 @@ export function BoardView({
             editor.openContextMenuAt(x, y);
             return true;
           },
-      onZoomChange: (z) => zoom.reportViewportZoom(z),
+      onZoomChange: (z) => zoom.reportViewportZoom(z, "pinch"),
       // A finger on the canvas draws / erases while those tools are
       // armed; a second finger takes the gesture back as a pinch.
       isInkArmed: readOnly ? () => false : () => isInkArmed(editor.getInsertMode()),
@@ -1306,6 +1333,7 @@ export function BoardView({
     return () => {
       resizeObserver.disconnect();
       container.removeEventListener("wheel", onWheel);
+      detachGestureZoom();
       container.removeEventListener("pointerdown", onPointerDown, { capture: true });
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerUp);
@@ -1452,6 +1480,9 @@ export function BoardView({
         <div
           ref={containerRef}
           data-document-id={documentId}
+          // The editor's own text inputs (a sticky being typed into) live in
+          // here, so `Mod+=` there zooms the board, not the page.
+          data-zoom-surface=""
           className="relative w-full h-full"
           style={{ backgroundColor: planeBackground }}
         />
@@ -1495,6 +1526,8 @@ export function BoardView({
           />
         )}
         <BoardTimerChip store={store} />
+        {/* Top-centre: the tool dock owns the bottom centre. */}
+        <ZoomToast controller={zoomController} className="top-4 bottom-auto" />
       </div>
       <ShortcutsHelpDialog
         open={helpOpen}

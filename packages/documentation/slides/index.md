@@ -25,7 +25,7 @@ Use it to:
 - **Speaker notes** (below the canvas): private notes for each slide.
 - **Slideshow** and **Export** (header): present the deck, or download it.
 
-The zoom menu offers **Fit**, 50%, 75%, 100%, 150%, and 200%. **Fit** sizes the slide to the window.
+The zoom menu offers **Zoom in**, **Zoom out**, **Fit**, and 25%, 50%, 67%, 75%, 90%, 100%, 125%, 150%, 200%, 300%, and 400%. **Fit** sizes the slide to the window. You can also press `⌘+=` / `Ctrl+=` or `⌘+-` / `Ctrl+-` to step through those levels, and `⌘+0` / `Ctrl+0` to return to **Fit**. To zoom at the pointer, hold `⌘` / `Ctrl` and scroll, or pinch on a trackpad. On a phone or tablet, pinch with two fingers. Wafflebase remembers your zoom for each deck on this device.
 
 ## Get started
 

@@ -28,6 +28,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 | font relative leading (2026-11-21) | [20261121-font-relative-leading-todo.md](./active/20261121-font-relative-leading-todo.md) | [20261121-font-relative-leading-lessons.md](./active/20261121-font-relative-leading-lessons.md) |
 | template design polish (2026-11-21) | [20261121-template-design-polish-todo.md](./active/20261121-template-design-polish-todo.md) | [20261121-template-design-polish-lessons.md](./active/20261121-template-design-polish-lessons.md) |
 | chat p1 (2026-11-20) | [20261120-chat-p1-todo.md](./active/20261120-chat-p1-todo.md) | [20261120-chat-p1-lessons.md](./active/20261120-chat-p1-lessons.md) |
+| slides lint density (2026-11-10) | [20261110-slides-lint-density-todo.md](./active/20261110-slides-lint-density-todo.md) | [20261110-slides-lint-density-lessons.md](./active/20261110-slides-lint-density-lessons.md) |
 | slides lint (2026-10-13) | [20261013-slides-lint-todo.md](./active/20261013-slides-lint-todo.md) | [20261013-slides-lint-lessons.md](./active/20261013-slides-lint-lessons.md) |
 | harness convergence port (2026-10-01) | [20261001-harness-convergence-port-todo.md](./active/20261001-harness-convergence-port-todo.md) | [20261001-harness-convergence-port-lessons.md](./active/20261001-harness-convergence-port-lessons.md) |
 | audit followup code defects (2026-09-04) | [20260904-audit-followup-code-defects-todo.md](./active/20260904-audit-followup-code-defects-todo.md) | [20260904-audit-followup-code-defects-lessons.md](./active/20260904-audit-followup-code-defects-lessons.md) |
@@ -56,7 +57,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 726
+- Archived task count: 728
 - Archive index: [archive/README.md](./archive/README.md)
 
 Latest active task: document search (2026-12-05)

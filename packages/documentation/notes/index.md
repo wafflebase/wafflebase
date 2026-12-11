@@ -45,6 +45,10 @@ Click the note's title in the header to rename it. Changes save automatically.
 - [Browse and restore earlier versions](/collaborate/version-history)
 - [Start from a template or publish one](/collaborate/templates)
 
+## Zoom
+
+Zoom changes the text size in the source pane and the preview, and the note rewraps to fit. Use the zoom menu at the right end of the toolbar, or press `⌘+=` / `Ctrl+=` or `⌘+-` / `Ctrl+-`. You can also hold `⌘` / `Ctrl` and scroll, or pinch on a trackpad or touch screen. Zoom ranges from 75% to 200%, and `⌘+0` / `Ctrl+0` returns to 100%. Wafflebase remembers your zoom for each note on this device.
+
 ## On a phone
 
 Split view needs a window at least 768 pixels wide. From 640 to 767 pixels, the toolbar shows only **Editor** and **Preview**. On a screen narrower than 640 pixels, one **Preview** button switches between the source and the rendered note. The toolbar keeps undo, redo, the text style, bold, and italic, and moves the rest into the ⋮ menu (**More formatting options**). See [Use Wafflebase on a phone](/start/phone).

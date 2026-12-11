@@ -16,7 +16,7 @@
  * `text-edit-section.tsx` for the rationale.
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import type {
   InsertKind,
   SlidesEditor,
@@ -45,8 +45,13 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { FIT_ZOOM, type ZoomController } from "@/app/shared/zoom/zoom-controller";
+import { formatZoomPercent } from "@/app/shared/zoom/zoom-ladder";
 import {
   Sheet,
   SheetContent,
@@ -90,6 +95,11 @@ export interface MobileSlidesToolbarProps {
   onToggleFormatPanel?: () => void;
   onToggleMotionPanel?: () => void;
   onToggleBackgroundPanel?: () => void;
+  /**
+   * The phone canvas's zoom. There is no room for the dropdown in this
+   * bar, so the ⋮ menu lists the levels instead.
+   */
+  zoomController?: ZoomController | null;
 }
 
 export function MobileSlidesToolbar(props: MobileSlidesToolbarProps) {
@@ -111,6 +121,7 @@ function IdleMobileBar({
   onToggleFormatPanel,
   onToggleMotionPanel,
   onToggleBackgroundPanel,
+  zoomController,
 }: MobileSlidesToolbarProps) {
   return (
     <Toolbar
@@ -129,6 +140,7 @@ function IdleMobileBar({
         onToggleFormatPanel={onToggleFormatPanel}
         onToggleMotionPanel={onToggleMotionPanel}
         onToggleBackgroundPanel={onToggleBackgroundPanel}
+        zoomController={zoomController}
       />
     </Toolbar>
   );
@@ -149,6 +161,7 @@ function ObjectMobileBar({
   onToggleFormatPanel,
   onToggleMotionPanel,
   onToggleBackgroundPanel,
+  zoomController,
 }: MobileSlidesToolbarProps & {
   state: Extract<ToolbarState, { kind: "object" }>;
 }) {
@@ -207,6 +220,7 @@ function ObjectMobileBar({
         onToggleFormatPanel={onToggleFormatPanel}
         onToggleMotionPanel={onToggleMotionPanel}
         onToggleBackgroundPanel={onToggleBackgroundPanel}
+        zoomController={zoomController}
       />
     </Toolbar>
   );
@@ -601,6 +615,7 @@ function OverflowMenu({
   onToggleFormatPanel,
   onToggleMotionPanel,
   onToggleBackgroundPanel,
+  zoomController,
 }: {
   editor: SlidesEditor | null;
   store: SlidesStore | null;
@@ -609,6 +624,7 @@ function OverflowMenu({
   onToggleFormatPanel?: () => void;
   onToggleMotionPanel?: () => void;
   onToggleBackgroundPanel?: () => void;
+  zoomController?: ZoomController | null;
 }) {
   const slideId = editor?.getCurrentSlideId();
   // Slide background routes through the shared `rightPanel` bottom Sheet
@@ -657,8 +673,50 @@ function OverflowMenu({
         >
           Motion…
         </DropdownMenuItem>
+        {zoomController && <ZoomMenuItems controller={zoomController} />}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** A rung is "the current value" within float noise from a write-back. */
+const ZOOM_EPS = 1e-6;
+const FIT_VALUE = "fit";
+
+/**
+ * The zoom levels as one radio group: Fit (with the scale it shows) and
+ * the presets this device's range allows. A pinch between rungs checks
+ * nothing. Each radio sets from its own `onSelect`, as `ZoomControl` does.
+ */
+function ZoomMenuItems({ controller }: { controller: ZoomController }) {
+  const value = useSyncExternalStore(controller.subscribe, controller.get);
+  const fitScale = useSyncExternalStore(controller.subscribe, controller.getFitScale);
+  const checked =
+    value === FIT_ZOOM
+      ? FIT_VALUE
+      : (controller.presets.find((p) => Math.abs(p - value) < ZOOM_EPS)?.toString() ?? "");
+  return (
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuLabel>Zoom</DropdownMenuLabel>
+      <DropdownMenuRadioGroup value={checked} aria-label="Zoom">
+        <DropdownMenuRadioItem
+          value={FIT_VALUE}
+          onSelect={() => controller.set(FIT_ZOOM, "menu")}
+        >
+          {fitScale !== null ? `Fit · ${formatZoomPercent(fitScale)}` : "Fit"}
+        </DropdownMenuRadioItem>
+        {controller.presets.map((p) => (
+          <DropdownMenuRadioItem
+            key={p}
+            value={p.toString()}
+            onSelect={() => controller.set(p, "menu")}
+          >
+            {formatZoomPercent(p)}
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
+    </>
   );
 }
 

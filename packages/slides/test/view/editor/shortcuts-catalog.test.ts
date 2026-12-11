@@ -20,11 +20,16 @@ describe('shortcuts catalog', () => {
   it('every entry uses a known category', () => {
     const allowed = new Set([
       'Selection', 'Slide', 'Clipboard', 'Z-order', 'Nudge',
-      'Format', 'Present', 'Help', 'Drag',
+      'Format', 'Present', 'View', 'Help', 'Drag',
     ]);
     for (const entry of SHORTCUTS) {
       expect(allowed.has(entry.category)).toBe(true);
     }
+  });
+
+  it('lists the zoom chords the frontend zoom kit binds', () => {
+    const view = SHORTCUTS.filter((s) => s.category === 'View').flatMap((s) => s.keys);
+    expect(view).toEqual(['Mod+=', 'Mod+-', 'Mod+0']);
   });
 
   it('covers the high-visibility shortcuts shipped in this pass', () => {

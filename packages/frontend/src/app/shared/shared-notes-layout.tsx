@@ -18,6 +18,7 @@ import {
   readViewMode,
 } from "@/app/notes/notes-settings";
 import { shareTokenImageUploader } from "@/app/docs/image-insert";
+import { useNotesZoom } from "@/app/notes/notes-zoom";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePanelsDocked } from "@/lib/breakpoints";
 import { setPageTitle } from "@/lib/page-title";
@@ -61,6 +62,10 @@ export function SharedNotesLayout({
   );
   const [keymap, setKeymap] = useState<NoteKeymap>(readKeymap);
   const [showAuthors, setShowAuthors] = useState<boolean>(readShowAuthors);
+  // Zoom is the one setting this route does remember: it is per document,
+  // so it is keyed by the share token and touches none of the visitor's
+  // own per-browser preferences above.
+  const zoomController = useNotesZoom(token ?? resolved.documentId);
   const isMobile = useIsMobile();
   const docked = usePanelsDocked();
 
@@ -144,6 +149,7 @@ export function SharedNotesLayout({
             onShowAuthorsChange={setShowAuthors}
             editor={editor}
             readOnly={readOnly}
+            zoomController={zoomController}
           />
         </ChunkBoundary>
         <NotesView
@@ -153,6 +159,7 @@ export function SharedNotesLayout({
           keymap={keymap}
           showAuthors={showAuthors}
           uploadImage={uploadImage}
+          zoomController={zoomController}
         />
       </div>
     </div>

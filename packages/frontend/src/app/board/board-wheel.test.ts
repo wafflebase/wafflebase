@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_VIEWPORT } from "@wafflebase/board";
 import { applyWheelToViewport } from "./board-wheel";
+import { wheelZoomFactor } from "@/app/shared/zoom/use-wheel-zoom";
 
 describe("applyWheelToViewport", () => {
   it("zooms in about the cursor on ctrlKey + negative deltaY", () => {
@@ -139,5 +140,25 @@ describe("applyWheelToViewport", () => {
       deltaX: 30,
     });
     expect(next).toEqual({ panX: -30, panY: 0, zoom: 1 });
+  });
+});
+
+describe("applyWheelToViewport — shared wheel mapping", () => {
+  // One wheel→zoom mapping for every surface (`app/shared/zoom`): the
+  // board must zoom by exactly the kit's factor, delta modes included.
+  it("zooms by the kit's wheelZoomFactor", () => {
+    for (const [deltaY, deltaMode] of [[-3, 0], [7, 0], [-0.25, 1], [120, 0], [0.01, 2]]) {
+      const next = applyWheelToViewport(DEFAULT_VIEWPORT, {
+        ctrlKey: true,
+        metaKey: false,
+        deltaX: 0,
+        deltaY,
+        deltaMode,
+        pageHeight: 600,
+        offsetX: 0,
+        offsetY: 0,
+      });
+      expect(next.zoom).toBeCloseTo(wheelZoomFactor({ deltaY, deltaMode, pageHeight: 600 }));
+    }
   });
 });

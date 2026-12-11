@@ -777,6 +777,7 @@ function mouseDownContext(hit: { edge?: boolean; handle?: boolean }) {
     detectResizeEdge: () => null,
     detectFilterButton: () => null,
     isInsideGrid: () => true,
+    headerZoneAt: () => null,
     isInFormulaRangeMode: () => false,
     toRefFromMouse: (x: number, y: number): Ref => ({
       r: Math.floor(y / RowHeight) + 1,

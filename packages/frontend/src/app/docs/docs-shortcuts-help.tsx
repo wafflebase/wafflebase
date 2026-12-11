@@ -14,6 +14,7 @@ const CATEGORY_ORDER: ReadonlyArray<ShortcutCategory> = [
   "Find",
   "Comments",
   "History",
+  "View",
   "Help",
 ];
 

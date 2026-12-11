@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { CellStyle, Spreadsheet } from "@wafflebase/sheets";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { createSheetZoomController } from "@/app/spreadsheet/sheet-zoom";
 import { FormattingToolbar } from "./formatting-toolbar";
 
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
@@ -115,5 +116,37 @@ describe("FormattingToolbar text style", () => {
     const { toggleStyle } = renderToolbar();
     await userEvent.click(screen.getByRole("button", { name: "Underline" }));
     expect(toggleStyle).toHaveBeenCalledWith("u");
+  });
+});
+
+describe("FormattingToolbar zoom", () => {
+  it("shows the sheet's zoom in the view zone and changes it", async () => {
+    const controller = createSheetZoomController();
+    const fake = fakeSpreadsheet();
+    render(
+      <TooltipProvider>
+        <FormattingToolbar
+          spreadsheet={fake.spreadsheet}
+          zoomController={controller}
+        />
+      </TooltipProvider>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Zoom, 100%" });
+    // The view zone sits right after Undo / Redo / Paint format.
+    const paint = screen.getByRole("button", { name: "Paint format" });
+    expect(
+      paint.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    await userEvent.click(trigger);
+    const menu = await screen.findByRole("menu");
+    // A sheet has no Fit: the ladder from 50% to 200%.
+    expect(within(menu).queryByText("Fit")).toBeNull();
+    await userEvent.click(within(menu).getByText("150%"));
+    expect(controller.get()).toBe(1.5);
+    expect(
+      await screen.findByRole("button", { name: "Zoom, 150%" }),
+    ).toBeTruthy();
   });
 });

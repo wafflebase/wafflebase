@@ -38,6 +38,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { usePanelsDocked } from "@/lib/breakpoints";
 import { isMac, modKey } from "@/components/text-formatting/platform";
 import { readShowCursors } from "./notes-settings";
+import { ZoomControl, type ZoomController } from "@/app/shared/zoom";
 import { cn } from "@/lib/utils";
 import {
   IconPencil,
@@ -531,6 +532,7 @@ export function NotesToolbar({
   onShowCursorsChange,
   editor,
   readOnly,
+  zoomController,
 }: {
   mode: NoteViewMode;
   onModeChange: (mode: NoteViewMode) => void;
@@ -554,6 +556,12 @@ export function NotesToolbar({
   onShowCursorsChange?: (show: boolean) => void;
   editor: NoteEditorAPI | null;
   readOnly?: boolean;
+  /**
+   * The route's text zoom (`useNotesZoom`). Pinned with the view modes, so
+   * it stays on a read-only mount and on a phone, where the formatting
+   * group is gone or folded away.
+   */
+  zoomController?: ZoomController;
 }) {
   const [formats, setFormats] = useState<NoteInlineFormats>(EMPTY_FORMATS);
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
@@ -781,10 +789,23 @@ export function NotesToolbar({
               )}
             </>
           )}
+          {/* On a phone the trigger goes last in this scrolling strip: in
+              the pinned cluster it took 66px of a 393px row and pushed Bold
+              and Italic off screen, though a pinch is the phone's main way
+              in. */}
+          {isMobile && zoomController && <ZoomControl controller={zoomController} />}
         </Toolbar>
       )}
 
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        {/* No Fit: a note re-wraps to any width, so 100% is its opening
+            view and the ladder is the whole menu. */}
+        {zoomController && (!isMobile || !(canFormat && editor)) && (
+          <>
+            <ZoomControl controller={zoomController} />
+            {!isMobile && <ToolbarSeparator />}
+          </>
+        )}
         {isMobile ? (
           // Split is not offered on a phone (a fixed two-pane split is ~187px
           // a pane at 375px; both mounting routes demote a stored `both` to

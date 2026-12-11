@@ -46,6 +46,13 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { lazyWithRetry } from "@/lib/lazy-with-retry";
 
 import { DocsFormattingToolbar } from "@/app/docs/docs-formatting-toolbar";
+import {
+  DOCS_FIT_LABEL,
+  createDocsZoomController,
+  isPhoneViewport,
+  useDocsZoom,
+} from "@/app/docs/docs-zoom";
+import { ZoomToast, useZoomShortcuts } from "@/app/shared/zoom";
 import { FormattingToolbar } from "@/components/formatting-toolbar";
 
 import type { Element, MemSlidesStore, SlidesDocument, SlidesEditor } from "@wafflebase/slides";
@@ -66,6 +73,15 @@ const BoardToolDockLazy = lazyWithRetry(() =>
 );
 
 import type { BoardGridKind } from "@/app/board/board-grid";
+import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
+import { FIT_ZOOM } from "@/app/shared/zoom/zoom-ladder";
+import { attachWheelZoom } from "@/app/shared/zoom/use-wheel-zoom";
+import {
+  bindSheetZoom,
+  createSheetZoomController,
+  zoomSheetBy,
+} from "@/app/spreadsheet/sheet-zoom";
+import { attachSlidesZoomInput } from "@/app/slides/slides-zoom-input";
 import type { YorkieBoardRoot } from "@/types/board-document";
 
 import { BOARD_SEED_FRAMES } from "./board-seed";
@@ -413,6 +429,27 @@ export default function HuntHarnessPage() {
   const [slidesStore, setSlidesStore] = useState<MemSlidesStore | null>(null);
   const [board, setBoard] = useState<SlidesEditor | null>(null);
   const [boardStore, setBoardStore] = useState<MemSlidesStore | null>(null);
+  // REAL ZOOM CONTROLLERS, so the toolbars' zoom dropdown is a live control rather than a
+  // disabled one the hunter can see and never reach. Each is bound to its surface the way the
+  // product binds it: the board's through `createBoardZoomBinding` over the pinned viewport,
+  // the slides' by resizing the pinned host.
+  const [boardZoom, setBoardZoom] = useState<ZoomController | null>(null);
+  const [slidesZoom, setSlidesZoom] = useState<ZoomController | null>(null);
+  // The sheet's is bound as `SheetView` binds it: the engine follows the controller, and
+  // ctrl+wheel zooms about the cursor and reports back.
+  const [sheetZoom, setSheetZoom] = useState<ZoomController | null>(null);
+  useZoomShortcuts(sheetZoom);
+  // The doc surface binds its zoom the way `DocsView` does: one controller,
+  // the editor container as the zoom surface.
+  const [docZoom] = useState(() => createDocsZoomController(isPhoneViewport()));
+  const [docSurface, setDocSurface] = useState<HTMLElement | null>(null);
+  useDocsZoom(surface === "doc" ? editor : null, docZoom, docSurface, {
+    phone: isPhoneViewport(),
+  });
+  useZoomShortcuts(surface === "doc" ? docZoom : null);
+  // Mod+= / Mod+- / Mod+0, as the slides route has them.
+  useZoomShortcuts(surface === "slides" ? slidesZoom : null);
+  useZoomShortcuts(surface === "board" ? boardZoom : null);
   // REAL STATE, NOT NO-OPS. `BoardToolbarProps` requires these and says why: the grid dropdown
   // is fully controlled, so "a consumer that omitted these would render a menu that shows a
   // selected mode and silently ignores every click". That is exactly the shape that produced a
@@ -440,6 +477,8 @@ export default function HuntHarnessPage() {
     let slidesEditor: SlidesEditor | undefined;
     let boardEditor: SlidesEditor | undefined;
     let uninstallBoardWheel: (() => void) | null = null;
+    let uninstallSlidesZoom: (() => void) | null = null;
+    let uninstallSheetZoom: (() => void) | null = null;
 
     /**
      * This mount's OWN container, not the shared host.
@@ -488,6 +527,10 @@ export default function HuntHarnessPage() {
       slidesEditor = undefined;
       uninstallBoardWheel?.();
       uninstallBoardWheel = null;
+      uninstallSlidesZoom?.();
+      uninstallSlidesZoom = null;
+      uninstallSheetZoom?.();
+      uninstallSheetZoom = null;
       boardEditor?.detach();
       boardEditor = undefined;
       container.remove();
@@ -503,11 +546,17 @@ export default function HuntHarnessPage() {
           docEditor = initializeDocs(container, store, "light", /* readOnly */ false);
           if (disposed) return disposeMounted();
           controller.setDoc({ editor: docEditor, host: container });
+          container.dataset.zoomSurface = "";
+          container.style.touchAction = "pan-x pan-y";
+          setDocSurface(container);
           setEditor(docEditor);
         } else if (surface === "board") {
           const S: SlidesModule = await import("@wafflebase/slides");
           // The wheel helper and the store are frontend modules, not part of the board package.
           const { applyWheelToViewport } = await import("@/app/board/board-wheel");
+          const { createBoardZoomBinding, createBoardZoomController } = await import(
+            "@/app/board/board-zoom"
+          );
           const { gridStep } = await import("@/app/board/board-grid");
           const { YorkieBoardStore } = await import("@/app/board/yorkie-board-store");
           const yorkie = (await import("@yorkie-js/sdk")).default;
@@ -601,6 +650,25 @@ export default function HuntHarnessPage() {
           // `applyWheelToViewport` is the product's own helper — pan on a plain wheel, zoom
           // with ctrl/meta held — so the harness pans exactly as the real board does rather
           // than inventing a second rule.
+          //
+          // Every viewport change goes through `commit`, which mutates the pinned object in
+          // place (the bridge reads it by reference) and tells the zoom binding, so the
+          // dropdown leaves "Fit" on a pan exactly as `BoardView`'s does.
+          const commit = (next: { panX: number; panY: number; zoom: number }) => {
+            viewport.panX = next.panX;
+            viewport.panY = next.panY;
+            viewport.zoom = next.zoom;
+            boardEditor?.setViewport(viewport);
+            zoom.noteViewport(next);
+          };
+          // Opens at 100%, not Fit: the pinned `zoom: 1` above is the determinism contract,
+          // so the readout has to agree with it rather than claim a fit that never ran.
+          const zoom = createBoardZoomBinding(createBoardZoomController(1), {
+            getViewport: () => ({ ...viewport }),
+            getHost: () => ({ w: hostW, h: hostH }),
+            getFrames: () => store.read().slides[0]?.elements.map((e) => e.frame) ?? [],
+            commit,
+          });
           const onWheel = (e: WheelEvent) => {
             e.preventDefault();
             const next = applyWheelToViewport(viewport, {
@@ -611,10 +679,8 @@ export default function HuntHarnessPage() {
               offsetX: e.offsetX,
               offsetY: e.offsetY,
             });
-            viewport.panX = next.panX;
-            viewport.panY = next.panY;
-            viewport.zoom = next.zoom;
-            boardEditor?.setViewport(viewport);
+            if (e.ctrlKey || e.metaKey) zoom.reportViewportZoom(next.zoom, "wheel");
+            commit(next);
           };
           canvas.addEventListener("wheel", onWheel, { passive: false });
           uninstallBoardWheel = () => canvas.removeEventListener("wheel", onWheel);
@@ -622,6 +688,7 @@ export default function HuntHarnessPage() {
           controller.setBoard({ editor: boardEditor, store, host: container, viewport: () => viewport });
           setBoard(boardEditor);
           setBoardStore(store);
+          setBoardZoom(zoom.controller);
         } else if (surface === "slides") {
           // Awaited HERE, inside the branch, so nothing about the slides engine is fetched
           // or transformed when the mounted surface is a sheet or a document.
@@ -683,9 +750,52 @@ export default function HuntHarnessPage() {
           // `clientToLogical` with the offsets dropped.
           slidesEditor = S.initializeEditor({ canvas, overlay, store, hostWidth: hostW, hostHeight: hostH, dpr });
           if (disposed) return disposeMounted();
+
+          // ZOOM RESIZES THE PINNED HOST, as `SlidesView` does: Fit is the pinned 960x540
+          // (scale 0.5, so every run still starts byte-identical), N% is the 1920-wide slide
+          // times N, scrolled by the container. `slides.elementCenter` measures the canvas
+          // rect live, so its clicks stay correct at any zoom.
+          const { createSlidesZoomController } = await import("@/app/slides/slides-zoom");
+          if (disposed) return disposeMounted();
+          const zoom = createSlidesZoomController();
+          zoom.setFitScale(hostW / SLIDE_WIDTH);
+          container.style.overflow = "auto";
+          let sizedW = hostW;
+          let sizedH = hostH;
+          const applyZoom = () => {
+            const z = zoom.get();
+            const w = z === FIT_ZOOM ? hostW : Math.round(SLIDE_WIDTH * z);
+            const h = z === FIT_ZOOM ? hostH : Math.round(SLIDE_HEIGHT * z);
+            if (w === sizedW && h === sizedH) return;
+            sizedW = w;
+            sizedH = h;
+            for (const el of [wrap, canvas, overlay]) {
+              el.style.width = `${w}px`;
+              el.style.height = `${h}px`;
+            }
+            canvas.width = w * dpr;
+            canvas.height = h * dpr;
+            slidesEditor?.setHostSize(w, h);
+            slidesEditor?.markDirty();
+            slidesEditor?.render();
+          };
+          // The product's wheel / trackpad zoom about the cursor, on the same
+          // scroller the zoom resizes inside — so a hunter's ctrl+wheel does
+          // what it does on a deck, not a page zoom.
+          container.dataset.zoomSurface = "";
+          const unsubscribeZoom = zoom.subscribe(applyZoom);
+          const detachZoomInput = attachSlidesZoomInput(container, zoom, {
+            scroller: container,
+            slideRect: () => canvas.getBoundingClientRect(),
+          });
+          uninstallSlidesZoom = () => {
+            unsubscribeZoom();
+            detachZoomInput();
+          };
           controller.setSlides({ editor: slidesEditor, store, host: container, slideWidth: SLIDE_WIDTH });
           setSlides(slidesEditor);
           setSlidesStore(store);
+          setSlidesZoom(zoom);
         } else {
           const store = new MemStore(seedGrid());
           await store.setDimensionSize("column", 1, 110);
@@ -700,7 +810,19 @@ export default function HuntHarnessPage() {
           // has already run `disposeMounted()`, and StrictMode's
           // mount/unmount/remount makes that the normal dev path.
           if (disposed) return disposeMounted();
+          const engine = spreadsheet;
+          const zoom = createSheetZoomController();
+          const unbindZoom = bindSheetZoom(engine, zoom);
+          container.setAttribute("data-zoom-surface", "");
+          const detachWheel = attachWheelZoom(container, (factor, anchor) =>
+            zoomSheetBy(engine, zoom, factor, "wheel", anchor),
+          );
+          uninstallSheetZoom = () => {
+            unbindZoom();
+            detachWheel();
+          };
           setSheet(spreadsheet);
+          setSheetZoom(zoom);
         }
         if (disposed) return disposeMounted();
         // Ready is set LAST, after the surface is mounted and registered. The driver
@@ -719,11 +841,15 @@ export default function HuntHarnessPage() {
     return () => {
       disposed = true;
       setEditor(null);
+      setDocSurface(null);
       setSheet(null);
       setSlides(null);
       setSlidesStore(null);
       setBoard(null);
       setBoardStore(null);
+      setBoardZoom(null);
+      setSlidesZoom(null);
+      setSheetZoom(null);
       controller.dispose();
       // Removes only THIS mount's container; a later mount's container is a sibling
       // this closure never sees, so teardown cannot reach across into it.
@@ -750,7 +876,7 @@ export default function HuntHarnessPage() {
 
       {surface === "doc" && (
         <div className="border-b bg-background" data-testid="hunt-harness-toolbar">
-          <DocsFormattingToolbar editor={editor} />
+          <DocsFormattingToolbar editor={editor} zoom={docZoom} />
         </div>
       )}
 
@@ -769,7 +895,7 @@ export default function HuntHarnessPage() {
       */}
       {surface === "sheet" && (
         <div className="border-b bg-background" data-testid="hunt-harness-toolbar">
-          <FormattingToolbar spreadsheet={sheet ?? undefined} />
+          <FormattingToolbar spreadsheet={sheet ?? undefined} zoomController={sheetZoom} />
         </div>
       )}
 
@@ -798,6 +924,7 @@ export default function HuntHarnessPage() {
             <BoardToolbarLazy
               editor={board}
               store={boardStore}
+              zoomController={boardZoom}
               gridKind={gridKind}
               onGridKindChange={setGridKind}
               gridSnap={gridSnap}
@@ -816,13 +943,20 @@ export default function HuntHarnessPage() {
             would be a control-shaped thing `dom.controls` could see and offer.
           */}
           <Suspense fallback={null}>
-            <SlidesToolbarLazy editor={slides} store={slidesStore} onImagePick={() => {}} />
+            <SlidesToolbarLazy
+              editor={slides}
+              store={slidesStore}
+              onImagePick={() => {}}
+              zoomController={slidesZoom}
+            />
           </Suspense>
         </div>
       )}
 
       <section className="relative min-h-0 flex-1 overflow-hidden bg-white">
         <div className="h-full w-full" data-testid="hunt-harness-host" ref={hostRef} />
+        {surface === "doc" && <ZoomToast controller={docZoom} fitLabel={DOCS_FIT_LABEL} />}
+        {surface === "slides" && <ZoomToast controller={slidesZoom} />}
         {/* The board's insert tools float over the canvas, as in `BoardView`. Its optional
             callbacks are omitted like the toolbar's: `Sticky note` is inert and `Insert
             image` disabled, and the rubric names both. */}
@@ -831,6 +965,7 @@ export default function HuntHarnessPage() {
             <BoardToolDockLazy editor={board} />
           </Suspense>
         )}
+        {surface === "sheet" && <ZoomToast controller={sheetZoom} />}
       </section>
     </main>
   );

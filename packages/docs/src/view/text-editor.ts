@@ -826,6 +826,10 @@ export class TextEditor {
       'position:fixed;top:0;left:0;width:1px;height:1px;' +
       'font-size:16px;opacity:0;border:0;padding:0;margin:0;' +
       'resize:none;overflow:hidden;';
+    // The document's own input: a host's zoom shortcuts (which skip text
+    // entry outside a `[data-zoom-surface]`) still zoom from here, while
+    // the host's own inputs in the same container keep the browser's keys.
+    this.textarea.dataset.zoomSurface = '';
     container.appendChild(this.textarea);
 
     this.textarea.addEventListener('input', this.handleInput);

@@ -1,26 +1,24 @@
 import type { Frame } from "@wafflebase/slides";
 import { zoomAt, type Viewport } from "@wafflebase/board";
-import { FIT_ZOOM, type ZoomController } from "../slides/zoom-controller";
+import {
+  FIT_ZOOM,
+  createZoomController,
+  type ZoomController,
+  type ZoomSource,
+} from "@/app/shared/zoom/zoom-controller";
+import { ZOOM_RANGES, clampZoom, stepZoom } from "@/app/shared/zoom/zoom-ladder";
 import { MAX_FIT_ZOOM, fitViewportToScene } from "./fit-to-content";
 import type { FitInsets } from "./fit-insets";
 import { sceneBounds } from "./minimap-geometry";
 
 /**
- * The board's own zoom range — the defaults `zoomAt` clamps to in
- * `@wafflebase/board`'s viewport module. Deliberately wider than slides'
- * [0.25, 4]: an infinite plane is routinely surveyed further out and
- * inspected further in than a single slide.
+ * The board's zoom range — the shared kit's `ZOOM_RANGES.board`, which is
+ * also what `zoomAt` clamps to in `@wafflebase/board`'s viewport module.
+ * Deliberately wider than slides' [0.25, 4]: an infinite plane is
+ * routinely surveyed further out and inspected further in than a slide.
  */
-export const BOARD_MIN_ZOOM = 0.1;
-export const BOARD_MAX_ZOOM = 8;
-
-/**
- * The board zoom dropdown's presets. An infinite canvas spends much of its
- * time zoomed out over a whole map, so the list reaches down to 10% (the
- * wheel's floor) instead of stopping at the slides list's 50%, and up
- * to the 8× ceiling the wheel can already reach.
- */
-export const BOARD_ZOOM_PRESETS = [0.1, 0.25, 0.5, 1, 2, 4, 8] as const;
+export const BOARD_MIN_ZOOM = ZOOM_RANGES.board.min;
+export const BOARD_MAX_ZOOM = ZOOM_RANGES.board.max;
 
 /**
  * Ceiling for zoom-to-selection (Shift+2). Higher than the whole-board
@@ -30,58 +28,22 @@ export const BOARD_ZOOM_PRESETS = [0.1, 0.25, 0.5, 1, 2, 4, 8] as const;
 export const SELECTION_FIT_MAX_ZOOM = 2;
 
 /**
- * The zoom `Mod+=` / `Mod+-` steps to: the next preset strictly past
- * `current` in `direction`, so a wheel-zoomed 137% steps in to 200% and
- * out to 100% instead of drifting by a fixed factor. Clamped at the ends.
- */
-export function stepZoomPreset(current: number, direction: 1 | -1): number {
-  const eps = 1e-6;
-  if (direction > 0) {
-    return BOARD_ZOOM_PRESETS.find((z) => z > current + eps) ?? BOARD_MAX_ZOOM;
-  }
-  for (let i = BOARD_ZOOM_PRESETS.length - 1; i >= 0; i--) {
-    if (BOARD_ZOOM_PRESETS[i] < current - eps) return BOARD_ZOOM_PRESETS[i];
-  }
-  return BOARD_MIN_ZOOM;
-}
-
-function clamp(value: number): number {
-  if (value === FIT_ZOOM) return FIT_ZOOM;
-  return Math.min(BOARD_MAX_ZOOM, Math.max(BOARD_MIN_ZOOM, value));
-}
-
-/**
- * Board zoom controller, satisfying the same {@link ZoomController}
- * interface `ZoomControl` renders against so the slides dropdown is
- * reused unchanged.
- *
- * Board-local rather than slides' `createZoomController` purely because
- * of the clamp: that factory pins values into [0.25, 4], which would
- * clip the wheel-zoom write-back below 0.25 or above 4 and leave the
- * dropdown reporting a scale the canvas is not at.
+ * The board's zoom VALUE holder: the shared controller over the board
+ * range, opening at Fit and resetting (`Mod+0`) to Fit. Its presets are
+ * the whole shared ladder, down to 10% — an infinite canvas spends much
+ * of its time zoomed out over a map.
  *
  * The controller is an intent/label channel, never a second copy of the
  * scale — the viewport in `BoardView` stays the single source of truth.
- * Session-only, like the slides controller: no Yorkie, no localStorage.
+ * Session-only: no Yorkie, no localStorage.
  */
-export function createBoardZoomController(
-  initial: number = FIT_ZOOM,
-): ZoomController {
-  let value = clamp(initial);
-  const listeners = new Set<() => void>();
-  return {
-    get: () => value,
-    set: (v) => {
-      const next = clamp(v);
-      if (next === value) return;
-      value = next;
-      for (const cb of listeners) cb();
-    },
-    subscribe: (cb) => {
-      listeners.add(cb);
-      return () => listeners.delete(cb);
-    },
-  };
+export function createBoardZoomController(initial: number = FIT_ZOOM): ZoomController {
+  return createZoomController({
+    range: ZOOM_RANGES.board,
+    initial,
+    resetTo: FIT_ZOOM,
+    supportsFit: true,
+  });
 }
 
 /**
@@ -108,7 +70,7 @@ export function applyZoomValue(
   if (value === FIT_ZOOM) {
     return fitViewportToScene(sceneBounds(frames), host, MAX_FIT_ZOOM, insets);
   }
-  const target = clamp(value);
+  const target = clampZoom(value, ZOOM_RANGES.board);
   // zoomAt takes a multiplicative factor; convert the absolute target.
   return zoomAt(
     vp,
@@ -145,8 +107,9 @@ export interface BoardZoomBinding {
   /**
    * Report a scale the VIEWPORT already applied (wheel / pinch), so the
    * dropdown label tracks it. Label-only: it never commits a viewport.
+   * `source` (default `program`) lets the readout flash for a gesture.
    */
-  reportViewportZoom: (zoom: number) => void;
+  reportViewportZoom: (zoom: number, source?: ZoomSource) => void;
   /**
    * Tell the binding a viewport was committed, by any path. While the
    * readout says "Fit", a viewport other than the one the fit produced
@@ -156,7 +119,8 @@ export interface BoardZoomBinding {
   noteViewport: (vp: Viewport) => void;
   /**
    * Record `vp` as a fit the binding did not run itself (the open-time
-   * latch), so committing it does not read as leaving Fit.
+   * latch), so committing it does not read as leaving Fit, and report
+   * its scale as the fit scale.
    */
   markFitted: (vp: Viewport) => void;
 }
@@ -199,12 +163,18 @@ export function createBoardZoomBinding(
   controller: ZoomController,
   opts: BoardZoomBindingOptions,
 ): BoardZoomBinding {
-  // The ACTION half of a fit: resolve + commit, no label write. Split
-  // out so the dropdown branch below (which has already written the
-  // value) does not write it a second time.
   // The viewport the last fit produced. While the value is FIT_ZOOM, any
   // other committed viewport means the user has moved off the fit.
   let fitted: Viewport | null = null;
+  const recordFit = (vp: Viewport) => {
+    fitted = vp;
+    // What "Fit" means right now, for the `Fit · N%` label and for
+    // `zoomIn` / `zoomOut` stepping out of Fit.
+    controller.setFitScale(vp.zoom);
+  };
+  // The ACTION half of a fit: resolve + commit, no label write. Split
+  // out so the dropdown branch below (which has already written the
+  // value) does not write it a second time.
   const applyFit = () => {
     const next = applyZoomValue(
       opts.getViewport(),
@@ -217,14 +187,26 @@ export function createBoardZoomBinding(
     // host) — leave the viewport where the user put it.
     if (!next) return;
     // Recorded BEFORE the commit, which reports back via `noteViewport`.
-    fitted = next;
+    recordFit(next);
     opts.commit(next);
+  };
+  // Every intent — a menu pick, a step, a reset — lands here: write the
+  // value, then act on it. Fit always acts, even when the value already
+  // was Fit (see above).
+  const intend = (value: number, source?: ZoomSource) => {
+    controller.set(value, source);
+    if (value === FIT_ZOOM) {
+      applyFit();
+      return;
+    }
+    // The preset branch of `applyZoomValue` reads no frames, so the
+    // scene read is skipped rather than computed and discarded.
+    const next = applyZoomValue(opts.getViewport(), value, opts.getHost(), []);
+    if (next) opts.commit(next);
   };
 
   return {
-    markFitted: (vp) => {
-      fitted = vp;
-    },
+    markFitted: recordFit,
     noteViewport: (vp) => {
       if (controller.get() !== FIT_ZOOM) return;
       if (fitted && sameViewport(vp, fitted)) return;
@@ -232,31 +214,28 @@ export function createBoardZoomBinding(
       controller.set(vp.zoom);
     },
     // Label + action, for callers that did not come through the dropdown
-    // (the canvas context menu's "Fit to content").
-    fit: () => {
-      controller.set(FIT_ZOOM);
-      applyFit();
-    },
-    reportViewportZoom: (zoom) => controller.set(zoom),
+    // (the canvas context menu's "Fit to content", Shift+1).
+    fit: () => intend(FIT_ZOOM),
+    reportViewportZoom: (zoom, source) => controller.set(zoom, source),
+    // The full controller `ZoomControl` and the shortcuts drive. Reads
+    // pass through; every write goes through `intend`, so a step or a
+    // reset moves the viewport and not just the label.
     controller: {
+      range: controller.range,
+      presets: controller.presets,
+      supportsFit: controller.supportsFit,
+      resetTo: controller.resetTo,
       get: () => controller.get(),
+      getSource: () => controller.getSource(),
+      getFitScale: () => controller.getFitScale(),
+      getLimit: () => controller.getLimit(),
+      setFitScale: (scale) => controller.setFitScale(scale),
+      effective: () => controller.effective(),
       subscribe: (cb) => controller.subscribe(cb),
-      set: (value) => {
-        controller.set(value);
-        if (value === FIT_ZOOM) {
-          applyFit();
-          return;
-        }
-        // The preset branch of `applyZoomValue` reads no frames, so the
-        // scene read is skipped rather than computed and discarded.
-        const next = applyZoomValue(
-          opts.getViewport(),
-          value,
-          opts.getHost(),
-          [],
-        );
-        if (next) opts.commit(next);
-      },
+      set: intend,
+      zoomIn: (source) => intend(stepZoom(controller.effective(), 1, controller.range), source),
+      zoomOut: (source) => intend(stepZoom(controller.effective(), -1, controller.range), source),
+      reset: (source) => intend(controller.resetTo, source),
     },
   };
 }

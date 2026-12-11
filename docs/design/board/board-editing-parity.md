@@ -154,7 +154,12 @@ single-selection branch.
 
 ### Zoom
 
-`ZoomControl` (`app/slides/toolbar/zoom-control.tsx`) renders against the
+> Superseded by the shared zoom kit ([document-zoom.md](../document-zoom.md)):
+> `ZoomControl` and the controller now live in `app/shared/zoom/`, and the
+> board builds its controller with `createZoomController` over
+> `ZOOM_RANGES.board`. The board-local binding below is unchanged.
+
+`ZoomControl` (then under `app/slides/toolbar/`, now `app/shared/zoom/zoom-control.tsx`) renders against the
 narrow `ZoomController` interface — `get / set / subscribe` plus the
 `FIT_ZOOM` sentinel — so the board reuses the **UI** as-is and supplies
 its own controller in a new `app/board/board-zoom.ts`.

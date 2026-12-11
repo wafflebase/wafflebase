@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Frame } from "@wafflebase/slides";
 import type { Viewport } from "@wafflebase/board";
-import { FIT_ZOOM } from "../slides/zoom-controller";
+import { FIT_ZOOM } from "@/app/shared/zoom/zoom-controller";
 import { fitViewportToScene, createFitToContentOnce } from "./fit-to-content";
 import { sceneBounds } from "./minimap-geometry";
 import {

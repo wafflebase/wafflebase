@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, waitFor } from "@testing-library/react";
+import { render as rtlRender, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 // Mock the pdf.js legacy build (what the viewer imports at runtime) so the
 // test never loads the real worker/engine.
@@ -21,6 +23,11 @@ vi.mock("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url", () => ({
 }));
 
 import { PdfViewer } from "@/app/files/pdf-viewer";
+
+// The viewer's zoom control carries a tooltip; App.tsx provides the
+// provider in the app, so the test does too.
+const render = (ui: ReactElement) =>
+  rtlRender(ui, { wrapper: TooltipProvider });
 
 beforeEach(() => {
   // jsdom canvas has no real 2d context; stub it so the viewer appends canvases.

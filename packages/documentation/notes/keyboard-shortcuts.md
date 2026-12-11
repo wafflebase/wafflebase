@@ -87,6 +87,10 @@ With **Editor settings > Keyboard > Vim**, Vim's own keys apply. The formatting 
 | Unfold it | `⌘+Option+]` / `Ctrl+Shift+]` |
 | Fold everything | `Ctrl+Option+[` / `Ctrl+Alt+[` |
 | Unfold everything | `Ctrl+Option+]` / `Ctrl+Alt+]` |
+| Zoom in | `⌘+=` / `Ctrl+=` |
+| Zoom out | `⌘+-` / `Ctrl+-` |
+| Reset the zoom to 100% | `⌘+0` / `Ctrl+0` |
+| Zoom | Hold `⌘` / `Ctrl` and scroll or pinch |
 
 You can also click the arrow in the gutter beside a heading or code block to fold it.
 

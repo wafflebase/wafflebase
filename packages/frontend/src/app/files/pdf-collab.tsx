@@ -61,6 +61,8 @@ export type PdfPresenceUser = {
 type PdfCollabContextValue = {
   readOnly: boolean;
   fileUrl: string;
+  /** Whose zoom the viewer remembers: the share token, else the document. */
+  zoomDocId: string;
   threads: Thread<PdfAnchor>[];
   panelOpen: boolean;
   setPanelOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -161,6 +163,7 @@ export function PdfCollabStateProvider({
   const value: PdfCollabContextValue = {
     readOnly,
     fileUrl: fileUrl(documentId, token),
+    zoomDocId: token ?? documentId,
     threads,
     panelOpen,
     setPanelOpen,
@@ -324,6 +327,7 @@ export function PdfCollabBody() {
   const {
     readOnly,
     fileUrl,
+    zoomDocId,
     threads,
     panelOpen,
     setPanelOpen,
@@ -359,6 +363,7 @@ export function PdfCollabBody() {
       <div className="flex min-h-0 flex-1">
         <PdfViewer
           fileUrl={fileUrl}
+          zoomDocId={zoomDocId}
           onActivePageChange={onActivePageChange}
           renderPageOverlay={(pageIndex) => (
             <>

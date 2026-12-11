@@ -20,7 +20,11 @@ A PDF is view-only: you can't change its contents in Wafflebase. Comments sit ov
 1. Open the PDF from your documents list.
 2. Scroll to move through the pages.
 
-The pages appear in one continuous column, each fitted to the width of the window up to a maximum width. A progress bar shows while the file loads. There is no zoom control; resize the window or collapse the sidebar to change the page width.
+The pages appear in one continuous column, each fitted to the width of the window up to a maximum width. A progress bar shows while the file loads.
+
+## Zoom in and out
+
+Click the zoom menu in the bottom-right corner and pick **Zoom in**, **Zoom out**, **Fit width**, or a level from 50% to 400%. **Fit width** fits the pages to the window, up to a maximum width. You can also press `⌘+=` / `Ctrl+=` or `⌘+-` / `Ctrl+-`, hold `⌘` / `Ctrl` and scroll, or pinch on a trackpad or touch screen. Press `⌘+0` / `Ctrl+0` to return to **Fit width**. Wafflebase remembers your zoom for each PDF on this device.
 
 ## Select and copy text
 
@@ -80,7 +84,7 @@ The PDF fits the screen width, and the header keeps the same buttons. If the hea
 
 ## Known limitations
 
-- There is no zoom, page navigation, or annotation tool. Comments are the only markup.
+- There is no page navigation or annotation tool. Comments are the only markup.
 - A **Viewer** share link opens the PDF marked **View only**. Viewers can read comments but not add them.
 - A share link page has no download button. To give someone the original file, send it to them separately.
 - To change a PDF, edit it in another app and upload the new version.
