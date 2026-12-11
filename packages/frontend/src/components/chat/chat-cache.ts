@@ -39,6 +39,8 @@ export const chatKeys = {
     ['chat', 'discussed', workspaceId] as const,
   /** The reader's recently used emoji (docs/design/chat-reactions.md). */
   emojiRecent: ['chat', 'emoji-recent'] as const,
+  /** Prefix of every workspace's custom emoji list. */
+  allCustomEmoji: ['chat', 'custom-emoji'] as const,
   /** A workspace's custom emoji (docs/design/chat-custom-emoji.md). */
   customEmoji: (workspaceId: string) =>
     ['chat', 'custom-emoji', workspaceId] as const,

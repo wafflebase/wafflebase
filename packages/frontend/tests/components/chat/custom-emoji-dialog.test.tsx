@@ -156,11 +156,13 @@ describe("CustomEmojiDialog", () => {
   it("prefills the name from the file and previews it", async () => {
     renderDialog();
     choose(new File(["GIF89a"], "Party Parrot.gif", { type: "image/gif" }));
-    await waitFor(() =>
-      expect(screen.getByLabelText("Name")).toHaveValue("party-parrot"),
-    );
-    expect(created).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+    // The name, preview and Add settle after the file is read; under a
+    // loaded test run they can land in separate ticks.
+    await waitFor(() => {
+      expect(screen.getByLabelText("Name")).toHaveValue("party-parrot");
+      expect(created).toHaveLength(1);
+      expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+    });
   });
 
   it("flags a name the workspace has, and a file it cannot take", async () => {

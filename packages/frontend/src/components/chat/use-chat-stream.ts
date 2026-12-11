@@ -327,6 +327,9 @@ export function useChatStream(enabled: boolean): void {
       setChatConnection("live");
       void queryClient.invalidateQueries({ queryKey: chatKeys.allChannels });
       void queryClient.invalidateQueries({ queryKey: chatKeys.allThreads });
+      // An `emoji` event missed while the stream was down is healed here;
+      // the list is otherwise never stale.
+      void queryClient.invalidateQueries({ queryKey: chatKeys.allCustomEmoji });
       const open = getOpenChatChannel();
       const openKey = open ? chatKeys.messages(open.channelId) : null;
       // A wholesale refetch would drop the older pages of the channel on

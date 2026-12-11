@@ -16,9 +16,10 @@ in-joke. This design lets **any workspace member upload an image as a
 named emoji** (`:shipit:`) and use it everywhere chat already uses emoji:
 
 - **A `WorkspaceEmoji` row per emoji**, `(workspaceId, name)` unique, its
-  image stored through the existing workspace-scoped image spine
-  (`{workspaceId}/<uuid>.<ext>`, read back through the member-gated
-  `GET /api/v1/workspaces/:wid/images/:id`).
+  image stored through `ImageService` under `{workspaceId}/emoji/` — a
+  prefix the generic image routes cannot address, so only the emoji routes
+  read or delete it — and served by a member-gated
+  `GET /workspaces/:wid/chat/emoji/:id/image`.
 - **Reactions store `custom:<id>`**, not `:name:` (amending
   chat-reactions.md § Future): the key survives any later rename, and it is
   unambiguous next to a Unicode sequence. The allowlist gate accepts either
@@ -71,8 +72,8 @@ model WorkspaceEmoji {
   /// `^[a-z0-9_-]{2,32}$`, unique in the workspace, never a standard
   /// shortcode (`emojibase-data` iamcal set).
   name        String
-  /// Image id under the workspace prefix (`<uuid>.<ext>`), served by the
-  /// workspace image read route.
+  /// Image id under `{workspaceId}/emoji/` (`<uuid>.<ext>`), served by
+  /// `GET /workspaces/:wid/chat/emoji/:id/image`.
   imageId     String
   createdById Int?
   createdBy   User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
@@ -93,7 +94,8 @@ characters and neither column has a check constraint.
 | Name | `^[a-z0-9_-]{2,32}$`, not an iamcal shortcode | `@wafflebase/core/emoji` `CUSTOM_EMOJI_NAME`; server re-checks |
 | Types | PNG, GIF, WebP, sniffed from magic bytes (not the multipart MIME) | server |
 | Bytes | ≤ 256 KB | client pre-check, server enforce (multer limit 256 KB + 1 → 413) |
-| Size | static images downscaled on the client to fit 128×128; GIF/WebP sent as-is to keep animation | client |
+| Size | static images downscaled on the client to fit 128×128; animated ones sent as-is | client |
+| Dimensions | declared width and height 1–1024, read from the PNG IHDR / GIF screen / WebP chunk header | server, 400 |
 | Per workspace | 500 | server, 409 past it |
 | Uploads | 10 per minute per user | `UserThrottlerGuard` |
 
@@ -109,20 +111,21 @@ serves `/chat/emoji/recent`).
 | --- | --- | --- | --- |
 | GET | `/workspaces/:wid/chat/emoji` | — | `{ emoji: CustomEmojiDto[] }`, by name |
 | POST | `/workspaces/:wid/chat/emoji` | multipart `name`, `file` | `CustomEmojiDto` (201); 400 bad name/type, 413 over 256 KB, 409 name taken or limit |
+| GET | `/workspaces/:wid/chat/emoji/:id/image` | — | the image, `Cache-Control: private, max-age=31536000, immutable`; 404 unknown |
 | DELETE | `/workspaces/:wid/chat/emoji/:id` | — | 204; 403 unless uploader or owner; 404 unknown |
 
 ```ts
 type CustomEmojiDto = {
   id: string;            // uuid
   name: string;          // without colons
-  url: string;           // /api/v1/workspaces/:wid/images/<imageId>
+  url: string;           // /workspaces/:wid/chat/emoji/<id>/image
   createdBy: { id: number; username: string } | null;
   createdAt: string;
 };
 ```
 
-Upload checks the name and the count, stores the image through
-`ImageService.upload` with `keyPrefix = workspaceId`, then inserts the row;
+Upload checks the name, type, header dimensions and count, stores the
+image through `ImageService.upload` with `keyPrefix = {workspaceId}/emoji`, then inserts the row;
 a unique-violation (a racing duplicate) deletes the stored object and
 returns 409. Delete runs in one transaction: delete the `WorkspaceEmoji`
 row, then `ChatMessageReaction` and `ChatEmojiRecent` rows whose `emoji` is
@@ -148,6 +151,9 @@ refetch, and chips for an unknown custom id are dropped on render.
 - Recents: the per-user list may hold custom keys from other workspaces;
   the client drops any custom key not in the current workspace's list
   (`quickReactions`, picker recents).
+
+Missing a stream event is healed on reconnect: `ready` invalidates every
+workspace's emoji list, as it does channels and threads.
 
 ### Stream
 
@@ -200,8 +206,15 @@ bell, API) keep `:name:`.
 ### Risks and Mitigation
 
 - **Oversized or huge-dimension images.** No server image library: bytes
-  are capped at 256 KB and rendering is fixed-size CSS, so a large canvas
-  costs at most a 256 KB decode. Magic-byte sniffing stops non-images.
+  are capped at 256 KB, and the declared canvas is read from the header
+  and capped at 1024×1024, so a small file cannot declare a decompression
+  bomb that every member's browser decodes. Magic-byte sniffing stops
+  non-images. A GIF frame larger than its logical screen is not checked;
+  browsers clip frames to the screen.
+- **Deleting through a side door.** Emoji images sit under
+  `{workspaceId}/emoji/`, which `DELETE /api/v1/workspaces/:wid/images/:id`
+  (any member, bare `<uuid>.<ext>` ids) cannot reach, so the uploader-or-owner
+  rule holds.
 - **Name collisions with Unicode shortcodes** would make `:smile:`
   ambiguous; the server rejects iamcal names.
 - **Deleted emoji in old bodies** degrade to `:name:` text; reactions and

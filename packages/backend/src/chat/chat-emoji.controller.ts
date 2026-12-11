@@ -7,12 +7,14 @@ import {
   Param,
   Post,
   Req,
+  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
+import type { Response } from 'express';
 import { AuthenticatedRequest } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { UserThrottlerGuard } from '../notification/user-throttler.guard';
@@ -70,6 +72,28 @@ export class ChatCustomEmojiController {
       name,
       file?.buffer,
     );
+  }
+
+  /**
+   * The emoji's image. Cached privately and for good: an emoji's image never
+   * changes under its id (a new image is a new emoji).
+   */
+  @Get(':id/image')
+  async image(
+    @Param('workspaceId') workspaceId: string,
+    @Param('id') id: string,
+    @Req() req: AuthenticatedRequest,
+    @Res() res: Response,
+  ): Promise<void> {
+    const { body, contentType } = await this.emoji.image(
+      Number(req.user.id),
+      workspaceId,
+      id,
+    );
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.end(Buffer.from(body));
   }
 
   @Delete(':id')

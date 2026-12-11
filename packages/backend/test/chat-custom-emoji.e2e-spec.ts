@@ -158,11 +158,7 @@ describeDb('Chat custom emoji integration', () => {
     expect(shipit).toEqual({
       id: expect.any(String),
       name: 'shipit',
-      url: expect.stringMatching(
-        new RegExp(
-          `^/api/v1/workspaces/${workspace.id}/images/[0-9a-f-]{36}\\.png$`,
-        ),
-      ),
+      url: `/workspaces/${workspace.id}/chat/emoji/${shipit.id}/image`,
       createdBy: { id: owner.id, username: owner.username },
       createdAt: expect.any(String),
     });
@@ -176,6 +172,54 @@ describeDb('Chat custom emoji integration', () => {
 
     const image = await as(peer).get(shipit.url).expect(200);
     expect(image.headers['content-type']).toContain('image/png');
+    expect(image.headers['cache-control']).toBe(
+      'private, max-age=31536000, immutable',
+    );
+    expect(image.headers['x-content-type-options']).toBe('nosniff');
+    expect(Buffer.from(image.body as Buffer).equals(PNG)).toBe(true);
+
+    // Stored under `<workspace>/emoji/`, out of the generic routes' reach.
+    const row = await prisma.workspaceEmoji.findUniqueOrThrow({
+      where: { id: shipit.id },
+    });
+    await as(peer)
+      .get(`/api/v1/workspaces/${workspace.id}/images/${row.imageId}`)
+      .expect(404);
+
+    const stranger = await createUser();
+    await as(stranger).get(shipit.url).expect(404);
+    // Another workspace's route does not reach it either.
+    const elsewhere = await createWorkspace(prisma, peer.id, 'elsewhere');
+    await as(peer)
+      .get(`/workspaces/${elsewhere.id}/chat/emoji/${shipit.id}/image`)
+      .expect(404);
+  });
+
+  it("keeps the generic image delete away from a member's emoji", async () => {
+    const { peer, third, workspace, base } = await scene();
+    const shipit = await upload(peer, base, 'shipit');
+    const { imageId } = await prisma.workspaceEmoji.findUniqueOrThrow({
+      where: { id: shipit.id },
+    });
+
+    // The generic route is open to any member and keys `<workspace>/<imageId>`,
+    // which holds nothing, so its 200 leaves the emoji's image in place.
+    await as(third)
+      .delete(`/api/v1/workspaces/${workspace.id}/images/${imageId}`)
+      .expect(200);
+    await as(third).get(shipit.url).expect(200);
+  });
+
+  it('refuses an image past the dimension cap', async () => {
+    const { peer, base } = await scene();
+    const wide = Buffer.from(PNG);
+    wide.writeUInt32BE(1025, 16);
+    await as(peer)
+      .post(base)
+      .field('name', 'wide')
+      .attach('file', wide, { filename: 'wide.png' })
+      .expect(400);
+    expect(await prisma.workspaceEmoji.count()).toBe(0);
   });
 
   it('refuses a taken name, a standard shortcode and a non-image', async () => {

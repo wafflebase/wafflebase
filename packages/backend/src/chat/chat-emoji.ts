@@ -18,8 +18,10 @@ import { ChatChannelService } from './chat-channel.service';
 /**
  * Workspace custom emoji (`docs/design/chat-custom-emoji.md`): a named image
  * any member uploads, used as `:name:` in bodies and `custom:<id>` in
- * reactions. The image lives in the workspace's image prefix and is read
- * back through the member-gated `GET /api/v1/workspaces/:wid/images/:id`.
+ * reactions. The image lives under `{workspaceId}/emoji/`, a prefix no
+ * generic image route can address (their ids are bare `<uuid>.<ext>`), so
+ * only this module reads or deletes it: a member cannot remove someone
+ * else's emoji through `DELETE /api/v1/workspaces/:wid/images/:id`.
  */
 
 /** Emoji one workspace may hold; past it an upload is a 409. */
@@ -33,13 +35,25 @@ export const MAX_EMOJI_BYTES = 256 * 1024;
  */
 export const EMOJI_UPLOAD_MULTER_LIMIT_BYTES = MAX_EMOJI_BYTES + 1;
 
+/**
+ * The largest width or height an emoji may declare. 256 KB of compressed
+ * pixels can still declare a canvas every member's browser must allocate
+ * to decode, so the header is read and bounded before the image is kept.
+ */
+export const MAX_EMOJI_DIMENSION = 1024;
+
 export type EmojiMimeType = 'image/png' | 'image/gif' | 'image/webp';
+
+/** Where a workspace's emoji images live in the image store. */
+export function emojiKeyPrefix(workspaceId: string): string {
+  return `${workspaceId}/emoji`;
+}
 
 export interface CustomEmojiDto {
   id: string;
   /** Without colons. */
   name: string;
-  /** `/api/v1/workspaces/<workspaceId>/images/<imageId>`. */
+  /** `/workspaces/<workspaceId>/chat/emoji/<id>/image`, member-gated. */
   url: string;
   createdBy: { id: number; username: string } | null;
   createdAt: string;
@@ -49,6 +63,7 @@ const NAME_TAKEN = 'An emoji with that name already exists';
 const LIMIT_REACHED = `This workspace already has ${MAX_WORKSPACE_EMOJI} emoji`;
 const BAD_TYPE = 'Emoji must be a PNG, GIF or WebP image';
 const TOO_LARGE = `Emoji must be at most ${MAX_EMOJI_BYTES / 1024} KB`;
+const TOO_WIDE = `Emoji must be at most ${MAX_EMOJI_DIMENSION}×${MAX_EMOJI_DIMENSION} pixels`;
 
 /**
  * The image type `bytes` actually holds, by magic number: the multipart
@@ -73,6 +88,48 @@ export function sniffEmojiType(bytes: Buffer): EmojiMimeType | null {
   }
   if (bytes.length >= 12 && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') {
     return 'image/webp';
+  }
+  return null;
+}
+
+/**
+ * The canvas size an image's header declares, or null when the header is
+ * cut short or unknown. PNG reads IHDR, GIF the logical screen, WebP its
+ * `VP8 ` / `VP8L` / `VP8X` chunk.
+ */
+export function emojiDimensions(
+  bytes: Buffer,
+  type: EmojiMimeType,
+): { width: number; height: number } | null {
+  if (type === 'image/png') {
+    if (bytes.length < 24 || bytes.toString('latin1', 12, 16) !== 'IHDR') {
+      return null;
+    }
+    return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+  }
+  if (type === 'image/gif') {
+    if (bytes.length < 10) return null;
+    return { width: bytes.readUInt16LE(6), height: bytes.readUInt16LE(8) };
+  }
+  const chunk = bytes.toString('latin1', 12, 16);
+  if (chunk === 'VP8 ' && bytes.length >= 30) {
+    return {
+      width: bytes.readUInt16LE(26) & 0x3fff,
+      height: bytes.readUInt16LE(28) & 0x3fff,
+    };
+  }
+  if (chunk === 'VP8L' && bytes.length >= 25) {
+    const [b0, b1, b2, b3] = bytes.subarray(21, 25);
+    return {
+      width: 1 + (((b1 & 0x3f) << 8) | b0),
+      height: 1 + (((b3 & 0x0f) << 10) | (b2 << 2) | ((b1 & 0xc0) >> 6)),
+    };
+  }
+  if (chunk === 'VP8X' && bytes.length >= 30) {
+    return {
+      width: 1 + bytes.readUIntLE(24, 3),
+      height: 1 + bytes.readUIntLE(27, 3),
+    };
   }
   return null;
 }
@@ -125,7 +182,7 @@ function toDto(workspaceId: string, row: EmojiRow): CustomEmojiDto {
   return {
     id: row.id,
     name: row.name,
-    url: `/api/v1/workspaces/${workspaceId}/images/${row.imageId}`,
+    url: `/workspaces/${workspaceId}/chat/emoji/${row.id}/image`,
     createdBy: row.createdBy
       ? { id: row.createdBy.id, username: row.createdBy.username }
       : null,
@@ -192,6 +249,16 @@ export class ChatEmojiService {
     }
     const mimeType = sniffEmojiType(file);
     if (!mimeType) throw new BadRequestException(BAD_TYPE);
+    const size = emojiDimensions(file, mimeType);
+    if (!size) throw new BadRequestException(BAD_TYPE);
+    if (
+      size.width === 0 ||
+      size.height === 0 ||
+      size.width > MAX_EMOJI_DIMENSION ||
+      size.height > MAX_EMOJI_DIMENSION
+    ) {
+      throw new BadRequestException(TOO_WIDE);
+    }
 
     const [count, taken] = await Promise.all([
       this.prisma.workspaceEmoji.count({ where: { workspaceId } }),
@@ -205,7 +272,12 @@ export class ChatEmojiService {
       throw new ConflictException(LIMIT_REACHED);
     }
 
-    const image = await this.images.upload(file, mimeType, name, workspaceId);
+    const image = await this.images.upload(
+      file,
+      mimeType,
+      name,
+      emojiKeyPrefix(workspaceId),
+    );
     let row: EmojiRow;
     try {
       row = await this.prisma.workspaceEmoji.create({
@@ -219,6 +291,30 @@ export class ChatEmojiService {
     }
     await this.bus.notifyEmoji(workspaceId);
     return toDto(workspaceId, row);
+  }
+
+  /** An emoji's image, for any member of its workspace. */
+  async image(
+    userId: number,
+    workspaceIdOrSlug: string,
+    id: string,
+  ): Promise<{ body: Uint8Array; contentType: string }> {
+    const { workspaceId } = await this.channels.assertWorkspaceMember(
+      userId,
+      workspaceIdOrSlug,
+    );
+    const emoji = await this.prisma.workspaceEmoji.findFirst({
+      where: { id, workspaceId },
+      select: { imageId: true },
+    });
+    if (!emoji) throw new NotFoundException('Emoji not found');
+    try {
+      return await this.images.getObject(
+        `${emojiKeyPrefix(workspaceId)}/${emoji.imageId}`,
+      );
+    } catch {
+      throw new NotFoundException('Emoji not found');
+    }
   }
 
   /**
@@ -262,10 +358,10 @@ export class ChatEmojiService {
   /** Delete a stored image, logging rather than throwing. */
   private async deleteImage(workspaceId: string, imageId: string) {
     try {
-      await this.images.delete(`${workspaceId}/${imageId}`);
+      await this.images.delete(`${emojiKeyPrefix(workspaceId)}/${imageId}`);
     } catch (err) {
       this.logger.warn(
-        `emoji image delete failed for ${workspaceId}/${imageId}: ${String(err)}`,
+        `emoji image delete failed for ${emojiKeyPrefix(workspaceId)}/${imageId}: ${String(err)}`,
       );
     }
   }
