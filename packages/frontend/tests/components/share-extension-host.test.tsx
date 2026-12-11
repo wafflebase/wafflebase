@@ -18,6 +18,10 @@ function user(username: string): User {
   };
 }
 
+function inIosShell(): void {
+  vi.stubGlobal('__WAFFLEBASE_DESKTOP__', { platform: 'ios' });
+}
+
 afterEach(() => {
   delete window.__WAFFLEBASE_SHARE__;
   localStorage.clear();
@@ -25,7 +29,14 @@ afterEach(() => {
 });
 
 describe('ShareExtensionHost', () => {
+  it('installs nothing outside the iOS app', () => {
+    const { unmount } = render(<ShareExtensionHost user={user('ada')} />);
+    expect(window.__WAFFLEBASE_SHARE__).toBeUndefined();
+    unmount();
+  });
+
   it('installs the bridge while mounted and removes it on unmount', () => {
+    inIosShell();
     const { unmount } = render(<ShareExtensionHost user={user('ada')} />);
     expect(typeof window.__WAFFLEBASE_SHARE__?.mintToken).toBe('function');
     unmount();
@@ -33,6 +44,7 @@ describe('ShareExtensionHost', () => {
   });
 
   it('answers with the user it renders now', async () => {
+    inIosShell();
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>

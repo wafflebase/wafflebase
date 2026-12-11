@@ -11,24 +11,26 @@
 //! - **When.** The frontend routes on the client and the app opens a server
 //!   on `/login` (`server::start_url`), which sends a signed-in user on
 //!   without a page load. So, as push does, the window's URL is polled for
-//!   a while after the load (`action_for`): a signed-in page mints when the
-//!   item needs it (`needs_mint`: nothing minted yet in this run of the
-//!   app, or the item is missing, for another server, minted more than
-//!   `REMINT_AFTER` ago, or close to expiry); a window that stays on
-//!   `/login` deletes the item. A page without the global (signed out, or
-//!   not yet set up) answers null; the shell asks once more a few seconds
-//!   later, then waits for the next page load.
+//!   a while after the load (`action_for`): a signed-in page always mints;
+//!   a window that stays on `/login` deletes the item. A page without the
+//!   global (signed out, or not yet set up) answers null; the shell asks
+//!   once more a few seconds later, then waits for the next page load.
 //! - **What is kept** (`Credentials`): `{ server, backend, token, expiresAt,
 //!   mintedAt, user: { name, email } }` in one generic-password item,
 //!   service `io.wafflebase.share`, account `credentials`, in the App
 //!   Group's access group, readable after first unlock. The app is signed in
 //!   to one server at a time, so a new server's token replaces the item.
-//! - **Once per run.** The item's dates say nothing of whether the server
-//!   still honours the token: a sign-out the shell did not see, or a revoke
-//!   on the server, leaves a dead token that looks fresh. So the first
-//!   signed-in page after launch always mints (which revokes the device's
-//!   previous token on the server), and the dates decide for the rest of the
-//!   run. A sign-in page seen while polling forgets that mint again.
+//! - **Every signed-in page load mints.** The item's dates say nothing of
+//!   whether the server still honours the token, or whose it is: a sign-out
+//!   the shell did not see (the user signed back in within the polling, or
+//!   the app was killed) leaves a revoked token, or the previous account's,
+//!   that looks fresh. A sign-in always ends in a full page load (the
+//!   handoff page's POST answers 303 to the frontend), so minting on every
+//!   one replaces the item right after any sign-in, an account switch
+//!   included. Minting revokes the device's earlier tokens on the server,
+//!   so live tokens do not pile up; the SPA routes on the client, so full
+//!   loads are rare, and `Gate` runs one mint at a time and folds a burst of
+//!   loads into at most one more (the route allows 20 a minute per user).
 //! - **What is refused** (`accept`): an answer whose token is not a `wfs_`
 //!   token, or whose backend is not an http(s) URL on the server's own site
 //!   (`same_site`). The page world is the frontend's own, so a server can
@@ -43,6 +45,8 @@
 
 #[cfg(target_os = "ios")]
 mod ios;
+
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -61,13 +65,6 @@ pub(crate) const ACCESS_GROUP: &str = "group.io.wafflebase.app";
 const TOKEN_PREFIX: &str = "wfs_";
 
 const DAY: i64 = 24 * 60 * 60;
-/// A token is minted again once it is this old, well inside its 30 days.
-const REMINT_AFTER: i64 = 7 * DAY;
-/// Or once it expires within this long, whatever its age.
-const EXPIRY_MARGIN: i64 = DAY;
-/// How far `mintedAt` may lie in the future (a clock set back) before the
-/// item is treated as stale.
-const CLOCK_SKEW: i64 = 5 * 60;
 
 /// The page-world function body `WKWebView callAsyncJavaScript` runs, with
 /// `deviceId` passed as an argument, never spliced in. The grant comes back
@@ -129,7 +126,7 @@ pub(crate) enum Refusal {
 /// What the main window's page calls for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Action {
-    /// A signed-in page of the chosen server: mint if the item needs it.
+    /// A signed-in page of the chosen server: mint, whatever the item holds.
     Mint,
     /// The sign-in page: nobody is signed in, the item goes.
     Delete,
@@ -154,30 +151,45 @@ pub(crate) fn server_of(frontend: &Url) -> String {
     crate::server::origin_string(frontend)
 }
 
-/// Whether to mint a token for `server` at `now` (Unix seconds), given the
-/// item the Keychain holds, if it holds one that parses, and whether this run
-/// of the app has minted (and kept) a token since it last saw a sign-out.
-/// Until it has, the item may hold a token the server already revoked, so
-/// it is minted again whatever its dates say.
-pub(crate) fn needs_mint(
-    item: Option<&Credentials>,
-    server: &str,
-    now: i64,
-    minted_this_run: bool,
-) -> bool {
-    let Some(item) = item.filter(|_| minted_this_run) else {
-        return true;
-    };
-    if item.server != server {
-        return true;
+/// Runs one round of work at a time and folds requests that arrive during
+/// a round into at most one more round. A requester calls `request` and
+/// starts a worker when it answers true; the worker runs a round for each
+/// `next` that answers true. No request is lost: one that arrives while the
+/// worker is finishing either is seen by `next` or starts a new worker.
+pub(crate) struct Gate {
+    running: AtomicBool,
+    pending: AtomicBool,
+}
+
+impl Gate {
+    pub(crate) const fn new() -> Self {
+        Self {
+            running: AtomicBool::new(false),
+            pending: AtomicBool::new(false),
+        }
     }
-    let (Some(minted), Some(expires)) = (
-        parse_rfc3339(&item.minted_at),
-        parse_rfc3339(&item.expires_at),
-    ) else {
-        return true;
-    };
-    minted > now + CLOCK_SKEW || now - minted >= REMINT_AFTER || expires - now <= EXPIRY_MARGIN
+
+    /// Ask for a round; true when the caller must start the worker.
+    pub(crate) fn request(&self) -> bool {
+        self.pending.store(true, Ordering::SeqCst);
+        !self.running.swap(true, Ordering::SeqCst)
+    }
+
+    /// Whether the worker runs another round; once false, it must stop.
+    pub(crate) fn next(&self) -> bool {
+        loop {
+            if self.pending.swap(false, Ordering::SeqCst) {
+                return true;
+            }
+            self.running.store(false, Ordering::SeqCst);
+            // A request between the swap and the store saw the worker
+            // running and started none: take it back up, unless a new
+            // worker already has.
+            if !self.pending.load(Ordering::SeqCst) || self.running.swap(true, Ordering::SeqCst) {
+                return false;
+            }
+        }
+    }
 }
 
 /// The item to keep for the page's answer `json`, minted for `server` at
@@ -406,7 +418,6 @@ pub(crate) use native::frontend_loaded;
 /// The Tauri half: when to poll, mint, write and delete.
 #[cfg(target_os = "ios")]
 mod native {
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use tauri::{Manager, Runtime, WebviewWindow};
@@ -414,8 +425,8 @@ mod native {
 
     use super::ios::{self, Accessible, Answer};
     use super::{
-        accept, action_for, device_id_from, is_device_id, needs_mint, server_of, Action,
-        Credentials, CREDENTIALS_ACCOUNT, DEVICE_ID_ACCOUNT,
+        accept, action_for, device_id_from, is_device_id, server_of, Action, Credentials, Gate,
+        CREDENTIALS_ACCOUNT, DEVICE_ID_ACCOUNT,
     };
     use crate::{dlog, AppState};
 
@@ -431,24 +442,23 @@ mod native {
     const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
 
     /// One poll at a time: two mints racing would leave the item holding
-    /// whichever token the server revoked when the other was minted.
-    static RUNNING: AtomicBool = AtomicBool::new(false);
-    /// Whether this run of the app has kept a token it minted, and seen no
-    /// sign-in page since (`needs_mint`'s `minted_this_run`). Until then the
-    /// item may hold a token the server already revoked.
-    static MINTED: AtomicBool = AtomicBool::new(false);
+    /// whichever token the server revoked when the other was minted. A load
+    /// that finishes mid-poll runs one more poll after it, so the item is
+    /// replaced after the latest sign-in, however many loads came at once.
+    static GATE: Gate = Gate::new();
 
     /// The main window finished loading a page of the chosen server's
     /// frontend (`frontend`).
     pub fn frontend_loaded<R: Runtime>(window: &WebviewWindow<R>, frontend: &Url) {
-        if RUNNING.swap(true, Ordering::SeqCst) {
+        if !GATE.request() {
             return;
         }
         let window = window.clone();
         let frontend = frontend.clone();
         tauri::async_runtime::spawn(async move {
-            follow(&window, &frontend).await;
-            RUNNING.store(false, Ordering::SeqCst);
+            while GATE.next() {
+                follow(&window, &frontend).await;
+            }
         });
     }
 
@@ -460,9 +470,7 @@ mod native {
             match current_action(window, frontend) {
                 Action::Ignore => return,
                 Action::Mint => return refresh(window, frontend).await,
-                // Signed out: the item's token may be revoked, so the next
-                // signed-in page mints whatever the item's dates say.
-                Action::Delete => MINTED.store(false, Ordering::SeqCst),
+                Action::Delete => {}
             }
         }
         delete();
@@ -481,19 +489,10 @@ mod native {
         }
     }
 
+    /// Mint a token for the signed-in page and keep it, whatever the item
+    /// holds: it may be revoked, or another account's.
     async fn refresh<R: Runtime>(window: &WebviewWindow<R>, frontend: &Url) {
         let server = server_of(frontend);
-        let item = match ios::read(CREDENTIALS_ACCOUNT) {
-            Ok(item) => item.and_then(|bytes| serde_json::from_slice::<Credentials>(&bytes).ok()),
-            Err(status) => {
-                // Usually a missing entitlement; nothing could be kept.
-                dlog!("share: cannot read the Keychain item (OSStatus {status})");
-                return;
-            }
-        };
-        if !needs_mint(item.as_ref(), &server, now(), MINTED.load(Ordering::SeqCst)) {
-            return;
-        }
         let Some(device_id) = device_id() else {
             return;
         };
@@ -581,16 +580,12 @@ mod native {
     fn write(credentials: &Credentials) {
         let json = serde_json::to_vec(credentials).expect("credentials serialize");
         match ios::write(CREDENTIALS_ACCOUNT, &json, Accessible::AfterFirstUnlock) {
-            Ok(()) => {
-                MINTED.store(true, Ordering::SeqCst);
-                dlog!("share: token stored for {}", credentials.server)
-            }
+            Ok(()) => dlog!("share: token stored for {}", credentials.server),
             Err(status) => dlog!("share: cannot store the token (OSStatus {status})"),
         }
     }
 
     fn delete() {
-        MINTED.store(false, Ordering::SeqCst);
         match ios::delete(CREDENTIALS_ACCOUNT) {
             Ok(true) => dlog!("share: signed out; token removed"),
             Ok(false) => {}
@@ -695,57 +690,68 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_foreign_or_old_item_is_minted_again() {
-        let fresh = item(NOW - DAY, NOW + 29 * DAY);
-        assert!(!needs_mint(Some(&fresh), SERVER, NOW, true));
-        assert!(needs_mint(None, SERVER, NOW, true));
-        assert!(needs_mint(Some(&fresh), "https://other.example", NOW, true));
-        // Seven days old.
-        let old = item(NOW - 7 * DAY, NOW + 23 * DAY);
-        assert!(needs_mint(Some(&old), SERVER, NOW, true));
-        assert!(!needs_mint(Some(&old), SERVER, NOW - 1, true));
-        // Near expiry, however new.
-        let expiring = item(NOW - 60, NOW + DAY);
-        assert!(needs_mint(Some(&expiring), SERVER, NOW, true));
-        assert!(needs_mint(
-            Some(&item(NOW - 60, NOW - 1)),
-            SERVER,
-            NOW,
-            true
-        ));
-        // Minted "in the future": the clock was set back.
-        assert!(!needs_mint(
-            Some(&item(NOW + 60, NOW + 30 * DAY)),
-            SERVER,
-            NOW,
-            true
-        ));
-        assert!(needs_mint(
-            Some(&item(NOW + DAY, NOW + 30 * DAY)),
-            SERVER,
-            NOW,
-            true
-        ));
-        // Unreadable times.
-        let mut garbled = fresh.clone();
-        garbled.minted_at = "yesterday".into();
-        assert!(needs_mint(Some(&garbled), SERVER, NOW, true));
+    fn every_signed_in_page_load_mints() {
+        // No item, a fresh one, another account's: the action is the page's
+        // alone, so a sign-in (a full load) always replaces the item.
+        let frontend = u("https://sheets.example.com/");
+        for _ in 0..3 {
+            assert_eq!(
+                action_for(&u("https://sheets.example.com/w/1"), &frontend),
+                Action::Mint
+            );
+        }
     }
 
     #[test]
-    fn the_first_signed_in_page_of_a_run_always_mints() {
-        // However fresh the item looks, it may hold a revoked token.
-        let fresh = item(NOW - 60, NOW + 30 * DAY);
-        assert!(needs_mint(Some(&fresh), SERVER, NOW, false));
-        assert!(needs_mint(None, SERVER, NOW, false));
-        // Once this run has minted, the dates decide.
-        assert!(!needs_mint(Some(&fresh), SERVER, NOW, true));
-        assert!(needs_mint(
-            Some(&item(NOW - 7 * DAY, NOW + 23 * DAY)),
-            SERVER,
-            NOW,
-            true
-        ));
+    fn the_gate_runs_one_round_at_a_time() {
+        let gate = Gate::new();
+        // The first load starts the worker; it runs one round.
+        assert!(gate.request());
+        assert!(gate.next());
+        // Loads during the round start no worker and fold into one more.
+        assert!(!gate.request());
+        assert!(!gate.request());
+        assert!(gate.next());
+        assert!(!gate.next());
+        // Stopped: the next load starts a worker again.
+        assert!(gate.request());
+        assert!(gate.next());
+        assert!(!gate.next());
+    }
+
+    #[test]
+    fn the_gate_loses_no_request() {
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::Arc;
+
+        let gate = Arc::new(Gate::new());
+        let rounds = Arc::new(AtomicUsize::new(0));
+        let workers: Vec<_> = (0..8)
+            .map(|_| {
+                let (gate, rounds) = (gate.clone(), rounds.clone());
+                std::thread::spawn(move || {
+                    let mut started = Vec::new();
+                    for _ in 0..1000 {
+                        if gate.request() {
+                            let (gate, rounds) = (gate.clone(), rounds.clone());
+                            started.push(std::thread::spawn(move || {
+                                while gate.next() {
+                                    rounds.fetch_add(1, Ordering::SeqCst);
+                                }
+                            }));
+                        }
+                    }
+                    started
+                })
+            })
+            .collect();
+        for worker in workers.into_iter().flat_map(|w| w.join().unwrap()) {
+            worker.join().unwrap();
+        }
+        // Every request was served by some round, and the gate is idle.
+        assert!(rounds.load(Ordering::SeqCst) >= 1);
+        assert!(!gate.pending.load(Ordering::SeqCst));
+        assert!(!gate.running.load(Ordering::SeqCst));
     }
 
     #[test]

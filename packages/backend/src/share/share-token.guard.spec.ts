@@ -16,6 +16,7 @@ import { ApiKeyStrategy } from '../api-key/api-key.strategy';
 import { CombinedAuthGuard } from '../api-key/combined-auth.guard';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { JwtStrategy } from '../auth/jwt.strategy';
+import { PrismaService } from '../database/prisma.service';
 import { UserService } from '../user/user.service';
 import { ShareTokenGuard } from './share-token.guard';
 import { ShareTokenService } from './share-token.service';
@@ -84,6 +85,101 @@ describe('ShareTokenGuard', () => {
     const { ctx } = contextWith('Bearer wfs_abc');
 
     await expect(guard.canActivate(ctx)).rejects.toThrow('expired');
+  });
+});
+
+type Row = Record<string, unknown>;
+type Where = Record<string, unknown>;
+
+/** The subset of Prisma's where-matching the share-token queries use. */
+function matches(row: Row, where: Where): boolean {
+  return Object.entries(where).every(([key, cond]) => {
+    if (key === 'OR') return (cond as Where[]).some((w) => matches(row, w));
+    const value = row[key];
+    if (cond === null || typeof cond !== 'object' || cond instanceof Date) {
+      return value === cond;
+    }
+    const ops = cond as Record<string, Date>;
+    const t = value instanceof Date ? value.getTime() : undefined;
+    if ('lte' in ops) return t !== undefined && t <= ops.lte.getTime();
+    if ('gt' in ops) return t !== undefined && t > ops.gt.getTime();
+    return false;
+  });
+}
+
+/** An in-memory `shareToken` table, enough for mint → revoke → validate. */
+function inMemoryPrisma() {
+  const rows: Row[] = [];
+  const user = { id: 7, username: 'alice', email: 'a@x', kind: 'person' };
+  const shareToken = {
+    create: ({ data }: { data: Row }) => {
+      rows.push({ id: `tok-${rows.length}`, revokedAt: null, ...data });
+      return Promise.resolve({});
+    },
+    updateMany: ({ where, data }: { where: Where; data: Row }) => {
+      const hit = rows.filter((r) => matches(r, where));
+      hit.forEach((r) => Object.assign(r, data));
+      return Promise.resolve({ count: hit.length });
+    },
+    deleteMany: ({ where }: { where: Where }) => {
+      const keep = rows.filter((r) => !matches(r, where));
+      const count = rows.length - keep.length;
+      rows.splice(0, rows.length, ...keep);
+      return Promise.resolve({ count });
+    },
+    findUnique: ({ where }: { where: { hashedToken: string } }) => {
+      const row = rows.find((r) => r.hashedToken === where.hashedToken);
+      return Promise.resolve(row ? { ...row, user } : null);
+    },
+    update: () => Promise.resolve({}),
+  };
+  return {
+    rows,
+    prisma: {
+      shareToken,
+      $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
+    },
+  };
+}
+
+describe('ShareTokenGuard over a real ShareTokenService', () => {
+  const DEVICE_A = '0f6b8c9e-2d4a-4b1c-9e7f-123456789abc';
+  const DEVICE_B = '1f6b8c9e-2d4a-4b1c-9e7f-123456789abc';
+  let db: ReturnType<typeof inMemoryPrisma>;
+  let service: ShareTokenService;
+  let guard: ShareTokenGuard;
+
+  beforeEach(() => {
+    db = inMemoryPrisma();
+    service = new ShareTokenService(db.prisma as unknown as PrismaService);
+    guard = new ShareTokenGuard(service);
+  });
+
+  it('refuses every token of the user after revoke-all', async () => {
+    const a = await service.mint(7, DEVICE_A);
+    const b = await service.mint(7, DEVICE_B);
+    await expect(
+      guard.canActivate(contextWith(`Bearer ${a.token}`).ctx),
+    ).resolves.toBe(true);
+
+    await expect(service.revokeAll(7)).resolves.toBe(2);
+
+    for (const { token } of [a, b]) {
+      await expect(
+        guard.canActivate(contextWith(`Bearer ${token}`).ctx),
+      ).rejects.toThrow(UnauthorizedException);
+    }
+  });
+
+  it('keeps refusing a token whose row a later mint deleted', async () => {
+    const first = await service.mint(7, DEVICE_A);
+    await service.mint(7, DEVICE_A); // revokes `first`
+    await service.mint(7, DEVICE_A); // deletes `first`'s row
+
+    expect(db.rows).toHaveLength(2);
+    await expect(
+      guard.canActivate(contextWith(`Bearer ${first.token}`).ctx),
+    ).rejects.toThrow('Invalid share token');
   });
 });
 

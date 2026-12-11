@@ -40,8 +40,15 @@ accepted **only** by the `/share/*` routes.
 | Stored (device) | iOS Keychain, access group = the App Group `group.io.wafflebase.app`, `kSecAttrAccessibleAfterFirstUnlock`, never in files or `UserDefaults` |
 | Accepted by | `ShareTokenGuard` on `ShareController` only. `JwtAuthGuard` and `CombinedAuthGuard` never accept it (a `wfs_` bearer fails JWT verification, and the API-key path only takes `wfb_`) |
 | Minted by | `POST /auth/share-tokens` with the cookie session (`JwtAuthGuard`) |
-| Rotated | Minting for a `deviceId` revokes that user's earlier tokens for the same `deviceId` |
-| Revoked | `DELETE /auth/share-tokens/:deviceId` (cookie session) on sign-out; expiry |
+| Rotated | Minting for a `deviceId` revokes that user's earlier tokens for the same `deviceId`, and in the same transaction deletes that user's revoked or expired rows for it, so a device keeps at most two rows (the live token and the one it replaced) however often the shell mints |
+| Listed | `GET /auth/share-tokens` (cookie session): the user's live tokens as `{ deviceId, prefix, createdAt, lastUsedAt, expiresAt }`, never the hash |
+| Revoked | `DELETE /auth/share-tokens/:deviceId` (cookie session) on sign-out; `DELETE /auth/share-tokens` (cookie session) revokes every live token of the user on every device, for a lost device or a browser that does not hold the `deviceId`; expiry; deleting the account (rows cascade). A revoked token and a deleted row both answer 401 |
+
+Session sign-out (`POST /auth/logout`) only clears cookies: sessions are
+stateless JWTs with no server-side revocation or token version, so there
+is no "sign out everywhere" path to hook. Account-wide revocation of share
+tokens is `DELETE /auth/share-tokens`; the only server-side invalidation of
+every session, deleting the account, removes the rows with it.
 
 ### How the token reaches the Keychain
 
@@ -53,18 +60,23 @@ plus a return value:
    chosen server's frontend origin, the shell reads the window's URL every
    2 s, up to 10 times, as push does: the app opens every server on
    `/login`, and the frontend routes a signed-in user off it without a page
-   load. On a signed-in page the shell checks the Keychain item. The first
-   signed-in page after the app launches always mints: the item's dates
-   cannot tell whether the server still honours its token (a sign-out the
-   shell did not see, a revoke on the server), and minting revokes the
-   device's previous token anyway. For the rest of that run it mints only
-   when the item is missing, for another server, minted 7 days ago or
-   more, or expiring within a day; a sign-in page seen while polling
-   resets the run's mint, so the next signed-in page mints again. It calls `WKWebView callAsyncJavaScript` in the
+   load. A signed-in page always mints, whatever the Keychain item holds.
+   The item cannot tell whether the server still honours its token, or
+   whose it is: a sign-out the shell missed (the user signed back in
+   within the polling, or the app was killed before it ended) leaves a
+   revoked token, or the previous account's if the frontend's revoke never
+   reached the server. Every sign-in on iOS ends in a full page load (the
+   handoff page's POST answers 303 to the frontend), so the item is
+   replaced right after any sign-in, an account switch included. Minting
+   revokes the device's earlier tokens, so live tokens do not pile up, and
+   full loads are rare because the frontend routes on the client. One
+   mint runs at a time; loads that finish during one fold into at most one
+   more afterwards (`Gate`), well under the route's 20 a minute per user.
+   It calls `WKWebView callAsyncJavaScript` in the
    **page world** (`deviceId` passed as an argument):
    `const grant = await window.__WAFFLEBASE_SHARE__?.mintToken(deviceId) ?? null; return grant === null ? null : JSON.stringify(grant);`.
    A null answer is retried once 3 s later, then left to the next page
-   load. One mint runs at a time.
+   load.
 2. The frontend installs `window.__WAFFLEBASE_SHARE__` only while signed in.
    `mintToken(deviceId)` posts to `POST /auth/share-tokens` with its cookies,
    remembers `deviceId` in `localStorage` (`wafflebase.shareDeviceId`) and
