@@ -7,7 +7,10 @@ import {
   type JsonImportMode,
   type SpreadsheetDocument,
   type TabMeta,
+  type XlsxDrawingObjectParser,
+  type XlsxImportOptions,
 } from "@wafflebase/sheets";
+import { docsImageUploader } from "@/app/docs/export-utils";
 import { getUniqueTabName } from "@/app/documents/tab-name";
 import { parseCsvFile } from "./csv-actions";
 import { sheetImportBaseName } from "./sheet-import-name";
@@ -66,10 +69,65 @@ export function createSpreadsheetDocumentFromImportedXlsxSheets(
   return createSpreadsheetDocumentFromImportedSheets(importedSheets);
 }
 
+/**
+ * Turns one Excel drawing object (shape, text box, connector, group) into a
+ * slides element with the slides DrawingML adapter — sheets cannot depend on
+ * slides, so the frontend hands it in. Loaded on first use: most workbooks
+ * have no drawings, and the slides engine is a large chunk.
+ *
+ * A drawing that fails to parse is dropped, never the workbook.
+ */
+const parseDrawingObject: XlsxDrawingObjectParser = async (input) => {
+  try {
+    const { parseDrawingObjectWithSlides } = await import(
+      "./xlsx-drawing-parser"
+    );
+    return await parseDrawingObjectWithSlides(input);
+  } catch (error) {
+    console.warn("Skipped an XLSX drawing object", error);
+    return null;
+  }
+};
+
+const MIME_TO_EXT: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/bmp": "bmp",
+};
+
+/**
+ * Uploads a picture embedded in a drawing part. The import runs in the upload
+ * queue before the document exists, so this goes through the same `/images`
+ * endpoint the PPTX and DOCX importers use rather than a document-scoped one.
+ */
+const uploadDrawingImage: NonNullable<XlsxImportOptions["uploadImage"]> = (
+  bytes,
+  mime,
+) =>
+  docsImageUploader(
+    new Blob([bytes as BlobPart], { type: mime }),
+    `image.${MIME_TO_EXT[mime] ?? "bin"}`,
+  );
+
 export async function importXlsx(
   file: File,
 ): Promise<ImportedSpreadsheetFile> {
-  const importedSheets = await importXlsxWorkbook(await file.arrayBuffer());
+  const data = await file.arrayBuffer();
+  let importedSheets: ImportedXlsxSheet[];
+  try {
+    importedSheets = await importXlsxWorkbook(data, {
+      parseDrawingObject,
+      uploadImage: uploadDrawingImage,
+    });
+  } catch (error) {
+    // Drawings are best-effort: a failed picture upload must not cost the
+    // user their cells. Retry without them; a workbook that is genuinely
+    // unreadable fails here too and surfaces as before.
+    console.warn("XLSX import with drawings failed; retrying without", error);
+    importedSheets = await importXlsxWorkbook(data);
+  }
   return {
     document: createSpreadsheetDocumentFromImportedSheets(importedSheets),
     fileName: file.name,
