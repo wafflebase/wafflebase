@@ -175,6 +175,33 @@
         ],
         "createdAt": "2026-12-11T00:36:12.321Z",
         "reason": "agent triage: recorded Google Fonts fixtures for the visual lane (#823); Inter and Fraunces are the brand faces DESIGN.md pins, not a UI font choice"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "calibri",
+        "files": [
+          "packages/slides/test/import/pptx/master.test.ts"
+        ],
+        "createdAt": "2026-12-11T02:41:44.308Z",
+        "reason": "agent triage: PPTX import test fixture asserting fonts carried by imported decks (document content, not app UI)"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "arial",
+        "files": [
+          "packages/slides/test/import/pptx/master.test.ts"
+        ],
+        "createdAt": "2026-12-11T02:41:44.344Z",
+        "reason": "agent triage: PPTX import test fixture asserting fonts carried by imported decks (document content, not app UI)"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "d2coding",
+        "files": [
+          "packages/backend/src/template/seed/compositions.spec.ts"
+        ],
+        "createdAt": "2026-12-11T02:45:38.613Z",
+        "reason": "agent triage: template seed test asserting a code-block font inside seeded document content (D2Coding), not app UI; arrived via the main merge"
       }
     ]
   },

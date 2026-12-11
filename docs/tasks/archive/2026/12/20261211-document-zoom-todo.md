@@ -2,7 +2,8 @@
 
 Design doc: [document-zoom.md](../../design/document-zoom.md)
 Branch: `feat/document-zoom`
-Status: **in progress**
+PR: [#1267](https://github.com/wafflebase/wafflebase/pull/1267)
+Status: **merged**
 
 ## Decisions (2026-12-11)
 
@@ -70,7 +71,7 @@ Snapshot: `packages/frontend/.impeccable/critique/2026-12-10T18-07-54Z__src-app-
       infra failure); every blocking finding fixed with a test
 - [x] Re-run `/impeccable critique`: 19 → 24 / 40; F2, F3, F7, F12, F13,
       F15 fixed after it (not re-scored)
-- [ ] One PR
+- [x] One PR — [#1267](https://github.com/wafflebase/wafflebase/pull/1267)
 
 ## Review
 
