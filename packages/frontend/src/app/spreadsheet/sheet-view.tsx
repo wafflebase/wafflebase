@@ -43,9 +43,10 @@ import {
   type UndoJumpTarget,
 } from "@/app/spreadsheet/undo-jump";
 import { useDocument } from "@yorkie-js/react";
-import type { SheetImage } from "@wafflebase/sheets";
+import type { SheetImage, SheetShape } from "@wafflebase/sheets";
 import { SheetChart, SpreadsheetDocument } from "@/types/worksheet";
 import { uploadImageFile } from "./image-upload";
+import { applyShapePatch } from "./shape-object-utils";
 import { selectionToA1 } from "./rule-panel-utils";
 import { YorkieStore } from "./yorkie-store";
 import { needsRecalc } from "./remote-change-utils";
@@ -144,6 +145,12 @@ const ImageObjectLayer = lazyWithRetry(() =>
     default: module.ImageObjectLayer,
   })),
 );
+// Pulls the slides canvas renderer, so it loads only for a tab with shapes.
+const ShapeObjectLayer = lazyWithRetry(() =>
+  import("./shape-object-layer").then((module) => ({
+    default: module.ShapeObjectLayer,
+  })),
+);
 
 /**
  * Renders the SheetView component.
@@ -226,6 +233,7 @@ export function SheetView({
   const [sheetRenderVersion, setSheetRenderVersion] = useState(0);
   const [selectedChartId, setSelectedChartId] = useState<string | null>(null);
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
+  const [selectedShapeId, setSelectedShapeId] = useState<string | null>(null);
   const [chartEditorOpen, setChartEditorOpen] = useState(false);
   const [conditionalFormatOpen, setConditionalFormatOpen] = useState(false);
   const [dataValidationOpen, setDataValidationOpen] = useState(false);
@@ -326,6 +334,7 @@ export function SheetView({
   const sheetRef = useRef<Spreadsheet | undefined>(undefined);
   const hasChartsRef = useRef(false);
   const hasImagesRef = useRef(false);
+  const hasShapesRef = useRef(false);
   const paintFormatActiveRef = useRef(false);
   const paintFormatPointerDownRef = useRef(false);
   const paintFormatApplyPendingRef = useRef(false);
@@ -358,6 +367,7 @@ export function SheetView({
   const root = doc?.getRoot();
   const hasCharts = !!root && Object.keys(root.sheets[tabId]?.charts || {}).length > 0;
   const hasImages = !!root && Object.keys(root.sheets[tabId]?.images || {}).length > 0;
+  const hasShapes = !!root && Object.keys(root.sheets[tabId]?.shapes || {}).length > 0;
   const selectedChart =
     root && selectedChartId ? root.sheets[tabId]?.charts?.[selectedChartId] : undefined;
 
@@ -409,6 +419,10 @@ export function SheetView({
   useEffect(() => {
     hasImagesRef.current = hasImages;
   }, [hasImages]);
+
+  useEffect(() => {
+    hasShapesRef.current = hasShapes;
+  }, [hasShapes]);
 
   const clearPaintFormatState = useCallback(() => {
     paintFormatActiveRef.current = false;
@@ -622,7 +636,10 @@ export function SheetView({
   const handleSelectChart = useCallback(
     (chartId: string | null) => {
       setSelectedChartId(chartId);
-      if (chartId) setSelectedImageId(null);
+      if (chartId) {
+        setSelectedImageId(null);
+        setSelectedShapeId(null);
+      }
     },
     [],
   );
@@ -632,6 +649,19 @@ export function SheetView({
       setSelectedImageId(imageId);
       if (imageId) {
         setSelectedChartId(null);
+        setSelectedShapeId(null);
+        setChartEditorOpen(false);
+      }
+    },
+    [],
+  );
+
+  const handleSelectShape = useCallback(
+    (shapeId: string | null) => {
+      setSelectedShapeId(shapeId);
+      if (shapeId) {
+        setSelectedChartId(null);
+        setSelectedImageId(null);
         setChartEditorOpen(false);
       }
     },
@@ -682,7 +712,7 @@ export function SheetView({
           } as SheetImage;
         });
 
-        setSelectedImageId(imageId);
+        handleSelectImage(imageId);
       } catch (err) {
         // `uploadImageFile` throws a plain `Error` with reader text for every
         // refusal it explains (type, size, the server's reason); anything else
@@ -694,7 +724,7 @@ export function SheetView({
         );
       }
     },
-    [doc, readOnly, tabId, workspaceId],
+    [doc, handleSelectImage, readOnly, tabId, workspaceId],
   );
 
   const handleUpdateImage = useCallback(
@@ -726,6 +756,33 @@ export function SheetView({
       }
     },
     [doc, readOnly, selectedImageId, tabId],
+  );
+
+  const handleUpdateShape = useCallback(
+    (shapeId: string, patch: Partial<SheetShape>) => {
+      if (readOnly || !doc) return;
+      doc.update((root) => {
+        const shape = root.sheets[tabId]?.shapes?.[shapeId];
+        if (!shape) return;
+        applyShapePatch(shape, patch);
+      });
+    },
+    [doc, readOnly, tabId],
+  );
+
+  const handleDeleteShape = useCallback(
+    (shapeId: string) => {
+      if (readOnly || !doc) return;
+      doc.update((root) => {
+        const ws = root.sheets[tabId];
+        if (!ws?.shapes?.[shapeId]) return;
+        delete ws.shapes[shapeId];
+      });
+      if (selectedShapeId === shapeId) {
+        setSelectedShapeId(null);
+      }
+    },
+    [doc, readOnly, selectedShapeId, tabId],
   );
 
   const handleDragOver = useCallback((e: ReactDragEvent) => {
@@ -848,6 +905,9 @@ export function SheetView({
       if (selectedImageId !== null) {
         setSelectedImageId(null);
       }
+      if (selectedShapeId !== null) {
+        setSelectedShapeId(null);
+      }
       if (chartEditorOpen) {
         setChartEditorOpen(false);
       }
@@ -865,6 +925,7 @@ export function SheetView({
       paintFormatSourceRef,
       selectedChartId,
       selectedImageId,
+      selectedShapeId,
     ],
   );
 
@@ -1202,6 +1263,7 @@ export function SheetView({
   useEffect(() => {
     setSelectedChartId(null);
     setSelectedImageId(null);
+    setSelectedShapeId(null);
     setChartEditorOpen(false);
     setConditionalFormatOpen(false);
     setDataValidationOpen(false);
@@ -1313,7 +1375,7 @@ export function SheetView({
       unsubs.push(
         s.onSelectionChange(() => {
           if (
-            (hasChartsRef.current || hasImagesRef.current || paintFormatSourceIndicatorVisibleRef.current || isMobileRef.current) &&
+            (hasChartsRef.current || hasImagesRef.current || hasShapesRef.current || paintFormatSourceIndicatorVisibleRef.current || isMobileRef.current) &&
             selectionFrame === null
           ) {
             selectionFrame = requestAnimationFrame(() => {
@@ -1661,6 +1723,13 @@ export function SheetView({
       setSelectedImageId(null);
     }
   }, [root, selectedImageId, tabId]);
+
+  useEffect(() => {
+    if (!selectedShapeId) return;
+    if (!root?.sheets[tabId]?.shapes?.[selectedShapeId]) {
+      setSelectedShapeId(null);
+    }
+  }, [root, selectedShapeId, tabId]);
 
   useEffect(() => {
     if (!peerJumpTarget) return;
@@ -2029,6 +2098,21 @@ export function SheetView({
                   onSelectImage={handleSelectImage}
                   onUpdateImage={handleUpdateImage}
                   onDeleteImage={handleDeleteImage}
+                  renderVersion={sheetRenderVersion}
+                />
+              </ChunkBoundary>
+            )}
+            {root && hasShapes && (
+              <ChunkBoundary fallback={null}>
+                <ShapeObjectLayer
+                  spreadsheet={sheetRef.current}
+                  root={root}
+                  tabId={tabId}
+                  readOnly={readOnly}
+                  selectedShapeId={selectedShapeId}
+                  onSelectShape={handleSelectShape}
+                  onUpdateShape={handleUpdateShape}
+                  onDeleteShape={handleDeleteShape}
                   renderVersion={sheetRenderVersion}
                 />
               </ChunkBoundary>

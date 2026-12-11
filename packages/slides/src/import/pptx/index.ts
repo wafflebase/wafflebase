@@ -10,7 +10,7 @@ import { parseSlide, type LayoutPathToInfo } from './slide';
 import { unzipPptx, type PptxArchive } from './unzip';
 import { ImportReport } from './report';
 import { parseRels, resolveRelsTarget } from './rels';
-import { parseTheme } from './theme';
+import { parseLineStyleWidths, parseTheme } from './theme';
 import {
   parseMaster,
   pptxFallbackMaster,
@@ -118,9 +118,10 @@ export async function importPptx(
 
   const themeTarget = pickRelTarget(presRels, 'theme');
 
-  const importedTheme = themeTarget
+  const loadedTheme = themeTarget
     ? await loadTheme(archive, 'ppt/presentation.xml', themeTarget)
     : undefined;
+  const importedTheme = loadedTheme?.theme;
 
   // A deck can carry several slide masters, each owning its own set of
   // layouts (e.g. this deck's slide 1 layout — with its gradient background
@@ -214,6 +215,7 @@ export async function importPptx(
       clrMap: masterAndLayouts.clrMap,
       txStylesMarkers: masterAndLayouts.txStylesMarkers,
       txStylesAlignments: masterAndLayouts.txStylesAlignments,
+      lineStyleWidths: loadedTheme?.lineStyleWidths,
     });
     if (slide) slides.push(slide);
   }
@@ -326,13 +328,17 @@ async function loadTheme(
   archive: PptxArchive,
   ownerPart: string,
   target: string,
-): Promise<Theme | undefined> {
+): Promise<{ theme: Theme; lineStyleWidths: Array<number | undefined> } | undefined> {
   const path = resolveRelsTarget(ownerPart, target);
   const xml = await archive.readText(path);
   if (!xml) return undefined;
   // Stable id keyed on the source path keeps imported themes distinct
   // from the built-ins even if multiple decks share the OOXML name "Office".
-  return parseTheme(xml, `imported-${path}`);
+  // The line-style widths size `<p:style><a:lnRef>` outlines.
+  return {
+    theme: parseTheme(xml, `imported-${path}`),
+    lineStyleWidths: parseLineStyleWidths(xml),
+  };
 }
 
 async function loadMasterAndLayouts(

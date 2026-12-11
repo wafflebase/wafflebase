@@ -6,6 +6,7 @@ import { ImportReport } from './report';
 import type { PptxRel } from './rels';
 import { attr, attrInt, child, children, NS, textOf } from './xml';
 import type { AutofitMode, VerticalAnchorMode } from '../../model/element';
+import type { ThemeColor } from '../../model/theme';
 
 /**
  * Per-slide context the text parser needs to resolve hyperlink relationships
@@ -45,6 +46,12 @@ export interface TextParseContext {
    * left default.
    */
   defaultAlignment?: BlockStyle['alignment'];
+  /**
+   * Run color for any `<a:rPr>` with no `<a:solidFill>` — the host shape's
+   * `<p:style><a:fontRef>` color. PowerPoint / Excel default shapes carry
+   * their (usually white) text color only there.
+   */
+  defaultColor?: ThemeColor;
 }
 
 /** Map an OOXML `<a:pPr algn>` token to a docs `BlockStyle['alignment']`. */
@@ -488,6 +495,8 @@ function parseRunStyle(
   if (ctx.defaultFontSize != null) {
     style.fontSize = ctx.defaultFontSize * fontScale;
   }
+  // Same for the `<a:fontRef>` color: an explicit `<a:solidFill>` wins.
+  if (ctx.defaultColor) style.color = ctx.defaultColor;
 
   if (rPr) {
     if (attr(rPr, 'b') === '1') style.bold = true;

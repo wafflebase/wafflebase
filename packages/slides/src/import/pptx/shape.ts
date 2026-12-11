@@ -27,6 +27,7 @@ import {
   representativeColor,
   type GradientFill,
   type GradientStop,
+  type ThemeColor,
 } from '../../model/theme';
 import { parseColorFromContainer, type ClrMap } from './color';
 import { parseEffects, readAltText } from './effects';
@@ -129,6 +130,66 @@ export interface SlideParseContext {
    * that omit `algn`. Optional; absent ⇒ no master default.
    */
   txStylesAlignments?: TxStylesAlignments;
+  /**
+   * Theme `<a:lnStyleLst>` widths (EMU), indexed by `<a:lnRef idx> - 1`.
+   * Optional; absent entries fall back to {@link styleLineWidthEmu}.
+   */
+  lineStyleWidths?: ReadonlyArray<number | undefined>;
+}
+
+/**
+ * A shape's `<p:style>` (`<xdr:style>` in a spreadsheet drawing) resolved
+ * to the colors it contributes. PowerPoint and Excel write default-styled
+ * shapes with a bare `<p:spPr>`: their fill, outline and text color live
+ * only here, as references into the theme's format scheme tinted with the
+ * reference's own color.
+ */
+interface StyleRefs {
+  /** `<a:fillRef idx ≥ 1>` color; `undefined` for idx 0 (no fill). */
+  fill?: ThemeColor;
+  /** `<a:lnRef idx ≥ 1>` color + width; `undefined` for idx 0 (no line). */
+  line?: { color: ThemeColor; widthEmu: number };
+  /** `<a:fontRef>` color — default for runs with no explicit color. */
+  fontColor?: ThemeColor;
+}
+
+/**
+ * Width for `<a:lnRef idx>` when the theme's `<a:lnStyleLst>` doesn't say:
+ * `6350 × idx` EMU reproduces the Office 2013+ default theme exactly
+ * (0.5 pt / 1 pt / 1.5 pt — idx 2, Excel's and PowerPoint's default shape
+ * outline, is 1 pt). The Office 2007 theme used wider lines (0.75 / 2 /
+ * 3 pt), which only matters for decks whose theme part we can't read.
+ */
+function styleLineWidthEmu(idx: number, ctx: SlideParseContext): number {
+  return ctx.lineStyleWidths?.[idx - 1] ?? 6350 * idx;
+}
+
+function parseStyleRefs(host: Element, ctx: SlideParseContext): StyleRefs | undefined {
+  const style = child(host, 'style');
+  if (!style) return undefined;
+  const refs: StyleRefs = {};
+  // `idx` 0 means "no style" for fill and line. Fill indices ≥ 1001 point
+  // into `<a:bgFillStyleLst>`; both lists' entries are overwhelmingly a
+  // solid `phClr` fill (or a gradient of it), so the reference color is
+  // used as a solid either way.
+  const fillRef = child(style, 'fillRef');
+  if (fillRef && (attrInt(fillRef, 'idx') ?? 0) >= 1) {
+    refs.fill = parseColorFromContainer(fillRef, ctx.clrMap);
+  }
+  const lnRef = child(style, 'lnRef');
+  const lnIdx = lnRef ? (attrInt(lnRef, 'idx') ?? 0) : 0;
+  const lnColor = lnRef && lnIdx >= 1 ? parseColorFromContainer(lnRef, ctx.clrMap) : undefined;
+  if (lnColor) refs.line = { color: lnColor, widthEmu: styleLineWidthEmu(lnIdx, ctx) };
+  const fontRef = child(style, 'fontRef');
+  if (fontRef) refs.fontColor = parseColorFromContainer(fontRef, ctx.clrMap);
+  return refs;
+}
+
+/** `<a:spPr>` / `<a:ln>` fill children — any of them overrides a style ref. */
+const FILL_ELEMENTS = ['noFill', 'solidFill', 'gradFill', 'pattFill', 'blipFill', 'grpFill'];
+
+function hasFillElement(parent: Element): boolean {
+  return FILL_ELEMENTS.some((name) => child(parent, name) !== undefined);
 }
 
 /**
@@ -527,6 +588,9 @@ async function parseSp(sp: Element, ctx: SlideParseContext): Promise<SlideElemen
   // top-left `(0,0,0,0)` box, or a zero-size invisible one).
   const layoutFrame = layoutSizeKey ? ctx.placeholderFrames?.get(layoutSizeKey) : undefined;
   const frame = resolvePlaceholderFrame(xfrm, layoutFrame, ctx.scale);
+  const refs = parseStyleRefs(sp, ctx);
+  const textBody = (body: Element): TextBody =>
+    buildTextBody(body, ctx, placeholderRef, layoutSizeKey, refs?.fontColor);
 
   // Drop shadow / reflection (effects) and alt text are attached to every
   // element this `<p:sp>` emits by `parseChild`, which has the source
@@ -540,22 +604,13 @@ async function parseSp(sp: Element, ctx: SlideParseContext): Promise<SlideElemen
   // (a connector line, here) show through it. The renderer paints a text
   // element's `data.fill`/`data.stroke` just like a shape's.
   if (isTextBox && txBody) {
-    const fill = parseShapeFill(spPr, ctx);
+    const fill = parseShapeFill(spPr, ctx, refs);
     // Text elements carry a solid `ThemeColor` fill only; a text box with a
     // gradient background collapses to its representative stop.
     const textFill = fill ? representativeColor(fill) : undefined;
-    const stroke = parseShapeStroke(spPr, ctx);
+    const stroke = parseShapeStroke(spPr, ctx, refs);
     return [
-      buildTextElement(
-        elementId,
-        frame,
-        txBody,
-        ctx,
-        placeholderRef,
-        layoutSizeKey,
-        textFill,
-        stroke,
-      ),
+      buildTextElement(elementId, frame, textBody(txBody), placeholderRef, textFill, stroke),
     ];
   }
 
@@ -571,14 +626,7 @@ async function parseSp(sp: Element, ctx: SlideParseContext): Promise<SlideElemen
     const image = await buildImageFromBlip(elementId, frame, blipFill, ctx);
     if (image) {
       if (!hasText) return [image];
-      const text = buildTextElement(
-        generateId(),
-        frame,
-        txBody!,
-        ctx,
-        placeholderRef,
-        layoutSizeKey,
-      );
+      const text = buildTextElement(generateId(), frame, textBody(txBody!), placeholderRef);
       return [image, text];
     }
     // Blip upload failed / unresolved — fall through so the shape still
@@ -598,10 +646,8 @@ async function parseSp(sp: Element, ctx: SlideParseContext): Promise<SlideElemen
   // layout-slot identity transfers naturally to the shape.
   const prstGeom = spPr ? child(spPr, 'prstGeom') : undefined;
   if (prstGeom) {
-    const shape = buildShapeElement(elementId, frame, sp, prstGeom, ctx);
-    if (hasText) {
-      shape.data.text = buildTextBody(txBody!, ctx, placeholderRef, layoutSizeKey);
-    }
+    const shape = buildShapeElement(elementId, frame, sp, prstGeom, ctx, refs);
+    if (hasText) shape.data.text = textBody(txBody!);
     if (placeholderRef) shape.placeholderRef = placeholderRef;
     return [shape];
   }
@@ -621,10 +667,8 @@ async function parseSp(sp: Element, ctx: SlideParseContext): Promise<SlideElemen
     // real path are kept — that is the silent-loss bug this branch fixes.
     const path = parseCustGeomPath(custGeom);
     if (path) {
-      const shape = buildFreeformElement(elementId, frame, sp, path, ctx);
-      if (hasText) {
-        shape.data.text = buildTextBody(txBody!, ctx, placeholderRef, layoutSizeKey);
-      }
+      const shape = buildFreeformElement(elementId, frame, sp, path, ctx, refs);
+      if (hasText) shape.data.text = textBody(txBody!);
       if (placeholderRef) shape.placeholderRef = placeholderRef;
       return [shape];
     }
@@ -632,7 +676,7 @@ async function parseSp(sp: Element, ctx: SlideParseContext): Promise<SlideElemen
 
   // No prstGeom but has text — treat as plain text box.
   if (txBody) {
-    return [buildTextElement(elementId, frame, txBody, ctx, placeholderRef, layoutSizeKey)];
+    return [buildTextElement(elementId, frame, textBody(txBody), placeholderRef)];
   }
 
   return [];
@@ -733,10 +777,8 @@ function idForSp(sp: Element, ctx: SlideParseContext): string {
 function buildTextElement(
   id: string,
   frame: SlideElement['frame'],
-  txBody: Element,
-  ctx: SlideParseContext,
+  body: TextBody,
   placeholderRef: PlaceholderRef | undefined,
-  layoutSizeKey: string | undefined,
   fill?: TextElement['data']['fill'],
   stroke?: TextElement['data']['stroke'],
 ): TextElement {
@@ -746,7 +788,7 @@ function buildTextElement(
     frame,
     ...(placeholderRef ? { placeholderRef } : {}),
     data: {
-      ...buildTextBody(txBody, ctx, placeholderRef, layoutSizeKey),
+      ...body,
       ...(fill ? { fill } : {}),
       ...(stroke ? { stroke } : {}),
     },
@@ -765,6 +807,7 @@ function buildTextBody(
   ctx: SlideParseContext,
   placeholderRef: PlaceholderRef | undefined,
   layoutSizeKey: string | undefined,
+  defaultColor?: ThemeColor,
 ): TextBody {
   // Inheritance order: layout placeholder default (parsed from the
   // imported deck) → hardcoded per-type fallback for placeholders we
@@ -799,6 +842,7 @@ function buildTextBody(
       clrMap: ctx.clrMap,
       markerDefaults,
       ...(defaultAlignment ? { defaultAlignment } : {}),
+      ...(defaultColor ? { defaultColor } : {}),
     }),
   };
 }
@@ -831,6 +875,7 @@ function buildShapeElement(
   sp: Element,
   prstGeom: Element,
   ctx: SlideParseContext,
+  refs: StyleRefs | undefined,
 ): ShapeElement {
   const prst = attr(prstGeom, 'prst') ?? 'rect';
   let kind = prstToShapeKind(prst) ?? 'rect';
@@ -839,8 +884,8 @@ function buildShapeElement(
   const adjustments = parseAdjustments(prstGeom);
 
   const spPr = child(sp, 'spPr');
-  const fill = parseShapeFill(spPr, ctx);
-  const stroke = parseShapeStroke(spPr, ctx);
+  const fill = parseShapeFill(spPr, ctx, refs);
+  const stroke = parseShapeStroke(spPr, ctx, refs);
 
   return {
     id,
@@ -861,10 +906,11 @@ function buildFreeformElement(
   sp: Element,
   path: FreeformPath,
   ctx: SlideParseContext,
+  refs: StyleRefs | undefined,
 ): ShapeElement {
   const spPr = child(sp, 'spPr');
-  const fill = parseShapeFill(spPr, ctx);
-  const stroke = parseShapeStroke(spPr, ctx);
+  const fill = parseShapeFill(spPr, ctx, refs);
+  const stroke = parseShapeStroke(spPr, ctx, refs);
 
   // Line-end arrowheads live on `<a:ln>` (`<a:headEnd>`/`<a:tailEnd>`),
   // exactly like connectors. PowerPoint exports arrowed curves as freeform
@@ -917,8 +963,11 @@ function parseAdjustments(prstGeom: Element): number[] | undefined {
 function parseShapeFill(
   spPr: Element | undefined,
   ctx: SlideParseContext,
+  refs?: StyleRefs,
 ): ShapeElement['data']['fill'] {
-  if (!spPr) return undefined;
+  // No fill element at all ⇒ the `<p:style><a:fillRef>` decides (an
+  // explicit `<a:noFill/>` therefore still wins over the style).
+  if (!spPr || !hasFillElement(spPr)) return refs?.fill;
   const solid = child(spPr, 'solidFill');
   if (solid) return parseColorFromContainer(solid, ctx.clrMap);
   const grad = child(spPr, 'gradFill');
@@ -1005,18 +1054,22 @@ const DASH_BY_PRST = new Map<string, ShapeStroke['dash']>([
 function parseShapeStroke(
   spPr: Element | undefined,
   ctx: SlideParseContext,
+  refs?: StyleRefs,
 ): ShapeStroke | undefined {
-  if (!spPr) return undefined;
-  const ln = child(spPr, 'ln');
-  if (!ln) return undefined;
+  const ln = spPr ? child(spPr, 'ln') : undefined;
+  // An `<a:ln>` with no fill child (or no `<a:ln>` at all) takes its color
+  // from `<p:style><a:lnRef>`; its own `w` / dash still apply on top.
+  const styleLine = !ln || !hasFillElement(ln) ? refs?.line : undefined;
+  if (!ln && !styleLine) return undefined;
   // `<a:ln w>` is in EMU. Scale with the deck rather than a fixed
   // 96 dpi so strokes stay proportional to scaled frame coordinates
   // for both standard 16:9 (10″×5.625″) and widescreen decks.
-  const w = attrInt(ln, 'w');
+  const w = (ln ? attrInt(ln, 'w') : undefined) ?? styleLine?.widthEmu;
   const width = w != null ? emuToStrokePx(w, ctx.scale) : 1;
-  const solid = child(ln, 'solidFill');
-  const color = solid ? parseColorFromContainer(solid, ctx.clrMap) : undefined;
+  const solid = ln ? child(ln, 'solidFill') : undefined;
+  const color = solid ? parseColorFromContainer(solid, ctx.clrMap) : styleLine?.color;
   if (!color) return undefined;
+  if (!ln) return { color, width };
   // Absent `<a:prstDash>`, `val="solid"`, or a value outside the
   // vocabulary above all leave the key off entirely. The renderer reads
   // absent as continuous, so nothing is lost; writing `dash: 'solid'`
@@ -1056,7 +1109,7 @@ function parseCxnSp(cxn: Element, ctx: SlideParseContext): ConnectorElement | un
   const end = resolveEndpoint(endCxn, frame, 'end', ctx, flipH, flipV);
 
   const ln = spPr ? child(spPr, 'ln') : undefined;
-  const stroke = parseShapeStroke(spPr, ctx);
+  const stroke = parseShapeStroke(spPr, ctx, parseStyleRefs(cxn, ctx));
   const arrowheads = ln
     ? {
         start: parseArrowhead(child(ln, 'headEnd')),
@@ -1129,18 +1182,29 @@ function resolveEndpoint(
       }
     }
   }
-  // Fall back to absolute frame corners. The default `straightConnector1`
-  // routes the box top-left → bottom-right; `start` is the top-left
-  // corner, `end` the bottom-right. `flipH`/`flipV`/`rot` then transform
-  // those corners about the frame centre. Connectors paint in world
-  // coordinates with no per-element frame transform (see
-  // `connector-renderer.ts`), so the flip AND rotation must be baked into
-  // the resolved endpoints here. We mirror first, then rotate, matching
-  // OOXML `<a:xfrm>` and `element-renderer`'s rotate-then-scale order
-  // (a point flows flip → rotate → translate). Without the rotation a
-  // connector with both `flipH` and `rot=180°` — where the two cancel on
-  // a horizontal line — resolves its endpoints (and thus its arrowhead)
-  // to the wrong side.
+  return frameCornerEndpoint(frame, which, flipH, flipV);
+}
+
+/**
+ * The free endpoint a connector with no (resolvable) attachment draws from.
+ * The default `straightConnector1` routes the box top-left → bottom-right;
+ * `start` is the top-left corner, `end` the bottom-right. `flipH`/`flipV`/
+ * `rot` then transform those corners about the frame centre. Connectors
+ * paint in world coordinates with no per-element frame transform (see
+ * `connector-renderer.ts`), so the flip AND rotation must be baked into
+ * the resolved endpoints here. We mirror first, then rotate, matching
+ * OOXML `<a:xfrm>` and `element-renderer`'s rotate-then-scale order
+ * (a point flows flip → rotate → translate). Without the rotation a
+ * connector with both `flipH` and `rot=180°` — where the two cancel on
+ * a horizontal line — resolves its endpoints (and thus its arrowhead)
+ * to the wrong side.
+ */
+export function frameCornerEndpoint(
+  frame: Frame,
+  which: 'start' | 'end',
+  flipH: boolean,
+  flipV: boolean,
+): Endpoint {
   const cx = frame.x + frame.w / 2;
   const cy = frame.y + frame.h / 2;
   // Local corner relative to centre before any transform.

@@ -4,7 +4,7 @@ import { firstFamily } from '../../themes/font-stack';
 import type { ColorRole, ColorScheme, FontScheme, Theme } from '../../model/theme';
 import { parseHexInContainer } from './color';
 import { parsePrimaryTypeface } from './font';
-import { attr, child, descendant, parseXml } from './xml';
+import { attr, attrInt, child, children, descendant, parseXml } from './xml';
 
 /**
  * OOXML `<a:clrScheme>` slot name → our `ColorScheme` key. The 12 slots
@@ -71,8 +71,15 @@ export function parseTheme(xml: string, id: string): Theme {
   };
 }
 
-function parseColorScheme(scheme: Element): ColorScheme {
-  const out: ColorScheme = { ...FALLBACK_COLORS };
+/**
+ * Read the 12 `<a:clrScheme>` slots over `base`, which supplies any slot
+ * the scheme omits or can't resolve to a literal hex.
+ */
+export function parseColorScheme(
+  scheme: Element,
+  base: ColorScheme = FALLBACK_COLORS,
+): ColorScheme {
+  const out: ColorScheme = { ...base };
   for (const [ooxmlSlot, role] of SCHEME_SLOTS) {
     const slot = child(scheme, ooxmlSlot);
     if (!slot) continue;
@@ -80,6 +87,16 @@ function parseColorScheme(scheme: Element): ColorScheme {
     if (hex) out[role] = hex;
   }
   return out;
+}
+
+/**
+ * Read the `<a:fmtScheme><a:lnStyleLst><a:ln w>` widths (EMU) of a theme
+ * part. A `<p:style><a:lnRef idx="N">` points at entry `N - 1`; an entry
+ * with no `w` reads as `undefined` so the caller's fallback applies.
+ */
+export function parseLineStyleWidths(xml: string): Array<number | undefined> {
+  const lst = descendant(parseXml(xml), 'lnStyleLst');
+  return lst ? children(lst, 'ln').map((ln) => attrInt(ln, 'w')) : [];
 }
 
 function parseFontScheme(scheme: Element): FontScheme {

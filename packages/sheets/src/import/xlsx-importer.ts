@@ -7,6 +7,7 @@ import {
 import type { Cell, CellStyle, Ref } from '../model/core/types';
 import {
   createWorksheet,
+  type SheetShape,
   type Worksheet,
 } from '../model/workbook/worksheet-document';
 import { writeWorksheetCell } from '../model/workbook/worksheet-grid';
@@ -19,10 +20,14 @@ import { parseStyleTable, type StyleTable } from './xlsx-styles';
 import { excelSerialToDateString } from './xlsx-serial-date';
 import {
   childrenByLocalName,
+  columnWidthToPixels,
   firstChildByLocalName,
+  normalizeZipPath,
   parseXml,
+  pointsToPixels,
   readText,
 } from './xlsx-xml';
+import { importWorksheetDrawing } from './xlsx-drawings';
 
 type WorkbookSheetRef = {
   name: string;
@@ -31,10 +36,48 @@ type WorkbookSheetRef = {
 
 type Relationship = {
   id: string;
+  type: string;
   target: string;
 };
 
 export type ImportedXlsxSheet = ImportedSheet;
+
+/**
+ * Everything a drawing-object parser needs to turn one anchored
+ * `<xdr:sp>` / `<xdr:cxnSp>` / `<xdr:grpSp>` into a {@link SheetShape}
+ * element. Structurally mirrored by `XlsxDrawingObjectInput` in
+ * `@wafflebase/slides`, which supplies the parser (sheets must not depend on
+ * slides).
+ */
+export type XlsxDrawingObjectInput = {
+  /** Serialized object element, namespaces declared on itself. */
+  objectXml: string;
+  /** Zip path of the drawing part, e.g. `xl/drawings/drawing1.xml`. */
+  drawingPartPath: string;
+  /** Drawing part relationships keyed by rId (targets as written). */
+  rels: Map<string, { type: string; target: string; external: boolean }>;
+  /** `xl/theme/theme1.xml`, when present, for scheme colors / style refs. */
+  themeXml?: string;
+  /** Read a zip entry (media) by absolute zip path. */
+  readBytes(path: string): Promise<Uint8Array | undefined>;
+  /** Anchor box in CSS px — authoritative over the object's `<a:xfrm>`. */
+  width: number;
+  height: number;
+};
+
+export type XlsxDrawingObjectParser = (
+  input: XlsxDrawingObjectInput,
+) => Promise<SheetShape['element'] | null>;
+
+export type XlsxImportOptions = {
+  /**
+   * Upload an embedded picture and return its URL. Absent ⇒ pictures in
+   * drawings are skipped.
+   */
+  uploadImage?: (bytes: Uint8Array, mime: string) => Promise<string>;
+  /** Parse one drawing object. Absent ⇒ shapes in drawings are skipped. */
+  parseDrawingObject?: XlsxDrawingObjectParser;
+};
 
 export type XlsxFileLike = {
   arrayBuffer(): Promise<ArrayBuffer | Uint8Array>;
@@ -44,16 +87,9 @@ const XLSX_WORKBOOK_PATH = 'xl/workbook.xml';
 const XLSX_WORKBOOK_RELS_PATH = 'xl/_rels/workbook.xml.rels';
 const XLSX_SHARED_STRINGS_PATH = 'xl/sharedStrings.xml';
 const XLSX_STYLES_PATH = 'xl/styles.xml';
+const XLSX_DEFAULT_THEME_PATH = 'xl/theme/theme1.xml';
+const THEME_RELATIONSHIP_TYPE_SUFFIX = '/relationships/theme';
 
-// Excel stores column widths in "character" units and row heights in points;
-// convert both to the pixel sizes the worksheet model uses (~7px per char at
-// the default font, plus 5px padding; 96/72 DPI ratio for points).
-function columnWidthToPixels(width: number): number {
-  return Math.round(width * 7 + 5);
-}
-function pointsToPixels(points: number): number {
-  return Math.round((points * 96) / 72);
-}
 // A `<col>` range may set widths/hidden a little past the populated data (an
 // intentionally hidden or sized empty column), but a whole-sheet span
 // (min=1 max=16384) is Excel encoding the default column width and must not be
@@ -106,24 +142,13 @@ function parseWorkbookRelationships(
     if (!id || !target) {
       continue;
     }
-    relationships.set(id, { id, target });
+    relationships.set(id, {
+      id,
+      type: rel.getAttribute('Type') ?? '',
+      target,
+    });
   }
   return relationships;
-}
-
-function normalizeZipPath(path: string): string {
-  const parts: string[] = [];
-  for (const part of path.replace(/\\/g, '/').split('/')) {
-    if (!part || part === '.') {
-      continue;
-    }
-    if (part === '..') {
-      parts.pop();
-      continue;
-    }
-    parts.push(part);
-  }
-  return parts.join('/');
 }
 
 function resolveWorkbookRelationshipTarget(target: string): string {
@@ -131,6 +156,15 @@ function resolveWorkbookRelationshipTarget(target: string): string {
     return normalizeZipPath(target.slice(1));
   }
   return normalizeZipPath(`xl/${target}`);
+}
+
+function resolveThemePath(relationships: Map<string, Relationship>): string {
+  for (const rel of relationships.values()) {
+    if (rel.type.endsWith(THEME_RELATIONSHIP_TYPE_SUFFIX)) {
+      return resolveWorkbookRelationshipTarget(rel.target);
+    }
+  }
+  return XLSX_DEFAULT_THEME_PATH;
 }
 
 function parseSharedStrings(sharedStringsXml: string | undefined): string[] {
@@ -331,12 +365,11 @@ function applyRowStyles(
 
 function parseWorksheet(
   sheetName: string,
-  worksheetXml: string,
+  doc: Document,
   sharedStrings: string[],
   styleTable: StyleTable,
   date1904: boolean,
 ): ImportedXlsxSheet {
-  const doc = parseXml(worksheetXml, sheetName);
   const worksheet = createWorksheet();
   const stylePatches: RangeStylePatch[] = [];
   const hiddenRows: number[] = [];
@@ -409,6 +442,7 @@ function parseWorksheet(
 
 export async function importXlsxWorkbook(
   workbookData: ArrayBuffer | Uint8Array,
+  options: XlsxImportOptions = {},
 ): Promise<ImportedXlsxSheet[]> {
   const zip = await JSZip.loadAsync(workbookData);
   const workbookXml = await readZipText(zip, XLSX_WORKBOOK_PATH);
@@ -429,6 +463,13 @@ export async function importXlsxWorkbook(
     await readZipText(zip, XLSX_SHARED_STRINGS_PATH),
   );
   const styleTable = parseStyleTable(await readZipText(zip, XLSX_STYLES_PATH));
+
+  // The theme is only needed by drawing objects; read it once, on demand.
+  let themeXml: Promise<string | undefined> | undefined;
+  const loadThemeXml = () => {
+    themeXml ??= readZipText(zip, resolveThemePath(relationships));
+    return themeXml;
+  };
 
   const importedSheets: ImportedXlsxSheet[] = [];
   const hasWorkbookRelationships = relationships.size > 0;
@@ -454,15 +495,23 @@ export async function importXlsxWorkbook(
       throw new Error(`Invalid .xlsx file: missing worksheet "${sheet.name}".`);
     }
 
-    importedSheets.push(
-      parseWorksheet(
-        sheet.name,
-        worksheetXml,
-        sharedStrings,
-        styleTable,
-        date1904,
-      ),
+    const worksheetDoc = parseXml(worksheetXml, sheet.name);
+    const imported = parseWorksheet(
+      sheet.name,
+      worksheetDoc,
+      sharedStrings,
+      styleTable,
+      date1904,
     );
+    await importWorksheetDrawing({
+      zip,
+      worksheetPath,
+      worksheetDoc,
+      worksheet: imported.worksheet,
+      loadThemeXml,
+      options,
+    });
+    importedSheets.push(imported);
   }
 
   return importedSheets;
@@ -470,6 +519,7 @@ export async function importXlsxWorkbook(
 
 export async function importXlsxFile(
   file: XlsxFileLike,
+  options: XlsxImportOptions = {},
 ): Promise<ImportedXlsxSheet[]> {
-  return importXlsxWorkbook(await file.arrayBuffer());
+  return importXlsxWorkbook(await file.arrayBuffer(), options);
 }

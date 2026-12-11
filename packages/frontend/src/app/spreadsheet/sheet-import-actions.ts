@@ -7,7 +7,10 @@ import {
   type JsonImportMode,
   type SpreadsheetDocument,
   type TabMeta,
+  type XlsxDrawingObjectParser,
+  type XlsxImportOptions,
 } from "@wafflebase/sheets";
+import { uploadImageFile } from "./image-upload";
 import { getUniqueTabName } from "@/app/documents/tab-name";
 import { parseCsvFile } from "./csv-actions";
 import { sheetImportBaseName } from "./sheet-import-name";
@@ -66,10 +69,71 @@ export function createSpreadsheetDocumentFromImportedXlsxSheets(
   return createSpreadsheetDocumentFromImportedSheets(importedSheets);
 }
 
+/**
+ * Turns one Excel drawing object (shape, text box, connector, group) into a
+ * slides element with the slides DrawingML adapter — sheets cannot depend on
+ * slides, so the frontend hands it in. Loaded on first use: most workbooks
+ * have no drawings, and the slides engine is a large chunk.
+ *
+ * A drawing that fails to parse is dropped, never the workbook.
+ */
+const parseDrawingObject: XlsxDrawingObjectParser = async (input) => {
+  try {
+    const { parseDrawingObjectWithSlides } = await import(
+      "./xlsx-drawing-parser"
+    );
+    return await parseDrawingObjectWithSlides(input);
+  } catch (error) {
+    console.warn("Skipped an XLSX drawing object", error);
+    return null;
+  }
+};
+
+const MIME_TO_EXT: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+};
+
+/**
+ * Uploads a picture embedded in a drawing part to the workspace the new
+ * document is created in, through the access-gated workspace image route the
+ * sheet image insert also uses. `uploadImageFile` keeps to raster types and
+ * the size limit; anything else throws and the reader skips that picture.
+ */
+function workspaceDrawingImageUploader(
+  workspaceId: string,
+): NonNullable<XlsxImportOptions["uploadImage"]> {
+  return async (bytes, mime) => {
+    const file = new File(
+      [bytes as BlobPart],
+      `image.${MIME_TO_EXT[mime] ?? "bin"}`,
+      { type: mime },
+    );
+    const { url } = await uploadImageFile(file, workspaceId);
+    return url;
+  };
+}
+
+/**
+ * Imports an `.xlsx`. Pictures in drawings are uploaded only when the caller
+ * names the workspace the document will live in; without one they are
+ * skipped rather than written anywhere unscoped.
+ */
 export async function importXlsx(
   file: File,
+  options: { workspaceId?: string } = {},
 ): Promise<ImportedSpreadsheetFile> {
-  const importedSheets = await importXlsxWorkbook(await file.arrayBuffer());
+  const data = await file.arrayBuffer();
+  // Drawings are best-effort inside the reader: an object or picture that
+  // fails is skipped there, never the workbook.
+  const importedSheets = await importXlsxWorkbook(data, {
+    parseDrawingObject,
+    uploadImage: options.workspaceId
+      ? workspaceDrawingImageUploader(options.workspaceId)
+      : undefined,
+  });
   return {
     document: createSpreadsheetDocumentFromImportedSheets(importedSheets),
     fileName: file.name,
@@ -123,10 +187,11 @@ async function importParquet(file: File): Promise<ImportedSpreadsheetFile> {
 
 export async function importSheetFile(
   file: File,
+  options: { workspaceId?: string } = {},
 ): Promise<ImportedSpreadsheetFile> {
   switch (fileExtension(file.name)) {
     case "xlsx":
-      return importXlsx(file);
+      return importXlsx(file, options);
     case "json":
       return importJson(file, "auto");
     case "jsonl":

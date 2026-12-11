@@ -411,7 +411,7 @@ async function runItem(item: UploadItem): Promise<void> {
         if (item.kind === "sheet") {
           patchItem(item.id, { status: "parsing" });
           const { document, truncated, rowCount } =
-            await d.importSheetFile(file);
+            await d.importSheetFile(file, { workspaceId: item.workspaceId });
           const title = sheetImportBaseName(item.fileName);
           const created = await getOrCreateDoc(item, { title, type: "sheet" });
           // Persist the parsed content into the Yorkie doc now (see
