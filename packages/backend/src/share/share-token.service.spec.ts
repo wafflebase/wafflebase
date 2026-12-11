@@ -1,0 +1,138 @@
+import { UnauthorizedException } from '@nestjs/common';
+import { createHash } from 'crypto';
+import { PrismaService } from '../database/prisma.service';
+import { SHARE_TOKEN_TTL_MS, ShareTokenService } from './share-token.service';
+
+const DEVICE = '0F6B8C9E-2D4A-4B1C-9E7F-123456789ABC';
+const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+
+function createMockPrisma() {
+  const prisma = {
+    shareToken: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      create: jest.fn().mockResolvedValue({}),
+      findUnique: jest.fn().mockResolvedValue(null),
+      update: jest.fn().mockResolvedValue({}),
+    },
+    $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+  };
+  return prisma;
+}
+
+function tokenRow(over: Record<string, unknown> = {}) {
+  return {
+    id: 'tok-1',
+    userId: 7,
+    deviceId: DEVICE.toLowerCase(),
+    revokedAt: null,
+    expiresAt: new Date(Date.now() + 60_000),
+    user: { id: 7, username: 'alice', email: 'a@example.com', kind: 'person' },
+    ...over,
+  };
+}
+
+describe('ShareTokenService', () => {
+  let prisma: ReturnType<typeof createMockPrisma>;
+  let service: ShareTokenService;
+
+  beforeEach(() => {
+    prisma = createMockPrisma();
+    service = new ShareTokenService(prisma as unknown as PrismaService);
+  });
+
+  describe('mint', () => {
+    it('answers a wfs_ token and stores only its sha256', async () => {
+      const before = Date.now();
+      const { token, expiresAt } = await service.mint(7, DEVICE);
+
+      expect(token).toMatch(/^wfs_[A-Za-z0-9_-]{43}$/);
+      const [{ data }] = prisma.shareToken.create.mock.calls[0] as [
+        { data: Record<string, unknown> },
+      ];
+      expect(data).toMatchObject({
+        userId: 7,
+        deviceId: DEVICE.toLowerCase(),
+        prefix: token.slice(0, 8),
+        hashedToken: sha256(token),
+      });
+      expect(JSON.stringify(data)).not.toContain(token);
+      const ttl = new Date(expiresAt).getTime() - before;
+      expect(ttl).toBeGreaterThanOrEqual(SHARE_TOKEN_TTL_MS);
+      expect(ttl).toBeLessThan(SHARE_TOKEN_TTL_MS + 5_000);
+      expect((data.expiresAt as Date).toISOString()).toBe(expiresAt);
+    });
+
+    it('revokes the user’s earlier live tokens for the device, in the same transaction', async () => {
+      await service.mint(7, DEVICE);
+
+      expect(prisma.shareToken.updateMany).toHaveBeenCalledWith({
+        where: { userId: 7, deviceId: DEVICE.toLowerCase(), revokedAt: null },
+        data: { revokedAt: expect.any(Date) as unknown },
+      });
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      const [ops] = prisma.$transaction.mock.calls[0] as [unknown[]];
+      expect(ops).toHaveLength(2);
+    });
+
+    it('mints a different token every time', async () => {
+      const a = await service.mint(7, DEVICE);
+      const b = await service.mint(7, DEVICE);
+      expect(a.token).not.toBe(b.token);
+    });
+  });
+
+  describe('revoke', () => {
+    it('revokes only this user’s live tokens for the device', async () => {
+      await service.revoke(7, DEVICE);
+
+      expect(prisma.shareToken.updateMany).toHaveBeenCalledWith({
+        where: { userId: 7, deviceId: DEVICE.toLowerCase(), revokedAt: null },
+        data: { revokedAt: expect.any(Date) as unknown },
+      });
+    });
+  });
+
+  describe('validate', () => {
+    it('looks the token up by its hash and answers its owner', async () => {
+      prisma.shareToken.findUnique.mockResolvedValue(tokenRow());
+
+      await expect(service.validate('wfs_abc')).resolves.toEqual({
+        tokenId: 'tok-1',
+        user: { id: 7, username: 'alice', email: 'a@example.com' },
+      });
+      expect(prisma.shareToken.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { hashedToken: sha256('wfs_abc') } }),
+      );
+      expect(prisma.shareToken.update).toHaveBeenCalledWith({
+        where: { id: 'tok-1' },
+        data: { lastUsedAt: expect.any(Date) as unknown },
+      });
+    });
+
+    it('does not fail the request when recording lastUsedAt fails', async () => {
+      prisma.shareToken.findUnique.mockResolvedValue(tokenRow());
+      prisma.shareToken.update.mockRejectedValue(new Error('db down'));
+
+      await expect(service.validate('wfs_abc')).resolves.toMatchObject({
+        tokenId: 'tok-1',
+      });
+    });
+
+    it.each([
+      ['an unknown token', null],
+      ['a revoked token', tokenRow({ revokedAt: new Date() })],
+      ['an expired token', tokenRow({ expiresAt: new Date(Date.now() - 1) })],
+      [
+        'a token naming a bot',
+        tokenRow({ user: { id: 9, username: 'bot', email: 'b', kind: 'bot' } }),
+      ],
+    ])('refuses %s', async (_label, row) => {
+      prisma.shareToken.findUnique.mockResolvedValue(row);
+
+      await expect(service.validate('wfs_abc')).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(prisma.shareToken.update).not.toHaveBeenCalled();
+    });
+  });
+});

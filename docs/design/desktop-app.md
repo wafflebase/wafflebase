@@ -914,6 +914,11 @@ Guideline 4.2 answer. One item stays open:
 
 Distribution is then TestFlight and the App Store, not GitHub Releases (§7).
 
+**Share extension.** Sharing from other apps to a workspace is a separate
+extension target with its own credential, a share token the shell has the
+signed-in page mint after a page load, as it hands over the APNs token
+(`share_token.rs`): see [ios-share-extension.md](ios-share-extension.md).
+
 ### Risks and Mitigation
 
 | Risk | Mitigation |
