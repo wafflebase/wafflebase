@@ -75,11 +75,14 @@ export {
 } from './model/band-numerics';
 
 export type {
+  ChartElement,
+  ChartKind,
   Crop,
   Element,
   ElementBase,
   ElementInit,
   ElementType,
+  FreeformCommand,
   Frame,
   ImageElement,
   ShapeElement,
@@ -139,13 +142,24 @@ export {
   applyGroupTransform as applyGroupTransformMatrix,
 } from './import/pptx/group';
 
-// Connector geometry — `computeConnectorFrame` / `resolveEndpoint` live
+// Connector geometry — `buildConnectorPath` / `computeConnectorFrame` /
+// `resolveEndpoint` live
 // under `view/canvas/` but are pure geometry (their transitive deps
 // `connection-sites` and `routing` touch no DOM), so they are node-safe.
 export {
+  buildConnectorPath,
   computeConnectorFrame,
   resolveEndpoint,
 } from './view/canvas/connector-frame';
+// Connection sites and the per-kind shape text rectangles — pure data and
+// geometry (no DOM), used by the backend's slide composition builders to
+// attach connectors to the right side of a shape and to size the text a
+// shape can hold. Kept in sync with `src/index.ts`.
+export {
+  connectionSitesForKind,
+  siteWorldPos,
+} from './view/canvas/connection-sites';
+export { GENERATED_SHAPE_TEXT_RECTS as SHAPE_TEXT_RECT_FRACTIONS } from './view/canvas/shapes/shape-text-rects.generated';
 export type {
   ArrowheadKind,
   ArrowheadStyle,

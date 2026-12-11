@@ -75,6 +75,7 @@ export type {
   AutofitMode,
   CellBorder,
   CellStyle,
+  ChartKind,
   Crop,
   DropShadow,
   Effects,
@@ -82,6 +83,7 @@ export type {
   ElementBase,
   ElementInit,
   ElementType,
+  FreeformCommand,
   Frame,
   GroupElement,
   ImageRecolor,
@@ -140,6 +142,7 @@ export type {
   Endpoint,
 } from './model/connector';
 export {
+  buildConnectorPath,
   computeConnectorFrame,
   resolveEndpoint,
 } from './view/canvas/connector-frame';
@@ -170,6 +173,7 @@ export {
   connectionSitesForKind,
   siteWorldPos,
 } from './view/canvas/connection-sites';
+export { GENERATED_SHAPE_TEXT_RECTS as SHAPE_TEXT_RECT_FRACTIONS } from './view/canvas/shapes/shape-text-rects.generated';
 
 export type { Point } from './model/frame';
 export { boundingBox, combinedBoundingBox, containsPoint, framesApproxEqual, toLocal } from './model/frame';
