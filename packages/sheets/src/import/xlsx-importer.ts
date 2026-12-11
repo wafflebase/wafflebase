@@ -7,6 +7,7 @@ import {
 import type { Cell, CellStyle, Ref } from '../model/core/types';
 import {
   createWorksheet,
+  type SheetShape,
   type Worksheet,
 } from '../model/workbook/worksheet-document';
 import { writeWorksheetCell } from '../model/workbook/worksheet-grid';
@@ -35,6 +36,43 @@ type Relationship = {
 };
 
 export type ImportedXlsxSheet = ImportedSheet;
+
+/**
+ * Everything a drawing-object parser needs to turn one anchored
+ * `<xdr:sp>` / `<xdr:cxnSp>` / `<xdr:grpSp>` into a {@link SheetShape}
+ * element. Structurally mirrored by `XlsxDrawingObjectInput` in
+ * `@wafflebase/slides`, which supplies the parser (sheets must not depend on
+ * slides).
+ */
+export type XlsxDrawingObjectInput = {
+  /** Serialized object element, namespaces declared on itself. */
+  objectXml: string;
+  /** Zip path of the drawing part, e.g. `xl/drawings/drawing1.xml`. */
+  drawingPartPath: string;
+  /** Drawing part relationships keyed by rId (targets as written). */
+  rels: Map<string, { type: string; target: string; external: boolean }>;
+  /** `xl/theme/theme1.xml`, when present, for scheme colors / style refs. */
+  themeXml?: string;
+  /** Read a zip entry (media) by absolute zip path. */
+  readBytes(path: string): Promise<Uint8Array | undefined>;
+  /** Anchor box in CSS px — authoritative over the object's `<a:xfrm>`. */
+  width: number;
+  height: number;
+};
+
+export type XlsxDrawingObjectParser = (
+  input: XlsxDrawingObjectInput,
+) => Promise<SheetShape['element'] | null>;
+
+export type XlsxImportOptions = {
+  /**
+   * Upload an embedded picture and return its URL. Absent ⇒ pictures in
+   * drawings are skipped.
+   */
+  uploadImage?: (bytes: Uint8Array, mime: string) => Promise<string>;
+  /** Parse one drawing object. Absent ⇒ shapes in drawings are skipped. */
+  parseDrawingObject?: XlsxDrawingObjectParser;
+};
 
 export type XlsxFileLike = {
   arrayBuffer(): Promise<ArrayBuffer | Uint8Array>;
@@ -409,6 +447,7 @@ function parseWorksheet(
 
 export async function importXlsxWorkbook(
   workbookData: ArrayBuffer | Uint8Array,
+  _options: XlsxImportOptions = {},
 ): Promise<ImportedXlsxSheet[]> {
   const zip = await JSZip.loadAsync(workbookData);
   const workbookXml = await readZipText(zip, XLSX_WORKBOOK_PATH);
@@ -470,6 +509,7 @@ export async function importXlsxWorkbook(
 
 export async function importXlsxFile(
   file: XlsxFileLike,
+  options: XlsxImportOptions = {},
 ): Promise<ImportedXlsxSheet[]> {
-  return importXlsxWorkbook(await file.arrayBuffer());
+  return importXlsxWorkbook(await file.arrayBuffer(), options);
 }

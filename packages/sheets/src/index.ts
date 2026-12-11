@@ -228,6 +228,7 @@ import {
   type ChartType,
   type SheetChart,
   type SheetImage,
+  type SheetShape,
   type WorksheetFilterState,
   type Worksheet,
   type TimeTravelPoint,
@@ -283,7 +284,13 @@ import {
   toNotifiableUserId,
 } from './comment/notify-plan';
 import { importXlsxFile, importXlsxWorkbook } from './import/xlsx-importer';
-import type { ImportedXlsxSheet, XlsxFileLike } from './import/xlsx-importer';
+import type {
+  ImportedXlsxSheet,
+  XlsxDrawingObjectInput,
+  XlsxDrawingObjectParser,
+  XlsxFileLike,
+  XlsxImportOptions,
+} from './import/xlsx-importer';
 import { importJsonText } from './import/json-importer';
 import type {
   JsonImportMode,
@@ -524,6 +531,7 @@ export type {
   ChartType,
   SheetChart,
   SheetImage,
+  SheetShape,
   WorksheetFilterState,
   Worksheet,
   TimeTravelPoint,
@@ -548,7 +556,10 @@ export type {
   ImportedSheet,
   ParquetImportOptions,
   ImportedXlsxSheet,
+  XlsxDrawingObjectInput,
+  XlsxDrawingObjectParser,
   XlsxFileLike,
+  XlsxImportOptions,
   JsonImportMode,
   JsonImportOptions,
   ImportedTable,
