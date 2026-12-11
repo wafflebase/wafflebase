@@ -579,7 +579,9 @@ crates, no Swift step). `lib.rs` calls `push::install` in `setup` and
    server other than wafflebase.io should get push (§8).
 6. Export the release archive for App Store Connect (not `debugging`):
    bump the integer `bundle > iOS > bundleVersion` (`CFBundleVersion`) in
-   `tauri.ios.conf.json`, `project.yml` and `Info.plist`, run
+   `tauri.ios.conf.json`, `project.yml` and `Info.plist`, and the share
+   extension's two version keys in `project.yml` and its own `Info.plist`
+   to match the app's (a `lib.rs` test fails when they drift), run
    `tauri ios build --export-method app-store-connect` (no
    `--build-number`, which appends a fourth component to the version), and
    upload the `.ipa` with Transporter (desktop README, iOS release).

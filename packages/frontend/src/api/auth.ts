@@ -2,6 +2,7 @@ import { User } from "@/types/users";
 import { toast } from "sonner";
 import { createSingleFlightRunner } from "./single-flight";
 import { unregisterCurrentPushDevice } from "@/lib/apns-token";
+import { revokeCurrentShareToken } from "./share-tokens";
 import { isPrivatePath } from "@/lib/private-path";
 import { loginPathFor } from "@/app/login/login-path";
 
@@ -140,10 +141,11 @@ export async function logout(options: LogoutOptions = {}): Promise<void> {
   let res: Response | null = null;
 
   // Before the session ends, while the request can still say whose device
-  // this is: a signed-out phone must stop showing this user's pushes. It
-  // never throws and gives up after `UNREGISTER_TIMEOUT_MS`, so a hung
-  // server delays sign-out by at most that, never blocks it.
-  await unregisterCurrentPushDevice();
+  // this is: a signed-out phone must stop showing this user's pushes, and
+  // its share extension must stop posting as them. Both never throw and
+  // give up after 2 s, and run side by side, so a hung server delays
+  // sign-out by at most that, never blocks it.
+  await Promise.all([unregisterCurrentPushDevice(), revokeCurrentShareToken()]);
 
   try {
     res = await fetch(`${import.meta.env.VITE_BACKEND_API_URL}/auth/logout`, {
