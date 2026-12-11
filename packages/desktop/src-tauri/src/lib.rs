@@ -818,10 +818,8 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     // as DOCUMENT zoom (docs/design/document-zoom.md), and a menu accelerator
     // would win over the page. Actual Size stays without one: Cmd/Ctrl+Alt+0
     // is Docs' "Reset block to paragraph".
-    let zoom_in =
-        MenuItem::with_id(app, ZOOM_IN_ID, "Zoom In", true, Some("CmdOrCtrl+Alt+="))?;
-    let zoom_out =
-        MenuItem::with_id(app, ZOOM_OUT_ID, "Zoom Out", true, Some("CmdOrCtrl+Alt+-"))?;
+    let zoom_in = MenuItem::with_id(app, ZOOM_IN_ID, "Zoom In", true, Some("CmdOrCtrl+Alt+="))?;
+    let zoom_out = MenuItem::with_id(app, ZOOM_OUT_ID, "Zoom Out", true, Some("CmdOrCtrl+Alt+-"))?;
     let actual_size = MenuItem::with_id(app, ACTUAL_SIZE_ID, "Actual Size", true, None::<&str>)?;
     let separators = [
         PredefinedMenuItem::separator(app)?,
