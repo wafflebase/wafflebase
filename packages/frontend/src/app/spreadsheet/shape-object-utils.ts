@@ -129,6 +129,7 @@ export function shapeCanvasScale(
  * `JSON.stringify`-ing one directly would copy proxies or double-encode.
  */
 export function shapeElementJson(value: unknown): string {
+  if (value == null) return "null";
   const toJSON = (value as { toJSON?: () => unknown }).toJSON;
   if (typeof toJSON === "function") {
     const out = toJSON.call(value);
@@ -162,4 +163,26 @@ export function applyShapePatch(
     width,
     height,
   ) as unknown as SheetShape["element"];
+}
+
+/**
+ * The stored element as a paintable slides element, or `null` when it is
+ * missing or malformed (no `type`), so one bad record renders nothing instead
+ * of taking the sheet view down.
+ */
+export function parseShapeElement(json: string): Element | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (
+    !value ||
+    typeof value !== "object" ||
+    typeof (value as { type?: unknown }).type !== "string"
+  ) {
+    return null;
+  }
+  return value as Element;
 }

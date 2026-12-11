@@ -11,7 +11,6 @@ import {
   DEFAULT_MASTER,
   defaultLight,
   drawElement,
-  type Element,
   type SlidesDocument,
 } from "@wafflebase/slides";
 import { type DraftLayout, type HandlePosition } from "./object-layer-utils";
@@ -21,6 +20,7 @@ import { useObjectKeyboardShortcuts, useObjectDragResize } from "./use-object-la
 import {
   fitShapeElement,
   shapeElementJson,
+  parseShapeElement,
   shapeCanvasScale,
   shapePaintPadding,
 } from "./shape-object-utils";
@@ -261,10 +261,7 @@ function ShapeCanvas({
   height: number;
   zoom: number;
 }) {
-  const element = useMemo(
-    () => JSON.parse(elementJson) as Element,
-    [elementJson],
-  );
+  const element = useMemo(() => parseShapeElement(elementJson), [elementJson]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // Bumped when an image fill finishes loading, to repaint with it.
   const [assetVersion, onAssetLoad] = useReducer((x: number) => x + 1, 0);
@@ -276,14 +273,14 @@ function ShapeCanvas({
     };
   }, []);
 
-  const pad = shapePaintPadding(width, height, element.frame?.rotation ?? 0);
+  const pad = shapePaintPadding(width, height, element?.frame?.rotation ?? 0);
   const cssWidth = (width + pad.x * 2) * zoom;
   const cssHeight = (height + pad.y * 2) * zoom;
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) return;
+    if (!element || !canvas || !ctx) return;
     const dpr = shapeCanvasScale(
       cssWidth,
       cssHeight,
@@ -311,6 +308,8 @@ function ShapeCanvas({
       console.warn("Failed to paint a sheet shape", error);
     }
   }, [element, width, height, zoom, cssWidth, cssHeight, pad.x, pad.y, assetVersion]);
+
+  if (!element) return null;
 
   return (
     <canvas

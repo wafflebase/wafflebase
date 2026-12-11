@@ -10,7 +10,7 @@ import {
   type XlsxDrawingObjectParser,
   type XlsxImportOptions,
 } from "@wafflebase/sheets";
-import { docsImageUploader } from "@/app/docs/export-utils";
+import { uploadImageFile } from "./image-upload";
 import { getUniqueTabName } from "@/app/documents/tab-name";
 import { parseCsvFile } from "./csv-actions";
 import { sheetImportBaseName } from "./sheet-import-name";
@@ -94,32 +94,45 @@ const MIME_TO_EXT: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/gif": "gif",
   "image/webp": "webp",
-  "image/bmp": "bmp",
 };
 
 /**
- * Uploads a picture embedded in a drawing part. The import runs in the upload
- * queue before the document exists, so this goes through the same `/images`
- * endpoint the PPTX and DOCX importers use rather than a document-scoped one.
+ * Uploads a picture embedded in a drawing part to the workspace the new
+ * document is created in, through the access-gated workspace image route the
+ * sheet image insert also uses. `uploadImageFile` keeps to raster types and
+ * the size limit; anything else throws and the reader skips that picture.
  */
-const uploadDrawingImage: NonNullable<XlsxImportOptions["uploadImage"]> = (
-  bytes,
-  mime,
-) =>
-  docsImageUploader(
-    new Blob([bytes as BlobPart], { type: mime }),
-    `image.${MIME_TO_EXT[mime] ?? "bin"}`,
-  );
+function workspaceDrawingImageUploader(
+  workspaceId: string,
+): NonNullable<XlsxImportOptions["uploadImage"]> {
+  return async (bytes, mime) => {
+    const file = new File(
+      [bytes as BlobPart],
+      `image.${MIME_TO_EXT[mime] ?? "bin"}`,
+      { type: mime },
+    );
+    const { url } = await uploadImageFile(file, workspaceId);
+    return url;
+  };
+}
 
+/**
+ * Imports an `.xlsx`. Pictures in drawings are uploaded only when the caller
+ * names the workspace the document will live in; without one they are
+ * skipped rather than written anywhere unscoped.
+ */
 export async function importXlsx(
   file: File,
+  options: { workspaceId?: string } = {},
 ): Promise<ImportedSpreadsheetFile> {
   const data = await file.arrayBuffer();
   let importedSheets: ImportedXlsxSheet[];
   try {
     importedSheets = await importXlsxWorkbook(data, {
       parseDrawingObject,
-      uploadImage: uploadDrawingImage,
+      uploadImage: options.workspaceId
+        ? workspaceDrawingImageUploader(options.workspaceId)
+        : undefined,
     });
   } catch (error) {
     // Drawings are best-effort: a failed picture upload must not cost the
@@ -181,10 +194,11 @@ async function importParquet(file: File): Promise<ImportedSpreadsheetFile> {
 
 export async function importSheetFile(
   file: File,
+  options: { workspaceId?: string } = {},
 ): Promise<ImportedSpreadsheetFile> {
   switch (fileExtension(file.name)) {
     case "xlsx":
-      return importXlsx(file);
+      return importXlsx(file, options);
     case "json":
       return importJson(file, "auto");
     case "jsonl":

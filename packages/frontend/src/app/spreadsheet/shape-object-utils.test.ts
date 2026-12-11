@@ -4,7 +4,9 @@ import type { Element } from "@wafflebase/slides";
 import {
   applyShapePatch,
   fitShapeElement,
+  parseShapeElement,
   shapeCanvasScale,
+  shapeElementJson,
   shapePaintPadding,
   SHAPE_CANVAS_MAX_AREA,
   SHAPE_CANVAS_MAX_SIDE,
@@ -192,5 +194,20 @@ describe("shapeCanvasScale", () => {
 
   it("never returns a non-positive scale for an empty box", () => {
     expect(shapeCanvasScale(0, 0, 2)).toBe(2);
+  });
+});
+
+describe("parseShapeElement", () => {
+  it("parses a stored element", () => {
+    const json = shapeElementJson({ type: "shape", id: "e1", frame: FRAME });
+    expect(parseShapeElement(json)).toMatchObject({ type: "shape", id: "e1" });
+  });
+
+  it("returns null for a missing or malformed element", () => {
+    expect(parseShapeElement(shapeElementJson(undefined))).toBeNull();
+    expect(parseShapeElement(shapeElementJson(null))).toBeNull();
+    expect(parseShapeElement(shapeElementJson("shape"))).toBeNull();
+    expect(parseShapeElement(shapeElementJson({ id: "no-type" }))).toBeNull();
+    expect(parseShapeElement("{not json")).toBeNull();
   });
 });

@@ -84,7 +84,7 @@ describe("upload queue lazy default deps", () => {
     startWithDefaultImporters();
     await settle(item.id);
 
-    expect(mods.importSheetFile).toHaveBeenCalledWith(file);
+    expect(mods.importSheetFile).toHaveBeenCalledWith(file, { workspaceId: "ws1" });
     expect(mods.applyImportedContent).toHaveBeenCalledWith("doc-sheet", {
       type: "sheet",
       document: { tabOrder: ["t"] },

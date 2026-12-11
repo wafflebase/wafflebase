@@ -7,7 +7,7 @@ import type {
 const mocks = vi.hoisted(() => ({
   importXlsxWorkbook: vi.fn(),
   parseXlsxDrawingObject: vi.fn(),
-  docsImageUploader: vi.fn(),
+  uploadImageFile: vi.fn(),
 }));
 
 vi.mock("@wafflebase/sheets", () => ({
@@ -23,8 +23,8 @@ vi.mock("@wafflebase/slides", () => ({
   parseXlsxDrawingObject: mocks.parseXlsxDrawingObject,
 }));
 
-vi.mock("@/app/docs/export-utils", () => ({
-  docsImageUploader: mocks.docsImageUploader,
+vi.mock("./image-upload", () => ({
+  uploadImageFile: mocks.uploadImageFile,
 }));
 
 import { importXlsx } from "./sheet-import-actions";
@@ -61,13 +61,22 @@ beforeEach(() => {
 });
 
 describe("importXlsx drawings", () => {
-  it("passes both a drawing parser and an image uploader", async () => {
-    await importXlsx(new File([new Uint8Array([1])], "Book.xlsx"));
+  it("passes a drawing parser and, with a workspace, an image uploader", async () => {
+    await importXlsx(new File([new Uint8Array([1])], "Book.xlsx"), {
+      workspaceId: "ws-1",
+    });
 
     expect(mocks.importXlsxWorkbook).toHaveBeenCalledOnce();
     const options = passedOptions();
     expect(typeof options.parseDrawingObject).toBe("function");
     expect(typeof options.uploadImage).toBe("function");
+  });
+
+  it("skips pictures when no workspace is named", async () => {
+    await importXlsx(new File([new Uint8Array([1])], "Book.xlsx"));
+
+    expect(typeof passedOptions().parseDrawingObject).toBe("function");
+    expect(passedOptions().uploadImage).toBeUndefined();
   });
 
   it("parses drawing objects with the slides DrawingML adapter", async () => {
@@ -91,20 +100,28 @@ describe("importXlsx drawings", () => {
     ).resolves.toBeNull();
   });
 
-  it("uploads pictures as a typed blob and returns the stored URL", async () => {
-    mocks.docsImageUploader.mockResolvedValue("https://api/images/abc");
-    await importXlsx(new File([new Uint8Array([1])], "Book.xlsx"));
+  it("uploads pictures to the workspace image route", async () => {
+    mocks.uploadImageFile.mockResolvedValue({
+      id: "abc",
+      url: "https://api/v1/workspaces/ws-1/images/abc",
+      width: 3,
+      height: 2,
+    });
+    await importXlsx(new File([new Uint8Array([1])], "Book.xlsx"), {
+      workspaceId: "ws-1",
+    });
 
     const url = await passedOptions().uploadImage(
       new Uint8Array([0x89, 0x50]),
       "image/png",
     );
 
-    expect(url).toBe("https://api/images/abc");
-    const [blob, filename] = mocks.docsImageUploader.mock.calls[0];
-    expect(blob).toBeInstanceOf(Blob);
-    expect((blob as Blob).type).toBe("image/png");
-    expect(filename).toBe("image.png");
+    expect(url).toBe("https://api/v1/workspaces/ws-1/images/abc");
+    const [file, workspaceId] = mocks.uploadImageFile.mock.calls[0];
+    expect(file).toBeInstanceOf(File);
+    expect((file as File).type).toBe("image/png");
+    expect((file as File).name).toBe("image.png");
+    expect(workspaceId).toBe("ws-1");
   });
 
   it("falls back to a drawing-free import when the drawing pass throws", async () => {
