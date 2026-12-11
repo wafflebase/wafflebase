@@ -307,10 +307,7 @@ describe("download queue — desktop/iOS shell", () => {
   });
 
   it("zips a batch in the Windows shell, whose WebView2 gates multiple downloads", async () => {
-    (window as Marked).__WAFFLEBASE_DESKTOP__ = {
-      platform: "windows",
-      downloadEvents: true,
-    };
+    (window as Marked).__WAFFLEBASE_DESKTOP__ = { platform: "windows" };
     fetchWithAuth
       .mockResolvedValueOnce(fileResponse([bytes(1)]))
       .mockResolvedValueOnce(fileResponse([bytes(1)]));
@@ -318,6 +315,27 @@ describe("download queue — desktop/iOS shell", () => {
     await q.downloadDocuments([doc("a"), doc("b")]);
 
     expect(clicks.map((c) => c.download)).toEqual(["Wafflebase-2-files.zip"]);
+  });
+  it("settles a zipped batch on the shell's report for the zip", async () => {
+    (window as Marked).__WAFFLEBASE_DESKTOP__ = {
+      platform: "windows",
+      downloadEvents: true,
+    };
+    fetchWithAuth
+      .mockResolvedValueOnce(fileResponse([bytes(1)]))
+      .mockResolvedValueOnce(fileResponse([bytes(1)]));
+    const done = q.downloadDocuments([doc("a"), doc("b")]);
+    await vi.waitFor(() => expect(clicks).toHaveLength(1));
+    expect(q.getSnapshot().every((it) => it.status === "saving")).toBe(true);
+
+    finish(clicks[0].href, false);
+    await done;
+    for (const it of q.getSnapshot()) {
+      expect(it).toMatchObject({
+        status: "error",
+        reason: "Couldn't save this file. Retry.",
+      });
+    }
   });
 });
 

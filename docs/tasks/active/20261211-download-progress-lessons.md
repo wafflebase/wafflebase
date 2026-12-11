@@ -26,3 +26,9 @@
   panel after 8 s, a batch with a failure stays.
 - Lesson: a promise chain used as a serial queue needs every link to settle;
   one rejection silently drops all later work.
+- Round 3 (the bound): blocked on a zipped batch ignoring the shell's
+  confirmation (WebView2 zips, so a refused zip still read "Saved"). Fixed
+  by one `saveBlob` that settles a lone file or every row of a zip on the
+  shell's report. No round 4: the fix is flagged for the human reviewer.
+- Lesson: when two save paths exist, route both through one settle step —
+  the round-1 fix added a second path without carrying the confirmation.

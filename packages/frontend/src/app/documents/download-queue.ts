@@ -247,27 +247,43 @@ async function fetchFile(id: string): Promise<Blob> {
   return blob;
 }
 
-/** Save one blob as its own file, and follow it as far as the platform lets. */
-async function saveFile(id: string, blob: Blob): Promise<void> {
-  const item = items.find((it) => it.id === id);
-  if (!item) return;
-  patch(id, { status: "saving" });
+/**
+ * Click a save of `blob` as `name` and settle `ids` — one file's row, or
+ * every row a zip holds — on what the platform reports: the shell's
+ * confirmation when it gives one, else "done" once the click is handed over.
+ */
+async function saveBlob(
+  ids: string[],
+  blob: Blob,
+  name: string,
+  done: Partial<DownloadItem> = {},
+): Promise<void> {
   const url = URL.createObjectURL(blob);
   const confirmation = shellConfirmsDownloads() ? waitForShell(url) : undefined;
-  clickDownload(url, item.fileName);
+  clickDownload(url, name);
   if (!confirmation) {
-    patch(id, { status: "done" });
+    for (const id of ids) patch(id, { status: "done", ...done });
     setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS);
     return;
   }
   const outcome = await confirmation;
   URL.revokeObjectURL(url);
-  if (outcome === "saved") {
-    patch(id, { status: "done", confirmed: true });
-  } else {
-    const reason = outcome === "failed" ? SAVE_FAILED : SAVE_UNCONFIRMED;
-    patch(id, { status: "error", reason });
+  for (const id of ids) {
+    if (outcome === "saved") {
+      patch(id, { status: "done", confirmed: true, ...done });
+    } else {
+      const reason = outcome === "failed" ? SAVE_FAILED : SAVE_UNCONFIRMED;
+      patch(id, { status: "error", reason });
+    }
   }
+}
+
+/** Save one blob as its own file, and follow it as far as the platform lets. */
+async function saveFile(id: string, blob: Blob): Promise<void> {
+  const item = items.find((it) => it.id === id);
+  if (!item) return;
+  patch(id, { status: "saving" });
+  await saveBlob([id], blob, item.fileName);
 }
 
 function fail(id: string, err: unknown): void {
@@ -329,6 +345,7 @@ async function saveZip(files: Fetched[], part: number): Promise<void> {
   }
   const suffix = part > 1 ? `-part-${part}` : "";
   const zipName = `Wafflebase-${files.length}-files${suffix}.zip`;
+  let archive: Blob;
   try {
     // Loaded on demand: only a multi-file browser download needs it.
     const { default: JSZip } = await import("jszip");
@@ -339,13 +356,17 @@ async function saveZip(files: Fetched[], part: number): Promise<void> {
       if (item) zip.file(uniqueName(item.fileName, used), blob);
     }
     // STORE, not DEFLATE: these are PDFs and images, already compressed.
-    const archive = await zip.generateAsync({ type: "blob", compression: "STORE" });
-    const url = URL.createObjectURL(archive);
-    clickDownload(url, zipName);
-    setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS);
-    for (const { id } of files) patch(id, { status: "done", zipName });
+    archive = await zip.generateAsync({ type: "blob", compression: "STORE" });
   } catch {
     for (const { id } of files) patch(id, { status: "error", reason: ZIP_FAILED });
+    return;
+  }
+  // A shell that zips (WebView2) still confirms the save, like a lone file.
+  // Caught for the same reason as the lone-file branch above.
+  try {
+    await saveBlob(files.map((f) => f.id), archive, zipName, { zipName });
+  } catch (err) {
+    for (const { id } of files) fail(id, err);
   }
 }
 
