@@ -95,6 +95,35 @@ export function shapePaintPadding(
 }
 
 /**
+ * Backing-store limits for one shape canvas. iOS Safari refuses a canvas over
+ * 16,777,216 pixels and paints nothing; browsers also cap each side.
+ */
+export const SHAPE_CANVAS_MAX_AREA = 16_777_216;
+export const SHAPE_CANVAS_MAX_SIDE = 8192;
+
+/**
+ * Device pixels per CSS px for a shape canvas of `cssWidth` × `cssHeight`:
+ * the device pixel ratio, lowered so a large shape at high zoom stays within
+ * the canvas limits and renders softer instead of blank.
+ */
+export function shapeCanvasScale(
+  cssWidth: number,
+  cssHeight: number,
+  dpr: number,
+): number {
+  let scale = dpr;
+  if (cssWidth > 0 && cssHeight > 0) {
+    scale = Math.min(
+      scale,
+      Math.sqrt(SHAPE_CANVAS_MAX_AREA / (cssWidth * cssHeight)),
+    );
+  }
+  if (cssWidth > 0) scale = Math.min(scale, SHAPE_CANVAS_MAX_SIDE / cssWidth);
+  if (cssHeight > 0) scale = Math.min(scale, SHAPE_CANVAS_MAX_SIDE / cssHeight);
+  return scale;
+}
+
+/**
  * A Yorkie object (or plain value) as a JSON string. Its proxies serialize
  * through `toJSON()`, which returns a string, so spreading or
  * `JSON.stringify`-ing one directly would copy proxies or double-encode.

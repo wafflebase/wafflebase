@@ -4,7 +4,10 @@ import type { Element } from "@wafflebase/slides";
 import {
   applyShapePatch,
   fitShapeElement,
+  shapeCanvasScale,
   shapePaintPadding,
+  SHAPE_CANVAS_MAX_AREA,
+  SHAPE_CANVAS_MAX_SIDE,
   SHAPE_PAINT_BLEED,
 } from "./shape-object-utils";
 
@@ -167,5 +170,27 @@ describe("applyShapePatch", () => {
       w: 120,
       h: 50,
     });
+  });
+});
+
+describe("shapeCanvasScale", () => {
+  it("uses the device pixel ratio when the backing store fits", () => {
+    expect(shapeCanvasScale(400, 300, 2)).toBe(2);
+  });
+
+  it("caps the backing store at the canvas area limit", () => {
+    // 3000x3000 CSS px at 2x would be 36M pixels.
+    const scale = shapeCanvasScale(3000, 3000, 2);
+    expect(scale).toBeLessThan(2);
+    expect(3000 * scale * 3000 * scale).toBeLessThanOrEqual(SHAPE_CANVAS_MAX_AREA);
+  });
+
+  it("caps each side at the canvas side limit", () => {
+    const scale = shapeCanvasScale(20000, 10, 1);
+    expect(20000 * scale).toBeLessThanOrEqual(SHAPE_CANVAS_MAX_SIDE);
+  });
+
+  it("never returns a non-positive scale for an empty box", () => {
+    expect(shapeCanvasScale(0, 0, 2)).toBe(2);
   });
 });

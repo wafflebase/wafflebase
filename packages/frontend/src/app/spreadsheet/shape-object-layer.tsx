@@ -21,6 +21,7 @@ import { useObjectKeyboardShortcuts, useObjectDragResize } from "./use-object-la
 import {
   fitShapeElement,
   shapeElementJson,
+  shapeCanvasScale,
   shapePaintPadding,
 } from "./shape-object-utils";
 import type { SpreadsheetDocument } from "@/types/worksheet";
@@ -283,7 +284,11 @@ function ShapeCanvas({
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = shapeCanvasScale(
+      cssWidth,
+      cssHeight,
+      window.devicePixelRatio || 1,
+    );
     canvas.width = Math.max(1, Math.round(cssWidth * dpr));
     canvas.height = Math.max(1, Math.round(cssHeight * dpr));
     ctx.setTransform(1, 0, 0, 1, 0, 0);
