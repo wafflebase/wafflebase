@@ -12,8 +12,9 @@
 //!   on `/login` (`server::start_url`), which sends a signed-in user on
 //!   without a page load. So, as push does, the window's URL is polled for
 //!   a while after the load (`action_for`): a signed-in page mints when the
-//!   item needs it (`needs_mint`: missing, for another server, minted more
-//!   than `REMINT_AFTER` ago, or close to expiry); a window that stays on
+//!   item needs it (`needs_mint`: nothing minted yet in this run of the
+//!   app, or the item is missing, for another server, minted more than
+//!   `REMINT_AFTER` ago, or close to expiry); a window that stays on
 //!   `/login` deletes the item. A page without the global (signed out, or
 //!   not yet set up) answers null; the shell asks once more a few seconds
 //!   later, then waits for the next page load.
@@ -22,10 +23,17 @@
 //!   service `io.wafflebase.share`, account `credentials`, in the App
 //!   Group's access group, readable after first unlock. The app is signed in
 //!   to one server at a time, so a new server's token replaces the item.
+//! - **Once per run.** The item's dates say nothing of whether the server
+//!   still honours the token: a sign-out the shell did not see, or a revoke
+//!   on the server, leaves a dead token that looks fresh. So the first
+//!   signed-in page after launch always mints (which revokes the device's
+//!   previous token on the server), and the dates decide for the rest of the
+//!   run. A sign-in page seen while polling forgets that mint again.
 //! - **What is refused** (`accept`): an answer whose token is not a `wfs_`
-//!   token or whose backend is not an http(s) URL. The page world is the
-//!   frontend's own, so a server can only hand the shell a token for itself,
-//!   which the extension sends back only to the backend that server named.
+//!   token, or whose backend is not an http(s) URL on the server's own site
+//!   (`same_site`). The page world is the frontend's own, so a server can
+//!   only hand the shell a token for itself, and a script injected into its
+//!   page cannot point the extension's uploads at a host of its choosing.
 //! - **`deviceId`** is a random UUID the shell makes once and keeps in the
 //!   same access group (account `device-id`). Minting for it revokes that
 //!   user's earlier tokens for the device on the server.
@@ -111,6 +119,9 @@ pub(crate) enum Refusal {
     Token,
     /// The backend is not an http(s) URL with a host.
     Backend,
+    /// The backend is not on the server's site (`same_site`), or is plain
+    /// http off loopback.
+    Site,
     /// `expiresAt` is not an RFC 3339 time, or not in the future.
     Expiry,
 }
@@ -144,9 +155,17 @@ pub(crate) fn server_of(frontend: &Url) -> String {
 }
 
 /// Whether to mint a token for `server` at `now` (Unix seconds), given the
-/// item the Keychain holds, if it holds one that parses.
-pub(crate) fn needs_mint(item: Option<&Credentials>, server: &str, now: i64) -> bool {
-    let Some(item) = item else {
+/// item the Keychain holds, if it holds one that parses, and whether this run
+/// of the app has minted (and kept) a token since it last saw a sign-out.
+/// Until it has, the item may hold a token the server already revoked, so
+/// it is minted again whatever its dates say.
+pub(crate) fn needs_mint(
+    item: Option<&Credentials>,
+    server: &str,
+    now: i64,
+    minted_this_run: bool,
+) -> bool {
+    let Some(item) = item.filter(|_| minted_this_run) else {
         return true;
     };
     if item.server != server {
@@ -180,6 +199,9 @@ pub(crate) fn accept(json: &str, server: &str, now: i64) -> Result<Credentials, 
     if !matches!(backend.scheme(), "http" | "https") || backend.host().is_none() {
         return Err(Refusal::Backend);
     }
+    if !Url::parse(server).is_ok_and(|server| same_site(&backend, &server)) {
+        return Err(Refusal::Site);
+    }
     let expires = parse_rfc3339(&grant.expires_at).ok_or(Refusal::Expiry)?;
     if expires <= now {
         return Err(Refusal::Expiry);
@@ -192,6 +214,54 @@ pub(crate) fn accept(json: &str, server: &str, now: i64) -> Result<Credentials, 
         minted_at: format_rfc3339(now),
         user: grant.user,
     })
+}
+
+/// Whether the extension may send `server`'s token to `backend`: the two are
+/// on one site, as far as the shell can tell without the Public Suffix List.
+///
+/// - **Scheme.** `https`, or `http` only when both hosts are loopback
+///   (`crate::server::is_loopback_host`, the rule the server picker applies),
+///   so an https server never hands its token to plain http.
+/// - **Host.** Both loopback (`localhost:5173` with `localhost:3000`); or the
+///   same IP literal; or the same domain, or one domain a subdomain of the
+///   other where the shorter has at least two labels (`wafflebase.io` with
+///   `api.wafflebase.io`). Ports never matter.
+///
+/// The true boundary is the registrable domain, which needs the Public
+/// Suffix List. Matching on the last two labels instead would err toward
+/// accepting: under a multi-label suffix (`co.uk`, `vercel.app`)
+/// `a.example.co.uk` and `evil.co.uk` share `co.uk`. Requiring one host to
+/// contain the other errs toward refusing: the shorter host is the shared
+/// part, and a host serving a frontend or an API is not itself a public
+/// suffix. The cost is siblings: `app.example.com` with `api.example.com`,
+/// or `a.example.co.uk` with `b.example.co.uk`, are one site but refused,
+/// so such a deployment's app keeps no share token.
+pub(crate) fn same_site(backend: &Url, server: &Url) -> bool {
+    use crate::server::is_loopback_host;
+    use url::Host;
+
+    let loopback = is_loopback_host(backend.host()) && is_loopback_host(server.host());
+    match backend.scheme() {
+        "https" => {}
+        "http" if loopback => {}
+        _ => return false,
+    }
+    if loopback {
+        return true;
+    }
+    match (backend.host(), server.host()) {
+        (Some(Host::Domain(backend)), Some(Host::Domain(server))) => {
+            let backend = backend.trim_end_matches('.').to_ascii_lowercase();
+            let server = server.trim_end_matches('.').to_ascii_lowercase();
+            let within = |long: &str, short: &str| {
+                short.contains('.') && long.ends_with(&format!(".{short}"))
+            };
+            backend == server || within(&backend, &server) || within(&server, &backend)
+        }
+        (Some(Host::Ipv4(a)), Some(Host::Ipv4(b))) => a == b,
+        (Some(Host::Ipv6(a)), Some(Host::Ipv6(b))) => a == b,
+        _ => false,
+    }
 }
 
 /// A version 4 UUID, lowercase and hyphenated, from 16 random bytes.
@@ -363,6 +433,10 @@ mod native {
     /// One poll at a time: two mints racing would leave the item holding
     /// whichever token the server revoked when the other was minted.
     static RUNNING: AtomicBool = AtomicBool::new(false);
+    /// Whether this run of the app has kept a token it minted, and seen no
+    /// sign-in page since (`needs_mint`'s `minted_this_run`). Until then the
+    /// item may hold a token the server already revoked.
+    static MINTED: AtomicBool = AtomicBool::new(false);
 
     /// The main window finished loading a page of the chosen server's
     /// frontend (`frontend`).
@@ -386,7 +460,9 @@ mod native {
             match current_action(window, frontend) {
                 Action::Ignore => return,
                 Action::Mint => return refresh(window, frontend).await,
-                Action::Delete => {}
+                // Signed out: the item's token may be revoked, so the next
+                // signed-in page mints whatever the item's dates say.
+                Action::Delete => MINTED.store(false, Ordering::SeqCst),
             }
         }
         delete();
@@ -415,7 +491,7 @@ mod native {
                 return;
             }
         };
-        if !needs_mint(item.as_ref(), &server, now()) {
+        if !needs_mint(item.as_ref(), &server, now(), MINTED.load(Ordering::SeqCst)) {
             return;
         }
         let Some(device_id) = device_id() else {
@@ -505,12 +581,16 @@ mod native {
     fn write(credentials: &Credentials) {
         let json = serde_json::to_vec(credentials).expect("credentials serialize");
         match ios::write(CREDENTIALS_ACCOUNT, &json, Accessible::AfterFirstUnlock) {
-            Ok(()) => dlog!("share: token stored for {}", credentials.server),
+            Ok(()) => {
+                MINTED.store(true, Ordering::SeqCst);
+                dlog!("share: token stored for {}", credentials.server)
+            }
             Err(status) => dlog!("share: cannot store the token (OSStatus {status})"),
         }
     }
 
     fn delete() {
+        MINTED.store(false, Ordering::SeqCst);
         match ios::delete(CREDENTIALS_ACCOUNT) {
             Ok(true) => dlog!("share: signed out; token removed"),
             Ok(false) => {}
@@ -540,7 +620,7 @@ mod tests {
     fn item(minted_at: i64, expires_at: i64) -> Credentials {
         Credentials {
             server: SERVER.into(),
-            backend: "https://api.example.com".into(),
+            backend: "https://api.sheets.example.com".into(),
             token: "wfs_abc".into(),
             expires_at: format_rfc3339(expires_at),
             minted_at: format_rfc3339(minted_at),
@@ -617,46 +697,69 @@ mod tests {
     #[test]
     fn a_missing_foreign_or_old_item_is_minted_again() {
         let fresh = item(NOW - DAY, NOW + 29 * DAY);
-        assert!(!needs_mint(Some(&fresh), SERVER, NOW));
-        assert!(needs_mint(None, SERVER, NOW));
-        assert!(needs_mint(Some(&fresh), "https://other.example", NOW));
+        assert!(!needs_mint(Some(&fresh), SERVER, NOW, true));
+        assert!(needs_mint(None, SERVER, NOW, true));
+        assert!(needs_mint(Some(&fresh), "https://other.example", NOW, true));
         // Seven days old.
         let old = item(NOW - 7 * DAY, NOW + 23 * DAY);
-        assert!(needs_mint(Some(&old), SERVER, NOW));
-        assert!(!needs_mint(Some(&old), SERVER, NOW - 1));
+        assert!(needs_mint(Some(&old), SERVER, NOW, true));
+        assert!(!needs_mint(Some(&old), SERVER, NOW - 1, true));
         // Near expiry, however new.
         let expiring = item(NOW - 60, NOW + DAY);
-        assert!(needs_mint(Some(&expiring), SERVER, NOW));
-        assert!(needs_mint(Some(&item(NOW - 60, NOW - 1)), SERVER, NOW));
+        assert!(needs_mint(Some(&expiring), SERVER, NOW, true));
+        assert!(needs_mint(
+            Some(&item(NOW - 60, NOW - 1)),
+            SERVER,
+            NOW,
+            true
+        ));
         // Minted "in the future": the clock was set back.
         assert!(!needs_mint(
             Some(&item(NOW + 60, NOW + 30 * DAY)),
             SERVER,
-            NOW
+            NOW,
+            true
         ));
         assert!(needs_mint(
             Some(&item(NOW + DAY, NOW + 30 * DAY)),
             SERVER,
-            NOW
+            NOW,
+            true
         ));
         // Unreadable times.
         let mut garbled = fresh.clone();
         garbled.minted_at = "yesterday".into();
-        assert!(needs_mint(Some(&garbled), SERVER, NOW));
+        assert!(needs_mint(Some(&garbled), SERVER, NOW, true));
+    }
+
+    #[test]
+    fn the_first_signed_in_page_of_a_run_always_mints() {
+        // However fresh the item looks, it may hold a revoked token.
+        let fresh = item(NOW - 60, NOW + 30 * DAY);
+        assert!(needs_mint(Some(&fresh), SERVER, NOW, false));
+        assert!(needs_mint(None, SERVER, NOW, false));
+        // Once this run has minted, the dates decide.
+        assert!(!needs_mint(Some(&fresh), SERVER, NOW, true));
+        assert!(needs_mint(
+            Some(&item(NOW - 7 * DAY, NOW + 23 * DAY)),
+            SERVER,
+            NOW,
+            true
+        ));
     }
 
     #[test]
     fn a_good_answer_becomes_the_item() {
         let answer = grant(
             "wfs_AbC-_09",
-            "https://api.example.com",
+            "https://api.sheets.example.com",
             "2027-01-10T00:00:00.000Z",
         );
         assert_eq!(
             accept(&answer, SERVER, NOW),
             Ok(Credentials {
                 server: SERVER.into(),
-                backend: "https://api.example.com".into(),
+                backend: "https://api.sheets.example.com".into(),
                 token: "wfs_AbC-_09".into(),
                 expires_at: "2027-01-10T00:00:00Z".into(),
                 minted_at: "2026-12-11T00:00:00Z".into(),
@@ -666,19 +769,68 @@ mod tests {
                 },
             })
         );
-        // A local backend for development.
-        assert!(accept(
-            &grant("wfs_x", "http://localhost:3000", "2027-01-10T00:00:00Z"),
-            SERVER,
-            NOW
-        )
-        .is_ok());
+    }
+
+    #[test]
+    fn the_backend_must_be_on_the_servers_site() {
+        let expiry = "2027-01-10T00:00:00Z";
+        let check =
+            |backend: &str, server: &str| accept(&grant("wfs_x", backend, expiry), server, NOW);
+        for (backend, server) in [
+            // The official server and its API.
+            ("https://api.wafflebase.io", "https://wafflebase.io"),
+            ("https://API.wafflebase.io./api", "https://wafflebase.io"),
+            ("https://wafflebase.io", "https://app.wafflebase.io"),
+            // Same origin, path prefix and other ports.
+            ("https://sheets.example.com/api", SERVER),
+            ("https://sheets.example.com:8443", SERVER),
+            ("https://intranet/api", "https://intranet"),
+            // Local development, any loopback literal.
+            ("http://localhost:3000", "http://localhost:5173"),
+            ("http://127.0.0.1:3000/api", "http://localhost:5173"),
+            ("https://localhost:3000", "http://[::1]:5173"),
+            // The same IP literal.
+            ("https://10.0.0.5:3000", "https://10.0.0.5"),
+        ] {
+            assert!(check(backend, server).is_ok(), "{backend} for {server}");
+        }
+        for (backend, server) in [
+            ("https://evil.com", "https://wafflebase.io"),
+            ("https://wafflebase.io.evil.com", "https://wafflebase.io"),
+            ("https://evilwafflebase.io", "https://wafflebase.io"),
+            // A downgrade.
+            ("http://api.wafflebase.io", "https://wafflebase.io"),
+            ("http://localhost:3000", "https://wafflebase.io"),
+            ("http://localhost:3000", SERVER),
+            // Loopback with a remote host, either way.
+            ("https://localhost:3000", "https://wafflebase.io"),
+            ("https://wafflebase.io", "http://localhost:5173"),
+            // Siblings: one site, but indistinguishable from tenants of a
+            // multi-label public suffix without the list, so refused.
+            ("https://api.example.com", SERVER),
+            ("https://b.example.co.uk", "https://a.example.co.uk"),
+            ("https://evil.vercel.app", "https://sheets.vercel.app"),
+            // A bare suffix is never the shared part.
+            ("https://io", "https://wafflebase.io"),
+            ("https://wafflebase.io", "https://io"),
+            // IP literals must match.
+            ("https://10.0.0.6", "https://10.0.0.5"),
+            ("https://10.0.0.5", "https://host.example"),
+            // An unusable server.
+            ("https://api.wafflebase.io", "not a url"),
+        ] {
+            assert_eq!(
+                check(backend, server),
+                Err(Refusal::Site),
+                "{backend} for {server}"
+            );
+        }
     }
 
     #[test]
     fn a_bad_answer_is_refused() {
         let expiry = "2027-01-10T00:00:00Z";
-        let backend = "https://api.example.com";
+        let backend = "https://api.sheets.example.com";
         for token in [
             "",
             "wfs_",
@@ -734,7 +886,7 @@ mod tests {
             json,
             serde_json::json!({
                 "server": SERVER,
-                "backend": "https://api.example.com",
+                "backend": "https://api.sheets.example.com",
                 "token": "wfs_abc",
                 "expiresAt": "2027-01-10T00:00:00Z",
                 "mintedAt": "2026-12-11T00:00:00Z",

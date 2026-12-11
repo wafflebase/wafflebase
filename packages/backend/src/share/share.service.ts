@@ -2,13 +2,15 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { Document } from '@prisma/client';
+import { readFile } from 'fs/promises';
 import { documentRoute } from '@wafflebase/core/document-link';
 import { PrismaService } from '../database/prisma.service';
 import { ChatChannelService } from '../chat/chat-channel.service';
 import { ChatMessageService } from '../chat/chat-message.service';
-import { canPost } from '../chat/chat-access';
 import { frontendOrigin } from '../chat/chat-document-refs';
 import { MAX_BODY_LENGTH } from '../chat/chat.dto';
 import { ChannelKind } from '../chat/chat.types';
@@ -70,6 +72,7 @@ export interface ShareResult {
  */
 @Injectable()
 export class ShareService {
+  private readonly logger = new Logger(ShareService.name);
   private readonly origin: string | undefined;
 
   constructor(
@@ -141,11 +144,13 @@ export class ShareService {
    * `text`, then each document's URL on its own line, which the server
    * turns into cards as it does a link pasted in the composer.
    *
-   * Everything that can refuse the request is checked before the first
-   * upload — membership, the folder, the channel, the archive state, each
-   * file's size and the message length — so a refusal costs no orphaned
-   * documents. A retry carrying a `clientId` that already landed answers the
-   * earlier message without storing the files again.
+   * Everything that can refuse the request up front is checked before the
+   * first upload — membership, the folder, the channel, `post`'s own
+   * archive and DM-block check, each file's size and the message length.
+   * What still fails later (a store part-way, or `post` itself) removes the
+   * documents this request made before the error goes out, so a refusal
+   * leaves nothing behind. A retry carrying a `clientId` that already landed
+   * answers the earlier message without storing the files again.
    */
   async upload(
     userId: number,
@@ -182,9 +187,8 @@ export class ShareService {
       if (dto.folderId) {
         await this.folders.assertSameWorkspace(dto.folderId, workspaceId);
       }
-      return {
-        documents: await this.store(userId, workspaceId, files, dto.folderId),
-      };
+      const docs = await this.store(userId, workspaceId, files, dto.folderId);
+      return { documents: docs.map((d) => this.shared(d)) };
     }
 
     if (!dto.channelId) {
@@ -206,7 +210,7 @@ export class ShareService {
       const earlier = await this.replay(userId, channel.id, dto.clientId);
       if (earlier) return earlier;
     }
-    if (!canPost(ctx)) throw new ConflictException('Channel is archived');
+    await this.messages.assertCanPost(userId, channel, ctx);
     const urlLength = this.documentUrl({ id: '', type: 'file' }).length;
     const bodyLength =
       text.length +
@@ -219,47 +223,104 @@ export class ShareService {
       );
     }
 
-    const documents = await this.store(userId, workspaceId, files);
+    const docs = await this.store(userId, workspaceId, files);
+    const documents = docs.map((d) => this.shared(d));
     const body = [text, ...documents.map((d) => d.url)]
       .filter((part) => part !== '')
       .join('\n');
-    const message = await this.messages.post(userId, channel.id, {
-      body,
-      clientId: dto.clientId,
-    });
-    return {
-      documents,
-      message: { id: message.id, channelId: message.channelId },
-    };
+    let message: { id: string; channelId: string; body: string };
+    try {
+      message = await this.messages.post(userId, channel.id, {
+        body,
+        clientId: dto.clientId,
+      });
+    } catch (err) {
+      await this.discard(userId, docs);
+      throw err;
+    }
+    const answer = { id: message.id, channelId: message.channelId };
+    if (dto.clientId && docs.length > 0 && !message.body.includes(docs[0].id)) {
+      // A concurrent retry with the same `clientId` posted first and `post`
+      // answered its message, so these documents are in no message. Answer
+      // as a replay does, with that message's own documents.
+      await this.discard(userId, docs);
+      const earlier = await this.replay(userId, channel.id, dto.clientId);
+      return earlier ?? { documents: [], message: answer };
+    }
+    return { documents, message: answer };
   }
 
   /**
    * One at a time, in the order shared, so the message lists them as the
-   * user picked them and a failure part-way stops the rest.
+   * user picked them and a failure part-way stops the rest. All or nothing
+   * from the caller's view: a failure removes the ones already stored. A
+   * file the controller spooled to disk is read only when its turn comes,
+   * so the request holds one file's bytes at a time.
    */
   private async store(
     userId: number,
     workspaceId: string,
     files: Express.Multer.File[],
     folderId?: string,
-  ): Promise<SharedDocument[]> {
-    const out: SharedDocument[] = [];
-    for (const file of files) {
-      const doc = await createBlobDocument(this.files, this.documents, {
-        file,
-        title: blobDocumentTitle(undefined, file.originalname),
-        workspaceId,
-        userId,
-        folderId,
-      });
-      out.push({
-        id: doc.id,
-        type: doc.type,
-        title: doc.title,
-        url: this.documentUrl(doc),
-      });
+  ): Promise<Document[]> {
+    const out: Document[] = [];
+    try {
+      for (const file of files) {
+        const buffer = file.path ? await readFile(file.path) : file.buffer;
+        out.push(
+          await createBlobDocument(this.files, this.documents, {
+            file: { ...file, buffer },
+            title: blobDocumentTitle(undefined, file.originalname),
+            workspaceId,
+            userId,
+            folderId,
+          }),
+        );
+      }
+    } catch (err) {
+      await this.discard(userId, out);
+      throw err;
     }
     return out;
+  }
+
+  /**
+   * Best-effort removal of documents this request stored, by the app's own
+   * permanent delete — trash, purge (each emitting its webhook event, as
+   * the `document.created` already sent), then the blob. Never throws: the
+   * caller is already failing with the error that matters, and a leftover
+   * is logged.
+   */
+  private async discard(userId: number, docs: Document[]): Promise<void> {
+    if (docs.length === 0) return;
+    const ids = docs.map((d) => d.id);
+    let purged: string[] = [];
+    try {
+      await this.documents.trashDocuments(ids, userId);
+      purged = await this.documents.purgeTrashedDocuments(ids, userId);
+    } catch (err) {
+      this.logger.warn(
+        `Failed to remove shared documents ${ids.join(', ')}: ${describe(err)}`,
+      );
+    }
+    for (const doc of docs) {
+      // The id is the one `FileService.upload` just gave this request.
+      if (!doc.fileId || !purged.includes(doc.id)) continue;
+      await this.files.delete(doc.fileId).catch((err: unknown) => {
+        this.logger.warn(
+          `Failed to delete blob ${doc.fileId}: ${describe(err)}`,
+        );
+      });
+    }
+  }
+
+  private shared(doc: Document): SharedDocument {
+    return {
+      id: doc.id,
+      type: doc.type,
+      title: doc.title,
+      url: this.documentUrl(doc),
+    };
   }
 
   /**
@@ -310,6 +371,10 @@ export class ShareService {
   private documentUrl(doc: { id: string; type: string }): string {
     return `${this.origin ?? ''}/${documentRoute(doc.type) ?? 's'}/${doc.id}`;
   }
+}
+
+function describe(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 /**

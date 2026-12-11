@@ -11,8 +11,10 @@ import {
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
+import { tmpdir } from 'os';
 import { MAX_FILE_UPLOAD_BYTES } from '../file/file.constants';
 import { UserThrottlerGuard } from '../notification/user-throttler.guard';
+import { RemoveUploadedFilesInterceptor } from './remove-uploaded-files.interceptor';
 import { ShareUploadDto } from './share.dto';
 import { ShareRequest, ShareTokenGuard } from './share-token.guard';
 import {
@@ -61,6 +63,12 @@ export class ShareController {
    * bound is a human pace. Multer caps each file at the generic-file limit
    * while parsing, and the count at one message's cards; the per-kind
    * (image) cap is the service's, checked before anything is stored.
+   *
+   * Ten files of up to 100 MB would be a gigabyte in memory, so multer
+   * spools them to the temp directory under random names (`dest`), the
+   * service reads them one at a time, and
+   * `RemoveUploadedFilesInterceptor` deletes them when the request ends,
+   * however it ends.
    */
   @Post('workspaces/:workspaceId/uploads')
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
@@ -69,8 +77,10 @@ export class ShareController {
     // a message Nest's error mapping no longer recognizes (a 500), while
     // busboy's file limit trips first and maps to a 400.
     FilesInterceptor('files', MAX_SHARE_FILES, {
+      dest: tmpdir(),
       limits: { fileSize: MAX_FILE_UPLOAD_BYTES, files: MAX_SHARE_FILES },
     }),
+    RemoveUploadedFilesInterceptor,
   )
   upload(
     @Param('workspaceId') workspaceId: string,
