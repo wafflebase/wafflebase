@@ -21,3 +21,16 @@
 - The agents' "open issues" sections were where cross-part mismatches
   showed up (rotated-anchor swap, layout drift, the upload path). Read them
   before merging.
+
+## Self-review
+
+- Impeccable `harden` on the shape layer: the canvas backing store was
+  unbounded and could pass iOS Safari's 16.7M-pixel limit (blank paint), so
+  it is now capped (fixed). Offscreen culling and keyboard focus are
+  deferred; the image layer has neither.
+- Round 1: correctness and security blocked. A malformed `shape.element`
+  crashed the view, so the element is parsed defensively (fixed). Pictures
+  uploaded to the public `/images` route, so they now use the workspace
+  route, and are skipped without one (fixed). Minor: picture MIME came from
+  the zip name, so it is now sniffed from the bytes (fixed). Found while
+  fixing: the rotation fix leaked `x`/`y` into stored records (fixed).

@@ -119,9 +119,10 @@ images do.
 - Wafflebase's default column width and row height differ from Excel's. A
   two-cell shape keeps Excel's pixel size, so its far edge can drift off its
   `to` cell.
-- Pictures upload through the shared `/images` uploader used by the PPTX and
-  DOCX imports, because the document does not exist yet when the file is
-  imported.
+- Pictures upload to the access-gated workspace image route (the upload
+  queue passes the workspace id) and are typed by their bytes (PNG, JPEG,
+  GIF, WebP). An import without a workspace, or an EMF/WMF/SVG picture,
+  skips them.
 - Shapes paint above images, so the source file's z-order between the two
   is not kept.
 
