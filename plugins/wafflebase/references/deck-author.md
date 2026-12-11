@@ -77,13 +77,23 @@ space, coloured by **theme roles** so it follows the deck's theme:
 | --- | --- |
 | `kicker(text, {x?, y?, w?, uppercase?, color?})` | an eyebrow/overline label above a title |
 | `calloutCard({title?, body, box?, tail?, fill?, accent?})` | a callout / note card (`tail: false` = plain rounded card) |
-| `codeBlock(code, {x?, y?, w?, fontSize?, panel?, color?})` | a monospace code panel; newlines kept, height sized from the line count |
+| `codeBlock(code, {x?, y?, w?, fontSize?, fontFamily?, panel?, color?})` | a monospace code panel; newlines kept, height sized from the line count; code with Hangul switches to `Nanum Gothic Coding` (Courier has no Hangul) |
 | `table(headers, rows, {x?, y?, w?, fontSize?, columnWidths?})` | a native table; ragged rows padded, header-less when `headers` is `[]`; `columnWidths` are slide px (not fractions), each ≥ 2 × `fontSize` |
-| `bigNumberCard(number, label, {box?, accent?})` | a single-metric KPI card (`number` is a string: `"98%"`, `"$4.2M"`) |
+| `bigNumberCard(number, label, {box?, accent?})` | a single-metric KPI card (`number` is a string: `"98%"`, `"$4.2M"`, `"87건"`); the figure shrinks to stay on one line |
+| `flow(nodes, edges?, {box?, direction?, gap?, laneGap?, node?, fontSize?, minFontSize?, accent?, line?})` | a boxes-and-arrows flow / architecture diagram from native shapes + attached connectors; a node is a label or `{label, shape?, fill?, step?, lane?}` (`shape`: `roundRect`, `rect`, `ellipse`, `diamond`, `can` = database, `hexagon`); `lane` makes branches; edges `[from, to]` or `{from, to, dashed}`, default `0→1→2…` |
+| `chart(kind, categories, series, {box?, title?, legend?, valueLabels?, format?, fontSize?, native?})` | a `bar` / `column` / `line` chart drawn from native shapes (rects, a stroked path, text) so it survives PPTX export; `series` is `[{name?, values, color?}]`, values ≥ 0 |
+| `icon(name, {box?, color?, background?})` | a line icon as a theme-coloured vector shape: `check`, `cross`, `warning`, `info`, `user`, `users`, `code`, `database`, `server`, `cloud`, `document`, `chart`, `arrow-right`, `lightbulb`, `clock`, `lock` (`ICON_NAMES`); `background` puts it on a disc |
 | `footer(text, {right?})` | a footer rule + caption (+ right-aligned label) — the only piece allowed below `FOOTER_TOP` |
 | `diagram(svg, {src?, alt?, box?})` | an SVG figure as a fitted, centred image |
 
 Every composition also takes `id` (an id prefix, unique per slide).
+`fontSize` is in **points** (painted at `pt × 4/3` px); `textWidthPx(text,
+pt, bold?)` estimates a string's width in slide px for your own arithmetic.
+
+A slide that is all cards, tables and code reads like a report. Prefer a
+picture when the content has one: a process or architecture → `flow`, a
+trend or comparison → `chart`, a list of parallel points → short items
+each led by an `icon`, a single result → `bigNumberCard`.
 Helpers and constants: `addElements(slide, ...parts)` appends compositions
 in paint order (later = on top); `frameOf(els)` returns a composition's
 bounding box so the next piece stacks by arithmetic; `MARGIN` (80),
@@ -94,8 +104,14 @@ What the builders guarantee, and what they do not:
 - A builder **throws** rather than emit a frame outside the safe area
   (`MARGIN` on each side, above `FOOTER_TOP`); `codeBlock` also throws when
   a line would not fit the width, `table` when it would reach the footer,
-  `diagram` when the SVG has neither a `viewBox` nor `width`/`height`. A
-  thrown error is a layout bug caught before anything is written.
+  `diagram` when the SVG has neither a `viewBox` nor `width`/`height`,
+  `bigNumberCard` when the figure does not fit on one line even at 32pt,
+  `flow` when a label does not fit its node at `minFontSize`, the grid
+  leaves nodes too small or an arrow cannot avoid another node, `chart`
+  when a category label does not fit its slot or a value is negative (in
+  either mode; show signed data in a table) or, with `native`, missing. A
+  thrown error is a layout bug caught before
+  anything is written.
 - They do **not** detect collisions with each other — stack them with
   `frameOf`. The linter (step 3) is what catches overlap.
 - Their output passes `assertValidSlidesBody` (the validator `PUT
@@ -108,8 +124,12 @@ slides with `addElements(doc.slides[i], ...)`, and print the document as
 JSON from a short TypeScript script (run with the backend's `tsx`, e.g.
 `pnpm --filter @wafflebase/backend exec tsx build-deck.ts > deck.json`).
 
-**Figures.** `diagram()` needs the SVG text for its aspect ratio either way.
-Then:
+**Figures.** Reach for `flow`, `chart` and `icon` first: they are native
+shapes, so they follow the theme, stay editable and export to PPTX as
+shapes. (`chart(..., {native: true})` emits the model's chart element
+instead, which paints in the app and in PDF but is **dropped by PPTX
+export**.) Use `diagram()` for a figure those cannot draw; it needs the SVG
+text for its aspect ratio either way. Then:
 
 - small SVGs: omit `src` and the SVG is embedded as a `data:` URI;
 - anything larger: upload a **raster** copy and pass the returned `url` as
@@ -142,7 +162,7 @@ overflows`. (`slides layout` is **not** this command — it is an alias of
 `slides layouts`, which lists a deck's layout ids.)
 
 `lint` prints one row per open finding — `slide, rule, severity, element,
-text, message` (`text` is the element's first 40 characters). The six rules:
+text, message` (`text` is the element's first 40 characters). The nine rules:
 
 | rule | flags | severity |
 | --- | --- | --- |
@@ -154,6 +174,9 @@ text, message` (`text` is the element's first 40 characters). The six rules:
 | `contrast` | text below WCAG AA — 4.5:1, or 3:1 for large text (18 pt, 14 pt bold) — against its fill, the shapes beneath and the slide background; skipped over images/tables/charts | error below 3:1, else warning |
 | `min-font` | text rendering below 12 slide points (9 for footer-like text) | error below 75% of the minimum, else warning |
 | `edge-margin` | text ink within 0.5 in of a slide edge (footer-like text exempt) | info |
+| `token-wrap` | a line wrap inside text that reads as one unit: a short bracketed group (`(58 / 174)`), a number ratio, or a word with a digit (`1,234`, `24%`, `87건`, `$4.2M`) broken mid-word; explicit `\n` breaks are exempt | warning |
+| `empty-region` | a content slide whose content ends early: the band below it fills ≥ 45% of the safe area (0.5 in top margin down to the 0.9 in footer band). Title / section / main-point / big-number layouts, slides with < 3 content elements, footers, backgrounds and full-height decoration are excluded | info; warning from 70% |
+| `inset-inconsistent` | sibling cards (filled or bordered boxes holding text, similar size, sharing a row or column) whose text inset differs from the others' by > 8 px — top inset for top-anchored text, left inset for left-aligned text | info |
 
 `grow` text (the default autofit) is never an `overflow` finding — a box
 that grows past the slide is `out-of-bounds`'. Line breaks in Node come from
