@@ -17,6 +17,7 @@ import {
   laneOrderViolations,
   readCiConfig,
   readWorkspaceGraph,
+  selectGroupLaneNames,
   selectLaneNames,
 } from "../changed-areas.mjs";
 
@@ -25,14 +26,26 @@ const REPO_ROOT = path.resolve(
   "../..",
 );
 
-const printLanes = (coverage) =>
+// The group and shard are cleared: this suite runs INSIDE a CI job that sets
+// them (`scripts:tests` is in `misc`), and must see the whole graph.
+const runner = (args, env = {}) =>
   JSON.parse(
-    execFileSync("node", ["scripts/verify-self.mjs", "--print-lanes"], {
+    execFileSync("node", ["scripts/verify-self.mjs", ...args], {
       cwd: REPO_ROOT,
       encoding: "utf8",
-      env: { ...process.env, WAFFLEBASE_COVERAGE: coverage },
+      env: {
+        ...process.env,
+        WAFFLEBASE_COVERAGE: "",
+        WAFFLEBASE_LANE_GROUP: "",
+        WAFFLEBASE_SHARD: "",
+        ...env,
+      },
     }),
   );
+const printLanes = (coverage) => runner(["--print-lanes"], { WAFFLEBASE_COVERAGE: coverage });
+
+// The groups CI runs as parallel jobs; `ci.yml`'s verify-self-lanes matrix.
+const GROUPS = ["packages", "misc", "frontend-test"];
 
 const LANES = printLanes("");
 
@@ -243,4 +256,90 @@ test("WAFFLEBASE_COVERAGE switches exactly the coverage lanes", () => {
       `${lane.name} under WAFFLEBASE_COVERAGE=1`,
     );
   }
+});
+
+test("lane groups split the suite without losing a lane", async (t) => {
+  const FULL = { full: true };
+  const all = selectLaneNames(LANES, FULL);
+  const perGroup = new Map(GROUPS.map((g) => [g, selectGroupLaneNames(LANES, FULL, g)]));
+
+  await t.test("every lane has a known home group", () => {
+    for (const lane of LANES) {
+      assert.ok(GROUPS.includes(lane.group), `${lane.name} has group ${JSON.stringify(lane.group)}`);
+    }
+  });
+
+  await t.test("the groups' union is every lane", () => {
+    const union = new Set([...perGroup.values()].flatMap((s) => [...s]));
+    assert.deepEqual([...union].sort(), [...names].sort());
+  });
+
+  await t.test("only builds run in more than one group", () => {
+    // A build pulled in by `needs` is the one thing two jobs may both run. A
+    // test or check in two groups would be run twice and double-counted.
+    for (const lane of LANES) {
+      const homes = GROUPS.filter((g) => perGroup.get(g).has(lane.name));
+      if (homes.length > 1) {
+        assert.match(lane.name, /:build$/, `${lane.name} runs in ${homes.join(", ")}`);
+      }
+    }
+  });
+
+  await t.test("a group carries every build its lanes need", () => {
+    for (const [group, set] of perGroup) {
+      for (const name of set) {
+        for (const need of byName.get(name).needs) {
+          assert.ok(set.has(need), `${group}: ${name} runs without ${need}`);
+        }
+      }
+    }
+  });
+
+  await t.test("a group composes with the changed-areas selection", () => {
+    // A notes change: frontend-test gets frontend:test and its build, and the
+    // packages group — no notes lane lives there — gets nothing at all, even
+    // though misc's `verify:entropy` pulls in builds whose home is packages.
+    const resolved = { full: false, packages: ["notes", "frontend"], tags: [] };
+    const group = (g) => selectGroupLaneNames(LANES, resolved, g);
+    assert.deepEqual([...group("frontend-test")].sort(), ["core:build", "frontend:test"]);
+    assert.equal(group("packages").size, 0);
+    assert.ok(group("misc").has("notes:check"));
+    assert.ok(group("misc").has("slides:build"), "entropy's builds run where entropy does");
+    // Never wider than the ungrouped selection, and together they cover it.
+    // Exhaustive over each lane's narrowest resolution, as the prerequisite test
+    // above is.
+    for (const r of [resolved, ...LANES.map((l) => ({ full: false, packages: l.pkgs, tags: l.tags }))]) {
+      const selected = selectLaneNames(LANES, r);
+      const union = new Set(GROUPS.flatMap((g) => [...selectGroupLaneNames(LANES, r, g)]));
+      assert.deepEqual([...union].sort(), [...selected].sort(), JSON.stringify(r));
+    }
+  });
+
+  await t.test("no group is the whole selection", () => {
+    assert.deepEqual(selectGroupLaneNames(LANES, FULL, ""), all);
+  });
+
+  await t.test("the runner's plan agrees, and shards only the shardable lane", () => {
+    const plan = runner(["--print-plan"], {
+      WAFFLEBASE_CHANGED_AREAS: JSON.stringify({ full: true }),
+      WAFFLEBASE_LANE_GROUP: "frontend-test",
+      WAFFLEBASE_SHARD: "2/3",
+    });
+    assert.deepEqual(plan.lanes, [
+      { name: "core:build", run: "pnpm core build" },
+      { name: "frontend:test", run: "pnpm frontend test --shard=2/3" },
+    ]);
+    const shardable = LANES.filter((l) => l.shardable).map((l) => l.name);
+    assert.deepEqual(shardable, ["frontend:test"]);
+  });
+
+  await t.test("an unknown group or malformed shard refuses to run", () => {
+    for (const env of [{ WAFFLEBASE_LANE_GROUP: "frontend" }, { WAFFLEBASE_SHARD: "4/3" }, { WAFFLEBASE_SHARD: "1-3" }]) {
+      assert.throws(
+        () => runner(["--print-plan"], { WAFFLEBASE_CHANGED_AREAS: JSON.stringify({ full: true }), ...env }),
+        (e) => e.status === 2,
+        JSON.stringify(env),
+      );
+    }
+  });
 });

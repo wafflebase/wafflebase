@@ -59,7 +59,7 @@ test("ci.yml job structure", async (t) => {
 
   await t.test("the parser found the jobs", () => {
     const names = jobs.map((j) => j.name);
-    for (const expected of ["changes", "verify-self", "verify-browser", "verify-integration"]) {
+    for (const expected of ["changes", "verify-self-lanes", "verify-self", "verify-browser", "verify-integration"]) {
       assert.ok(names.includes(expected), `expected to find the ${expected} job, got ${names.join(", ")}`);
     }
   });
@@ -112,7 +112,7 @@ test("ci.yml job structure", async (t) => {
     // that costs real time must carry the gate, or filtering buys nothing. A step
     // added later without one would quietly reinstate the full cost.
     for (const name of [
-      "verify-browser",
+      "verify-browser-lanes",
       "verify-integration",
       "verify-backend-image",
     ]) {
@@ -391,7 +391,10 @@ test("ci-report.yml's skip facts read ci.yml's gate-marker step", () => {
   // real step in every heavy job, and it has to be the one that runs only when the
   // gate is CLOSED. Rename it in ci.yml alone and every run reports as full CI.
   const jobs = readJobs();
-  for (const name of ["verify-browser", "verify-integration"]) {
+  // `verify-browser-lanes` too: ci-report.yml matches job names by the
+  // `verify-browser` PREFIX, which the shards' display names share with the
+  // aggregator, so whichever it lands on must carry the marker.
+  for (const name of ["verify-browser", "verify-browser-lanes", "verify-integration"]) {
     const job = jobs.find((j) => j.name === name);
     assert.ok(job, `${name} not found in ci.yml`);
 
@@ -505,7 +508,12 @@ test("the heavy jobs do not wait for verify-self", () => {
   // only puts the two longest jobs end to end: verify-self (~15-20 min) and
   // then verify-browser (~10-12 min). Parallel, the critical path is the longer.
   const jobs = readJobs();
-  for (const name of ["verify-browser", "verify-integration", "verify-backend-image"]) {
+  for (const name of [
+    "verify-browser",
+    "verify-browser-lanes",
+    "verify-integration",
+    "verify-backend-image",
+  ]) {
     const job = jobs.find((j) => j.name === name);
     assert.ok(job, `${name} not found`);
     // The `needs:` line plus any block-sequence items under it.
@@ -524,9 +532,11 @@ test("the heavy jobs do not wait for verify-self", () => {
 test("verify-self runs each coverage suite once", () => {
   // The lanes collect coverage under WAFFLEBASE_COVERAGE, so a `Collect coverage`
   // step may only run when its package's lane was filtered and left no report.
-  // Backend is the exception: its coverage is a tolerated step, not a lane.
-  const job = readJobs().find((j) => j.name === "verify-self");
-  assert.ok(job, "verify-self not found");
+  // Backend is the exception: its coverage is a tolerated job of its own, off
+  // the critical path, not a lane.
+  const jobs = readJobs();
+  const job = jobs.find((j) => j.name === "verify-self-lanes");
+  assert.ok(job, "verify-self-lanes not found");
   assert.ok(
     job.lines.some((l) => /^ {10}WAFFLEBASE_COVERAGE:/.test(l)),
     "verify:self no longer receives WAFFLEBASE_COVERAGE, so its lanes skip coverage",
@@ -535,19 +545,84 @@ test("verify-self runs each coverage suite once", () => {
   const steps = job.lines
     .map((l, i) => [l, i])
     .filter(([l]) => /^ {6}- name: Collect coverage \(/.test(l));
-  assert.equal(steps.length, 4, "expected the four Collect coverage steps");
+  assert.deepEqual(
+    steps.map(([l]) => l.match(/\((\w+)\)/)[1]).sort(),
+    ["cli", "docs", "sheets"],
+    "expected the sheets, cli and docs Collect coverage steps",
+  );
   for (const [line, at] of steps) {
     const pkg = line.match(/\((\w+)\)/)[1];
-    if (pkg === "backend") continue;
     const body = [];
     for (let i = at + 1; i < job.lines.length && !/^ {6}- /.test(job.lines[i]); i++) {
       body.push(job.lines[i]);
     }
+    const condition = body.join(" ");
     assert.ok(
-      body.join(" ").includes(`hashFiles('packages/${pkg}/coverage/lcov.info') == ''`),
+      condition.includes(`hashFiles('packages/${pkg}/coverage/lcov.info') == ''`),
       `Collect coverage (${pkg}) re-runs the suite even when its lane wrote the report`,
     );
+    // The group that owns the coverage lanes; in any other job the lane never
+    // ran, so the step would run the whole suite again on every shard.
+    assert.ok(
+      condition.includes("matrix.group == 'packages'"),
+      `Collect coverage (${pkg}) runs in every lane group, not just the one that owns ${pkg}`,
+    );
   }
+
+  const backend = jobs.find((j) => j.name === "backend-coverage");
+  assert.ok(backend, "backend-coverage not found");
+  assert.ok(
+    backend.lines.some((l) => /^ {8}continue-on-error: true/.test(l)),
+    "backend coverage must stay tolerated: `backend:test` is the verdict",
+  );
+  const aggregator = jobs.find((j) => j.name === "verify-self");
+  assert.ok(
+    !aggregator.lines.some((l) => /backend-coverage/.test(l)),
+    "verify-self waits on backend-coverage, putting it back on the critical path",
+  );
+});
+
+test("verify-self (22.x) is the verdict over every lane group", () => {
+  // The required context. Its lanes now run in `verify-self-lanes`, one job per
+  // group and shard, and this job must report whatever happened to them.
+  const jobs = readJobs();
+  const job = jobs.find((j) => j.name === "verify-self");
+  assert.ok(job, "verify-self not found");
+  assert.ok(hasMatrix(job.lines), "verify-self needs its matrix for the (22.x) suffix");
+  assert.ok(
+    job.lines.some((l) => /^ {8}node-version: \[22\.x\]/.test(l)),
+    "verify-self's matrix must produce exactly `verify-self (22.x)`",
+  );
+  assert.ok(
+    !job.lines.some((l) => /^ {4}name:/.test(l)),
+    "verify-self sets a name; the required context comes from the matrix suffix",
+  );
+  assert.equal(
+    jobLevelIf(job.lines),
+    "${{ always() }}",
+    "without always(), a failed group SKIPS the required check — and a skip passes",
+  );
+  const needs = job.lines.find((l) => /^ {4}needs:/.test(l)) ?? "";
+  assert.match(needs, /verify-self-lanes/, "verify-self no longer waits on the lane groups");
+  const verdict = job.lines.join("\n");
+  assert.match(verdict, /LANES_RESULT: \$\{\{ needs\.verify-self-lanes\.result \}\}/);
+  assert.match(verdict, /"\$LANES_RESULT" = "success"/);
+  assert.match(verdict, /^ {10}name: ci-lane-reports$/m, "the merged reports keep the core's artifact name");
+
+  // Every group runs, and each uploads its reports under its own name.
+  const lanes = jobs.find((j) => j.name === "verify-self-lanes");
+  assert.ok(lanes, "verify-self-lanes not found");
+  const ids = lanes.lines.map((l) => l.match(/^ {10}- \{ id: ([\w-]+), group: ([\w-]+)/)).filter(Boolean);
+  assert.deepEqual(
+    [...new Set(ids.map((m) => m[2]))].sort(),
+    ["frontend-test", "misc", "packages"],
+    "the matrix must run every LANE_GROUPS entry, or that group's lanes run nowhere",
+  );
+  assert.equal(new Set(ids.map((m) => m[1])).size, ids.length, "matrix ids must be unique");
+  assert.ok(
+    lanes.lines.some((l) => /^ {10}name: ci-lane-reports-\$\{\{ matrix\.id \}\}$/.test(l)),
+    "each group's lane reports need a name of their own, or the uploads collide",
+  );
 });
 
 test("the changes job forces the full suite when it cannot resolve one", () => {
@@ -613,4 +688,72 @@ test("the changes job forces the full suite when it cannot resolve one", () => {
     "`Resolve changed areas` is not guarded on a checkout outcome, so it would run in " +
       "an empty workspace and fail the job instead of falling back to the full suite.",
   );
+});
+
+test("verify-browser aggregates its shards under the required name", async (t) => {
+  // `verify-browser (22.x)` is a REQUIRED context. The browser suite runs in the
+  // `verify-browser-lanes` shards; `verify-browser` only turns their outcome into
+  // that one check. Each property below is one way the split could leave the
+  // required context missing, or green with nothing run.
+  const jobs = readJobs();
+  const agg = jobs.find((j) => j.name === "verify-browser");
+  const lanes = jobs.find((j) => j.name === "verify-browser-lanes");
+  assert.ok(agg, "verify-browser not found");
+  assert.ok(lanes, "verify-browser-lanes not found");
+  const text = agg.lines.join("\n");
+
+  await t.test("keeps the matrix that produces the (22.x) suffix", () => {
+    assert.ok(hasMatrix(agg.lines), "verify-browser lost its matrix, so its check is no longer `verify-browser (22.x)`");
+    assert.ok(/node-version: \[22\.x\]/.test(text), "verify-browser's matrix no longer yields `22.x`");
+    assert.ok(
+      !agg.lines.some((l) => /^ {4}name:/.test(l)),
+      "verify-browser sets a display `name:`, which replaces the `verify-browser (22.x)` check name",
+    );
+  });
+
+  await t.test("waits for every shard and always reports", () => {
+    const needs = agg.lines.find((l) => /^ {4}needs:/.test(l)) ?? "";
+    assert.match(needs, /verify-browser-lanes/, "verify-browser does not wait for the shards");
+    // A job whose needs failed is skipped unless its `if:` says otherwise, and a
+    // skipped matrix job files its check under the bare name.
+    assert.match(jobLevelIf(agg.lines) ?? "", /always\(\)/, "verify-browser must run with `if: always()`");
+  });
+
+  await t.test("passes only on success, or a skip with the gate closed", () => {
+    assert.match(text, /needs\.verify-browser-lanes\.result/, "verify-browser never reads the shards' result");
+    assert.match(text, /"\$LANES_RESULT" = "success"/, "verify-browser no longer accepts a successful shard run");
+    assert.match(
+      text,
+      /"\$LANES_RESULT" = "skipped" \] && \[ "\$RUN_HEAVY" != "true" \]/,
+      "verify-browser accepts a skipped shard run without checking the gate was closed",
+    );
+    // The gate it judges by must be the gate the shards obeyed.
+    const gate = (job) => {
+      const at = job.lines.findIndex((l) => /^ {6}RUN_HEAVY:/.test(l));
+      const out = [];
+      for (let i = at + 1; i < job.lines.length && /^ {8}\S/.test(job.lines[i]); i++) {
+        out.push(job.lines[i].trim());
+      }
+      return out.join(" ");
+    };
+    assert.ok(gate(agg), "verify-browser declares no RUN_HEAVY");
+    assert.equal(gate(agg), gate(lanes), "verify-browser's RUN_HEAVY drifted from verify-browser-lanes'");
+  });
+
+  await t.test("every shard names lanes the runner knows", async () => {
+    // A typo fails the shard at runtime, but only once CI runs; this catches it here.
+    const runner = readFileSync(path.join(REPO_ROOT, "scripts/verify-browser-lanes.mjs"), "utf8");
+    const known = [...runner.slice(runner.indexOf("const LANES = {")).split("};")[0].matchAll(/^\s+"?([a-z-]+)"?:/gm)].map((m) => m[1]);
+    assert.ok(known.includes("visual"), `could not read the lane names, got ${JSON.stringify(known)}`);
+    const declared = lanes.lines
+      .filter((l) => /^ {12}lanes:/.test(l))
+      .flatMap((l) => l.replace(/^ {12}lanes:/, "").trim().split(/\s+/));
+    assert.ok(declared.length > 0, "verify-browser-lanes' matrix declares no lanes");
+    for (const lane of declared) {
+      assert.ok(known.includes(lane), `verify-browser-lanes runs unknown lane ${JSON.stringify(lane)}`);
+    }
+    for (const lane of known) {
+      assert.ok(declared.includes(lane), `browser lane ${JSON.stringify(lane)} is in no CI shard, so CI never runs it`);
+    }
+  });
 });

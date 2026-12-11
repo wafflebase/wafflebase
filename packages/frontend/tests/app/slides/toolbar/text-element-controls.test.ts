@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 /**
  * Logic tests for TextElementControls handler logic.
  *

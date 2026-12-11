@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { test, expect } from 'vitest';
 import { getToolbarState } from "../../../../src/app/slides/toolbar/state.ts";
 import type { SlidesEditor, SlidesStore, SlidesTextBoxEditor, Slide, SlidesDocument } from "@wafflebase/slides";

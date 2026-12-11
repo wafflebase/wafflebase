@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { beforeEach, describe, it, expect } from 'vitest';
 import yorkie from '@yorkie-js/sdk';
 import { DEFAULT_BLOCK_STYLE, generateBlockId } from '@wafflebase/docs';

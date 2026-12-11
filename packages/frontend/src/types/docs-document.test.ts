@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect } from 'vitest';
 import { Tree as ReactTree } from '@yorkie-js/react';
 import { Tree as SdkTree } from '@yorkie-js/sdk';

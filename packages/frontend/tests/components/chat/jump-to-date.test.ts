@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ChatMessageDto } from "@/api/chat";
 import {

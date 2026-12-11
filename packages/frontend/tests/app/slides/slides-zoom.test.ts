@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect } from 'vitest';
 import { FIT_ZOOM, ZOOM_RANGES, presetsFor } from '@/app/shared/zoom';
 import {

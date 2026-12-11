@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, it } from "vitest";
 import { DEFAULT_VIEWPORT } from "@wafflebase/board";
 import { applyWheelToViewport } from "./board-wheel";

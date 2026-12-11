@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect } from "vitest";
 import { folderPath } from "@/app/documents/folder-path";
 import type { Folder } from "@/types/documents";

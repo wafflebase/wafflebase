@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect, vi } from "vitest";
 import { applyBoardElements } from "./apply-imported-content";
 import type { ElementInit } from "@wafflebase/slides";

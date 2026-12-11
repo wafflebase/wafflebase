@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect } from "vitest";
 import type { Folder } from "@/types/documents";
 import { folderLabel } from "./folder-label";

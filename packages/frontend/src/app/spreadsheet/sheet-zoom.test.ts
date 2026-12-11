@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, it, vi } from "vitest";
 import { ZOOM_RANGES } from "@/app/shared/zoom/zoom-ladder";
 import {

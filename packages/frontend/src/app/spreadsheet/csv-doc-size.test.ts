@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { Document } from "@yorkie-js/sdk";
 import {
   createSpreadsheetDocument,

@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect } from 'vitest';
 import { BUILT_IN_THEMES } from '@wafflebase/slides';
 import { FONT_CATALOG_DATA } from '../../components/text-formatting/font-catalog.data';

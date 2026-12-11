@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 /**
  * Every link to a workspace's bare root goes through `workspace-paths.ts`.
  *

@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createWorksheet,

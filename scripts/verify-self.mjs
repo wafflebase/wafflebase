@@ -4,7 +4,7 @@ import { readHeadSha } from "./agent/git-env.mjs";
 import {
   laneOrderViolations,
   resolve as resolveChangedAreas,
-  selectLaneNames,
+  selectGroupLaneNames,
 } from "./changed-areas.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -13,6 +13,23 @@ import { fileURLToPath } from "node:url";
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, "..");
 const reportDir = path.resolve(repoRoot, ".harness-reports");
+
+// LANE GROUPS. Every lane has exactly one home `group`. With no group set —
+// the `pre-push` hook, and anyone typing `pnpm verify:self` — every group runs,
+// in one process, exactly as before groups existed. CI runs one job per group
+// (`WAFFLEBASE_LANE_GROUP`), so the ~20-minute serial run becomes the longest
+// group instead. A group also runs the lanes its own lanes `needs`, which is
+// why the builds can run in more than one job; nothing else may.
+//
+// Balanced on run 48713244674's lane timings (seconds):
+//   packages       ~305  sheets/docs/slides/board/cli/desktop checks, builds, dts
+//   misc           ~325  agent/scripts/doc gates, arch, backend, notes, frontend
+//                        lint/build/chunks, documentation, entropy (+ its builds)
+//   frontend-test  ~500  core:build + frontend:test, split by `WAFFLEBASE_SHARD`
+// `notes:check` and `backend:build` sit in `misc` only to even the two out:
+// misc already builds what `backend:build` needs, for `verify:entropy`.
+// See docs/design/agent-pipeline/harness-engineering.md#lane-groups.
+const LANE_GROUPS = ["packages", "misc", "frontend-test"];
 
 const LANES = [
   // Agent-harness unit tests. `scripts/agent` is a standalone npm package
@@ -94,6 +111,7 @@ const LANES = [
   {
     name: "agent:tests",
     cmd: "cd scripts/agent && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && node --test-timeout=180000 --test '**/*.test.mjs'",
+    group: "misc",
     tags: ["agent"],
   },
   // wafflebase's own agent arms (hunters, harvest, spec-to-pr, …),
@@ -107,6 +125,7 @@ const LANES = [
   {
     name: "agent-arms:tests",
     cmd: "cd scripts/agent-arms && node --test-timeout=180000 --test '**/*.test.mjs'",
+    group: "misc",
     tags: ["agent"],
     needs: ["agent:tests"],
   },
@@ -129,11 +148,12 @@ const LANES = [
   {
     name: "scripts:tests",
     cmd: "node --test-timeout=180000 --test 'scripts/test/**/*.test.mjs'",
+    group: "misc",
   },
   // Repo-wide lint of `scripts/`, which is what `verify:fast` used to reach
   // first. Kept first here for the same reason: it is seconds long and catches
   // the class of mistake that would otherwise be found after a nine-minute build.
-  { name: "lint:scripts", cmd: "pnpm lint:scripts", tags: ["agent"] },
+  { name: "lint:scripts", cmd: "pnpm lint:scripts", group: "misc", tags: ["agent"] },
   // Index coverage — every package, design doc and top-level script is
   // reachable from the README that introduces it. The complement of
   // `verify:entropy`'s dead-link pass, which walks links → disk and so cannot
@@ -145,6 +165,7 @@ const LANES = [
   {
     name: "verify:doc-index",
     cmd: "pnpm verify:doc-index",
+    group: "misc",
     anyPkg: true,
     tags: ["docsProse"],
   },
@@ -155,6 +176,7 @@ const LANES = [
   {
     name: "verify:docs-paths",
     cmd: "pnpm verify:docs-paths",
+    group: "misc",
     anyPkg: true,
     tags: ["docsProse"],
   },
@@ -167,6 +189,7 @@ const LANES = [
   {
     name: "verify:doc-links",
     cmd: "pnpm verify:doc-links",
+    group: "misc",
     anyPkg: true,
     tags: ["docsProse"],
   },
@@ -178,17 +201,18 @@ const LANES = [
   {
     name: "verify:instruction-budget",
     cmd: "pnpm verify:instruction-budget",
+    group: "misc",
     anyPkg: true,
     tags: ["docsProse"],
   },
   // Import-boundary rules. Neither arch config sets `parserOptions.project`, so
   // both are pure syntactic lints and need no `dist/` — which is why they sit
   // above the builds rather than after them.
-  { name: "arch:frontend", cmd: "pnpm frontend lint:arch", pkgs: ["frontend"] },
-  { name: "arch:backend", cmd: "pnpm backend lint:arch", pkgs: ["backend"] },
+  { name: "arch:frontend", cmd: "pnpm frontend lint:arch", group: "misc", pkgs: ["frontend"] },
+  { name: "arch:backend", cmd: "pnpm backend lint:arch", group: "misc", pkgs: ["backend"] },
   // core must build first — sheets/docs/slides/frontend all import
   // `@wafflebase/core` (geometry, tokens) from its gitignored `dist/`.
-  { name: "core:build", cmd: "pnpm core build", pkgs: ["core"] },
+  { name: "core:build", cmd: "pnpm core build", group: "packages", pkgs: ["core"] },
   // Vitest over `src/`; nothing here imports the `dist/` this package produces,
   // so it declares no `needs`. Tagged `documentation` because
   // `test/tokens/docs-site-theme.test.ts` reads the docs site's theme and pins
@@ -197,24 +221,28 @@ const LANES = [
   {
     name: "core:test",
     cmd: "pnpm core test",
+    group: "misc",
     pkgs: ["core"],
     tags: ["documentation"],
   },
   {
     name: "sheets:build",
     cmd: "pnpm sheets build",
+    group: "packages",
     pkgs: ["sheets"],
     needs: ["core:build"],
   },
   {
     name: "docs:build",
     cmd: "pnpm --filter @wafflebase/docs build",
+    group: "packages",
     pkgs: ["docs"],
     needs: ["core:build"],
   },
   {
     name: "slides:build",
     cmd: "pnpm slides build",
+    group: "packages",
     pkgs: ["slides"],
     needs: ["core:build", "docs:build"],
   },
@@ -224,6 +252,7 @@ const LANES = [
   {
     name: "verify:dts",
     cmd: "node ./scripts/verify-dts-entries.mjs core sheets docs slides",
+    group: "packages",
     pkgs: ["core", "sheets", "docs", "slides"],
     needs: ["core:build", "sheets:build", "docs:build", "slides:build"],
   },
@@ -256,6 +285,7 @@ const LANES = [
   {
     name: "sheets:check",
     cmd: "pnpm sheets typecheck && pnpm sheets test",
+    group: "packages",
     coverageCmd: "pnpm sheets typecheck && pnpm sheets test --coverage",
     pkgs: ["sheets"],
     needs: ["core:build"],
@@ -263,6 +293,7 @@ const LANES = [
   {
     name: "docs:check",
     cmd: "pnpm --filter @wafflebase/docs typecheck && pnpm --filter @wafflebase/docs test",
+    group: "packages",
     coverageCmd:
       "pnpm --filter @wafflebase/docs typecheck && pnpm --filter @wafflebase/docs test --coverage",
     pkgs: ["docs"],
@@ -271,6 +302,7 @@ const LANES = [
   {
     name: "slides:check",
     cmd: "pnpm slides typecheck && pnpm slides test",
+    group: "packages",
     pkgs: ["slides"],
     needs: ["core:build", "docs:build"],
   },
@@ -279,17 +311,20 @@ const LANES = [
   {
     name: "notes:check",
     cmd: "pnpm --filter @wafflebase/notes typecheck && pnpm --filter @wafflebase/notes test",
+    group: "misc",
     pkgs: ["notes"],
   },
   {
     name: "board:check",
     cmd: "pnpm --filter @wafflebase/board typecheck && pnpm --filter @wafflebase/board test",
+    group: "packages",
     pkgs: ["board"],
     needs: ["core:build", "docs:build", "slides:build"],
   },
   {
     name: "cli:check",
     cmd: "pnpm cli typecheck && pnpm cli test",
+    group: "packages",
     coverageCmd: "pnpm cli typecheck && pnpm cli test --coverage",
     pkgs: ["cli"],
     needs: ["core:build", "docs:build", "slides:build"],
@@ -305,6 +340,7 @@ const LANES = [
   {
     name: "desktop:check",
     cmd: "pnpm --filter @wafflebase/desktop check",
+    group: "packages",
     pkgs: ["desktop"],
   },
   // No `coverageCmd`, unlike the sheets/docs/cli lanes: backend coverage is
@@ -312,23 +348,29 @@ const LANES = [
   // is. Running coverage here would make it one; falling back to the plain
   // suite on failure would retry flaky tests until they pass. So `ci.yml` keeps
   // its own tolerated backend coverage step.
-  { name: "backend:test", cmd: "pnpm backend test", pkgs: ["backend"] },
-  { name: "frontend:lint", cmd: "pnpm frontend lint", pkgs: ["frontend"] },
+  { name: "backend:test", cmd: "pnpm backend test", group: "misc", pkgs: ["backend"] },
+  { name: "frontend:lint", cmd: "pnpm frontend lint", group: "misc", pkgs: ["frontend"] },
+  // `shardable`: under `WAFFLEBASE_SHARD=i/N` this lane runs vitest's
+  // `--shard=i/N`, so CI can split its ~500s across parallel jobs.
   {
     name: "frontend:test",
     cmd: "pnpm frontend test",
+    group: "frontend-test",
     pkgs: ["frontend"],
     needs: ["core:build"],
+    shardable: true,
   },
   {
     name: "frontend:build",
     cmd: "pnpm frontend build",
+    group: "misc",
     pkgs: ["frontend"],
     needs: ["core:build"],
   },
   {
     name: "verify:frontend:chunks",
     cmd: "pnpm verify:frontend:chunks",
+    group: "misc",
     pkgs: ["frontend"],
     needs: ["frontend:build"],
   },
@@ -338,12 +380,14 @@ const LANES = [
   {
     name: "board:build",
     cmd: "pnpm --filter @wafflebase/board build",
+    group: "packages",
     pkgs: ["board"],
     needs: ["core:build", "docs:build", "slides:build"],
   },
   {
     name: "backend:build",
     cmd: "pnpm backend build",
+    group: "misc",
     pkgs: ["backend"],
     needs: [
       "core:build",
@@ -356,6 +400,7 @@ const LANES = [
   {
     name: "cli:build",
     cmd: "pnpm cli build",
+    group: "packages",
     pkgs: ["cli"],
     needs: ["core:build", "docs:build", "slides:build"],
   },
@@ -367,6 +412,7 @@ const LANES = [
   {
     name: "documentation:build",
     cmd: "pnpm documentation build",
+    group: "misc",
     pkgs: ["documentation"],
     tags: ["documentation"],
   },
@@ -379,6 +425,7 @@ const LANES = [
   {
     name: "verify:entropy",
     cmd: "pnpm verify:entropy",
+    group: "misc",
     anyPkg: true,
     tags: ["docsProse"],
     needs: [
@@ -522,6 +569,15 @@ function writeSummary(results, totalStart) {
       .length,
     lanesFiltered: results.filter((r) => r.status === "filtered").length,
     lanesTotal: LANES.length,
+    // Set only in a one-group CI job; `merge-lane-reports.mjs` folds the
+    // jobs' summaries back into one whose `lanes` has no `elsewhere` rows.
+    ...(laneGroup
+      ? {
+          group: laneGroup,
+          shard: shard || null,
+          lanesElsewhere: results.filter((r) => r.status === "elsewhere").length,
+        }
+      : {}),
     lanes: results.map(({ lane, status, durationMs }) => ({
       lane,
       status,
@@ -584,8 +640,32 @@ if (orderProblems.length > 0) {
 // Decided here, ahead of `--print-lanes`, so the lane test can run this exact
 // switch under both settings of the variable.
 const collectCoverage = process.env.WAFFLEBASE_COVERAGE === "1";
-const laneCommand = ({ cmd, coverageCmd }) =>
-  collectCoverage && coverageCmd ? coverageCmd : cmd;
+
+/** `--name=value` from argv, else the environment variable, else "". */
+const option = (flag, envName) => {
+  const arg = process.argv.find((a) => a.startsWith(`--${flag}=`));
+  return (arg ? arg.slice(flag.length + 3) : process.env[envName] ?? "").trim();
+};
+
+// Which group this process runs (see LANE_GROUPS) and, for a `shardable` lane,
+// which vitest shard. Both empty is the whole suite. Validated before anything
+// runs: a typo here would otherwise run NOTHING and pass.
+const laneGroup = option("group", "WAFFLEBASE_LANE_GROUP");
+const shard = option("shard", "WAFFLEBASE_SHARD");
+if (laneGroup && !LANE_GROUPS.includes(laneGroup)) {
+  console.error(`verify:self: unknown lane group "${laneGroup}" (expected one of ${LANE_GROUPS.join(", ")})`);
+  process.exit(2);
+}
+const shardMatch = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shard);
+if (shard && (!shardMatch || Number(shardMatch[1]) > Number(shardMatch[2]))) {
+  console.error(`verify:self: WAFFLEBASE_SHARD must look like i/N with 1 <= i <= N, got "${shard}"`);
+  process.exit(2);
+}
+
+const laneCommand = ({ cmd, coverageCmd, shardable }) => {
+  const base = collectCoverage && coverageCmd ? coverageCmd : cmd;
+  return shard && shardable ? `${base} --shard=${shard}` : base;
+};
 
 // The lane graph, for `scripts/test/verify-self-lanes.test.mjs`. A flag rather
 // than an export because importing this module runs the suite; the test gets the
@@ -593,11 +673,13 @@ const laneCommand = ({ cmd, coverageCmd }) =>
 if (process.argv.includes("--print-lanes")) {
   console.log(
     JSON.stringify(
-      LANES.map(({ name, cmd, coverageCmd, pkgs, tags, needs, anyPkg }) => ({
+      LANES.map(({ name, group, cmd, coverageCmd, shardable, pkgs, tags, needs, anyPkg }) => ({
         name,
+        group,
         cmd,
         coverageCmd: coverageCmd ?? null,
-        run: laneCommand({ cmd, coverageCmd }),
+        shardable: shardable ?? false,
+        run: laneCommand({ cmd, coverageCmd, shardable }),
         pkgs: pkgs ?? [],
         tags: tags ?? [],
         needs: needs ?? [],
@@ -607,8 +689,6 @@ if (process.argv.includes("--print-lanes")) {
   );
   process.exit(0);
 }
-
-mkdirSync(reportDir, { recursive: true });
 
 // In CI, `ci.yml`'s `changes` job has already decided this and passes it down in
 // `WAFFLEBASE_CHANGED_AREAS`, which `resolve()` returns verbatim — so the gates on
@@ -621,11 +701,36 @@ mkdirSync(reportDir, { recursive: true });
 // touches rather than the whole suite. What backstops that is the `push` run on
 // `main`, which is never filtered and which the deploy waits on.
 const resolved = resolveChangedAreas();
-const selected = selectLaneNames(LANES, resolved);
+// Narrowed to this job's group on top of the changed-areas selection, so a group
+// never runs a lane the change could not reach, and still runs every build its
+// remaining lanes need. No group is exactly `selectLaneNames`.
+const selected = selectGroupLaneNames(LANES, resolved, laneGroup);
+
+// What would run, for a human or a test, without running it.
+if (process.argv.includes("--print-plan")) {
+  console.log(
+    JSON.stringify({
+      group: laneGroup || null,
+      shard: shard || null,
+      lanes: LANES.filter((l) => selected.has(l.name)).map((l) => ({
+        name: l.name,
+        run: laneCommand(l),
+      })),
+    }),
+  );
+  process.exit(0);
+}
+
+mkdirSync(reportDir, { recursive: true });
 
 if (!resolved.full) {
   console.log("verify:self: lane filtering is ON");
   for (const reason of resolved.reasons ?? []) console.log(`  - ${reason}`);
+}
+if (laneGroup) {
+  console.log(`verify:self: lane group ${laneGroup}${shard ? `, shard ${shard}` : ""}`);
+}
+if (!resolved.full || laneGroup) {
   console.log(`  running ${selected.size} of ${LANES.length} lanes`);
 }
 
@@ -644,6 +749,15 @@ for (const lane of LANES) {
   // `scripts/ci/summarize-ci.mjs` renders `skip` as the latter in prose, so
   // reusing `skip` would have made it state, confidently, something untrue about
   // every filtered lane; it counts `filtered` on its own.
+  // Another group's lane, in a CI job that runs one group. Recorded in
+  // `summary.json` so `scripts/ci/merge-lane-reports.mjs` keeps the lane order,
+  // but no report file is written and nothing is printed: the job that owns the
+  // lane reports it, and a second `filtered` would read as a claim about it.
+  if (!selected.has(name) && laneGroup && lane.group !== laneGroup) {
+    results.push({ lane: name, status: "elsewhere", durationMs: 0 });
+    continue;
+  }
+
   if (!selected.has(name)) {
     const filteredReport = {
       lane: name,
@@ -740,6 +854,7 @@ const summary = writeSummary(results, totalStart);
 
 console.log("\n─── verify:self summary ───");
 for (const r of results) {
+  if (r.status === "elsewhere") continue;
   const icon =
     r.status === "pass"
       ? "✓"
@@ -755,8 +870,10 @@ for (const r of results) {
 // "All lanes passed" would be a false claim on a filtered run, so say what was
 // actually run whenever anything was left out.
 const passHeadline =
-  summary.lanesFiltered > 0
-    ? `${summary.lanesRun} of ${summary.lanesTotal} lanes passed (${summary.lanesFiltered} filtered)`
+  summary.lanesFiltered > 0 || laneGroup
+    ? `${summary.lanesRun} of ${summary.lanesTotal} lanes passed (${summary.lanesFiltered} filtered${
+        laneGroup ? `, ${summary.lanesElsewhere} in other groups` : ""
+      })`
     : "All lanes passed";
 console.log(
   `\n  ${summary.overall === "pass" ? passHeadline : "FAILED"} in ${(summary.totalDurationMs / 1000).toFixed(1)}s`,

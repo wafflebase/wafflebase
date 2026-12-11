@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessageDto, ChatReactionDto } from "@/api/chat";

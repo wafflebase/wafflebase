@@ -289,6 +289,32 @@ trusting a green run. It exists because a test fixture escaping its temp
 directory replaced a working branch's tip three times, and one of those states
 reached a public PR as a diff appearing to delete every file in the repo.
 
+### Lane groups
+
+Run serially, the lanes took ~1190s in CI (run 48713244674), ~500s of it
+`frontend:test`. Each lane therefore has one home `group`, and
+`WAFFLEBASE_LANE_GROUP` (or `--group=`) runs only that group's lanes. The
+changed-areas selection applies first, and a group then also runs the lanes its
+own lanes transitively `need`, so a build can run in more than one group but
+nothing else does. A build selected only because another group needs it is left
+to that group. Timings from the same run:
+
+| Group | Lanes | Lane time |
+|---|---|---|
+| `packages` | core/sheets/docs/slides/board/cli builds, `verify:dts`, the sheets/docs/slides/board/cli/desktop checks | ~305s |
+| `misc` | agent, scripts and doc gates, arch, `core:test`, `notes:check`, backend test/build, frontend lint/build/chunks, documentation, entropy (and its builds) | ~325s |
+| `frontend-test` | `core:build` + `frontend:test`, split with `WAFFLEBASE_SHARD=i/N` (vitest `--shard`) | ~500s / N |
+
+CI runs five jobs (`packages`, `misc`, three frontend shards), so the critical
+path is the slowest group rather than the sum. A lane outside the job's group is
+recorded in its run summary as `elsewhere`, with no per-lane report, and
+`scripts/ci/merge-lane-reports.mjs` merges the jobs back into one summary. With no
+group set (the pre-push hook) every lane runs in one process, as before.
+`node scripts/verify-self.mjs --print-plan` prints what a group and shard would
+run without running it. `scripts/test/verify-self-lanes.test.mjs` pins that every
+lane has a group, that the groups' union equals the ungrouped selection, and
+that only builds run in more than one group.
+
 ### Integration Lanes (require database)
 
 | Command | Purpose |
@@ -314,7 +340,11 @@ reached a public PR as a diff appearing to delete every file in the repo.
 
 - `changes` job runs first and decides what the change can affect (see
   [Path-aware CI](#path-aware-ci)). Every gate reads its outputs.
-- `verify-self` job depends on `changes` (no external services).
+- `verify-self-lanes` depends on `changes` (no external services) and runs
+  `verify:self` once per [lane group](#lane-groups) and frontend shard;
+  `verify-self` (`if: always()`) waits for them, merges their reports and files
+  the required `verify-self (22.x)` context, passing only when every group
+  succeeded.
 - `verify-browser` job depends on `changes` and runs browser visual +
   interaction tests inside a Docker container for font-rendering consistency.
 - `verify-integration` job depends on `changes` and provisions PostgreSQL.
@@ -328,12 +358,17 @@ reached a public PR as a diff appearing to delete every file in the repo.
   `heavy` runs) the sheets, docs and cli lanes run their `coverageCmd`,
   which is the lane's `cmd` plus only the coverage flag. The `Collect coverage`
   steps for those three run only when the lane was filtered and left no
-  `lcov.info`, so Codecov still receives all four reports. Backend keeps its own
-  `continue-on-error` coverage step: its lane is a verdict and its coverage is
-  not, so neither may decide the other.
-- Harness reports (`.harness-reports/`) are uploaded as one CI artifact,
-  `ci-lane-reports` (14-day retention), which `ci-report.yml` and the shared
-  CI-fix job both download.
+  `lcov.info`, and only in the `packages` group that owns those lanes, which
+  uploads them under the `sheets,cli,docs` flags. Backend coverage is its own
+  `backend-coverage` job, `continue-on-error` and waited on by no required
+  check: its lane is a verdict and its coverage is not, so neither may decide
+  the other. Codecov merges the two uploads per commit and updates its comment
+  as each lands; it does not wait for both, so a failed backend upload cannot
+  suppress the report for the other flags.
+- Each group uploads its `.harness-reports/` as `ci-lane-reports-<id>`;
+  `verify-self` folds them with `scripts/ci/merge-lane-reports.mjs` (worst
+  status per lane) into one artifact, `ci-lane-reports` (14-day retention),
+  which `ci-report.yml` and the shared CI-fix job both download.
 - **`.github/workflows/ci.yml` itself is read-only** (`permissions: contents: read`). Every write to
   a pull request happens in `.github/workflows/ci-report.yml`; see
   [Reporting onto a fork PR](#reporting-onto-a-fork-pr).
@@ -346,6 +381,16 @@ reached a public PR as a diff appearing to delete every file in the repo.
   author-writable.
 - CI triggers on `push` to `main`, `pull_request` targeting `main`, and
   `merge_group` (see below).
+- The browser suite runs as parallel shards in the `verify-browser-lanes`
+  matrix: `visual` (~245s of tests) and `interaction` + `hunt-oracles`
+  (~12s + ~280s), each with ~65s of setup, in place of one ~610–760s job.
+  `scripts/verify-browser-lanes.mjs` takes lane names as arguments (none means
+  all) and rejects unknown ones. `verify-browser` runs the tests itself no
+  longer: with `if: always()` it waits for the shards and files the required
+  `verify-browser (22.x)` context, passing only when the shards succeeded or
+  were skipped with the `heavy` gate closed. It carries the same gate-marker
+  step as the shards, because `ci-report.yml` matches jobs by the
+  `verify-browser` name prefix.
 
 ### Reporting onto a fork PR
 

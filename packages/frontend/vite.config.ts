@@ -532,7 +532,16 @@ export default defineConfig({
     },
   },
   test: {
+    // jsdom stays the default so a new test always has a DOM. Files that
+    // never touch it opt out with `// @vitest-environment dom-free` (see
+    // tests/environments/dom-free.ts), which skips the per-file jsdom setup.
     environment: "jsdom",
+    alias: {
+      "vitest-environment-dom-free": path.resolve(
+        __dirname,
+        "./tests/environments/dom-free.ts",
+      ),
+    },
     include: [
       "tests/**/*.test.ts",
       "tests/**/*.test.tsx",

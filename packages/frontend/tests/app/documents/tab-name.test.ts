@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { test, expect } from 'vitest';
 import type { TabMeta } from "../../../src/types/worksheet.ts";
 import {

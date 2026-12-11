@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect } from "vitest";
 import { classifyUploadKind } from "@/app/documents/upload-kind";
 

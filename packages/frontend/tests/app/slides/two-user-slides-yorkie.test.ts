@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 /**
  * Two-user convergence smoke test for theme mutations on
  * YorkieSlidesStore. Uses a single Yorkie Document with two store

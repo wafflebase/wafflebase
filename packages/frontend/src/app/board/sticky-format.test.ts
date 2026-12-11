@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect } from "vitest";
 import type { Element } from "@wafflebase/slides";
 import { SYNTHETIC_SLIDE_ID } from "@wafflebase/board";

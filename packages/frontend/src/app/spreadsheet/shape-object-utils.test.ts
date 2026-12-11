@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, it } from "vitest";
 import type { SheetShape } from "@wafflebase/sheets";
 import type { Element } from "@wafflebase/slides";

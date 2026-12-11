@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 /**
  * The `focus-ring` utility in `src/index.css` is the focus contract for every
  * raw `<button>` and hand-built control (DESIGN.md: a 3px 50%-syrup ring and a

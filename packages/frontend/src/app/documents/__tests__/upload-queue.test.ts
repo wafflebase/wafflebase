@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import * as q from "@/app/documents/upload-queue";
 import { uploadFailureReason } from "@/app/documents/upload-queue";

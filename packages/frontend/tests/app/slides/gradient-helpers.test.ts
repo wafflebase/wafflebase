@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect } from 'vitest';
 import {
   sortStops, insertStopAt, removeStopAt, lerpHex, degToRad, radToDeg,

@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect, vi } from 'vitest';
 import { MemSlidesStore } from '@wafflebase/slides';
 import { replaceImageOnSlide } from '@/app/slides/replace-image.ts';

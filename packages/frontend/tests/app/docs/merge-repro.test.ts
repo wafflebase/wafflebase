@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, it, beforeEach, expect } from 'vitest';
 

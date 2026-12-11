@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { rangeForPreset } from "./presets";
 

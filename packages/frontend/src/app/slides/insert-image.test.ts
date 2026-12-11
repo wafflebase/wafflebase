@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 /* eslint-disable @typescript-eslint/no-explicit-any -- fakeStore is a
    minimal SlidesStore stub; typing `init`/`added` precisely would just
    re-declare the store's element-init union for no test-clarity gain. */

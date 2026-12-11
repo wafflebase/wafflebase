@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, test } from "vitest";
 import type { Rollup } from "vite";
 import {

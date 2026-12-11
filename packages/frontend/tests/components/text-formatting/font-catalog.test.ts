@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 /**
  * Tests for the shared font catalog and the Google Fonts URL builder.
  *

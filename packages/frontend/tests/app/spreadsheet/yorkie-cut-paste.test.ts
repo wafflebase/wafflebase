@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { test, expect } from 'vitest';
 import { parseRef, toSref } from "@wafflebase/sheets";
 import { createSingleUserYorkie } from "../../helpers/single-user-yorkie.ts";

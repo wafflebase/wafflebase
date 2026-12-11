@@ -168,7 +168,7 @@ test("no trusted job holding a secret or a write token restores an Actions cache
 test("the checker sees the publish jobs as trusted and powerful", () => {
   // Without this, a parser change that made every job look harmless would pass.
   const expected = {
-    "ci.yml": ["verify-self"],
+    "ci.yml": ["verify-self-lanes", "backend-coverage"],
     "docker-publish.yml": ["build", "merge"],
     "npm-publish.yml": ["publish"],
     "publish-ghpage.yml": ["build-and-deploy"],

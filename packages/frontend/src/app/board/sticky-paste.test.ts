@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect } from "vitest";
 import { SLIDES_CLIPBOARD_MIME, serializeElements, type Element } from "@wafflebase/slides";
 import {

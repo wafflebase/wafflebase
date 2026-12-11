@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, it, vi } from "vitest";
 import { SYNTHETIC_SLIDE_ID } from "@wafflebase/board";
 import { rowBands, tidyLayout, tidyUpSelection, TIDY_GAP, type TidyItem } from "./board-tidy";

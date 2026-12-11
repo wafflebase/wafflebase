@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, it, vi } from "vitest";
 import type { SlidesDocument } from "@wafflebase/slides";
 import { createSlideRenderHook } from "./slide-render-hook";

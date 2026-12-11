@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { test, expect } from 'vitest';
 import { concurrencyCases } from "../../../../sheets/test/helpers/concurrency-case-table.ts";
 import { runConcurrentYorkieCase } from "../../helpers/two-user-yorkie.ts";

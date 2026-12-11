@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, it } from "vitest";
 import { HttpError } from "@/api/http-error";
 import { AuthExpiredError } from "@/api/auth";

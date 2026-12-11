@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, it } from "vitest";
 import type { ChatMessageDto, ChatReactionDto } from "@/api/chat";
 import { BOARD_EMOTES } from "@/app/board/board-emotes";

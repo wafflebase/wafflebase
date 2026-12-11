@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 /**
  * Logic tests for ArrangeMenu props predicates.
  *

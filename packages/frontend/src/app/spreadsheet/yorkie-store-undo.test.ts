@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, it, expect, beforeEach } from "vitest";
 import yorkie from "@yorkie-js/sdk";
 import { createWorksheet } from "@wafflebase/sheets";

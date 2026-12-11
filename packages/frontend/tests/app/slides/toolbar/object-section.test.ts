@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 /**
  * Routing logic tests for ObjectSection.
  *

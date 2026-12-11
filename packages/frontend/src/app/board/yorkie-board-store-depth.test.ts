@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { describe, expect, it } from 'vitest';
 import { MAX_GROUP_DEPTH } from '@wafflebase/slides';
 import type { YorkieElement } from '@/types/slides-document';
