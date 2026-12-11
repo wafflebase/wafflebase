@@ -71,6 +71,33 @@ callback skips that kind of object.
 sRGB (sheets has no theme roles) and normalizes the element frame to
 `(0, 0, width, height)`. The frontend passes it as `parseDrawingObject`.
 
+Anchor details settled in implementation:
+
+- Box sizes use **Excel's** layout of the sheet (`<col width>`, `<row ht>`,
+  `sheetFormatPr` defaults, else 64px × 20px; hidden = 0), so a shape keeps
+  its authored size. Its top-left follows the anchor cell in Wafflebase's
+  grid.
+- A shape turned 45°–135° (or 225°–315°) is anchored by Excel through its
+  rotated bounding box, so width and height are swapped back around the
+  centre.
+- `mc:AlternateContent` reads the first `mc:Choice`, else `mc:Fallback`.
+  Hidden objects (`cNvPr hidden`) are skipped.
+
+### Style references (`packages/slides`, shared with PPTX)
+
+`<xdr:style>` / `<p:style>` refs now apply in the shared DrawingML shape
+parser, so PowerPoint's default-styled shapes improve too:
+
+- `fillRef` idx ≥ 1 gives a solid fill when `spPr` has no fill element.
+- `lnRef` idx ≥ 1 gives a stroke when `<a:ln>` carries no fill. The width
+  comes from the theme's `lnStyleLst`, else 6350 × idx EMU. An explicit
+  `<a:ln><a:noFill/>` still wins.
+- `fontRef` sets the default run color.
+
+Not covered: a `fillRef` into a gradient fill style collapses to a solid
+fill, `effectRef` is ignored, and `fontRef` sets color only, not the font
+family.
+
 ### Rendering (`packages/frontend`)
 
 A `ShapeObjectLayer` mirrors `ImageObjectLayer`: it positions each shape
@@ -89,6 +116,14 @@ images do.
 - Charts, SmartArt, form controls, ink and `mc:AlternateContent` are not
   imported.
 - No inserting or editing of shape geometry or text in sheets yet.
+- Wafflebase's default column width and row height differ from Excel's. A
+  two-cell shape keeps Excel's pixel size, so its far edge can drift off its
+  `to` cell.
+- Pictures upload through the shared `/images` uploader used by the PPTX and
+  DOCX imports, because the document does not exist yet when the file is
+  imported.
+- Shapes paint above images, so the source file's z-order between the two
+  is not kept.
 
 ## Risks
 

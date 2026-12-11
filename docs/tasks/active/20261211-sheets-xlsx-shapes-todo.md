@@ -13,35 +13,45 @@ contract commit (types + stubs), then integrated and verified.
 
 ## A — sheets: drawing reader
 
-- [ ] Resolve worksheet `<drawing>` → drawing part + rels + theme
-- [ ] Anchor → CSS px box (two/one/absolute) from imported col/row sizes
-- [ ] Box → `anchor` Sref + `offsetX/Y`
-- [ ] Pictures → `SheetImage` via `uploadImage`
-- [ ] Other objects → `SheetShape` via `parseDrawingObject`
-- [ ] Shift `shapes` anchors on row/col insert/delete like images
-- [ ] Tests
+- [x] Resolve worksheet `<drawing>` → drawing part + rels + theme
+- [x] Anchor → CSS px box (two/one/absolute) from imported col/row sizes
+- [x] Box → `anchor` Sref + `offsetX/Y`
+- [x] Pictures → `SheetImage` via `uploadImage`
+- [x] Other objects → `SheetShape` via `parseDrawingObject`
+- [x] Shift `shapes` anchors on row/col insert/delete like images
+- [x] Tests
 
 ## B — slides: `parseXlsxDrawingObject`
 
-- [ ] Wrap `parseSpTree` with EMU→CSS px scale
-- [ ] Resolve theme colors to sRGB
-- [ ] Resolve `fillRef`/`lnRef`/`fontRef` style refs (shared with PPTX `p:style`)
-- [ ] Normalize frame to `(0,0,w,h)`; free-standing connectors
-- [ ] Tests
+- [x] Wrap `parseSpTree` with EMU→CSS px scale
+- [x] Resolve theme colors to sRGB
+- [x] Resolve `fillRef`/`lnRef`/`fontRef` style refs (shared with PPTX `p:style`)
+- [x] Normalize frame to `(0,0,w,h)`; free-standing connectors
+- [x] Tests
 
 ## C — frontend: wiring + layer
 
-- [ ] `importXlsx` passes `uploadImage` + `parseXlsxDrawingObject`
-- [ ] `ShapeObjectLayer` paints via slides `drawElement`
-- [ ] Select / move / resize / delete shapes
-- [ ] Tests
+- [x] `importXlsx` passes `uploadImage` + `parseXlsxDrawingObject`
+- [x] `ShapeObjectLayer` paints via slides `drawElement`
+- [x] Select / move / resize / delete shapes
+- [x] Tests
 
 ## Integration
 
-- [ ] Merge A/B/C, `pnpm verify:self`
-- [ ] Browser smoke: import the fixture, shapes visible
+- [x] Merge A/B/C (cherry-picked, no conflicts)
+- [x] Unswap anchors of shapes turned 45°–135° (integration fix)
+- [x] `pnpm verify:self` (exit 0)
+- [x] Browser smoke: import the fixture, shapes visible
 - [ ] `/self-review`, PR
 
 ## Review
 
-_(filled at the end)_
+- Browser smoke on `pnpm dev`: the 13-anchor fixture dropped onto the
+  documents list imports with every shape, the text box, the group, the
+  freeform, the connector and the picture visible. The default-styled rect
+  shows the theme fill, outline and white text. Select, drag-move and Delete
+  work, with no console errors.
+- Visible drift: Wafflebase's default column widths differ from Excel's, so
+  shapes keep Excel's size while cells shift (documented in sheet-shape.md).
+- Follow-ups: real Excel-saved file check; z-order between shapes and
+  images; connector attachment across anchors; XLSX export.
