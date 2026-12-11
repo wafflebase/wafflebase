@@ -49,7 +49,7 @@ answer. Everything that needs the Apple account is configuration, listed in
 
 - **Shell marker.** The shell's init script defines
   `window.__WAFFLEBASE_DESKTOP__ = Object.freeze({ version, platform,
-  launchScreen })`; `platform` is `"ios"`, `"macos"`, `"windows"` or
+  downloadEvents, launchScreen })`; `platform` is `"ios"`, `"macos"`, `"windows"` or
   `"linux"` (a compile-time `PLATFORM` constant in `lib.rs`). The frontend
   shows iOS-only UI for `platform === "ios"` (`ios-shell.ts`). Like
   `version`, it is a capability flag, not an identity: a page that fakes it
@@ -57,7 +57,10 @@ answer. Everything that needs the Apple account is configuration, listed in
   present only in iOS builds that keep the launch screen behind a clear
   webview, is the capability the frontend checks before it loads
   transparently over that launch screen; without it (an older shell, the
-  desktop) the frontend keeps its opaque boot splash.
+  desktop) the frontend keeps its opaque boot splash. `downloadEvents:
+  true` (every platform) says each download ends with a
+  `wafflebase:download-finished` event ([desktop-app.md](desktop-app.md)
+  §4).
 - **Push token hand-off (shell → frontend).** When the shell has an APNs
   device token and the main window is on the chosen server's frontend
   origin, it runs, in that page and again after every frontend page load:
@@ -143,7 +146,11 @@ is in [desktop-app.md](desktop-app.md) §11.
   `strings -a` on the **release** simulator binary. It imports `stat`,
   `fstat` and `lstat`, which Rust's `std::fs` calls (the download dedupe's
   `Path::exists`, `read_to_string`'s size hint for the server profile,
-  `create_dir_all`), all inside the sandbox.
+  `create_dir_all`), all inside the sandbox. Downloads are saved to the
+  container's `Documents` (shown in the Files app through
+  `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`, which
+  `Info.plist` and `project.yml` both carry and a `lib.rs` test pins), still
+  inside the container, so `C617.1` still covers the dedupe's `stat`.
 - `lib.rs` pins every collected type with its linked flag and purpose, and
   fails on an undeclared extra, so the manifest and the App Store Connect
   labels (§9) change together.

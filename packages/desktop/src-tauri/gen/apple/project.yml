@@ -61,6 +61,10 @@ targets:
         # Only the OS's TLS (Security.framework, WebKit), so exempt from export
         # compliance documentation; App Store Connect stops asking per build.
         ITSAppUsesNonExemptEncryption: false
+        # Downloads are saved to Documents (`download_folder` in src/lib.rs);
+        # these show it in the Files app, under On My iPhone › Wafflebase.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
     entitlements:
       path: wafflebase-desktop_iOS/wafflebase-desktop_iOS.entitlements
       # Push (src/push.rs). Development signing keeps this value; exporting

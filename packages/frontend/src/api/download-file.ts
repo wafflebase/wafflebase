@@ -1,6 +1,3 @@
-import { fetchWithAuth } from "./auth";
-import { fileUrl } from "./files";
-
 /**
  * Fallback extension by blob MIME type, used when a document's stored `fileId`
  * (which carries the original extension) isn't available on the caller, or
@@ -47,24 +44,12 @@ export function downloadFileName(
 }
 
 /**
- * Fetch a document's stored blob through the authed, permission-gated file
- * endpoint and trigger a browser download. Throws on a non-OK response so the
- * caller can surface an error.
+ * Hand an object URL to the browser as a download named `fileName`. The caller
+ * owns the URL and revokes it once the save has had time to read it.
  */
-export async function downloadDocumentFile(doc: {
-  id: string;
-  title: string;
-  fileId?: string;
-}): Promise<void> {
-  const res = await fetchWithAuth(fileUrl(doc.id));
-  if (!res.ok) throw new Error(`Couldn't download the file (${res.status})`);
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
+export function clickDownload(url: string, fileName: string): void {
   const a = document.createElement("a");
   a.href = url;
-  a.download = downloadFileName(doc.title, doc.fileId, blob.type);
+  a.download = fileName;
   a.click();
-  // Revoke on a delay: revoking synchronously after click() can cancel the
-  // download before the browser has started reading the blob.
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

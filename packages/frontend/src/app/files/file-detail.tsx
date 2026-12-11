@@ -2,18 +2,19 @@ import { useCallback } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Download } from "lucide-react";
-import { toast } from "sonner";
 import { fetchMe } from "@/api/auth";
 import { fetchDocument } from "@/api/documents";
-import { downloadDocumentFile } from "@/api/download-file";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useHeaderPlacement } from "@/components/header-placement";
 import { Loader } from "@/components/loader";
 import { ShareDialog } from "@/components/share-dialog";
 import { UserPresence } from "@/components/user-presence";
+import type { Document } from "@/types/documents";
 import type { User } from "@/types/users";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { downloadDocuments } from "@/app/documents/download-queue";
+import { UploadPanel } from "@/app/documents/upload-panel";
 import { useRightPanels } from "@/components/use-right-panels";
 import { FileShell } from "./file-shell";
 import { GenericFileView } from "./generic-file-view";
@@ -41,13 +42,8 @@ function DownloadFileButton({
   fileId?: string;
   label: string;
 }) {
-  const download = async () => {
-    try {
-      await downloadDocumentFile({ id: documentId, title, fileId });
-    } catch {
-      toast.error("Couldn't download the file");
-    }
-  };
+  // Progress and any failure show in the transfers panel FileDetail mounts.
+  const download = () => downloadDocuments([{ id: documentId, title, fileId }]);
   if (useHeaderPlacement() === "menu") {
     // Inset so the row lines up with the checked panel rows above it.
     return (
@@ -280,33 +276,58 @@ export function FileDetail() {
   // Redirect before any layout (and its Yorkie provider) mounts.
   if (docError || !documentData) return <Navigate to="/documents" replace />;
 
-  if (documentData.type === "image") {
+  // The viewer routes sit outside the signed-in Layout, which is where the
+  // transfers panel normally lives, so this page mounts its own: a download
+  // started from the header must still show its progress and outcome.
+  return (
+    <>
+      <FileLayout
+        documentId={id!}
+        doc={documentData}
+        currentUser={currentUser}
+      />
+      <UploadPanel />
+    </>
+  );
+}
+
+/** The layout matching a blob document's `type`. */
+function FileLayout({
+  documentId,
+  doc,
+  currentUser,
+}: {
+  documentId: string;
+  doc: Document;
+  currentUser: User;
+}) {
+  if (doc.type === "image") {
     return (
       <ImageFileLayout
-        documentId={id!}
-        title={documentData.title}
-        fileId={documentData.fileId}
-        workspaceId={documentData.workspaceId}
-        folderId={documentData.folderId}
+        documentId={documentId}
+        title={doc.title}
+        fileId={doc.fileId}
+        workspaceId={doc.workspaceId}
+        folderId={doc.folderId}
       />
     );
   }
-  if (documentData.type === "file") {
+  if (doc.type === "file") {
     return (
       <GenericFileLayout
-        documentId={id!}
-        title={documentData.title}
-        fileId={documentData.fileId}
-        fileSize={documentData.fileSize}
-        createdAt={documentData.createdAt}
+        documentId={documentId}
+        title={doc.title}
+        fileId={doc.fileId}
+        fileSize={doc.fileSize}
+        createdAt={doc.createdAt}
       />
     );
   }
   return (
     <PdfFileLayout
-      documentId={id!}
-      title={documentData.title}
-      fileId={documentData.fileId}
+      documentId={documentId}
+      title={doc.title}
+      fileId={doc.fileId}
       currentUser={currentUser}
     />
   );

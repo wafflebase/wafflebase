@@ -11,7 +11,10 @@ import {
   ChevronUp,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { isIosShell } from "@/lib/ios-shell";
 import { useUploadQueue } from "./use-upload-queue";
+import { useDownloadQueue } from "./use-download-queue";
+import { formatFileSize } from "./file-meta";
 import {
   retry,
   dismissItem,
@@ -19,6 +22,8 @@ import {
   isRetryable,
   type UploadItem,
 } from "./upload-queue";
+import * as downloads from "./download-queue";
+import type { DownloadItem } from "./download-queue";
 
 function StatusCell({ item }: { item: UploadItem }) {
   if (item.status === "done")
@@ -64,18 +69,134 @@ function StatusCell({ item }: { item: UploadItem }) {
   );
 }
 
-export function UploadPanel() {
-  const items = useUploadQueue();
-  const [collapsed, setCollapsed] = useState(false);
-  if (items.length === 0) return null;
+/** Where a confirmed save landed: the iOS app saves into its Files folder. */
+function savedLabel(item: DownloadItem): string {
+  if (!item.confirmed) return "Saved";
+  return isIosShell() ? "Saved to Files" : "Saved to Downloads";
+}
 
+function DownloadStatusCell({ item }: { item: DownloadItem }) {
+  if (item.status === "done")
+    return (
+      <span
+        className="flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground"
+        title={item.zipName ? `Saved in ${item.zipName}` : undefined}
+      >
+        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-primary" />
+        {savedLabel(item)}
+      </span>
+    );
+  if (item.status === "error")
+    return (
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-6 w-6"
+        onClick={() => void downloads.retry(item.id)}
+        title={item.reason}
+        aria-label={`Retry downloading ${item.fileName}`}
+      >
+        <RotateCw className="h-3.5 w-3.5 text-destructive" />
+      </Button>
+    );
+  return (
+    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" />
+  );
+}
+
+/**
+ * Bytes so far, as a bar and a caption. With no `Content-Length` the total is
+ * unknown, so the bar pulses at full width instead of claiming a fraction.
+ */
+function DownloadProgress({ item }: { item: DownloadItem }) {
+  const known = item.total > 0;
+  const pct = known ? Math.min(100, (item.loaded / item.total) * 100) : 100;
+  const caption =
+    item.status === "pending"
+      ? "Waiting…"
+      : item.status === "saving"
+        ? "Saving…"
+        : known
+          ? `${formatFileSize(item.loaded)} of ${formatFileSize(item.total)}`
+          : formatFileSize(item.loaded);
+  return (
+    <div className="mt-1">
+      <div
+        className="h-1 overflow-hidden rounded-full bg-muted"
+        role="progressbar"
+        aria-label={`Downloading ${item.fileName}`}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={known ? Math.round(pct) : undefined}
+      >
+        <div
+          className={`h-full rounded-full bg-primary transition-[width] ${known ? "" : "animate-pulse"}`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <p className="mt-0.5 text-xs text-muted-foreground">{caption}</p>
+    </div>
+  );
+}
+
+function DownloadRow({ item }: { item: DownloadItem }) {
+  const finished = item.status === "done" || item.status === "error";
+  return (
+    <li className="px-3 py-1.5">
+      <div className="flex items-center gap-2">
+        <span className="flex-1 truncate text-sm" title={item.fileName}>
+          {item.fileName}
+        </span>
+        <DownloadStatusCell item={item} />
+        {finished && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-6 w-6"
+            onClick={() => downloads.dismissItem(item.id)}
+            aria-label={`Remove ${item.fileName} from download list`}
+          >
+            <X className="h-3.5 w-3.5 text-muted-foreground" />
+          </Button>
+        )}
+      </div>
+      {!finished && <DownloadProgress item={item} />}
+      {item.status === "error" && item.reason && (
+        <p className="mt-0.5 text-xs text-destructive">{item.reason}</p>
+      )}
+    </li>
+  );
+}
+
+/** Header wording for the panel, covering whichever transfers it holds. */
+function panelTitle(
+  uploads: readonly UploadItem[],
+  downloadItems: readonly DownloadItem[],
+): string {
   // Intentionally includes "pending" (queued but not yet started), unlike
   // the store's activeCount() which counts only in-flight (parsing |
   // uploading) items — this header count is meant to read as "work left
   // in this batch", not strictly "currently running".
-  const active = items.filter(
+  const uploading = uploads.filter(
     (i) => i.status === "pending" || i.status === "parsing" || i.status === "uploading",
   ).length;
+  if (uploading > 0)
+    return `Uploading ${uploading} item${uploading > 1 ? "s" : ""}…`;
+  const settled = downloadItems.filter(
+    (i) => i.status === "done" || i.status === "error",
+  ).length;
+  // "2 of 5": the ordinal of the file in hand, like a system download sheet.
+  if (settled < downloadItems.length)
+    return `Downloading ${settled + 1} of ${downloadItems.length}`;
+  if (downloadItems.length === 0) return "Uploads";
+  return uploads.length === 0 ? "Downloads" : "Uploads and downloads";
+}
+
+export function UploadPanel() {
+  const items = useUploadQueue();
+  const downloadItems = useDownloadQueue();
+  const [collapsed, setCollapsed] = useState(false);
+  if (items.length === 0 && downloadItems.length === 0) return null;
 
   return (
     // Fixed to the viewport, so it steps in by the safe area itself (the
@@ -84,7 +205,7 @@ export function UploadPanel() {
     <div className="fixed right-[calc(1rem+var(--safe-right))] bottom-[calc(1rem+var(--safe-bottom))] z-50 w-80 max-w-[calc(100vw-2rem-var(--safe-left)-var(--safe-right))] rounded-lg border bg-background shadow-lg">
       <div className="flex items-center justify-between border-b px-3 py-2">
         <span className="text-sm font-medium">
-          {active > 0 ? `Uploading ${active} item${active > 1 ? "s" : ""}…` : "Uploads"}
+          {panelTitle(items, downloadItems)}
         </span>
         <div className="flex items-center gap-1">
           <Button
@@ -92,7 +213,7 @@ export function UploadPanel() {
             size="icon"
             className="h-6 w-6"
             onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? "Expand uploads panel" : "Collapse uploads panel"}
+            aria-label={collapsed ? "Expand transfers panel" : "Collapse transfers panel"}
           >
             {collapsed ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
           </Button>
@@ -100,8 +221,11 @@ export function UploadPanel() {
             variant="ghost"
             size="icon"
             className="h-6 w-6"
-            onClick={clearFinished}
-            aria-label="Clear finished uploads"
+            onClick={() => {
+              clearFinished();
+              downloads.clearFinished();
+            }}
+            aria-label="Clear finished items"
           >
             <X className="h-4 w-4" />
           </Button>
@@ -165,6 +289,9 @@ export function UploadPanel() {
                 </p>
               )}
             </li>
+          ))}
+          {downloadItems.map((item) => (
+            <DownloadRow key={item.id} item={item} />
           ))}
         </ul>
       )}
