@@ -6,9 +6,9 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 730
+Total archived tasks: 731
 
-## 2026/12 (30 tasks)
+## 2026/12 (31 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
@@ -25,6 +25,7 @@ Total archived tasks: 730
 | desktop navigation controls (2026-12-05) | [20261205-desktop-navigation-controls-todo.md](./2026/12/20261205-desktop-navigation-controls-todo.md) | [20261205-desktop-navigation-controls-lessons.md](./2026/12/20261205-desktop-navigation-controls-lessons.md) |
 | first run onboarding (2026-12-05) | [20261205-first-run-onboarding-todo.md](./2026/12/20261205-first-run-onboarding-todo.md) | [20261205-first-run-onboarding-lessons.md](./2026/12/20261205-first-run-onboarding-lessons.md) |
 | mobile detail back button (2026-12-05) | [20261205-mobile-detail-back-button-todo.md](./2026/12/20261205-mobile-detail-back-button-todo.md) | [20261205-mobile-detail-back-button-lessons.md](./2026/12/20261205-mobile-detail-back-button-lessons.md) |
+| release v0.6.23 (2026-12-05) | [20261205-release-v0.6.23-todo.md](./2026/12/20261205-release-v0.6.23-todo.md) | [20261205-release-v0.6.23-lessons.md](./2026/12/20261205-release-v0.6.23-lessons.md) |
 | branded loader (2026-12-04) | [20261204-branded-loader-todo.md](./2026/12/20261204-branded-loader-todo.md) | [20261204-branded-loader-lessons.md](./2026/12/20261204-branded-loader-lessons.md) |
 | release v0.6.22 (2026-12-04) | [20261204-release-v0.6.22-todo.md](./2026/12/20261204-release-v0.6.22-todo.md) | [20261204-release-v0.6.22-lessons.md](./2026/12/20261204-release-v0.6.22-lessons.md) |
 | ui audit polish (2026-12-04) | [20261204-ui-audit-polish-todo.md](./2026/12/20261204-ui-audit-polish-todo.md) | [20261204-ui-audit-polish-lessons.md](./2026/12/20261204-ui-audit-polish-lessons.md) |
