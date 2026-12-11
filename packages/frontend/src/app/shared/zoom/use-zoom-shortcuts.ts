@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { isMac } from "@/components/text-formatting/platform";
 import type { ZoomController } from "./zoom-controller";
 
@@ -42,6 +42,11 @@ export interface ZoomShortcutOptions {
   enabled?: boolean;
   /** ⌘ vs Ctrl. Defaults to the platform sniff; tests pin it. */
   isApple?: boolean;
+  /**
+   * A host's own gate for a mode this hook cannot see (a board image crop
+   * owns the keyboard). Read per keystroke; `false` leaves the key alone.
+   */
+  shouldHandle?: (e: KeyboardEvent) => boolean;
 }
 
 /**
@@ -56,14 +61,17 @@ export interface ZoomShortcutOptions {
  */
 export function useZoomShortcuts(
   controller: ZoomController | null | undefined,
-  { enabled = true, isApple = isMac }: ZoomShortcutOptions = {},
+  { enabled = true, isApple = isMac, shouldHandle }: ZoomShortcutOptions = {},
 ): void {
+  const shouldHandleRef = useRef(shouldHandle);
+  shouldHandleRef.current = shouldHandle;
   useEffect(() => {
     if (!controller || !enabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       const action = zoomShortcutAction(e, isApple);
       if (!action || !isZoomShortcutTarget(e.target)) return;
+      if (shouldHandleRef.current && !shouldHandleRef.current(e)) return;
       // Nothing of ours to reset: let the browser reset a page zoom (a
       // ctrl+scroll over the toolbar zooms the whole app).
       if (action === "reset" && controller.get() === controller.resetTo) return;

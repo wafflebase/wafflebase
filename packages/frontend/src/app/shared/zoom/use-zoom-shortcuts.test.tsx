@@ -119,6 +119,20 @@ describe("useZoomShortcuts", () => {
     expect(c.get()).toBe(FIT_ZOOM);
   });
 
+  // A host can stand the chords down for a mode the hook cannot see, e.g.
+  // a board image crop that owns the keyboard.
+  it("leaves a key to the host's own gate", () => {
+    const c = controller();
+    let cropping = true;
+    renderHook(() => useZoomShortcuts(c, { isApple: true, shouldHandle: () => !cropping }));
+    const e = press(document.body, { key: "=", code: "Equal", metaKey: true });
+    expect(e.defaultPrevented).toBe(false);
+    expect(c.get()).toBe(FIT_ZOOM);
+    cropping = false;
+    press(document.body, { key: "=", code: "Equal", metaKey: true });
+    expect(c.get()).not.toBe(FIT_ZOOM);
+  });
+
   it("does not consume a chord aimed at a title field", () => {
     const c = controller();
     document.body.innerHTML = `<input id="title" />`;

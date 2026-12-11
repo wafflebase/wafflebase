@@ -211,7 +211,11 @@ respects `prefers-reduced-motion`.
 - **Board** — migrates to the kit: `createZoomController({ range: board,
   resetTo: FIT_ZOOM })`, `stepZoom` replaces `stepZoomPreset`, `Mod+0` now
   returns to Fit (Shift+1 stays Fit, the menu's `100%` stays 100%),
-  `wheelZoomFactor` shared, Safari gesture events handled.
+  `wheelZoomFactor` shared, Safari gesture events handled. The zoom chords
+  go through `useZoomShortcuts` like every other type (route-wide, with a
+  `shouldHandle` gate that stands them down during an image crop), not the
+  board's focus-gated tool-key handler, which let `Mod+=` page-zoom the app
+  whenever focus sat in the header or a side panel.
 - **Slides** — kit shortcuts / wheel / pinch on the desktop view; on a
   coarse pointer a two-finger gesture pinches and pans the scrolled canvas
   (one finger stays with the editor), and an on-canvas `Fit` chip appears

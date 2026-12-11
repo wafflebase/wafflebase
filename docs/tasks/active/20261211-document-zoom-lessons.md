@@ -67,3 +67,7 @@
   ignored zoom: header bands, resize/hidden/freeze/fill/edge) and
   test-adequacy (syncScrollExtent unasserted). Fixed both with tests that
   fail on the old code / a mutated extent.
+- User-found after the PR: board `Mod+=` page-zoomed the app. Its chords
+  still went through the board tool-key handler, gated on focus inside the
+  board root; the re-critique had flagged it (F4) and it was deferred. A
+  P2 "consistency" finding on the one input every user tries first is a P1.

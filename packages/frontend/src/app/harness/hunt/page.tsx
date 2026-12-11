@@ -449,6 +449,7 @@ export default function HuntHarnessPage() {
   useZoomShortcuts(surface === "doc" ? docZoom : null);
   // Mod+= / Mod+- / Mod+0, as the slides route has them.
   useZoomShortcuts(surface === "slides" ? slidesZoom : null);
+  useZoomShortcuts(surface === "board" ? boardZoom : null);
   // REAL STATE, NOT NO-OPS. `BoardToolbarProps` requires these and says why: the grid dropdown
   // is fully controlled, so "a consumer that omitted these would render a menu that shows a
   // selected mode and silently ignores every click". That is exactly the shape that produced a

@@ -113,6 +113,7 @@ import {
 import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
 import { attachWheelZoom } from "@/app/shared/zoom/use-wheel-zoom";
 import { ZoomToast } from "@/app/shared/zoom/zoom-toast";
+import { useZoomShortcuts } from "@/app/shared/zoom/use-zoom-shortcuts";
 import {
   selectionFitViewport,
   createBoardZoomBinding,
@@ -336,6 +337,12 @@ export function BoardView({
   const [zoomController, setZoomController] = useState<ZoomController | null>(
     null,
   );
+  // Mod+= / Mod+- / Mod+0 for the whole route, like every document type
+  // (docs/design/document-zoom.md); a crop owns the keyboard, so it stands
+  // the chords down.
+  useZoomShortcuts(zoomController, {
+    shouldHandle: () => editorRef.current?.isCropping() !== true,
+  });
   // Board sections (Shift+S); lifted for the toolbar like `editor`.
   const [sections, setSections] = useState<BoardSections | null>(null);
   const { doc, loading, error } = useDocument<YorkieBoardRoot, BoardPresence>();
@@ -1118,7 +1125,7 @@ export function BoardView({
       syncPanCursor();
     };
     // Single-key tools (FigJam's V / H / T / S / R / O / L / X) and the
-    // view keys (zoom chords, Shift+1 / Shift+2); the gates live in
+    // view keys (Shift+1 / Shift+2); the gates live in
     // `handleBoardToolKey`. Capture phase, so the view keys win over the
     // editor's type-to-edit on a selection — see that function.
     const onToolKey = (e: KeyboardEvent) => {
@@ -1126,11 +1133,6 @@ export function BoardView({
         editor,
         readOnly: readOnly === true,
         fit: () => zoom.fit(),
-        zoomStep: (direction) =>
-          direction > 0
-            ? zoom.controller.zoomIn("shortcut")
-            : zoom.controller.zoomOut("shortcut"),
-        zoomReset: () => zoom.controller.reset("shortcut"),
         fitSelection: () => {
           const fitted = selectionFitViewport(
             readTopLevel(),
@@ -1478,6 +1480,9 @@ export function BoardView({
         <div
           ref={containerRef}
           data-document-id={documentId}
+          // The editor's own text inputs (a sticky being typed into) live in
+          // here, so `Mod+=` there zooms the board, not the page.
+          data-zoom-surface=""
           className="relative w-full h-full"
           style={{ backgroundColor: planeBackground }}
         />
