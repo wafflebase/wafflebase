@@ -28,12 +28,23 @@ vi.mock("@/api/chat-reactions", () => ({
 // The real picker is `frimousse` over a fetched dataset; the line only
 // needs to know it opened and what it picks.
 vi.mock("@/components/chat/emoji-picker", () => ({
-  default: ({ onPick }: { onPick: (e: string, keep: boolean) => void }) => (
+  default: ({
+    onPick,
+    onAddEmoji,
+  }: {
+    onPick: (e: string, keep: boolean) => void;
+    onAddEmoji?: () => void;
+  }) => (
     <div>
       <input aria-label="Search emoji" autoFocus />
       <button type="button" onClick={() => onPick("🎉", false)}>
         party popper
       </button>
+      {onAddEmoji && (
+        <button type="button" onClick={onAddEmoji}>
+          Add emoji
+        </button>
+      )}
     </div>
   ),
 }));
@@ -267,6 +278,19 @@ describe("the picker", () => {
     await waitFor(() =>
       expect(screen.queryByRole("textbox", { name: "Search emoji" })).toBeNull(),
     );
+  });
+
+  it("swaps itself for the Add emoji dialog", async () => {
+    const { line } = renderLine(msg({ reactions: [] }));
+    line.focus();
+    fireEvent.keyDown(line, { key: "r" });
+    fireEvent.click(await screen.findByRole("button", { name: "Add emoji" }));
+
+    // The dialog is lazy: it arrives on first open, and the picker is gone.
+    expect(
+      await screen.findByRole("heading", { name: "Add emoji" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Search emoji" })).toBeNull();
   });
 
   it("ignores R with a modifier and on an archived channel", () => {

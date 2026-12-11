@@ -112,6 +112,17 @@ describe("EmojiSection", () => {
     );
   });
 
+  it("opens the Add emoji dialog", async () => {
+    vi.mocked(fetchCustomEmoji).mockResolvedValue([]);
+    renderSection(false);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Add emoji" }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Add emoji" }),
+    ).toBeTruthy();
+  });
+
   it("shows an empty state before the workspace has any", async () => {
     vi.mocked(fetchCustomEmoji).mockResolvedValue([]);
     renderSection(false);
