@@ -50,8 +50,8 @@ export type SheetImage = {
  * pattern as {@link SheetImage}.
  *
  * `element` is a serialized `@wafflebase/slides` element (`type` is
- * `'shape' | 'text' | 'connector' | 'group'`) whose frame sits at
- * `(0, 0, width, height)`. Sheets treats it as opaque JSON so this package
+ * `'shape' | 'text' | 'connector' | 'group'`) at its authored frame; the
+ * painter refits it to `width` × `height`, so a resize only changes those. Sheets treats it as opaque JSON so this package
  * stays free of a slides dependency; the frontend paints it with the slides
  * renderer. Colors are resolved to concrete sRGB at import (sheets has no
  * theme roles).

@@ -149,29 +149,18 @@ describe("applyShapePatch", () => {
     expect(target.element).toBe(element);
   });
 
-  it("refits the element frame when the size changes", () => {
+  it("resizes by width and height only, keeping the authored element", () => {
     const target = shape();
+    const element = target.element;
     applyShapePatch(target, { width: 300, height: 90 });
     expect(target.width).toBe(300);
     expect(target.height).toBe(90);
-    expect((target.element as unknown as Element).frame).toMatchObject({
-      w: 300,
-      h: 90,
-    });
-  });
-
-  it("detaches a CRDT element through its JSON form before refitting", () => {
-    const plain = rect();
-    const proxy = { toJSON: () => JSON.stringify(plain) };
-    const target = shape({
-      element: proxy as unknown as SheetShape["element"],
-    });
-    applyShapePatch(target, { width: 120 });
-    expect(target.element).not.toBe(proxy);
-    expect((target.element as unknown as Element).frame).toMatchObject({
-      w: 120,
-      h: 50,
-    });
+    // Painting refits the authored frame to the box; the CRDT subtree is
+    // never rewritten on resize.
+    expect(target.element).toBe(element);
+    expect(
+      fitShapeElement(target.element as unknown as Element, 300, 90).frame,
+    ).toMatchObject({ w: 300, h: 90 });
   });
 });
 

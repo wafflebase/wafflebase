@@ -34,3 +34,15 @@
   route, and are skipped without one (fixed). Minor: picture MIME came from
   the zip name, so it is now sniffed from the bytes (fixed). Found while
   fixing: the rotation fix leaked `x`/`y` into stored records (fixed).
+- Round 2 (design fit, blast radius, plus a `requesting-code-review`
+  reviewer): the panel was clean on all six lenses, so the loop stopped. The
+  reviewer's important items were fixed: resize no longer rewrites the
+  element (painting refits the authored frame), and the near-unreachable
+  whole-workbook retry, which orphaned uploads, was removed. Its minor
+  theme-reparse item was fixed (the theme is cached). Grouped or
+  picture-filled images, picture rotation, the missing skipped-object
+  summary, serial uploads and per-scroll serialization are deferred and
+  listed as known limitations.
+- Phone width (393px): imported shapes render in the mobile sheet layout
+  (Before → After captured). Keyboard: Delete works on a selected shape;
+  shapes take no Tab focus, the same as images (deferred).

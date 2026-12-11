@@ -42,7 +42,8 @@ contract commit (types + stubs), then integrated and verified.
 - [x] Unswap anchors of shapes turned 45°–135° (integration fix)
 - [x] `pnpm verify:self` (exit 0)
 - [x] Browser smoke: import the fixture, shapes visible
-- [ ] `/self-review`, PR
+- [x] `/self-review` (2 rounds; round 2 clean)
+- [ ] PR
 
 ## Review
 

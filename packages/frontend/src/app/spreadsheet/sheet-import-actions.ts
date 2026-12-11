@@ -126,21 +126,14 @@ export async function importXlsx(
   options: { workspaceId?: string } = {},
 ): Promise<ImportedSpreadsheetFile> {
   const data = await file.arrayBuffer();
-  let importedSheets: ImportedXlsxSheet[];
-  try {
-    importedSheets = await importXlsxWorkbook(data, {
-      parseDrawingObject,
-      uploadImage: options.workspaceId
-        ? workspaceDrawingImageUploader(options.workspaceId)
-        : undefined,
-    });
-  } catch (error) {
-    // Drawings are best-effort: a failed picture upload must not cost the
-    // user their cells. Retry without them; a workbook that is genuinely
-    // unreadable fails here too and surfaces as before.
-    console.warn("XLSX import with drawings failed; retrying without", error);
-    importedSheets = await importXlsxWorkbook(data);
-  }
+  // Drawings are best-effort inside the reader: an object or picture that
+  // fails is skipped there, never the workbook.
+  const importedSheets = await importXlsxWorkbook(data, {
+    parseDrawingObject,
+    uploadImage: options.workspaceId
+      ? workspaceDrawingImageUploader(options.workspaceId)
+      : undefined,
+  });
   return {
     document: createSpreadsheetDocumentFromImportedSheets(importedSheets),
     fileName: file.name,

@@ -139,10 +139,10 @@ export function shapeElementJson(value: unknown): string {
 }
 
 /**
- * Write a move or resize onto `shape` (a Yorkie proxy inside `doc.update`).
- * A size change also refits the stored element so its frame stays at
- * `(0, 0, width, height)`, the invariant every reader of `SheetShape` relies
- * on.
+ * Writes a move or resize to a stored shape. Only the placement scalars
+ * change: the element keeps its authored frame, and painting refits it to
+ * `width` × `height` ({@link fitShapeElement}), so a resize never rewrites
+ * the element's CRDT subtree.
  */
 export function applyShapePatch(
   shape: SheetShape,
@@ -151,18 +151,8 @@ export function applyShapePatch(
   if (patch.anchor !== undefined) shape.anchor = patch.anchor;
   if (patch.offsetX !== undefined) shape.offsetX = patch.offsetX;
   if (patch.offsetY !== undefined) shape.offsetY = patch.offsetY;
-
-  const width = patch.width ?? shape.width;
-  const height = patch.height ?? shape.height;
-  if (width === shape.width && height === shape.height) return;
-  shape.width = width;
-  shape.height = height;
-  const element = JSON.parse(shapeElementJson(shape.element)) as Element;
-  shape.element = fitShapeElement(
-    element,
-    width,
-    height,
-  ) as unknown as SheetShape["element"];
+  if (patch.width !== undefined) shape.width = patch.width;
+  if (patch.height !== undefined) shape.height = patch.height;
 }
 
 /**

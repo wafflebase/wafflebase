@@ -46,7 +46,7 @@ type SheetShape = {
   anchor: Sref;               // top-left cell, like SheetImage
   offsetX: number; offsetY: number;
   width: number; height: number;
-  element: { type: string; [k: string]: unknown }; // slides Element, frame (0,0,w,h)
+  element: { type: string; [k: string]: unknown }; // slides Element, authored frame
   name?: string;
 };
 Worksheet.shapes?: { [id: string]: SheetShape };   // seeded {} by createWorksheet
@@ -103,7 +103,8 @@ family.
 A `ShapeObjectLayer` mirrors `ImageObjectLayer`: it positions each shape
 from anchor + offset, paints it with the slides `drawElement`, and supports
 select, move, resize and delete, writing to the Yorkie document the same way
-images do.
+images do. The element keeps its authored frame and is refit to the box at
+paint time, so a move or resize writes only the placement scalars.
 
 ## Known losses
 
@@ -125,6 +126,11 @@ images do.
   skips them.
 - Shapes paint above images, so the source file's z-order between the two
   is not kept.
+- Pictures inside groups and picture-filled shapes lose the picture (the
+  shape parser gets no uploader); rotation and flips on pictures are dropped
+  because `SheetImage` has neither.
+- Skipped objects (charts, SmartArt, EMF/WMF pictures) are not reported to
+  the user.
 
 ## Risks
 

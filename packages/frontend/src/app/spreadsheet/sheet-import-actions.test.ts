@@ -124,21 +124,6 @@ describe("importXlsx drawings", () => {
     expect(workspaceId).toBe("ws-1");
   });
 
-  it("falls back to a drawing-free import when the drawing pass throws", async () => {
-    mocks.importXlsxWorkbook
-      .mockRejectedValueOnce(new Error("upload failed"))
-      .mockResolvedValueOnce([SHEET]);
-
-    const { document } = await importXlsx(
-      new File([new Uint8Array([1])], "Book.xlsx"),
-    );
-
-    expect(document.tabs["tab-1"].name).toBe("S1");
-    expect(mocks.importXlsxWorkbook).toHaveBeenCalledTimes(2);
-    // The retry asks for no drawings at all.
-    expect(mocks.importXlsxWorkbook.mock.calls[1][1]).toBeUndefined();
-  });
-
   it("still surfaces a workbook the plain import cannot read either", async () => {
     mocks.importXlsxWorkbook.mockRejectedValue(new Error("not a zip"));
 

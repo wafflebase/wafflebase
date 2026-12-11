@@ -123,10 +123,22 @@ function toPptxRels(rels: XlsxDrawingObjectInput['rels']): Map<string, PptxRel> 
   return out;
 }
 
-function readTheme(themeXml: string | undefined): {
+type ParsedTheme = {
   theme: Theme;
   lineStyleWidths: Array<number | undefined>;
-} {
+};
+
+// Every object of a workbook carries the same theme part; parse it once.
+let lastTheme: { xml: string | undefined; parsed: ParsedTheme } | undefined;
+
+function readTheme(themeXml: string | undefined): ParsedTheme {
+  if (lastTheme && lastTheme.xml === themeXml) return lastTheme.parsed;
+  const parsed = parseTheme(themeXml);
+  lastTheme = { xml: themeXml, parsed };
+  return parsed;
+}
+
+function parseTheme(themeXml: string | undefined): ParsedTheme {
   let colors = OFFICE_COLORS;
   let lineStyleWidths: Array<number | undefined> = [];
   if (themeXml) {
