@@ -395,7 +395,7 @@ describe('ShareService', () => {
 
         expect(messages.post).toHaveBeenCalledWith(USER, 'ch-1', {
           body: `/f/${DOC_IDS[0]}`,
-          clientId: undefined,
+          clientId: expect.any(String) as unknown,
         });
       });
 
@@ -408,7 +408,7 @@ describe('ShareService', () => {
         expect(files.upload).not.toHaveBeenCalled();
         expect(messages.post).toHaveBeenCalledWith(USER, 'ch-1', {
           body: 'https://example.com',
-          clientId: undefined,
+          clientId: expect.any(String) as unknown,
         });
         expect(result).toEqual({
           documents: [],
@@ -504,6 +504,32 @@ describe('ShareService', () => {
           ['blob-0.pdf'],
           ['blob-1.png'],
         ]);
+      });
+
+      it('keeps the documents when the post failed after its message committed', async () => {
+        messages.post.mockRejectedValue(new Error('broadcast failed'));
+        const committed = {
+          id: 'msg-1',
+          channelId: 'ch-1',
+          deletedAt: null,
+          refs: [{ document: { id: DOC_IDS[0], type: 'pdf', title: 'a.pdf' } }],
+        };
+        prisma.chatMessage.findFirst.mockResolvedValue(committed);
+
+        await expect(
+          upload({ target: 'channel', channelId: 'ch-1' }, [multer('a.pdf')]),
+        ).resolves.toMatchObject({
+          message: { id: 'msg-1', channelId: 'ch-1' },
+        });
+        // Keyed by a server-minted clientId when the request sent none.
+        const [, , sent] = messages.post.mock.calls[0] as [
+          number,
+          string,
+          { clientId?: string },
+        ];
+        expect(sent.clientId).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+        expect(documents.trashDocuments).not.toHaveBeenCalled();
+        expect(files.delete).not.toHaveBeenCalled();
       });
 
       it('removes its documents when a racing retry posted first', async () => {

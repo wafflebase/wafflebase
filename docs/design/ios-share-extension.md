@@ -37,7 +37,7 @@ accepted **only** by the `/share/*` routes.
 |---|---|
 | Format | `wfs_` + 32 random bytes, base64url |
 | Stored (server) | `ShareToken` row: sha256 of the token, `userId`, `deviceId`, `expiresAt` (30 days), `revokedAt`, `lastUsedAt` |
-| Stored (device) | iOS Keychain, access group = the App Group `group.io.wafflebase.app`, `kSecAttrAccessibleAfterFirstUnlock`, never in files or `UserDefaults` |
+| Stored (device) | iOS Keychain, access group = the App Group `group.io.wafflebase.app`, `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (never restored onto another device), never in files or `UserDefaults` |
 | Accepted by | `ShareTokenGuard` on `ShareController` only. `JwtAuthGuard` and `CombinedAuthGuard` never accept it (a `wfs_` bearer fails JWT verification, and the API-key path only takes `wfb_`) |
 | Minted by | `POST /auth/share-tokens` with the cookie session (`JwtAuthGuard`) |
 | Rotated | Minting for a `deviceId` revokes that user's earlier tokens for the same `deviceId`, and in the same transaction deletes that user's revoked or expired rows for it, so a device keeps at most two rows (the live token and the one it replaced) however often the shell mints |

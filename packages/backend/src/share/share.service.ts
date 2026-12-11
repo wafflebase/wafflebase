@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -228,23 +229,32 @@ export class ShareService {
     const body = [text, ...documents.map((d) => d.url)]
       .filter((part) => part !== '')
       .join('\n');
+    // Always keyed, so a post that fails after its message committed (a
+    // broadcast or push step past the insert) can be told from one that
+    // stored nothing.
+    const clientId = dto.clientId ?? randomUUID();
     let message: { id: string; channelId: string; body: string };
     try {
       message = await this.messages.post(userId, channel.id, {
         body,
-        clientId: dto.clientId,
+        clientId,
       });
     } catch (err) {
+      const committed = await this.replay(userId, channel.id, clientId).catch(
+        () => null,
+      );
+      // The message exists and links these documents: keep them.
+      if (committed) return committed;
       await this.discard(userId, docs);
       throw err;
     }
     const answer = { id: message.id, channelId: message.channelId };
-    if (dto.clientId && docs.length > 0 && !message.body.includes(docs[0].id)) {
+    if (docs.length > 0 && !message.body.includes(docs[0].id)) {
       // A concurrent retry with the same `clientId` posted first and `post`
       // answered its message, so these documents are in no message. Answer
       // as a replay does, with that message's own documents.
       await this.discard(userId, docs);
-      const earlier = await this.replay(userId, channel.id, dto.clientId);
+      const earlier = await this.replay(userId, channel.id, clientId);
       return earlier ?? { documents: [], message: answer };
     }
     return { documents, message: answer };

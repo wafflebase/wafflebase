@@ -205,6 +205,8 @@ describe('share extension bridge', () => {
     await logout({ showSuccessToast: false });
 
     expect(calls.map((c) => c.init.method)).toEqual(['DELETE', 'POST']);
+    // Kept, so the next sign-out tries the revoke again.
+    expect(localStorage.getItem(KEY)).toBe(DEVICE);
   });
 
   test('a hanging revoke does not block sign-out', async () => {
