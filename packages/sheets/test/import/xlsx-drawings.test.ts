@@ -150,6 +150,38 @@ describe('importXlsxWorkbook drawings', () => {
     expect(calls[0].height).toBe(55);
   });
 
+  it('un-swaps the anchor box of shapes turned 45°–135° like Excel', async () => {
+    // Excel stores a shape turned near 90° by its rotated bounding box, so
+    // the anchor holds the box with width and height swapped. Each shape sits
+    // at C5 (x 209, y 100) as a 100x40 box.
+    const rotated = (id: number, name: string, rot: number) =>
+      `<xdr:oneCellAnchor>${marker('from', 2, 0, 4, 0)}${ext(100, 40)}<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="${id}" name="${name}"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm rot="${rot}"><a:off x="0" y="0"/><a:ext cx="${40 * EMU}" cy="${100 * EMU}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp><xdr:clientData/></xdr:oneCellAnchor>`;
+    const { calls, parser } = recordingParser();
+    const [sheet] = await importXlsxWorkbook(
+      await buildWorkbook({
+        drawing:
+          rotated(2, 'Turn90', 5_400_000) +
+          rotated(3, 'Turn270', 16_200_000) +
+          rotated(4, 'Turn30', 1_800_000) +
+          rotated(5, 'Turn180', 10_800_000),
+      }),
+      { parseDrawingObject: parser },
+    );
+
+    const byName = new Map(
+      Object.values(sheet.worksheet.shapes ?? {}).map((s) => [s.name, s]),
+    );
+    // Same centre (259, 120), unrotated 40x100 box: top-left (239, 70) is
+    // 30px into column C and 30px into the 40px-tall row 3.
+    const unswapped = { anchor: 'C3', offsetX: 30, offsetY: 30, width: 40, height: 100 };
+    expect(byName.get('Turn90')).toMatchObject(unswapped);
+    expect(byName.get('Turn270')).toMatchObject(unswapped);
+    const kept = { anchor: 'C5', offsetX: 0, offsetY: 0, width: 100, height: 40 };
+    expect(byName.get('Turn30')).toMatchObject(kept);
+    expect(byName.get('Turn180')).toMatchObject(kept);
+    expect(calls[0]).toMatchObject({ width: 40, height: 100 });
+  });
+
   it('places one-cell and absolute anchors', async () => {
     const oneCell = `<xdr:oneCellAnchor>${marker('from', 2, 0, 0, 0)}${ext(100, 50)}${sp(3, 'One')}<xdr:clientData/></xdr:oneCellAnchor>`;
     // x = 64 + 145 + 30 lands 30px into C; y = 20 + 20 + 10 lands 10px into

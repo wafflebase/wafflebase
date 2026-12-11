@@ -202,6 +202,9 @@ type AnchorBox = {
   offsetY: number;
   width: number;
   height: number;
+  /** Top-left in Excel's sheet pixels. */
+  x: number;
+  y: number;
 };
 
 type MarkerPoint = {
@@ -268,6 +271,8 @@ function readAnchorBox(
         offsetY: from.offsetY,
         width: Math.max(0, to.x - from.x),
         height: Math.max(0, to.y - from.y),
+        x: from.x,
+        y: from.y,
       };
     }
     case 'oneCellAnchor': {
@@ -279,22 +284,70 @@ function readAnchorBox(
         offsetX: from.offsetX,
         offsetY: from.offsetY,
         ...readExtent(anchor),
+        x: from.x,
+        y: from.y,
       };
     }
     case 'absoluteAnchor': {
       const pos = firstDirectChild(anchor, 'pos');
-      const col = layout.cols.locate(Math.max(0, emuToPx(pos?.getAttribute('x'))));
-      const row = layout.rows.locate(Math.max(0, emuToPx(pos?.getAttribute('y'))));
-      return {
-        anchor: toSref({ r: row.index, c: col.index }),
-        offsetX: col.offset,
-        offsetY: row.offset,
-        ...readExtent(anchor),
-      };
+      return placeBox(
+        layout,
+        Math.max(0, emuToPx(pos?.getAttribute('x'))),
+        Math.max(0, emuToPx(pos?.getAttribute('y'))),
+        readExtent(anchor),
+      );
     }
     default:
       return undefined;
   }
+}
+
+/** Anchors a box whose top-left is at sheet pixel `(x, y)`. */
+function placeBox(
+  layout: ExcelLayout,
+  x: number,
+  y: number,
+  size: { width: number; height: number },
+): AnchorBox {
+  const col = layout.cols.locate(x);
+  const row = layout.rows.locate(y);
+  return {
+    anchor: toSref({ r: row.index, c: col.index }),
+    offsetX: col.offset,
+    offsetY: row.offset,
+    ...size,
+    x,
+    y,
+  };
+}
+
+/**
+ * Excel anchors a shape turned 45°–135° (or 225°–315°) by its rotated
+ * bounding box: the anchor holds the box with width and height swapped. Swap
+ * them back around the same centre so the frame is the unrotated box the
+ * `rot` applies to.
+ */
+function unrotateAnchorBox(
+  box: AnchorBox,
+  object: Element,
+  layout: ExcelLayout,
+): AnchorBox {
+  const props =
+    firstDirectChild(object, 'spPr') ?? firstDirectChild(object, 'grpSpPr');
+  const rot = Number(
+    (props ? firstDirectChild(props, 'xfrm') : undefined)?.getAttribute('rot'),
+  );
+  if (!Number.isFinite(rot) || rot === 0) return box;
+  const degrees = (((rot / 60_000) % 180) + 180) % 180;
+  if (degrees < 45 || degrees >= 135) return box;
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  return placeBox(
+    layout,
+    Math.max(0, cx - box.height / 2),
+    Math.max(0, cy - box.width / 2),
+    { width: box.height, height: box.width },
+  );
 }
 
 /**
@@ -544,8 +597,9 @@ async function importAnchor(
   const properties = objectProperties(object);
   const hidden = properties?.getAttribute('hidden');
   if (hidden === '1' || hidden === 'true') return;
-  const box = readAnchorBox(anchor, context.layout);
-  if (!box) return;
+  const anchorBox = readAnchorBox(anchor, context.layout);
+  if (!anchorBox) return;
+  const box = unrotateAnchorBox(anchorBox, object, context.layout);
 
   switch (object.localName) {
     case 'pic':
