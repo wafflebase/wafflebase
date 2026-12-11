@@ -137,10 +137,10 @@ after any change to the rubric, check them against human labels.
 **Where the precedent is.** The #1088 seed-template stack this work builds
 on carries authoring *briefs* (`packages/backend/src/template/seed/catalog/
 brief.ts`), not labels, so there is no A/B record to reuse there. The label
-work that does exist is the review-panel benchmark's
-(`scripts/agent/eval/labels.mjs`, [eval-harness-usage.md](../agent-pipeline/eval-harness-usage.md)
-§4). This reuses its rules rather than its schema, which is keyed to pull
-request diffs:
+work that did exist was the review-panel benchmark's, removed with the eval
+subsystem in #1133 (2dbe42c3e; its labelling rules are in that commit's
+parent). This reuses its rules rather than its schema, which was keyed to
+pull request diffs:
 
 - **Blind.** The labeler never sees the critic's findings, severity or
   which side it preferred. A label written from the judge's own verdict is
@@ -187,8 +187,9 @@ file so the history travels with the rubric.
 
 - **The critic agrees with itself across rounds** and stops finding things
   because it is primed by its last answer. Each round starts a fresh
-  context; `previous.json` is input for the stop rule's counts, and the
-  skill does not ask the critic to re-check old findings.
+  context; the last round's findings (`--previous`) feed only the stop
+  rule's counts, and the skill does not ask the critic to re-check old
+  findings.
 - **Counts are gamed by splitting or merging findings.** The skill asks for
   one finding per problem per slide; the plateau rule uses the trend, which
   is robust to a constant bias.

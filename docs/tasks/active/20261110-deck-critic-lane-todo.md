@@ -41,6 +41,13 @@ than on the author's mood.
 6. `major == 0`, minor count lower than the previous round → `continue`.
 7. Otherwise (minor count flat or rising) → `stop`.
 
+## Merge prep (maintainer)
+
+- [x] Merge main: the CLI page split (#1177) moved the skill list to
+      `developers/cli/automation.md`; `deck-critic` is listed there now
+- [x] Fix the design doc's broken refs that failed `verify:entropy`: the
+      `--previous` findings file, and the eval labels removed in #1133
+
 ## Later (not in this branch)
 
 - [ ] Collect a first set of human A/B labels on real decks and record the
