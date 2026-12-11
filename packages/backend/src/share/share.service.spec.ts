@@ -1,9 +1,13 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { mkdtemp, rm, writeFile } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { extractDocumentLinks } from '../chat/chat-document-refs';
 import { MAX_IMAGE_UPLOAD_BYTES } from '../file/file.constants';
 import { ShareUploadDto } from './share.dto';
@@ -57,10 +61,14 @@ describe('ShareService', () => {
     list: jest.Mock;
     resolve: jest.Mock;
   };
-  let messages: { post: jest.Mock };
+  let messages: { post: jest.Mock; assertCanPost: jest.Mock };
   let folders: { listByWorkspace: jest.Mock; assertSameWorkspace: jest.Mock };
   let files: { upload: jest.Mock; delete: jest.Mock };
-  let documents: { createDocument: jest.Mock };
+  let documents: {
+    createDocument: jest.Mock;
+    trashDocuments: jest.Mock;
+    purgeTrashedDocuments: jest.Mock;
+  };
   /** The `createDocument` input of the `i`th stored file. */
   const created = (i: number): unknown =>
     (documents.createDocument.mock.calls as unknown[][])[i][0];
@@ -104,7 +112,11 @@ describe('ShareService', () => {
     messages = {
       post: jest
         .fn()
-        .mockResolvedValue({ id: 'msg-1', channelId: 'ch-1', body: '' }),
+        .mockImplementation(
+          (_u, channelId: string, { body }: { body: string }) =>
+            Promise.resolve({ id: 'msg-1', channelId, body }),
+        ),
+      assertCanPost: jest.fn().mockResolvedValue(undefined),
     };
     folders = {
       listByWorkspace: jest.fn().mockResolvedValue([]),
@@ -129,6 +141,12 @@ describe('ShareService', () => {
         .mockImplementation((data: { title: string; type: string }) =>
           Promise.resolve({ id: DOC_IDS[n++], ...data }),
         ),
+      trashDocuments: jest
+        .fn()
+        .mockImplementation((ids: string[]) => Promise.resolve(ids.length)),
+      purgeTrashedDocuments: jest
+        .fn()
+        .mockImplementation((ids: string[]) => Promise.resolve(ids)),
     };
     service = build();
   });
@@ -433,20 +451,98 @@ describe('ShareService', () => {
         expectNothingStored();
       });
 
-      it('refuses an archived channel, before storing anything', async () => {
-        channels.resolve.mockResolvedValue({
-          channel: { id: 'ch-1', kind: 'public' },
-          ctx: {
-            kind: 'public',
-            archived: true,
-            isWorkspaceMember: true,
-            isChannelMember: true,
-          },
-        });
+      it('runs post’s own permission check before storing anything', async () => {
+        await upload({ target: 'channel', channelId: 'ch-1' }, [
+          multer('a.pdf'),
+        ]);
+
+        const resolved = (await channels.resolve.mock.results[0].value) as {
+          channel: unknown;
+          ctx: unknown;
+        };
+        expect(messages.assertCanPost).toHaveBeenCalledWith(
+          USER,
+          resolved.channel,
+          resolved.ctx,
+        );
+        expect(messages.assertCanPost.mock.invocationCallOrder[0]).toBeLessThan(
+          files.upload.mock.invocationCallOrder[0],
+        );
+      });
+
+      it.each([
+        ['an archived channel', new ConflictException('Channel is archived')],
+        [
+          'a DM a block stands in',
+          new ForbiddenException("You can't message this person."),
+        ],
+      ])('refuses %s, before storing anything', async (_label, refusal) => {
+        messages.assertCanPost.mockRejectedValue(refusal);
         await expect(
           upload({ target: 'channel', channelId: 'ch-1' }, [multer('a.pdf')]),
-        ).rejects.toThrow(ConflictException);
+        ).rejects.toThrow(refusal);
         expectNothingStored();
+      });
+
+      it('removes the stored documents when the post fails', async () => {
+        messages.post.mockRejectedValue(
+          new BadRequestException('Message body has malformed mentions'),
+        );
+        await expect(
+          upload({ target: 'channel', channelId: 'ch-1', text: 'hi' }, [
+            multer('a.pdf'),
+            multer('b.png', 'image/png'),
+          ]),
+        ).rejects.toThrow('malformed mentions');
+
+        expect(documents.trashDocuments).toHaveBeenCalledWith(DOC_IDS, USER);
+        expect(documents.purgeTrashedDocuments).toHaveBeenCalledWith(
+          DOC_IDS,
+          USER,
+        );
+        expect(files.delete.mock.calls).toEqual([
+          ['blob-0.pdf'],
+          ['blob-1.png'],
+        ]);
+      });
+
+      it('removes its documents when a racing retry posted first', async () => {
+        messages.post.mockResolvedValue({
+          id: 'msg-0',
+          channelId: 'ch-1',
+          body: `${ORIGIN}/f/earlier`,
+        });
+        prisma.chatMessage.findFirst
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce({
+            id: 'msg-0',
+            channelId: 'ch-1',
+            deletedAt: null,
+            refs: [
+              { document: { id: 'earlier', type: 'pdf', title: 'a.pdf' } },
+            ],
+          });
+
+        await expect(
+          upload({ target: 'channel', channelId: 'ch-1', clientId: 'c1' }, [
+            multer('a.pdf'),
+          ]),
+        ).resolves.toEqual({
+          documents: [
+            {
+              id: 'earlier',
+              type: 'pdf',
+              title: 'a.pdf',
+              url: `${ORIGIN}/f/earlier`,
+            },
+          ],
+          message: { id: 'msg-0', channelId: 'ch-1' },
+        });
+        expect(documents.purgeTrashedDocuments).toHaveBeenCalledWith(
+          [DOC_IDS[0]],
+          USER,
+        );
+        expect(files.delete).toHaveBeenCalledWith('blob-0.pdf');
       });
 
       it('refuses text that leaves no room for the links, before storing anything', async () => {
@@ -528,6 +624,73 @@ describe('ShareService', () => {
         ),
       ).rejects.toThrow(BadRequestException);
       expectNothingStored();
+    });
+
+    it('removes the documents already stored when a later file fails', async () => {
+      documents.createDocument
+        .mockImplementationOnce((data: { title: string; type: string }) =>
+          Promise.resolve({ id: DOC_IDS[0], ...data }),
+        )
+        .mockRejectedValueOnce(new Error('db down'));
+
+      await expect(
+        upload({ target: 'channel', channelId: 'ch-1' }, [
+          multer('a.pdf'),
+          multer('b.png', 'image/png'),
+          multer('c.txt'),
+        ]),
+      ).rejects.toThrow('db down');
+
+      expect(files.upload).toHaveBeenCalledTimes(2);
+      expect(documents.trashDocuments).toHaveBeenCalledWith([DOC_IDS[0]], USER);
+      expect(documents.purgeTrashedDocuments).toHaveBeenCalledWith(
+        [DOC_IDS[0]],
+        USER,
+      );
+      // The failed file's own blob (createBlobDocument), then the first's.
+      expect(files.delete.mock.calls).toEqual([['blob-0.png'], ['blob-0.pdf']]);
+      expect(messages.post).not.toHaveBeenCalled();
+    });
+
+    it('still fails with the store’s error when the cleanup fails too', async () => {
+      documents.createDocument
+        .mockImplementationOnce((data: { title: string; type: string }) =>
+          Promise.resolve({ id: DOC_IDS[0], ...data }),
+        )
+        .mockRejectedValueOnce(new Error('db down'));
+      documents.trashDocuments.mockRejectedValue(new Error('still down'));
+
+      await expect(
+        upload({ target: 'folder' }, [multer('a.pdf'), multer('b.pdf')]),
+      ).rejects.toThrow('db down');
+      // Not purged, so its blob is kept: the row still points at it.
+      expect(files.delete.mock.calls).toEqual([['blob-0.pdf']]);
+    });
+
+    it('reads a spooled file from disk, one at a time', async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'share-spec-'));
+      try {
+        const paths = [join(dir, 'a'), join(dir, 'b')];
+        await writeFile(paths[0], 'first');
+        await writeFile(paths[1], 'second');
+        const spooled = paths.map(
+          (path, i) =>
+            ({
+              path,
+              originalname: `${i}.pdf`,
+              mimetype: 'application/pdf',
+              size: 6,
+            }) as Express.Multer.File,
+        );
+
+        await upload({ target: 'folder' }, spooled);
+
+        expect(
+          files.upload.mock.calls.map(([b]) => (b as Buffer).toString()),
+        ).toEqual(['first', 'second']);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
     });
 
     it('removes the blob when its document cannot be created', async () => {

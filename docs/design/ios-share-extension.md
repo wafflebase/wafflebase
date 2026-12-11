@@ -53,9 +53,14 @@ plus a return value:
    chosen server's frontend origin, the shell reads the window's URL every
    2 s, up to 10 times, as push does: the app opens every server on
    `/login`, and the frontend routes a signed-in user off it without a page
-   load. On a signed-in page the shell checks the Keychain item. If it is
-   missing, for another server, minted 7 days ago or more, or expiring
-   within a day, it calls `WKWebView callAsyncJavaScript` in the
+   load. On a signed-in page the shell checks the Keychain item. The first
+   signed-in page after the app launches always mints: the item's dates
+   cannot tell whether the server still honours its token (a sign-out the
+   shell did not see, a revoke on the server), and minting revokes the
+   device's previous token anyway. For the rest of that run it mints only
+   when the item is missing, for another server, minted 7 days ago or
+   more, or expiring within a day; a sign-in page seen while polling
+   resets the run's mint, so the next signed-in page mints again. It calls `WKWebView callAsyncJavaScript` in the
    **page world** (`deviceId` passed as an argument):
    `const grant = await window.__WAFFLEBASE_SHARE__?.mintToken(deviceId) ?? null; return grant === null ? null : JSON.stringify(grant);`.
    A null answer is retried once 3 s later, then left to the next page
@@ -68,8 +73,8 @@ plus a return value:
    (`VITE_BACKEND_API_URL` resolved against the page, path prefix kept, no
    trailing slash). Any failure resolves to `null`. It uses plain `fetch`,
    so an expired access cookie yields `null` rather than a sign-in redirect.
-3. The shell checks the answer (`wfs_` + base64url token, http(s)
-   `backend`, future RFC 3339 `expiresAt`) and writes
+3. The shell checks the answer (`wfs_` + base64url token, `backend` on the
+   server's site as below, future RFC 3339 `expiresAt`) and writes
    `{ server, backend, token, expiresAt, mintedAt, user }` to the Keychain
    item (service `io.wafflebase.share`, account `credentials`), with both
    times normalized to `YYYY-MM-DDTHH:MM:SSZ`, but only if the window is
@@ -85,11 +90,36 @@ the same Keychain access group (account `device-id`,
 does not share it), and a reinstall that keeps the Keychain keeps rotating
 the same server rows. The server lowercases device ids.
 
+**`backend` must be on the server's site** (`same_site` in
+`share_token.rs`), or the answer is refused:
+
+- Scheme: `https`, or `http` only when both the server and `backend` are
+  loopback literals (`localhost`, `127.0.0.1`, `[::1]`), the server
+  picker's rule. An https server never hands its token to plain http.
+- Host: both loopback (`localhost:5173` with `localhost:3000`); the same
+  IP literal; or the same domain, or one domain a subdomain of the other
+  where the shorter has at least two labels (`wafflebase.io` with
+  `api.wafflebase.io`). Ports do not matter.
+
+The real boundary is the registrable domain, which needs the Public Suffix
+List. Comparing the last two labels would err toward accepting: under a
+multi-label suffix (`co.uk`, `vercel.app`), `a.example.co.uk` and
+`evil.co.uk` both end in `co.uk`. Requiring one host to contain the other
+errs toward refusing instead, because the shared part is a whole host, and
+a host serving a frontend or an API is not itself a public suffix. The cost
+is sibling deployments (`app.example.com` with `api.example.com`, or
+`a.example.co.uk` with `b.example.co.uk`): one site, but refused, so the
+app keeps no share token for them.
+
 **Why the page world and not an isolated content world.** The token is for
 the server whose page answers. A hostile server the user once picked can
 only hand the shell a token for itself, which the extension then sends back
-to that same `backend`. It never sees another server's token: the item is
-replaced, not merged, when the server changes.
+to that server's own site. It never sees another server's token: the item
+is replaced, not merged, when the server changes. The page world is also
+where an injected script runs, so it could answer with its own `backend`;
+the site rule keeps that `backend` on the server's site, so the script
+cannot pin the extension's uploads (for the token's 30 days) to a host of
+its choosing.
 
 ## API (`/share`, share token only)
 
@@ -128,9 +158,20 @@ Answer: `{ documents: [{ id, type, title, url }], message?: { id, channelId } }`
 Refusals: a workspace the user is not in, or a channel they cannot read,
 is 404 (chat's rule); a folder of another workspace, `text` on a `folder`
 share, `folderId` on a `channel` share, an oversized file, more than 10
-files, or a body past the chat limit is 400; an archived channel is 409.
-A retried `clientId` that already landed answers the earlier message and
-stores nothing. Document links are `<FRONTEND_URL origin>/<route>/<id>`,
+files, or a body past the chat limit is 400; a DM with a block standing in
+either direction is 403 (`ChatMessageService.assertCanPost`, the check
+`post` itself runs); an archived channel is 409. All of these are checked
+before the first file is stored, so a refusal stores nothing. A failure
+after that — a later file failing to store, or the post itself refusing —
+permanently deletes the documents and blobs this request already made
+(trash, purge, blob delete, as the app's own delete does) before the error
+goes out. A retried `clientId` that already landed answers the earlier
+message and stores nothing; a retry that races it and loses removes its
+own documents and answers the winner.
+
+The server spools the multipart files to the temp directory rather than
+memory (ten files of up to 100 MB each), reads one at a time while storing,
+and deletes the temp files when the request ends, refused or not. Document links are `<FRONTEND_URL origin>/<route>/<id>`,
 without the router basename (chat's link parser accepts any prefix).
 
 ## Extension (`ShareExtension` target)
