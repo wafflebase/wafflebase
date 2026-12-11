@@ -1,6 +1,6 @@
 # TODO — XLSX shape & picture import in sheets
 
-Design doc: [sheet-shape.md](../../design/sheets/sheet-shape.md)
+Design doc: [sheet-shape.md](../../../../design/sheets/sheet-shape.md)
 
 One PR (`feat/xlsx-shapes`), built by three parallel agents against a
 contract commit (types + stubs), then integrated and verified.
@@ -43,7 +43,7 @@ contract commit (types + stubs), then integrated and verified.
 - [x] `pnpm verify:self` (exit 0)
 - [x] Browser smoke: import the fixture, shapes visible
 - [x] `/self-review` (2 rounds; round 2 clean)
-- [ ] PR
+- [x] PR #1268
 
 ## Review
 
