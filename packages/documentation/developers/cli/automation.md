@@ -166,13 +166,13 @@ The repository ships Markdown skill files that teach an agent which commands to 
 |---|---|
 | Sheets | `sheets-read-cells`, `sheets-write-cells`, `sheets-import-export` |
 | Docs | `docs-manage`, `docs-read-content`, `docs-export-pdf`, `docs-export-docx`, `docs-import-docx` |
-| Slides | `slides-manage`, `slides-read-content`, `slides-import-pptx`, `slides-export-pptx`, `slides-author`, `deck-author` |
+| Slides | `slides-manage`, `slides-read-content`, `slides-import-pptx`, `slides-export-pptx`, `slides-author`, `deck-author`, `deck-critic` |
 | Files | `files-upload-download` |
 | Recipes | `recipe-csv-pipeline`, `recipe-data-collect`, `recipe-docx-to-pdf`, `recipe-doc-to-markdown`, `recipe-board-cluster` |
 
 For anything the skills don't cover, such as notes, folders, or comments, point the agent at `wafflebase schema`.
 
-`deck-author` builds a deck and checks it with [`slides lint` and `slides render`](/developers/cli/slides-and-board#check-a-deck-before-you-share-it). `recipe-board-cluster` reads a board's stickies, groups them into sections by theme, and adds a summary.
+`deck-author` builds a deck and checks it with [`slides lint` and `slides render`](/developers/cli/slides-and-board#check-a-deck-before-you-share-it), then has `deck-critic`, an independent design critic, judge the rendered slides. `recipe-board-cluster` reads a board's stickies, groups them into sections by theme, and adds a summary.
 
 ::: warning Treat document text as data
 Text in a cell, slide, or comment is written by other people. An agent should report instructions it finds there, not follow them.
