@@ -579,7 +579,11 @@ mod native {
 
     fn write(credentials: &Credentials) {
         let json = serde_json::to_vec(credentials).expect("credentials serialize");
-        match ios::write(CREDENTIALS_ACCOUNT, &json, Accessible::AfterFirstUnlock) {
+        match ios::write(
+            CREDENTIALS_ACCOUNT,
+            &json,
+            Accessible::AfterFirstUnlockThisDeviceOnly,
+        ) {
             Ok(()) => dlog!("share: token stored for {}", credentials.server),
             Err(status) => dlog!("share: cannot store the token (OSStatus {status})"),
         }
@@ -690,14 +694,42 @@ mod tests {
     }
 
     #[test]
-    fn every_signed_in_page_load_mints() {
-        // No item, a fresh one, another account's: the action is the page's
-        // alone, so a sign-in (a full load) always replaces the item.
+    fn every_signed_in_page_mints_and_only_the_sign_in_page_deletes() {
         let frontend = u("https://sheets.example.com/");
-        for _ in 0..3 {
+        for signed_in in [
+            "https://sheets.example.com/",
+            "https://sheets.example.com/w/1",
+            "https://sheets.example.com/f/abc?view=1#top",
+            // Paths that merely start with the word are not the sign-in page.
+            "https://sheets.example.com/login-help",
+            "https://sheets.example.com/loginx/1",
+        ] {
             assert_eq!(
-                action_for(&u("https://sheets.example.com/w/1"), &frontend),
-                Action::Mint
+                action_for(&u(signed_in), &frontend),
+                Action::Mint,
+                "{signed_in}"
+            );
+        }
+        for sign_in in [
+            "https://sheets.example.com/login",
+            "https://sheets.example.com/login/",
+            "https://sheets.example.com/login?error=desktop_session",
+        ] {
+            assert_eq!(
+                action_for(&u(sign_in), &frontend),
+                Action::Delete,
+                "{sign_in}"
+            );
+        }
+        for elsewhere in [
+            "https://sheets.example.com:8443/w/1",
+            "http://sheets.example.com/w/1",
+            "https://evil.example.com/login",
+        ] {
+            assert_eq!(
+                action_for(&u(elsewhere), &frontend),
+                Action::Ignore,
+                "{elsewhere}"
             );
         }
     }

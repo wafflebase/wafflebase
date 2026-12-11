@@ -57,9 +57,10 @@ export const REVOKE_TIMEOUT_MS = 2000;
  * Revokes this device's share tokens for the signed-in user. Called on
  * sign-out while the session still exists; best effort and bounded like
  * `unregisterPushDevice`, since signing out must not depend on it. A token
- * that survives a failed revoke still expires.
+ * that survives a failed revoke still expires. Resolves to whether the
+ * server confirmed it.
  */
-export async function revokeShareToken(deviceId: string): Promise<void> {
+export async function revokeShareToken(deviceId: string): Promise<boolean> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<void>((resolve) => {
@@ -69,7 +70,7 @@ export async function revokeShareToken(deviceId: string): Promise<void> {
     }, REVOKE_TIMEOUT_MS);
   });
   try {
-    await Promise.race([
+    const res = await Promise.race([
       fetch(`${base()}/${encodeURIComponent(deviceId)}`, {
         method: "DELETE",
         credentials: "include",
@@ -77,8 +78,10 @@ export async function revokeShareToken(deviceId: string): Promise<void> {
       }),
       deadline,
     ]);
+    return res instanceof Response && res.ok;
   } catch {
     // Best effort: see above.
+    return false;
   } finally {
     clearTimeout(timer);
   }
@@ -130,13 +133,19 @@ function rememberDeviceId(deviceId: string): void {
   }
 }
 
-function takeDeviceId(): string | null {
+function storedDeviceId(): string | null {
   try {
-    const deviceId = localStorage.getItem(SHARE_DEVICE_ID_KEY);
-    localStorage.removeItem(SHARE_DEVICE_ID_KEY);
-    return deviceId;
+    return localStorage.getItem(SHARE_DEVICE_ID_KEY);
   } catch {
     return null;
+  }
+}
+
+function forgetDeviceId(): void {
+  try {
+    localStorage.removeItem(SHARE_DEVICE_ID_KEY);
+  } catch {
+    // Storage blocked: nothing was kept either.
   }
 }
 
@@ -171,9 +180,11 @@ export function installShareBridge(
 /**
  * Called on sign-out, before the session ends: the share extension's token
  * for this device stops working. A no-op unless this page minted one. Never
- * throws, and settles within `REVOKE_TIMEOUT_MS`.
+ * throws, and settles within `REVOKE_TIMEOUT_MS`. The device id is
+ * forgotten only once the server confirms, so a revoke that failed is
+ * tried again at the next sign-out.
  */
 export async function revokeCurrentShareToken(): Promise<void> {
-  const deviceId = takeDeviceId();
-  if (deviceId) await revokeShareToken(deviceId);
+  const deviceId = storedDeviceId();
+  if (deviceId && (await revokeShareToken(deviceId))) forgetDeviceId();
 }

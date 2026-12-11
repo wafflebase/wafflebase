@@ -17,3 +17,13 @@
   `GET`/`DELETE /auth/share-tokens` with row cleanup on mint.
 - Expose a credential-minting global only on the platform that calls it;
   "nothing else calls it" is not a gate.
+- Self-review round 3 died on a usage limit (infra, all lenses); re-ran as
+  round 4 with --force. It blocked on a critical (a post that fails after
+  its message committed purged the documents it links) — fixed by always
+  keying the post with a clientId and checking for the committed message
+  before discarding. Also fixed: Keychain items now `ThisDeviceOnly`, a
+  vacuous Rust test, and sign-out forgetting the device id before the
+  revoke succeeded. Deferred to the PR body: the XSS-mint concern (same
+  capability as workspace API keys) and the subdomain-wide `same_site`.
+- Cleanup-on-failure must ask "did the side effect already commit?" before
+  undoing anything; a thrown error is not proof nothing happened.

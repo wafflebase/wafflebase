@@ -20,9 +20,7 @@ use objc2::runtime::AnyObject;
 use objc2::{msg_send, MainThreadMarker};
 use objc2_foundation::{ns_string, NSDictionary, NSError, NSString};
 use objc2_web_kit::WKContentWorld;
-use security_framework_sys::access_control::{
-    kSecAttrAccessibleAfterFirstUnlock, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-};
+use security_framework_sys::access_control::kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly;
 use security_framework_sys::base::{errSecDuplicateItem, errSecItemNotFound, errSecSuccess};
 use security_framework_sys::item::{
     kSecAttrAccessGroup, kSecAttrAccount, kSecAttrService, kSecClass, kSecClassGenericPassword,
@@ -43,11 +41,10 @@ extern "C" {
 /// When an item can be read (`kSecAttrAccessible`).
 #[derive(Clone, Copy)]
 pub(super) enum Accessible {
-    /// The token: the extension may run while the phone is locked, after
-    /// it was unlocked once since boot.
-    AfterFirstUnlock,
-    /// The device id: the same, but never restored onto another device,
-    /// whose own tokens it would then revoke.
+    /// Both items: the extension may run while the phone is locked, after
+    /// it was unlocked once since boot, and neither is restored onto
+    /// another device — a bearer token must not leave the phone in a
+    /// backup, and a copied device id would revoke the other phone's.
     AfterFirstUnlockThisDeviceOnly,
 }
 
@@ -125,7 +122,6 @@ pub(super) fn write(account: &str, data: &[u8], accessible: Accessible) -> Resul
     // SAFETY (both): constants Security exports.
     let accessible = key(unsafe {
         match accessible {
-            Accessible::AfterFirstUnlock => kSecAttrAccessibleAfterFirstUnlock,
             Accessible::AfterFirstUnlockThisDeviceOnly => {
                 kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             }
