@@ -55,7 +55,7 @@ afterEach(() => {
 
 describe("UploadPanel — downloads", () => {
   it("shows which file of the batch is in hand and each row's bytes", async () => {
-    (window as Marked).__WAFFLEBASE_DESKTOP__ = {};
+    (window as Marked).__WAFFLEBASE_DESKTOP__ = { platform: "macos" };
     fetchWithAuth
       .mockResolvedValueOnce(okResponse())
       .mockResolvedValueOnce(openResponse(2048, 4096));

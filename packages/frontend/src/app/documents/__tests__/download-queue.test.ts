@@ -288,17 +288,65 @@ describe("download queue — desktop/iOS shell", () => {
     expect(q.getSnapshot()[0]).toMatchObject({ status: "done", confirmed: true });
   });
 
-  it("falls back to done after the timeout when the shell never reports", async () => {
+  it("reports a save the shell never confirms as an error, not as saved", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    (window as Marked).__WAFFLEBASE_DESKTOP__ = { downloadEvents: true };
+    (window as Marked).__WAFFLEBASE_DESKTOP__ = {
+      platform: "macos",
+      downloadEvents: true,
+    };
     fetchWithAuth.mockResolvedValueOnce(fileResponse([bytes(1)]));
     const done = q.downloadDocuments([doc("a")]);
     await vi.advanceTimersByTimeAsync(59_000);
     expect(q.getSnapshot()[0].status).toBe("saving");
     await vi.advanceTimersByTimeAsync(1_000);
     await done;
-    const [item] = q.getSnapshot();
-    expect(item.status).toBe("done");
-    expect(item.confirmed).toBe(false);
+    expect(q.getSnapshot()[0]).toMatchObject({
+      status: "error",
+      reason: "Couldn't confirm the save. Check your files before retrying.",
+    });
+  });
+
+  it("zips a batch in the Windows shell, whose WebView2 gates multiple downloads", async () => {
+    (window as Marked).__WAFFLEBASE_DESKTOP__ = {
+      platform: "windows",
+      downloadEvents: true,
+    };
+    fetchWithAuth
+      .mockResolvedValueOnce(fileResponse([bytes(1)]))
+      .mockResolvedValueOnce(fileResponse([bytes(1)]));
+
+    await q.downloadDocuments([doc("a"), doc("b")]);
+
+    expect(clicks.map((c) => c.download)).toEqual(["Wafflebase-2-files.zip"]);
+  });
+});
+
+describe("download queue — large browser batches", () => {
+  it("saves a batch past the part size as several zips", async () => {
+    q.__setZipPartBytesForTest(4);
+    fetchWithAuth
+      .mockResolvedValueOnce(fileResponse([bytes(2)]))
+      .mockResolvedValueOnce(fileResponse([bytes(2)]))
+      .mockResolvedValueOnce(fileResponse([bytes(2)]))
+      .mockResolvedValueOnce(fileResponse([bytes(2)]));
+
+    await q.downloadDocuments([doc("a"), doc("b"), doc("c"), doc("d")]);
+
+    expect(clicks.map((c) => c.download)).toEqual([
+      "Wafflebase-2-files.zip",
+      "Wafflebase-2-files-part-2.zip",
+    ]);
+    expect(q.getSnapshot().every((it) => it.status === "done")).toBe(true);
+  });
+
+  it("keeps a title with a slash one zip entry, not a folder", async () => {
+    fetchWithAuth
+      .mockResolvedValueOnce(fileResponse([bytes(1)]))
+      .mockResolvedValueOnce(fileResponse([bytes(1)]));
+
+    await q.downloadDocuments([doc("a", "../Q3/report.pdf"), doc("b")]);
+
+    const zip = await JSZip.loadAsync(blobsByUrl.get(clicks[0].href)!);
+    expect(Object.keys(zip.files).sort()).toEqual([".._Q3_report.pdf", "b.pdf"]);
   });
 });

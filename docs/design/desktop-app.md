@@ -338,7 +338,7 @@ right place, and the document list's **Open in new window**
 same-origin `window.open(href, "_blank", "noopener")` that the table turns
 into an app window. **File > New Window** opens one the same way, at the
 server's root, without going through the page. Every download goes through one of two helpers,
-`downloadDocumentFile` (`api/download-file.ts`) and `downloadBlob`
+`downloadDocuments` (`app/documents/download-queue.ts`) and `downloadBlob`
 (`app/docs/export-utils.ts`). Both fetch with credentials and then click an
 `<a download>` on an object URL, so no download is a navigation to the backend
 that would reach the system browser without cookies.

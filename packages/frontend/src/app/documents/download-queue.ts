@@ -2,12 +2,13 @@ import { fetchWithAuth } from "@/api/auth";
 import { clickDownload, downloadFileName } from "@/api/download-file";
 import { fileUrl } from "@/api/files";
 import { assertOk, userFacingError } from "@/api/http-error";
-import { isDesktopShell } from "@/lib/service-worker";
 
 const DOWNLOAD_FAILED =
   "Couldn't download this file. Check your connection and retry.";
 const SAVE_FAILED = "Couldn't save this file. Retry.";
 const ZIP_FAILED = "Couldn't zip the files. Retry to save this one alone.";
+const SAVE_UNCONFIRMED =
+  "Couldn't confirm the save. Check your files before retrying.";
 
 /** Files fetched at once. Enough to overlap latency without starving the tab. */
 const MAX_CONCURRENCY = 3;
@@ -15,8 +16,9 @@ const MAX_CONCURRENCY = 3;
 const PROGRESS_INTERVAL_MS = 100;
 /**
  * How long a shell that promised `wafflebase:download-finished` gets to send
- * it. Past this the row reads as saved, not failed: the click was handed over,
- * and a save that is merely slow to report is far likelier than a lost one.
+ * it. Writing a blob already in memory takes well under this, and the shell
+ * reports every download it accepts, so silence past it means the save was
+ * lost somewhere: the row says so rather than claiming "Saved".
  */
 const SHELL_CONFIRM_TIMEOUT_MS = 60_000;
 /**
@@ -25,6 +27,14 @@ const SHELL_CONFIRM_TIMEOUT_MS = 60_000;
  * reading the blob.
  */
 const REVOKE_DELAY_MS = 10_000;
+/**
+ * Bytes a browser batch holds before saving them as one zip part. Every file
+ * of a part, plus the archive built from them, is in memory at once, so a
+ * large selection is saved as several zips rather than one that runs the tab
+ * out of memory.
+ */
+const ZIP_PART_BYTES = 512 * 1024 * 1024;
+let zipPartBytes = ZIP_PART_BYTES;
 export const SHELL_DOWNLOAD_EVENT = "wafflebase:download-finished";
 
 export type DownloadStatus =
@@ -132,6 +142,19 @@ export function clearFinished(): void {
 // and browsers say nothing, so a click is as far as the page can follow.
 // ---------------------------------------------------------------------------
 
+/**
+ * Whether the shell saves each file of a batch on its own. WebKit (macOS,
+ * iOS) hands every `<a download>` to the shell's download hook without
+ * asking; WebView2 on Windows is Chromium, whose "multiple downloads"
+ * prompt the zip path exists to avoid, so it zips like a browser.
+ */
+function shellSavesEachFile(): boolean {
+  const platform = (
+    window as { __WAFFLEBASE_DESKTOP__?: { platform?: unknown } }
+  ).__WAFFLEBASE_DESKTOP__?.platform;
+  return platform === "macos" || platform === "ios";
+}
+
 function shellConfirmsDownloads(): boolean {
   const marker = (
     window as { __WAFFLEBASE_DESKTOP__?: { downloadEvents?: unknown } }
@@ -176,7 +199,8 @@ function waitForShell(url: string): Promise<SaveOutcome> {
 
 /** Stream a file's bytes through the authed endpoint, reporting progress. */
 async function fetchFile(id: string): Promise<Blob> {
-  const item = items.find((it) => it.id === id)!;
+  const item = items.find((it) => it.id === id);
+  if (!item) throw new Error("Dismissed");
   patch(id, { status: "downloading", loaded: 0, total: 0, reason: undefined });
   const res = await fetchWithAuth(fileUrl(item.doc.id));
   await assertOk(res, DOWNLOAD_FAILED, {
@@ -218,7 +242,8 @@ async function fetchFile(id: string): Promise<Blob> {
 
 /** Save one blob as its own file, and follow it as far as the platform lets. */
 async function saveFile(id: string, blob: Blob): Promise<void> {
-  const item = items.find((it) => it.id === id)!;
+  const item = items.find((it) => it.id === id);
+  if (!item) return;
   patch(id, { status: "saving" });
   const url = URL.createObjectURL(blob);
   const confirmation = shellConfirmsDownloads() ? waitForShell(url) : undefined;
@@ -230,10 +255,11 @@ async function saveFile(id: string, blob: Blob): Promise<void> {
   }
   const outcome = await confirmation;
   URL.revokeObjectURL(url);
-  if (outcome === "failed") {
-    patch(id, { status: "error", reason: SAVE_FAILED });
+  if (outcome === "saved") {
+    patch(id, { status: "done", confirmed: true });
   } else {
-    patch(id, { status: "done", confirmed: outcome === "saved" });
+    const reason = outcome === "failed" ? SAVE_FAILED : SAVE_UNCONFIRMED;
+    patch(id, { status: "error", reason });
   }
 }
 
@@ -263,8 +289,13 @@ async function pool(
   );
 }
 
-/** Suffix repeats (`a.pdf`, `a (2).pdf`) so no zip entry overwrites another. */
-function uniqueName(name: string, used: Set<string>): string {
+/**
+ * A zip entry name for `name`: path separators replaced, so a title like
+ * "Q3/report.pdf" stays one file instead of a folder (or a `../` escape),
+ * and repeats suffixed (`a.pdf`, `a (2).pdf`) so no entry overwrites another.
+ */
+function uniqueName(raw: string, used: Set<string>): string {
+  const name = raw.replace(/[\\/]/g, "_");
   let candidate = name;
   const dot = name.lastIndexOf(".");
   const [base, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
@@ -275,57 +306,79 @@ function uniqueName(name: string, used: Set<string>): string {
   return candidate;
 }
 
-/**
- * Browser batch: fetch every file, then save them as one zip. A page may
- * start one download per user gesture; every click after the first `await`
- * lands without one, and Chrome holds files 2..n behind its "multiple
- * downloads" prompt. One zip is one download.
- */
-async function downloadZipped(ids: string[]): Promise<void> {
-  const blobs = new Map<string, Blob>();
-  await pool(ids, async (id) => {
-    try {
-      blobs.set(id, await fetchFile(id));
-      patch(id, { status: "saving" });
-    } catch (err) {
-      fail(id, err);
-    }
-  });
+type Fetched = { id: string; blob: Blob };
 
-  const fetched = ids.filter((id) => blobs.has(id));
-  if (fetched.length === 0) return;
-  if (fetched.length === 1) {
-    await saveFile(fetched[0], blobs.get(fetched[0])!);
+/** Save one zip part: a lone file directly, two or more as an archive. */
+async function saveZip(files: Fetched[], part: number): Promise<void> {
+  if (files.length === 1) {
+    await saveFile(files[0].id, files[0].blob);
     return;
   }
-
-  const zipName = `Wafflebase-${fetched.length}-files.zip`;
+  const suffix = part > 1 ? `-part-${part}` : "";
+  const zipName = `Wafflebase-${files.length}-files${suffix}.zip`;
   try {
     // Loaded on demand: only a multi-file browser download needs it.
     const { default: JSZip } = await import("jszip");
     const zip = new JSZip();
     const used = new Set<string>();
-    for (const id of fetched) {
-      const item = items.find((it) => it.id === id)!;
-      zip.file(uniqueName(item.fileName, used), blobs.get(id)!);
+    for (const { id, blob } of files) {
+      const item = items.find((it) => it.id === id);
+      if (item) zip.file(uniqueName(item.fileName, used), blob);
     }
     // STORE, not DEFLATE: these are PDFs and images, already compressed.
     const archive = await zip.generateAsync({ type: "blob", compression: "STORE" });
     const url = URL.createObjectURL(archive);
     clickDownload(url, zipName);
     setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS);
-    for (const id of fetched) patch(id, { status: "done", zipName });
+    for (const { id } of files) patch(id, { status: "done", zipName });
   } catch {
-    for (const id of fetched) patch(id, { status: "error", reason: ZIP_FAILED });
+    for (const { id } of files) patch(id, { status: "error", reason: ZIP_FAILED });
   }
+}
+
+/**
+ * Browser batch: fetch every file, then save them as one zip. A page may
+ * start one download per user gesture; every click after the first `await`
+ * lands without one, and Chrome holds files 2..n behind its "multiple
+ * downloads" prompt. One zip is one download. A batch past ZIP_PART_BYTES
+ * is saved as several parts, each released once saved; parts after the first
+ * meet that prompt once, which beats losing the tab to memory.
+ */
+async function downloadZipped(ids: string[]): Promise<void> {
+  let part: Fetched[] = [];
+  let partBytes = 0;
+  let partNo = 0;
+  let saving = Promise.resolve();
+  const flush = () => {
+    if (part.length === 0) return;
+    const files = part;
+    const n = ++partNo;
+    part = [];
+    partBytes = 0;
+    saving = saving.then(() => saveZip(files, n));
+  };
+  await pool(ids, async (id) => {
+    try {
+      const blob = await fetchFile(id);
+      patch(id, { status: "saving" });
+      part.push({ id, blob });
+      partBytes += blob.size;
+      if (partBytes >= zipPartBytes) flush();
+    } catch (err) {
+      fail(id, err);
+    }
+  });
+  flush();
+  await saving;
 }
 
 /**
  * Download blob-backed documents with per-file progress in the upload panel.
  *
  * In a browser, two or more files are zipped into one save (see
- * `downloadZipped`). The desktop and iOS shells save every download without
- * asking, so there each file is saved on its own as it arrives. Resolves when
+ * `downloadZipped`). The macOS and iOS shells save every download without
+ * asking, so there each file is saved on its own as it arrives
+ * (`shellSavesEachFile`). Resolves when
  * every row has settled; callers normally fire and forget.
  */
 export async function downloadDocuments(docs: DownloadDoc[]): Promise<void> {
@@ -340,7 +393,7 @@ export async function downloadDocuments(docs: DownloadDoc[]): Promise<void> {
   }));
   replace([...items, ...created]);
   const ids = created.map((it) => it.id);
-  if (ids.length === 1 || isDesktopShell()) {
+  if (ids.length === 1 || shellSavesEachFile()) {
     await pool(ids, downloadOne);
   } else {
     await downloadZipped(ids);
@@ -355,6 +408,11 @@ export async function retry(id: string): Promise<void> {
   await downloadOne(id);
 }
 
+/** Test-only: a small part size, so a test can split a batch. */
+export function __setZipPartBytesForTest(bytes: number): void {
+  zipPartBytes = bytes;
+}
+
 /** Test-only reset of module state. */
 export function __resetForTest(): void {
   items = [];
@@ -364,6 +422,7 @@ export function __resetForTest(): void {
   if (progressTimer !== undefined) clearTimeout(progressTimer);
   progressTimer = undefined;
   shellWaiters.clear();
+  zipPartBytes = ZIP_PART_BYTES;
   if (listening) {
     window.removeEventListener(SHELL_DOWNLOAD_EVENT, onShellDownloadFinished);
     listening = false;
