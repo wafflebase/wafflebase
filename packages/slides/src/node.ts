@@ -221,7 +221,8 @@ export { exportPptx } from './export/pptx/index.js';
 export type { ExportPptxOptions } from './export/pptx/index.js';
 
 // Slide layout report + deterministic linter (contrast / out-of-bounds /
-// overlap / edge-margin / min-font / overflow) — pure, Node-safe.
+// overlap / edge-margin / min-font / overflow / token-wrap / empty-region /
+// inset-inconsistent) — pure, Node-safe.
 // Design: docs/design/slides/slides-lint.md.
 export { layoutReport } from './lint/layout-report';
 export type { ElementLayout, SlideLayout } from './lint/layout-report';
