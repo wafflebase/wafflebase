@@ -142,10 +142,12 @@ export {
   applyGroupTransform as applyGroupTransformMatrix,
 } from './import/pptx/group';
 
-// Connector geometry — `computeConnectorFrame` / `resolveEndpoint` live
+// Connector geometry — `buildConnectorPath` / `computeConnectorFrame` /
+// `resolveEndpoint` live
 // under `view/canvas/` but are pure geometry (their transitive deps
 // `connection-sites` and `routing` touch no DOM), so they are node-safe.
 export {
+  buildConnectorPath,
   computeConnectorFrame,
   resolveEndpoint,
 } from './view/canvas/connector-frame';

@@ -44,3 +44,9 @@ Hangul in a monospace chain with no Hangul glyphs.
 - [x] Export `ChartKind` / `FreeformCommand` from `src/index.ts` too: the
       backend (`module: commonjs`) resolves types through `dist/index.d.ts`,
       so `backend:build` failed with TS2305 while Jest passed
+- [x] CodeRabbit fixes: `chart` rejects negative values in both modes
+      (the native painter clamps them to 0; the old error pointed to
+      `native: true`) and, with `native`, missing values (painted as 0);
+      `flow` checks each routed arrow against the other nodes, loops round
+      the far side of the grid when the near side is blocked, and throws
+      when no route clears (e.g. a same-step edge across an occupied lane)

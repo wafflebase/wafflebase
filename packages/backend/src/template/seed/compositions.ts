@@ -1,5 +1,6 @@
 import {
   SHAPE_TEXT_RECT_FRACTIONS,
+  buildConnectorPath,
   computeConnectorFrame,
   connectionSitesForKind,
   estimateMeasurer,
@@ -947,6 +948,44 @@ function siteFacing(kind: ShapeKind, angle: number): number {
 }
 
 /**
+ * Whether the connector's routed path passes through `box` (shrunk by 1 px,
+ * so a path running along an edge or touching a site does not count).
+ */
+function pathCrosses(
+  c: ConnectorElement,
+  lookup: ReadonlyMap<string, Element>,
+  box: Box,
+): boolean {
+  const path = buildConnectorPath(c, lookup);
+  if (!('points' in path)) return false;
+  const [x0, y0] = [box.x + 1, box.y + 1];
+  const [x1, y1] = [box.x + box.w - 1, box.y + box.h - 1];
+  return path.points.slice(1).some((q, i) => {
+    const p = path.points[i];
+    // Liang–Barsky: clip the segment to the box; it crosses when anything is left.
+    let t0 = 0;
+    let t1 = 1;
+    const dx = q.x - p.x;
+    const dy = q.y - p.y;
+    for (const [pk, qk] of [
+      [-dx, p.x - x0],
+      [dx, x1 - p.x],
+      [-dy, p.y - y0],
+      [dy, y1 - p.y],
+    ]) {
+      if (pk === 0) {
+        if (qk < 0) return false;
+      } else {
+        const r = qk / pk;
+        if (pk < 0) t0 = Math.max(t0, r);
+        else t1 = Math.min(t1, r);
+      }
+    }
+    return t0 < t1;
+  });
+}
+
+/**
  * A boxes-and-arrows flow or architecture diagram from native shapes and
  * connectors, laid out on a grid inside `box`: `step` runs along the flow
  * (`direction`), `lane` across it, so a branch is a node on lane 1.
@@ -955,7 +994,10 @@ function siteFacing(kind: ShapeKind, angle: number): number {
  * Every connector is ATTACHED to its two shapes (moving a box in the editor
  * drags its arrows along) and exits from the side facing the target: same
  * lane → a straight arrow; another lane → an elbow; a skip or backward edge
- * on one lane → an elbow looping over the nodes between. Labels are sized
+ * on one lane → an elbow looping over the nodes between (round the other
+ * side of the grid when a node blocks the first; the builder throws when
+ * an arrow cannot avoid a node, e.g. a same-step edge across an occupied
+ * lane). Labels are sized
  * down from `fontSize` until they word-wrap inside their node, and the
  * builder throws when one still does not fit at `minFontSize`, or when the
  * grid leaves a node too small to hold text.
@@ -1101,46 +1143,54 @@ export function flow(
     const back = row ? 'W' : 'N';
     const inner = row ? 'N' : 'W';
     const outerSide = row ? 'S' : 'E';
-    let exit: keyof typeof DIR_ANGLE;
-    let entry: keyof typeof DIR_ANGLE;
-    let routing: ConnectorRouting = 'straight';
-    let bend: number | undefined;
+    type Side = keyof typeof DIR_ANGLE;
+    type Route = {
+      exit: Side;
+      entry: Side;
+      routing: ConnectorRouting;
+      bend?: number;
+    };
+    const loops = (preferred: Side): Route[] => {
+      const sides: Side[] = [preferred, preferred === inner ? outerSide : inner];
+      return sides.map((side) => ({ exit: side, entry: side, routing: 'elbow' }));
+    };
+    let routes: Route[];
     if (dl === 0 && ds === 1) {
-      exit = fwd;
-      entry = back;
+      routes = [{ exit: fwd, entry: back, routing: 'straight' }];
     } else if (ds === 0) {
       // Same step, another lane: straight across.
-      exit = dl > 0 ? outerSide : inner;
-      entry = dl > 0 ? inner : outerSide;
-    } else if (ds > 0) {
-      // Forward to another lane, or a skip on one lane: an elbow whose bend
-      // sits in the gap just before the target, clear of the nodes between.
-      exit = fwd;
-      entry = back;
-      routing = 'elbow';
-      if (dl === 0) {
-        const loop = a.lane === lanes - 1 && lanes > 1 ? outerSide : inner;
-        exit = loop;
-        entry = loop;
-      } else {
-        const nodeMain = row ? nodeW : nodeH;
-        const span = ds * (slotMain + gap) - nodeMain;
-        const realGap = slotMain + gap - nodeMain;
-        bend = (span - realGap / 2) / span;
-      }
+      routes = [
+        {
+          exit: dl > 0 ? outerSide : inner,
+          entry: dl > 0 ? inner : outerSide,
+          routing: 'straight',
+        },
+      ];
+    } else if (ds > 0 && dl !== 0) {
+      // Forward to another lane: an elbow whose bend sits in the gap just
+      // before the target, clear of the nodes between.
+      const nodeMain = row ? nodeW : nodeH;
+      const span = ds * (slotMain + gap) - nodeMain;
+      const realGap = slotMain + gap - nodeMain;
+      routes = [
+        {
+          exit: fwd,
+          entry: back,
+          routing: 'elbow',
+          bend: (span - realGap / 2) / span,
+        },
+      ];
     } else {
-      // Backward: loop around the outside of the grid (above / left of lane
-      // 0, or below / right of the last lane), never through the nodes.
-      const loop =
-        Math.max(a.lane!, b.lane!) === lanes - 1 && lanes > 1
-          ? outerSide
-          : inner;
-      exit = loop;
-      entry = loop;
-      routing = 'elbow';
+      // A skip on one lane, or backward: loop around the outside of the
+      // grid (above / left of lane 0, or below / right of the last lane).
+      // The legs to the loop still cross the lanes between, so the other
+      // side is the fallback when a node sits in the way.
+      const edgeLane = ds > 0 ? a.lane! : Math.max(a.lane!, b.lane!);
+      routes = loops(edgeLane === lanes - 1 && lanes > 1 ? outerSide : inner);
     }
     const kindOf = (n: FlowNodeSpec): ShapeKind => n.shape ?? 'roundRect';
-    const c = {
+    const others = shapes.filter((_, j) => j !== from && j !== to);
+    const build = ({ exit, entry, routing, bend }: Route) => ({
       id: `${id}-e${k}`,
       type: 'connector',
       frame: frame(0, 0, 0, 0),
@@ -1164,7 +1214,15 @@ export function flow(
         width: 3,
         ...(dashed ? { dash: 'dashed' } : {}),
       },
-    } as unknown as ConnectorElement;
+    }) as unknown as ConnectorElement;
+    const c = routes
+      .map(build)
+      .find((cand) => !others.some((s) => pathCrosses(cand, lookup, s.frame)));
+    if (!c)
+      throw new Error(
+        `flow: edge ${k} (${from} → ${to}) would be drawn through another node; ` +
+          'place the two nodes in adjacent lanes or steps, or route it via the node between',
+      );
     const f = computeConnectorFrame(c, lookup);
     c.frame = {
       x: Math.round(f.x * 100) / 100,
@@ -1283,6 +1341,17 @@ export function chart(
       );
     if (s.values.some((v) => v !== null && !Number.isFinite(v)))
       throw new Error(`chart: series ${i} has a non-finite value`);
+    // Both paths start the value axis at 0: the shape chart has no room
+    // below it and the native painter clamps a negative to 0.
+    if (s.values.some((v) => v !== null && v < 0))
+      throw new Error(
+        `chart: series ${i} has a negative value; charts start at 0, so show signed data in a table`,
+      );
+    // The native painter draws a missing value as 0, a false data point.
+    if (opts.native && s.values.includes(null))
+      throw new Error(
+        `chart: series ${i} has a missing value, which a native chart draws as 0; fill it or drop native`,
+      );
   });
   const id = nextId('chart', opts.id);
   const showLegend = opts.legend ?? series.length > 1;
@@ -1313,10 +1382,6 @@ export function chart(
   const values = series.flatMap((s) =>
     s.values.filter((v): v is number => v !== null),
   );
-  if (values.some((v) => v < 0))
-    throw new Error(
-      'chart: negative values are not supported in the shape chart; pass native: true',
-    );
   const fmt = opts.format ?? defaultFormat;
   const fs = opts.fontSize ?? 20;
   const lineH = fs * PX_PER_PT * 1.3;

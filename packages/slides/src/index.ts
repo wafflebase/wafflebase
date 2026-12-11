@@ -142,6 +142,7 @@ export type {
   Endpoint,
 } from './model/connector';
 export {
+  buildConnectorPath,
   computeConnectorFrame,
   resolveEndpoint,
 } from './view/canvas/connector-frame';

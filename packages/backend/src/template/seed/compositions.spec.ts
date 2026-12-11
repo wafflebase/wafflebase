@@ -24,6 +24,7 @@ import {
   textWidthPx,
 } from './compositions';
 import {
+  buildConnectorPath,
   SHAPE_TEXT_RECT_FRACTIONS,
   computeConnectorFrame,
   connectionSitesForKind,
@@ -377,6 +378,62 @@ describe('slide compositions', () => {
       expect(loopBottom).toBeGreaterThan(shapes[3].frame.y + shapes[3].frame.h);
     });
 
+    // Whether any connector's routed path runs through a node other than
+    // its own two ends (boxes shrunk by 1 px, as in the builder).
+    const crossesANode = (els: Element[]) => {
+      const lookup = lookupOf(els);
+      return connectorsOf(els).some((c) => {
+        const pts = (buildConnectorPath(c, lookup) as any).points as {
+          x: number;
+          y: number;
+        }[];
+        return shapesOf(els)
+          .filter((s) => s.id !== c.start.elementId && s.id !== c.end.elementId)
+          .some(({ frame: f }) =>
+            pts.slice(1).some((q, i) => {
+              const p = pts[i];
+              const [lx, hx] = [Math.min(p.x, q.x), Math.max(p.x, q.x)];
+              const [ly, hy] = [Math.min(p.y, q.y), Math.max(p.y, q.y)];
+              return (
+                hx > f.x + 1 && lx < f.x + f.w - 1 && hy > f.y + 1 && ly < f.y + f.h - 1
+              );
+            }),
+          );
+      });
+    };
+
+    it('routes a back edge round the far side when a node blocks the near one', () => {
+      // The back edge 2 → 0 would loop below the last lane, its leg up to
+      // node 0 running through node 1; above lane 0 is clear.
+      const els = validate(
+        flow(
+          [
+            { label: 'A', step: 0, lane: 1 },
+            { label: 'B', step: 0, lane: 2 },
+            { label: 'C', step: 1, lane: 2 },
+          ],
+          [[0, 2], [2, 0]],
+          { box: { y: 120, h: 760 } },
+        ),
+      );
+      expect(crossesANode(els)).toBe(false);
+    });
+
+    it('throws when an arrow cannot avoid a node', () => {
+      // Same step, lane 0 → lane 2: a straight line through lane 1.
+      expect(() =>
+        flow(
+          [
+            { label: 'A', step: 0, lane: 0 },
+            { label: 'B', step: 0, lane: 1 },
+            { label: 'C', step: 0, lane: 2 },
+          ],
+          [[0, 2]],
+          { box: { y: 120, h: 760 } },
+        ),
+      ).toThrow(/through another node/);
+    });
+
     it('shrinks a long label to fit, and throws when it cannot', () => {
       const long = 'Authentication and authorization service';
       const els = flow([long, 'b', 'c', 'd']);
@@ -539,6 +596,14 @@ describe('slide compositions', () => {
       expect(() => chart('column', ['a'], [{ values: [-1] }])).toThrow(
         /negative/,
       );
+      // Native mode too: its painter would clamp a negative to 0 and draw
+      // a missing value as 0.
+      expect(() =>
+        chart('line', ['a'], [{ values: [-1] }], { native: true }),
+      ).toThrow(/negative.*table/);
+      expect(() =>
+        chart('line', ['a', 'b'], [{ values: [1, null] }], { native: true }),
+      ).toThrow(/missing value/);
       expect(() => chart('column', ['a'], [{ values: [NaN] }])).toThrow(
         /non-finite/,
       );

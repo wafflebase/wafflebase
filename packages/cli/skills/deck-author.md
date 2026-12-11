@@ -106,9 +106,11 @@ What the builders guarantee, and what they do not:
   a line would not fit the width, `table` when it would reach the footer,
   `diagram` when the SVG has neither a `viewBox` nor `width`/`height`,
   `bigNumberCard` when the figure does not fit on one line even at 32pt,
-  `flow` when a label does not fit its node at `minFontSize` or the grid
-  leaves nodes too small, `chart` when a category label does not fit its
-  slot or a value is negative. A thrown error is a layout bug caught before
+  `flow` when a label does not fit its node at `minFontSize`, the grid
+  leaves nodes too small or an arrow cannot avoid another node, `chart`
+  when a category label does not fit its slot or a value is negative (in
+  either mode; show signed data in a table) or, with `native`, missing. A
+  thrown error is a layout bug caught before
   anything is written.
 - They do **not** detect collisions with each other — stack them with
   `frameOf`. The linter (step 3) is what catches overlap.
