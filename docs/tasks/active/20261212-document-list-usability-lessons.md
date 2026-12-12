@@ -26,3 +26,6 @@
 - Round 2 blocked on 1: no test for the two guards that keep the URL page
   through a restored search (pending clamp skip, empty-shownQuery reset
   exception). Added one; mutation-checked that removing either guard fails it.
+- Round 3: clean (all six lenses pass). Impeccable: `detect --changed`
+  clean; phone (393) and keyboard passes via screenshots and the keyboard
+  test suite.

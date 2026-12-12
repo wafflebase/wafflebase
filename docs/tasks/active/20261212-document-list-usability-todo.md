@@ -58,7 +58,7 @@ Agents share this checkout (no worktrees) and each owns disjoint regions of
 - [x] Empty states: no header over no rows, one New per view, neutral
       non-pill filter badge
 - [x] Keyboard model: arrows/Home/End, Shift+arrows, Space, Delete, F2, `/`
-- [ ] `/self-review` rounds + Impeccable UI check, then one PR
+- [x] `/self-review` rounds + Impeccable UI check, then one PR
 
 ## Review
 
