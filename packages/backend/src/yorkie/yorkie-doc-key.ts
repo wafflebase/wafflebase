@@ -33,6 +33,29 @@ export const YORKIE_DOC_KEY_PREFIXES = {
   file: 'file-',
 } as const;
 
+/**
+ * Document types whose editor attaches a Yorkie document under the prefix
+ * above (the frontend's `docKey` sites; pdf via
+ * `app/files/pdf-collab.tsx`). `image` and `file` are blob viewers that
+ * attach nothing, so Yorkie never holds a document — or a presence — for
+ * them, and asking for one is wasted admin work.
+ */
+const YORKIE_ATTACHED_PREFIXES: ReadonlyArray<string> = [
+  YORKIE_DOC_KEY_PREFIXES.sheet,
+  YORKIE_DOC_KEY_PREFIXES.doc,
+  YORKIE_DOC_KEY_PREFIXES.slides,
+  YORKIE_DOC_KEY_PREFIXES.pdf,
+  YORKIE_DOC_KEY_PREFIXES.note,
+  YORKIE_DOC_KEY_PREFIXES.board,
+];
+
+/** Whether a client ever attaches the Yorkie document named by `key`. */
+export function isAttachedYorkieDocKey(key: string): boolean {
+  return YORKIE_ATTACHED_PREFIXES.some(
+    (prefix) => key.startsWith(prefix) && key.length > prefix.length,
+  );
+}
+
 export function yorkieDocKeyPrefix(type: string): string {
   switch (type) {
     case 'sheet':

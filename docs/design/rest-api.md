@@ -185,7 +185,7 @@ membership is checked via `WorkspaceService.assertMember()`.
 #### 5.1 Documents (metadata)
 
 ```
-GET    /api/v1/workspaces/:wid/documents              List documents
+GET    /api/v1/workspaces/:wid/documents              List documents (?include=editors: add live editors)
 POST   /api/v1/workspaces/:wid/documents              Create document
 GET    /api/v1/workspaces/:wid/documents/:did         Get document metadata
 PATCH  /api/v1/workspaces/:wid/documents/:did         Update document (title, folderId)

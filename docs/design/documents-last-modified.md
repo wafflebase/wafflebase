@@ -60,6 +60,17 @@ endpoints order by `[{ updatedAt: desc }, { createdAt: desc }]`.
 `YorkieAdminService.getEditors` purely for the avatars. The frontend keeps its
 `updatedAt desc` default sort, which is now stable because the value is.
 
+That admin call is bounded: Yorkie serves `GetDocuments` with one cluster
+GetDocument and a full document rebuild per key, unthrottled, and keeps going
+after the backend's 800ms timeout, so a ~330-document workspace list (polled
+every 5s) always timed out while still costing Yorkie every rebuild.
+`getSummaries` therefore sends only keys of types a client attaches
+(`isAttachedYorkieDocKey`: not `image-`/`file-`) and only the first
+`MAX_SUMMARY_KEYS` (50) of them in one request. Callers pass rows in display
+order (the lists and the v1 API most recently updated first, search by match,
+trash by trash time), so the rows a reader sees first keep their avatars; the
+rest simply show none.
+
 ### Ops
 Register the webhook on the Yorkie project (internal cluster URL, no public
 exposure):

@@ -1,4 +1,5 @@
 import {
+  isAttachedYorkieDocKey,
   yorkieDocKeyPrefix,
   yorkieDocKey,
   parseYorkieDocKey,
@@ -74,5 +75,20 @@ describe('yorkie-doc-key board prefix', () => {
   it('maps board → board- and round-trips', () => {
     expect(yorkieDocKeyPrefix('board')).toBe('board-');
     expect(parseYorkieDocKey('board-abc')).toEqual({ type: 'board', id: 'abc' });
+  });
+});
+
+describe('isAttachedYorkieDocKey', () => {
+  it('accepts every type whose editor attaches a Yorkie document', () => {
+    for (const type of ['sheet', 'doc', 'slides', 'pdf', 'note', 'board']) {
+      expect(isAttachedYorkieDocKey(yorkieDocKey(type, 'abc'))).toBe(true);
+    }
+  });
+
+  it('rejects blob types nothing attaches, unknown and bare prefixes', () => {
+    expect(isAttachedYorkieDocKey(yorkieDocKey('image', 'abc'))).toBe(false);
+    expect(isAttachedYorkieDocKey(yorkieDocKey('file', 'abc'))).toBe(false);
+    expect(isAttachedYorkieDocKey('unknown-abc')).toBe(false);
+    expect(isAttachedYorkieDocKey('sheet-')).toBe(false);
   });
 });

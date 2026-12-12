@@ -192,6 +192,7 @@ describe('DocumentController delete/move/rename permissions', () => {
     findMembershipsByUser: jest.Mock;
     resolveId: jest.Mock;
   };
+  let yorkieAdminService: { getEditors: jest.Mock };
 
   beforeEach(() => {
     documentService = {
@@ -239,11 +240,14 @@ describe('DocumentController delete/move/rename permissions', () => {
       findMembershipsByUser: jest.fn(),
       resolveId: jest.fn((id: string) => Promise.resolve(id)),
     };
+    yorkieAdminService = {
+      getEditors: jest.fn().mockResolvedValue(new Map()),
+    };
     controller = new DocumentController(
       documentService as never,
       copyService as never,
       workspaceService as never,
-      { getEditors: jest.fn().mockResolvedValue(new Map()) } as never,
+      yorkieAdminService as never,
       fileService as never,
       { assertSameWorkspace: jest.fn() } as never,
       searchService as never,
@@ -549,6 +553,60 @@ describe('DocumentController delete/move/rename permissions', () => {
       const byId = Object.fromEntries(rows.map((r) => [r.id, r.canManage]));
       // a: authored by caller → manage; b: member, not author → no; c: owner → manage.
       expect(byId).toEqual({ a: true, b: false, c: true });
+    });
+
+    it('hands getEditors every row key in the listing order (recency)', async () => {
+      // getEditors keeps only the first MAX_SUMMARY_KEYS attachable keys, so
+      // the controller must pass the rows most-recently-updated first and must
+      // not reorder them. Filtering and the cap themselves are covered by
+      // yorkie-admin.service.spec.ts.
+      documentService.listDocumentsWithAuthor.mockResolvedValue([
+        {
+          id: 'n',
+          type: 'doc',
+          workspaceId: WS,
+          authorID: AUTHOR,
+          updatedAt: new Date(2),
+        },
+        {
+          id: 'i',
+          type: 'image',
+          workspaceId: WS,
+          authorID: AUTHOR,
+          updatedAt: new Date(1),
+        },
+        {
+          id: 'o',
+          type: 'sheet',
+          workspaceId: WS,
+          authorID: AUTHOR,
+          updatedAt: new Date(0),
+        },
+      ]);
+      workspaceService.findMembershipsByUser.mockResolvedValue([
+        { workspaceId: WS, role: 'member' },
+      ]);
+      const alice = [{ username: 'alice' }];
+      yorkieAdminService.getEditors.mockResolvedValue(
+        new Map([['doc-n', alice]]),
+      );
+
+      const rows = await controller.getDocuments(reqAs(AUTHOR));
+      expect(documentService.listDocumentsWithAuthor).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+        }),
+      );
+      expect(yorkieAdminService.getEditors).toHaveBeenCalledWith([
+        'doc-n',
+        'image-i',
+        'sheet-o',
+      ]);
+      expect(rows.map((r) => [r.id, r.editors])).toEqual([
+        ['n', alice],
+        ['i', undefined],
+        ['o', undefined],
+      ]);
     });
   });
 });

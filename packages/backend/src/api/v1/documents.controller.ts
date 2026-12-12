@@ -43,12 +43,31 @@ export class ApiV1DocumentsController {
     private readonly folderService: FolderService,
   ) {}
 
+  /**
+   * List the workspace's live documents. Who is editing each one is opt-in
+   * (`?include=editors`): resolving it asks Yorkie about every document, which
+   * fans out a cluster RPC and a document rebuild per key. On a large
+   * workspace a single poll from a script cost hundreds of those and still
+   * blew the presence timeout, and API/CLI callers never render the avatars
+   * the field exists for. `include` is a comma-separated list so later
+   * expansions can share it; unknown values are ignored.
+   */
   @Get()
-  async list(@Param('workspaceId') workspaceId: string) {
+  async list(
+    @Param('workspaceId') workspaceId: string,
+    @Query('include') include?: string | string[],
+  ) {
+    // Recency first, like the web list: the editors lookup only covers the
+    // first MAX_SUMMARY_KEYS documents, so the likeliest-edited must lead.
     const docs = await this.documentService.documents({
       where: { workspaceId },
+      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
     });
-    if (docs.length === 0) return docs;
+    const wantsEditors = [include ?? []]
+      .flat()
+      .flatMap((value) => value.split(','))
+      .some((part) => part.trim() === 'editors');
+    if (!wantsEditors || docs.length === 0) return docs;
     const keys = docs.map((d) => yorkieDocKey(d.type, d.id));
     const editorsByKey = await this.yorkieAdminService.getEditors(keys);
     return docs.map((d, i) => {

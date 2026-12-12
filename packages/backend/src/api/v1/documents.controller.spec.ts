@@ -16,6 +16,7 @@ import { DocumentCopyService } from '../../document/document-copy.service';
 import { FolderService } from '../../folder/folder.service';
 import { WorkspaceService } from '../../workspace/workspace.service';
 import { YorkieAdminService } from '../../yorkie/yorkie-admin.service';
+import { yorkieDocKey } from '../../yorkie/yorkie-doc-key';
 import { FileService } from '../../file/file.service';
 
 const WS = 'ws-1';
@@ -244,6 +245,86 @@ describe('ApiV1DocumentsController.remove permissions', () => {
       ).rejects.toBeInstanceOf(ForbiddenException);
       expect(documentService.restoreDocument).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('ApiV1DocumentsController.list editors', () => {
+  let controller: ApiV1DocumentsController;
+  let documentService: { documents: jest.Mock };
+  let yorkieAdminService: { getEditors: jest.Mock };
+
+  const docs = [
+    { id: 'doc-1', type: 'sheet', workspaceId: WS },
+    { id: 'doc-2', type: 'doc', workspaceId: WS },
+  ];
+  const alice = { username: 'alice' };
+
+  beforeEach(() => {
+    documentService = { documents: jest.fn().mockResolvedValue(docs) };
+    yorkieAdminService = {
+      // Keyed by `yorkieDocKey`: only doc-1 has someone in it.
+      getEditors: jest
+        .fn()
+        .mockResolvedValue(
+          new Map([[yorkieDocKey('sheet', 'doc-1'), [alice]]]),
+        ),
+    };
+    controller = new ApiV1DocumentsController(
+      documentService as never,
+      yorkieAdminService as never,
+      { assertMember: jest.fn() } as never,
+      { delete: jest.fn() } as never,
+      { copy: jest.fn() } as never,
+      { assertSameWorkspace: jest.fn() } as never,
+    );
+  });
+
+  // Resolving editors costs Yorkie a cluster RPC and a document rebuild per
+  // key, and API/CLI callers never render them — so a plain list must not
+  // reach Yorkie at all.
+  it('does not ask Yorkie for editors by default', async () => {
+    await expect(controller.list(WS)).resolves.toEqual(docs);
+    expect(yorkieAdminService.getEditors).not.toHaveBeenCalled();
+  });
+
+  it('ignores an include list that does not name editors', async () => {
+    await expect(controller.list(WS, 'author')).resolves.toEqual(docs);
+    expect(yorkieAdminService.getEditors).not.toHaveBeenCalled();
+  });
+
+  it('merges editors when asked with include=editors', async () => {
+    const rows = await controller.list(WS, 'editors');
+    expect(yorkieAdminService.getEditors).toHaveBeenCalledWith([
+      yorkieDocKey('sheet', 'doc-1'),
+      yorkieDocKey('doc', 'doc-2'),
+    ]);
+    expect(rows).toEqual([{ ...docs[0], editors: [alice] }, docs[1]]);
+  });
+
+  it('accepts editors anywhere in a comma-separated include list', async () => {
+    await controller.list(WS, 'author, editors');
+    expect(yorkieAdminService.getEditors).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts editors from a repeated include param', async () => {
+    await controller.list(WS, ['author', 'editors']);
+    expect(yorkieAdminService.getEditors).toHaveBeenCalledTimes(1);
+  });
+
+  // The editors lookup covers only the first MAX_SUMMARY_KEYS keys, so the
+  // likeliest-edited documents must come first.
+  it('lists most recently updated first', async () => {
+    await controller.list(WS);
+    expect(documentService.documents).toHaveBeenCalledWith({
+      where: { workspaceId: WS },
+      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+    });
+  });
+
+  it('skips Yorkie for an empty workspace even when asked', async () => {
+    documentService.documents.mockResolvedValue([]);
+    await expect(controller.list(WS, 'editors')).resolves.toEqual([]);
+    expect(yorkieAdminService.getEditors).not.toHaveBeenCalled();
   });
 });
 
@@ -846,6 +927,16 @@ describe('ApiV1DocumentsController body validation (global pipe)', () => {
           expect(documentService.createDocument).not.toHaveBeenCalled();
         }
       }
+    });
+  });
+
+  describe('GET (list)', () => {
+    // `include` is a named `@Query` param, not a DTO, so the pipe's
+    // `forbidNonWhitelisted` must not turn the opt-in into a 400.
+    it('accepts ?include=editors through the global pipe', async () => {
+      const res = await request(server()).get(`${base}?include=editors`);
+      expect(res.status).toBe(200);
+      expect(documentService.documents).toHaveBeenCalled();
     });
   });
 });
