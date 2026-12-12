@@ -7,3 +7,6 @@
   v1 list had no `orderBy`, so the cap would have kept an arbitrary 50. When
   adding a positional bound, check every caller's ordering, not just the
   main one.
+- `pnpm tasks:index` indexes every file in `docs/tasks/active/`, tracked or
+  not. With unrelated untracked task files in the tree, check its diff before
+  staging `docs/tasks/README.md`.

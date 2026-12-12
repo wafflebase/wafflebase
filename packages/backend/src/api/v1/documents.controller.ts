@@ -55,16 +55,19 @@ export class ApiV1DocumentsController {
   @Get()
   async list(
     @Param('workspaceId') workspaceId: string,
-    @Query('include') include?: string | string[],
+    @Query('include') include?: unknown,
   ) {
     // Recency first, like the web list: the editors lookup only covers the
     // first MAX_SUMMARY_KEYS documents, so the likeliest-edited must lead.
     const docs = await this.documentService.documents({
       where: { workspaceId },
-      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
     });
+    // Express's extended query parser can hand over an object or nested
+    // array (`?include[x]=y`); anything that is not a string is ignored.
     const wantsEditors = [include ?? []]
       .flat()
+      .filter((value): value is string => typeof value === 'string')
       .flatMap((value) => value.split(','))
       .some((part) => part.trim() === 'editors');
     if (!wantsEditors || docs.length === 0) return docs;

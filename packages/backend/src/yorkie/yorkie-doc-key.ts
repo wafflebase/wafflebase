@@ -40,14 +40,24 @@ export const YORKIE_DOC_KEY_PREFIXES = {
  * attach nothing, so Yorkie never holds a document — or a presence — for
  * them, and asking for one is wasted admin work.
  */
-const YORKIE_ATTACHED_PREFIXES: ReadonlyArray<string> = [
-  YORKIE_DOC_KEY_PREFIXES.sheet,
-  YORKIE_DOC_KEY_PREFIXES.doc,
-  YORKIE_DOC_KEY_PREFIXES.slides,
-  YORKIE_DOC_KEY_PREFIXES.pdf,
-  YORKIE_DOC_KEY_PREFIXES.note,
-  YORKIE_DOC_KEY_PREFIXES.board,
-];
+const YORKIE_ATTACHED: Record<keyof typeof YORKIE_DOC_KEY_PREFIXES, boolean> = {
+  sheet: true,
+  doc: true,
+  slides: true,
+  pdf: true,
+  note: true,
+  board: true,
+  image: false,
+  file: false,
+};
+
+// Typed against the prefix table above, so a new document type fails to
+// compile until someone decides whether its editor attaches.
+const YORKIE_ATTACHED_PREFIXES: ReadonlyArray<string> = (
+  Object.keys(YORKIE_ATTACHED) as Array<keyof typeof YORKIE_DOC_KEY_PREFIXES>
+)
+  .filter((type) => YORKIE_ATTACHED[type])
+  .map((type) => YORKIE_DOC_KEY_PREFIXES[type]);
 
 /** Whether a client ever attaches the Yorkie document named by `key`. */
 export function isAttachedYorkieDocKey(key: string): boolean {

@@ -63,7 +63,7 @@ A document row looks like this:
 
 Returns every document in the workspace, in all folders, most recently updated first, as an array of document rows. Trashed documents are left out.
 
-To see who is editing each document, add `?include=editors`. A document someone has open in an editor then also carries an `editors` array of `{ username, photo?, email? }`. Leave it off unless you need it: it makes the request slower, especially in a large workspace. Only the 50 most recently updated documents are checked; the rest never carry `editors`.
+To see who is editing each document, add `?include=editors`. A document someone has open in an editor then also carries an `editors` array of `{ username, photo?, email? }`. Leave it off unless you need it: it makes the request slower, especially in a large workspace. Only the first 50 documents that can have editors are checked, most recently updated first; image and file documents never have editors and do not count toward the 50. Documents past that never carry `editors`.
 
 ```bash
 curl -s -H "Authorization: Bearer $WFB_KEY" "$WFB_API/workspaces/$WS/documents"

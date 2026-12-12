@@ -130,6 +130,25 @@ describe('YorkieAdminService.getSummaries request bound', () => {
     expect(request).toHaveBeenCalledWith(keys.slice(0, MAX_SUMMARY_KEYS));
   });
 
+  it('still maps the Yorkie response for the keys it sent', async () => {
+    const { service, request } = makeService();
+    request.mockResolvedValueOnce({
+      documents: [
+        {
+          key: 'sheet-b',
+          presences: { c1: { data: { username: '"alice"' } } },
+          updatedAt: '2026-12-12T00:00:00Z',
+        },
+      ],
+    });
+    const summaries = await service.getSummaries(['image-a', 'sheet-b']);
+    expect(summaries.get('sheet-b')).toEqual({
+      editors: [{ username: 'alice', photo: undefined, email: undefined }],
+      updatedAt: '2026-12-12T00:00:00.000Z',
+    });
+    expect(summaries.has('image-a')).toBe(false);
+  });
+
   it('makes no request when nothing attachable is left', async () => {
     const { service, request } = makeService();
     const result = await service.getEditors(['image-a', 'file-b']);

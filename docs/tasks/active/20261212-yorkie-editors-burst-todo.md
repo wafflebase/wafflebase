@@ -47,3 +47,13 @@ independent reviewer read the combined diff.
   touched files equal `main`'s; `pnpm verify:fast` passed.
 - Not done here (Yorkie side, tracked in the incident): bound
   `GetDocumentSummaries` concurrency, avoid full rebuild for presence only.
+- PR round 1 (#1275 panel + CodeRabbit):
+  - Removed a stray `docs/tasks/README.md` row that `pnpm tasks:index`
+    generated from untracked local task files (dead links, failed
+    `verify:doc-links`).
+  - CI: a backend-only change is `heavy` but filters the sheets/docs/cli
+    lanes, so "Collect coverage (sheets)" ran without `@wafflebase/core`
+    built. Added a dependency build step before the coverage steps.
+  - `include` ignores non-string values; v1 order gains an `id` tiebreaker;
+    `isAttachedYorkieDocKey` is now typed against the prefix table; docs
+    state the cap precisely; stronger HTTP and response-mapping tests.
