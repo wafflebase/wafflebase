@@ -18,3 +18,8 @@
 - Detector vs design system: the detector's 11px floor flags avatar
   initials, but DESIGN.md allows `text-2xs` for them. The design system
   wins; keep every 24px avatar on one size rather than bump one.
+- Self-review round 1 blocked on 4: a stale "page not in URL" line in this
+  todo (fixed), breadcrumb Home turning into text while the current folder
+  is unresolved (fixed: current is matched by id, not position), and no
+  tests for the folder dialogs' form submit or the rewritten breadcrumb
+  (added both).

@@ -34,7 +34,11 @@ export function FolderBreadcrumb({
     <nav aria-label="Folder breadcrumb">
       <ol className="flex min-w-0 items-center gap-1 text-sm text-muted-foreground">
         {trail.map((f, i) => {
-          const current = i === trail.length - 1;
+          // By id, not position: while the current folder can't be resolved
+          // (folders still loading, or deleted under the URL) the trail is
+          // Home alone, and Home must stay a way back rather than read as
+          // where you are.
+          const current = f.id === folderId;
           return (
             <li
               key={f.id ?? "root"}

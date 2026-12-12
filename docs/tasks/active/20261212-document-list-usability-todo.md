@@ -64,8 +64,8 @@ Agents share this checkout (no worktrees) and each owns disjoint regions of
 
 - Paging: 50 rows, owned state, no auto-reset on the poll; reset on
   folder/search/filter/sort; clamped when the list shrinks. Pager reads
-  "1–50 of 62". Page index is not in the URL yet (Back from a document
-  still lands on page 1) — left for a follow-up.
+  "1–50 of 62". Phase 2 then put the page index in the URL (`page`), so
+  Back from a document and reload return to the same page.
 - Select all is page-scoped; "Select all N" appears once the page is full.
   Selections of rows that vanished are pruned against every selectable item
   (not the type-filtered rows, which hide without deselecting).
@@ -76,6 +76,6 @@ Agents share this checkout (no worktrees) and each owns disjoint regions of
   `impeccable detect` clean, screenshots at 393×659 (meta line, sticky
   selection bar, one-line breadcrumb, search table 359px in 359px — was 625)
   and 1440×900 light/dark (select-all link, pager).
-- Not in scope, from the same review: row hierarchy (muted tabular dates,
-  owner names, distinct live-editing avatars), empty-state header and
-  duplicate New, folder deletion vs Trash, a list keyboard model.
+- Phase 2 (four parallel implementers) landed the rest of the review: URL
+  paging, row hierarchy, empty-state cleanup and a keyboard model. Still out
+  of scope: folder deletion vs Trash (a backend and product decision).
