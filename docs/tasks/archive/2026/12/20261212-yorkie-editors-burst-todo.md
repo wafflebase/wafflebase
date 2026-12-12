@@ -57,3 +57,7 @@ independent reviewer read the combined diff.
   - `include` ignores non-string values; v1 order gains an `id` tiebreaker;
     `isAttachedYorkieDocKey` is now typed against the prefix table; docs
     state the cap precisely; stronger HTTP and response-mapping tests.
+- PR round 2: panel 0 blocking; CI green (25 pass). Tightened the one
+  vacuous assertion it flagged. Remaining suggestions are recorded on the PR
+  as non-blocking (web-list tiebreaker, share-link `@Query('token')`
+  hardening — pre-existing, out of scope).

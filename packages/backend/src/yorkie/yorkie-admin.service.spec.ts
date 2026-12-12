@@ -142,11 +142,12 @@ describe('YorkieAdminService.getSummaries request bound', () => {
       ],
     });
     const summaries = await service.getSummaries(['image-a', 'sheet-b']);
+    expect(request).toHaveBeenCalledWith(['sheet-b']);
     expect(summaries.get('sheet-b')).toEqual({
       editors: [{ username: 'alice', photo: undefined, email: undefined }],
       updatedAt: '2026-12-12T00:00:00.000Z',
     });
-    expect(summaries.has('image-a')).toBe(false);
+    expect(summaries.size).toBe(1);
   });
 
   it('makes no request when nothing attachable is left', async () => {
