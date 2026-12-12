@@ -9,11 +9,14 @@ import { formatFullDateTime, formatListDate } from "./document-list-utils";
  *
  * Its own module so the Trash page can use it without pulling the whole
  * documents list (and its upload queue) into its route chunk.
+ *
+ * Regular weight and muted so the title stays the heaviest thing in a row,
+ * with tabular figures so dates stacked in a column line up digit for digit.
  */
 export function DateCell({ value }: { value: string | undefined }) {
   const format = useDateFormat();
   return (
-    <div className="text-right font-medium" title={formatFullDateTime(value)}>
+    <div className="text-right text-muted-foreground tabular-nums" title={formatFullDateTime(value)}>
       {formatListDate(value, format)}
     </div>
   );

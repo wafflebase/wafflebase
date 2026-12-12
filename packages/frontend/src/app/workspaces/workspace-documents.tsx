@@ -14,6 +14,7 @@ import { DocumentList } from "@/app/documents/document-list";
 import {
   openFolder,
   readSearchParams,
+  setPage,
   setQuery,
   setScope,
   type ParamsEdit,
@@ -31,6 +32,7 @@ export default function WorkspaceDocuments() {
     folderId,
     query: searchQuery,
     scope: searchScope,
+    pageIndex,
   } = readSearchParams(searchParams);
   // The edits are pure: `replace` is read off this render's params, the
   // new params are built from the latest ones.
@@ -52,7 +54,9 @@ export default function WorkspaceDocuments() {
     if (resolvedId) writeLastSection(resolvedId, "documents");
   }, [resolvedId]);
 
-  const { data: folders = [] } = useQuery<Array<Folder>>({
+  const { data: folders = [], isLoading: foldersLoading } = useQuery<
+    Array<Folder>
+  >({
     queryKey: ["workspaces", workspaceId, "folders"],
     queryFn: () => fetchFolders(workspaceId!),
     enabled: !!workspaceId,
@@ -74,9 +78,16 @@ export default function WorkspaceDocuments() {
     refetchIntervalInBackground: false,
   });
 
-  if (isLoading) {
+  // Folders too: they are rows, and a list drawn before they arrive would
+  // count too few pages and clamp a restored `?page=` back to page 1.
+  if (isLoading || foldersLoading) {
     return (
-      <div className="p-4 lg:p-6 space-y-4">
+      <div
+        className="p-4 lg:p-6 space-y-4"
+        role="status"
+        aria-busy="true"
+        aria-label="Loading documents"
+      >
         <div className="flex items-center justify-between">
           <Skeleton className="h-9 w-64" />
           <Skeleton className="h-9 w-36" />
@@ -126,6 +137,10 @@ export default function WorkspaceDocuments() {
           onScopeChange: (scope) =>
             applyParams((params) => setScope(params, scope)),
         }}
+        pageIndex={pageIndex}
+        onPageIndexChange={(index) =>
+          applyParams((params) => setPage(params, index))
+        }
       />
     </div>
   );

@@ -84,6 +84,23 @@ If your selection includes documents as well as a folder, the bar above the list
 - **Filter**: click **Type** and check the document types you want. Click **Clear filters** to show everything again.
 - **Sort**: click a column heading.
 
+## Use the keyboard
+
+Press `Tab` to reach a row's title, then use these keys in the list:
+
+| To do this | Press |
+|---|---|
+| Move to the next or previous row | `↓`, `↑` |
+| Move to the first or last row on the page | `Home`, `End` |
+| Select or deselect the row | `Space` |
+| Add the next or previous row to the selection | `Shift+↓`, `Shift+↑` |
+| Open the document or folder | `Enter` |
+| Rename the row | `F2` |
+| Move the row, or the selection it's in, to the Trash | `Delete` or `Backspace` |
+| Go to the search box | `/` |
+
+`Delete` follows the same rules as the **⋯** menu: documents go to the Trash with an **Undo**, and a folder asks you to confirm first.
+
 ## Known limitations
 
 - Only documents you created, or any document if you own the workspace, can be dragged. To move a folder, use **Move to...**.

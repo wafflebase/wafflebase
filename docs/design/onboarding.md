@@ -224,8 +224,14 @@ Placement in `document-list.tsx`:
   table when the root list is unfiltered and **every** row is a sample — the
   state a brand-new user actually sees, since §2 means their list is not
   empty.
-- The empty-state New menu gains "New from template" (workspace lists only),
-  the same item the toolbar has.
+- Beneath the `empty` panel sits only a ghost "Upload files…" button, the
+  import its copy promises. The panel already covers creating, so a second
+  New menu there would only repeat the toolbar's; the view keeps one New.
+- An empty folder has no panel, so its outline New menu stays as its way
+  to start something in place. That menu gains "New from template"
+  (workspace lists only), the same item the toolbar has.
+- An empty list renders no table header: sort buttons and "Select all"
+  over no rows would be controls that do nothing.
 
 ### 4. Use-case prompt and checklist
 

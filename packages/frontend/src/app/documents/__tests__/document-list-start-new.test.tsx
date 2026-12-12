@@ -51,7 +51,7 @@ const startNew = () =>
   screen.queryByRole("region", { name: "Start a new document" });
 
 async function openEmptyStateNewMenu() {
-  // The toolbar's New is the first; the empty state's outline New follows.
+  // The toolbar's New is the first; an empty folder's outline New follows.
   const triggers = screen.getAllByRole("button", { name: "New" });
   fireEvent.pointerDown(triggers[triggers.length - 1], {
     button: 0,
@@ -89,19 +89,36 @@ describe("DocumentList start-new panel", () => {
     expect(menu.textContent).toContain("Upload files");
   });
 
-  it("keeps Import reachable beneath the root's panel", async () => {
+  it("keeps Import reachable beneath the root's panel, with one New", () => {
     renderList({ data: [], workspaceId: "ws-1" });
-    const menu = await openEmptyStateNewMenu();
-    expect(menu.textContent).toContain("New from template");
-    expect(menu.textContent).toContain("Upload files");
+    // The panel covers creating; a second New would repeat the toolbar's.
+    expect(screen.getAllByRole("button", { name: "New" })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Upload files…" })).toBeTruthy();
   });
 
   it("drops New from template on the workspace-less list", async () => {
+    renderList({ data: [], folderId: "f-1" });
+    const menu = await openEmptyStateNewMenu();
+    expect(menu.textContent).not.toContain("New from template");
+  });
+
+  it("drops the featured templates on the workspace-less list", () => {
     renderList({ data: [] });
     expect(startNew()).toBeTruthy();
     expect(screen.queryByText("Featured templates")).toBeNull();
-    const menu = await openEmptyStateNewMenu();
-    expect(menu.textContent).not.toContain("New from template");
+  });
+
+  it("hides the header row over an empty list", () => {
+    const { unmount } = renderList({ data: [], workspaceId: "ws-1" });
+    // Sort buttons and Select all over no rows would do nothing.
+    expect(screen.queryAllByRole("columnheader")).toHaveLength(0);
+    expect(
+      screen.queryByRole("checkbox", { name: "Select all on this page" }),
+    ).toBeNull();
+    unmount();
+
+    renderList({ data: [doc(1, "Budget")], workspaceId: "ws-1" });
+    expect(screen.getAllByRole("columnheader").length).toBeGreaterThan(0);
   });
 
   it("shows the compact panel above a list holding only samples", () => {
