@@ -47,6 +47,19 @@ hierarchy, folder-trash semantics and a list keyboard model are out of scope.
       is a bot account and the backend rejects bot sessions)
 - [x] `impeccable detect --changed`
 
+## Phase 2 — the deferred findings, four parallel implementers
+
+Agents share this checkout (no worktrees) and each owns disjoint regions of
+`document-list.tsx`; none commits. Integrated and committed here.
+
+- [x] Page index in the URL (`page` param; Back and reload keep the page)
+- [x] Row hierarchy: muted tabular dates, owner name at wide sizes, distinct
+      live-editing avatars, avatar initials at the 11px floor
+- [x] Empty states: no header over no rows, one New per view, neutral
+      non-pill filter badge
+- [x] Keyboard model: arrows/Home/End, Shift+arrows, Space, Delete, F2, `/`
+- [ ] `/self-review` rounds + Impeccable UI check, then one PR
+
 ## Review
 
 - Paging: 50 rows, owned state, no auto-reset on the poll; reset on

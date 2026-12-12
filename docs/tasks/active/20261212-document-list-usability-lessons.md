@@ -10,3 +10,11 @@
 - A truncating flex child with a `min-w-11` touch floor overflows its
   shrunk parent instead of truncating ("Home" drew over the next crumb).
   Keep touch floors on height, or stop the parent shrinking below them.
+- Phase 2 ran four implementers in one checkout on disjoint regions of
+  `document-list.tsx` with no commits. It worked: Edit's re-read-on-change
+  kept hunks apart. The cost was transient test noise (a half-renamed
+  `setPagination`, a mid-edit parse error) that agents had to recognise as
+  someone else's. Say so in the brief, as this one did.
+- Detector vs design system: the detector's 11px floor flags avatar
+  initials, but DESIGN.md allows `text-2xs` for them. The design system
+  wins; keep every 24px avatar on one size rather than bump one.

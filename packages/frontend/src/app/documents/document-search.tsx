@@ -72,6 +72,8 @@ export function DocumentSearchBox({
         type="search"
         placeholder={placeholder}
         aria-label="Search documents by title"
+        // The list's `/` shortcut (use-list-keyboard.ts) focuses this box.
+        aria-keyshortcuts="/"
         // The search endpoint takes at most 200 characters.
         maxLength={200}
         value={draft}

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { StrictMode } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -173,6 +174,32 @@ describe("DocumentList", () => {
     // The 5 s poll hands over a new array of the same documents.
     rerender(listTree({ data: manyDocs(51) }));
     expect(screen.getByText("51–51 of 51")).toBeTruthy();
+  });
+
+  it("shows the caller's page and hands page changes back to it", () => {
+    const onPageIndexChange = vi.fn();
+    const props = { data: manyDocs(51), onPageIndexChange };
+    // StrictMode replays mount effects; neither run may reset the URL's page.
+    const { rerender } = render(
+      <StrictMode>{listTree({ ...props, pageIndex: 1 })}</StrictMode>,
+    );
+    expect(screen.getByText("51–51 of 51")).toBeTruthy();
+    expect(onPageIndexChange).not.toHaveBeenCalled();
+
+    // The pager asks; the page moves only when the caller says so.
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    expect(onPageIndexChange).toHaveBeenLastCalledWith(0);
+    expect(screen.getByText("51–51 of 51")).toBeTruthy();
+
+    // A re-sort still starts again on page 1, through the caller.
+    onPageIndexChange.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: /^Title/ }));
+    expect(onPageIndexChange).toHaveBeenCalledWith(0);
+
+    // A page past the end (a stale URL) lands on the last one.
+    onPageIndexChange.mockClear();
+    rerender(<StrictMode>{listTree({ ...props, pageIndex: 7 })}</StrictMode>);
+    expect(onPageIndexChange).toHaveBeenCalledWith(1);
   });
 
   it("selects the page with Select all, and every match only on request", () => {
@@ -365,12 +392,10 @@ describe("DocumentList", () => {
     expect(onNavigateFolder).toHaveBeenCalledWith("f-1");
   });
 
-  it("keeps the column layout when a filter empties the body", () => {
+  it("sizes header and body cells alike, and drops the header when empty", () => {
     renderList({ data: [doc(1, "Budget")] });
-    // The widths and breakpoints live on the header cells, not only on the
-    // body cells, so a body with no rows lays the columns out the same way.
-    // Each body cell's width/breakpoint tokens must therefore be on its
-    // column's header too.
+    // The widths and breakpoints live on the header cells as well as the
+    // body cells, so the two agree on every column whatever rows show.
     const sizing = (el: Element) =>
       el.className
         .split(/\s+/)
@@ -380,13 +405,20 @@ describe("DocumentList", () => {
     );
     const bodySizing = bodyCells.map(sizing);
     expect(bodySizing.every((tokens) => tokens.length > 0)).toBe(true);
+    const headerSizing = screen.getAllByRole("columnheader").map(sizing);
+    expect(headerSizing).toEqual(bodySizing);
 
+    // A filter that empties the body leaves no sort or Select all controls
+    // over nothing; the empty state's one cell spans every column.
     fireEvent.change(screen.getByLabelText("Search documents by title"), {
       target: { value: "zzzz" },
     });
     expect(screen.queryByRole("link", { name: "Budget" })).toBeNull();
-    const headerSizing = screen.getAllByRole("columnheader").map(sizing);
-    expect(headerSizing).toEqual(bodySizing);
+    expect(screen.queryAllByRole("columnheader")).toHaveLength(0);
+    const emptyCell = screen
+      .getByText("No documents match your filters")
+      .closest("td")!;
+    expect(emptyCell.colSpan).toBe(bodyCells.length);
   });
 
   it("hides columns by the table's width, keeping the row menu column", () => {

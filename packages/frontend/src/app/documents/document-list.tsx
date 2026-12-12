@@ -50,6 +50,7 @@ import {
 } from "lucide-react";
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -102,6 +103,7 @@ import {
 import { DateCell } from "./date-cell";
 import { useDateFormat } from "@/lib/date-format-preference";
 import { ROW_FOCUS_ATTR, useFocusRecovery } from "./use-focus-recovery";
+import { useListKeyboard } from "./use-list-keyboard";
 import { DiscussionChip } from "./discussion-chip";
 import { DocumentPresenceAvatars } from "./document-presence-avatars";
 import { FolderBreadcrumb } from "./folder-breadcrumb";
@@ -210,12 +212,13 @@ const FOLDER_KEY_PREFIX = "folder:";
  * Per-column width and breakpoint classes, applied to the header cell and to
  * every body cell alike.
  *
- * Applying them to the header too is what keeps the layout still when a
- * filter empties the body: the column widths no longer depend on which rows
- * happen to be rendered. The breakpoints are container queries on the table's
+ * Header and body cells carry the same tokens, so the columns agree
+ * whichever rows render (an empty body drops the header altogether). The
+ * breakpoints are container queries on the table's
  * own box, not the viewport, because the open sidebar takes 256px of a
  * 640–900px tablet viewport (an unfolded iPhone Duo is 669pt): Modified needs
- * a 28rem table, Owner 36rem and Created 48rem, so on a phone the checkbox,
+ * a 28rem table, Owner 36rem and Created 48rem (Owner widens to show the
+ * name beside the avatar at 56rem), so on a phone the checkbox,
  * the title and the row menu are all that compete for 356px. The title takes
  * whatever is left and truncates inside it (`max-w-0` is what lets a
  * `table-layout: auto` cell shrink below its content).
@@ -223,7 +226,7 @@ const FOLDER_KEY_PREFIX = "folder:";
 const COLUMN_CLASS: Record<string, string> = {
   select: "w-10",
   title: "w-full max-w-0 @3xl:min-w-64",
-  owner: "hidden w-20 @xl:table-cell",
+  owner: "hidden w-20 @xl:table-cell @4xl:w-40",
   updatedAt: "hidden w-32 @md:table-cell",
   createdAt: "hidden w-32 @3xl:table-cell",
   actions: "w-12",
@@ -334,10 +337,15 @@ function dateColumn(
 }
 
 /**
- * The outline "New" menu inside the list's empty states. Outline, not
- * primary: the toolbar's "New" is the view's one primary action (DESIGN.md,
- * One Accent Rule). It offers "New from template" like the toolbar does
- * (workspace lists only: a template use needs a destination workspace).
+ * The outline "New" menu inside an empty folder. Outline, not primary: the
+ * toolbar's "New" is the view's one primary action (DESIGN.md, One Accent
+ * Rule). It offers "New from template" like the toolbar does (workspace lists
+ * only: a template use needs a destination workspace).
+ *
+ * The folder keeps it while the root does not: the folder's empty state is a
+ * bare message, so this menu is its only way to start something in place,
+ * where the root's "Start a new…" panel already lays out every blank type
+ * and the templates — a second New there only repeated the toolbar.
  */
 function EmptyStateNewMenu({
   workspaceId,
@@ -379,6 +387,32 @@ function EmptyStateNewMenu({
         />
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/**
+ * The root empty state's way to bring files in. The "Start a new…" panel above
+ * it covers creating, so all that is left to offer is the import its copy
+ * promises — a quiet ghost button rather than a second "New" under the
+ * toolbar's. Same picker as the menus' "Upload files…" (any file: the upload
+ * queue picks the type from the extension); Miro stays in the toolbar's New.
+ */
+function EmptyStateImportButton({
+  onImport,
+}: {
+  onImport: (accept: string) => void;
+}) {
+  return (
+    // Pulled left by its own padding so the icon lines up with the panel.
+    <Button
+      size="sm"
+      variant="ghost"
+      className="-ml-2.5"
+      onClick={() => onImport("")}
+    >
+      <FileUp className="mr-1 h-4 w-4 text-muted-foreground" />
+      Upload files…
+    </Button>
   );
 }
 
@@ -464,6 +498,8 @@ export function DocumentList({
   folderId = null,
   onNavigateFolder,
   search: searchState,
+  pageIndex: controlledPageIndex,
+  onPageIndexChange,
 }: {
   data: Document[];
   workspaceId?: string;
@@ -476,6 +512,13 @@ export function DocumentList({
    * `/documents` list), it filters the loaded rows by title.
    */
   search?: DocumentSearchState;
+  /**
+   * The page shown (0-based), held by the caller so it can live in the URL
+   * and survive Back and reload. Absent (the `/documents` list), the list
+   * keeps its own.
+   */
+  pageIndex?: number;
+  onPageIndexChange?: (pageIndex: number) => void;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -962,10 +1005,19 @@ export function DocumentList({
     kind: false,
   });
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
-  const [pagination, setPagination] = useState<PaginationState>({
-    pageIndex: 0,
-    pageSize: PAGE_SIZE,
-  });
+  // The page is the caller's when it passes one (the URL's), else our own.
+  const [ownPageIndex, setOwnPageIndex] = useState(0);
+  const pageIndex = controlledPageIndex ?? ownPageIndex;
+  const pagination = useMemo<PaginationState>(
+    () => ({ pageIndex, pageSize: PAGE_SIZE }),
+    [pageIndex],
+  );
+  const setPageIndex = useCallback(
+    (next: number) => {
+      if (next !== pageIndex) (onPageIndexChange ?? setOwnPageIndex)(next);
+    },
+    [pageIndex, onPageIndexChange],
+  );
 
   // Reset the multi-selection when navigating to a different folder/workspace
   // so a stale selection can't leave the bulk bar showing disabled actions.
@@ -978,10 +1030,37 @@ export function DocumentList({
   // Back to page 1 when what the pages slice changes. Not on a `data` change:
   // the 5 s presence poll replaces `data` constantly, and TanStack's own
   // auto-reset (turned off below) threw the person back to page 1 with it.
+  // Only on an actual change, never on mount (nor StrictMode's replay of
+  // it): the URL's page must survive Back and reload.
   const titleFilter = columnFilters.find((f) => f.id === "title")?.value;
+  const slice = useMemo(
+    () => ({
+      folderId,
+      workspaceId,
+      active: search.active,
+      query: search.shownQuery,
+      scopeFolderId: searchScopeFolderId,
+      typeFilters,
+      titleFilter,
+      userSorting,
+    }),
+    [folderId, workspaceId, search.active, search.shownQuery, searchScopeFolderId, typeFilters, titleFilter, userSorting],
+  );
+  const prevSlice = useRef(slice);
   useEffect(() => {
-    setPagination((p) => (p.pageIndex === 0 ? p : { ...p, pageIndex: 0 }));
-  }, [folderId, workspaceId, search.active, search.shownQuery, searchScopeFolderId, typeFilters, titleFilter, userSorting]);
+    const prev = prevSlice.current;
+    prevSlice.current = slice;
+    const changed = (Object.keys(slice) as Array<keyof typeof slice>).some(
+      (key) =>
+        // `shownQuery` is "" until a search's first answer arrives; that
+        // answer is the same search (coming Back to page 3 of it), not a
+        // new one. Entering search flips `active`, which resets anyway.
+        key === "query"
+          ? prev.query !== "" && prev.query !== slice.query
+          : !Object.is(prev[key], slice[key]),
+    );
+    if (changed) setPageIndex(0);
+  }, [slice, setPageIndex]);
 
   // Which folder row is currently under an in-flight document drag, for hover
   // highlighting.
@@ -1217,22 +1296,34 @@ export function DocumentList({
         if (!author) {
           return null;
         }
+        // The name joins the avatar only once the table is wide enough to
+        // spare it (see COLUMN_CLASS.owner); below that the avatar alone
+        // carries the owner, so the avatar keeps the accessible name and the
+        // visible name is hidden from assistive tech to avoid reading it twice.
         return (
           <Tooltip>
             <TooltipTrigger asChild>
-              <Avatar
-                className="h-6 w-6"
-                role="img"
-                aria-label={author.username}
-                title={author.username}
-              >
-                {author.photo && (
-                  <AvatarImage src={author.photo} alt={author.username} />
-                )}
-                <AvatarFallback className="text-2xs">
-                  {avatarInitials(author.username)}
-                </AvatarFallback>
-              </Avatar>
+              <div className="flex min-w-0 items-center gap-2">
+                <Avatar
+                  className="h-6 w-6 shrink-0"
+                  role="img"
+                  aria-label={author.username}
+                  title={author.username}
+                >
+                  {author.photo && (
+                    <AvatarImage src={author.photo} alt={author.username} />
+                  )}
+                  <AvatarFallback className="text-2xs">
+                    {avatarInitials(author.username)}
+                  </AvatarFallback>
+                </Avatar>
+                <span
+                  aria-hidden="true"
+                  className="hidden max-w-28 truncate text-muted-foreground @4xl:inline"
+                >
+                  {author.username}
+                </span>
+              </div>
             </TooltipTrigger>
             <TooltipContent>{author.username}</TooltipContent>
           </Tooltip>
@@ -1411,7 +1502,11 @@ export function DocumentList({
     getFilteredRowModel: getFilteredRowModel(),
     onColumnVisibilityChange: setColumnVisibility,
     onRowSelectionChange: setRowSelection,
-    onPaginationChange: setPagination,
+    onPaginationChange: (updater) =>
+      setPageIndex(
+        (typeof updater === "function" ? updater(pagination) : updater)
+          .pageIndex,
+      ),
     // Paging is reset by hand above; see there.
     autoResetPageIndex: false,
     state: {
@@ -1424,13 +1519,17 @@ export function DocumentList({
   });
 
   // A refetch or a bulk Trash can shrink the list under the current page;
-  // land on the last page that still exists rather than an empty one.
+  // land on the last page that still exists rather than an empty one. A
+  // search with no answer yet has no rows, which is not a shrink: coming
+  // Back to page 3 of results must wait for them.
   const pageCount = table.getPageCount();
+  const searchPending = search.active && search.pending;
   useEffect(() => {
-    if (pagination.pageIndex > 0 && pagination.pageIndex >= pageCount) {
-      setPagination((p) => ({ ...p, pageIndex: Math.max(0, pageCount - 1) }));
+    if (searchPending) return;
+    if (pageIndex > 0 && pageIndex >= pageCount) {
+      setPageIndex(Math.max(0, pageCount - 1));
     }
-  }, [pageCount, pagination.pageIndex]);
+  }, [pageCount, pageIndex, searchPending, setPageIndex]);
 
   // An empty table means two different things: nothing is here, or the
   // search / type filter hid everything that is. Only the first earns "New".
@@ -1577,6 +1676,67 @@ export function DocumentList({
     'input[type="search"]',
   );
 
+  // Arrow keys, Space, Delete and F2 on the rows, `/` for search. Each key
+  // reuses the path its mouse twin takes (checkbox, bulk bar, row menu), so
+  // documents still get the Undo toast and folders the confirm dialog.
+  const onListKeyDown = useListKeyboard(listRef, {
+    rowIds: table.getRowModel().rows.map((r) => r.id),
+    toggle: (id) => {
+      table.getRow(id).toggleSelected();
+      lastSelectedId.current = id;
+    },
+    extend: (ids) => {
+      setRowSelection((prev) => ({
+        ...prev,
+        ...Object.fromEntries(ids.map((k) => [k, true])),
+      }));
+      lastSelectedId.current = ids[ids.length - 1];
+    },
+    remove: (id) => {
+      if (trashDocumentsMutation.isPending) return;
+      // On a selected row the key means the selection, like the bulk bar.
+      if (rowSelection[id] && selectedCount > 0) {
+        if (!selectedCanManage) {
+          toast.error("You can only delete documents you own");
+          return;
+        }
+        requestDelete({
+          docIds: selectedDocIds,
+          folderIds: selectedFolderIds,
+          title:
+            selectedCount === 1
+              ? rowTitleForKey(selectedKeys[0])
+              : `${selectedCount} items`,
+        });
+        return;
+      }
+      const r = table.getRow(id).original;
+      if (r.kind === "folder") {
+        requestDelete({ docIds: [], folderIds: [r.item.id], title: r.item.name });
+        return;
+      }
+      // The row menu hides Move to Trash on documents you can't manage.
+      if (!r.item.canManage) {
+        toast.error("You can only delete documents you own");
+        return;
+      }
+      requestDelete({
+        docIds: [String(r.item.id)],
+        folderIds: [],
+        title: r.item.title,
+      });
+    },
+    // Ungated, like the row menu's Rename: any member may rename.
+    rename: (id) => {
+      const r = table.getRow(id).original;
+      if (r.kind === "folder") {
+        setRenamingFolder({ id: r.item.id, name: r.item.name });
+      } else {
+        setRenamingDoc({ id: String(r.item.id), title: r.item.title });
+      }
+    },
+  });
+
   // Every row the pages slice, and this page's window of it.
   const matchedCount = table.getPrePaginationRowModel().rows.length;
   const pageStart = pagination.pageIndex * pagination.pageSize;
@@ -1602,7 +1762,12 @@ export function DocumentList({
 
   return (
     <>
-      <div ref={listRef} className="w-full" onFocus={onListFocus}>
+      <div
+        ref={listRef}
+        className="w-full"
+        onFocus={onListFocus}
+        onKeyDown={onListKeyDown}
+      >
       <p role="status" className="sr-only">
         {liveStatus}
       </p>
@@ -1756,10 +1921,15 @@ export function DocumentList({
               {typeFilters.size > 0 && (
                 // Neutral, not `bg-primary`: the New button beside it is the
                 // view's one syrup control (DESIGN.md, One Accent Rule).
-                <span className="rounded-full border bg-background px-1.5 text-xs font-medium tabular-nums">
+                // The outline Badge keeps the 2.8px control radius; a pill is
+                // reserved for avatars in workspace screens (DESIGN.md).
+                <Badge
+                  variant="outline"
+                  className="bg-background px-1.5 tabular-nums"
+                >
                   {typeFilters.size}
                   <span className="sr-only"> filters active</span>
-                </span>
+                </Badge>
               )}
             </Button>
           </DropdownMenuTrigger>
@@ -1877,6 +2047,13 @@ export function DocumentList({
         aria-busy={search.active && search.refreshing}
       >
         <Table>
+          {/*
+            No header over an empty body: sort buttons and a "Select all on
+            this page" box with nothing under them are controls that do
+            nothing. The empty state's one cell spans every column, so the
+            column widths have nothing to hold still while it shows.
+          */}
+          {table.getRowModel().rows.length > 0 && (
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
@@ -1908,6 +2085,7 @@ export function DocumentList({
               </TableRow>
             ))}
           </TableHeader>
+          )}
           <TableBody>
             {table.getRowModel().rows?.length ? (
               table.getRowModel().rows.map((row) => {
@@ -1993,7 +2171,12 @@ export function DocumentList({
               })
             ) : (
               <TableRow>
-                <TableCell colSpan={columns.length} className="h-48">
+                {/* Visible columns, not `columns.length`: the sort-only
+                    `kind` column never renders a cell. */}
+                <TableCell
+                  colSpan={table.getVisibleLeafColumns().length}
+                  className="h-48"
+                >
                   {search.active && search.pending ? (
                     <p className="text-center text-sm text-muted-foreground">
                       Searching…
@@ -2071,8 +2254,9 @@ export function DocumentList({
                     />
                   ) : (
                     // The root's empty state is the first-run "Start a new…"
-                    // panel (docs/design/onboarding.md section 3). The outline
-                    // New menu stays beneath it so Import is one click away.
+                    // panel (docs/design/onboarding.md section 3). It covers
+                    // creating, so beneath it is only the import its copy
+                    // promises, not a second New under the toolbar's.
                     <>
                       <StartNewPanel
                         variant="empty"
@@ -2083,13 +2267,7 @@ export function DocumentList({
                         onBrowseTemplates={() => setTemplatePickerOpen(true)}
                       />
                       <div className="px-2 pb-4">
-                        <EmptyStateNewMenu
-                          workspaceId={workspaceId}
-                          onCreate={(payload) => createDocumentMutation.mutate(payload)}
-                          onNewFromTemplate={() => setTemplatePickerOpen(true)}
-                          onImport={handleImportPick}
-                          onImportMiro={() => setMiroImportOpen(true)}
-                        />
+                        <EmptyStateImportButton onImport={handleImportPick} />
                       </div>
                     </>
                   )}

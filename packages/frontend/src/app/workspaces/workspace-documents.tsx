@@ -14,6 +14,7 @@ import { DocumentList } from "@/app/documents/document-list";
 import {
   openFolder,
   readSearchParams,
+  setPage,
   setQuery,
   setScope,
   type ParamsEdit,
@@ -31,6 +32,7 @@ export default function WorkspaceDocuments() {
     folderId,
     query: searchQuery,
     scope: searchScope,
+    pageIndex,
   } = readSearchParams(searchParams);
   // The edits are pure: `replace` is read off this render's params, the
   // new params are built from the latest ones.
@@ -131,6 +133,10 @@ export default function WorkspaceDocuments() {
           onScopeChange: (scope) =>
             applyParams((params) => setScope(params, scope)),
         }}
+        pageIndex={pageIndex}
+        onPageIndexChange={(index) =>
+          applyParams((params) => setPage(params, index))
+        }
       />
     </div>
   );
