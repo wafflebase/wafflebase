@@ -6,13 +6,14 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 733
+Total archived tasks: 734
 
-## 2026/12 (33 tasks)
+## 2026/12 (34 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
 | document list usability (2026-12-12) | [20261212-document-list-usability-todo.md](./2026/12/20261212-document-list-usability-todo.md) | [20261212-document-list-usability-lessons.md](./2026/12/20261212-document-list-usability-lessons.md) |
+| release v0.6.24 (2026-12-12) | [20261212-release-v0.6.24-todo.md](./2026/12/20261212-release-v0.6.24-todo.md) | [20261212-release-v0.6.24-lessons.md](./2026/12/20261212-release-v0.6.24-lessons.md) |
 | yorkie editors burst (2026-12-12) | [20261212-yorkie-editors-burst-todo.md](./2026/12/20261212-yorkie-editors-burst-todo.md) | [20261212-yorkie-editors-burst-lessons.md](./2026/12/20261212-yorkie-editors-burst-lessons.md) |
 | document zoom (2026-12-11) | [20261211-document-zoom-todo.md](./2026/12/20261211-document-zoom-todo.md) | [20261211-document-zoom-lessons.md](./2026/12/20261211-document-zoom-lessons.md) |
 | download progress (2026-12-11) | [20261211-download-progress-todo.md](./2026/12/20261211-download-progress-todo.md) | [20261211-download-progress-lessons.md](./2026/12/20261211-download-progress-lessons.md) |
