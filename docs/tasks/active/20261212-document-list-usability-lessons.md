@@ -23,3 +23,6 @@
   is unresolved (fixed: current is matched by id, not position), and no
   tests for the folder dialogs' form submit or the rewritten breadcrumb
   (added both).
+- Round 2 blocked on 1: no test for the two guards that keep the URL page
+  through a restored search (pending clamp skip, empty-shownQuery reset
+  exception). Added one; mutation-checked that removing either guard fails it.

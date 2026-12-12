@@ -427,3 +427,72 @@ describe("DocumentSearchBox", () => {
   });
 });
 
+
+describe("DocumentList search paging", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.mocked(searchWorkspaceDocuments).mockReset();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /**
+   * Coming Back to `?q=doc&page=2`: the query and page arrive from the URL
+   * at mount, and the results only once the search answers. Until then the
+   * list has no rows and `shownQuery` is "" — neither may reset the page.
+   */
+  it("keeps the URL's page while a restored search is still answering", async () => {
+    let answer!: (r: { documents: Document[]; hasMore: boolean }) => void;
+    vi.mocked(searchWorkspaceDocuments).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const onPageIndexChange = vi.fn();
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    client.setQueryData(["me"], { id: 1 });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <TooltipProvider>
+            <DocumentList
+              data={[]}
+              workspaceId="ws-1"
+              folders={FOLDERS}
+              onNavigateFolder={() => {}}
+              pageIndex={1}
+              onPageIndexChange={onPageIndexChange}
+              search={{
+                query: "doc",
+                onQueryChange: () => {},
+                scope: "all",
+                onScopeChange: () => {},
+              }}
+            />
+          </TooltipProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    expect(searchWorkspaceDocuments).toHaveBeenCalled();
+    // Pending: no rows, no shown query — and no reset or clamp yet.
+    expect(onPageIndexChange).not.toHaveBeenCalled();
+
+    await act(async () => {
+      answer({
+        documents: Array.from({ length: 60 }, (_, i) =>
+          doc(`d${i}`, `doc ${i}`, null),
+        ),
+        hasMore: false,
+      });
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(onPageIndexChange).not.toHaveBeenCalled();
+    expect(screen.getByText("51–60 of 60")).toBeTruthy();
+  });
+});
