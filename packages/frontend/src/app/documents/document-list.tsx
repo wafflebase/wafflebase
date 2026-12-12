@@ -1047,20 +1047,12 @@ export function DocumentList({
     [folderId, workspaceId, search.active, search.shownQuery, searchScopeFolderId, typeFilters, titleFilter, userSorting],
   );
   const prevSlice = useRef(slice);
-  useEffect(() => {
-    const prev = prevSlice.current;
-    prevSlice.current = slice;
-    const changed = (Object.keys(slice) as Array<keyof typeof slice>).some(
-      (key) =>
-        // `shownQuery` is "" until a search's first answer arrives; that
-        // answer is the same search (coming Back to page 3 of it), not a
-        // new one. Entering search flips `active`, which resets anyway.
-        key === "query"
-          ? prev.query !== "" && prev.query !== slice.query
-          : !Object.is(prev[key], slice[key]),
-    );
-    if (changed) setPageIndex(0);
-  }, [slice, setPageIndex]);
+  // With the page in the URL, a folder, query or scope change is the URL's
+  // to reset: `openFolder`/`setQuery`/`setScope` drop `page` themselves, and
+  // Back to `?folder=a&page=3` restores both at once — a reset here would
+  // wipe the page Back just brought back. Only what the URL doesn't hold
+  // (type filter, title filter, sort) resets the page from in here.
+  const urlOwnsSlice = controlledPageIndex !== undefined;
 
   // Which folder row is currently under an in-flight document drag, for hover
   // highlighting.
@@ -1522,14 +1514,44 @@ export function DocumentList({
   // land on the last page that still exists rather than an empty one. A
   // search with no answer yet has no rows, which is not a shrink: coming
   // Back to page 3 of results must wait for them.
+  //
+  // One effect with the reset above, not two: both would read the same stale
+  // page in one commit, and a clamp to "the last page" landing after a reset
+  // to page 1 would win.
   const pageCount = table.getPageCount();
   const searchPending = search.active && search.pending;
   useEffect(() => {
+    const prev = prevSlice.current;
+    prevSlice.current = slice;
+    const changed = (Object.keys(slice) as Array<keyof typeof slice>).some(
+      (key) => {
+        if (
+          urlOwnsSlice &&
+          (key === "folderId" ||
+            key === "workspaceId" ||
+            key === "active" ||
+            key === "query" ||
+            key === "scopeFolderId")
+        ) {
+          return false;
+        }
+        // `shownQuery` is "" until a search's first answer arrives; that
+        // answer is the same search (coming Back to page 3 of it), not a
+        // new one. Entering search flips `active`, which resets anyway.
+        return key === "query"
+          ? prev.query !== "" && prev.query !== slice.query
+          : !Object.is(prev[key], slice[key]);
+      },
+    );
+    if (changed) {
+      setPageIndex(0);
+      return;
+    }
     if (searchPending) return;
     if (pageIndex > 0 && pageIndex >= pageCount) {
       setPageIndex(Math.max(0, pageCount - 1));
     }
-  }, [pageCount, pageIndex, searchPending, setPageIndex]);
+  }, [slice, urlOwnsSlice, pageCount, pageIndex, searchPending, setPageIndex]);
 
   // An empty table means two different things: nothing is here, or the
   // search / type filter hid everything that is. Only the first earns "New".
@@ -1672,7 +1694,11 @@ export function DocumentList({
     void downloadDocuments(downloadableSelected.map(toDownload));
   };
 
-  const { containerRef: listRef, onFocus: onListFocus } = useFocusRecovery(
+  const {
+    containerRef: listRef,
+    onFocus: onListFocus,
+    onBlur: onListBlur,
+  } = useFocusRecovery(
     'input[type="search"]',
   );
 
@@ -1726,6 +1752,12 @@ export function DocumentList({
         title: r.item.title,
       });
     },
+    // The search box is swapped out while selecting; `/` leaves selection
+    // mode so it has a box to land in.
+    clearSelection: () => {
+      setRowSelection({});
+      lastSelectedId.current = null;
+    },
     // Ungated, like the row menu's Rename: any member may rename.
     rename: (id) => {
       const r = table.getRow(id).original;
@@ -1766,6 +1798,7 @@ export function DocumentList({
         ref={listRef}
         className="w-full"
         onFocus={onListFocus}
+        onBlur={onListBlur}
         onKeyDown={onListKeyDown}
       >
       <p role="status" className="sr-only">

@@ -35,6 +35,16 @@ export function useFocusRecovery(fallbackSelector: string) {
     last.current = { el, rowIndex: row ? rows.indexOf(row) : null };
   }, []);
 
+  // Leaving on purpose — a click on blank space, Tab out of the list, a
+  // menu or dialog taking focus — forgets the record, so a row the poll
+  // removes later can't pull focus back into the list. An element removed
+  // while focused fires no blur, which is how a removal is told apart. A
+  // menu or dialog that closes hands focus back, and `onFocus` records it.
+  const onBlur = useCallback((e: FocusEvent<HTMLElement>) => {
+    const next = e.relatedTarget as Node | null;
+    if (!next || !containerRef.current?.contains(next)) last.current = null;
+  }, []);
+
   useEffect(() => {
     const record = last.current;
     if (!record || record.el.isConnected) return;
@@ -53,5 +63,5 @@ export function useFocusRecovery(fallbackSelector: string) {
     target?.focus();
   });
 
-  return { containerRef, onFocus };
+  return { containerRef, onFocus, onBlur };
 }

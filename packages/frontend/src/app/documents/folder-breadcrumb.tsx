@@ -18,10 +18,17 @@ export function FolderBreadcrumb({
   onNavigate: (id: string | null) => void;
   onDropDocs?: (targetFolderId: string | null, dataTransfer: DataTransfer) => void;
 }) {
-  const trail: Array<{ id: string | null; name: string }> = [
+  const full: Array<{ id: string | null; name: string }> = [
     { id: null, name: "Home" },
     ...folderPath(folders, folderId).map((f) => ({ id: f.id, name: f.name })),
   ];
+  // Past Home / parent / current, the ancestors between collapse into one
+  // "…": each one kept a readable minimum, and a deep trail of them
+  // overflowed a phone however short the names. The parent stays, so the
+  // way up is still one step.
+  const hidden = full.length > 3 ? full.slice(1, -2) : [];
+  const trail =
+    hidden.length > 0 ? [full[0], ...full.slice(-2)] : full;
   // Text-sized on a mouse; on a fingertip each ancestor is 44px tall, the
   // floor the app's buttons take (a 20px-tall "Home" is a near miss). The
   // negative margin hands the extra height back to the padding around the
@@ -54,11 +61,26 @@ export function FolderBreadcrumb({
               }`}
             >
               {i > 0 && <span aria-hidden>/</span>}
+              {i === 1 && hidden.length > 0 && (
+                <>
+                  <span title={hidden.map((h) => h.name).join(" / ")}>
+                    <span aria-hidden>…</span>
+                    <span className="sr-only">
+                      {hidden.map((h) => h.name).join(" / ")}
+                    </span>
+                  </span>
+                  <span aria-hidden>/</span>
+                </>
+              )}
               {current ? (
+                // Still a drop target: search results at the root can live
+                // in subfolders, and dropping one on "Home" moves it here.
                 <span
                   aria-current="page"
                   className="block min-w-0 truncate font-medium text-foreground"
                   title={f.name}
+                  onDragOver={(e) => onDropDocs && e.preventDefault()}
+                  onDrop={(e) => onDropDocs?.(f.id, e.dataTransfer)}
                 >
                   {f.name}
                 </span>

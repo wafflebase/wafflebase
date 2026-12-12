@@ -1,4 +1,5 @@
-import { useEffect, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { ROW_FOCUS_ATTR } from "./use-focus-recovery";
 
 /** What the list does for each key; ids are the page's row ids. */
@@ -13,6 +14,8 @@ export type ListKeyboardActions = {
   remove: (id: string) => void;
   /** F2 on a row. */
   rename: (id: string) => void;
+  /** `/` while selecting: leave selection mode so the search box renders. */
+  clearSelection: () => void;
 };
 
 /** The search box `/` jumps to, scoped to the list container. */
@@ -50,6 +53,9 @@ export function useListKeyboard(
   containerRef: RefObject<HTMLElement | null>,
   actions: ListKeyboardActions,
 ) {
+  // The `/` listener outlives a render; it reads this render's actions.
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
   useEffect(() => {
     const onSlash = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "/" || e.defaultPrevented) return;
@@ -63,8 +69,15 @@ export function useListKeyboard(
       ) {
         return;
       }
-      const search =
+      const find = () =>
         containerRef.current?.querySelector<HTMLInputElement>(SEARCH_SELECTOR);
+      let search = find();
+      if (!search && containerRef.current) {
+        // Selection mode swaps the box for the bulk bar: leave it, and
+        // render the box now so focus has somewhere to go.
+        flushSync(() => actionsRef.current.clearSelection());
+        search = find();
+      }
       if (!search) return;
       e.preventDefault(); // or the `/` lands in the box
       search.focus();

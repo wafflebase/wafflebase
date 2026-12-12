@@ -52,7 +52,9 @@ describe("FolderBreadcrumb", () => {
     expect(document.querySelector("[aria-current]")).toBeNull();
   });
 
-  it("takes dropped documents on ancestors only", () => {
+  it("takes dropped documents on every segment, the current one too", () => {
+    // A root search shows results from subfolders; dropping one on the
+    // current "Home" moves it to the root.
     const onDropDocs = vi.fn();
     render(
       <FolderBreadcrumb
@@ -64,7 +66,25 @@ describe("FolderBreadcrumb", () => {
     );
     fireEvent.drop(screen.getByRole("button", { name: "Design reviews" }));
     fireEvent.drop(screen.getByText("2026 Q4"));
-    expect(onDropDocs).toHaveBeenCalledTimes(1);
-    expect(onDropDocs.mock.calls[0][0]).toBe("f-1");
+    expect(onDropDocs.mock.calls.map((c) => c[0])).toEqual(["f-1", "f-2"]);
+  });
+
+  it("collapses the ancestors between Home and the parent of a deep trail", () => {
+    const deep = [
+      folder("a", "Alpha", null),
+      folder("b", "Beta", "a"),
+      folder("c", "Gamma", "b"),
+      folder("d", "Delta", "c"),
+    ];
+    const onNavigate = vi.fn();
+    render(
+      <FolderBreadcrumb folders={deep} folderId="d" onNavigate={onNavigate} />,
+    );
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: "Alpha" })).toBeNull();
+    // The hidden levels stay announced, and the parent is one step up.
+    expect(screen.getByText("Alpha / Beta", { selector: ".sr-only" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Gamma" }));
+    expect(onNavigate).toHaveBeenCalledWith("c");
   });
 });

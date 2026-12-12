@@ -258,6 +258,62 @@ describe("DocumentList", () => {
     );
   });
 
+  it("leaves focus alone when the person had already left the list", () => {
+    const { rerender } = renderList({
+      data: [doc(1, "Budget"), doc(2, "Roadmap"), doc(3, "Plan")],
+    });
+    const roadmap = screen.getByRole("link", { name: "Roadmap" });
+    roadmap.focus();
+    // A click on blank space: focus goes to <body>, on purpose.
+    roadmap.blur();
+
+    rerender(listTree({ data: [doc(1, "Budget"), doc(3, "Plan")] }));
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("lands on page 1 when a filter shrinks the list under a far page", () => {
+    const docs = manyDocs(120).map((d, i) => ({
+      ...d,
+      title: `${i % 2 ? "Beta" : "Alpha"} ${i}`,
+    }));
+    renderList({ data: docs });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("101–120 of 120")).toBeTruthy();
+
+    // 60 matches: two pages. The reset to page 1 must not lose to a clamp to
+    // "the last page" (page 2) computed from the same stale page 3.
+    fireEvent.change(screen.getByLabelText("Search documents by title"), {
+      target: { value: "Alpha" },
+    });
+    expect(screen.getByText("1–50 of 60")).toBeTruthy();
+  });
+
+  it("leaves a URL page alone when the folder changes with it (Back)", () => {
+    const onPageIndexChange = vi.fn();
+    const { rerender } = renderList({
+      data: manyDocs(120),
+      workspaceId: "ws-1",
+      folderId: "f-a",
+      pageIndex: 0,
+      onPageIndexChange,
+      onNavigateFolder: vi.fn(),
+    });
+    // Back from Home to `?folder=f-a&page=3`: folder and page arrive together.
+    rerender(
+      listTree({
+        data: manyDocs(120),
+        workspaceId: "ws-1",
+        folderId: "f-b",
+        pageIndex: 2,
+        onPageIndexChange,
+        onNavigateFolder: vi.fn(),
+      }),
+    );
+    expect(onPageIndexChange).not.toHaveBeenCalled();
+    expect(screen.getByText("101–120 of 120")).toBeTruthy();
+  });
+
   it("moves focus to the row now in place when the focused row goes", () => {
     const { rerender } = renderList({
       data: [doc(1, "Budget"), doc(2, "Roadmap"), doc(3, "Plan")],

@@ -54,7 +54,9 @@ export default function WorkspaceDocuments() {
     if (resolvedId) writeLastSection(resolvedId, "documents");
   }, [resolvedId]);
 
-  const { data: folders = [] } = useQuery<Array<Folder>>({
+  const { data: folders = [], isLoading: foldersLoading } = useQuery<
+    Array<Folder>
+  >({
     queryKey: ["workspaces", workspaceId, "folders"],
     queryFn: () => fetchFolders(workspaceId!),
     enabled: !!workspaceId,
@@ -76,7 +78,9 @@ export default function WorkspaceDocuments() {
     refetchIntervalInBackground: false,
   });
 
-  if (isLoading) {
+  // Folders too: they are rows, and a list drawn before they arrive would
+  // count too few pages and clamp a restored `?page=` back to page 1.
+  if (isLoading || foldersLoading) {
     return (
       <div
         className="p-4 lg:p-6 space-y-4"

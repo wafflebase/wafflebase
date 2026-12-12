@@ -245,4 +245,18 @@ describe("DocumentList keyboard", () => {
     unmount();
     expect(fireEvent.keyDown(document.body, { key: "/" })).toBe(true);
   });
+
+  it("leaves selection mode so / can reach the search box", () => {
+    renderList({ data: threeDocs() });
+    const roadmap = link("Roadmap");
+    roadmap.focus();
+    fireEvent.keyDown(roadmap, { key: " " });
+    expect(screen.queryByLabelText("Search documents by title")).toBeNull();
+
+    fireEvent.keyDown(document.body, { key: "/" });
+    expect(document.activeElement).toBe(
+      screen.getByLabelText("Search documents by title"),
+    );
+    expect(checkbox("Roadmap").getAttribute("data-state")).toBe("unchecked");
+  });
 });
