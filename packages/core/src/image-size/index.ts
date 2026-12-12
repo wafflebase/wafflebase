@@ -1,11 +1,12 @@
 /**
  * Natural pixel size of an encoded image, read from its header bytes.
  *
- * The exporter needs it to bake an image's `fit` into OOXML (a `'cover'`
- * crop or a `'contain'` frame) but runs in Node with no decoder, so this
- * reads the four formats the workspace image uploader accepts — PNG, JPEG,
- * GIF and WebP. Anything else (SVG, a truncated file) returns `null`, and
- * the caller exports the image stretched, as it did before `fit` existed.
+ * Shared by the two callers that see image bytes with no decoder: the slides
+ * PPTX exporter, which bakes an image's `fit` into OOXML (a `'cover'` crop or
+ * a `'contain'` frame), and the backend's custom-emoji upload, which bounds
+ * what it stores (`docs/design/chat-custom-emoji.md`). It reads the four
+ * formats the workspace image uploader accepts — PNG, JPEG, GIF and WebP.
+ * Anything else (SVG, a truncated file) returns `null`.
  */
 export function imageNaturalSize(
   bytes: Uint8Array,
@@ -87,6 +88,74 @@ export function imageNaturalSize(
     }
   }
   return null;
+}
+
+/**
+ * Every size a decoder may allocate for `bytes`: the natural size, plus —
+ * for an extended (`VP8X`) WebP — each frame's own bitstream size and each
+ * animation frame's declared size. A `VP8X` header only declares the
+ * canvas; the frames inside carry their own 14-bit dimensions, and a decoder
+ * sizes its buffers from those, so a 64×64 canvas can wrap a 16383×16383
+ * frame. `null` when the natural size is unreadable or a `VP8X` file holds
+ * no readable frame, so a caller bounding the sizes can refuse it.
+ */
+export function imageDeclaredSizes(
+  bytes: Uint8Array,
+): { w: number; h: number }[] | null {
+  const natural = imageNaturalSize(bytes);
+  if (!natural) return null;
+  if (String.fromCharCode(...bytes.subarray(12, 16)) !== 'VP8X') {
+    return [natural];
+  }
+  const frames: { w: number; h: number }[] = [];
+  // The RIFF payload runs from byte 12; VP8X is its first chunk.
+  if (!readWebpChunks(bytes, 12, bytes.length, frames)) return null;
+  return frames.length > 0 ? [natural, ...frames] : null;
+}
+
+/**
+ * Walk the RIFF chunks in `b[start, end)`, pushing every frame size found
+ * (`VP8 ` / `VP8L` bitstreams, `ANMF` frames and the bitstreams inside
+ * them). `false` when a chunk runs past `end` or a bitstream's signature is
+ * wrong — a layout no decoder should be trusted to agree with.
+ */
+function readWebpChunks(
+  b: Uint8Array,
+  start: number,
+  end: number,
+  out: { w: number; h: number }[],
+): boolean {
+  const u16le = (o: number) => b[o] | (b[o + 1] << 8);
+  const u24le = (o: number) => b[o] | (b[o + 1] << 8) | (b[o + 2] << 16);
+  const u32le = (o: number) =>
+    (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+  let o = start;
+  while (o + 8 <= end) {
+    const kind = String.fromCharCode(...b.subarray(o, o + 4));
+    const size = u32le(o + 4);
+    const data = o + 8;
+    if (data + size > end) return false;
+    if (kind === 'VP8 ') {
+      if (size < 10) return false;
+      if (b[data + 3] !== 0x9d || b[data + 4] !== 0x01 || b[data + 5] !== 0x2a) {
+        return false;
+      }
+      out.push({ w: u16le(data + 6) & 0x3fff, h: u16le(data + 8) & 0x3fff });
+    } else if (kind === 'VP8L') {
+      if (size < 5 || b[data] !== 0x2f) return false;
+      const bits = u32le(data + 1);
+      out.push({ w: (bits & 0x3fff) + 1, h: ((bits >>> 14) & 0x3fff) + 1 });
+    } else if (kind === 'ANMF') {
+      // X, Y, width - 1, height - 1, duration (24 bits each), flags; then
+      // the frame's own chunks.
+      if (size < 16) return false;
+      out.push({ w: u24le(data + 6) + 1, h: u24le(data + 9) + 1 });
+      if (!readWebpChunks(b, data + 16, data + size, out)) return false;
+    }
+    // Chunks are padded to an even length.
+    o = data + size + (size & 1);
+  }
+  return true;
 }
 
 /**

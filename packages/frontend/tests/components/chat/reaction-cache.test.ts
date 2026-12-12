@@ -15,6 +15,19 @@ import {
   replaceReactions,
   toggleReaction,
 } from "@/components/chat/reaction-cache";
+import { indexCustomEmoji } from "@/components/chat/use-custom-emoji";
+
+const SHIPIT = "11111111-1111-4111-8111-111111111111";
+const FOREIGN = "33333333-3333-4333-8333-333333333333";
+const custom = indexCustomEmoji([
+  {
+    id: SHIPIT,
+    name: "shipit",
+    url: `/api/v1/workspaces/w1/images/${SHIPIT}.png`,
+    createdBy: null,
+    createdAt: "2026-12-01T00:00:00.000Z",
+  },
+]);
 
 const ME = { id: 1, username: "me", photo: null };
 const user = (id: number, username = `u${id}`) => ({
@@ -131,6 +144,17 @@ describe("quickReactions", () => {
     expect(quickReactions(["✅", "👍"], 3)).toEqual(["✅", "👍", "❤️"]);
     expect(quickReactions(["✅"], 6)).toHaveLength(6);
   });
+
+  it("drops a custom recent this workspace does not have", () => {
+    const recents = [`custom:${FOREIGN}`, `custom:${SHIPIT}`, "✅"];
+    expect(quickReactions(recents, 3, custom)).toEqual([
+      `custom:${SHIPIT}`,
+      "✅",
+      "👍",
+    ]);
+    // Without the workspace's list, no custom recent is usable.
+    expect(quickReactions(recents, 2)).toEqual(["✅", "👍"]);
+  });
 });
 
 describe("chip words", () => {
@@ -167,6 +191,14 @@ describe("chip words", () => {
       "👍, 3 reactions, including you",
     );
     expect(reactionLabel(reaction())).toBe("👍, 1 reaction");
+  });
+
+  it("names a custom emoji :name:", () => {
+    const r = reaction({ emoji: `custom:${SHIPIT}` });
+    expect(reactionLabel(r, custom)).toBe(":shipit:, 1 reaction");
+    expect(reactionTooltip(r, ME.id, custom)).toBe(
+      "Minji reacted with :shipit:",
+    );
   });
 });
 

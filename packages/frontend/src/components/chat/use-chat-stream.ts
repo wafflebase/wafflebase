@@ -27,6 +27,7 @@ import { liveChatStreamUrl, liveStreamListeners } from "./chat-live-stream";
 import { refreshWindowRoot, rereadWindow } from "./window-refresh";
 import { parseStreamReaction } from "./reaction-cache";
 import { refreshReactions } from "./reaction-refresh";
+import { parseStreamEmoji } from "./use-custom-emoji";
 import { parseStreamLocation, personLocationKeys } from "./use-person-location";
 
 /** The channel whose conversation is on screen, if any. */
@@ -326,6 +327,9 @@ export function useChatStream(enabled: boolean): void {
       setChatConnection("live");
       void queryClient.invalidateQueries({ queryKey: chatKeys.allChannels });
       void queryClient.invalidateQueries({ queryKey: chatKeys.allThreads });
+      // An `emoji` event missed while the stream was down is healed here;
+      // the list is otherwise never stale.
+      void queryClient.invalidateQueries({ queryKey: chatKeys.allCustomEmoji });
       const open = getOpenChatChannel();
       const openKey = open ? chatKeys.messages(open.channelId) : null;
       // A wholesale refetch would drop the older pages of the channel on
@@ -426,6 +430,16 @@ export function useChatStream(enabled: boolean): void {
       ["reaction", ((event: MessageEvent<string>) => {
         const e = parseStreamReaction(event.data);
         if (e) refreshReactions(queryClient, e);
+      }) as EventListener],
+      // A workspace's custom emoji changed: every picker and chip re-reads
+      // the list. A deleted emoji's reactions went with it on the server;
+      // until the messages refetch, chips for an unknown key draw nothing.
+      ["emoji", ((event: MessageEvent<string>) => {
+        const e = parseStreamEmoji(event.data);
+        if (!e) return;
+        void queryClient.invalidateQueries({
+          queryKey: chatKeys.customEmoji(e.workspaceId),
+        });
       }) as EventListener],
       // Someone moved to another document: an open profile card refetches.
       ["location", ((event: MessageEvent<string>) => {

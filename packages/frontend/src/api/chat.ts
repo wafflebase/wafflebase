@@ -188,6 +188,14 @@ export interface StreamReactionEvent {
   threadRootId: string | null;
 }
 
+/**
+ * The `emoji` event of `GET /chat/stream`: a workspace's custom emoji list
+ * changed (docs/design/chat-custom-emoji.md § Stream). The client refetches.
+ */
+export interface StreamEmojiEvent {
+  workspaceId: string;
+}
+
 /** One page of messages, as the server sizes it. */
 export const CHAT_PAGE_SIZE = 50;
 /** Longest body the server accepts. */

@@ -4,6 +4,7 @@ import {
   ChatBusEvent,
   ChatHubEvent,
   StreamChannelEvent,
+  StreamEmojiEvent,
   StreamLocationEvent,
   StreamMessageEvent,
   StreamPresenceEvent,
@@ -85,6 +86,10 @@ export function chatStream(
           channelId: e.c,
         };
         return { type: 'channel', data: channel };
+      }
+      if (e.t === 'emj') {
+        const emoji: StreamEmojiEvent = { workspaceId: e.w };
+        return { type: 'emoji', data: emoji };
       }
       if (e.t === 'rct') {
         const reaction: StreamReactionEvent = {

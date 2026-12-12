@@ -45,19 +45,21 @@ describe("an in-message chat link inside the panel", () => {
   }
   function renderBody(open: (l: unknown) => boolean) {
     render(
-      <MemoryRouter initialEntries={["/d/doc1"]}>
-        <Routes>
-          <Route
-            path="*"
-            element={
-              <ChatLinkContext.Provider value={open}>
-                <MessageBody body={`see ${url}`} />
-                <Where />
-              </ChatLinkContext.Provider>
-            }
-          />
-        </Routes>
-      </MemoryRouter>,
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={["/d/doc1"]}>
+          <Routes>
+            <Route
+              path="*"
+              element={
+                <ChatLinkContext.Provider value={open}>
+                  <MessageBody body={`see ${url}`} />
+                  <Where />
+                </ChatLinkContext.Provider>
+              }
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
   }
 

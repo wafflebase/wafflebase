@@ -280,7 +280,7 @@ OOXML has no `object-fit`, so export bakes the mode into what it renders as:
 `cover` → the centred crop as `<a:srcRect>`, `contain` → the frame shrunk to
 the letterboxed rect (centred, so rotation pivots on the same point). The
 exporter reads the natural size from the fetched bytes'
-header (`export/pptx/image-size.ts`: PNG, JPEG, GIF, WebP — the formats the
+header (`@wafflebase/core/image-size`, shared with the custom-emoji upload: PNG, JPEG, GIF, WebP — the formats the
 image uploader accepts); an unreadable header exports stretched, as before.
 A JPEG's EXIF Orientation 5–8 swaps the coded size, because browsers report
 `naturalWidth/Height` after applying it and that is the size the canvas

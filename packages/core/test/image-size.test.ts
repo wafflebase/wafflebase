@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { imageNaturalSize } from '../../../src/export/pptx/image-size.js';
+import { imageDeclaredSizes, imageNaturalSize } from '../src/image-size';
 
 const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
 const be32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
@@ -127,5 +127,78 @@ describe('imageNaturalSize', () => {
       // A malformed EXIF block is ignored, not trusted.
       expect(imageNaturalSize(jpeg([0xff, 0xe1, 0x00, 0x08, ...ascii('Exif'), 0, 0], sof))).toEqual({ w: 400, h: 300 });
     });
+  });
+});
+
+describe('imageDeclaredSizes', () => {
+  const le32 = (n: number) => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+  const chunk = (kind: string, payload: number[]) => [
+    ...ascii(kind),
+    ...le32(payload.length),
+    ...payload,
+    ...(payload.length & 1 ? [0] : []),
+  ];
+  const vp8l = (w: number, h: number) => {
+    const bits = ((w - 1) | ((h - 1) << 14)) >>> 0;
+    return chunk('VP8L', [0x2f, ...le32(bits)]);
+  };
+  const vp8 = (w: number, h: number) =>
+    chunk('VP8 ', [0, 0, 0, 0x9d, 0x01, 0x2a, ...le16(w), ...le16(h)]);
+  const anmf = (w: number, h: number, frame: number[]) =>
+    chunk('ANMF', [...le24(0), ...le24(0), ...le24(w - 1), ...le24(h - 1), ...le24(100), 0, ...frame]);
+  const webp = (...chunks: number[][]) => {
+    const body = [...ascii('WEBP'), ...chunks.flat()];
+    return new Uint8Array([...ascii('RIFF'), ...le32(body.length), ...body]);
+  };
+  const vp8x = (w: number, h: number) =>
+    chunk('VP8X', [0, 0, 0, 0, ...le24(w - 1), ...le24(h - 1)]);
+
+  it('is just the natural size outside VP8X', () => {
+    expect(imageDeclaredSizes(pngHeader(64, 32))).toEqual([{ w: 64, h: 32 }]);
+    // A real lossless stream runs past the 30-byte floor; pad to it.
+    expect(imageDeclaredSizes(webp(vp8l(20, 10), chunk('EXIF', [0, 0])))).toEqual([{ w: 20, h: 10 }]);
+  });
+
+  it('adds the frame a VP8X canvas wraps, so a small canvas cannot hide a huge frame', () => {
+    expect(imageDeclaredSizes(webp(vp8x(64, 64), vp8l(16383, 16383)))).toEqual([
+      { w: 64, h: 64 },
+      { w: 16383, h: 16383 },
+    ]);
+    expect(imageDeclaredSizes(webp(vp8x(64, 64), chunk('ALPH', [0, 1, 2]), vp8(64, 64)))).toEqual([
+      { w: 64, h: 64 },
+      { w: 64, h: 64 },
+    ]);
+  });
+
+  it('reads every animation frame and the bitstream inside it', () => {
+    const sizes = imageDeclaredSizes(
+      webp(vp8x(64, 64), chunk('ANIM', [0, 0, 0, 0, 0, 0]), anmf(64, 64, vp8l(64, 64)), anmf(4000, 8, vp8l(4000, 8))),
+    );
+    expect(sizes).toEqual([
+      { w: 64, h: 64 },
+      { w: 64, h: 64 },
+      { w: 64, h: 64 },
+      { w: 4000, h: 8 },
+      { w: 4000, h: 8 },
+    ]);
+  });
+
+  it('refuses a VP8X that holds no readable frame', () => {
+    expect(imageDeclaredSizes(webp(vp8x(64, 64)))).toBeNull();
+    expect(imageDeclaredSizes(webp(vp8x(64, 64), chunk('EXIF', [1, 2, 3, 4])))).toBeNull();
+  });
+
+  it('refuses a chunk that runs past the file or a bad frame signature', () => {
+    const cut = webp(vp8x(64, 64), vp8l(64, 64));
+    expect(imageDeclaredSizes(cut.subarray(0, cut.length - 2))).toBeNull();
+    const badVp8l = webp(vp8x(64, 64), chunk('VP8L', [0x00, 0, 0, 0, 0]));
+    expect(imageDeclaredSizes(badVp8l)).toBeNull();
+    const badVp8 = webp(vp8x(64, 64), chunk('VP8 ', [0, 0, 0, 0x9d, 0x01, 0x00, 1, 0, 1, 0]));
+    expect(imageDeclaredSizes(badVp8)).toBeNull();
+    expect(imageDeclaredSizes(webp(vp8x(64, 64), anmf(64, 64, vp8l(64, 64)).slice(0, 20)))).toBeNull();
+  });
+
+  it('is null when the natural size is unreadable', () => {
+    expect(imageDeclaredSizes(new Uint8Array(ascii('<svg/>')))).toBeNull();
   });
 });

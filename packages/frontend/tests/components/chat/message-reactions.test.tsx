@@ -28,17 +28,37 @@ vi.mock("@/api/chat-reactions", () => ({
 // The real picker is `frimousse` over a fetched dataset; the line only
 // needs to know it opened and what it picks.
 vi.mock("@/components/chat/emoji-picker", () => ({
-  default: ({ onPick }: { onPick: (e: string, keep: boolean) => void }) => (
+  default: ({
+    onPick,
+    onAddEmoji,
+  }: {
+    onPick: (e: string, keep: boolean) => void;
+    onAddEmoji?: () => void;
+  }) => (
     <div>
       <input aria-label="Search emoji" autoFocus />
       <button type="button" onClick={() => onPick("🎉", false)}>
         party popper
       </button>
+      {onAddEmoji && (
+        <button type="button" onClick={onAddEmoji}>
+          Add emoji
+        </button>
+      )}
     </div>
   ),
 }));
 
 const ME = 1;
+const SHIPIT = "11111111-1111-4111-8111-111111111111";
+const GONE = "44444444-4444-4444-8444-444444444444";
+const SHIPIT_EMOJI = {
+  id: SHIPIT,
+  name: "shipit",
+  url: `/api/v1/workspaces/w1/images/${SHIPIT}.png`,
+  createdBy: null,
+  createdAt: "2026-12-01T00:00:00.000Z",
+};
 const thumbs = (over: Partial<ChatReactionDto> = {}): ChatReactionDto => ({
   emoji: "👍",
   count: 3,
@@ -87,6 +107,7 @@ function renderLine(
   const qc = new QueryClient();
   qc.setQueryData(["me"], { id: ME, username: "me", photo: "" });
   qc.setQueryData(chatKeys.emojiRecent, opts.recents ?? []);
+  qc.setQueryData(chatKeys.customEmoji("w1"), [SHIPIT_EMOJI]);
   qc.setQueryData(chatKeys.messages("c1"), [message]);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={qc}>{children}</QueryClientProvider>
@@ -170,6 +191,46 @@ describe("reaction chips", () => {
   });
 });
 
+describe("custom emoji chips", () => {
+  beforeEach(() => setPointer(false));
+
+  it("draws a custom emoji's image, named :name:", () => {
+    renderLine(
+      msg({ reactions: [thumbs({ emoji: `custom:${SHIPIT}`, count: 1, me: false, users: [{ id: 2, username: "Minji", photo: null }] })] }),
+    );
+    const chip = screen.getByRole("button", { name: ":shipit:, 1 reaction" });
+    expect(chip.querySelector("img")).toHaveAttribute("alt", ":shipit:");
+    expect(chip).toHaveAccessibleDescription("Minji reacted with :shipit:");
+  });
+
+  it("hides a chip whose custom emoji the workspace no longer has", () => {
+    renderLine(
+      msg({ reactions: [thumbs(), thumbs({ emoji: `custom:${GONE}`, me: false })] }),
+    );
+    const group = screen.getByRole("group", { name: "Reactions" });
+    expect(group.querySelectorAll("[data-reaction]")).toHaveLength(1);
+    expect(group.querySelector(`[data-reaction="custom:${GONE}"]`)).toBeNull();
+  });
+
+  it("offers a custom recent as a quick reaction, skipping a foreign one", async () => {
+    renderLine(msg({ reactions: [] }), {
+      recents: [`custom:${GONE}`, `custom:${SHIPIT}`],
+    });
+    const quick = screen.getAllByRole("button", {
+      name: /^React with|^Remove .* reaction$/,
+    });
+    expect(quick.map((b) => b.getAttribute("aria-label"))).toEqual([
+      "React with :shipit:",
+      "React with 👍",
+      "React with ❤️",
+    ]);
+    fireEvent.click(quick[0]);
+    await waitFor(() =>
+      expect(addReaction).toHaveBeenCalledWith("w1", "m1", `custom:${SHIPIT}`),
+    );
+  });
+});
+
 describe("hover bar quick reactions", () => {
   beforeEach(() => setPointer(false));
 
@@ -217,6 +278,19 @@ describe("the picker", () => {
     await waitFor(() =>
       expect(screen.queryByRole("textbox", { name: "Search emoji" })).toBeNull(),
     );
+  });
+
+  it("swaps itself for the Add emoji dialog", async () => {
+    const { line } = renderLine(msg({ reactions: [] }));
+    line.focus();
+    fireEvent.keyDown(line, { key: "r" });
+    fireEvent.click(await screen.findByRole("button", { name: "Add emoji" }));
+
+    // The dialog is lazy: it arrives on first open, and the picker is gone.
+    expect(
+      await screen.findByRole("heading", { name: "Add emoji" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Search emoji" })).toBeNull();
   });
 
   it("ignores R with a modifier and on an archived channel", () => {

@@ -2,16 +2,18 @@ import { useEffect } from "react";
 import type { Shortcode } from "@wafflebase/core/emoji";
 
 import { cn } from "@/lib/utils";
+import { CustomEmojiImage } from "./emoji-glyph";
+import type { ShortcodeItem } from "./shortcode-data";
 
 interface ShortcodeListboxProps {
   id: string;
   optionId: (index: number) => string;
   open: boolean;
-  items: Shortcode[];
-  /** The emoji each row shows, in the reader's skin tone. */
+  items: ShortcodeItem[];
+  /** The emoji a standard row shows, in the reader's skin tone. */
   emojiOf: (s: Shortcode) => string;
   activeIndex: number;
-  onPick: (s: Shortcode) => void;
+  onPick: (item: ShortcodeItem) => void;
 }
 
 /**
@@ -50,7 +52,7 @@ export function ShortcodeListbox({
         >
           {items.map((s, i) => (
             <li
-              key={s.name}
+              key={`${s.kind}:${s.name}`}
               id={optionId(i)}
               role="option"
               aria-selected={i === activeIndex}
@@ -64,7 +66,11 @@ export function ShortcodeListbox({
               )}
             >
               <span aria-hidden="true" className="w-6 shrink-0 text-center text-lg leading-none">
-                {emojiOf(s)}
+                {s.kind === "custom" ? (
+                  <CustomEmojiImage emoji={s.emoji} />
+                ) : (
+                  emojiOf(s.shortcode)
+                )}
               </span>
               <span className="truncate">:{s.name}:</span>
             </li>

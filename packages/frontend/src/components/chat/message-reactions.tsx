@@ -1,11 +1,15 @@
+import { useState } from 'react';
 import { IconMoodPlus } from '@tabler/icons-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { AddEmojiDialog } from './add-emoji-dialog';
 import type { ChatLine } from './chat-cache';
+import { EmojiGlyph } from './emoji-glyph';
 import { warmEmojiPicker } from './emoji-picker-loader';
 import { quickReactions } from './reaction-cache';
 import { ReactionPicker } from './reaction-picker';
 import { ReactionChips, ReactorsPanel } from './reaction-row';
+import { emojiLabel } from './use-custom-emoji';
 import type { LineReactions } from './use-line-reactions';
 
 /*
@@ -27,8 +31,9 @@ export function HoverReactionButtons({
   if (!r.canReact) return null;
   return (
     <>
-      {quickReactions(r.recents, 3).map((emoji) => {
+      {quickReactions(r.recents, 3, r.custom).map((emoji) => {
         const on = r.mine(emoji);
+        const label = emojiLabel(r.custom, emoji);
         return (
           <Button
             key={emoji}
@@ -40,11 +45,11 @@ export function HoverReactionButtons({
             )}
             tabIndex={tabIndex}
             aria-pressed={on}
-            aria-label={on ? `Remove ${emoji} reaction` : `React with ${emoji}`}
-            title={on ? `Remove ${emoji}` : `React with ${emoji}`}
+            aria-label={on ? `Remove ${label} reaction` : `React with ${label}`}
+            title={on ? `Remove ${label}` : `React with ${label}`}
             onClick={() => r.react(emoji, !on)}
           >
-            {emoji}
+            <EmojiGlyph emoji={emoji} set={r.custom} />
           </Button>
         );
       })}
@@ -90,6 +95,7 @@ export function LineReactionChips({
       workspaceId={workspaceId}
       messageId={message.id}
       reactions={message.reactions}
+      custom={r.custom}
       emoji={r.reactorsFor}
       coarse={coarse}
       onEmojiChange={r.setReactorsFor}
@@ -98,6 +104,7 @@ export function LineReactionChips({
       <div>
         <ReactionChips
           reactions={message.reactions}
+          custom={r.custom}
           me={me}
           readOnly={readOnly}
           coarse={coarse}
@@ -116,6 +123,7 @@ export function LineReactionChips({
 /**
  * The line's picker, hung from the hover bar's corner of the row so every
  * way of opening it (bar, chip row, R, Mod+Shift+\) lands in one place.
+ * Its Add emoji swaps the picker for the upload dialog.
  */
 export function LineReactionPicker({
   r,
@@ -124,21 +132,34 @@ export function LineReactionPicker({
   r: LineReactions;
   coarse: boolean;
 }) {
-  if (!r.canReact && !r.pickerOpen) return null;
+  const [adding, setAdding] = useState(false);
+  if (!r.canReact && !r.pickerOpen && !adding) return null;
   return (
-    <ReactionPicker
-      open={r.pickerOpen && r.canReact}
-      onOpenChange={r.setPickerOpen}
-      recents={r.recents}
-      coarse={coarse}
-      // Picking adds; the routes are idempotent, so one already there stays.
-      onPick={(emoji) => r.react(emoji, true)}
-    >
-      <span
-        aria-hidden
-        className="pointer-events-none absolute top-0 right-3 size-0"
+    <>
+      <ReactionPicker
+        open={r.pickerOpen && r.canReact}
+        onOpenChange={r.setPickerOpen}
+        recents={r.recents}
+        custom={r.custom}
+        coarse={coarse}
+        // Picking adds; the routes are idempotent, so one already there stays.
+        onPick={(emoji) => r.react(emoji, true)}
+        onAddEmoji={() => {
+          r.setPickerOpen(false);
+          setAdding(true);
+        }}
+      >
+        <span
+          aria-hidden
+          className="pointer-events-none absolute top-0 right-3 size-0"
+        />
+      </ReactionPicker>
+      <AddEmojiDialog
+        workspaceId={r.workspaceId}
+        open={adding}
+        onOpenChange={setAdding}
       />
-    </ReactionPicker>
+    </>
   );
 }
 
@@ -161,21 +182,22 @@ export function SheetReactionRow({
       aria-label="React"
       className="flex items-center justify-between px-1 pb-1"
     >
-      {quickReactions(r.recents, 6).map((emoji) => {
+      {quickReactions(r.recents, 6, r.custom).map((emoji) => {
         const on = r.mine(emoji);
+        const label = emojiLabel(r.custom, emoji);
         return (
           <button
             key={emoji}
             type="button"
             aria-pressed={on}
-            aria-label={on ? `Remove ${emoji} reaction` : `React with ${emoji}`}
+            aria-label={on ? `Remove ${label} reaction` : `React with ${label}`}
             onClick={() => onDone(() => r.react(emoji, !on))}
             className={cn(
               'inline-flex size-11 items-center justify-center rounded-md text-2xl outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50',
               on && 'bg-selected hover:bg-selected',
             )}
           >
-            {emoji}
+            <EmojiGlyph emoji={emoji} set={r.custom} />
           </button>
         );
       })}

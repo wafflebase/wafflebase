@@ -1,5 +1,6 @@
 import { buildShortcodes, type Shortcode } from "@wafflebase/core/emoji";
 import type { SkinTone } from "frimousse";
+import type { CustomEmojiDto } from "@/api/chat-emoji";
 
 /*
  * The `:shortcode:` names (docs/design/chat-reactions.md § Composer, R3):
@@ -50,4 +51,45 @@ const TONES: readonly SkinTone[] = [
 export function shortcodeEmoji(s: Shortcode, tone: SkinTone): string {
   const i = TONES.indexOf(tone);
   return (i >= 0 && s.skins?.[i]) || s.emoji;
+}
+
+/**
+ * One `:` suggestion: an iamcal name, which inserts its Unicode emoji, or a
+ * workspace's custom emoji (docs/design/chat-custom-emoji.md § Frontend),
+ * which inserts `:name:` for the renderer to draw.
+ */
+export type ShortcodeItem =
+  | { kind: "standard"; name: string; shortcode: Shortcode }
+  | { kind: "custom"; name: string; emoji: CustomEmojiDto };
+
+/**
+ * Merge iamcal matches (`searchShortcodes`' order: exact, prefix, the rest)
+ * with the custom emoji whose names contain `query`, group by group, custom
+ * first within a group (in name order), cut to `limit`. A custom name never
+ * equals an iamcal one: the server refuses those.
+ */
+export function mergeShortcodeItems(
+  standard: readonly Shortcode[],
+  custom: readonly CustomEmojiDto[],
+  query: string,
+  limit: number,
+): ShortcodeItem[] {
+  const q = query.toLowerCase();
+  const group = (name: string) =>
+    name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : -1;
+  const groups: ShortcodeItem[][] = [[], [], []];
+  const sorted = [...custom].sort((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  );
+  for (const emoji of sorted) {
+    const g = group(emoji.name);
+    if (g >= 0) groups[g].push({ kind: "custom", name: emoji.name, emoji });
+  }
+  for (const shortcode of standard) {
+    const g = group(shortcode.name);
+    if (g >= 0) {
+      groups[g].push({ kind: "standard", name: shortcode.name, shortcode });
+    }
+  }
+  return groups.flat().slice(0, limit);
 }

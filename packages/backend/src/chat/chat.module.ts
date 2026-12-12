@@ -1,10 +1,13 @@
 import { Module } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
+import { ImageModule } from '../image/image.module';
 import { NotificationModule } from '../notification/notification.module';
 import { ChatAgentTaskTrigger } from './chat-agent-tasks';
 import { ChatBus } from './chat-bus';
 import { ChatChannelService } from './chat-channel.service';
 import { ChatDocumentRefService } from './chat-document-refs';
+import { ChatEmojiService } from './chat-emoji';
+import { ChatCustomEmojiController } from './chat-emoji.controller';
 import { ChatController } from './chat.controller';
 import { ChatHub } from './chat-hub';
 import { ChatMessageService } from './chat-message.service';
@@ -33,13 +36,14 @@ import { ChatTypingService } from './chat-typing';
  * hosts with a NOTIFY, so it never imports the agent module back.
  */
 @Module({
-  imports: [NotificationModule],
+  imports: [NotificationModule, ImageModule],
   controllers: [
     ChatController,
     ChatStreamController,
     ChatLiveController,
     ChatReactionController,
     ChatEmojiController,
+    ChatCustomEmojiController,
     ChatSearchController,
   ],
   providers: [
@@ -48,6 +52,7 @@ import { ChatTypingService } from './chat-typing';
     ChatHub,
     ChatChannelService,
     ChatDocumentRefService,
+    ChatEmojiService,
     ChatMessageService,
     ChatPresenceService,
     ChatTypingService,

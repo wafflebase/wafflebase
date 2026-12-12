@@ -772,6 +772,46 @@ describe("channel events and public channels the reader has not joined", () => {
     ).toBe(false);
   });
 
+  it("an emoji frame re-reads that workspace's custom emoji only", () => {
+    const { queryClient, source } = harness();
+    queryClient.setQueryData(chatKeys.customEmoji("w1"), []);
+    queryClient.setQueryData(chatKeys.customEmoji("w2"), []);
+
+    act(() => source.emit("emoji", { workspaceId: "w1" }));
+
+    expect(
+      queryClient.getQueryState(chatKeys.customEmoji("w1"))?.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState(chatKeys.customEmoji("w2"))?.isInvalidated,
+    ).toBe(false);
+  });
+
+  it("re-reads every custom emoji list on ready, healing a missed frame", () => {
+    const { queryClient, source } = harness();
+    queryClient.setQueryData(chatKeys.customEmoji("w1"), []);
+    queryClient.setQueryData(chatKeys.customEmoji("w2"), []);
+
+    act(() => source.emit("ready", {}));
+
+    for (const ws of ["w1", "w2"]) {
+      expect(
+        queryClient.getQueryState(chatKeys.customEmoji(ws))?.isInvalidated,
+      ).toBe(true);
+    }
+  });
+
+  it("ignores a malformed emoji frame", () => {
+    const { queryClient, source } = harness();
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    act(() => {
+      source.emit("emoji", {});
+      source.emit("emoji", { workspaceId: 4 });
+      source.emit("emoji", null);
+    });
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
   it("ignores a malformed channel frame", () => {
     const { queryClient, source } = harness();
     const invalidate = vi.spyOn(queryClient, "invalidateQueries");

@@ -249,7 +249,9 @@ export type ChatBusEvent =
    */
   | { t: 'loc'; u: number; w: string[] }
   /** A message's reactions changed: channel, workspace, message, thread root. */
-  | { t: 'rct'; c: string; w: string; id: string; r: string | null };
+  | { t: 'rct'; c: string; w: string; id: string; r: string | null }
+  /** Workspace `w`'s custom emoji changed (chat-custom-emoji.md). No channel. */
+  | { t: 'emj'; w: string };
 
 /** One connection's reported state (`docs/design/chat-presence.md`). */
 export type PresenceState = 'active' | 'away';
@@ -307,7 +309,7 @@ export type ChatRoutedEvent = Extract<
 export type ChatHubEvent =
   | ChatRoutedEvent
   | { t: 'ready' }
-  | Extract<ChatBusEvent, { t: 'typ' | 'prs' | 'loc' }>;
+  | Extract<ChatBusEvent, { t: 'typ' | 'prs' | 'loc' | 'emj' }>;
 
 /** The `message` event of `GET /chat/stream`. Carries no body. */
 export interface StreamMessageEvent {
@@ -349,4 +351,12 @@ export interface StreamReactionEvent {
   channelId: string;
   messageId: string;
   threadRootId: string | null;
+}
+
+/**
+ * The `emoji` event of `GET /chat/stream`: the workspace's custom emoji
+ * changed. The client refetches its list.
+ */
+export interface StreamEmojiEvent {
+  workspaceId: string;
 }

@@ -4,6 +4,12 @@ import type {
   ChatUserSummary,
   StreamReactionEvent,
 } from "@/api/chat";
+import {
+  emojiLabel,
+  NO_CUSTOM_EMOJI,
+  usableEmoji,
+  type CustomEmojiSet,
+} from "./use-custom-emoji";
 
 /*
  * Pure helpers for message reactions (docs/design/chat-reactions.md): the
@@ -26,9 +32,18 @@ export const DEFAULT_QUICK_REACTIONS = [
   "👀",
 ] as const;
 
-/** The reader's recents first, then the fallback, `count` of them. */
-export function quickReactions(recents: readonly string[], count: number) {
-  return [...new Set([...recents, ...DEFAULT_QUICK_REACTIONS])].slice(0, count);
+/**
+ * The reader's recents first, then the fallback, `count` of them. Recents
+ * span workspaces, so a custom emoji this workspace lacks is skipped.
+ */
+export function quickReactions(
+  recents: readonly string[],
+  count: number,
+  custom: CustomEmojiSet = NO_CUSTOM_EMOJI,
+) {
+  return [
+    ...new Set([...usableEmoji(custom, recents), ...DEFAULT_QUICK_REACTIONS]),
+  ].slice(0, count);
 }
 
 /** Parse a `reaction` frame, or null for anything that is not one. */
@@ -134,12 +149,19 @@ function reactorNames(reaction: ChatReactionDto, meId: number): string {
 export function reactionTooltip(
   reaction: ChatReactionDto,
   meId: number,
+  custom: CustomEmojiSet = NO_CUSTOM_EMOJI,
 ): string {
-  return `${reactorNames(reaction, meId)} reacted with ${reaction.emoji}`;
+  return `${reactorNames(reaction, meId)} reacted with ${emojiLabel(custom, reaction.emoji)}`;
 }
 
-/** A chip's accessible name: "👍, 3 reactions, including you". */
-export function reactionLabel(reaction: ChatReactionDto): string {
+/**
+ * A chip's accessible name: "👍, 3 reactions, including you"; a custom
+ * emoji reads as its `:name:`.
+ */
+export function reactionLabel(
+  reaction: ChatReactionDto,
+  custom: CustomEmojiSet = NO_CUSTOM_EMOJI,
+): string {
   const count = `${reaction.count} ${reaction.count === 1 ? "reaction" : "reactions"}`;
-  return `${reaction.emoji}, ${count}${reaction.me ? ", including you" : ""}`;
+  return `${emojiLabel(custom, reaction.emoji)}, ${count}${reaction.me ? ", including you" : ""}`;
 }

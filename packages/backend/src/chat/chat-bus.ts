@@ -49,6 +49,9 @@ export function parsePayload(
       ? { t: 'loc', u: o.u, w: o.w }
       : null;
   }
+  if (o.t === 'emj') {
+    return typeof o.w === 'string' ? { t: 'emj', w: o.w } : null;
+  }
   if (typeof o.c !== 'string') return null;
   if (o.t === 'mem') return { t: 'mem', c: o.c };
   if (
@@ -264,6 +267,11 @@ export class ChatBus implements OnModuleInit, OnModuleDestroy {
   /** A message's reactions changed. Ids only, like `notifyUpdate`. */
   async notifyReaction(e: RctEvent): Promise<void> {
     await this.send({ t: 'rct', c: e.c, w: e.w, id: e.id, r: e.r });
+  }
+
+  /** A workspace's custom emoji were added or deleted. */
+  async notifyEmoji(workspaceId: string): Promise<void> {
+    await this.send({ t: 'emj', w: workspaceId });
   }
 
   async notifyMembership(channelId: string): Promise<void> {

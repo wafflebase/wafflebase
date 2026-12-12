@@ -40,6 +40,7 @@ model User {
   chatMessages          ChatMessage[]
   chatReactions         ChatMessageReaction[]
   chatEmojiRecents      ChatEmojiRecent[]
+  workspaceEmojis       WorkspaceEmoji[]
   webhooksCreated       Webhook[]
   /// "person" | "bot". A bot is a member only an agent host can drive (see
   /// `docs/design/agent-runner.md`); it never signs in through OAuth.
@@ -269,6 +270,7 @@ model Workspace {
   bots         User[]
   agentTasks   AgentTask[]
   contentReports ContentReport[]
+  emojis         WorkspaceEmoji[]
 }
 
 model WorkspaceMember {
@@ -720,6 +722,25 @@ model ChatEmojiRecent {
 
   @@id([userId, emoji])
   @@index([userId, usedAt])
+}
+
+/// A workspace's own image emoji, used as `:name:` in chat bodies and as
+/// `custom:<id>` reactions. See `docs/design/chat-custom-emoji.md`.
+model WorkspaceEmoji {
+  id          String    @id @default(uuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// `^[a-z0-9_-]{2,32}$`, unique in the workspace, never a standard
+  /// shortcode (`emojibase-data` iamcal set).
+  name        String
+  /// Image id under the workspace prefix (`<uuid>.<ext>`), served by the
+  /// workspace image read route.
+  imageId     String
+  createdById Int?
+  createdBy   User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+
+  @@unique([workspaceId, name])
 }
 
 /// A document card: a Wafflebase document URL in a message body that names a

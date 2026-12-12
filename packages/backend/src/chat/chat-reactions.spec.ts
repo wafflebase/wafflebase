@@ -19,6 +19,8 @@ import {
 const ME = 1;
 const THUMBS = '👍';
 const HEART = '❤️';
+const EMOJI_ID = '0f8b2c1e-4a5d-4e6f-9a0b-1c2d3e4f5a6b';
+const CUSTOM = `custom:${EMOJI_ID}`;
 
 /** The SQL text of a tagged-template `$queryRaw` / `$executeRaw` call. */
 const sqlOf = (call: unknown[]) =>
@@ -42,6 +44,8 @@ function setup(
     inserted?: number;
     /** Rows the remove deletes. */
     removed?: number;
+    /** Custom emoji ids of `w1`, the message's workspace. */
+    customIds?: string[];
   } = {},
 ) {
   const {
@@ -52,11 +56,19 @@ function setup(
     kinds = [],
     inserted = 1,
     removed = 1,
+    customIds = [],
   } = opts;
   const tx = {
-    $queryRaw: jest.fn((strings: TemplateStringsArray) => {
-      const sql = strings.join('?');
+    $queryRaw: jest.fn((...args: unknown[]) => {
+      const sql = (args[0] as TemplateStringsArray).join('?');
       if (sql.includes('FOR UPDATE')) return Promise.resolve(live ? [{}] : []);
+      if (sql.includes('"WorkspaceEmoji"')) {
+        // Honours both the id and the workspace bound in the query.
+        const [, id, workspaceId] = args as [unknown, string, string];
+        return Promise.resolve(
+          workspaceId === 'w1' && customIds.includes(id) ? [{}] : [],
+        );
+      }
       return Promise.resolve(kinds.map((emoji) => ({ emoji })));
     }),
     $executeRaw: jest.fn((strings: TemplateStringsArray) =>
@@ -116,6 +128,64 @@ describe('ParseEmojiCodePipe', () => {
     ['too many code points', Array(11).fill('1f44d').join('-')],
   ])('refuses %s with a 400', (_label, code) => {
     expect(() => pipe.transform(code)).toThrow(BadRequestException);
+  });
+});
+
+describe('ParseEmojiCodePipe and custom emoji (chat-custom-emoji.md)', () => {
+  const pipe = new ParseEmojiCodePipe();
+
+  it('passes a well-formed custom key through unchanged', () => {
+    expect(pipe.transform(CUSTOM)).toBe(CUSTOM);
+  });
+
+  it.each([
+    ['an uppercase uuid', `custom:${EMOJI_ID.toUpperCase()}`],
+    ['a short id', 'custom:abc'],
+    ['a name', 'custom:shipit'],
+    ['a bare prefix', 'custom:'],
+  ])('refuses %s with a 400', (_label, code) => {
+    expect(() => pipe.transform(code)).toThrow(BadRequestException);
+  });
+});
+
+describe('ChatReactionService.add with a custom emoji', () => {
+  it('checks the emoji in the message workspace under a share lock, then inserts', async () => {
+    const h = setup({ customIds: [EMOJI_ID] });
+
+    await h.service.add(ME, 'm1', CUSTOM, 'w1');
+
+    const reads = h.tx.$queryRaw.mock.calls.map(sqlOf);
+    const check = reads.find((sql) => sql.includes('"WorkspaceEmoji"'));
+    expect(check).toContain('FOR SHARE');
+    const writes = h.tx.$executeRaw.mock.calls;
+    expect(sqlOf(writes[0])).toContain('INSERT INTO "ChatMessageReaction"');
+    expect(writes[0]).toContain(CUSTOM);
+    // Recents store the key as is.
+    expect(sqlOf(writes[1])).toContain('INSERT INTO "ChatEmojiRecent"');
+    expect(writes[1]).toContainEqual([CUSTOM]);
+    expect(h.bus.notifyReaction).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an unknown id', []],
+    ["another workspace's emoji", ['some-other-id']],
+  ])('refuses %s with a 400 and writes nothing', async (_label, ids) => {
+    const h = setup({ customIds: ids });
+
+    await expect(h.service.add(ME, 'm1', CUSTOM, 'w1')).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(h.tx.$executeRaw).not.toHaveBeenCalled();
+    expect(h.bus.notifyReaction).not.toHaveBeenCalled();
+  });
+
+  it('never looks up a Unicode emoji', async () => {
+    const h = setup();
+
+    await h.service.add(ME, 'm1', THUMBS, 'w1');
+
+    const reads = h.tx.$queryRaw.mock.calls.map(sqlOf);
+    expect(reads.some((sql) => sql.includes('"WorkspaceEmoji"'))).toBe(false);
   });
 });
 

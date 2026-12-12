@@ -19,7 +19,9 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { EmojiGlyph } from './emoji-glyph';
 import { reactionLabel, reactionTooltip } from './reaction-cache';
+import { resolveCustomKey, type CustomEmojiSet } from './use-custom-emoji';
 import { useLongPress } from './use-long-press';
 import { useReactors } from './use-reactions';
 
@@ -30,8 +32,21 @@ import { useReactors } from './use-reactions';
  * a toggle.
  */
 
+/**
+ * The reactions a row can draw: a custom emoji the workspace no longer has
+ * (deleted, its reactions going with it) is dropped, never a blank chip.
+ */
+function shownReactions(
+  reactions: ChatReactionDto[],
+  custom: CustomEmojiSet,
+): ChatReactionDto[] {
+  return reactions.filter((r) => resolveCustomKey(custom, r.emoji) !== null);
+}
+
 interface ChipRowProps {
   reactions: ChatReactionDto[];
+  /** The workspace's custom emoji, to draw and name `custom:<id>` chips. */
+  custom: CustomEmojiSet;
   me: number;
   /** Archived: chips stay as read-only text, still naming who. */
   readOnly: boolean;
@@ -49,7 +64,8 @@ interface ChipRowProps {
 }
 
 export function ReactionChips({
-  reactions,
+  reactions: all,
+  custom,
   me,
   readOnly,
   coarse,
@@ -60,6 +76,7 @@ export function ReactionChips({
   onShowReactors,
   fresh,
 }: ChipRowProps) {
+  const reactions = shownReactions(all, custom);
   if (reactions.length === 0) return null;
   // Its own provider: the chat panel also renders inside editors and tests
   // that mount no app-level one.
@@ -74,6 +91,7 @@ export function ReactionChips({
           <ReactionChip
             key={r.emoji}
             reaction={r}
+            custom={custom}
             me={me}
             readOnly={readOnly}
             coarse={coarse}
@@ -114,6 +132,7 @@ const CHIP = cn(
 
 function ReactionChip({
   reaction,
+  custom,
   me,
   readOnly,
   coarse,
@@ -123,6 +142,7 @@ function ReactionChip({
   onShowReactors,
 }: {
   reaction: ChatReactionDto;
+  custom: CustomEmojiSet;
   me: number;
   readOnly: boolean;
   coarse: boolean;
@@ -132,7 +152,7 @@ function ReactionChip({
   onShowReactors: () => void;
 }) {
   const describedBy = useId();
-  const tooltip = reactionTooltip(reaction, me);
+  const tooltip = reactionTooltip(reaction, me, custom);
   // A hold on a chip names who reacted, the touch twin of the tooltip. Its
   // touches stop here, so the row's own hold (the action sheet) stays out.
   const hold = useLongPress(onShowReactors, coarse);
@@ -148,7 +168,7 @@ function ReactionChip({
           tabIndex={tabIndex}
           aria-pressed={reaction.me}
           aria-disabled={readOnly || undefined}
-          aria-label={reactionLabel(reaction)}
+          aria-label={reactionLabel(reaction, custom)}
           aria-describedby={describedBy}
           data-reaction={reaction.emoji}
           onClick={readOnly ? undefined : onToggle}
@@ -172,7 +192,7 @@ function ReactionChip({
           )}
         >
           <span aria-hidden className="text-base leading-none">
-            {reaction.emoji}
+            <EmojiGlyph emoji={reaction.emoji} set={custom} />
           </span>
           <span aria-hidden className="tabular-nums">
             {reaction.count}
@@ -196,6 +216,7 @@ export function ReactorsPanel({
   workspaceId,
   messageId,
   reactions,
+  custom,
   emoji,
   coarse,
   onEmojiChange,
@@ -205,6 +226,7 @@ export function ReactorsPanel({
   workspaceId: string;
   messageId: string;
   reactions: ChatReactionDto[];
+  custom: CustomEmojiSet;
   /** The tab shown; null when closed. */
   emoji: string | null;
   coarse: boolean;
@@ -218,7 +240,8 @@ export function ReactorsPanel({
     <ReactorsBody
       workspaceId={workspaceId}
       messageId={messageId}
-      reactions={reactions}
+      reactions={shownReactions(reactions, custom)}
+      custom={custom}
       emoji={emoji}
       onEmojiChange={onEmojiChange}
     />
@@ -258,12 +281,14 @@ function ReactorsBody({
   workspaceId,
   messageId,
   reactions,
+  custom,
   emoji,
   onEmojiChange,
 }: {
   workspaceId: string;
   messageId: string;
   reactions: ChatReactionDto[];
+  custom: CustomEmojiSet;
   emoji: string | null;
   onEmojiChange: (emoji: string) => void;
 }) {
@@ -291,10 +316,10 @@ function ReactorsBody({
             )}
           >
             <span aria-hidden className="text-base leading-none">
-              {r.emoji}
+              <EmojiGlyph emoji={r.emoji} set={custom} />
             </span>
             <span className="tabular-nums">{r.count}</span>
-            <span className="sr-only">{reactionLabel(r)}</span>
+            <span className="sr-only">{reactionLabel(r, custom)}</span>
           </button>
         ))}
       </div>

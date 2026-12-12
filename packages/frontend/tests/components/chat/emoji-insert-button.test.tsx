@@ -30,6 +30,15 @@ vi.mock("@/components/chat/reaction-picker", () => ({
         >
           party
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            onPick("custom:11111111-1111-4111-8111-111111111111", false);
+            onOpenChange(false);
+          }}
+        >
+          shipit
+        </button>
       </div>
     ) : null,
 }));
@@ -39,8 +48,15 @@ vi.mock("@/api/chat-reactions", async (importActual) => ({
 }));
 
 import { EmojiInsertButton } from "@/components/chat/emoji-insert-button";
+import { chatKeys } from "@/components/chat/chat-cache";
 
-function Harness({ initial }: { initial: string }) {
+function Harness({
+  initial,
+  workspaceId,
+}: {
+  initial: string;
+  workspaceId?: string;
+}) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState(initial);
   return (
@@ -51,18 +67,31 @@ function Harness({ initial }: { initial: string }) {
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
-      <EmojiInsertButton textareaRef={ref} onChange={setText} />
+      <EmojiInsertButton
+        textareaRef={ref}
+        onChange={setText}
+        workspaceId={workspaceId}
+      />
     </>
   );
 }
 
-function renderHarness(initial: string) {
+function renderHarness(initial: string, workspaceId?: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  client.setQueryData(chatKeys.customEmoji("w1"), [
+    {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "shipit",
+      url: "/api/v1/workspaces/w1/images/a.png",
+      createdBy: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+    },
+  ]);
   render(
     <QueryClientProvider client={client}>
-      <Harness initial={initial} />
+      <Harness initial={initial} workspaceId={workspaceId} />
     </QueryClientProvider>,
   );
   return screen.getByLabelText("Body") as HTMLTextAreaElement;
@@ -105,5 +134,25 @@ describe("EmojiInsertButton", () => {
 
     expect(box).toHaveValue("a🎉🎉");
     expect(box.selectionStart).toBe("a🎉🎉".length);
+  });
+
+  it("inserts a custom emoji as :name: and a space, spaced from a word", async () => {
+    const box = renderHarness("ship it", "w1");
+    box.setSelectionRange(7, 7);
+
+    fireEvent.click(screen.getByRole("button", { name: "Insert emoji" }));
+    fireEvent.click(await screen.findByRole("button", { name: "shipit" }));
+    await flushFrames();
+
+    expect(box).toHaveValue("ship it :shipit: ");
+    expect(box.selectionStart).toBe("ship it :shipit: ".length);
+  });
+
+  it("inserts :name: at a line start without a leading space", async () => {
+    const box = renderHarness("", "w1");
+    fireEvent.click(screen.getByRole("button", { name: "Insert emoji" }));
+    fireEvent.click(await screen.findByRole("button", { name: "shipit" }));
+    await flushFrames();
+    expect(box).toHaveValue(":shipit: ");
   });
 });

@@ -201,6 +201,7 @@ export function Composer({
     textareaRef,
     onChange: edited,
     inner: mention.inputProps,
+    workspaceId,
   });
   const confirm = useBroadcastConfirm(broadcast);
 
@@ -500,6 +501,7 @@ export function Composer({
           textareaRef={textareaRef}
           onChange={edited}
           disabled={disabled}
+          workspaceId={workspaceId}
         />
         {/* Syrup only once there is something to send, and only in the box
             last typed in: a channel and its open thread each mount a

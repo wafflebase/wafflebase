@@ -20,6 +20,11 @@ export type Inline =
   | { t: 'text'; v: string }
   | { t: 'code'; v: string }
   | { t: 'mention'; userId: string; username: string }
+  /**
+   * `:name:` with a syntactically valid custom-emoji name. Whether the name
+   * exists is the renderer's call; an unknown one draws as its text.
+   */
+  | { t: 'emoji'; name: string }
   /** A bare link; `start` is its offset in the body. */
   | { t: 'link'; url: string; start: number }
   /** `[label](url)`; `start` is the url's offset in the body. */
@@ -65,6 +70,12 @@ const ITEM = /^([ \t]*)(?:([-*+•])|(\d{1,3})[.)]) /;
 const BOLD_LINE = /^#{1,3} /;
 const MAX_LABEL = 200;
 const MAX_LIST_DEPTH = 3;
+/** What may sit right before a `:name:` opener (besides line start). */
+const EMOJI_LEAD = '(*_~';
+/** What may sit right after a `:name:` closer (besides line end). */
+const EMOJI_TRAIL = '.,!?;)*_~';
+/** The longest custom-emoji name (`CUSTOM_EMOJI_NAME`). */
+const MAX_EMOJI_NAME = 32;
 
 function isSpace(ch: string | undefined): boolean {
   return ch !== undefined && /\s/.test(ch);
@@ -261,6 +272,58 @@ class LineIndex {
   }
 }
 
+function isEmojiNameChar(ch: string | undefined): boolean {
+  if (ch === undefined) return false;
+  const c = ch.charCodeAt(0);
+  return (
+    (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || ch === '_' || ch === '-'
+  );
+}
+
+/**
+ * The closing colon of a `:name:` shape opening at `i` — a colon, a name
+ * `CUSTOM_EMOJI_NAME` accepts, a colon — or -1. Only the shape: the
+ * characters around it are the caller's to judge.
+ */
+function emojiShapeClose(line: string, i: number): number {
+  if (line[i] !== ':') return -1;
+  let j = i + 1;
+  while (j - i - 1 <= MAX_EMOJI_NAME && isEmojiNameChar(line[j])) j += 1;
+  const len = j - i - 1;
+  return line[j] === ':' && len >= 2 && len <= MAX_EMOJI_NAME ? j : -1;
+}
+
+/**
+ * The closing colons of the run of `:name:` atoms opening at `i`, or null.
+ * The opener sits at line start or after whitespace, `(` or an emphasis
+ * marker; the last closer sits at line end or before whitespace, `.,!?;)`
+ * or an emphasis marker. Atoms may touch (`:aa::bb:`, as in Slack), so
+ * `10:30:45`, `a:b:c` and `::` stay text. Linear: a failed run leaves no
+ * colon inside it that can open one.
+ */
+function emojiRun(line: string, i: number): number[] | null {
+  const lead = i === 0 ? undefined : line[i - 1];
+  if (lead !== undefined && !isSpace(lead) && !EMOJI_LEAD.includes(lead)) {
+    return null;
+  }
+  const closers: number[] = [];
+  let k = i;
+  for (;;) {
+    const close = emojiShapeClose(line, k);
+    if (close < 0) return null;
+    closers.push(close);
+    const after = line[close + 1];
+    if (after === ':') {
+      k = close + 1;
+      continue;
+    }
+    if (after === undefined || isSpace(after) || EMOJI_TRAIL.includes(after)) {
+      return closers;
+    }
+    return null;
+  }
+}
+
 /** Trailing punctuation dropped from a link that runs `[start, end)`. */
 function trimLink(line: string, start: number, end: number): number {
   let e = end;
@@ -359,6 +422,25 @@ function scanInline(
         });
         i = end;
         mentionEnd = end;
+        textStart = i;
+        continue;
+      }
+      i += 1;
+      continue;
+    }
+
+    // 3a. Custom emoji. After code and mentions, before links; `:` starts
+    // no other rule, so `https://…:x:` is still the link's.
+    if (ch === ':') {
+      const closers = emojiRun(line, i);
+      if (closers) {
+        flush(i);
+        let open = i;
+        for (const close of closers) {
+          nodes.push({ t: 'emoji', name: line.slice(open + 1, close) });
+          open = close + 1;
+        }
+        i = closers[closers.length - 1] + 1;
         textStart = i;
         continue;
       }

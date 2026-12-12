@@ -1099,6 +1099,9 @@ one they are not in, any channel once they leave the workspace — answers
 | `GET` | `/workspaces/:wid/chat/messages/:mid/reactions/:code` | Who reacted with one emoji |
 | `PUT` / `DELETE` | `/workspaces/:wid/chat/messages/:mid/reactions/:code` | Add or remove the caller's reaction; idempotent, throttled |
 | `GET` | `/chat/emoji/recent` | The caller's recently used emoji for the picker |
+| `GET` | `/workspaces/:wid/chat/emoji` | The workspace's custom emoji, by name ([`chat-custom-emoji.md`](../../docs/design/chat-custom-emoji.md)) |
+| `POST` | `/workspaces/:wid/chat/emoji` | Upload one: multipart `name` + `file` (PNG/GIF/WebP, ≤ 256 KB); throttled 10/min |
+| `DELETE` | `/workspaces/:wid/chat/emoji/:id` | Delete one (uploader or owner), with its reactions and recents |
 | `POST` | `/workspaces/:wid/chat/channels/:cid/typing` | Relay a typing signal to the channel's connected members; stored nowhere ([`chat-presence.md`](../../docs/design/chat-presence.md)) |
 | `GET` | `/workspaces/:wid/chat/presence` | Active/away state of the workspace's members |
 | `PUT` | `/chat/presence` | Heartbeat for this connection's `ChatPresence` row: `{ connectionId, state, documentId? }`, the document the tab shows |

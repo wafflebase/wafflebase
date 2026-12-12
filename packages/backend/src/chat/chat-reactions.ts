@@ -8,8 +8,10 @@ import {
 } from '@nestjs/common';
 import {
   buildEmojiIndex,
+  customEmojiId,
   emojiFromCode,
   emojiInText,
+  isCustomEmojiKey,
   normalizeEmoji,
   type EmojiEntry,
   type EmojiIndex,
@@ -44,6 +46,7 @@ export const SUMMARY_USERS = 5;
 export const MAX_REACTORS = 500;
 
 const ARCHIVED = 'Channel is archived';
+const UNKNOWN_EMOJI = 'Unknown emoji';
 const DELETED = 'That message was deleted';
 const TOO_MANY_KINDS =
   'This message has as many kinds of reaction as it can take';
@@ -69,14 +72,17 @@ export function emojiIndex(): EmojiIndex {
 
 /**
  * `:code` in a reaction route: hex code points joined by `-` (`2764-fe0f`),
- * normalized to the canonical sequence. Anything else is a 400.
+ * normalized to the canonical sequence, or a custom emoji key
+ * (`custom:<uuid>`, chat-custom-emoji.md) as is — whether that emoji exists
+ * is the service's check. Anything else is a 400.
  */
 @Injectable()
 export class ParseEmojiCodePipe implements PipeTransform<string, string> {
   transform(code: string): string {
+    if (typeof code === 'string' && isCustomEmojiKey(code)) return code;
     const raw = typeof code === 'string' ? emojiFromCode(code) : null;
     const emoji = raw === null ? null : normalizeEmoji(raw, emojiIndex());
-    if (emoji === null) throw new BadRequestException('Unknown emoji');
+    if (emoji === null) throw new BadRequestException(UNKNOWN_EMOJI);
     return emoji;
   }
 }
@@ -243,6 +249,17 @@ export class ChatReactionService {
         WHERE id = ${messageId} AND "deletedAt" IS NULL
         FOR UPDATE`;
       if (live.length === 0) throw new ConflictException(DELETED);
+      // A custom emoji must be a live one of the message's workspace. The
+      // share lock holds off its delete, which removes the row first, until
+      // this reaction commits and can be swept with the rest.
+      const customId = customEmojiId(emoji);
+      if (customId !== null) {
+        const found = await tx.$queryRaw<unknown[]>`
+          SELECT 1 FROM "WorkspaceEmoji"
+          WHERE id = ${customId} AND "workspaceId" = ${target.channel.workspaceId}
+          FOR SHARE`;
+        if (found.length === 0) throw new BadRequestException(UNKNOWN_EMOJI);
+      }
       const kinds = await tx.$queryRaw<{ emoji: string }[]>`
         SELECT DISTINCT emoji FROM "ChatMessageReaction"
         WHERE "messageId" = ${messageId}`;
