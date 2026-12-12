@@ -1289,7 +1289,7 @@ unaffected; their authority is workspace membership and document ownership.
 
 | Method | Route | Description |
 |--------|-------|-------------|
-| `GET` | `/api/v1/workspaces/:wid/documents` | List documents in workspace |
+| `GET` | `/api/v1/workspaces/:wid/documents` | List documents in workspace (`?include=editors` adds who is editing each; off by default, it fans out to Yorkie per document) |
 | `POST` | `/api/v1/workspaces/:wid/documents` | Create document (`{ title }`) |
 | `GET` | `/api/v1/workspaces/:wid/documents/:did` | Get document metadata |
 | `PATCH` | `/api/v1/workspaces/:wid/documents/:did` | Update document (`{ title }`) or file it (`{ folderId }`, `null` = root) |

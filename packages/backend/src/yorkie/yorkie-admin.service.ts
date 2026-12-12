@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { connect, ClientHttp2Session } from 'http2';
+import { isAttachedYorkieDocKey } from './yorkie-doc-key';
 
 /**
  * Projected "currently editing" user. Backend-shaped so the React layer
@@ -45,6 +46,31 @@ export type DocumentSummary = {
 const REQUEST_TIMEOUT_MS = 800;
 
 /**
+ * Most keys one `GetDocuments` call may carry. Yorkie serves the call with
+ * one cluster GetDocument plus a full document rebuild per key, unbounded and
+ * unthrottled, and keeps working after we give up at REQUEST_TIMEOUT_MS: a
+ * ~330-document workspace list (polled every 5s) always timed out while still
+ * costing Yorkie all 330 rebuilds. 50 covers a screenful of the most recently
+ * edited rows — the ones likeliest to have live editors — at a fraction of
+ * that cost. Keys past the cap are dropped, never sent as extra chunks, which
+ * would only spread the same load.
+ */
+export const MAX_SUMMARY_KEYS = 50;
+
+/**
+ * The keys actually worth asking Yorkie about: only documents a client ever
+ * attaches (see {@link isAttachedYorkieDocKey}), then the first
+ * {@link MAX_SUMMARY_KEYS} of them. Callers pass keys in the order they want
+ * covered — the lists pass most recently updated first, search its best
+ * matches first — so the cap keeps the rows the reader sees first.
+ */
+export function boundSummaryKeys(
+  documentKeys: ReadonlyArray<string>,
+): string[] {
+  return documentKeys.filter(isAttachedYorkieDocKey).slice(0, MAX_SUMMARY_KEYS);
+}
+
+/**
  * HTTP/2 client for Yorkie's AdminService. Holds a single long-lived
  * ClientHttp2Session and multiplexes requests on it; the session is
  * lazily re-created on close/error. Failures degrade silently to an
@@ -74,13 +100,16 @@ export class YorkieAdminService implements OnModuleDestroy {
    * Fetch per-document metadata (live editors + last-modified time) for the
    * given Yorkie document keys. Returns a map keyed by document key;
    * documents Yorkie has never seen (or when no admin key is configured)
-   * are absent, letting callers fall back to Postgres data.
+   * are absent, letting callers fall back to Postgres data. Best-effort and
+   * bounded: only the keys {@link boundSummaryKeys} keeps are asked for, so a
+   * key that is not attachable or falls past the cap is also absent.
    */
   async getSummaries(
     documentKeys: ReadonlyArray<string>,
   ): Promise<Map<string, DocumentSummary>> {
     const out = new Map<string, DocumentSummary>();
-    if (documentKeys.length === 0) return out;
+    const keys = boundSummaryKeys(documentKeys);
+    if (keys.length === 0) return out;
     if (!this.secretKey) {
       // No admin key configured — degrade silently. Expected for local
       // environments that haven't provisioned a project secret yet.
@@ -88,7 +117,7 @@ export class YorkieAdminService implements OnModuleDestroy {
     }
 
     try {
-      const response = await this.requestGetDocuments(documentKeys);
+      const response = await this.requestGetDocuments(keys);
       for (const doc of response.documents ?? []) {
         out.set(doc.key, projectSummary(doc));
       }

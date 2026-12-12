@@ -125,6 +125,7 @@ The cross-workspace `/documents` list keeps its local filter.
   skip the trigram index. Bounded by `workspaceId` and `LIMIT`; revisit
   with pg_bigm if a workspace grows to tens of thousands of documents.
 - **Presence lookup per search.** Results reuse the list's Yorkie admin
-  call for avatars; it is best-effort and capped by `limit`.
+  call for avatars; it is best-effort and covers at most the first
+  `MAX_SUMMARY_KEYS` (50) attachable results (docs/design/documents-last-modified.md).
 - **Per-keystroke requests.** Debounced on the client and throttled per
   user on the server.

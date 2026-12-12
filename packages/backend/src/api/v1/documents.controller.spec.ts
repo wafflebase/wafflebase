@@ -16,6 +16,7 @@ import { DocumentCopyService } from '../../document/document-copy.service';
 import { FolderService } from '../../folder/folder.service';
 import { WorkspaceService } from '../../workspace/workspace.service';
 import { YorkieAdminService } from '../../yorkie/yorkie-admin.service';
+import { yorkieDocKey } from '../../yorkie/yorkie-doc-key';
 import { FileService } from '../../file/file.service';
 
 const WS = 'ws-1';
@@ -247,6 +248,94 @@ describe('ApiV1DocumentsController.remove permissions', () => {
   });
 });
 
+describe('ApiV1DocumentsController.list editors', () => {
+  let controller: ApiV1DocumentsController;
+  let documentService: { documents: jest.Mock };
+  let yorkieAdminService: { getEditors: jest.Mock };
+
+  const docs = [
+    { id: 'doc-1', type: 'sheet', workspaceId: WS },
+    { id: 'doc-2', type: 'doc', workspaceId: WS },
+  ];
+  const alice = { username: 'alice' };
+
+  beforeEach(() => {
+    documentService = { documents: jest.fn().mockResolvedValue(docs) };
+    yorkieAdminService = {
+      // Keyed by `yorkieDocKey`: only doc-1 has someone in it.
+      getEditors: jest
+        .fn()
+        .mockResolvedValue(
+          new Map([[yorkieDocKey('sheet', 'doc-1'), [alice]]]),
+        ),
+    };
+    controller = new ApiV1DocumentsController(
+      documentService as never,
+      yorkieAdminService as never,
+      { assertMember: jest.fn() } as never,
+      { delete: jest.fn() } as never,
+      { copy: jest.fn() } as never,
+      { assertSameWorkspace: jest.fn() } as never,
+    );
+  });
+
+  // Resolving editors costs Yorkie a cluster RPC and a document rebuild per
+  // key, and API/CLI callers never render them — so a plain list must not
+  // reach Yorkie at all.
+  it('does not ask Yorkie for editors by default', async () => {
+    await expect(controller.list(WS)).resolves.toEqual(docs);
+    expect(yorkieAdminService.getEditors).not.toHaveBeenCalled();
+  });
+
+  it('ignores an include list that does not name editors', async () => {
+    await expect(controller.list(WS, 'author')).resolves.toEqual(docs);
+    expect(yorkieAdminService.getEditors).not.toHaveBeenCalled();
+  });
+
+  it('merges editors when asked with include=editors', async () => {
+    const rows = await controller.list(WS, 'editors');
+    expect(yorkieAdminService.getEditors).toHaveBeenCalledWith([
+      yorkieDocKey('sheet', 'doc-1'),
+      yorkieDocKey('doc', 'doc-2'),
+    ]);
+    expect(rows).toEqual([{ ...docs[0], editors: [alice] }, docs[1]]);
+  });
+
+  it('accepts editors anywhere in a comma-separated include list', async () => {
+    const rows = await controller.list(WS, 'author, editors');
+    expect(rows).toEqual([{ ...docs[0], editors: [alice] }, docs[1]]);
+  });
+
+  it('accepts editors from a repeated include param', async () => {
+    const rows = await controller.list(WS, ['author', 'editors']);
+    expect(rows).toEqual([{ ...docs[0], editors: [alice] }, docs[1]]);
+  });
+
+  // `?include[x]=editors` reaches the handler as an object; it must be
+  // ignored rather than crash the list with a 500.
+  it('ignores a non-string include value', async () => {
+    await expect(controller.list(WS, { x: 'editors' })).resolves.toEqual(docs);
+    await expect(controller.list(WS, [['editors']])).resolves.toEqual(docs);
+    expect(yorkieAdminService.getEditors).not.toHaveBeenCalled();
+  });
+
+  // The editors lookup covers only the first MAX_SUMMARY_KEYS keys, so the
+  // likeliest-edited documents must come first.
+  it('lists most recently updated first', async () => {
+    await controller.list(WS);
+    expect(documentService.documents).toHaveBeenCalledWith({
+      where: { workspaceId: WS },
+      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
+    });
+  });
+
+  it('skips Yorkie for an empty workspace even when asked', async () => {
+    documentService.documents.mockResolvedValue([]);
+    await expect(controller.list(WS, 'editors')).resolves.toEqual([]);
+    expect(yorkieAdminService.getEditors).not.toHaveBeenCalled();
+  });
+});
+
 describe('ApiV1DocumentsController copy and move-to-folder', () => {
   let controller: ApiV1DocumentsController;
   let documentService: {
@@ -460,6 +549,7 @@ describe('ApiV1DocumentsController body validation (global pipe)', () => {
     documents: jest.Mock;
     deleteDocument: jest.Mock;
   };
+  let yorkieAdminService: { getEditors: jest.Mock };
 
   const DOC = { id: 'doc-1', workspaceId: WS, authorID: AUTHOR, type: 'sheet' };
 
@@ -529,13 +619,14 @@ describe('ApiV1DocumentsController body validation (global pipe)', () => {
       documents: jest.fn().mockResolvedValue([]),
       deleteDocument: jest.fn(),
     };
+    yorkieAdminService = { getEditors: jest.fn() };
 
     const allow = { canActivate: () => true };
     const moduleRef = await Test.createTestingModule({
       controllers: [ApiV1DocumentsController],
       providers: [
         { provide: DocumentService, useValue: documentService },
-        { provide: YorkieAdminService, useValue: { getEditors: jest.fn() } },
+        { provide: YorkieAdminService, useValue: yorkieAdminService },
         {
           provide: WorkspaceService,
           // The caller the auth guard below installs *is* `DOC.authorID`, so a
@@ -846,6 +937,36 @@ describe('ApiV1DocumentsController body validation (global pipe)', () => {
           expect(documentService.createDocument).not.toHaveBeenCalled();
         }
       }
+    });
+  });
+
+  describe('GET (list)', () => {
+    // `include` is a named `@Query` param, not a DTO, so the pipe's
+    // `forbidNonWhitelisted` must not turn the opt-in into a 400.
+    it('accepts ?include=editors through the global pipe', async () => {
+      documentService.documents.mockResolvedValueOnce([DOC]);
+      yorkieAdminService.getEditors.mockResolvedValueOnce(
+        new Map([[yorkieDocKey(DOC.type, DOC.id), [{ username: 'alice' }]]]),
+      );
+      const res = await request(server()).get(`${base}?include=editors`);
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual([
+        expect.objectContaining({
+          id: DOC.id,
+          editors: [{ username: 'alice' }],
+        }),
+      ]);
+    });
+
+    it('answers 200 without editors for a bracketed include', async () => {
+      yorkieAdminService.getEditors.mockClear();
+      documentService.documents.mockResolvedValueOnce([DOC]);
+      const res = await request(server()).get(`${base}?include[x]=editors`);
+      expect(res.status).toBe(200);
+      expect(
+        (res.body as Array<{ editors?: unknown }>)[0].editors,
+      ).toBeUndefined();
+      expect(yorkieAdminService.getEditors).not.toHaveBeenCalled();
     });
   });
 });

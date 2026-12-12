@@ -351,6 +351,20 @@ jobs:
       # and then spend minutes collecting coverage for packages it did not touch.
       # `heavy` rather than `full`: coverage is only meaningful when a workspace
       # package changed, and that is exactly what `heavy` means.
+      # A filtered lane also skipped the builds its suites resolve through:
+      # sheets, docs and cli import `@wafflebase/core` (cli also docs and
+      # slides) from `dist`. A backend-only change is `heavy` but filters all
+      # three lanes, so without this the steps below fail on
+      # ERR_MODULE_NOT_FOUND for `@wafflebase/core/*`.
+      - name: Build dependencies for filtered coverage
+        if: >-
+          matrix.group == 'packages' &&
+          (needs.changes.result != 'success' || needs.changes.outputs.heavy == 'true') &&
+          (hashFiles('packages/sheets/coverage/lcov.info') == '' ||
+           hashFiles('packages/cli/coverage/lcov.info') == '' ||
+           hashFiles('packages/docs/coverage/lcov.info') == '')
+        run: pnpm --filter "@wafflebase/cli^..." --filter "@wafflebase/sheets^..." build
+
       - name: Collect coverage (sheets)
         if: >-
           matrix.group == 'packages' &&
