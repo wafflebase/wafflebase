@@ -29,3 +29,7 @@
 - Round 3: clean (all six lenses pass). Impeccable: `detect --changed`
   clean; phone (393) and keyboard passes via screenshots and the keyboard
   test suite.
+- CodeRabbit on #1276 found 7 real bugs the 3-round panel missed, mostly
+  state races across navigation (Back restoring folder+page together, a
+  reset and a clamp reading one stale page). For URL-owned state, let the
+  URL helpers own resets; write a failing test per reproduced scenario.
