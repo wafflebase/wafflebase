@@ -11,6 +11,10 @@ import type { SearchScope } from "@/app/documents/use-document-search";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Document, Folder } from "@/types/documents";
 
+// The list's sr-only status region repeats the visible count and search
+// status for screen readers; these assertions are about the visible copy.
+const VISIBLE = { ignore: "script, style, [role=status]" };
+
 vi.mock("@/api/workspaces", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/workspaces")>()),
   searchWorkspaceDocuments: vi.fn(),
@@ -146,7 +150,7 @@ describe("DocumentList search", () => {
     expect(screen.queryByText("Here only")).toBeNull();
     // The matched part of the title is marked.
     expect(screen.getAllByText("meeting", { selector: "mark" })).toHaveLength(1);
-    expect(screen.getByText("2 results")).toBeTruthy();
+    expect(screen.getByText("2 results", VISIBLE)).toBeTruthy();
   });
 
   it("narrows to the current folder and offers the wider scope when empty", async () => {
@@ -219,7 +223,7 @@ describe("DocumentList search", () => {
     renderHarness();
     await typeQuery("plan");
     expect(
-      await screen.findByText("First 2 documents — type more to narrow"),
+      await screen.findByText("First 2 documents — type more to narrow", VISIBLE),
     ).toBeTruthy();
   });
 
@@ -267,7 +271,7 @@ describe("DocumentList search", () => {
       await vi.advanceTimersByTimeAsync(pauseMs);
     });
     await typeQuery("meeting");
-    expect(screen.getByText("Searching…")).toBeTruthy();
+    expect(screen.getByText("Searching…", VISIBLE)).toBeTruthy();
     expect(screen.queryByText("Budget", { selector: "mark" })).toBeNull();
   });
 
@@ -293,7 +297,7 @@ describe("DocumentList search", () => {
     expect(screen.getByText("Budget", { selector: "mark" })).toBeTruthy();
     // Edited before that refetch answers, the rows stay up meanwhile.
     await typeQuery("budget plan");
-    expect(screen.queryByText("Searching…")).toBeNull();
+    expect(screen.queryByText("Searching…", VISIBLE)).toBeNull();
     expect(screen.getByText("Budget", { selector: "mark" })).toBeTruthy();
   });
 
@@ -308,7 +312,7 @@ describe("DocumentList search", () => {
     await typeQuery("budget");
 
     expect(await screen.findByText("Couldn't search documents")).toBeTruthy();
-    expect(screen.getByText("Search failed")).toBeTruthy();
+    expect(screen.getByText("Search failed", VISIBLE)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Budget", { selector: "mark" })).toBeTruthy();
     expect(screen.queryByText("Couldn't search documents")).toBeNull();
@@ -340,7 +344,7 @@ describe("DocumentList search selection", () => {
 
     // The result is not in the folder's rows, yet the bulk bar knows it
     // and lets its owner act on it.
-    expect(screen.getByText("1 selected")).toBeTruthy();
+    expect(screen.getByText("1 selected", VISIBLE)).toBeTruthy();
     expect(
       (screen.getByRole("button", { name: "Move to Trash" }) as HTMLButtonElement)
         .disabled,
@@ -353,7 +357,7 @@ describe("DocumentList search selection", () => {
       await vi.advanceTimersByTimeAsync(250);
     });
     await screen.findByRole("checkbox", { name: "Select Plan" });
-    expect(screen.queryByText("1 selected")).toBeNull();
+    expect(screen.queryByText("1 selected", VISIBLE)).toBeNull();
   });
 });
 

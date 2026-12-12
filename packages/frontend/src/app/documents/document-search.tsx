@@ -143,10 +143,9 @@ export function SearchScopeBar({
           </Button>
         </div>
       )}
-      <p
-        aria-live="polite"
-        className="ml-auto text-muted-foreground tabular-nums"
-      >
+      {/* Announced by the list's own status region, which is mounted
+          before the first result arrives; this copy is the visible one. */}
+      <p className="ml-auto text-muted-foreground tabular-nums">
         {status}
       </p>
     </div>
@@ -201,7 +200,7 @@ export function ResultLocation({
   return (
     <button
       type="button"
-      className="focus-ring min-w-0 truncate rounded-xs text-left text-xs text-muted-foreground hover:text-foreground hover:underline"
+      className="focus-ring min-w-0 max-w-full truncate rounded-xs text-left text-xs text-muted-foreground hover:text-foreground hover:underline"
       // The full path, for the collapsed label of a deep one.
       aria-label={path}
       title={`Open ${path}`}

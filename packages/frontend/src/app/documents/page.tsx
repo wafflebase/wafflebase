@@ -27,7 +27,12 @@ export default function Page() {
 
   if (isLoading) {
     return (
-      <div className="p-4 lg:p-6 space-y-4">
+      <div
+        className="p-4 lg:p-6 space-y-4"
+        role="status"
+        aria-busy="true"
+        aria-label="Loading documents"
+      >
         <div className="flex items-center justify-between">
           <Skeleton className="h-9 w-64" />
           <Skeleton className="h-9 w-36" />

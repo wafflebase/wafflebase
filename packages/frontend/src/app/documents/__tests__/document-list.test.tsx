@@ -8,6 +8,10 @@ import { chatKeys } from "@/components/chat/chat-cache";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Document } from "@/types/documents";
 
+// The list's sr-only status region repeats the visible count and search
+// status for screen readers; these assertions are about the visible copy.
+const VISIBLE = { ignore: "script, style, [role=status]" };
+
 function doc(id: number, title: string): Document {
   return {
     id,
@@ -20,19 +24,34 @@ function doc(id: number, title: string): Document {
   } as unknown as Document;
 }
 
-function renderList(
+function listTree(
   props: Parameters<typeof DocumentList>[0],
   client = new QueryClient(),
 ) {
-  return render(
+  return (
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <TooltipProvider>
           <DocumentList {...props} />
         </TooltipProvider>
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+}
+
+function renderList(
+  props: Parameters<typeof DocumentList>[0],
+  client = new QueryClient(),
+) {
+  return render(listTree(props, client));
+}
+
+/** `n` documents, newest first so page order matches their numbers. */
+function manyDocs(n: number): Document[] {
+  return Array.from({ length: n }, (_, i) => ({
+    ...doc(i + 1, `Doc ${i + 1}`),
+    updatedAt: new Date(Date.UTC(2026, 10, 1) - i * 60_000).toISOString(),
+  }));
 }
 
 function channel(over: Partial<ChannelSummary> & { id: string }): ChannelSummary {
@@ -113,7 +132,7 @@ describe("DocumentList", () => {
     renderList({ data: [doc(1, "Budget"), doc(2, "Roadmap")] });
     fireEvent.click(screen.getAllByRole("checkbox")[1]);
 
-    const count = screen.getByText("1 selected");
+    const count = screen.getByText("1 selected", VISIBLE);
     const clear = screen.getByRole("button", { name: "Clear selection" });
     // Same row as the count, so on a phone the ✕ can't wrap onto a line
     // of its own and push the table down.
@@ -135,14 +154,93 @@ describe("DocumentList", () => {
   });
 
   it("shows pagination only when there is a second page", () => {
-    const { unmount } = renderList({ data: [doc(1, "Only one")] });
+    const { unmount } = renderList({
+      data: Array.from({ length: 50 }, (_, i) => doc(i + 1, `Doc ${i + 1}`)),
+    });
     expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
     unmount();
 
-    renderList({
-      data: Array.from({ length: 11 }, (_, i) => doc(i + 1, `Doc ${i + 1}`)),
-    });
+    renderList({ data: manyDocs(51) });
     expect(screen.getByRole("button", { name: "Next" })).toBeTruthy();
+    expect(screen.getByText("1–50 of 51")).toBeTruthy();
+  });
+
+  it("stays on its page when the presence poll replaces the data", () => {
+    const { rerender } = renderList({ data: manyDocs(51) });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("51–51 of 51")).toBeTruthy();
+
+    // The 5 s poll hands over a new array of the same documents.
+    rerender(listTree({ data: manyDocs(51) }));
+    expect(screen.getByText("51–51 of 51")).toBeTruthy();
+  });
+
+  it("selects the page with Select all, and every match only on request", () => {
+    renderList({ data: manyDocs(51) });
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select all on this page" }),
+    );
+    expect(screen.getByText("50 selected", VISIBLE)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Select all 51" }));
+    expect(screen.getByText("51 selected", VISIBLE)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Select all \d/ })).toBeNull();
+  });
+
+  it("drops a selected row that someone else removed", () => {
+    const { rerender } = renderList({
+      data: [doc(1, "Budget"), doc(2, "Roadmap")],
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Budget" }));
+    expect(screen.getByText("1 selected", VISIBLE)).toBeTruthy();
+
+    rerender(listTree({ data: [doc(2, "Roadmap")] }));
+    expect(screen.queryByText("1 selected", VISIBLE)).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  it("announces the selection through one status region", () => {
+    renderList({ data: [doc(1, "Budget"), doc(2, "Roadmap")] });
+    const status = screen.getByRole("status");
+    expect(status.textContent).toBe("");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Budget" }));
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status.textContent).toBe("1 selected");
+  });
+
+  it("exposes the sort state on the column headers", () => {
+    renderList({ data: [doc(1, "Budget")] });
+    const modified = screen.getByRole("columnheader", { name: /Modified/ });
+    expect(modified.getAttribute("aria-sort")).toBe("descending");
+    const title = screen.getByRole("columnheader", { name: /Title/ });
+    expect(title.getAttribute("aria-sort")).toBe("none");
+
+    fireEvent.click(screen.getByRole("button", { name: /Title/ }));
+    expect(title.getAttribute("aria-sort")).toBe("ascending");
+    expect(modified.getAttribute("aria-sort")).toBe("none");
+  });
+
+  it("moves focus to the search box when Clear selection unmounts", () => {
+    renderList({ data: [doc(1, "Budget"), doc(2, "Roadmap")] });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Budget" }));
+    const clear = screen.getByRole("button", { name: "Clear selection" });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(document.activeElement).toBe(
+      screen.getByLabelText("Search documents by title"),
+    );
+  });
+
+  it("moves focus to the row now in place when the focused row goes", () => {
+    const { rerender } = renderList({
+      data: [doc(1, "Budget"), doc(2, "Roadmap"), doc(3, "Plan")],
+    });
+    screen.getByRole("link", { name: "Roadmap" }).focus();
+
+    rerender(listTree({ data: [doc(1, "Budget"), doc(3, "Plan")] }));
+    expect(document.activeElement).toBe(
+      screen.getByRole("link", { name: "Plan" }),
+    );
   });
 
   it("names each row by a real link to the document, not a button row", () => {

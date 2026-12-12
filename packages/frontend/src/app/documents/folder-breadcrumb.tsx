@@ -3,7 +3,9 @@ import { folderPath } from "./folder-path";
 
 /**
  * Breadcrumb trail from the workspace root down to the current folder.
- * Each segment (including the "Home" root) navigates via `onNavigate`.
+ * Each ancestor (including the "Home" root) navigates via `onNavigate` and
+ * takes dropped documents; the current folder is where you already are, so
+ * it is plain text marked `aria-current`.
  */
 export function FolderBreadcrumb({
   folders,
@@ -16,41 +18,62 @@ export function FolderBreadcrumb({
   onNavigate: (id: string | null) => void;
   onDropDocs?: (targetFolderId: string | null, dataTransfer: DataTransfer) => void;
 }) {
-  const path = folderPath(folders, folderId);
-  // Text-sized on a mouse; on a fingertip each segment takes the 44px
-  // floor the app's buttons do (a 20px-tall "Home" is a near miss). The
+  const trail: Array<{ id: string | null; name: string }> = [
+    { id: null, name: "Home" },
+    ...folderPath(folders, folderId).map((f) => ({ id: f.id, name: f.name })),
+  ];
+  // Text-sized on a mouse; on a fingertip each ancestor is 44px tall, the
+  // floor the app's buttons take (a 20px-tall "Home" is a near miss). The
   // negative margin hands the extra height back to the padding around the
-  // trail, so the target grows without pushing the list down.
+  // trail, so the target grows without pushing the list down. No segment
+  // wraps: each truncates instead, so two long folder names cannot stack
+  // the trail into a three-line block on a phone.
   const segment =
-    "hover:text-foreground pointer-coarse:-my-3 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center";
+    "focus-ring block min-w-0 truncate rounded-xs hover:text-foreground pointer-coarse:-my-3 pointer-coarse:leading-11";
   return (
-    <nav
-      aria-label="Folder breadcrumb"
-      className="flex items-center gap-1 text-sm text-muted-foreground"
-    >
-      <button
-        type="button"
-        className={segment}
-        onClick={() => onNavigate(null)}
-        onDragOver={(e) => onDropDocs && e.preventDefault()}
-        onDrop={(e) => onDropDocs?.(null, e.dataTransfer)}
-      >
-        Home
-      </button>
-      {path.map((f) => (
-        <span key={f.id} className="flex items-center gap-1">
-          <span aria-hidden>/</span>
-          <button
-            type="button"
-            className={segment}
-            onClick={() => onNavigate(f.id)}
-            onDragOver={(e) => onDropDocs && e.preventDefault()}
-            onDrop={(e) => onDropDocs?.(f.id, e.dataTransfer)}
-          >
-            {f.name}
-          </button>
-        </span>
-      ))}
+    <nav aria-label="Folder breadcrumb">
+      <ol className="flex min-w-0 items-center gap-1 text-sm text-muted-foreground">
+        {trail.map((f, i) => {
+          const current = i === trail.length - 1;
+          return (
+            <li
+              key={f.id ?? "root"}
+              // The current folder keeps the most room (it is the one being
+              // read); Home never shrinks; middle ancestors share the rest
+              // but keep enough to show a few letters and the ellipsis.
+              className={`flex items-center gap-1 ${
+                current
+                  ? "min-w-0 max-w-[60%] shrink-0"
+                  : i === 0
+                    ? "shrink-0"
+                    : "min-w-16"
+              }`}
+            >
+              {i > 0 && <span aria-hidden>/</span>}
+              {current ? (
+                <span
+                  aria-current="page"
+                  className="block min-w-0 truncate font-medium text-foreground"
+                  title={f.name}
+                >
+                  {f.name}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className={segment}
+                  title={f.name}
+                  onClick={() => onNavigate(f.id)}
+                  onDragOver={(e) => onDropDocs && e.preventDefault()}
+                  onDrop={(e) => onDropDocs?.(f.id, e.dataTransfer)}
+                >
+                  {f.name}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ol>
     </nav>
   );
 }
