@@ -95,7 +95,7 @@ characters and neither column has a check constraint.
 | Types | PNG, GIF, WebP, sniffed from magic bytes (not the multipart MIME) | server |
 | Bytes | ≤ 256 KB | client pre-check, server enforce (multer limit 256 KB + 1 → 413) |
 | Size | static images downscaled on the client to fit 128×128; animated ones sent as-is | client |
-| Dimensions | declared width and height 1–1024, read from the PNG IHDR / GIF screen / WebP chunk header | server, 400 |
+| Dimensions | every declared width and height 1–1024: the PNG IHDR / GIF screen / WebP canvas, and for an extended (`VP8X`) WebP each frame inside it, read by `@wafflebase/core/image-size` (shared with the slides PPTX exporter) | server, 400 |
 | Per workspace | 500 | server, 409 past it |
 | Uploads | 10 per minute per user | `UserThrottlerGuard` |
 
@@ -208,7 +208,10 @@ bell, API) keep `:name:`.
 - **Oversized or huge-dimension images.** No server image library: bytes
   are capped at 256 KB, and the declared canvas is read from the header
   and capped at 1024×1024, so a small file cannot declare a decompression
-  bomb that every member's browser decodes. Magic-byte sniffing stops
+  bomb that every member's browser decodes. A `VP8X` WebP only declares its
+  canvas, and a decoder sizes buffers from the frames inside, so every
+  `VP8 ` / `VP8L` / `ANMF` frame is read and bounded too; a `VP8X` with no
+  readable frame is refused. Magic-byte sniffing stops
   non-images. A GIF frame larger than its logical screen is not checked;
   browsers clip frames to the screen.
 - **Deleting through a side door.** Emoji images sit under

@@ -18,7 +18,7 @@ import { ChatBus } from './chat-bus';
 import { ChatChannelService } from './chat-channel.service';
 import {
   ChatEmojiService,
-  emojiDimensions,
+  emojiWithinBounds,
   MAX_EMOJI_BYTES,
   MAX_EMOJI_DIMENSION,
   MAX_WORKSPACE_EMOJI,
@@ -57,41 +57,85 @@ function gif(w: number, h: number, version = '89a'): Buffer {
   return b;
 }
 
-/** A RIFF/WEBP container holding one `chunk` whose payload is `data`. */
-function webp(chunk: string, data: Buffer): Buffer {
-  const head = Buffer.alloc(20);
-  head.write('RIFF', 0, 'latin1');
-  head.writeUInt32LE(12 + data.length, 4);
-  head.write('WEBP', 8, 'latin1');
-  head.write(chunk, 12, 'latin1');
-  head.writeUInt32LE(data.length, 16);
-  return Buffer.concat([head, data]);
+/** One RIFF chunk: fourcc, LE32 size, payload, padded to an even length. */
+function riffChunk(kind: string, data: Buffer): Buffer {
+  const head = Buffer.alloc(8);
+  head.write(kind, 0, 'latin1');
+  head.writeUInt32LE(data.length, 4);
+  const pad = Buffer.alloc(data.length & 1);
+  return Buffer.concat([head, data, pad]);
 }
 
-/** Lossy WebP: a key-frame tag, start code, then 14-bit width and height. */
-function webpVp8(w: number, h: number): Buffer {
+/** A RIFF/WEBP container holding `chunks` in order. */
+function webpOf(...chunks: Buffer[]): Buffer {
+  const body = Buffer.concat(chunks);
+  const head = Buffer.alloc(12);
+  head.write('RIFF', 0, 'latin1');
+  head.writeUInt32LE(4 + body.length, 4);
+  head.write('WEBP', 8, 'latin1');
+  return Buffer.concat([head, body]);
+}
+
+/** A RIFF/WEBP container holding one `chunk` whose payload is `data`. */
+function webp(chunk: string, data: Buffer): Buffer {
+  return webpOf(riffChunk(chunk, data));
+}
+
+/** A `VP8 ` payload: a key-frame tag, start code, then 14-bit width and height. */
+function vp8Chunk(w: number, h: number): Buffer {
   const d = Buffer.alloc(10);
   d.set([0x9d, 0x01, 0x2a], 3);
   d.writeUInt16LE(w, 6);
   d.writeUInt16LE(h, 8);
-  return webp('VP8 ', d);
+  return riffChunk('VP8 ', d);
 }
 
-/** Lossless WebP: 0x2f, then width-1 and height-1 packed in 14 bits each. */
-function webpVp8l(w: number, h: number): Buffer {
+/**
+ * A `VP8L` payload: 0x2f, then width-1 and height-1 packed in 14 bits each,
+ * then a few bytes standing in for the bitstream (core reads no WebP shorter
+ * than 30 bytes, and no real one is).
+ */
+function vp8lChunk(w: number, h: number): Buffer {
   const bits = (w - 1) | ((h - 1) << 14);
-  const d = Buffer.alloc(5);
+  const d = Buffer.alloc(10);
   d[0] = 0x2f;
   d.writeUInt32LE(bits >>> 0, 1);
-  return webp('VP8L', d);
+  return riffChunk('VP8L', d);
 }
 
-/** Extended WebP: flags, then 24-bit width-1 and height-1. */
-function webpVp8x(w: number, h: number): Buffer {
+/**
+ * An `ANMF` animation frame declaring `w`×`h`: X, Y, width-1, height-1 and
+ * duration as 24-bit LE, a flags byte, then the frame's own `inner` chunks.
+ */
+function anmfChunk(w: number, h: number, ...inner: Buffer[]): Buffer {
+  const d = Buffer.alloc(16);
+  d.writeUIntLE(w - 1, 6, 3);
+  d.writeUIntLE(h - 1, 9, 3);
+  d.writeUIntLE(100, 12, 3);
+  return riffChunk('ANMF', Buffer.concat([d, ...inner]));
+}
+
+/** Lossy WebP declaring `w`×`h`. */
+function webpVp8(w: number, h: number): Buffer {
+  return webpOf(vp8Chunk(w, h));
+}
+
+/** Lossless WebP declaring `w`×`h`. */
+function webpVp8l(w: number, h: number): Buffer {
+  return webpOf(vp8lChunk(w, h));
+}
+
+/**
+ * Extended WebP: a `VP8X` chunk (flags, then 24-bit width-1 and height-1)
+ * followed by `frames` — by default one 1×1 lossless bitstream, since a
+ * `VP8X` with no readable frame is refused.
+ */
+function webpVp8x(w: number, h: number, ...frames: Buffer[]): Buffer {
   const d = Buffer.alloc(10);
   d.writeUIntLE(w - 1, 4, 3);
   d.writeUIntLE(h - 1, 7, 3);
-  return webp('VP8X', d);
+  const body = frames.length > 0 ? frames : [vp8lChunk(1, 1)];
+  return webpOf(riffChunk('VP8X', d), ...body);
 }
 
 const PNG = png(64, 64);
@@ -273,60 +317,83 @@ describe('sniffEmojiType', () => {
   });
 });
 
-describe('emojiDimensions', () => {
-  it.each([
-    ['PNG', png(300, 20), 'image/png'],
-    ['GIF', gif(300, 20), 'image/gif'],
-    ['lossy WebP', webpVp8(300, 20), 'image/webp'],
-    ['lossless WebP', webpVp8l(300, 20), 'image/webp'],
-    ['extended WebP', webpVp8x(300, 20), 'image/webp'],
-  ] as const)('reads the canvas size of a %s', (_l, bytes, type) => {
-    expect(emojiDimensions(bytes, type)).toEqual({ width: 300, height: 20 });
-  });
+describe('emojiWithinBounds', () => {
+  const MAX = MAX_EMOJI_DIMENSION;
 
-  it('reads the extremes each WebP form can declare', () => {
-    // VP8L packs 14 bits of size-1, so its range is 1..16384.
-    expect(emojiDimensions(webpVp8l(1, 16384), 'image/webp')).toEqual({
-      width: 1,
-      height: 16384,
-    });
-    expect(emojiDimensions(webpVp8l(16384, 1), 'image/webp')).toEqual({
-      width: 16384,
-      height: 1,
-    });
-    // VP8 keeps the top two bits of each field for the scale.
-    const scaled = webpVp8(100, 50);
-    scaled.writeUInt16LE(0xc000 | 100, 26);
-    expect(emojiDimensions(scaled, 'image/webp')).toEqual({
-      width: 100,
-      height: 50,
-    });
-    expect(emojiDimensions(webpVp8x(1 << 24, 1), 'image/webp')).toEqual({
-      width: 1 << 24,
-      height: 1,
-    });
+  it.each([
+    ['PNG', png(MAX, MAX)],
+    ['GIF', gif(MAX, MAX)],
+    ['lossy WebP', webpVp8(MAX, MAX)],
+    ['lossless WebP', webpVp8l(MAX, MAX)],
+    ['extended WebP', webpVp8x(MAX, MAX, vp8lChunk(MAX, MAX))],
+    [
+      'animated WebP',
+      webpVp8x(MAX, MAX, anmfChunk(MAX, MAX, vp8Chunk(16, 16))),
+    ],
+  ])('is true for a %s of exactly the cap', (_l, bytes) => {
+    expect(emojiWithinBounds(bytes)).toBe(true);
   });
 
   it.each([
-    ['PNG', png(1, 1).subarray(0, 23), 'image/png'],
-    ['GIF', gif(1, 1).subarray(0, 9), 'image/gif'],
-    ['lossy WebP', webpVp8(1, 1).subarray(0, 29), 'image/webp'],
-    ['lossless WebP', webpVp8l(1, 1).subarray(0, 24), 'image/webp'],
-    ['extended WebP', webpVp8x(1, 1).subarray(0, 29), 'image/webp'],
-  ] as const)('is null for a truncated %s header', (_l, bytes, type) => {
-    expect(emojiDimensions(bytes, type)).toBeNull();
+    ['PNG 1025 wide', png(MAX + 1, 1)],
+    ['GIF 1025 tall', gif(1, MAX + 1)],
+    ['lossy WebP 1025 wide', webpVp8(MAX + 1, 1)],
+    ['lossless WebP 1025 tall', webpVp8l(1, MAX + 1)],
+    ['extended WebP of a 1025 canvas', webpVp8x(MAX + 1, 1)],
+  ])('is false for a %s', (_l, bytes) => {
+    expect(emojiWithinBounds(bytes)).toBe(false);
   });
 
-  it('is null for a PNG whose first chunk is not IHDR', () => {
-    const bytes = png(1, 1);
-    bytes.write('IDAT', 12, 'latin1');
-    expect(emojiDimensions(bytes, 'image/png')).toBeNull();
+  it('is false for a small VP8X canvas wrapping an oversized frame', () => {
+    // A decoder sizes its buffers from the frame, not the canvas.
+    expect(emojiWithinBounds(webpVp8x(64, 64, vp8lChunk(16383, 16383)))).toBe(
+      false,
+    );
+    expect(emojiWithinBounds(webpVp8x(64, 64, vp8Chunk(MAX + 1, 16)))).toBe(
+      false,
+    );
+  });
+
+  it('is false for an animation frame larger than its canvas', () => {
+    expect(
+      emojiWithinBounds(
+        webpVp8x(64, 64, anmfChunk(MAX + 1, 64, vp8lChunk(16, 16))),
+      ),
+    ).toBe(false);
+    // ...or a small ANMF wrapping an oversized bitstream.
+    expect(
+      emojiWithinBounds(
+        webpVp8x(64, 64, anmfChunk(64, 64, vp8lChunk(16383, 16383))),
+      ),
+    ).toBe(false);
+  });
+
+  it.each([
+    ['PNG', png(1, 1).subarray(0, 23)],
+    ['GIF', gif(1, 1).subarray(0, 9)],
+    ['lossy WebP', webpVp8(1, 1).subarray(0, 29)],
+    ['lossless WebP', webpVp8l(1, 1).subarray(0, 24)],
+    ['extended WebP', webpVp8x(1, 1).subarray(0, 29)],
+  ])('is null for a truncated %s header', (_l, bytes) => {
+    expect(emojiWithinBounds(bytes)).toBeNull();
+  });
+
+  it.each([
+    ['0 high PNG', png(16, 0)],
+    ['0 wide GIF', gif(0, 16)],
+  ])('is null for a %s', (_l, bytes) => {
+    expect(emojiWithinBounds(bytes)).toBeNull();
+  });
+
+  it('is null for a VP8X with no frame, or a frame cut short', () => {
+    const vp8x = Buffer.alloc(10);
+    expect(emojiWithinBounds(webp('VP8X', vp8x))).toBeNull();
+    const whole = webpVp8x(64, 64, vp8lChunk(16, 16));
+    expect(emojiWithinBounds(whole.subarray(0, whole.length - 3))).toBeNull();
   });
 
   it('is null for a WebP of an unknown chunk', () => {
-    expect(
-      emojiDimensions(webp('ALPH', Buffer.alloc(16)), 'image/webp'),
-    ).toBeNull();
+    expect(emojiWithinBounds(webp('ALPH', Buffer.alloc(16)))).toBeNull();
   });
 
   it.each([
@@ -337,7 +404,7 @@ describe('emojiDimensions', () => {
     (_l, bytes, at) => {
       const corrupt = Buffer.from(bytes);
       corrupt[at] ^= 0xff;
-      expect(emojiDimensions(corrupt, 'image/webp')).toBeNull();
+      expect(emojiWithinBounds(corrupt)).toBeNull();
     },
   );
 });
@@ -402,10 +469,20 @@ describe('ChatEmojiService.create', () => {
   it.each([
     ['1025 wide', png(MAX_EMOJI_DIMENSION + 1, 1)],
     ['1025 tall', gif(1, MAX_EMOJI_DIMENSION + 1)],
-    ['0 high', png(16, 0)],
-    ['0 wide', gif(0, 16)],
     ['huge, lossless', webpVp8l(4096, 4096)],
     ['huge, extended', webpVp8x(1, 100_000)],
+    [
+      'whose 64×64 VP8X canvas wraps a 16383×16383 frame',
+      webpVp8x(64, 64, vp8lChunk(16383, 16383)),
+    ],
+    [
+      'whose ANMF frame is oversized',
+      webpVp8x(
+        64,
+        64,
+        anmfChunk(MAX_EMOJI_DIMENSION + 1, 64, vp8lChunk(16, 16)),
+      ),
+    ],
   ])(
     'refuses an image %s with a 400 before storing anything',
     async (_l, file) => {
@@ -423,11 +500,17 @@ describe('ChatEmojiService.create', () => {
   it.each([
     ['a PNG cut short of its IHDR', png(1, 1).subarray(0, 20)],
     ['a WebP of an unknown chunk', webp('ALPH', Buffer.alloc(16))],
+    ['a PNG 0 high', png(16, 0)],
+    ['a GIF 0 wide', gif(0, 16)],
+    ['a VP8X WebP with no frame', webp('VP8X', Buffer.alloc(10))],
   ])('refuses %s as a bad type with a 400', async (_l, file) => {
     const h = setup();
     await expect(h.service.create(ME, 'w1', 'shipit', file)).rejects.toThrow(
       'Emoji must be a PNG, GIF or WebP image',
     );
+    await expect(
+      h.service.create(ME, 'w1', 'shipit', file),
+    ).rejects.toBeInstanceOf(BadRequestException);
     expect(h.images.upload).not.toHaveBeenCalled();
   });
 

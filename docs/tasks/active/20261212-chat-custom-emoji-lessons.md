@@ -21,3 +21,10 @@
 - **A test that passes alone but fails in the full pre-commit run** is
   usually asserting outside `waitFor` on state that settles over several
   ticks — fold those assertions into the `waitFor`.
+- **A container header is not the decoder's allocation.** A `VP8X` WebP
+  declares only a canvas; the frames inside carry their own sizes, and
+  libwebp allocates from those. Bound every frame, not the wrapper.
+- **When a second caller needs the same byte parser, move it to core on the
+  spot** instead of copying it with a "keep these in sync" comment — the
+  copies had already drifted (GIF prefix, zero size, length floor) before
+  review caught it.

@@ -55,7 +55,7 @@ import { layoutToXml } from './layout.js';
 import { slideToXml, notesSlideToXml } from './slide.js';
 import { presentationToXml } from './presentation.js';
 import type { ElementXmlCtx } from './group.js';
-import { imageNaturalSize } from './image-size.js';
+import { imageNaturalSize } from '@wafflebase/core/image-size';
 import { toExportScale, withPaintedDefaults } from './physical-scale.js';
 
 // ---------------------------------------------------------------------------

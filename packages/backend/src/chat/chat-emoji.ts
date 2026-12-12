@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { CUSTOM_EMOJI_NAME, customEmojiKey } from '@wafflebase/core/emoji';
+import { imageDeclaredSizes } from '@wafflebase/core/image-size';
 import { readFileSync } from 'fs';
 import { PrismaService } from '../database/prisma.service';
 import { ImageService } from '../image/image.service';
@@ -93,57 +94,18 @@ export function sniffEmojiType(bytes: Buffer): EmojiMimeType | null {
 }
 
 /**
- * The canvas size an image's header declares, or null when the header is
- * cut short or unknown. PNG reads IHDR, GIF the logical screen, WebP its
- * `VP8 ` / `VP8L` / `VP8X` chunk.
- *
- * The same three headers are read by `imageNaturalSize`
- * (`packages/slides/src/export/pptx/image-size.ts`) for the PPTX exporter,
- * which neither slides entry point re-exports, so the upload path reads them
- * here. The two must accept the same bytes: each WebP payload's fixed
- * signature is checked rather than read out of an unexpected layout, as
- * `imageNaturalSize` does.
+ * Whether every size a decoder may allocate for `bytes` fits the emoji
+ * bound: `null` when the header is unreadable (or a `VP8X` WebP holds no
+ * readable frame), else whether the canvas and every frame are within
+ * `MAX_EMOJI_DIMENSION`. Reads headers through `@wafflebase/core/image-size`,
+ * the same reader the slides PPTX exporter uses.
  */
-export function emojiDimensions(
-  bytes: Buffer,
-  type: EmojiMimeType,
-): { width: number; height: number } | null {
-  if (type === 'image/png') {
-    if (bytes.length < 24 || bytes.toString('latin1', 12, 16) !== 'IHDR') {
-      return null;
-    }
-    return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
-  }
-  if (type === 'image/gif') {
-    if (bytes.length < 10) return null;
-    return { width: bytes.readUInt16LE(6), height: bytes.readUInt16LE(8) };
-  }
-  const chunk = bytes.toString('latin1', 12, 16);
-  if (chunk === 'VP8 ' && bytes.length >= 30) {
-    // The key-frame start code precedes the two 14-bit fields.
-    if (bytes[23] !== 0x9d || bytes[24] !== 0x01 || bytes[25] !== 0x2a) {
-      return null;
-    }
-    return {
-      width: bytes.readUInt16LE(26) & 0x3fff,
-      height: bytes.readUInt16LE(28) & 0x3fff,
-    };
-  }
-  if (chunk === 'VP8L' && bytes.length >= 25) {
-    if (bytes[20] !== 0x2f) return null;
-    const [b0, b1, b2, b3] = bytes.subarray(21, 25);
-    return {
-      width: 1 + (((b1 & 0x3f) << 8) | b0),
-      height: 1 + (((b3 & 0x0f) << 10) | (b2 << 2) | ((b1 & 0xc0) >> 6)),
-    };
-  }
-  if (chunk === 'VP8X' && bytes.length >= 30) {
-    return {
-      width: 1 + bytes.readUIntLE(24, 3),
-      height: 1 + bytes.readUIntLE(27, 3),
-    };
-  }
-  return null;
+export function emojiWithinBounds(bytes: Buffer): boolean | null {
+  const sizes = imageDeclaredSizes(bytes);
+  if (!sizes) return null;
+  return sizes.every(
+    ({ w, h }) => w <= MAX_EMOJI_DIMENSION && h <= MAX_EMOJI_DIMENSION,
+  );
 }
 
 let standard: Set<string> | null = null;
@@ -261,16 +223,9 @@ export class ChatEmojiService {
     }
     const mimeType = sniffEmojiType(file);
     if (!mimeType) throw new BadRequestException(BAD_TYPE);
-    const size = emojiDimensions(file, mimeType);
-    if (!size) throw new BadRequestException(BAD_TYPE);
-    if (
-      size.width === 0 ||
-      size.height === 0 ||
-      size.width > MAX_EMOJI_DIMENSION ||
-      size.height > MAX_EMOJI_DIMENSION
-    ) {
-      throw new BadRequestException(TOO_WIDE);
-    }
+    const bounded = emojiWithinBounds(file);
+    if (bounded === null) throw new BadRequestException(BAD_TYPE);
+    if (!bounded) throw new BadRequestException(TOO_WIDE);
 
     const [count, taken] = await Promise.all([
       this.prisma.workspaceEmoji.count({ where: { workspaceId } }),
