@@ -93,8 +93,9 @@ document's `client_id` must equal its URL exactly.
 **Consent is never automatic.** Every authorize shows the consent page, even
 for a logged-in user. The page shows the client name, the redirect host, a
 loopback-only warning, a workspace picker and a read-only / read-write
-choice (read-only is the default, per Muse guidance). The page sends
-`frame-ancestors 'none'`.
+choice (read-only is the default, per Muse guidance). The SPA is static
+hosting and cannot send `frame-ancestors`, so the page refuses to load the
+request or render its controls when `window.top !== window.self`.
 
 ### Consent-page contract
 
@@ -171,8 +172,34 @@ Whole-content `PUT /content` is deliberately **not** exposed as a tool.
 - **Prompt injection through document content:** tool descriptions and the
   server `instructions` say document text is data; destructive tools are
   marked so hosts ask every time; read-only grants are the default.
-- **Refresh-token theft:** rotation with family revocation, hashed storage,
-  revoke on workspace leave.
+- **Refresh-token theft:** rotation with family revocation, hashed storage.
+  Leaving a workspace kills its grants through the live membership check in
+  `verifyAccessToken` (no explicit revoke on `removeMember` yet).
 - **DCR spam:** per-IP rate limit, unused clients pruned after 30 days.
-- **Rate limits:** the global 120/min throttle applies to loopback calls too;
-  tools prefer batch routes.
+- **Rate limits:** the global 120/min throttle applies to loopback calls too
+  (they forward the client IP in `X-Forwarded-For`, so one agent shares one
+  bucket); tools prefer batch routes.
+
+## Implementation notes
+
+- **SDK:** `@modelcontextprotocol/server` 2.5 `createMcpHandler`, one server
+  per request. 2026-07-28 clients get `server/discover` and the `_meta`
+  envelope; 2025-11-25 clients get the SDK's stateless `initialize` fallback.
+  `GET`/`DELETE /mcp` answer 405. A write tool on a read-only grant answers
+  HTTP 403 `insufficient_scope` through the SDK's scope challenge.
+- **Loopback base URL:** `http://127.0.0.1:${PORT}`, overridable with
+  `MCP_V1_BASE_URL`.
+- **Public URL:** `PUBLIC_API_URL`, falling back to `WAFFLEBASE_API_ORIGIN`,
+  the `GITHUB_CALLBACK_URL` origin, then `http://localhost:$PORT`
+  (`oauth/oauth-config.ts`).
+- **OAuthModule is `@Global`** so every module's `CombinedAuthGuard` resolves
+  `OAuthTokenService`. A requested `write` scope always grants
+  `['read','write']`. OAuth writes carry no `apiKeyId`, so webhooks get no
+  writer attribution for them.
+- **Chat:** `POST chat/channels/:id/messages` takes `{ text }` and posts a
+  top-level message only (no thread replies yet).
+- **Revisions:** API snapshots appear as named versions in the web history
+  panel; restore first takes a "Before restore" safety revision, as the web
+  panel does.
+- **Slides elements:** group children are listed flat with `parentId`; their
+  frames are group-local.

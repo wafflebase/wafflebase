@@ -262,10 +262,7 @@ export const TOOLS: ToolDef[] = [
       'output is truncated; narrow it with tab_id, range or slide.',
     inputSchema: z.object({
       document_id: documentId,
-      tab_id: z
-        .string()
-        .optional()
-        .describe('Sheets: tab id or name. Docs: tab id (returns blocks).'),
+      tab_id: z.string().optional().describe('Sheets only: tab id or name'),
       range: z
         .string()
         .optional()
@@ -288,19 +285,9 @@ export const TOOLS: ToolDef[] = [
           break;
         }
         case 'doc': {
-          if (tab_id) {
-            const blocks = asList<{ id: string; type?: string; text?: string }>(
-              await v1.get(docPath(document_id, '/content/blocks'), {
-                tabId: tab_id,
-              }),
-              'blocks',
-            );
-            body = blocks.map((b) => `[${b.id}] ${b.text ?? ''}`).join('\n');
-          } else {
-            body = docsToMarkdown(
-              await v1.get<DocsDocument>(docPath(document_id, '/content')),
-            );
-          }
+          body = docsToMarkdown(
+            await v1.get<DocsDocument>(docPath(document_id, '/content')),
+          );
           break;
         }
         case 'slides': {
@@ -400,13 +387,13 @@ export const TOOLS: ToolDef[] = [
       'docs_insert_markdown and docs_delete_block.',
     inputSchema: z.object({
       document_id: documentId,
-      tab_id: z.string().optional().describe('Document tab id'),
     }),
-    async handler({ document_id, tab_id }, { v1 }) {
-      const blocks = await v1.get(docPath(document_id, '/content/blocks'), {
-        tabId: tab_id,
-      });
-      return truncate(json(blocks), 'Use a tab_id to narrow the listing.');
+    async handler({ document_id }, { v1 }) {
+      const blocks = await v1.get(docPath(document_id, '/content/blocks'));
+      return truncate(
+        json(blocks),
+        'Long documents are truncated here; read_document returns the full Markdown.',
+      );
     },
   }),
 
@@ -829,14 +816,12 @@ export const TOOLS: ToolDef[] = [
       'members see it immediately.',
     inputSchema: z.object({
       channel_id: z.string().min(1),
-      body: z.string().min(1).max(8000),
-      thread_root_id: z.string().optional().describe('Reply in this thread'),
+      text: z.string().min(1).max(8000),
     }),
-    async handler({ channel_id, body, thread_root_id }, { v1 }) {
+    async handler({ channel_id, text }, { v1 }) {
       return json(
         await v1.post(`chat/channels/${seg(channel_id)}/messages`, {
-          body,
-          ...(thread_root_id ? { threadRootId: thread_root_id } : {}),
+          text,
         }),
       );
     },

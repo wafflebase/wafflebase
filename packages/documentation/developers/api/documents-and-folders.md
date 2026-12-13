@@ -1,12 +1,12 @@
 ---
 title: Documents and folders
-description: Endpoints to list, create, rename, copy, file, trash, and restore documents, manage folders, and upload files and images.
+description: Endpoints to list, search, create, rename, copy, file, trash, and restore documents, save and restore versions, manage folders, and upload files and images.
 type: reference
 ---
 
 # Documents and folders
 
-Endpoints to list, create, rename, copy, file, trash, and restore documents, manage folders, and upload files and images.
+Endpoints to list, search, create, rename, copy, file, trash, and restore documents, save and restore versions, manage folders, and upload files and images.
 
 Paths are relative to `$WFB_API/workspaces/$WS`. Authentication, scopes, and error shapes are on the [REST API overview](/developers/api/). The same actions are in the CLI as [`wafflebase docs`](/developers/cli/documents#manage-any-document) and [`wafflebase folders`](/developers/cli/documents#folders).
 
@@ -68,6 +68,21 @@ To see who is editing each document, add `?include=editors`. A document someone 
 ```bash
 curl -s -H "Authorization: Bearer $WFB_KEY" "$WFB_API/workspaces/$WS/documents"
 ```
+
+To find documents by title or narrow the list, add these query parameters:
+
+| Parameter | Description |
+|---|---|
+| `q` | Title search, up to 200 characters, case-insensitive. Results are ranked: exact title matches first, then titles that start with `q`, then titles that contain it |
+| `type` | A comma-separated list of [types](#documents), such as `doc,note`. Works with or without `q`. An unknown type is `400` |
+| `limit` | With `q`, the most results to return, 1 to 100. Default 50 |
+
+```bash
+curl -s -H "Authorization: Bearer $WFB_KEY" \
+  "$WFB_API/workspaces/$WS/documents?q=launch&type=doc,slides&limit=10"
+```
+
+This returns up to 10 docs and decks whose titles contain "launch", as document rows.
 
 ### Create a document
 
@@ -151,6 +166,66 @@ A permanent delete cannot be undone. The document, its content, and its uploaded
 :::
 
 There is no API to list the trash. See [Trash](/collaborate/trash) to find and restore documents in the browser.
+
+## Revisions
+
+Revisions are saved versions of a `sheet`, `doc`, `slides`, `note`, or `board` document, the same ones the [Version history](/collaborate/version-history) panel lists. Snapshot a document before a large scripted edit, and restore it if the edit goes wrong. On a PDF, image, or file document, these return `400 Revisions are only available on sheet, doc, slides, note and board documents; ...`.
+
+A revision looks like this:
+
+```json
+{
+  "id": "rev_8f2a1c",
+  "label": "Before bulk import",
+  "description": "Nightly sync, run 42",
+  "kind": "named",
+  "createdAt": "2026-12-14T09:00:00.000Z"
+}
+```
+
+| Field | Description |
+|---|---|
+| `id` | Revision ID |
+| `label` | The name shown in Version history |
+| `description` | The note saved with it, when there is one |
+| `kind` | `named` for one saved by a person or the API, `safety` for one saved automatically before a restore, `automatic` for one the server took on its own |
+| `createdAt` | When it was saved |
+
+### List revisions
+
+`GET /documents/<documentId>/revisions`
+
+Returns `{ "revisions": [ ... ] }`, newest first. Page with `limit` (1 to 100, default 50) and `offset` (default 0).
+
+### Save a revision
+
+`POST /documents/<documentId>/revisions`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `label` | string | No | Up to 200 characters. Default `API snapshot` |
+| `description` | string | No | A note, up to 1,000 characters |
+
+```bash
+curl -s -X POST \
+  -H "Authorization: Bearer $WFB_KEY" -H "Content-Type: application/json" \
+  -d '{"label": "Before bulk import"}' \
+  "$WFB_API/workspaces/$WS/documents/$DOC/revisions"
+```
+
+This saves the document as it is on the server now and returns the new revision. It shows in Version history as a named version.
+
+### Restore a revision
+
+`POST /documents/<documentId>/revisions/<revisionId>/restore`
+
+Replaces the document's content with the revision. Before it does, it saves the current content as a `Before restore` revision, so a restore can itself be undone. Returns:
+
+```json
+{ "restored": "rev_8f2a1c", "safetyRevision": { "id": "rev_9b3d2e", "label": "Before restore", "kind": "safety", "createdAt": "2026-12-14T09:05:00.000Z" } }
+```
+
+Everyone with the document open sees it change. An unknown revision is `404 Revision not found`.
 
 ## Folders
 

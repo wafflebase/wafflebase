@@ -23,7 +23,7 @@ import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { McpAuthGuard } from './mcp-auth.guard';
 import { toAuthInfo, type McpAuthExtra, type McpRequest } from './mcp-identity';
 import { buildMcpServer } from './mcp-server';
-import { mcpResourceMetadataUrl, publicApiBaseUrl } from './mcp-url';
+import { protectedResourceMetadataUrl } from '../oauth/oauth-config';
 import { V1Client, type FetchLike } from './v1-client';
 
 export const MCP_V1_BASE_URL = Symbol('MCP_V1_BASE_URL');
@@ -65,8 +65,7 @@ export class McpController implements OnModuleDestroy {
   @UseGuards(McpAuthGuard)
   async post(@Req() req: McpRequest, @Res() res: Response): Promise<void> {
     const identity = req.mcpIdentity!;
-    const base = publicApiBaseUrl(req);
-    const authInfo = toAuthInfo(identity, mcpResourceMetadataUrl(base));
+    const authInfo = toAuthInfo(identity, protectedResourceMetadataUrl());
     authInfo.extra = { ...authInfo.extra, clientIp: req.ip };
 
     const abort = new AbortController();

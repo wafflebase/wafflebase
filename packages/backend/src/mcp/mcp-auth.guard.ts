@@ -12,11 +12,9 @@ import { OAuthTokenService } from '../oauth/oauth-token.service';
 import { OAUTH_ACCESS_TOKEN_PREFIX } from '../oauth/oauth-token.types';
 import type { McpIdentity, McpRequest } from './mcp-identity';
 import {
-  isPublicApiUrlConfigured,
-  mcpResourceMetadataUrl,
   mcpResourceUrl,
-  publicApiBaseUrl,
-} from './mcp-url';
+  protectedResourceMetadataUrl,
+} from '../oauth/oauth-config';
 
 const API_KEY_PREFIX = 'wfb_';
 
@@ -43,33 +41,28 @@ export class McpAuthGuard implements CanActivate {
     const http = context.switchToHttp();
     const req = http.getRequest<McpRequest>();
     const res = http.getResponse<Response>();
-    const base = publicApiBaseUrl(req);
-
     const token = bearerToken(req.headers?.authorization);
     if (!token) {
-      throw this.challenge(res, base, 'Missing bearer token');
+      throw this.challenge(res, 'Missing bearer token');
     }
 
     const identity = token.startsWith(OAUTH_ACCESS_TOKEN_PREFIX)
-      ? await this.fromOAuth(token, base)
+      ? await this.fromOAuth(token)
       : token.startsWith(API_KEY_PREFIX)
         ? await this.fromApiKey(token)
         : null;
     if (!identity) {
-      throw this.challenge(res, base, 'Invalid or expired token', true);
+      throw this.challenge(res, 'Invalid or expired token', true);
     }
 
     req.mcpIdentity = identity;
     return true;
   }
 
-  private async fromOAuth(
-    token: string,
-    base: string,
-  ): Promise<McpIdentity | null> {
+  private async fromOAuth(token: string): Promise<McpIdentity | null> {
     const verified = await this.oauthTokens.verifyAccessToken(token);
     if (!verified) return null;
-    if (!resourceMatches(verified.resource, mcpResourceUrl(base))) return null;
+    if (!resourceMatches(verified.resource, mcpResourceUrl())) return null;
     return {
       kind: 'oauth',
       token,
@@ -104,20 +97,19 @@ export class McpAuthGuard implements CanActivate {
 
   private challenge(
     res: Response,
-    base: string,
     message: string,
     invalidToken = false,
   ): UnauthorizedException {
-    res.setHeader('WWW-Authenticate', wwwAuthenticate(base, invalidToken));
+    res.setHeader('WWW-Authenticate', wwwAuthenticate(invalidToken));
     return new UnauthorizedException(message);
   }
 }
 
 /** The RFC 6750 / RFC 9728 challenge for an unauthenticated `/mcp` call. */
-export function wwwAuthenticate(base: string, invalidToken = false): string {
+export function wwwAuthenticate(invalidToken = false): string {
   const params = [
     ...(invalidToken ? ['error="invalid_token"'] : []),
-    `resource_metadata="${mcpResourceMetadataUrl(base)}"`,
+    `resource_metadata="${protectedResourceMetadataUrl()}"`,
     'scope="read"',
   ];
   return `Bearer ${params.join(', ')}`;
@@ -131,20 +123,13 @@ function bearerToken(header: string | undefined): string | undefined {
 
 /**
  * RFC 8707 audience check: a token issued for another resource is not ours
- * to accept. Compared exactly (minus a trailing slash) when
- * `PUBLIC_API_URL` pins the identifier; without it the request-derived
- * origin is only a guess (proxies, `localhost` vs `127.0.0.1`), so only the
- * `/mcp` path is required.
+ * to accept. `OAuthTokenService` stamps tokens with the same
+ * `mcpResourceUrl()` (`oauth/oauth-config.ts`), so the comparison is exact
+ * (minus a trailing slash). A token with no recorded resource predates the
+ * resource parameter and is accepted.
  */
 function resourceMatches(resource: string, expected: string): boolean {
   if (!resource) return true;
   const normalize = (value: string) => value.replace(/\/+$/, '');
-  if (isPublicApiUrlConfigured()) {
-    return normalize(resource) === normalize(expected);
-  }
-  try {
-    return normalize(new URL(resource).pathname) === '/mcp';
-  } catch {
-    return false;
-  }
+  return normalize(resource) === normalize(expected);
 }

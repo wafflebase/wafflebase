@@ -443,3 +443,32 @@ describe('V1Client', () => {
     });
   });
 });
+
+// Request shapes must match the v1 DTOs the tools call
+// (`ApiV1PostChatMessageDto.text`, docs-edit's tab-less block routes).
+describe('v1 request contracts', () => {
+  it('chat_send_message posts { text }', async () => {
+    const { v1, calls } = fakeV1({
+      'POST chat/channels/c-1/messages': { id: 'm-1' },
+    });
+    const result = await runTool(
+      def('chat_send_message'),
+      { channel_id: 'c-1', text: 'hello' },
+      { v1 },
+    );
+    expect(result.isError).toBeUndefined();
+    expect(calls[0].arg).toEqual({ text: 'hello' });
+  });
+
+  it('docs_list_blocks sends no tabId (docs have a single body)', async () => {
+    const { v1, calls } = fakeV1({
+      'GET documents/d-1/content/blocks': { blocks: [] },
+    });
+    await runTool(def('docs_list_blocks'), { document_id: 'd-1' }, { v1 });
+    expect(calls[0]).toEqual({
+      method: 'GET',
+      path: 'documents/d-1/content/blocks',
+      arg: undefined,
+    });
+  });
+});

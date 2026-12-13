@@ -1,17 +1,18 @@
 ---
 title: Developers
-description: Script Wafflebase from the terminal, call it over HTTP, let Claude Code work in your workspace, or run your own server.
+description: Script Wafflebase from the terminal, call it over HTTP, connect an AI agent over MCP, let Claude Code work in your workspace, or run your own server.
 type: overview
 ---
 
 # Developers
 
-Wafflebase gives developers four ways in: a command-line tool, a REST API, a Claude Code plugin, and a server you can host yourself.
+Wafflebase gives developers five ways in: a command-line tool, a REST API, a remote MCP server for AI agents, a Claude Code plugin, and a server you can host yourself.
 
 Use it to:
 
 - Script your documents: load CSV data into a sheet, export a doc to PDF, or import a PowerPoint deck.
 - Connect another service over HTTP with a workspace API key.
+- Connect Claude, ChatGPT, or another AI agent to a workspace with one sign-in.
 - Let Claude Code find, read, and edit documents for you, asking before every change.
 - Run Wafflebase on your own infrastructure.
 
@@ -32,10 +33,11 @@ Use it to:
 | Store any file as a document and upload images | [Files and images](/developers/cli/files-and-images) |
 | Run the CLI in CI or from an agent, and handle its errors | [Automation and agents](/developers/cli/automation) |
 
-## Work with Claude Code
+## Work with AI agents
 
 | To do this | See |
 |---|---|
+| Connect Claude, ChatGPT, Claude Code, or another MCP client to a workspace | [Connect an AI agent (MCP)](/developers/mcp) |
 | Install the plugin, find and publish documents, and control what asks for confirmation | [Claude Code plugin](/developers/claude-code-plugin) |
 | Create a bot and let your Claude Code session answer when you mention it in chat | [Put a bot to work](/developers/bots) |
 
@@ -47,8 +49,9 @@ Use it to:
 | Make your first calls with an API key | [Quickstart](/developers/api/quickstart) |
 | Manage documents and folders | [Documents and folders](/developers/api/documents-and-folders) |
 | Read and write sheets | [Sheets](/developers/api/sheets) |
-| Read and replace document content | [Document content](/developers/api/content) |
+| Read, edit, and replace document content | [Document content](/developers/api/content) |
 | Add and arrange board elements | [Boards](/developers/api/board) |
+| List chat channels and post messages | [Chat](/developers/api/chat) |
 | Get a signed request when something changes in a workspace | [Webhooks](/developers/webhooks) |
 
 ## Host your own server
@@ -66,6 +69,7 @@ Use it to:
 ## Next steps
 
 - [Install and sign in](/developers/cli/) to start using the CLI.
+- [Connect an AI agent (MCP)](/developers/mcp) to let Claude or ChatGPT work in a workspace.
 - [Claude Code plugin](/developers/claude-code-plugin) to work on documents by asking Claude.
 - [REST API quickstart](/developers/api/quickstart) to call Wafflebase from your own code.
 - [Local development](/developers/self-hosting/local-development) to run Wafflebase on your computer.

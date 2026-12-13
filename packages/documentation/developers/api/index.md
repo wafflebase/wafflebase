@@ -14,6 +14,8 @@ Use it to:
 - Generate docs, notes, and decks from templates or other systems
 - Let an agent read a board's sticky notes and cluster them into sections
 
+To let Claude, ChatGPT, or another AI agent use Wafflebase without writing code, [connect it over MCP](/developers/mcp).
+
 The [`wafflebase` CLI](/developers/cli/) is built on these same endpoints. Reach for the CLI in a terminal and for the API when you write your own client.
 
 ## Get started
@@ -28,15 +30,18 @@ The [Quickstart](/developers/api/quickstart) walks through all three in about 10
 
 | To do this | See |
 |---|---|
-| List, create, rename, copy, file, trash, and restore documents | [Documents and folders](/developers/api/documents-and-folders#documents) |
+| List, search, create, rename, copy, file, trash, and restore documents | [Documents and folders](/developers/api/documents-and-folders#documents) |
+| Save a version of a document and restore it | [Documents and folders](/developers/api/documents-and-folders#revisions) |
 | Create, rename, move, and delete folders | [Documents and folders](/developers/api/documents-and-folders#folders) |
 | Upload a file as a document, or upload an image to embed | [Documents and folders](/developers/api/documents-and-folders#files-and-images) |
 | Manage tabs, read and write cells, insert or move rows and columns | [Sheets](/developers/api/sheets) |
 | Set freeze panes, merges, styles, sizes, rules, charts, images, filters, and pivots | [Sheets](/developers/api/sheets#worksheet-settings) |
 | Read or replace a doc, deck, note, or board as JSON | [Document content](/developers/api/content#read-and-replace-content) |
-| Add, duplicate, move, and delete slides | [Document content](/developers/api/content#slides) |
+| Insert and delete doc blocks, replace text in a doc or note, append to a note | [Document content](/developers/api/content#edit-docs-and-notes-in-place) |
+| Add, duplicate, move, and delete slides, and set the text of a slide element | [Document content](/developers/api/content#slides) |
 | List, add, reply to, resolve, and delete comments | [Document content](/developers/api/content#comments) |
 | Add sticky notes, sections, and text to a board, and move elements | [Boards](/developers/api/board) |
+| List chat channels and post a message | [Chat](/developers/api/chat) |
 
 ## Base URL
 
@@ -67,7 +72,7 @@ Every request carries one of two credentials:
 | API key | `Authorization: Bearer wfb_...` | Acts as the member who created it, in the one workspace it was created for, limited by its scopes |
 | Session cookie | The cookie your browser holds after you sign in | Acts as you, in every workspace you belong to |
 
-A bearer token that starts with `wfb_` is treated as an API key. Any other request is checked for a session cookie.
+A bearer token that starts with `wfb_` is treated as an API key. A token that starts with `wfo_` comes from an app you [connected over MCP](/developers/mcp) and works like an API key with the workspace and access you approved. Any other request is checked for a session cookie.
 
 ```bash
 curl -H "Authorization: Bearer $WFB_KEY" "$WFB_API/workspaces/$WS/documents"
@@ -84,7 +89,7 @@ An API key can read, change, and delete everything its creator can in that works
 - **One workspace.** A key used against another workspace gets `403 API key is not scoped to this workspace`.
 - **Its creator's role, checked on every request.** A plain member's key can trash only the documents that member created; an owner's key can trash any. If the creator leaves the workspace, the key stops working.
 - **Its scopes.** A key has the `read` and `write` scopes by default. Every `POST`, `PUT`, `PATCH`, and `DELETE` needs `write`; without it the request gets `403 This API key does not have write access`. `GET` requests never need `write`.
-- **Not chat.** The REST API has no chat endpoints, and a [bot's](/developers/bots) key works only on the bot task routes the `wafflebase agent` commands use. Anywhere else it gets `403 A bot key works only on the agent task routes`.
+- **Not for bots.** A [bot's](/developers/bots) key works only on the bot task routes the `wafflebase agent` commands use. Anywhere else, [chat](/developers/api/chat) included, it gets `403 A bot key works only on the agent task routes`.
 
 To manage keys, open the workspace and click **Settings** in the sidebar. The **API keys** section lists your keys. A workspace owner sees and can revoke every member's keys.
 

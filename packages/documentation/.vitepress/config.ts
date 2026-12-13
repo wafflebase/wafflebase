@@ -118,6 +118,10 @@ export default defineConfig({
               link: "/developers/claude-code-plugin"
             },
             {
+              text: "Connect an AI agent (MCP)",
+              link: "/developers/mcp"
+            },
+            {
               text: "Put a bot to work",
               link: "/developers/bots"
             },
@@ -182,6 +186,10 @@ export default defineConfig({
             {
               text: "Boards",
               link: "/developers/api/board"
+            },
+            {
+              text: "Chat",
+              link: "/developers/api/chat"
             }
           ]
         },

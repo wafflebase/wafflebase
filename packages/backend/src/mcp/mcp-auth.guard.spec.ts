@@ -65,13 +65,32 @@ describe('McpAuthGuard', () => {
     );
   });
 
+  it('points at the same metadata URL OAuth serves when PUBLIC_API_URL is unset', async () => {
+    const origin = process.env.WAFFLEBASE_API_ORIGIN;
+    delete process.env.PUBLIC_API_URL;
+    process.env.WAFFLEBASE_API_ORIGIN = 'https://api.fallback.test';
+    try {
+      const { guard } = makeGuard();
+      const { context, headers } = makeContext();
+      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(headers['WWW-Authenticate']).toContain(
+        'resource_metadata="https://api.fallback.test/.well-known/oauth-protected-resource/mcp"',
+      );
+    } finally {
+      if (origin === undefined) delete process.env.WAFFLEBASE_API_ORIGIN;
+      else process.env.WAFFLEBASE_API_ORIGIN = origin;
+    }
+  });
+
   it('marks a presented but unknown token invalid_token', async () => {
     const { guard } = makeGuard();
     const { context, headers } = makeContext('Bearer wfo_nope');
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
-    expect(headers['WWW-Authenticate']).toBe(wwwAuthenticate(BASE, true));
+    expect(headers['WWW-Authenticate']).toBe(wwwAuthenticate(true));
     expect(headers['WWW-Authenticate']).toContain('error="invalid_token"');
     expect(headers['WWW-Authenticate']).toContain('scope="read"');
   });
