@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { ChangeServerMenuItem } from '@/components/change-server-menu-item';
 import { IOS_SERVER_PICKER_URL, isIosShell } from '@/lib/ios-shell';
+import { SHARE_DEVICE_ID_KEY } from '@/api/share-tokens';
 
 type Marked = {
   __WAFFLEBASE_DESKTOP__?: unknown;
@@ -36,6 +37,7 @@ function renderOpenMenu() {
 afterEach(() => {
   delete (window as Marked).__WAFFLEBASE_DESKTOP__;
   delete (window as Marked).__WAFFLEBASE_APNS__;
+  localStorage.removeItem(SHARE_DEVICE_ID_KEY);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -104,5 +106,41 @@ describe('ChangeServerMenuItem', () => {
       expect.stringMatching(new RegExp(`^DELETE .*/push/devices/${token}$`)),
       'navigate',
     ]);
+  });
+
+  it("revokes this device's share token alongside the unregister", async () => {
+    mark({ version: '0.6.20', platform: 'ios' });
+    const token = 'ab'.repeat(32);
+    (window as Marked).__WAFFLEBASE_APNS__ = { token, environment: 'sandbox' };
+    localStorage.setItem(SHARE_DEVICE_ID_KEY, 'device-1');
+    const order: string[] = [];
+    const settle: Array<() => void> = [];
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      order.push(`${init?.method} ${url}`);
+      return new Promise<Response>((resolve) =>
+        settle.push(() => resolve(new Response(null, { status: 204 }))),
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const assign = vi.fn(() => order.push('navigate'));
+    vi.spyOn(window, 'location', 'get').mockReturnValue({
+      ...window.location,
+      assign,
+    });
+
+    fireEvent.click(renderOpenMenu()!);
+
+    // Both requests start before either settles: side by side, not in turn.
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(assign).not.toHaveBeenCalled();
+    settle.forEach((resolve) => resolve());
+
+    await waitFor(() => expect(assign).toHaveBeenCalled());
+    expect(order).toEqual([
+      expect.stringMatching(new RegExp(`^DELETE .*/push/devices/${token}$`)),
+      expect.stringMatching(/^DELETE .*\/auth\/share-tokens\/device-1$/),
+      'navigate',
+    ]);
+    expect(localStorage.getItem(SHARE_DEVICE_ID_KEY)).toBeNull();
   });
 });

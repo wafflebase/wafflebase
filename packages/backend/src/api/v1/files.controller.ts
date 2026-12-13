@@ -20,9 +20,9 @@ import { WorkspaceScopeGuard } from './workspace-scope.guard';
 import { ApiKeyWriteScopeGuard } from './api-key-write-scope.guard';
 import { DocumentService } from '../../document/document.service';
 import {
-  assertFileIdAllowed,
-  blobDocumentTypeFor,
-} from '../../document/document-file-id.util';
+  blobDocumentTitle,
+  createBlobDocument,
+} from '../../document/blob-document';
 import { fileResponseHeaders } from '../../document/file-response.util';
 import { FileService } from '../../file/file.service';
 import { FolderService } from '../../folder/folder.service';
@@ -31,10 +31,6 @@ import {
   VALID_FILE_ID_PATTERN,
 } from '../../file/file.constants';
 import { AuthenticatedRequest } from '../../auth/auth.types';
-
-/** `CreateDocumentDto`'s limits, enforced by hand on the multipart path. */
-const MAX_TITLE_LENGTH = 200;
-const MAX_MIME_TYPE_LENGTH = 255;
 
 /**
  * Blob documents over the API-key-capable v1 surface — the CLI's equivalent of
@@ -78,8 +74,9 @@ export class ApiV1FilesController {
     // upload is stored for it.
 
     // Resolve the title before storing anything: a rejected title should not
-    // cost an upload, even though the cleanup below would cover it.
-    const title = defaultTitle(body?.title, file.originalname);
+    // cost an upload, even though `createBlobDocument`'s cleanup would
+    // cover it.
+    const title = blobDocumentTitle(body?.title, file.originalname);
     // Same reasoning as the title: resolve before storing anything, so a
     // folder from another workspace costs no upload. `assertSameWorkspace` is
     // the check `document.controller.ts` already applies on its create path —
@@ -89,41 +86,13 @@ export class ApiV1FilesController {
     if (folderId) {
       await this.folderService.assertSameWorkspace(folderId, workspaceId);
     }
-    // Client-supplied and advisory only, but it is persisted, so hold it to
-    // the same length the DTO path enforces.
-    const mimeType = (file.mimetype ?? '').slice(0, MAX_MIME_TYPE_LENGTH);
-
-    const uploaded = await this.fileService.upload(
-      file.buffer,
-      mimeType,
-      file.originalname,
-    );
-    // Derive the type from the *stored* id, whose extension has already been
-    // sanitized — so the pairing can never fail the guard below.
-    const type = blobDocumentTypeFor(uploaded.id);
-
-    try {
-      assertFileIdAllowed(type, uploaded.id);
-      return await this.documentService.createDocument(
-        {
-          title,
-          type,
-          fileId: uploaded.id,
-          fileSize: uploaded.size,
-          mimeType: uploaded.mimeType,
-          workspace: { connect: { id: workspaceId } },
-          author: { connect: { id: Number(req.user.id) } },
-          ...(folderId ? { folder: { connect: { id: folderId } } } : {}),
-        },
-        { actorId: Number(req.user.id), source: { kind: 'upload' } },
-      );
-    } catch (err) {
-      // A blob is only reachable through its document row; without one it is
-      // unreferenced garbage nothing will ever collect. Best-effort delete —
-      // the original failure is what the caller needs to see.
-      await this.fileService.delete(uploaded.id).catch(() => undefined);
-      throw err;
-    }
+    return createBlobDocument(this.fileService, this.documentService, {
+      file,
+      title,
+      workspaceId,
+      userId: Number(req.user.id),
+      folderId,
+    });
   }
 
   @Get(':documentId')
@@ -155,47 +124,4 @@ export class ApiV1FilesController {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.end(Buffer.from(body));
   }
-}
-
-/**
- * Document title for an uploaded blob: the caller's `title` field, else the
- * filename without its extension. Mirrors the browser's `stripExt` — the
- * extension is re-appended from the stored `fileId` on download, so dropping
- * it here is what makes `report.zip` come back as `report.zip`.
- *
- * A multipart body carries no DTO validation, so `CreateDocumentDto`'s
- * `@Length(1, 200)` is applied by hand. The two sources are treated
- * differently on purpose: an over-long explicit title is a mistake worth
- * reporting, while an over-long *filename* should still upload — the title is
- * a display label, and truncating it loses nothing the bytes depend on.
- */
-function defaultTitle(title: string | undefined, fileName: string): string {
-  const explicit = title?.trim();
-  if (explicit) {
-    if (explicit.length > MAX_TITLE_LENGTH) {
-      throw new BadRequestException(
-        `title must be at most ${MAX_TITLE_LENGTH} characters`,
-      );
-    }
-    return explicit;
-  }
-  // The whole basename, extension included: a blob document *is* the file, so
-  // its title is the filename. Dropping the extension made four uploads of
-  // `report.{zip,pdf,png,c++}` indistinguishable in the list, and it was also
-  // the only surviving copy of an extension that `safeExtension` rejects — a
-  // `.c++` blob is stored under a bare uuid, so `attachmentFilename` has
-  // nothing to re-append and the download loses it for good.
-  const base = (fileName.split(/[\\/]/).pop() ?? fileName).trim();
-  if (base.length <= MAX_TITLE_LENGTH) return base || 'Untitled File';
-
-  // Truncating has to keep the extension, or the cap reintroduces exactly the
-  // loss this function was changed to prevent: for an extension the key
-  // sanitizer rejects, the title is the only copy, so a 300-character `.c++`
-  // name would come back extension-less. `dot > 0` leaves dotfiles alone.
-  const dot = base.lastIndexOf('.');
-  const ext = dot > 0 ? base.slice(dot) : '';
-  if (ext && ext.length < MAX_TITLE_LENGTH) {
-    return `${base.slice(0, MAX_TITLE_LENGTH - ext.length)}${ext}`;
-  }
-  return base.slice(0, MAX_TITLE_LENGTH) || 'Untitled File';
 }
