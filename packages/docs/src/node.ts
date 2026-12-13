@@ -266,3 +266,12 @@ export type { ImageErrorReporter } from './export/pdf-image-painter.js';
 // side-effect import.
 export { DocxImporter } from './import/docx-importer.js';
 export type { ImageUploader } from './import/docx-importer.js';
+
+// Markdown import — DOM-free, used by the REST/MCP "insert markdown" route.
+// Exported from this entry only: the browser bundle (`index.ts`) does not
+// need it, and leaving it out keeps `markdown-it` out of the editor chunk.
+export {
+  parseMarkdownToBlocks,
+  MARKDOWN_CODE_FONT,
+} from './import/markdown-importer.js';
+export type { MarkdownImportOptions } from './import/markdown-importer.js';

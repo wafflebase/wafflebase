@@ -135,6 +135,24 @@ with `error=access_denied`.
 | `GET chat/channels`, `POST chat/channels/:channelId/messages` | chat | API-key chat posting, member-checked. |
 | `GET documents/:id/revisions`, `POST documents/:id/revisions`, `POST documents/:id/revisions/:revisionId/restore` | CRDT types | Snapshot before risky edits, restore after. |
 
+Docs and notes edit routes as built (`docs-edit.controller.ts`):
+
+- Docs have one body and no tabs. `tabId` is accepted, but any value
+  answers 400 so a caller never edits the wrong place.
+- `GET content/blocks` lists top-level body blocks only. Each item can also
+  carry `headingLevel`, `listKind` and `listLevel`. A table's `text` joins
+  cells with `\t` and rows with `\n`.
+- `POST content/blocks` answers 201. It refuses `afterBlockId` and
+  `position` together, Markdown that yields no blocks, and more than 500
+  blocks (table-cell paragraphs count).
+- `DELETE content/blocks/:blockId` answers `{ id, deleted: true }`. It
+  answers 409 for the body's only block.
+- `replace-text` matches inside one block at a time (in a table cell too,
+  never across blocks, never in the header or footer). No match answers 200
+  with `{ replacements: 0 }`. More than 1000 matches answers 400 before
+  anything changes.
+- `append` answers `{ length }`, the note's new length.
+
 ### MCP tools
 
 Each tool carries `title`, `readOnlyHint` or `destructiveHint`, and maps to

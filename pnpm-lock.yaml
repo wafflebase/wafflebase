@@ -450,6 +450,9 @@ importers:
       jszip:
         specifier: ^3.10.1
         version: 3.10.1
+      markdown-it:
+        specifier: ^14.3.3
+        version: 14.3.3
       nspell:
         specifier: ^2.1.5
         version: 2.1.5
@@ -457,6 +460,9 @@ importers:
         specifier: ^1.17.1
         version: 1.17.1
     devDependencies:
+      '@types/markdown-it':
+        specifier: ^14.1.2
+        version: 14.1.2
       '@types/nspell':
         specifier: ^2.1.6
         version: 2.1.6

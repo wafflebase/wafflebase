@@ -159,7 +159,7 @@ function buildInlineNode(inline: DocsInline): ElementNode {
  * chain would be a document nobody can open to repair. `writeDocsRoot`
  * additionally *refuses* a document that reaches the cap — see there.
  */
-function buildBlockNode(block: DocsBlock, depth: number): ElementNode {
+export function buildBlockNode(block: DocsBlock, depth: number): ElementNode {
   if (block.type === 'table' && block.tableData) {
     const tableAttrs: Record<string, string> = {
       id: block.id,
