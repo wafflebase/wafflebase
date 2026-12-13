@@ -40,3 +40,8 @@
   in backend instead of @wafflebase/core; OAuth writes carry no webhook
   api-writer attribution; existing wfb_ keys gain chat list/post with no new
   scope; throttle-bucket rebuttal upheld (needs a human read).
+- `pnpm add` in a workstream refreshed registry metadata and wrote new
+  `deprecated:` notes (one multi-line) onto unrelated lockfile entries; the
+  agent-harness lockfile reader refuses multi-line scalars, failing
+  `scripts:tests` at pre-push. Rebuild the lockfile from main's copy and keep
+  only the new dependency entries.
