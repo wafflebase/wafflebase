@@ -45,3 +45,7 @@
   agent-harness lockfile reader refuses multi-line scalars, failing
   `scripts:tests` at pre-push. Rebuild the lockfile from main's copy and keep
   only the new dependency entries.
+- `tsc --noEmit` on the backend resolves `@wafflebase/docs` to source
+  (`node.ts`) via tsconfig paths, but `nest build` (tsconfig.build) resolves
+  the package's browser `index.d.ts`; a node-only export typechecks and still
+  fails `backend:build`. Run the real `backend build` before pushing.
