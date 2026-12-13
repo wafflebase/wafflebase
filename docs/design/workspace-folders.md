@@ -292,7 +292,7 @@ Bulk delete reuses a confirmation dialog ("Delete N documents?") → `deleteDocu
   row is part of the current selection the whole selection is dragged; otherwise
   just that row. The payload rides on `dataTransfer` under a custom type
   `application/x-wafflebase-docs` carrying the ids.
-- **Drop targets**: folder cards (the existing grid) and breadcrumb segments
+- **Drop targets**: folder rows (and folder cards in the grid view) and breadcrumb segments
   (drop onto an ancestor / root). `dragover` highlights the target; `drop`
   calls `moveDocuments(ids, { folderId })`.
 - **Coexistence with `useWindowFileDrop`** (upload DnD) is safe: that listener

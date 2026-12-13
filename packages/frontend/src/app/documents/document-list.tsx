@@ -1,7 +1,6 @@
 import { avatarInitials } from "@/components/avatar-size";
 import {
   FormEvent,
-  MouseEvent,
   ReactNode,
   useCallback,
   useEffect,
@@ -17,8 +16,11 @@ import {
   ColumnFiltersState,
   OnChangeFn,
   PaginationState,
+  Row,
   RowSelectionState,
   SortingState,
+  Table as TanStackTable,
+  TableMeta,
   VisibilityState,
   flexRender,
   getCoreRowModel,
@@ -41,8 +43,6 @@ import {
   Frame,
   LayoutTemplate,
   ListFilter,
-  MoreHorizontal,
-  Pencil,
   Plus,
   SearchX,
   Trash2,
@@ -156,23 +156,28 @@ import { downloadDocuments } from "./download-queue";
 import { useWindowFileDrop } from "./use-window-file-drop";
 import { enqueue, startUploads, type UploadItem } from "./upload-queue";
 import { pickFiles } from "./pick-files";
-import { ImageThumb } from "./image-thumb";
+import { DocThumbnail } from "./doc-thumbnail";
+import { DocRowMenu, FolderRowMenu } from "./document-row";
+import {
+  DocumentGrid,
+  ViewControls,
+  type RowInteractions,
+} from "./document-grid";
+import { useDocumentsView } from "./use-documents-view";
+import { QuickLook } from "./quick-look";
+import { WorkspaceRecents } from "./workspace-recents";
+import {
+  rowKey,
+  rowTitle,
+  type ListRow,
+  type RowActions,
+} from "./document-row-model";
 import { MiroImportDialog } from "./miro-import-dialog";
 import { CREATE_ITEMS } from "./create-items";
 import { TYPE_META, TYPE_OPTIONS } from "./document-type-meta";
 import { ListEmptyState } from "./list-empty-state";
 import { StartNewPanel } from "./start-new-panel";
-import { OpenInNewWindowItem } from "./open-in-new-window-item";
 import { NewFromTemplateDialog } from "@/app/templates/new-from-template-dialog";
-
-/**
- * A single row of the unified list: either a folder or a document. Folders and
- * documents share one `@tanstack/react-table` so they read as one list of
- * objects rather than a floating folder section above the file table.
- */
-type ListRow =
-  | { kind: "folder"; item: Folder }
-  | { kind: "doc"; item: Document };
 
 /**
  * The `folders` default, hoisted so its IDENTITY is stable across renders.
@@ -190,13 +195,6 @@ type ListRow =
  * with only `data` supplied.
  */
 const NO_FOLDERS: Folder[] = [];
-
-/** Selection key for a row — kind-prefixed so folder and doc ids never clash. */
-const rowKey = (row: ListRow) => `${row.kind}:${row.item.id}`;
-
-/** Display title of a row (folder name or document title). */
-const rowTitle = (row: ListRow): string =>
-  row.kind === "folder" ? row.item.name : row.item.title;
 
 /** The value used for the row's "Modified" column. */
 const rowModified = (row: ListRow): string =>
@@ -335,6 +333,237 @@ function dateColumn(
     cell: ({ row }) => <DateCell value={row.getValue<string>(id)} />,
   };
 }
+
+/** The list's `RowActions`, which `DocumentList` hands the table as `meta`. */
+const rowActions = (table: TanStackTable<ListRow>) =>
+  table.options.meta as unknown as RowActions;
+
+/** The leading 40px slot every list row has, so titles line up. */
+const ROW_THUMB_CLASS = "h-10 w-10 rounded-sm";
+
+/**
+ * A document's leading visual in a list row: its 40px preview, or — with
+ * none yet — its type icon on the same 40px tile. One size for every row,
+ * so titles share a start and rows a height whether or not they have a
+ * preview.
+ */
+function RowThumb({ doc, backfill }: { doc: Document; backfill: boolean }) {
+  return (
+    <DocThumbnail
+      doc={doc}
+      size="sm"
+      backfill={backfill}
+      className={ROW_THUMB_CLASS}
+    />
+  );
+}
+
+/**
+ * The table's columns, built once for the module. They must not be rebuilt
+ * per render: `flexRender` mounts each `cell` function as a component type,
+ * so a fresh function is a fresh component and every cell remounts. What the
+ * cells need from the list arrives through `table.options.meta`
+ * (`RowActions`), which is free to change every render.
+ */
+const COLUMNS: Array<ColumnDef<ListRow>> = [
+  {
+    id: "select",
+    enableSorting: false,
+    enableHiding: false,
+    header: ({ table }) => (
+      // The page, not every row: a select-all reaching rows on other
+      // pages would hand Move to Trash items the person never saw. The
+      // selection bar offers the wider "Select all N" explicitly.
+      <Checkbox
+        className="after:absolute after:-inset-2 pointer-coarse:after:-inset-3.5"
+        checked={
+          table.getIsAllPageRowsSelected()
+            ? true
+            : table.getIsSomePageRowsSelected()
+              ? "indeterminate"
+              : false
+        }
+        onCheckedChange={(v) => table.toggleAllPageRowsSelected(!!v)}
+        onClick={(e) => e.stopPropagation()}
+        aria-label="Select all on this page"
+      />
+    ),
+    cell: ({ row, table }) => (
+      // A miss on the 16x16 box would open the document instead of
+      // selecting it, so the box takes a widened hit area: 32px for a
+      // mouse, 44px for a finger. Rows are taller than either, so it
+      // never reaches the next row's box.
+      <Checkbox
+        className="after:absolute after:-inset-2 pointer-coarse:after:-inset-3.5"
+        checked={row.getIsSelected()}
+        onCheckedChange={(v) => row.toggleSelected(!!v)}
+        onClick={(e) => rowActions(table).selectClick(row.id, e)}
+        aria-label={`Select ${rowTitle(row.original)}`}
+      />
+    ),
+  },
+  {
+    id: "kind",
+    accessorFn: (row) => (row.kind === "folder" ? 0 : 1),
+    enableHiding: true,
+  },
+  {
+    id: "title",
+    accessorFn: (row) => rowTitle(row),
+    header: ({ column }) => (
+      <SortableHeader column={column}>Title</SortableHeader>
+    ),
+    filterFn: (row, _columnId, filterValue) =>
+      matchesSearch(
+        { title: rowTitle(row.original) },
+        String(filterValue ?? ""),
+      ),
+    cell: ({ row, table }) => {
+      const r = row.original;
+      const actions = rowActions(table);
+      // The title is the row's one real control: a link for a document (so
+      // it opens with Enter and in a new tab with a modifier), a button for
+      // a folder (which navigates in place). The row's own click handler is
+      // only a larger pointer target for the same action.
+      if (r.kind === "folder") {
+        return (
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              aria-hidden
+              className={`flex shrink-0 items-center justify-center bg-muted ${ROW_THUMB_CLASS}`}
+            >
+              <FolderIcon className="h-5 w-5 text-muted-foreground" />
+            </span>
+            <div className="flex min-w-0 flex-col items-start">
+              <button
+                type="button"
+                {...{ [ROW_FOCUS_ATTR]: "" }}
+                className="focus-ring min-w-0 max-w-full truncate rounded-xs text-left"
+                title={r.item.name}
+                onClick={() => actions.openFolder(r.item.id)}
+              >
+                <HighlightedTitle
+                  title={r.item.name}
+                  query={actions.shownQuery}
+                />
+              </button>
+              {actions.searchActive && (
+                <ResultLocation
+                  folders={actions.folders}
+                  folderId={r.item.parentId}
+                  onOpen={(id) => actions.openFolder(id)}
+                />
+              )}
+            </div>
+          </div>
+        );
+      }
+      const doc = r.item;
+      return (
+        <div className="flex min-w-0 items-center gap-2">
+          <RowThumb doc={doc} backfill={actions.backfill} />
+          {/* Shown exactly as typed: the editor header and the folder rows
+              beside it do not re-case titles, so neither does the list. */}
+          <div className="flex min-w-0 flex-col items-start">
+            <Link
+              to={getDocumentPath(doc)}
+              // The row is the drag source; a draggable link would start a
+              // URL drag of its own instead of the document drag.
+              draggable={false}
+              {...{ [ROW_FOCUS_ATTR]: "" }}
+              className="focus-ring min-w-0 max-w-full truncate rounded-xs"
+              title={doc.title}
+            >
+              <HighlightedTitle title={doc.title} query={actions.shownQuery} />
+            </Link>
+            {/* Results from different folders look identical without it. */}
+            {actions.searchActive ? (
+              <ResultLocation
+                folders={actions.folders}
+                folderId={doc.folderId ?? null}
+                onOpen={(id) => actions.openFolder(id)}
+              />
+            ) : (
+              <CompactRowMeta doc={doc} />
+            )}
+          </div>
+          {doc.sampleKey && <SampleBadge />}
+          {/* Live "currently editing" avatars sit next to the title rather
+              than in their own column. Presentational only — Title still
+              sorts by its own value. */}
+          <DocumentPresenceAvatars editors={doc.editors} />
+          {/* Where it is being discussed: the one signal a phone shows,
+              since the title is the column that survives there. */}
+          <DiscussionChip
+            doc={doc}
+            signal={actions.discussed.get(String(doc.id))}
+          />
+        </div>
+      );
+    },
+  },
+  {
+    id: "owner",
+    accessorFn: (row) =>
+      row.kind === "doc" ? (row.item.author?.username ?? "") : "",
+    header: ({ column }) => (
+      <SortableHeader column={column}>Owner</SortableHeader>
+    ),
+    cell: ({ row }) => {
+      const r = row.original;
+      const author = r.kind === "doc" ? r.item.author : null;
+      if (!author) {
+        return null;
+      }
+      // The name joins the avatar only once the table is wide enough to
+      // spare it (see COLUMN_CLASS.owner); below that the avatar alone
+      // carries the owner, so the avatar keeps the accessible name and the
+      // visible name is hidden from assistive tech to avoid reading it twice.
+      return (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <div className="flex min-w-0 items-center gap-2">
+              <Avatar
+                className="h-6 w-6 shrink-0"
+                role="img"
+                aria-label={author.username}
+                title={author.username}
+              >
+                {author.photo && (
+                  <AvatarImage src={author.photo} alt={author.username} />
+                )}
+                <AvatarFallback className="text-2xs">
+                  {avatarInitials(author.username)}
+                </AvatarFallback>
+              </Avatar>
+              <span
+                aria-hidden="true"
+                className="hidden max-w-28 truncate text-muted-foreground @4xl:inline"
+              >
+                {author.username}
+              </span>
+            </div>
+          </TooltipTrigger>
+          <TooltipContent>{author.username}</TooltipContent>
+        </Tooltip>
+      );
+    },
+  },
+  dateColumn("updatedAt", "Modified", (row) => rowModified(row)),
+  dateColumn("createdAt", "Created", (row) => rowCreated(row)),
+  {
+    id: "actions",
+    enableHiding: false,
+    cell: ({ row, table }) => {
+      const r = row.original;
+      return r.kind === "folder" ? (
+        <FolderRowMenu folder={r.item} actions={rowActions(table)} />
+      ) : (
+        <DocRowMenu doc={r.item} actions={rowActions(table)} />
+      );
+    },
+  },
+];
 
 /**
  * The outline "New" menu inside an empty folder. Outline, not primary: the
@@ -548,12 +777,16 @@ export function DocumentList({
   } | null>(null);
   const [miroImportOpen, setMiroImportOpen] = useState(false);
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
+  // The document quick look shows, by id rather than position, so a poll
+  // that reorders the list keeps it on the same document.
+  const [quickLookId, setQuickLookId] = useState<string | null>(null);
 
   // Where each document is being discussed (docs/design/chat-first-workspace.md).
   // Empty on the cross-workspace list, which has no chat to point at.
   const discussed = useDiscussedDocuments(workspaceId);
 
   const [typeFilters, setTypeFilters] = useState<Set<DocumentType>>(new Set());
+  const { view, setView, density, setDensity } = useDocumentsView();
 
   // Search mode: while the box holds a query, the rows are the workspace's
   // matches (or the current folder subtree's) instead of this folder's.
@@ -1125,367 +1358,82 @@ export function DocumentList({
     });
   }, [docs, childFolders, search.active, search.folders]);
 
-  const columns: Array<ColumnDef<ListRow>> = [
-    {
-      id: "select",
-      enableSorting: false,
-      enableHiding: false,
-      header: ({ table }) => (
-        // The page, not every row: a select-all reaching rows on other
-        // pages would hand Move to Trash items the person never saw. The
-        // selection bar offers the wider "Select all N" explicitly.
-        <Checkbox
-          className="after:absolute after:-inset-2 pointer-coarse:after:-inset-3.5"
-          checked={
-            table.getIsAllPageRowsSelected()
-              ? true
-              : table.getIsSomePageRowsSelected()
-                ? "indeterminate"
-                : false
-          }
-          onCheckedChange={(v) => table.toggleAllPageRowsSelected(!!v)}
-          onClick={(e) => e.stopPropagation()}
-          aria-label="Select all on this page"
-        />
-      ),
-      cell: ({ row, table }) => (
-        // A miss on the 16x16 box would open the document instead of
-        // selecting it, so the box takes a widened hit area: 32px for a
-        // mouse, 44px for a finger. Rows are taller than either, so it
-        // never reaches the next row's box.
-        <Checkbox
-          className="after:absolute after:-inset-2 pointer-coarse:after:-inset-3.5"
-          checked={row.getIsSelected()}
-          onCheckedChange={(v) => row.toggleSelected(!!v)}
-          onClick={(e) => {
-            e.stopPropagation();
-            const rows = table.getSortedRowModel().rows;
-            // Resolve the anchor to its CURRENT position, so a sort or filter
-            // change between clicks can't select the wrong range.
-            const anchorIdx = lastSelectedId.current
-              ? rows.findIndex((r) => r.id === lastSelectedId.current)
-              : -1;
-            const idx = rows.findIndex((r) => r.id === row.id);
-            if (e.shiftKey && anchorIdx !== -1 && idx !== -1) {
-              e.preventDefault(); // suppress Radix's own toggle; we own the range write
-              const [lo, hi] = [anchorIdx, idx].sort((a, b) => a - b);
-              const next: Record<string, boolean> = {};
-              for (let i = lo; i <= hi; i++) next[rows[i].id] = true;
-              table.setRowSelection((prev) => ({ ...prev, ...next }));
-            }
-            lastSelectedId.current = row.id;
-          }}
-          aria-label={`Select ${rowTitle(row.original)}`}
-        />
-      ),
+  // What the module-level columns (and the grid's cards) read from this
+  // render; see `RowActions` for why it is not closed over by the columns.
+  // The handlers run on events, after every `const` below is initialised.
+  const rowActionsMeta: RowActions = {
+    openFolder: (id) => onNavigateFolder?.(id),
+    renameFolder: (folder) =>
+      setRenamingFolder({ id: folder.id, name: folder.name }),
+    moveFolder: (folder) => {
+      setMoving({
+        docIds: [],
+        folderIds: [folder.id],
+        title: folder.name,
+        workspaceId: listWorkspaceId,
+      });
+      setTargetWorkspaceId(listWorkspaceId);
+      setTargetFolderId(null);
     },
-    {
-      id: "kind",
-      accessorFn: (row) => (row.kind === "folder" ? 0 : 1),
-      enableHiding: true,
+    deleteFolder: (folder) =>
+      requestDelete({ docIds: [], folderIds: [folder.id], title: folder.name }),
+    renameDoc: (doc) => setRenamingDoc({ id: String(doc.id), title: doc.title }),
+    copyDoc: (doc) => copyDocumentsMutation.mutate({ ids: [String(doc.id)] }),
+    copyPending: copyDocumentsMutation.isPending,
+    moveDoc: (doc) => {
+      setMoving({
+        docIds: [String(doc.id)],
+        folderIds: [],
+        title: doc.title,
+        workspaceId: doc.workspaceId,
+      });
+      setTargetWorkspaceId(doc.workspaceId);
+      setTargetFolderId(null);
     },
-    {
-      id: "title",
-      accessorFn: (row) => rowTitle(row),
-      header: ({ column }) => (
-        <SortableHeader column={column}>Title</SortableHeader>
-      ),
-      filterFn: (row, _columnId, filterValue) =>
-        matchesSearch(
-          { title: rowTitle(row.original) },
-          String(filterValue ?? ""),
-        ),
-      cell: ({ row }) => {
-        const r = row.original;
-        // The title is the row's one real control: a link for a document (so
-        // it opens with Enter and in a new tab with a modifier), a button for
-        // a folder (which navigates in place). The row's own click handler is
-        // only a larger pointer target for the same action.
-        if (r.kind === "folder") {
-          return (
-            <div className="flex min-w-0 items-center gap-2">
-              <FolderIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <div className="flex min-w-0 flex-col items-start">
-                <button
-                  type="button"
-                  {...{ [ROW_FOCUS_ATTR]: "" }}
-                  className="focus-ring min-w-0 max-w-full truncate rounded-xs text-left"
-                  title={r.item.name}
-                  onClick={() => onNavigateFolder?.(r.item.id)}
-                >
-                  <HighlightedTitle
-                    title={r.item.name}
-                    query={search.shownQuery}
-                  />
-                </button>
-                {search.active && (
-                  <ResultLocation
-                    folders={folders}
-                    folderId={r.item.parentId}
-                    onOpen={(id) => onNavigateFolder?.(id)}
-                  />
-                )}
-              </div>
-            </div>
-          );
-        }
-        const doc = r.item;
-        const { Icon, color } = TYPE_META[doc.type];
-        return (
-          <div className="flex min-w-0 items-center gap-2">
-            {doc.type === "image" ? (
-              <ImageThumb documentId={String(doc.id)} fileSize={doc.fileSize} />
-            ) : (
-              <Icon className={`h-4 w-4 shrink-0 ${color}`} />
-            )}
-            {/* Shown exactly as typed: the editor header and the folder rows
-                beside it do not re-case titles, so neither does the list. */}
-            <div className="flex min-w-0 flex-col items-start">
-              <Link
-                to={getDocumentPath(doc)}
-                // The row is the drag source; a draggable link would start a
-                // URL drag of its own instead of the document drag.
-                draggable={false}
-                {...{ [ROW_FOCUS_ATTR]: "" }}
-                className="focus-ring min-w-0 max-w-full truncate rounded-xs"
-                title={doc.title}
-              >
-                <HighlightedTitle title={doc.title} query={search.shownQuery} />
-              </Link>
-              {/* Results from different folders look identical without it. */}
-              {search.active ? (
-                <ResultLocation
-                  folders={folders}
-                  folderId={doc.folderId ?? null}
-                  onOpen={(id) => onNavigateFolder?.(id)}
-                />
-              ) : (
-                <CompactRowMeta doc={doc} />
-              )}
-            </div>
-            {doc.sampleKey && <SampleBadge />}
-            {/* Live "currently editing" avatars sit next to the title rather
-                than in their own column. Presentational only — Title still
-                sorts by its own value. */}
-            <DocumentPresenceAvatars editors={doc.editors} />
-            {/* Where it is being discussed: the one signal a phone shows,
-                since the title is the column that survives there. */}
-            <DiscussionChip doc={doc} signal={discussed.get(String(doc.id))} />
-          </div>
-        );
-      },
+    trashDoc: (doc) =>
+      requestDelete({
+        docIds: [String(doc.id)],
+        folderIds: [],
+        title: doc.title,
+      }),
+    download: (doc) => handleDownload(doc),
+    quickLook: (doc) => setQuickLookId(String(doc.id)),
+    selectClick: (rowId, e) => {
+      e.stopPropagation();
+      const sorted = table.getSortedRowModel().rows;
+      // Resolve the anchor to its CURRENT position, so a sort or filter
+      // change between clicks can't select the wrong range.
+      const anchorIdx = lastSelectedId.current
+        ? sorted.findIndex((r) => r.id === lastSelectedId.current)
+        : -1;
+      const idx = sorted.findIndex((r) => r.id === rowId);
+      if (e.shiftKey && anchorIdx !== -1 && idx !== -1) {
+        e.preventDefault(); // suppress Radix's own toggle; we own the range write
+        const [lo, hi] = [anchorIdx, idx].sort((a, b) => a - b);
+        const next: Record<string, boolean> = {};
+        for (let i = lo; i <= hi; i++) next[sorted[i].id] = true;
+        table.setRowSelection((prev) => ({ ...prev, ...next }));
+      }
+      lastSelectedId.current = rowId;
     },
-    {
-      id: "owner",
-      accessorFn: (row) =>
-        row.kind === "doc" ? (row.item.author?.username ?? "") : "",
-      header: ({ column }) => (
-        <SortableHeader column={column}>Owner</SortableHeader>
-      ),
-      cell: ({ row }) => {
-        const r = row.original;
-        const author = r.kind === "doc" ? r.item.author : null;
-        if (!author) {
-          return null;
-        }
-        // The name joins the avatar only once the table is wide enough to
-        // spare it (see COLUMN_CLASS.owner); below that the avatar alone
-        // carries the owner, so the avatar keeps the accessible name and the
-        // visible name is hidden from assistive tech to avoid reading it twice.
-        return (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div className="flex min-w-0 items-center gap-2">
-                <Avatar
-                  className="h-6 w-6 shrink-0"
-                  role="img"
-                  aria-label={author.username}
-                  title={author.username}
-                >
-                  {author.photo && (
-                    <AvatarImage src={author.photo} alt={author.username} />
-                  )}
-                  <AvatarFallback className="text-2xs">
-                    {avatarInitials(author.username)}
-                  </AvatarFallback>
-                </Avatar>
-                <span
-                  aria-hidden="true"
-                  className="hidden max-w-28 truncate text-muted-foreground @4xl:inline"
-                >
-                  {author.username}
-                </span>
-              </div>
-            </TooltipTrigger>
-            <TooltipContent>{author.username}</TooltipContent>
-          </Tooltip>
-        );
-      },
-    },
-    dateColumn("updatedAt", "Modified", (row) => rowModified(row)),
-    dateColumn("createdAt", "Created", (row) => rowCreated(row)),
-    {
-      id: "actions",
-      enableHiding: false,
-      cell: ({ row }) => {
-        const r = row.original;
-        if (r.kind === "folder") {
-          const folder = r.item;
-          return (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8"
-                  aria-label={`Actions for ${folder.name}`}
-                >
-                  <MoreHorizontal />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  onClick={(e: MouseEvent<HTMLElement>) => {
-                    e.stopPropagation();
-                    setRenamingFolder({ id: folder.id, name: folder.name });
-                  }}
-                >
-                  <Pencil className="mr-2 h-4 w-4" />
-                  Rename
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={(e: MouseEvent<HTMLElement>) => {
-                    e.stopPropagation();
-                    setMoving({
-                      docIds: [],
-                      folderIds: [folder.id],
-                      title: folder.name,
-                      workspaceId: listWorkspaceId,
-                    });
-                    setTargetWorkspaceId(listWorkspaceId);
-                    setTargetFolderId(null);
-                  }}
-                >
-                  <FolderOutput className="mr-2 h-4 w-4" />
-                  Move to…
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
-                  onClick={(e: MouseEvent<HTMLElement>) => {
-                    e.stopPropagation();
-                    requestDelete({
-                      docIds: [],
-                      folderIds: [folder.id],
-                      title: folder.name,
-                    });
-                  }}
-                >
-                  <Trash2 className="mr-2 h-4 w-4" />
-                  Delete
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          );
-        }
-        const doc = r.item;
-        return (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              {/* `icon`, not a bare `h-8 w-8`: the icon size is what takes
-                  the 44px width floor on a coarse pointer. */}
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-8"
-                aria-label={`Actions for ${doc.title}`}
-              >
-                <MoreHorizontal />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <OpenInNewWindowItem path={getDocumentPath(doc)} />
-              {isBlobBacked(doc.type) && (
-                <DropdownMenuItem
-                  onClick={(e: MouseEvent<HTMLElement>) => {
-                    e.stopPropagation();
-                    handleDownload(doc);
-                  }}
-                >
-                  <Download className="mr-2 h-4 w-4" />
-                  Download
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem
-                onClick={(e: MouseEvent<HTMLElement>) => {
-                  e.stopPropagation();
-                  setRenamingDoc({ id: String(doc.id), title: doc.title });
-                }}
-              >
-                <Pencil className="mr-2 h-4 w-4" />
-                Rename
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                // Same pending guard as the bulk button: copying is not
-                // idempotent, so a second click while the first is in flight
-                // would create a second copy.
-                disabled={copyDocumentsMutation.isPending}
-                onClick={(e: MouseEvent<HTMLElement>) => {
-                  e.stopPropagation();
-                  copyDocumentsMutation.mutate({ ids: [String(doc.id)] });
-                }}
-              >
-                <Copy className="mr-2 h-4 w-4" />
-                Make a copy
-              </DropdownMenuItem>
-              {doc.canManage && (
-                <DropdownMenuItem
-                  onClick={(e: MouseEvent<HTMLElement>) => {
-                    e.stopPropagation();
-                    setMoving({
-                      docIds: [String(doc.id)],
-                      folderIds: [],
-                      title: doc.title,
-                      workspaceId: doc.workspaceId,
-                    });
-                    setTargetWorkspaceId(doc.workspaceId);
-                    setTargetFolderId(null);
-                  }}
-                >
-                  <FolderOutput className="mr-2 h-4 w-4" />
-                  Move to…
-                </DropdownMenuItem>
-              )}
-              {doc.canManage && (
-                <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
-                  onClick={(e: MouseEvent<HTMLElement>) => {
-                    e.stopPropagation();
-                    requestDelete({
-                      docIds: [String(doc.id)],
-                      folderIds: [],
-                      title: doc.title,
-                    });
-                  }}
-                >
-                  <Trash2 className="mr-2 h-4 w-4" />
-                  Move to Trash
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        );
-      },
-    },
-  ];
+    shownQuery: search.shownQuery,
+    searchActive: search.active,
+    folders,
+    discussed,
+    // Any member may edit a workspace document, so any member may give an
+    // image or PDF its missing thumbnail; the server is the real gate.
+    backfill: true,
+  };
 
   const table = useReactTable({
     data: rows,
-    columns,
+    columns: COLUMNS,
     // Stabilize row identity across the presence-driven 5 s poll so React
     // reconciles rows by id instead of array index — keeps any open dropdown /
     // dialog rooted in the row from remounting. Kind-prefixed so a folder and a
     // document can never collide on a shared uuid.
     getRowId: (row) => rowKey(row),
+    meta: rowActionsMeta as unknown as TableMeta<ListRow>,
     onSortingChange: handleSortingChange,
     onColumnFiltersChange: setColumnFilters,
     getCoreRowModel: getCoreRowModel(),
@@ -1672,6 +1620,55 @@ export function DocumentList({
     });
   };
 
+  // A row's drag, drop and pointer handlers, shared by the table rows and
+  // the grid's cards so both views move and open documents the same way.
+  const rowInteractions = (row: Row<ListRow>): RowInteractions => {
+    const r = row.original;
+    const isFolder = r.kind === "folder";
+    return {
+      draggable: !isFolder && r.item.canManage,
+      onDragStart: isFolder
+        ? undefined
+        : (e) => {
+            const id = String(r.item.id);
+            const ids =
+              row.getIsSelected() && selectedDocIds.length > 0
+                ? selectedDocIds
+                : [id];
+            encodeDocDrag(e.dataTransfer, ids);
+          },
+      onDragOver: isFolder
+        ? (e) => {
+            if (!isDocDrag(e.dataTransfer)) return;
+            e.preventDefault();
+            setDragOverFolderId(r.item.id);
+          }
+        : undefined,
+      onDragLeave: isFolder
+        ? () =>
+            setDragOverFolderId((cur) => (cur === r.item.id ? null : cur))
+        : undefined,
+      onDrop: isFolder
+        ? (e) => {
+            setDragOverFolderId(null);
+            if (!isDocDrag(e.dataTransfer)) return;
+            e.preventDefault();
+            dropDocsIntoFolder(e.dataTransfer, r.item.id);
+          }
+        : undefined,
+      // Pointer-only enhancement: the whole row is a target for the title's
+      // action. Keyboard and assistive tech reach the title link/button
+      // itself, so the row is not a button.
+      onClick: (e) => {
+        if ((e.target as HTMLElement).closest("input, button, a")) return;
+        // A click that ends a text selection is not an open.
+        if (window.getSelection()?.toString()) return;
+        if (isFolder) onNavigateFolder?.(r.item.id);
+        else navigate(getDocumentPath(r.item));
+      },
+    };
+  };
+
   // Download blob-backed documents (pdf/image/file) through the authed file
   // endpoint. Other document types have nothing to download. Progress,
   // failures and retry live in the upload panel's download rows.
@@ -1710,6 +1707,12 @@ export function DocumentList({
     toggle: (id) => {
       table.getRow(id).toggleSelected();
       lastSelectedId.current = id;
+    },
+    preview: (id) => {
+      const r = table.getRow(id).original;
+      if (r.kind !== "doc") return false;
+      setQuickLookId(String(r.item.id));
+      return true;
     },
     extend: (ids) => {
       setRowSelection((prev) => ({
@@ -1782,6 +1785,40 @@ export function DocumentList({
     // The pager sits below the rows; the next page starts at the top.
     listRef.current?.scrollIntoView?.({ block: "start" });
   };
+
+  // Quick look steps through what the list shows — filtered and sorted,
+  // across pages — skipping folders, which have no preview.
+  const quickLookDocs = table
+    .getPrePaginationRowModel()
+    .rows.flatMap((r) => (r.original.kind === "doc" ? [r.original.item] : []));
+  const quickLookIndex =
+    quickLookId === null
+      ? -1
+      : quickLookDocs.findIndex((d) => String(d.id) === quickLookId);
+  // Closed for good when its document leaves the list (trashed elsewhere),
+  // so it does not spring back open if the document returns.
+  useEffect(() => {
+    if (quickLookId !== null && quickLookIndex === -1) setQuickLookId(null);
+  }, [quickLookId, quickLookIndex]);
+  const openDocument = (doc: Document) => navigate(getDocumentPath(doc));
+
+  // Recents only where they answer "what was I working on": the workspace
+  // root, unfiltered, past the samples-only start (its own panel covers
+  // that), on the first page.
+  const samplesOnly =
+    rows.length > 0 &&
+    rows.every((r) => r.kind === "doc" && !!r.item.sampleKey);
+  const showRecents =
+    !!workspaceId &&
+    !folderId &&
+    !search.active &&
+    !isFiltered &&
+    !samplesOnly &&
+    pageIndex === 0;
+
+  // The grid draws only rows; an empty page keeps the table, whose one
+  // spanning cell holds the empty states.
+  const showGrid = view === "grid" && table.getRowModel().rows.length > 0;
 
   // One live region for the list, mounted for its whole life so the first
   // change is announced too (a region inserted with its text often is not).
@@ -1928,7 +1965,9 @@ export function DocumentList({
           onChange={setTitleQuery}
           placeholder={searchState ? "Search documents" : "Search by title"}
         />
-        <div className="flex w-full items-center gap-2 sm:w-auto sm:flex-1">
+        {/* Wraps on a phone: Type, Remove samples, the view switch and New
+            together outgrow a 393px row. */}
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-1 sm:flex-nowrap">
         {/*
           One menu rather than a toggle button per type. Icon-only chips grew
           with every new document type and were unlabelled without a hover —
@@ -2009,6 +2048,14 @@ export function DocumentList({
         {workspaceId && (
           <RemoveSamplesButton workspaceId={workspaceId} documents={data} />
         )}
+        <ViewControls
+          view={view}
+          onViewChange={setView}
+          density={density}
+          onDensityChange={setDensity}
+          sort={userSorting[0] ?? null}
+          onSortChange={(next) => setUserSorting([next])}
+        />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button className="ml-auto flex items-center gap-2">
@@ -2051,11 +2098,7 @@ export function DocumentList({
       {/* A brand-new workspace holds only the seeded samples, so the list is
           never empty for the user who most needs the starting points
           (docs/design/onboarding.md section 3). */}
-      {workspaceId &&
-        !folderId &&
-        !isFiltered &&
-        rows.length > 0 &&
-        rows.every((r) => r.kind === "doc" && !!r.item.sampleKey) && (
+      {workspaceId && !folderId && !isFiltered && samplesOnly && (
           <StartNewPanel
             variant="compact"
             workspaceId={workspaceId}
@@ -2063,6 +2106,9 @@ export function DocumentList({
             onBrowseTemplates={() => setTemplatePickerOpen(true)}
           />
         )}
+      {showRecents && workspaceId && (
+        <WorkspaceRecents workspaceId={workspaceId} onOpen={openDocument} />
+      )}
       {search.active && searchState && (
         <SearchScopeBar
           folderName={currentFolderName}
@@ -2071,6 +2117,25 @@ export function DocumentList({
           status={searchStatus}
         />
       )}
+      {showGrid ? (
+        <div
+          className={`transition-opacity ${
+            search.active && search.refreshing && !search.pending
+              ? "opacity-70"
+              : ""
+          }`}
+          aria-busy={search.active && search.refreshing}
+        >
+          <DocumentGrid
+            rows={table.getRowModel().rows}
+            actions={rowActionsMeta}
+            density={density}
+            anySelected={selectedCount > 0}
+            dragOverFolderId={dragOverFolderId}
+            interactions={rowInteractions}
+          />
+        </div>
+      ) : (
       <div
         className={`@container rounded-md border transition-opacity ${
           search.active && search.refreshing && !search.pending
@@ -2133,60 +2198,7 @@ export function DocumentList({
                         ? "ring-2 ring-primary ring-inset"
                         : ""
                     }`}
-                    draggable={!isFolder && r.item.canManage}
-                    onDragStart={
-                      isFolder
-                        ? undefined
-                        : (e) => {
-                            const id = String(r.item.id);
-                            const ids =
-                              row.getIsSelected() && selectedDocIds.length > 0
-                                ? selectedDocIds
-                                : [id];
-                            encodeDocDrag(e.dataTransfer, ids);
-                          }
-                    }
-                    onDragOver={
-                      isFolder
-                        ? (e) => {
-                            if (!isDocDrag(e.dataTransfer)) return;
-                            e.preventDefault();
-                            setDragOverFolderId(r.item.id);
-                          }
-                        : undefined
-                    }
-                    onDragLeave={
-                      isFolder
-                        ? () =>
-                            setDragOverFolderId((cur) =>
-                              cur === r.item.id ? null : cur,
-                            )
-                        : undefined
-                    }
-                    onDrop={
-                      isFolder
-                        ? (e) => {
-                            setDragOverFolderId(null);
-                            if (!isDocDrag(e.dataTransfer)) return;
-                            e.preventDefault();
-                            dropDocsIntoFolder(e.dataTransfer, r.item.id);
-                          }
-                        : undefined
-                    }
-                    // Pointer-only enhancement: the whole row is a target for
-                    // the title's action. Keyboard and assistive tech reach the
-                    // title link/button itself, so the row is not a button.
-                    onClick={(e: MouseEvent<HTMLElement>) => {
-                      if (
-                        (e.target as HTMLElement).closest("input, button, a")
-                      ) {
-                        return;
-                      }
-                      // A click that ends a text selection is not an open.
-                      if (window.getSelection()?.toString()) return;
-                      if (isFolder) onNavigateFolder?.(r.item.id);
-                      else navigate(getDocumentPath(r.item));
-                    }}
+                    {...rowInteractions(row)}
                   >
                     {row.getVisibleCells().map((cell) => (
                       <TableCell
@@ -2310,6 +2322,7 @@ export function DocumentList({
           </TableBody>
         </Table>
       </div>
+      )}
       {pageCount > 1 && (
       <nav
         aria-label="Pages"
@@ -2676,6 +2689,20 @@ export function DocumentList({
         />
       )}
       </div>
+      {/* Outside the list's box: the dialog's keys and focus moves bubble
+          through React's tree, and the list's keyboard and focus recovery
+          must not see them. */}
+      <QuickLook
+        docs={quickLookDocs}
+        index={quickLookIndex === -1 ? null : quickLookIndex}
+        onIndexChange={(i) =>
+          setQuickLookId(i === null ? null : String(quickLookDocs[i].id))
+        }
+        onOpen={(doc) => {
+          setQuickLookId(null);
+          openDocument(doc);
+        }}
+      />
       {dragging && (
         <div className="pointer-events-none fixed inset-0 z-40 m-2 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-primary/5">
           <span className="text-lg font-medium text-primary">

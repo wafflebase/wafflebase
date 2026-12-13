@@ -203,14 +203,22 @@ export class AccountDeletionService {
 
   /**
    * Deletes the workspaces and the bots that lived in them. Returns the blob
-   * ids of their file-backed documents, removed once the transaction has
-   * committed (a rolled-back deletion must not have lost any file).
+   * ids of their documents (files and preview renditions), removed once the
+   * transaction has committed (a rolled-back deletion must not have lost
+   * any file).
    */
   private async deleteWorkspaces(tx: Tx, ids: string[]): Promise<string[]> {
     if (ids.length === 0) return [];
     const docs = await tx.document.findMany({
-      where: { workspaceId: { in: ids }, fileId: { not: null } },
-      select: { fileId: true },
+      where: {
+        workspaceId: { in: ids },
+        OR: [
+          { fileId: { not: null } },
+          { thumbnailSmId: { not: null } },
+          { thumbnailLgId: { not: null } },
+        ],
+      },
+      select: { fileId: true, thumbnailSmId: true, thumbnailLgId: true },
     });
     const bots = await tx.user.findMany({
       where: { kind: 'bot', botWorkspaceId: { in: ids } },
@@ -224,8 +232,10 @@ export class AccountDeletionService {
         where: { id: { in: bots.map((b) => b.id) }, kind: 'bot' },
       });
     }
+    // The user layer may not import `src/document` (eslint.arch), so this
+    // repeats `documentBlobIds` rather than sharing it.
     return docs
-      .map((d) => d.fileId)
+      .flatMap((d) => [d.fileId, d.thumbnailSmId, d.thumbnailLgId])
       .filter((id): id is string => !!id && VALID_FILE_ID_PATTERN.test(id));
   }
 

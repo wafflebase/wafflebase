@@ -6,24 +6,27 @@ import { DocumentList } from "@/app/documents/document-list";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadErrorState } from "@/components/load-error-state";
 
+/** Stable while loading, so the list never sees a fresh `[]` per render. */
+const NO_DOCUMENTS: Document[] = [];
+
 /**
  * Renders the documents page entry component.
  */
 export default function Page() {
-  const {
-    data: documents = [],
-    isLoading,
-    isError,
-    error,
-    refetch,
-    isFetching,
-  } = useQuery<Array<Document>>({
+  // `isFetching` is deliberately not destructured: react-query re-renders
+  // only for the result fields a component reads, and `isFetching` flips
+  // twice on every 5 s poll. Read here, it re-rendered the whole list each poll even when nothing changed
+  // (and, with the cells' old remounting, flashed every thumbnail). Only the
+  // error state's Retry needs it, so only that branch reads it.
+  const documentsQuery = useQuery<Array<Document>>({
     queryKey: ["documents"],
     queryFn: fetchDocuments,
     // Refresh "currently editing" indicators without forcing a manual reload.
     refetchInterval: 5000,
     refetchIntervalInBackground: false,
   });
+  const { data: documents = NO_DOCUMENTS, isLoading, isError, error } =
+    documentsQuery;
 
   if (isLoading) {
     return (
@@ -57,8 +60,8 @@ export default function Page() {
       <LoadErrorState
         title="Couldn't load documents."
         error={error}
-        onRetry={() => void refetch()}
-        isRetrying={isFetching}
+        onRetry={() => void documentsQuery.refetch()}
+        isRetrying={documentsQuery.isFetching}
       />
     );
   }

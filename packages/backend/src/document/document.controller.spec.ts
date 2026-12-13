@@ -1039,3 +1039,268 @@ describe('DocumentController.removeSamples', () => {
     expect(documentService.trashDocuments).not.toHaveBeenCalled();
   });
 });
+
+describe('DocumentController thumbnails', () => {
+  const SM_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1.webp';
+  const LG_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa2.webp';
+  const OLD_SM = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb1.webp';
+  const OLD_LG = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb2.webp';
+  const AT = new Date('2026-12-13T00:00:00Z');
+  const HASH = 'YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==';
+  const WEBP = Buffer.concat([
+    Buffer.from('RIFF'),
+    Buffer.alloc(4),
+    Buffer.from('WEBPVP8 '),
+  ]);
+
+  function webp(bytes = WEBP) {
+    return { buffer: bytes, mimetype: 'image/webp', size: bytes.length };
+  }
+
+  let documentService: {
+    document: jest.Mock;
+    setThumbnail: jest.Mock;
+    listDocumentsWithAuthor: jest.Mock;
+    trashedDocument: jest.Mock;
+    purgeTrashedDocument: jest.Mock;
+  };
+  let fileService: { upload: jest.Mock; delete: jest.Mock };
+  let workspaceService: {
+    assertMember: jest.Mock;
+    resolveId: jest.Mock;
+  };
+  let controller: DocumentController;
+
+  beforeEach(() => {
+    documentService = {
+      document: jest.fn().mockResolvedValue({
+        id: 'doc-1',
+        workspaceId: WS,
+        authorID: AUTHOR,
+      }),
+      setThumbnail: jest.fn().mockResolvedValue({
+        doc: { id: 'doc-1', thumbnailAt: AT },
+        previous: [OLD_SM, OLD_LG],
+      }),
+      listDocumentsWithAuthor: jest.fn(),
+      trashedDocument: jest.fn(),
+      purgeTrashedDocument: jest.fn().mockResolvedValue(true),
+    };
+    let next = 0;
+    fileService = {
+      upload: jest.fn(() =>
+        Promise.resolve({ id: [SM_ID, LG_ID][next++], size: 1, mimeType: '' }),
+      ),
+      delete: jest.fn().mockResolvedValue(undefined),
+    };
+    workspaceService = {
+      assertMember: jest.fn().mockResolvedValue({ role: 'member' }),
+      resolveId: jest.fn((id: string) => Promise.resolve(id)),
+    };
+    controller = new DocumentController(
+      documentService as never,
+      { copy: jest.fn() } as never,
+      workspaceService as never,
+      { getEditors: jest.fn().mockResolvedValue(new Map()) } as never,
+      fileService as never,
+      { assertSameWorkspace: jest.fn() } as never,
+      { search: jest.fn() } as never,
+    );
+  });
+
+  describe('putThumbnail', () => {
+    it('stores both renditions, then deletes the ones they replaced', async () => {
+      const result = await controller.putThumbnail(
+        reqAs(MEMBER),
+        'doc-1',
+        { sm: [webp()], lg: [webp()] },
+        HASH,
+      );
+      expect(result).toEqual({
+        thumbnailVersion: AT.toISOString(),
+        thumbnailHash: HASH,
+      });
+      expect(fileService.upload).toHaveBeenCalledWith(
+        WEBP,
+        'image/webp',
+        'thumbnail-sm.webp',
+      );
+      expect(documentService.setThumbnail).toHaveBeenCalledWith('doc-1', {
+        smId: SM_ID,
+        lgId: LG_ID,
+        hash: HASH,
+      });
+      expect(fileService.delete.mock.calls).toEqual([[OLD_SM], [OLD_LG]]);
+    });
+
+    it('is gated on workspace membership, like a rename', async () => {
+      workspaceService.assertMember.mockRejectedValue(new ForbiddenException());
+      await expect(
+        controller.putThumbnail(
+          reqAs(MEMBER),
+          'doc-1',
+          { sm: [webp()], lg: [webp()] },
+          HASH,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(fileService.upload).not.toHaveBeenCalled();
+    });
+
+    it('404s for a missing or trashed document', async () => {
+      documentService.document.mockResolvedValue(null);
+      await expect(
+        controller.putThumbnail(
+          reqAs(MEMBER),
+          'doc-1',
+          { sm: [webp()], lg: [webp()] },
+          HASH,
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(fileService.upload).not.toHaveBeenCalled();
+    });
+
+    it('rejects a missing rendition, an oversized sm and a bad hash', async () => {
+      const big = Buffer.concat([WEBP, Buffer.alloc(64 * 1024)]);
+      for (const [files, hash] of [
+        [{ lg: [webp()] }, HASH],
+        [{ sm: [webp(big)], lg: [webp()] }, HASH],
+        [{ sm: [webp()], lg: [webp()] }, 'not base64!'],
+        [{ sm: [webp()], lg: [webp()] }, undefined],
+      ] as const) {
+        await expect(
+          controller.putThumbnail(reqAs(MEMBER), 'doc-1', files as never, hash),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      }
+      expect(fileService.upload).not.toHaveBeenCalled();
+    });
+
+    it('rejects a disallowed type and bytes that do not match the type', async () => {
+      const gif = {
+        buffer: Buffer.from('GIF89a'),
+        mimetype: 'image/gif',
+        size: 6,
+      };
+      const htmlAsPng = {
+        buffer: Buffer.from('<html><script>'),
+        mimetype: 'image/png',
+        size: 14,
+      };
+      for (const bad of [gif, htmlAsPng]) {
+        await expect(
+          controller.putThumbnail(
+            reqAs(MEMBER),
+            'doc-1',
+            { sm: [bad], lg: [webp()] },
+            HASH,
+          ),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      }
+      expect(fileService.upload).not.toHaveBeenCalled();
+    });
+
+    it('discards the new blobs when the document was trashed mid-upload', async () => {
+      documentService.setThumbnail.mockResolvedValue(null);
+      await expect(
+        controller.putThumbnail(
+          reqAs(MEMBER),
+          'doc-1',
+          { sm: [webp()], lg: [webp()] },
+          HASH,
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(fileService.delete.mock.calls).toEqual([[SM_ID], [LG_ID]]);
+    });
+
+    it('discards the stored sm when the lg upload fails', async () => {
+      fileService.upload
+        .mockReset()
+        .mockResolvedValueOnce({ id: SM_ID, size: 1, mimeType: '' })
+        .mockRejectedValueOnce(new Error('s3 down'));
+      await expect(
+        controller.putThumbnail(
+          reqAs(MEMBER),
+          'doc-1',
+          { sm: [webp()], lg: [webp()] },
+          HASH,
+        ),
+      ).rejects.toThrow('s3 down');
+      expect(documentService.setThumbnail).not.toHaveBeenCalled();
+      expect(fileService.delete.mock.calls).toEqual([[SM_ID]]);
+    });
+  });
+
+  it('lists thumbnailVersion and thumbnailHash, never the blob ids', async () => {
+    documentService.listDocumentsWithAuthor.mockResolvedValue([
+      {
+        id: 'with',
+        type: 'image',
+        workspaceId: WS,
+        authorID: AUTHOR,
+        updatedAt: new Date(0),
+        thumbnailSmId: SM_ID,
+        thumbnailLgId: LG_ID,
+        thumbnailHash: HASH,
+        thumbnailAt: AT,
+      },
+      {
+        id: 'without',
+        type: 'sheet',
+        workspaceId: WS,
+        authorID: AUTHOR,
+        updatedAt: new Date(0),
+        thumbnailSmId: null,
+        thumbnailLgId: null,
+        thumbnailHash: null,
+        thumbnailAt: null,
+      },
+    ]);
+    const rows = await controller.findByWorkspace(WS, reqAs(AUTHOR));
+    expect(rows[0]).toMatchObject({
+      thumbnailVersion: AT.toISOString(),
+      thumbnailHash: HASH,
+    });
+    expect(rows[1]).toMatchObject({
+      thumbnailVersion: null,
+      thumbnailHash: null,
+    });
+    for (const row of rows) {
+      expect(row).not.toHaveProperty('thumbnailSmId');
+      expect(row).not.toHaveProperty('thumbnailLgId');
+      expect(row).not.toHaveProperty('thumbnailAt');
+    }
+  });
+
+  it('lists the workspace-wide recents across folders, clamped', async () => {
+    documentService.listDocumentsWithAuthor.mockResolvedValue([]);
+    await controller.findRecentByWorkspace(WS, reqAs(AUTHOR));
+    await controller.findRecentByWorkspace(WS, reqAs(AUTHOR), '500');
+    await controller.findRecentByWorkspace(WS, reqAs(AUTHOR), '0');
+    const calls = (
+      documentService.listDocumentsWithAuthor.mock.calls as Array<
+        [{ where: object; take: number }]
+      >
+    ).map(([args]) => args);
+    // No folder filter: every folder's documents compete.
+    expect(calls[0].where).toEqual({ workspaceId: WS });
+    expect(calls.map((c) => c.take)).toEqual([6, 24, 1]);
+  });
+
+  it('deletes the thumbnail blobs with a permanent delete', async () => {
+    workspaceService.assertMember.mockResolvedValue({ role: 'owner' });
+    documentService.trashedDocument.mockResolvedValue({
+      id: 'doc-1',
+      workspaceId: WS,
+      authorID: AUTHOR,
+      fileId: BLOB_ID,
+      thumbnailSmId: SM_ID,
+      thumbnailLgId: LG_ID,
+      deletedAt: TRASHED_AT,
+    });
+    await controller.deleteDocument(reqAs(OWNER), 'doc-1', 'true');
+    expect(fileService.delete.mock.calls).toEqual([
+      [BLOB_ID],
+      [SM_ID],
+      [LG_ID],
+    ]);
+  });
+});

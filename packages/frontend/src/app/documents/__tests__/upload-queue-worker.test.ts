@@ -53,6 +53,37 @@ describe("upload-queue worker", () => {
     );
   });
 
+  it("makes image and PDF previews from the local file, before finishing", async () => {
+    const order: string[] = [];
+    const deps = {
+      uploadFile: vi.fn(async () => ({ id: "file1" })),
+      createDoc: vi.fn(async (_ws, p) => ({
+        id: "d" + p.title,
+        title: p.title,
+        type: p.type,
+      })),
+      getDocumentPath: (d: { id: string }) => `/path/${d.id}`,
+      publishThumbnail: vi.fn<(id: string, file: File, kind: string) => void>(
+        (id) => {
+          order.push(`thumb:${id}`);
+        },
+      ),
+    };
+    q.enqueue([file("b.png"), file("c.pdf"), file("d.zip")], "ws1");
+    q.startUploads((item) => order.push(`done:${item.fileName}`), deps as never);
+    await flush();
+    await flush();
+    await flush();
+
+    expect(deps.publishThumbnail.mock.calls.map((c) => [c[0], c[2]])).toEqual([
+      ["db.png", "image"],
+      ["dc.pdf", "pdf"],
+    ]);
+    // Registered before the list refresh `finish` triggers.
+    expect(order.indexOf("thumb:db.png")).toBeLessThan(order.indexOf("done:b.png"));
+    expect(order.indexOf("thumb:dc.pdf")).toBeLessThan(order.indexOf("done:c.pdf"));
+  });
+
   it("imports JSON as a sheet and strips its extension from the title", async () => {
     const deps = {
       importSheetFile: vi.fn(async (f: File) => ({

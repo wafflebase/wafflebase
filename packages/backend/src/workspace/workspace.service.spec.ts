@@ -11,6 +11,7 @@ import { MEMBER_USER_SELECT, WorkspaceService } from './workspace.service';
 import { CHAT_NOTIFY_CHANNEL, memPayload } from '../chat/chat-bus';
 import type { WebhookEventService } from '../webhook/webhook-event.service';
 import type { SampleSeedService } from '../sample/sample-seed.service';
+import type { FileService } from '../file/file.service';
 
 /** A `SampleSeedService.seedWelcome` double that seeds nothing. */
 const seedWelcomeNoop = () => jest.fn().mockResolvedValue(undefined);
@@ -66,6 +67,9 @@ function createMockPrisma() {
     user: {
       findMany: jest.fn().mockResolvedValue([]),
     },
+    document: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     botPairingCode: {
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
@@ -89,6 +93,7 @@ describe('WorkspaceService', () => {
   let prisma: ReturnType<typeof createMockPrisma>;
   let notifications: { createMemberJoined: jest.Mock };
   let emitMemberEvent: jest.Mock;
+  let files: { delete: jest.Mock };
 
   beforeEach(() => {
     prisma = createMockPrisma();
@@ -96,11 +101,13 @@ describe('WorkspaceService', () => {
       createMemberJoined: jest.fn().mockResolvedValue({ created: 0 }),
     };
     emitMemberEvent = jest.fn().mockResolvedValue(undefined);
+    files = { delete: jest.fn().mockResolvedValue(undefined) };
     service = new WorkspaceService(
       prisma as unknown as PrismaService,
       notifications as unknown as NotificationService,
       { enabled: true, emitMemberEvent } as unknown as WebhookEventService,
       { seedWelcome: seedWelcomeNoop() } as unknown as SampleSeedService,
+      files as unknown as FileService,
     );
   });
 
@@ -404,6 +411,40 @@ describe('WorkspaceService', () => {
       expect(prisma.workspace.delete).toHaveBeenCalledWith({
         where: { id: '11111111-1111-1111-1111-111111111111' },
       });
+    });
+
+    it('deletes the blobs its documents owned, after the workspace', async () => {
+      prisma.workspaceMember.findUnique.mockResolvedValue({ role: 'owner' });
+      prisma.workspaceMember.count.mockResolvedValue(2);
+      prisma.document.findMany.mockResolvedValue([
+        {
+          fileId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.pdf',
+          thumbnailSmId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb.webp',
+          thumbnailLgId: 'cccccccc-cccc-cccc-cccc-cccccccccccc.webp',
+        },
+        {
+          fileId: null,
+          thumbnailSmId: 'dddddddd-dddd-dddd-dddd-dddddddddddd.webp',
+          thumbnailLgId: null,
+        },
+      ]);
+      prisma.workspace.delete.mockImplementation(() => {
+        expect(files.delete).not.toHaveBeenCalled();
+        return Promise.resolve({ id: 'w' });
+      });
+      files.delete.mockRejectedValueOnce(new Error('s3 down'));
+
+      await expect(
+        service.remove('11111111-1111-1111-1111-111111111111', 1),
+      ).resolves.toEqual({ id: 'w' });
+      expect(
+        (files.delete.mock.calls as Array<[string]>).map(([id]) => id),
+      ).toEqual([
+        'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.pdf',
+        'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb.webp',
+        'cccccccc-cccc-cccc-cccc-cccccccccccc.webp',
+        'dddddddd-dddd-dddd-dddd-dddddddddddd.webp',
+      ]);
     });
 
     it('throws ForbiddenException if workspace is the users last', async () => {
@@ -1070,6 +1111,7 @@ describe('WorkspaceService webhook events', () => {
       } as unknown as NotificationService,
       { enabled: true, emitMemberEvent } as unknown as WebhookEventService,
       { seedWelcome: seedWelcomeNoop() } as unknown as SampleSeedService,
+      { delete: jest.fn() } as unknown as FileService,
     );
   });
 
@@ -1200,6 +1242,7 @@ describe('WorkspaceService.create sample seeding', () => {
         emitMemberEvent: jest.fn().mockResolvedValue(undefined),
       } as unknown as WebhookEventService,
       { seedWelcome } as unknown as SampleSeedService,
+      { delete: jest.fn() } as unknown as FileService,
     );
   }
 

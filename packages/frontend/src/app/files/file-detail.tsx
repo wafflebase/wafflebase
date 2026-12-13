@@ -1,6 +1,10 @@
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { ArrowLeft, Download } from "lucide-react";
 import { fetchMe } from "@/api/auth";
 import { fetchDocument } from "@/api/documents";
@@ -20,6 +24,11 @@ import { FileShell } from "./file-shell";
 import { GenericFileView } from "./generic-file-view";
 import { ImageViewer } from "./image-viewer";
 import { useDocumentsPath } from "./use-documents-path";
+import {
+  backfillThumbnailFrom,
+  backfillThumbnailFromPdf,
+  bindThumbnailQueryClient,
+} from "@/lib/document-thumbnail";
 import {
   PdfCollabProvider,
   PdfHeaderActions,
@@ -100,11 +109,14 @@ function PdfFileLayout({
   title,
   fileId,
   currentUser,
+  needsThumbnail,
 }: {
   documentId: string;
   title: string;
   fileId?: string;
   currentUser: User;
+  /** No list preview yet: draw one from the document the viewer parsed. */
+  needsThumbnail?: boolean;
 }) {
   // The viewer's comments and the shell's chat share the right-hand slot.
   const panels = useRightPanels(useIsMobile());
@@ -137,7 +149,13 @@ function PdfFileLayout({
           presence: <UserPresence />,
         }}
       >
-        <PdfCollabBody />
+        <PdfCollabBody
+          onDocumentLoaded={
+            needsThumbnail
+              ? (pdf) => void backfillThumbnailFromPdf(documentId, pdf)
+              : undefined
+          }
+        />
       </FileShell>
     </PdfCollabProvider>
   );
@@ -149,12 +167,15 @@ function ImageFileLayout({
   fileId,
   workspaceId,
   folderId,
+  needsThumbnail,
 }: {
   documentId: string;
   title: string;
   fileId?: string;
   workspaceId?: string;
   folderId?: string | null;
+  /** No list preview yet: make one from the bytes the viewer downloads. */
+  needsThumbnail?: boolean;
 }) {
   const navigate = useNavigate();
   const documentsPath = useDocumentsPath(workspaceId, folderId);
@@ -191,7 +212,15 @@ function ImageFileLayout({
         share: <ShareDialog documentId={documentId} />,
       }}
     >
-      <ImageViewer documentId={documentId} onClose={close} />
+      <ImageViewer
+        documentId={documentId}
+        onClose={close}
+        onImageLoaded={
+          needsThumbnail
+            ? (blob) => void backfillThumbnailFrom(documentId, blob)
+            : undefined
+        }
+      />
     </FileShell>
   );
 }
@@ -301,6 +330,17 @@ function FileLayout({
   doc: Document;
   currentUser: User;
 }) {
+  // Opening a blob document made before list previews existed makes its
+  // preview, once per session; a refused upload (not an editor) is
+  // remembered and not retried. Each viewer hands over what it already
+  // downloaded — an image its bytes, a PDF its parsed document — so the file
+  // is never fetched a second time just for the preview.
+  const queryClient = useQueryClient();
+  const needsThumbnail = !doc.thumbnailVersion;
+  useEffect(() => {
+    bindThumbnailQueryClient(queryClient);
+  }, [queryClient]);
+
   if (doc.type === "image") {
     return (
       <ImageFileLayout
@@ -309,6 +349,7 @@ function FileLayout({
         fileId={doc.fileId}
         workspaceId={doc.workspaceId}
         folderId={doc.folderId}
+        needsThumbnail={needsThumbnail}
       />
     );
   }
@@ -329,6 +370,7 @@ function FileLayout({
       title={doc.title}
       fileId={doc.fileId}
       currentUser={currentUser}
+      needsThumbnail={needsThumbnail}
     />
   );
 }

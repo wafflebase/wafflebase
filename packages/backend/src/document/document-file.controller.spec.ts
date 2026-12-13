@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   GoneException,
   NotFoundException,
@@ -229,5 +230,178 @@ describe('DocumentFileController.getDocumentFile', () => {
     expect(res.headers['Content-Disposition']).toMatch(/^attachment/);
     expect(res.headers['Content-Disposition']).toContain('report.zip');
     expect(res.end).toHaveBeenCalled();
+  });
+});
+
+describe('DocumentFileController.getDocumentThumbnail', () => {
+  const SM_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1.webp';
+  const LG_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa2.png';
+  const withThumbnail = {
+    id: 'd1',
+    workspaceId: 'w1',
+    type: 'doc',
+    fileId: null,
+    thumbnailSmId: SM_ID,
+    thumbnailLgId: LG_ID,
+  };
+  const stored = () => ({
+    getObject: jest.fn().mockResolvedValue({
+      body: new Uint8Array([1, 2, 3]),
+      // Never echoed: the type comes from the id the server minted.
+      contentType: 'text/html',
+    }),
+  });
+
+  it('serves the sm rendition with an immutable private cache header', async () => {
+    const fileService = stored();
+    const ctrl = makeController({
+      documentService: { document: jest.fn().mockResolvedValue(withThumbnail) },
+      fileService,
+    });
+    const res = makeRes();
+    await ctrl.getDocumentThumbnail(
+      'd1',
+      'sm',
+      undefined,
+      memberReq,
+      res as never,
+    );
+    expect(fileService.getObject).toHaveBeenCalledWith(SM_ID);
+    expect(res.headers['Content-Type']).toBe('image/webp');
+    expect(res.headers['Cache-Control']).toBe(
+      'private, max-age=31536000, immutable',
+    );
+    expect(res.headers['X-Content-Type-Options']).toBe('nosniff');
+    expect(res.end).toHaveBeenCalled();
+  });
+
+  it('serves the lg rendition when asked', async () => {
+    const fileService = stored();
+    const ctrl = makeController({
+      documentService: { document: jest.fn().mockResolvedValue(withThumbnail) },
+      fileService,
+    });
+    const res = makeRes();
+    await ctrl.getDocumentThumbnail(
+      'd1',
+      'lg',
+      undefined,
+      memberReq,
+      res as never,
+    );
+    expect(fileService.getObject).toHaveBeenCalledWith(LG_ID);
+    expect(res.headers['Content-Type']).toBe('image/png');
+  });
+
+  it('404s when the document has no thumbnail', async () => {
+    const fileService = stored();
+    const ctrl = makeController({
+      documentService: {
+        document: jest.fn().mockResolvedValue({
+          ...withThumbnail,
+          thumbnailSmId: null,
+          thumbnailLgId: null,
+        }),
+      },
+      fileService,
+    });
+    await expect(
+      ctrl.getDocumentThumbnail(
+        'd1',
+        'sm',
+        undefined,
+        memberReq,
+        makeRes() as never,
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(fileService.getObject).not.toHaveBeenCalled();
+  });
+
+  it('404s when the document does not exist', async () => {
+    const ctrl = makeController({});
+    await expect(
+      ctrl.getDocumentThumbnail(
+        'd1',
+        'sm',
+        undefined,
+        memberReq,
+        makeRes() as never,
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('rejects an unknown size', async () => {
+    const ctrl = makeController({
+      documentService: { document: jest.fn().mockResolvedValue(withThumbnail) },
+    });
+    await expect(
+      ctrl.getDocumentThumbnail(
+        'd1',
+        'xl',
+        undefined,
+        memberReq,
+        makeRes() as never,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects a non-member with no token before touching storage', async () => {
+    const fileService = stored();
+    const ctrl = makeController({
+      documentService: { document: jest.fn().mockResolvedValue(withThumbnail) },
+      workspaceService: {
+        assertMember: jest.fn().mockRejectedValue(new ForbiddenException()),
+      },
+      fileService,
+    });
+    await expect(
+      ctrl.getDocumentThumbnail(
+        'd1',
+        'sm',
+        undefined,
+        memberReq,
+        makeRes() as never,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(fileService.getObject).not.toHaveBeenCalled();
+  });
+
+  it('serves an anonymous request with a share token for this document', async () => {
+    const fileService = stored();
+    const ctrl = makeController({
+      documentService: { document: jest.fn().mockResolvedValue(withThumbnail) },
+      shareLinkService: {
+        findByToken: jest.fn().mockResolvedValue({ documentId: 'd1' }),
+      },
+      fileService,
+    });
+    const res = makeRes();
+    await ctrl.getDocumentThumbnail(
+      'd1',
+      'sm',
+      'valid-token',
+      anonReq,
+      res as never,
+    );
+    expect(res.end).toHaveBeenCalled();
+  });
+
+  it('rejects a share token scoped to a different document', async () => {
+    const ctrl = makeController({
+      documentService: { document: jest.fn().mockResolvedValue(withThumbnail) },
+      shareLinkService: {
+        findByToken: jest.fn().mockResolvedValue({ documentId: 'other' }),
+      },
+      fileService: stored(),
+    });
+    await expect(
+      ctrl.getDocumentThumbnail(
+        'd1',
+        'sm',
+        'valid-token',
+        anonReq,
+        makeRes() as never,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

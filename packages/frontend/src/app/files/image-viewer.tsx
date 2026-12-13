@@ -85,9 +85,15 @@ export function ImageViewer({
   documentId,
   token,
   onClose,
+  onImageLoaded,
 }: {
   documentId: string;
   token?: string;
+  /**
+   * Hands the downloaded original to the host — `/f/:id` makes a missing
+   * list preview from it, so the bytes are not fetched a second time.
+   */
+  onImageLoaded?: (blob: Blob) => void;
   /**
    * Leaves the viewer for the documents list on Esc. Omitted by the
    * anonymous share-link mount, which has no list to return to.
@@ -192,6 +198,12 @@ export function ImageViewer({
     onPinch: (factor, mid, pan) => zoomAbout(factor, mid, "pinch", pan),
   });
 
+  // Read through a ref so a new callback identity does not re-download.
+  const onImageLoadedRef = useRef(onImageLoaded);
+  useEffect(() => {
+    onImageLoadedRef.current = onImageLoaded;
+  }, [onImageLoaded]);
+
   // Load the current image bytes via the authed endpoint → object URL. A
   // share token (anonymous viewer) rides along in the URL so the backend's
   // OptionalJwtAuthGuard route can authorize the read without a session.
@@ -209,6 +221,7 @@ export function ImageViewer({
         if (cancelled) return;
         objectUrl = URL.createObjectURL(blob);
         setSrc(objectUrl);
+        onImageLoadedRef.current?.(blob);
       } catch {
         if (!cancelled) setError(true);
       }

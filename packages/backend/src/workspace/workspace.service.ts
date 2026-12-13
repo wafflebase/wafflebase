@@ -12,6 +12,8 @@ import {
   joinDefaultChannel,
 } from '../chat/default-channel';
 import { PrismaService } from '../database/prisma.service';
+import { VALID_FILE_ID_PATTERN } from '../file/file.constants';
+import { FileService } from '../file/file.service';
 import { SampleSeedService } from '../sample/sample-seed.service';
 import { NotificationService } from '../notification/notification.service';
 import { WebhookEventService } from '../webhook/webhook-event.service';
@@ -43,6 +45,7 @@ export class WorkspaceService {
     private readonly notifications: NotificationService,
     private readonly webhookEvents: WebhookEventService,
     private readonly samples: SampleSeedService,
+    private readonly files: FileService,
   ) {}
 
   async create(userId: number, data: { name: string }) {
@@ -137,7 +140,40 @@ export class WorkspaceService {
     if (workspaceCount <= 1) {
       throw new ForbiddenException('Cannot delete your last workspace');
     }
-    return this.prisma.workspace.delete({ where: { id: workspaceId } });
+    // The delete cascades the document rows but not the blobs they own —
+    // pdf/image/file originals and every document's preview renditions —
+    // so they are collected first and removed once the delete has landed.
+    const docs = await this.prisma.document.findMany({
+      where: {
+        workspaceId,
+        OR: [
+          { fileId: { not: null } },
+          { thumbnailSmId: { not: null } },
+          { thumbnailLgId: { not: null } },
+        ],
+      },
+      select: { fileId: true, thumbnailSmId: true, thumbnailLgId: true },
+    });
+    const deleted = await this.prisma.workspace.delete({
+      where: { id: workspaceId },
+    });
+    // Best-effort: the workspace is already gone, and an orphaned blob is
+    // cheaper than failing a delete that succeeded. The document layer's
+    // `documentBlobIds` is not imported here (document depends on this
+    // module), so its filter is repeated.
+    const blobIds = docs
+      .flatMap((d) => [d.fileId, d.thumbnailSmId, d.thumbnailLgId])
+      .filter((id): id is string => !!id && VALID_FILE_ID_PATTERN.test(id));
+    for (const id of blobIds) {
+      await this.files.delete(id).catch((err: unknown) => {
+        this.logger.warn(
+          `Failed to delete blob ${id}: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      });
+    }
+    return deleted;
   }
 
   async removeMember(

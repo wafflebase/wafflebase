@@ -320,7 +320,7 @@ describe('DocumentService webhook events', () => {
 
   // A webhook's owner need not belong to the other workspace, so neither
   // half names the other side's folder or links into it.
-  it("tells each workspace of a cross-workspace move only its own side", async () => {
+  it('tells each workspace of a cross-workspace move only its own side', async () => {
     prisma.document.findUnique.mockResolvedValue(
       row({ folderId: 'legal', title: 'Plan' }),
     );
@@ -445,5 +445,62 @@ describe('DocumentService webhook events', () => {
     });
     await service.trashDocuments(['a'], 7);
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('DocumentService.setThumbnail', () => {
+  const NEW = { smId: 'new-sm', lgId: 'new-lg', hash: 'abcd' };
+
+  function makeService(locked: Array<Record<string, string | null>>) {
+    const update = jest.fn((args: { data: object }) =>
+      Promise.resolve({ id: 'd1', ...args.data }),
+    );
+    const queryRaw = jest.fn().mockResolvedValue(locked);
+    const tx = { $queryRaw: queryRaw, document: { update } };
+    const prisma = {
+      $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+    };
+    return {
+      service: new DocumentService(prisma as unknown as PrismaService),
+      update,
+      queryRaw,
+    };
+  }
+
+  it('locks the live row, writes the new ids, and returns the old ones', async () => {
+    const { service, update, queryRaw } = makeService([
+      { thumbnailSmId: 'old-sm', thumbnailLgId: 'old-lg' },
+    ]);
+    const result = await service.setThumbnail('d1', NEW);
+    const [strings] = queryRaw.mock.calls[0] as [string[]];
+    const sql = strings.join('?');
+    expect(sql).toContain('FOR UPDATE');
+    expect(sql).toContain('"deletedAt" IS NULL');
+    expect(result?.previous).toEqual(['old-sm', 'old-lg']);
+    const data = (update.mock.calls[0][0] as { data: Record<string, unknown> })
+      .data;
+    expect(data).toMatchObject({
+      thumbnailSmId: 'new-sm',
+      thumbnailLgId: 'new-lg',
+      thumbnailHash: 'abcd',
+    });
+    expect(data.thumbnailAt).toBeInstanceOf(Date);
+    // A preview is not an edit: the list order must not change.
+    expect(data).not.toHaveProperty('updatedAt');
+  });
+
+  it('returns null without writing for a missing or trashed document', async () => {
+    const { service, update } = makeService([]);
+    await expect(service.setThumbnail('d1', NEW)).resolves.toBeNull();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('reports nothing to delete for a first preview', async () => {
+    const { service } = makeService([
+      { thumbnailSmId: null, thumbnailLgId: null },
+    ]);
+    await expect(service.setThumbnail('d1', NEW)).resolves.toMatchObject({
+      previous: [],
+    });
   });
 });

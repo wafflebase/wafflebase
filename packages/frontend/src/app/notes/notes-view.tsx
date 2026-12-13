@@ -23,6 +23,7 @@ import {
   renderNoteThumbnail,
 } from "./notes-thumbnail";
 import { registerThumbnailSource } from "@/lib/thumbnail-capture";
+import { useThumbnailAutoCapture } from "@/hooks/use-thumbnail-auto-capture";
 import { readShowAuthors, readShowCursors } from "./notes-settings";
 import {
   ZoomToast,
@@ -154,6 +155,8 @@ export function NotesView({
   uploadRef.current = uploadImage;
   const [didMount, setDidMount] = useState(false);
   const { doc, loading, error } = useDocument<YorkieNotesRoot, NotesPresence>();
+  // Keep the documents-list preview current while this note is edited.
+  useThumbnailAutoCapture(documentId, { doc, enabled: !readOnly });
   const { resolvedTheme } = useTheme();
 
   // Prevent double-initialization in React strict mode / dev HMR.

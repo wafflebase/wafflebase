@@ -22,6 +22,9 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadErrorState } from "@/components/load-error-state";
 
+/** Stable while loading, so the list never sees a fresh `[]` per render. */
+const NO_DOCUMENTS: Document[] = [];
+
 /**
  * Renders the workspace-scoped documents page.
  */
@@ -62,14 +65,12 @@ export default function WorkspaceDocuments() {
     enabled: !!workspaceId,
   });
 
-  const {
-    data: documents = [],
-    isLoading,
-    isError,
-    error,
-    refetch,
-    isFetching,
-  } = useQuery<Array<Document>>({
+  // `isFetching` is deliberately not destructured: react-query re-renders
+  // only for the result fields a component reads, and `isFetching` flips
+  // twice on every 5 s poll. Read here, it re-rendered the whole list each poll even when nothing changed
+  // (and, with the cells' old remounting, flashed every thumbnail). Only the
+  // error state's Retry needs it, so only that branch reads it.
+  const documentsQuery = useQuery<Array<Document>>({
     queryKey: ["workspaces", workspaceId, "documents", folderId ?? "root"],
     queryFn: () => fetchWorkspaceDocuments(workspaceId!, folderId),
     enabled: !!workspaceId,
@@ -77,6 +78,8 @@ export default function WorkspaceDocuments() {
     refetchInterval: 5000,
     refetchIntervalInBackground: false,
   });
+  const { data: documents = NO_DOCUMENTS, isLoading, isError, error } =
+    documentsQuery;
 
   // Folders too: they are rows, and a list drawn before they arrive would
   // count too few pages and clamp a restored `?page=` back to page 1.
@@ -112,8 +115,8 @@ export default function WorkspaceDocuments() {
       <LoadErrorState
         title="Couldn't load documents."
         error={error}
-        onRetry={() => void refetch()}
-        isRetrying={isFetching}
+        onRetry={() => void documentsQuery.refetch()}
+        isRetrying={documentsQuery.isFetching}
         noAccessMessage="This workspace doesn't exist, or you no longer have access to it."
       />
     );

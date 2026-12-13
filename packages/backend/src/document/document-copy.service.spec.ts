@@ -79,6 +79,9 @@ function makeService(
       opts.createDocument ?? jest.fn(async () => ({ id: 'copy-1' })),
     deleteDocument: jest.fn(async () => ({ id: 'copy-1' })),
     emitDocumentCreated: jest.fn(async () => undefined),
+    setThumbnail: jest.fn((id: string) =>
+      Promise.resolve({ doc: { id, thumbnailAt: new Date(0) }, previous: [] }),
+    ),
   };
   const fileService = {
     copy:
@@ -881,5 +884,56 @@ describe('the image report', () => {
       onImages: (r) => reports.push(r),
     });
     expect(reports[0].skipped).toEqual([]);
+  });
+});
+
+describe('DocumentCopyService thumbnails', () => {
+  const SM = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1.webp';
+  const LG = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa2.webp';
+  const WITH_THUMB = {
+    ...SOURCE,
+    thumbnailSmId: SM,
+    thumbnailLgId: LG,
+    thumbnailHash: 'abcd',
+    thumbnailAt: new Date(0),
+  };
+
+  it('gives the copy its own duplicate of the source preview', async () => {
+    let n = 0;
+    const copy = jest.fn(() =>
+      Promise.resolve(`cccccccc-cccc-cccc-cccc-ccccccccccc${++n}.webp`),
+    );
+    const { service, documentService } = makeService({ copy });
+    const created = await service.copy(WITH_THUMB as never, 42);
+    expect(copy.mock.calls).toEqual([[SM], [LG]]);
+    expect(documentService.setThumbnail).toHaveBeenCalledWith('copy-1', {
+      smId: 'cccccccc-cccc-cccc-cccc-ccccccccccc1.webp',
+      lgId: 'cccccccc-cccc-cccc-cccc-ccccccccccc2.webp',
+      hash: 'abcd',
+    });
+    expect(created).toMatchObject({ id: 'copy-1' });
+  });
+
+  it('does not touch storage when the source has no preview', async () => {
+    const { service, documentService, fileService } = makeService();
+    await service.copy(SOURCE as never, 42);
+    expect(fileService.copy).not.toHaveBeenCalled();
+    expect(documentService.setThumbnail).not.toHaveBeenCalled();
+  });
+
+  it('keeps the copy and discards stored renditions when the preview copy fails', async () => {
+    const copy = jest
+      .fn()
+      .mockResolvedValueOnce('cccccccc-cccc-cccc-cccc-ccccccccccc1.webp')
+      .mockRejectedValueOnce(new Error('s3 down'));
+    const { service, fileService, documentService } = makeService({ copy });
+    await expect(service.copy(WITH_THUMB as never, 42)).resolves.toMatchObject({
+      id: 'copy-1',
+    });
+    expect(fileService.delete).toHaveBeenCalledWith(
+      'cccccccc-cccc-cccc-cccc-ccccccccccc1.webp',
+    );
+    expect(documentService.setThumbnail).not.toHaveBeenCalled();
+    expect(documentService.deleteDocument).not.toHaveBeenCalled();
   });
 });

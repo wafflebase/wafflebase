@@ -6,8 +6,14 @@ import { ROW_FOCUS_ATTR } from "./use-focus-recovery";
 export type ListKeyboardActions = {
   /** Row ids on the current page, in the order the rows render. */
   rowIds: string[];
-  /** Space on a row: flip that row's selection. */
+  /** Shift+Space on any row, or Space on a row `preview` declines: flip that
+   *  row's selection. */
   toggle: (id: string) => void;
+  /**
+   * Space on a row: open its quick look. Returns false when the row has
+   * none (a folder), so Space selects it instead.
+   */
+  preview?: (id: string) => boolean;
   /** Shift+Arrow: add these rows (origin, then destination) to the selection. */
   extend: (ids: string[]) => void;
   /** Delete / Backspace on a row. */
@@ -126,9 +132,12 @@ export function useListKeyboard(
         return moveTo(targets.length - 1);
       case " ":
         // Space would scroll the page on a link and click (navigate into)
-        // a folder button; on a row it selects, as in a file list.
+        // a folder button. On a document it opens quick look, as in Finder;
+        // Shift+Space (and Space on a folder) selects, as in a file list.
         e.preventDefault();
-        if (!e.repeat) actions.toggle(id);
+        if (e.repeat) return;
+        if (!e.shiftKey && actions.preview?.(id)) return;
+        actions.toggle(id);
         return;
       case "Delete":
       case "Backspace":
