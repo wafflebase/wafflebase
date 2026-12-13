@@ -60,7 +60,8 @@ data in `packages/backend/scripts/appstore-demo/data.ts`. It runs through
 DI. Settings come from the environment, else `packages/backend/.env`.
 
 - **Local only.** It refuses unless `DATABASE_URL` and `YORKIE_RPC_ADDR` point
-  at `localhost`, `127.0.0.1` or `::1`.
+  at `localhost`, `127.0.0.1` or `[::1]` (`assertLocalUrl`,
+  `src/common/local-only.ts`, unit-tested).
 - **Idempotent.** Users are found by email, the workspace by slug
   (`juniper-labs`), folders by name, documents by title and type, channels by
   name, and updated in place or created. A first run on an empty database

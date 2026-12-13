@@ -113,11 +113,14 @@ async function chatToToday(page) {
     while (intro.parentElement && !/Today/.test(intro.parentElement.textContent)) {
       intro = intro.parentElement;
     }
+    // No divider anywhere: the walk reached the root, and hiding that would
+    // blank the page.
+    if (!intro.parentElement) return false;
     intro.style.display = "none";
     for (let el = intro.parentElement; el; el = el.parentElement) el.scrollTop = 0;
     return true;
   });
-  if (!found) throw new Error("no channel intro (Edit topic) in the chat");
+  if (!found) throw new Error('no channel intro (Edit topic) above a "Today" divider');
   // "Jump to latest" shows up once the scroll has been seen; hide it after.
   await page.waitForTimeout(1000);
   await page.evaluate(() => {

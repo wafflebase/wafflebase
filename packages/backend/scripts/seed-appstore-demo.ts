@@ -3,6 +3,7 @@ import path from 'node:path';
 import { ConfigService } from '@nestjs/config';
 import { initialSpreadsheetDocument } from '@wafflebase/sheets';
 import type { SheetChart, SpreadsheetDocument } from '@wafflebase/sheets';
+import { assertLocalUrl } from '../src/common/local-only';
 import { PrismaService } from '../src/database/prisma.service';
 import { YorkieService } from '../src/yorkie/yorkie.service';
 import { parseCharts } from '../src/yorkie/worksheet-charts';
@@ -48,8 +49,6 @@ import {
  * refuses to run unless the database and Yorkie are on this machine.
  */
 
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
-
 /** Fill `process.env` from `packages/backend/.env` without overriding it. */
 function loadDotEnv(): void {
   const file = path.resolve(__dirname, '../.env');
@@ -61,34 +60,15 @@ function loadDotEnv(): void {
   }
 }
 
-/**
- * Throws unless `url` points at this machine, so a production URL left in the
- * environment fails before any write.
- */
-function assertLocalUrl(name: string, url: string | undefined): void {
-  if (!url) throw new Error(`${name} is not set`);
-  let host: string;
-  try {
-    host = new URL(url).hostname;
-  } catch {
-    throw new Error(`${name} is not a URL: refusing to seed`);
-  }
-  if (!LOCAL_HOSTS.has(host)) {
-    throw new Error(
-      `${name} points at ${host}, not this machine. The App Store demo seed ` +
-        'only runs against a local dev stack.',
-    );
-  }
-}
-
 async function main(): Promise<void> {
   loadDotEnv();
   assertLocalUrl('DATABASE_URL', process.env.DATABASE_URL);
   process.env.YORKIE_RPC_ADDR ??= 'http://localhost:8080';
   assertLocalUrl('YORKIE_RPC_ADDR', process.env.YORKIE_RPC_ADDR);
-  const frontendUrl = (
-    process.env.FRONTEND_URL ?? 'http://localhost:5173'
-  ).replace(/\/$/, '');
+  // Defaulted in the environment, not only here: `ChatDocumentRefService`
+  // reads it from the config to recognize the brief link as a document card.
+  process.env.FRONTEND_URL ??= 'http://localhost:5173';
+  const frontendUrl = process.env.FRONTEND_URL.replace(/\/$/, '');
 
   const config = new ConfigService(process.env);
   const prisma = new PrismaService();
