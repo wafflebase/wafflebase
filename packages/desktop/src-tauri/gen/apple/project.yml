@@ -57,7 +57,7 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         CFBundleShortVersionString: 0.6.25
-        CFBundleVersion: "4"
+        CFBundleVersion: "5"
         # Only the OS's TLS (Security.framework, WebKit), so exempt from export
         # compliance documentation; App Store Connect stops asking per build.
         ITSAppUsesNonExemptEncryption: false
@@ -124,7 +124,7 @@ targets:
       properties:
         CFBundleDisplayName: Wafflebase
         CFBundleShortVersionString: 0.6.25
-        CFBundleVersion: "4"
+        CFBundleVersion: "5"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
