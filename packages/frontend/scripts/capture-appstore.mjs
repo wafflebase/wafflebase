@@ -14,7 +14,7 @@
  * in with a minted session cookie.
  */
 import path from "node:path";
-import { shoot, withPrisma } from "./capture-before-after.mjs";
+import { backendEnv, shoot, withPrisma } from "./capture-before-after.mjs";
 
 /**
  * CSS viewport × device pixel ratio = the PNG size App Store Connect takes.
@@ -196,6 +196,18 @@ async function resolveRoutes() {
   });
 }
 
+/**
+ * Refuse anything but this machine, like the seed does
+ * (`packages/backend/src/common/local-only.ts`): the script reads the
+ * database and mints a session cookie for the app it opens.
+ */
+function assertLocal(name, url) {
+  const host = new URL(url).hostname;
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(host)) {
+    throw new Error(`${name} points at ${host}, not this machine; capture a local dev stack`);
+  }
+}
+
 function parseArgs(argv) {
   const args = {};
   for (let i = 0; i < argv.length; i++) {
@@ -227,6 +239,8 @@ async function main() {
     throw new Error(`unknown --device; pick from ${DEVICES.map((d) => d.name).join(", ")}`);
   }
 
+  assertLocal("--base", args.base ?? "http://localhost:5173");
+  assertLocal("DATABASE_URL", backendEnv("DATABASE_URL"));
   const routes = await resolveRoutes();
   for (const device of devices) {
     for (const shot of shots(routes, device)) {

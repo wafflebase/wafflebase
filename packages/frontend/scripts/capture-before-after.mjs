@@ -77,7 +77,7 @@ function parseArgs(argv) {
 }
 
 /** A backend setting: the environment first, then `packages/backend/.env`. */
-function backendEnv(name) {
+export function backendEnv(name) {
   if (process.env[name]) return process.env[name];
   const envFile = path.join(repoRoot, "packages/backend/.env");
   const line = fs

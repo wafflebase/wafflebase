@@ -28,3 +28,12 @@
   the pipeline.
 - In a worktree-isolated agent session, plain `git` is rewritten to
   `rtk git` and refused; `/usr/bin/git` works.
+
+## Self-review
+
+- Round 1 blocked on three: chat step could hide `<html>` with no divider
+  (fixed: bail at the root), the local-only guard had no test (fixed: moved
+  to `src/common/local-only.ts` with a spec), `FRONTEND_URL` defaulted only
+  for the link, not for `ChatDocumentRefService` (fixed: default in env).
+- Round 2 blocked on one: the capture script reached `DATABASE_URL` and
+  minted a session for any `--base` (fixed: same local-only check there).
