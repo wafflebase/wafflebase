@@ -8,6 +8,12 @@ export interface AuthenticatedRequest extends Request {
     scopes?: string[];
     /** The API key's id, for the webhook `api_writers` loop guard. */
     apiKeyId?: string;
+    /**
+     * Set instead of `apiKeyId` when the bearer is an OAuth access token
+     * (`wfo_`); `isApiKey` is true for both, so scope and workspace guards
+     * treat them alike. See docs/design/remote-mcp.md.
+     */
+    oauthGrantId?: string;
   };
 }
 

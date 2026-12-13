@@ -73,6 +73,8 @@ model User {
   chatPresence           ChatPresence[]
   pushDevices            PushDevice[]
   shareTokens            ShareToken[]
+  oauthCodes             OAuthAuthorizationCode[]
+  oauthGrants            OAuthGrant[]
   contentReportsFiled    ContentReport[] @relation("ContentReporter")
   contentReportsAbout    ContentReport[] @relation("ContentReportTargetAuthor")
   blocksMade             UserBlock[]     @relation("UserBlockBlocker")
@@ -281,6 +283,8 @@ model Workspace {
   agentTasks   AgentTask[]
   contentReports ContentReport[]
   emojis         WorkspaceEmoji[]
+  oauthCodes     OAuthAuthorizationCode[]
+  oauthGrants    OAuthGrant[]
 }
 
 model WorkspaceMember {
@@ -1020,4 +1024,113 @@ model ShareToken {
   createdAt   DateTime  @default(now())
 
   @@index([userId, deviceId])
+}
+
+/// An OAuth 2.1 client of the built-in authorization server
+/// (docs/design/remote-mcp.md). `kind` is "cimd" (the id is the https URL of
+/// its Client ID Metadata Document, refreshed from it), "dcr" (RFC 7591
+/// dynamic registration, public) or "preregistered" (created by
+/// `scripts/oauth-create-client.ts`, usually confidential).
+model OAuthClient {
+  id                      String    @id
+  kind                    String
+  name                    String
+  uri                     String?
+  logoUri                 String?
+  redirectUris            String[]
+  /// sha256 of the client secret; null for a public client.
+  hashedSecret            String?
+  /// "none" | "client_secret_post" | "client_secret_basic".
+  tokenEndpointAuthMethod String    @default("none")
+  createdAt               DateTime  @default(now())
+  lastUsedAt              DateTime?
+
+  authorizationRequests OAuthAuthorizationRequest[]
+  codes                 OAuthAuthorizationCode[]
+  grants                OAuthGrant[]
+}
+
+/// A validated `/oauth/authorize` request waiting on the consent page. The
+/// id is an unguessable handle carried in the consent URL. Lives 10 minutes.
+model OAuthAuthorizationRequest {
+  id            String      @id
+  clientId      String
+  client        OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  redirectUri   String
+  state         String?
+  codeChallenge String
+  scopes        String[]
+  resource      String
+  expiresAt     DateTime
+  createdAt     DateTime    @default(now())
+
+  @@index([expiresAt])
+}
+
+/// A single-use authorization code (60 s). Only its sha256 is stored.
+/// `familyId` names the token family its redemption started, so a replayed
+/// code can revoke what the first redemption issued.
+model OAuthAuthorizationCode {
+  id            String      @id @default(uuid())
+  hashedCode    String      @unique
+  clientId      String
+  client        OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  redirectUri   String
+  codeChallenge String
+  resource      String
+  scopes        String[]
+  userId        Int
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceId   String
+  workspace     Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  familyId      String?
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime    @default(now())
+
+  @@index([expiresAt])
+}
+
+/// A user's consent for one client in one workspace: a "connected app".
+/// Revoking it revokes every token issued under it.
+model OAuthGrant {
+  id          String       @id @default(uuid())
+  userId      Int
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaceId String
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientId    String
+  client      OAuthClient  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  /// `['read']` or `['read', 'write']`.
+  scopes      String[]
+  resource    String
+  createdAt   DateTime     @default(now())
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  tokens      OAuthToken[]
+
+  @@index([userId])
+  @@index([clientId])
+}
+
+/// An issued access (`wfo_`, 1 h) or refresh (`wfr_`, 30 d) token; only the
+/// sha256 is stored. Refresh tokens rotate within a `familyId`: presenting a
+/// used one revokes the whole family.
+model OAuthToken {
+  id          String     @id @default(uuid())
+  hashedToken String     @unique
+  /// "access" | "refresh".
+  kind        String
+  grantId     String
+  grant       OAuthGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  familyId    String
+  scopes      String[]
+  expiresAt   DateTime
+  usedAt      DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime   @default(now())
+
+  @@index([grantId])
+  @@index([familyId])
+  @@index([expiresAt])
 }

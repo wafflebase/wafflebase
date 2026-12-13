@@ -240,6 +240,17 @@ YORKIE_AUTH_WEBHOOK_ENFORCE=            # Optional. Unset (the default) =
                                         # but never deny. A typo in any other
                                         # direction therefore enforces rather
                                         # than opening the door.
+PUBLIC_API_URL=                         # Optional, this backend's public base
+                                        # URL (e.g. https://api.example.com).
+                                        # The OAuth issuer, the endpoints in
+                                        # /.well-known metadata and the MCP
+                                        # resource (`${PUBLIC_API_URL}/mcp`)
+                                        # derive from it; clients compare them
+                                        # byte for byte, so set it in
+                                        # production. Unset falls back to
+                                        # WAFFLEBASE_API_ORIGIN, then the
+                                        # origin of GITHUB_CALLBACK_URL, then
+                                        # http://localhost:$PORT.
 WAFFLEBASE_API_ORIGIN=                  # Optional, this deployment's own public
                                         # API origin (scheme + host + port).
                                         # Used to decide whether an absolute
@@ -1320,6 +1331,49 @@ and there is no reason to leak it in order to justify a refusal.
 A key dies with the membership that justified it:
 `WorkspaceService.removeMember` revokes the departing member's keys outright,
 and `WorkspaceScopeGuard` refuses any that survive out of band.
+
+### OAuth 2.1 authorization server (`/oauth`, `/.well-known`)
+
+Lets agents (Muse, Claude, ChatGPT) connect to the remote MCP server with a
+consent click instead of a pasted API key. Design:
+[docs/design/remote-mcp.md](../../docs/design/remote-mcp.md).
+
+| Method | Route | Auth | Description |
+|--------|-------|------|-------------|
+| `GET` | `/.well-known/oauth-protected-resource` (and `/mcp` suffix) | - | RFC 9728 metadata; `resource` = `${PUBLIC_API_URL}/mcp` |
+| `GET` | `/.well-known/oauth-authorization-server` | - | RFC 8414 metadata (S256 only, CIMD supported, `iss` in responses) |
+| `GET` | `/oauth/authorize` | Browser | Validates client, exact redirect URI, PKCE S256 and `resource`; parks the request (10 min) and redirects to `${FRONTEND_URL}/oauth/consent?request=<id>`. A bad client or redirect URI gets an error page, never a redirect |
+| `GET` | `/oauth/authorize/requests/:id` | JWT | Consent-page data: client, requested scopes, the caller's workspaces |
+| `POST` | `/oauth/authorize/decision` | JWT + `Origin` = `FRONTEND_URL` | `{ requestId, approve, workspaceId, scopes }` → `{ redirectUrl }` with `code` (single use, 60 s), `state`, `iss`; a denial carries `error=access_denied` |
+| `POST` | `/oauth/token` | Client | Form or JSON. `authorization_code` (PKCE) and `refresh_token` (rotated; replaying a used one revokes its family) |
+| `POST` | `/oauth/register` | - | RFC 7591, public clients only, 20/min per IP |
+| `POST` | `/oauth/revoke` | Client | RFC 7009 |
+| `GET` | `/oauth/grants` | JWT | The caller's connected apps |
+| `DELETE` | `/oauth/grants/:id` | JWT | Revoke one (and every token under it) → `204`; another user's grant is `404` |
+
+Access tokens are `wfo_…` (1 h), refresh tokens `wfr_…` (30 d); only sha256
+hashes are stored. `CombinedAuthGuard` accepts a `wfo_` bearer on `/api/v1`
+with the same request identity as an API key (`isApiKey`, `workspaceId`,
+`scopes`) plus `oauthGrantId`, so the workspace and write-scope guards apply
+unchanged. A token stops working the moment its grant is revoked or the user
+leaves the workspace.
+
+Clients are identified three ways: a **Client ID Metadata Document** URL
+(fetched over an SSRF guard — https only, public addresses only, 5 s, 64 KB,
+cached 1 h — and its `client_id` must equal the URL), a **dynamically
+registered** id, or a **pre-registered** client. Create a pre-registered
+(confidential) client for a directory that hands out fixed credentials:
+
+```bash
+pnpm --filter @wafflebase/backend oauth:create-client \
+  --name "Muse" --redirect-uri https://muse.example/callback \
+  [--uri https://muse.example] [--logo-uri https://…] \
+  [--auth-method client_secret_basic|client_secret_post|none]
+```
+
+It prints `client_id` and `client_secret` once (needs `DATABASE_URL`).
+Expired requests, codes and tokens, and dynamically registered clients
+unused for 30 days, are pruned hourly.
 
 ### REST API v1 (`/api/v1/`)
 
