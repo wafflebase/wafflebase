@@ -6,9 +6,9 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 734
+Total archived tasks: 735
 
-## 2026/12 (34 tasks)
+## 2026/12 (35 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
@@ -17,6 +17,7 @@ Total archived tasks: 734
 | yorkie editors burst (2026-12-12) | [20261212-yorkie-editors-burst-todo.md](./2026/12/20261212-yorkie-editors-burst-todo.md) | [20261212-yorkie-editors-burst-lessons.md](./2026/12/20261212-yorkie-editors-burst-lessons.md) |
 | document zoom (2026-12-11) | [20261211-document-zoom-todo.md](./2026/12/20261211-document-zoom-todo.md) | [20261211-document-zoom-lessons.md](./2026/12/20261211-document-zoom-lessons.md) |
 | download progress (2026-12-11) | [20261211-download-progress-todo.md](./2026/12/20261211-download-progress-todo.md) | [20261211-download-progress-lessons.md](./2026/12/20261211-download-progress-lessons.md) |
+| ios share extension (2026-12-11) | [20261211-ios-share-extension-todo.md](./2026/12/20261211-ios-share-extension-todo.md) | [20261211-ios-share-extension-lessons.md](./2026/12/20261211-ios-share-extension-lessons.md) |
 | sheets xlsx shapes (2026-12-11) | [20261211-sheets-xlsx-shapes-todo.md](./2026/12/20261211-sheets-xlsx-shapes-todo.md) | [20261211-sheets-xlsx-shapes-lessons.md](./2026/12/20261211-sheets-xlsx-shapes-lessons.md) |
 | analytics tabs (2026-12-10) | [20261210-analytics-tabs-todo.md](./2026/12/20261210-analytics-tabs-todo.md) | [20261210-analytics-tabs-lessons.md](./2026/12/20261210-analytics-tabs-lessons.md) |
 | docs chat ios (2026-12-10) | [20261210-docs-chat-ios-todo.md](./2026/12/20261210-docs-chat-ios-todo.md) | [20261210-docs-chat-ios-lessons.md](./2026/12/20261210-docs-chat-ios-lessons.md) |

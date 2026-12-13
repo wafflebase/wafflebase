@@ -21,7 +21,6 @@ Track task-specific plan/review and lessons files using the active/archive layou
 | release v0.6.25 (2026-12-13) | [20261213-release-v0.6.25-todo.md](./active/20261213-release-v0.6.25-todo.md) | [20261213-release-v0.6.25-lessons.md](./active/20261213-release-v0.6.25-lessons.md) |
 | chat custom emoji (2026-12-12) | [20261212-chat-custom-emoji-todo.md](./active/20261212-chat-custom-emoji-todo.md) | [20261212-chat-custom-emoji-lessons.md](./active/20261212-chat-custom-emoji-lessons.md) |
 | ci parallel verify (2026-12-11) | [20261211-ci-parallel-verify-todo.md](./active/20261211-ci-parallel-verify-todo.md) | [20261211-ci-parallel-verify-lessons.md](./active/20261211-ci-parallel-verify-lessons.md) |
-| ios share extension (2026-12-11) | [20261211-ios-share-extension-todo.md](./active/20261211-ios-share-extension-todo.md) | [20261211-ios-share-extension-lessons.md](./active/20261211-ios-share-extension-lessons.md) |
 | document search (2026-12-05) | [20261205-document-search-todo.md](./active/20261205-document-search-todo.md) | [20261205-document-search-lessons.md](./active/20261205-document-search-lessons.md) |
 | notes preview cursors (2026-12-05) | [20261205-notes-preview-cursors-todo.md](./active/20261205-notes-preview-cursors-todo.md) | [20261205-notes-preview-cursors-lessons.md](./active/20261205-notes-preview-cursors-lessons.md) |
 | chat first workspace (2026-12-04) | [20261204-chat-first-workspace-todo.md](./active/20261204-chat-first-workspace-todo.md) | [20261204-chat-first-workspace-lessons.md](./active/20261204-chat-first-workspace-lessons.md) |
@@ -61,7 +60,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 734
+- Archived task count: 735
 - Archive index: [archive/README.md](./archive/README.md)
 
 Latest active task: release v0.6.25 (2026-12-13)

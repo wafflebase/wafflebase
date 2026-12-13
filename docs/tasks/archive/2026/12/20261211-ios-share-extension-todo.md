@@ -34,3 +34,12 @@ workspace's chat channel or folder.
 - Not verified: Keychain + `callAsyncJavaScript` on a signed simulator or
   device, and the share sheet UI end to end (needs a signed build with the
   App Group).
+- 2026-12-13: registered App Group `group.io.wafflebase.app`, enabled it on
+  `io.wafflebase.app`, and created App ID `io.wafflebase.app.share` with the
+  group (team WRGGVTC2RN). No manual provisioning profiles existed to
+  regenerate. Rebased on v0.6.25 and bumped the extension's version to
+  match the app's.
+- Deploy: GitHub Pages ships the frontend on merge; it is inert until a new
+  iOS build calls `mintToken`, and a mint against an older backend 404s to
+  `null`. The backend needs the `share_tokens` migration in the next
+  release.
