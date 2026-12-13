@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Scheme
    LastUpgradeVersion = "1600"
-   version = "1.7">
+   version = "1.3">
    <BuildAction
       parallelizeBuildables = "YES"
       buildImplicitDependencies = "YES"
-      buildArchitectures = "Automatic"
-      runPostActionsOnFailure = "NO">
+      buildArchitectures = "Automatic">
       <BuildActionEntries>
          <BuildActionEntry
             buildForTesting = "YES"
@@ -17,7 +16,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "DA5BB4E38F88C2422FDE08FE"
-               BuildableName = "wafflebase-desktop_iOS.app"
+               BuildableName = "Wafflebase.app"
                BlueprintName = "wafflebase-desktop_iOS"
                ReferencedContainer = "container:wafflebase-desktop.xcodeproj">
             </BuildableReference>
@@ -28,21 +27,16 @@
       buildConfiguration = "debug"
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
-      shouldUseLaunchSchemeArgsEnv = "NO"
-      onlyGenerateCoverageForSpecifiedTargets = "NO">
+      shouldUseLaunchSchemeArgsEnv = "NO">
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "DA5BB4E38F88C2422FDE08FE"
-            BuildableName = "wafflebase-desktop_iOS.app"
+            BuildableName = "Wafflebase.app"
             BlueprintName = "wafflebase-desktop_iOS"
             ReferencedContainer = "container:wafflebase-desktop.xcodeproj">
          </BuildableReference>
       </MacroExpansion>
-      <Testables>
-      </Testables>
-      <CommandLineArguments>
-      </CommandLineArguments>
       <EnvironmentVariables>
          <EnvironmentVariable
             key = "RUST_BACKTRACE"
@@ -55,6 +49,8 @@
             isEnabled = "YES">
          </EnvironmentVariable>
       </EnvironmentVariables>
+      <Testables>
+      </Testables>
    </TestAction>
    <LaunchAction
       buildConfiguration = "debug"
@@ -71,13 +67,11 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "DA5BB4E38F88C2422FDE08FE"
-            BuildableName = "wafflebase-desktop_iOS.app"
+            BuildableName = "Wafflebase.app"
             BlueprintName = "wafflebase-desktop_iOS"
             ReferencedContainer = "container:wafflebase-desktop.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
-      <CommandLineArguments>
-      </CommandLineArguments>
       <EnvironmentVariables>
          <EnvironmentVariable
             key = "RUST_BACKTRACE"
@@ -102,13 +96,11 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "DA5BB4E38F88C2422FDE08FE"
-            BuildableName = "wafflebase-desktop_iOS.app"
+            BuildableName = "Wafflebase.app"
             BlueprintName = "wafflebase-desktop_iOS"
             ReferencedContainer = "container:wafflebase-desktop.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
-      <CommandLineArguments>
-      </CommandLineArguments>
       <EnvironmentVariables>
          <EnvironmentVariable
             key = "RUST_BACKTRACE"

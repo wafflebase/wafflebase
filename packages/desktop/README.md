@@ -525,6 +525,16 @@ pnpm --filter @wafflebase/desktop tauri ios build --export-method app-store-conn
   app): sign in with the team's Apple ID, add the file, Deliver. The build
   appears in App Store Connect › TestFlight after processing, usually
   within an hour.
+- Or upload from the archive with the Xcode account instead of Transporter:
+  `xcodebuild -exportArchive -archivePath
+  src-tauri/gen/apple/build/wafflebase-desktop_iOS.xcarchive
+  -exportOptionsPlist <plist> -exportPath <dir> -allowProvisioningUpdates`
+  with a plist of `method` `app-store-connect`, `destination` `upload`,
+  `teamID` `WRGGVTC2RN`, `signingStyle` `automatic` and
+  `manageAppVersionAndBuildNumber` false. Either way Xcode › Settings ›
+  Accounts must hold the team's Apple ID: automatic signing fetches the
+  distribution certificate and the App Store profiles (app and share
+  extension) from it.
 - Re-run the required-reason API scan above on a release build after any
   dependency upgrade, and keep the App Store privacy labels matching the
   manifest.
