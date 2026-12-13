@@ -34,3 +34,9 @@
 - UI harden check (consent page, connected apps): fixed 404-on-disconnect
   showing an error; deferred: a DCR client picks its own display name, so the
   redirect host is the trustworthy signal (already shown prominently).
+- Round 3 (security/docs weight): correctness and docs clean; 4 lenses still
+  blocking, loop bound reached, deferred to the PR's Known limitations:
+  14 of 23 MCP tools lack handler tests; revision-description contract lives
+  in backend instead of @wafflebase/core; OAuth writes carry no webhook
+  api-writer attribution; existing wfb_ keys gain chat list/post with no new
+  scope; throttle-bucket rebuttal upheld (needs a human read).
