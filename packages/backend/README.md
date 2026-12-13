@@ -522,6 +522,10 @@ pnpm dev                          # Starts frontend (:5173) + backend (:3000)
 
 # Or run the backend only:
 pnpm backend start:dev
+
+# Seed the App Store demo workspace (local stack only; see
+# docs/design/app-store-screenshots.md):
+pnpm backend seed:appstore-demo
 ```
 
 ### Build

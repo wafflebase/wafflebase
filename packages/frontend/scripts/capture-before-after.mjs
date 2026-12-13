@@ -40,6 +40,14 @@
  * context menus with a dispatched `contextmenu` event rather than a real
  * right-click: Playwright releases the button over the menu that just
  * opened, which picks an item and edits the document.
+ *
+ * `--user` also takes an email. `--block-spell-dict` aborts the spell
+ * checker's dictionary download, so no squiggle underlines a product name in
+ * a marketing shot. `--wait-until load` stops waiting for the network to go
+ * idle, which a page holding a live stream (chat, an attached editor) never
+ * does — without it each shot waits out the 30 s navigation timeout. Other
+ * scripts import `shoot` (with `steps` as a function if they like) —
+ * `capture-appstore.mjs` does.
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -69,7 +77,7 @@ function parseArgs(argv) {
 }
 
 /** A backend setting: the environment first, then `packages/backend/.env`. */
-function backendEnv(name) {
+export function backendEnv(name) {
   if (process.env[name]) return process.env[name];
   const envFile = path.join(repoRoot, "packages/backend/.env");
   const line = fs
@@ -85,21 +93,31 @@ function backendEnv(name) {
  * not re-read from the database), and the editors stall on "Loading…"
  * with a placeholder name or empty email — so take the real row.
  */
-async function loadUser(id) {
+async function loadUser(idOrEmail) {
+  return withPrisma(async (prisma) => {
+    const where = String(idOrEmail).includes("@")
+      ? { email: String(idOrEmail) }
+      : { id: Number(idOrEmail) };
+    const user = await prisma.user.findUnique({ where });
+    if (!user) throw new Error(`no user ${idOrEmail}`);
+    return user;
+  });
+}
+
+/** Run `fn` with a Prisma client on the backend's `DATABASE_URL`. */
+export async function withPrisma(fn) {
   const { PrismaClient } = requireBackend("@prisma/client");
   const prisma = new PrismaClient({
     datasources: { db: { url: backendEnv("DATABASE_URL") } },
   });
   try {
-    const user = await prisma.user.findUnique({ where: { id } });
-    if (!user) throw new Error(`no user with id ${id}`);
-    return user;
+    return await fn(prisma);
   } finally {
     await prisma.$disconnect();
   }
 }
 
-async function shoot(args) {
+export async function shoot(args) {
   if (!args.path || !args.out || !args.user) {
     throw new Error("shoot needs --path, --out and --user");
   }
@@ -125,7 +143,7 @@ async function shoot(args) {
   }
   const { chromium, devices } = requireFrontend("playwright");
   const jwt = requireBackend("jsonwebtoken");
-  const user = await loadUser(Number(args.user));
+  const user = await loadUser(args.user);
   const token = jwt.sign(
     {
       sub: user.id,
@@ -178,14 +196,23 @@ async function shoot(args) {
         ...(secure ? { secure: true } : {}),
       },
     ]);
+    if (args["block-spell-dict"]) {
+      // The docs editor's spell-check dictionary (`en_US.dic` / `.aff`,
+      // `packages/docs/src/spell/local-provider.ts`); without it the checker
+      // stays idle instead of underlining names.
+      await context.route(/en_US\.(dic|aff)(\?|$)/, (route) => route.abort());
+    }
     const page = await context.newPage();
     await page
-      .goto(base + args.path, { waitUntil: "networkidle" })
+      .goto(base + args.path, { waitUntil: args["wait-until"] ?? "networkidle" })
       .catch(() => {});
     await page.waitForTimeout(1500);
     if (args.steps) {
-      const steps = await import(pathToFileURL(path.resolve(args.steps)).href);
-      await steps.default(page);
+      const run =
+        typeof args.steps === "function"
+          ? args.steps
+          : (await import(pathToFileURL(path.resolve(args.steps)).href)).default;
+      await run(page);
       await page.waitForTimeout(500);
     }
     fs.mkdirSync(path.dirname(path.resolve(args.out)), { recursive: true });
@@ -275,10 +302,13 @@ function publish(args) {
   console.log(lines.join("\n"));
 }
 
-const [command, ...rest] = process.argv.slice(2);
-const commands = { shoot, compose, publish };
-if (!commands[command]) {
-  console.error("usage: capture-before-after.mjs <shoot|compose|publish> [--options]");
-  process.exit(2);
+// Run as a command only when executed directly, not when imported.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [command, ...rest] = process.argv.slice(2);
+  const commands = { shoot, compose, publish };
+  if (!commands[command]) {
+    console.error("usage: capture-before-after.mjs <shoot|compose|publish> [--options]");
+    process.exit(2);
+  }
+  await commands[command](parseArgs(rest));
 }
-await commands[command](parseArgs(rest));

@@ -6,12 +6,13 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 736
+Total archived tasks: 737
 
-## 2026/12 (36 tasks)
+## 2026/12 (37 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| appstore screenshot pipeline (2026-12-13) | [20261213-appstore-screenshot-pipeline-todo.md](./2026/12/20261213-appstore-screenshot-pipeline-todo.md) | [20261213-appstore-screenshot-pipeline-lessons.md](./2026/12/20261213-appstore-screenshot-pipeline-lessons.md) |
 | document list previews (2026-12-13) | [20261213-document-list-previews-todo.md](./2026/12/20261213-document-list-previews-todo.md) | [20261213-document-list-previews-lessons.md](./2026/12/20261213-document-list-previews-lessons.md) |
 | document list usability (2026-12-12) | [20261212-document-list-usability-todo.md](./2026/12/20261212-document-list-usability-todo.md) | [20261212-document-list-usability-lessons.md](./2026/12/20261212-document-list-usability-lessons.md) |
 | release v0.6.24 (2026-12-12) | [20261212-release-v0.6.24-todo.md](./2026/12/20261212-release-v0.6.24-todo.md) | [20261212-release-v0.6.24-lessons.md](./2026/12/20261212-release-v0.6.24-lessons.md) |
