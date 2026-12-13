@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -12,7 +13,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Document, Prisma } from '@prisma/client';
 import { CombinedAuthGuard } from '../../api-key/combined-auth.guard';
 import { WorkspaceScopeGuard } from './workspace-scope.guard';
 import { ApiKeyWriteScopeGuard } from './api-key-write-scope.guard';
@@ -28,6 +29,10 @@ import { FileService } from '../../file/file.service';
 import { documentBlobIds } from '../../file/document-blobs';
 import { withThumbnail } from '../../document/document-thumbnail';
 import {
+  DocumentSearchService,
+  parseTypes,
+} from '../../document/document-search';
+import {
   ApiV1CreateDocumentDto,
   ApiV1UpdateDocumentDto,
 } from './documents.dto';
@@ -42,6 +47,7 @@ export class ApiV1DocumentsController {
     private readonly fileService: FileService,
     private readonly documentCopyService: DocumentCopyService,
     private readonly folderService: FolderService,
+    private readonly documentSearchService: DocumentSearchService,
   ) {}
 
   /**
@@ -52,18 +58,54 @@ export class ApiV1DocumentsController {
    * blew the presence timeout, and API/CLI callers never render the avatars
    * the field exists for. `include` is a comma-separated list so later
    * expansions can share it; unknown values are ignored.
+   *
+   * `?q=` turns the list into the web's title search (the same
+   * `DocumentSearchService`, docs/design/document-search.md): ranked exact,
+   * prefix, then substring, capped at `?limit=` (default 50, max 100). Any
+   * member may see every live document of the workspace, so — as for the
+   * JWT search — `WorkspaceScopeGuard`'s membership check is the whole
+   * visibility filter. `?type=` narrows either form to a comma list of
+   * document types; an unknown type is a 400 rather than an empty list. The
+   * row shape is the same with or without them.
    */
   @Get()
   async list(
     @Param('workspaceId') workspaceId: string,
     @Query('include') include?: unknown,
+    @Query('q') q?: unknown,
+    @Query('type') type?: unknown,
+    @Query('limit') limit?: unknown,
   ) {
-    // Recency first, like the web list: the editors lookup only covers the
-    // first MAX_SUMMARY_KEYS documents, so the likeliest-edited must lead.
-    const docs = await this.documentService.documents({
-      where: { workspaceId },
-      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
-    });
+    const query = typeof q === 'string' ? q.trim() : '';
+    if (query.length > MAX_QUERY_LENGTH) {
+      throw new BadRequestException(
+        `'q' must be at most ${MAX_QUERY_LENGTH} characters`,
+      );
+    }
+    const typeList = typeof type === 'string' && type !== '' ? type : undefined;
+    const types = parseTypes(typeList);
+    const docs: Document[] = query
+      ? (
+          await this.documentSearchService.search(workspaceId, {
+            q: query,
+            types: typeList,
+            limit: parseLimit(limit),
+          })
+        ).documents.map(withoutAuthor)
+      : // Recency first, like the web list: the editors lookup only covers
+        // the first MAX_SUMMARY_KEYS documents, so the likeliest-edited must
+        // lead.
+        await this.documentService.documents({
+          where: {
+            workspaceId,
+            ...(types.length > 0 && { type: { in: types } }),
+          },
+          orderBy: [
+            { updatedAt: 'desc' },
+            { createdAt: 'desc' },
+            { id: 'asc' },
+          ],
+        });
     // Express's extended query parser can hand over an object or nested
     // array (`?include[x]=y`); anything that is not a string is ignored.
     const wantsEditors = [include ?? []]
@@ -318,4 +360,29 @@ export class ApiV1DocumentsController {
       );
     }
   }
+}
+
+/** The JWT search DTO's bound on `q` (`document-search.dto.ts`). */
+const MAX_QUERY_LENGTH = 200;
+
+/** `?limit=` for a search: a whole number from 1 to 100, else a 400. */
+function parseLimit(raw: unknown): number | undefined {
+  if (raw === undefined || raw === '') return undefined;
+  const n = typeof raw === 'string' ? Number(raw) : NaN;
+  if (!Number.isInteger(n) || n < 1 || n > 100) {
+    throw new BadRequestException("'limit' must be an integer from 1 to 100");
+  }
+  return n;
+}
+
+/**
+ * A search row in the list's shape: the search loads each document with its
+ * author for the web list, which this surface has never returned.
+ */
+function withoutAuthor<T extends { author?: unknown }>(
+  doc: T,
+): Omit<T, 'author'> {
+  const row = { ...doc };
+  Reflect.deleteProperty(row, 'author');
+  return row;
 }

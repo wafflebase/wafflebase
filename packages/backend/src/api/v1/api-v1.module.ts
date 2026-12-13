@@ -20,6 +20,13 @@ import { ApiV1ShareImageUploadController } from './image-share-upload.controller
 import { ApiV1FilesController } from './files.controller';
 import { ApiV1FoldersController } from './folders.controller';
 import { ApiV1AgentTasksController } from './agent-tasks.controller';
+import { ApiV1SlidesElementsController } from './slides-elements.controller';
+import { ApiV1ChatController } from './chat.controller';
+import { ApiV1RevisionsController } from './revisions.controller';
+// `GET documents?q=` runs the web title search (documents.controller.ts).
+import { DocumentSearchService } from '../../document/document-search';
+// API-key chat posts go through the web's chat services (chat.controller.ts).
+import { ChatModule } from '../../chat/chat.module';
 import { WorkspaceScopeGuard } from './workspace-scope.guard';
 import { DocumentService } from '../../document/document.service';
 import { PrismaService } from '../../database/prisma.service';
@@ -59,6 +66,7 @@ import { OptionalCombinedAuthGuard } from '../../api-key/optional-combined-auth.
     // This module provides its own `DocumentService`, which emits.
     WebhookEventModule,
     AgentModule,
+    ChatModule,
   ],
   controllers: [
     ApiV1DocumentsController,
@@ -82,9 +90,13 @@ import { OptionalCombinedAuthGuard } from '../../api-key/optional-combined-auth.
     ApiV1FilesController,
     ApiV1FoldersController,
     ApiV1AgentTasksController,
+    ApiV1SlidesElementsController,
+    ApiV1ChatController,
+    ApiV1RevisionsController,
   ],
   providers: [
     DocumentService,
+    DocumentSearchService,
     PrismaService,
     WorkspaceScopeGuard,
     JwtAuthGuard,

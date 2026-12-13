@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   INestApplication,
   NotFoundException,
@@ -18,6 +19,7 @@ import { WorkspaceService } from '../../workspace/workspace.service';
 import { YorkieAdminService } from '../../yorkie/yorkie-admin.service';
 import { yorkieDocKey } from '../../yorkie/yorkie-doc-key';
 import { FileService } from '../../file/file.service';
+import { DocumentSearchService } from '../../document/document-search';
 
 const WS = 'ws-1';
 const AUTHOR = 1;
@@ -69,6 +71,7 @@ describe('ApiV1DocumentsController.remove permissions', () => {
       fileService as never,
       { copy: jest.fn() } as never,
       { assertSameWorkspace: jest.fn() } as never,
+      { search: jest.fn() } as never,
     );
   });
 
@@ -282,6 +285,7 @@ describe('ApiV1DocumentsController.list editors', () => {
       { delete: jest.fn() } as never,
       { copy: jest.fn() } as never,
       { assertSameWorkspace: jest.fn() } as never,
+      { search: jest.fn() } as never,
     );
   });
 
@@ -363,6 +367,109 @@ describe('ApiV1DocumentsController.list editors', () => {
   });
 });
 
+describe('ApiV1DocumentsController.list search and type filter', () => {
+  let controller: ApiV1DocumentsController;
+  let documentService: { documents: jest.Mock };
+  let searchService: { search: jest.Mock };
+  let yorkieAdminService: { getEditors: jest.Mock };
+
+  const hit = {
+    id: 'doc-9',
+    type: 'doc',
+    workspaceId: WS,
+    title: 'Roadmap',
+    author: { id: 1, username: 'alice', email: 'a@example.com' },
+  };
+
+  beforeEach(() => {
+    documentService = { documents: jest.fn().mockResolvedValue([]) };
+    searchService = {
+      search: jest.fn().mockResolvedValue({ documents: [hit], hasMore: false }),
+    };
+    yorkieAdminService = { getEditors: jest.fn().mockResolvedValue(new Map()) };
+    controller = new ApiV1DocumentsController(
+      documentService as never,
+      yorkieAdminService as never,
+      { assertMember: jest.fn() } as never,
+      { delete: jest.fn() } as never,
+      { copy: jest.fn() } as never,
+      { assertSameWorkspace: jest.fn() } as never,
+      searchService as never,
+    );
+  });
+
+  it('runs the title search for ?q= and returns rows in the list shape', async () => {
+    const rows = await controller.list(WS, undefined, '  road ', 'doc,note');
+    expect(searchService.search).toHaveBeenCalledWith(WS, {
+      q: 'road',
+      types: 'doc,note',
+      limit: undefined,
+    });
+    expect(documentService.documents).not.toHaveBeenCalled();
+    expect(rows).toEqual([
+      {
+        id: 'doc-9',
+        type: 'doc',
+        workspaceId: WS,
+        title: 'Roadmap',
+        thumbnailVersion: null,
+        thumbnailHash: null,
+      },
+    ]);
+  });
+
+  it('passes a valid ?limit= and 400s an out-of-range one', async () => {
+    await controller.list(WS, undefined, 'road', undefined, '5');
+    expect(searchService.search).toHaveBeenLastCalledWith(WS, {
+      q: 'road',
+      types: undefined,
+      limit: 5,
+    });
+    await expect(
+      controller.list(WS, undefined, 'road', undefined, '500'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('keeps the plain list for an empty or non-string q', async () => {
+    await controller.list(WS, undefined, '   ');
+    await controller.list(WS, undefined, { x: 'y' });
+    expect(searchService.search).not.toHaveBeenCalled();
+    expect(documentService.documents).toHaveBeenCalledTimes(2);
+  });
+
+  it('filters the plain list by ?type=', async () => {
+    await controller.list(WS, undefined, undefined, 'slides,board');
+    expect(documentService.documents).toHaveBeenCalledWith({
+      where: { workspaceId: WS, type: { in: ['slides', 'board'] } },
+      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
+    });
+  });
+
+  it('400s an unknown type instead of listing nothing', async () => {
+    await expect(
+      controller.list(WS, undefined, undefined, 'spreadsheet'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(documentService.documents).not.toHaveBeenCalled();
+  });
+
+  it('400s an over-long query', async () => {
+    await expect(
+      controller.list(WS, undefined, 'x'.repeat(201)),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('still merges editors into search results when asked', async () => {
+    yorkieAdminService.getEditors.mockResolvedValue(
+      new Map([[yorkieDocKey('doc', 'doc-9'), [{ username: 'bob' }]]]),
+    );
+    const rows = await controller.list(WS, 'editors', 'road');
+    expect(rows[0]).toMatchObject({
+      id: 'doc-9',
+      editors: [{ username: 'bob' }],
+    });
+  });
+});
+
 describe('ApiV1DocumentsController copy and move-to-folder', () => {
   let controller: ApiV1DocumentsController;
   let documentService: {
@@ -396,6 +503,7 @@ describe('ApiV1DocumentsController copy and move-to-folder', () => {
       { delete: jest.fn() } as never,
       documentCopyService as never,
       folderService as never,
+      { search: jest.fn() } as never,
     );
   });
 
@@ -577,6 +685,9 @@ describe('ApiV1DocumentsController body validation (global pipe)', () => {
     deleteDocument: jest.Mock;
   };
   let yorkieAdminService: { getEditors: jest.Mock };
+  const documentSearchService = {
+    search: jest.fn().mockResolvedValue({ documents: [], hasMore: false }),
+  };
 
   const DOC = { id: 'doc-1', workspaceId: WS, authorID: AUTHOR, type: 'sheet' };
 
@@ -665,6 +776,7 @@ describe('ApiV1DocumentsController body validation (global pipe)', () => {
         },
         { provide: FileService, useValue: { delete: jest.fn() } },
         { provide: DocumentCopyService, useValue: { copy: jest.fn() } },
+        { provide: DocumentSearchService, useValue: documentSearchService },
         {
           provide: FolderService,
           useValue: {
@@ -983,6 +1095,26 @@ describe('ApiV1DocumentsController body validation (global pipe)', () => {
           editors: [{ username: 'alice' }],
         }),
       ]);
+    });
+
+    // `q`, `type` and `limit` are named `@Query` params too: the search
+    // opt-in must not trip `forbidNonWhitelisted`.
+    it('accepts ?q=&type=&limit= through the global pipe', async () => {
+      documentSearchService.search.mockResolvedValueOnce({
+        documents: [{ ...DOC, author: null }],
+        hasMore: false,
+      });
+      const res = await request(server()).get(
+        `${base}?q=plan&type=sheet&limit=10`,
+      );
+      expect(res.status).toBe(200);
+      expect(documentSearchService.search).toHaveBeenLastCalledWith(WS, {
+        q: 'plan',
+        types: 'sheet',
+        limit: 10,
+      });
+      expect(res.body).toEqual([expect.objectContaining({ id: DOC.id })]);
+      expect((res.body as object[])[0]).not.toHaveProperty('author');
     });
 
     it('answers 200 without editors for a bracketed include', async () => {
