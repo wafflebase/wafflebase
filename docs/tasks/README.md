@@ -18,7 +18,6 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
-| document list previews (2026-12-13) | [20261213-document-list-previews-todo.md](./active/20261213-document-list-previews-todo.md) | [20261213-document-list-previews-lessons.md](./active/20261213-document-list-previews-lessons.md) |
 | release v0.6.25 (2026-12-13) | [20261213-release-v0.6.25-todo.md](./active/20261213-release-v0.6.25-todo.md) | [20261213-release-v0.6.25-lessons.md](./active/20261213-release-v0.6.25-lessons.md) |
 | chat custom emoji (2026-12-12) | [20261212-chat-custom-emoji-todo.md](./active/20261212-chat-custom-emoji-todo.md) | [20261212-chat-custom-emoji-lessons.md](./active/20261212-chat-custom-emoji-lessons.md) |
 | ci parallel verify (2026-12-11) | [20261211-ci-parallel-verify-todo.md](./active/20261211-ci-parallel-verify-todo.md) | [20261211-ci-parallel-verify-lessons.md](./active/20261211-ci-parallel-verify-lessons.md) |
@@ -61,7 +60,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 735
+- Archived task count: 736
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: document list previews (2026-12-13)
+Latest active task: release v0.6.25 (2026-12-13)

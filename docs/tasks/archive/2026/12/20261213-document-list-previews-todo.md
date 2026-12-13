@@ -33,7 +33,12 @@ recents, and a phone layout. Design: docs/design/document-thumbnails.md.
       Recents, flicker, backfill, CRDT capture
 - [x] Review: 3 parallel lenses (correctness, security/perf, UX/a11y);
       15 findings, all fixed
-- [ ] verify:self (pre-push), PR
+- [x] verify:self (pre-push), PR #1283
+- [x] Local /code-review (high): 10 findings, all verified real and fixed
+      (shared backfill cancellation, 404 on a deleted blob, removed queue
+      cap, auto-capture retry, withThumbnail coverage, locked blob read on
+      workspace delete, PDF teardown, single encode, blob-id helper, one
+      backfill gate)
 
 ## Review
 
