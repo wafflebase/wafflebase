@@ -39,12 +39,12 @@ describe('OAuthPruneService.prune', () => {
     });
   });
 
-  it('drops only dynamically registered clients with no grant, unused for 30 days', async () => {
+  it('drops only DCR and metadata-document clients with no grant, unused for 30 days', async () => {
     const { prisma, service } = harness();
     await service.prune(now);
     expect(prisma.oAuthClient.deleteMany).toHaveBeenCalledWith({
       where: {
-        kind: 'dcr',
+        kind: { in: ['dcr', 'cimd'] },
         grants: { none: {} },
         OR: [
           { lastUsedAt: null, createdAt: { lt: monthAgo } },

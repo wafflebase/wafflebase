@@ -1,4 +1,15 @@
-/** A1 reference helpers for the sheets tools (1-based rows and columns). */
+/**
+ * A1 reference helpers for the sheets tools (1-based rows and columns).
+ * Letter and reference conversion is the sheets engine's own
+ * (`@wafflebase/sheets` coordinates); this file only adds the validation and
+ * range shape the tools need, so an agent's typo is a clear tool error.
+ */
+import {
+  parseColumnLabel,
+  parseRef,
+  toColumnLabel,
+  toSref,
+} from '@wafflebase/sheets';
 
 export interface CellPos {
   row: number;
@@ -10,31 +21,17 @@ export interface RangeBounds {
   end: CellPos;
 }
 
-/** Spreadsheet limits the sheets engine accepts. */
+/** The XLSX grid limits the engine's importer also uses (`xlsx-drawings.ts`). */
 const MAX_ROW = 1_048_576;
 const MAX_COL = 16_384;
 
-export function columnToLetters(col: number): string {
-  let n = col;
-  let out = '';
-  while (n > 0) {
-    const rem = (n - 1) % 26;
-    out = String.fromCharCode(65 + rem) + out;
-    n = Math.floor((n - 1) / 26);
-  }
-  return out;
-}
+export const columnToLetters = (col: number): string => toColumnLabel(col);
 
-export function lettersToColumn(letters: string): number {
-  let col = 0;
-  for (const ch of letters.toUpperCase()) {
-    col = col * 26 + (ch.charCodeAt(0) - 64);
-  }
-  return col;
-}
+export const lettersToColumn = (letters: string): number =>
+  parseColumnLabel(letters);
 
 export function toA1(pos: CellPos): string {
-  return `${columnToLetters(pos.col)}${pos.row}`;
+  return toSref({ r: pos.row, c: pos.col });
 }
 
 /** Parse `B3` (or `$B$3`). Throws on anything else. */
@@ -43,8 +40,7 @@ export function parseA1(ref: string): CellPos {
   if (!match) {
     throw new Error(`"${ref}" is not an A1 cell reference (e.g. "B3")`);
   }
-  const col = lettersToColumn(match[1]);
-  const row = Number(match[2]);
+  const { r: row, c: col } = parseRef(`${match[1].toUpperCase()}${match[2]}`);
   if (row < 1 || row > MAX_ROW || col < 1 || col > MAX_COL) {
     throw new Error(`"${ref}" is outside the sheet`);
   }

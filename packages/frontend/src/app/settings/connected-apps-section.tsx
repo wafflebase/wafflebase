@@ -9,7 +9,7 @@ import {
   uriHost,
   type OAuthGrant,
 } from "@/api/oauth";
-import { userFacingError } from "@/api/http-error";
+import { HttpError, userFacingError } from "@/api/http-error";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -43,10 +43,19 @@ export function ConnectedAppsSection() {
       toast.success(`Disconnected ${grant.clientName}`);
       void queryClient.invalidateQueries({ queryKey: GRANTS_KEY });
     },
-    onError: (err) =>
+    onError: (err, grant) => {
+      // Already gone (revoked in another tab, or the grant died with the
+      // workspace membership): the outcome the user asked for.
+      if (err instanceof HttpError && err.status === 404) {
+        setToRevoke(null);
+        toast.success(`Disconnected ${grant.clientName}`);
+        void queryClient.invalidateQueries({ queryKey: GRANTS_KEY });
+        return;
+      }
       toast.error(
         userFacingError(err, "Couldn't disconnect the app. Try again."),
-      ),
+      );
+    },
   });
 
   return (

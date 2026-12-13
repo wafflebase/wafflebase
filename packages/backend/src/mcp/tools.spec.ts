@@ -472,3 +472,20 @@ describe('v1 request contracts', () => {
     });
   });
 });
+
+describe('read_document sheet range cap', () => {
+  it('refuses an explicit range over the cell cap before fetching cells', async () => {
+    const { v1, calls } = fakeV1({
+      'GET documents/s1': { id: 's1', type: 'sheet', title: 'Big' },
+      'GET documents/s1/tabs': [{ id: 't1', name: 'Sheet1', type: 'sheet' }],
+    });
+    const result = await runTool(
+      def('read_document'),
+      { document_id: 's1', range: 'A1:Z100000' },
+      { v1 },
+    );
+    expect(result.isError).toBe(true);
+    expect(text(result)).toMatch(/more than 10000 cells/);
+    expect(calls.some((c) => c.path.endsWith('/cells'))).toBe(false);
+  });
+});

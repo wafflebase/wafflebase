@@ -32,6 +32,11 @@ import { ConsentDecisionDto } from './oauth.dto';
  * registrations are pruned after 30 days (`OAuthPruneService`).
  */
 const REGISTER_THROTTLE = { default: { ttl: 60_000, limit: 20 } };
+/**
+ * `/oauth/authorize` is unauthenticated and may fetch a client metadata
+ * document, so it gets its own per-IP ceiling below the global one.
+ */
+const AUTHORIZE_THROTTLE = { default: { ttl: 60_000, limit: 30 } };
 
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) =>
@@ -65,6 +70,7 @@ export class OAuthController {
    * parked and the browser is sent to the SPA's consent page.
    */
   @Get('authorize')
+  @Throttle(AUTHORIZE_THROTTLE)
   async authorize(
     @Query() query: Record<string, unknown>,
     @Res() res: Response,

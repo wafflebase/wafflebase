@@ -23,3 +23,14 @@
   `WWW-Authenticate`. Disputed with evidence: zod lockfile (root override,
   frozen install passes) and the loopback throttle bucket (XFF + trust
   proxy).
+- Round 2 (design-fit weight): 6 blocking. Fixed: read_document sheet range
+  now capped like sheets_read_range; mcp/a1.ts delegates to the sheets
+  engine's coordinate helpers; viaToken plumbing test through
+  ChatMessageService (verified it fails without the line); /oauth/authorize
+  CIMD fetch no longer reflects the remote status, has a 1 min negative cache
+  and a 30/min per-IP throttle, and unused CIMD clients are pruned. Disputed
+  again: chat broadcast (already fixed, verifier read stale state) and the
+  throttle bucket (its round-2 adjudication hit a session error).
+- UI harden check (consent page, connected apps): fixed 404-on-disconnect
+  showing an error; deferred: a DCR client picks its own display name, so the
+  redirect host is the trustworthy signal (already shown prominently).

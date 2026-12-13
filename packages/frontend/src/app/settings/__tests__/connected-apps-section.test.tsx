@@ -9,6 +9,8 @@ import {
   revokeOAuthGrant,
   type OAuthGrant,
 } from "@/api/oauth";
+import { HttpError } from "@/api/http-error";
+import { toast } from "sonner";
 
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
@@ -109,5 +111,23 @@ describe("ConnectedAppsSection", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(revokeOAuthGrant).not.toHaveBeenCalled();
+  });
+
+  it("treats an already-revoked grant (404) as disconnected", async () => {
+    vi.mocked(fetchOAuthGrants)
+      .mockResolvedValueOnce([GRANT])
+      .mockResolvedValue([]);
+    vi.mocked(revokeOAuthGrant).mockRejectedValue(new HttpError("gone", 404));
+    renderSection();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Disconnect Muse from Acme" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Disconnect" }),
+    );
+    expect(await screen.findByText(/No apps connected yet/)).toBeTruthy();
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith("Disconnected Muse");
   });
 });

@@ -149,14 +149,29 @@ describe('OAuthClientService', () => {
       now.mockRestore();
     });
 
-    it('turns fetch failures into InvalidClientError', async () => {
-      fetcher.mockRejectedValue(new CimdFetchError('private address'));
-      await expect(service.resolveForAuthorization(CIMD_URL)).rejects.toThrow(
-        /private address/,
+    it('turns fetch failures into a generic InvalidClientError (no oracle)', async () => {
+      fetcher.mockRejectedValue(
+        new CimdFetchError('metadata document answered HTTP 403'),
       );
+      const err = await service
+        .resolveForAuthorization(CIMD_URL)
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(InvalidClientError);
+      expect((err as Error).message).toBe(
+        'client metadata document could not be fetched',
+      );
+      expect((err as Error).message).not.toMatch(/403|private/);
+    });
+
+    it('does not refetch a failing document within a minute', async () => {
+      fetcher.mockRejectedValue(new CimdFetchError('timed out'));
       await expect(
         service.resolveForAuthorization(CIMD_URL),
       ).rejects.toBeInstanceOf(InvalidClientError);
+      await expect(
+        service.resolveForAuthorization(CIMD_URL),
+      ).rejects.toBeInstanceOf(InvalidClientError);
+      expect(fetcher).toHaveBeenCalledTimes(1);
     });
 
     it('refuses a document whose client_id differs', async () => {

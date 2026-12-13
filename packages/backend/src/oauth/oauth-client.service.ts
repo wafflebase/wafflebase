@@ -10,6 +10,9 @@ import { isAcceptableRedirectUri } from './redirect-uri';
 /** How long a fetched Client ID Metadata Document is trusted. */
 export const CIMD_CACHE_TTL_MS = 60 * 60 * 1000;
 const CIMD_CACHE_MAX_ENTRIES = 1000;
+/** A URL whose document failed is not fetched again for this long. */
+export const CIMD_FAILURE_TTL_MS = 60 * 1000;
+const CIMD_UNAVAILABLE = 'client metadata document could not be fetched';
 const MAX_REDIRECT_URIS = 20;
 const MAX_NAME_LENGTH = 200;
 
@@ -143,6 +146,8 @@ export interface ClientCredentials {
 @Injectable()
 export class OAuthClientService {
   private readonly logger = new Logger(OAuthClientService.name);
+  /** URL → when a failed fetch may be retried. */
+  private readonly cimdFailures = new Map<string, number>();
   private readonly cimdCache = new Map<
     string,
     { client: OAuthClient; expiresAt: number }
@@ -183,15 +188,28 @@ export class OAuthClientService {
     const cached = this.cimdCache.get(url);
     if (cached && cached.expiresAt > now) return cached.client;
 
+    // The fetch runs before anyone signs in, so it must not become an
+    // oracle: the caller learns only that the document was unusable (the
+    // reason — HTTP status, DNS, size — goes to the log), and a failing URL
+    // is not fetched again for a minute.
+    const retryAt = this.cimdFailures.get(url);
+    if (retryAt !== undefined && retryAt > now) {
+      throw new InvalidClientError(CIMD_UNAVAILABLE);
+    }
     let doc: unknown;
     try {
       doc = await this.fetcher(url);
     } catch (err) {
       const reason = err instanceof CimdFetchError ? err.message : 'failed';
-      throw new InvalidClientError(
-        `client metadata document could not be fetched: ${reason}`,
-      );
+      this.logger.warn(`CIMD fetch failed for ${url}: ${reason}`);
+      if (this.cimdFailures.size >= CIMD_CACHE_MAX_ENTRIES) {
+        const oldest = this.cimdFailures.keys().next().value;
+        if (oldest !== undefined) this.cimdFailures.delete(oldest);
+      }
+      this.cimdFailures.set(url, now + CIMD_FAILURE_TTL_MS);
+      throw new InvalidClientError(CIMD_UNAVAILABLE);
     }
+    this.cimdFailures.delete(url);
     const meta = validateClientMetadataDocument(url, doc);
     const client = await this.prisma.oAuthClient.upsert({
       where: { id: url },

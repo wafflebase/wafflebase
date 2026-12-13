@@ -22,5 +22,18 @@
       "packages/backend/src/main.ts:47-49 enables Express `trust proxy` from BACKEND_TRUST_PROXY; with it set (the documented production setting behind the edge) `req.ip` of the loopback request resolves to that forwarded client IP, not 127.0.0.1.",
       "With BACKEND_TRUST_PROXY unset, every request — MCP or not — already keys on the proxy's address, so MCP adds no new collapse; docs/design/remote-mcp.md Risks section records this."
     ]
+  },
+  {
+    "findingKey": "blast-radius::packages/backend/src/chat/chat-access.ts::oauth-chat-posts-bypass-the-channel",
+    "lens": "blast-radius",
+    "file": "packages/backend/src/chat/chat-access.ts",
+    "summary": "OAuth chat posts bypass the `@channel`/`@here` broadcast restriction that every other non-person credential is held to",
+    "claim": "Fixed in b121486cb: token-borne posts, including OAuth ones with no apiKeyId, are refused broadcasts.",
+    "evidence": [
+      "packages/backend/src/chat/chat-access.ts:116-118 — `if (ctx.authorKind !== 'person' || ctx.apiKeyId !== null || ctx.viaToken) return false;`",
+      "packages/backend/src/api/v1/chat.controller.ts passes `viaToken: req.user.isApiKey === true`, which is true for `wfo_` tokens (CombinedAuthGuard sets isApiKey on OAuth identities).",
+      "packages/backend/src/chat/chat-message.service.ts threads `viaToken` into the BroadcastContext; chat-message.service.spec.ts case 'flattens it through an OAuth token' fails when that line is removed.",
+      "packages/backend/src/chat/chat-broadcast.spec.ts and chat.controller.spec.ts cover the two ends."
+    ]
   }
 ]

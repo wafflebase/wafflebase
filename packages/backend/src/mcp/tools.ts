@@ -313,6 +313,13 @@ export const TOOLS: ToolDef[] = [
           const tabs = await listTabs(v1, document_id);
           const tab = pickTab(tabs, tab_id);
           const bounds = range ? parseRange(range) : undefined;
+          // Same cap as sheets_read_range: an explicit range never fetches more
+          // than MAX_GRID_CELLS (an unranged read is bounded by truncation).
+          if (bounds && rangeCellCount(bounds) > MAX_GRID_CELLS) {
+            throw new Error(
+              `Range ${rangeToA1(bounds)} has more than ${MAX_GRID_CELLS} cells; read a smaller range`,
+            );
+          }
           const cells = asList<CellEntry>(
             await v1.get(cellsPath(document_id, tab.id), {
               range: bounds ? rangeToA1(bounds) : undefined,

@@ -573,6 +573,8 @@ describe('ChatMessageService', () => {
       ['in a DM', { kind: 'dm' as const }, {}],
       ['from a bot', { authorKind: 'bot' as const }, {}],
       ['through an API key', {}, { apiKeyId: 'k1' }],
+      // An OAuth token has no apiKeyId; viaToken alone must flatten it.
+      ['through an OAuth token', {}, { viaToken: true }],
       ['in a thread-only reply', {}, { threadRootId: 'r1' }],
       ['over the member cap', { personMembers: 1001 }, {}],
     ])('flattens it %s', async (_name, opts, data) => {

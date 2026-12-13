@@ -54,7 +54,9 @@ export class OAuthPruneService
     const unusedCutoff = new Date(now.getTime() - UNUSED_DCR_CLIENT_MS);
     await this.prisma.oAuthClient.deleteMany({
       where: {
-        kind: 'dcr',
+        // Metadata-document clients are upserted on any authorize attempt,
+        // so an unused one is dropped like an unused registration.
+        kind: { in: ['dcr', 'cimd'] },
         grants: { none: {} },
         OR: [
           { lastUsedAt: null, createdAt: { lt: unusedCutoff } },
