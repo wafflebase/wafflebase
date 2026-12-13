@@ -9,6 +9,7 @@ export const SETTINGS_GROUPS = [
     label: "Account",
     sections: [
       { id: "account", label: "Account" },
+      { id: "connected-apps", label: "Connected apps" },
       { id: "privacy", label: "Privacy" },
     ],
   },
@@ -21,9 +22,14 @@ export const SETTINGS_GROUPS = [
   },
 ] as const;
 
-export const SETTINGS_SECTIONS = SETTINGS_GROUPS.flatMap((g) => g.sections);
+type SettingsSection = (typeof SETTINGS_GROUPS)[number]["sections"][number];
 
-export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
+// Typed by hand: `flatMap` cannot infer one element type from groups whose
+// section tuples differ in length.
+export const SETTINGS_SECTIONS: readonly SettingsSection[] =
+  SETTINGS_GROUPS.flatMap((g): readonly SettingsSection[] => g.sections);
+
+export type SettingsSectionId = SettingsSection["id"];
 
 /**
  * Where the settings open: the everyday controls, not the danger zone that

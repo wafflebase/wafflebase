@@ -194,6 +194,7 @@ describe("the /settings page", () => {
     ).toBe("true");
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual([
       "Account",
+      "Connected apps",
       "Privacy",
       "Appearance",
       "Dates",

@@ -10,6 +10,7 @@ const PRIVATE_SEGMENTS = new Set([
   "admin",
   "settings",
   "invite",
+  "oauth",
   "d",
   "p",
   "s",
