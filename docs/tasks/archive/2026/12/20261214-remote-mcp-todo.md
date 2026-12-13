@@ -1,6 +1,6 @@
 # Remote MCP connector with OAuth 2.1 and granular edit routes
 
-Design doc: [remote-mcp.md](../../design/remote-mcp.md)
+Design doc: [remote-mcp.md](../../../../design/remote-mcp.md)
 
 Goal: Muse (Meta), Claude and ChatGPT connect to Wafflebase with one consent
 click and can make small, safe edits to every document type. Research
@@ -51,10 +51,14 @@ in the design doc.
 ## W6 — Integration
 - [x] Merge workstreams, resolve module registration conflicts
 - [x] Documentation site: MCP connector page; rest-api pages for new routes
-- [ ] pnpm verify:self green
-- [ ] /self-review, PR
+- [x] pnpm verify:self green
+- [x] /self-review, PR
 
 ## Review
+
+- PR: https://github.com/wafflebase/wafflebase/pull/1286 — all required
+  checks green; self-review stopped at the 3-round bound with the remaining
+  findings listed under Known limitations.
 
 - Five workstreams ran in parallel worktrees and merged without conflicts on
   top of the contract commit. Integration found two request-shape drifts
