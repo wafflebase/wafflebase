@@ -37,6 +37,15 @@ export async function shareFile(workspaceId: string, file: File): Promise<string
     fileSize: blob.size,
     mimeType: blob.mimeType,
   });
+  // The preview is made from the bytes in hand; the documents list would
+  // otherwise download the original back to draw it. Through the same
+  // once-per-session memory as the list's backfill, so a list showing the
+  // new document joins this attempt instead of starting its own.
+  if (type !== "file") {
+    void import("@/lib/document-thumbnail")
+      .then((m) => m.thumbnailFromLocalFile(String(doc.id), file, type))
+      .catch(() => undefined);
+  }
   return buildDocumentUrl({ id: String(doc.id), type: doc.type ?? type });
 }
 

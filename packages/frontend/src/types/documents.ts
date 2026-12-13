@@ -55,6 +55,12 @@ export type Document = {
   // Set on documents Wafflebase seeded as samples ("welcome"); null or
   // absent otherwise. See docs/design/onboarding.md.
   sampleKey?: string | null;
+  // Preview thumbnail (docs/design/document-thumbnails.md). `thumbnailVersion`
+  // is an opaque token (the ISO time of the last write) that versions the
+  // immutable thumbnail URL; null/absent means the document has none yet.
+  // `thumbnailHash` is a base64 ThumbHash painted while the image loads.
+  thumbnailVersion?: string | null;
+  thumbnailHash?: string | null;
 };
 
 /**

@@ -1,6 +1,7 @@
 /**
  * The documents list's keyboard model (use-list-keyboard.ts): arrows move
- * between rows, Space selects, Delete trashes through the same Undo path as
+ * between rows, Space opens quick look on a document (Shift+Space and Space
+ * on a folder select), Delete trashes through the same Undo path as
  * the menus, F2 renames, and `/` jumps to search.
  */
 
@@ -105,17 +106,37 @@ describe("DocumentList keyboard", () => {
     expect(document.activeElement).toBe(link("Roadmap"));
   });
 
-  it("toggles the focused row's selection with Space", () => {
+  it("toggles the focused row's selection with Shift+Space", () => {
     renderList({ data: threeDocs() });
     link("Budget").focus();
 
-    const space = fireEvent.keyDown(link("Budget"), { key: " " });
+    const space = fireEvent.keyDown(link("Budget"), { key: " ", shiftKey: true });
     expect(space).toBe(false);
     expect(checkbox("Budget").getAttribute("data-state")).toBe("checked");
     expect(checkbox("Roadmap").getAttribute("data-state")).toBe("unchecked");
 
-    fireEvent.keyDown(link("Budget"), { key: " " });
+    fireEvent.keyDown(link("Budget"), { key: " ", shiftKey: true });
     expect(checkbox("Budget").getAttribute("data-state")).toBe("unchecked");
+  });
+
+  it("opens quick look on the focused document with Space", () => {
+    renderList({ data: threeDocs() });
+    link("Budget").focus();
+
+    expect(fireEvent.keyDown(link("Budget"), { key: " " })).toBe(false);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("Budget");
+    expect(dialog.textContent).toContain("2 of 3");
+    // Not a selection (the modal hides the list from the a11y tree).
+    expect(
+      screen
+        .getByRole("checkbox", { name: "Select Budget", hidden: true })
+        .getAttribute("data-state"),
+    ).toBe("unchecked");
+
+    // ←/→ walk the list in its shown order.
+    fireEvent.keyDown(dialog, { key: "ArrowRight" });
+    expect(screen.getByRole("dialog").textContent).toContain("Plan");
   });
 
   it("selects a folder with Space instead of opening it", () => {
@@ -250,7 +271,7 @@ describe("DocumentList keyboard", () => {
     renderList({ data: threeDocs() });
     const roadmap = link("Roadmap");
     roadmap.focus();
-    fireEvent.keyDown(roadmap, { key: " " });
+    fireEvent.keyDown(roadmap, { key: " ", shiftKey: true });
     expect(screen.queryByLabelText("Search documents by title")).toBeNull();
 
     fireEvent.keyDown(document.body, { key: "/" });

@@ -10,9 +10,13 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
+  UploadedFiles,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { DocumentService, DocumentWithAuthor } from './document.service';
 import { DocumentCopyService } from './document-copy.service';
 import { Document as DocumentModel, Prisma } from '@prisma/client';
@@ -36,15 +40,27 @@ import {
 } from '../yorkie/yorkie-admin.service';
 import { yorkieDocKey } from '../yorkie/yorkie-doc-key';
 import { FileService } from '../file/file.service';
-import { VALID_FILE_ID_PATTERN } from '../file/file.constants';
 import { isDocumentManager } from './document-access';
 import { assertFileIdAllowed } from './document-file-id.util';
 import { FolderService } from '../folder/folder.service';
+import { documentBlobIds } from '../file/document-blobs';
+import {
+  MAX_THUMBNAIL_BYTES,
+  THUMBNAIL_THROTTLE,
+  type ThumbnailUpload,
+  type WithThumbnail,
+  thumbnailHash,
+  thumbnailRendition,
+  withThumbnail,
+} from './document-thumbnail';
 import type { DocumentSource } from '../webhook/webhook.types';
 
 // `folderId` is part of the row via the `...d` spread below (the `Document`
 // model now carries it — see `document.dto.ts` / Task 1's Prisma migration).
-type DocumentListItem = Omit<DocumentWithAuthor, 'updatedAt' | 'deletedAt'> & {
+type DocumentListItem = Omit<
+  WithThumbnail<DocumentWithAuthor>,
+  'updatedAt' | 'deletedAt'
+> & {
   editors?: PresenceUser[];
   // Last-modified time (ISO). Sourced from the Postgres `Document.updatedAt`
   // column, which the Yorkie `DocumentRootChanged` event webhook advances on
@@ -82,6 +98,10 @@ function isPermanent(value: string | undefined): boolean {
   return value === 'true';
 }
 
+/** The Recents row's default size, and the most one request may ask for. */
+const DEFAULT_RECENT_DOCUMENTS = 6;
+const MAX_RECENT_DOCUMENTS = 24;
+
 @Controller()
 @UseGuards(JwtAuthGuard)
 export class DocumentController {
@@ -108,7 +128,7 @@ export class DocumentController {
     const editorsByKey = await this.yorkieAdminService.getEditors(keys);
     return docs.map((d, i) => {
       const item: DocumentListItem = {
-        ...d,
+        ...withThumbnail(d),
         updatedAt: d.updatedAt.toISOString(),
         deletedAt: d.deletedAt ? d.deletedAt.toISOString() : null,
         canManage: isDocumentManager(
@@ -148,7 +168,7 @@ export class DocumentController {
     @Param('workspaceId') workspaceIdOrSlug: string,
     @Req() req: AuthenticatedRequest,
     @Body() body: CreateDocumentDto,
-  ): Promise<DocumentModel> {
+  ): Promise<WithThumbnail<DocumentModel>> {
     const userId = Number(req.user.id);
     const workspaceId =
       await this.workspaceService.resolveId(workspaceIdOrSlug);
@@ -162,7 +182,7 @@ export class DocumentController {
     if (body.folderId) {
       await this.folderService.assertSameWorkspace(body.folderId, workspaceId);
     }
-    return this.documentService.createDocument(
+    const created = await this.documentService.createDocument(
       {
         title: body.title,
         type: body.type ?? 'sheet',
@@ -176,6 +196,7 @@ export class DocumentController {
       },
       { actorId: userId, source: creationSource(body.fileId) },
     );
+    return withThumbnail(created);
   }
 
   @Get('workspaces/:workspaceId/documents')
@@ -194,6 +215,38 @@ export class DocumentController {
     const docs = await this.documentService.listDocumentsWithAuthor({
       where: { workspaceId, folderId: folderId ?? null },
       orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+    });
+    return this.attachMeta(docs, new Map([[workspaceId, member.role]]), userId);
+  }
+
+  /**
+   * The workspace's most recently modified live documents, across every
+   * folder — the list's Recents row (docs/design/document-thumbnails.md).
+   * The folder list cannot stand in for it: it holds one folder's documents,
+   * so a workspace organized into folders would show nothing recent at its
+   * root. `limit` defaults to 6 and is clamped to 1–24.
+   */
+  @Get('workspaces/:workspaceId/documents/recent')
+  async findRecentByWorkspace(
+    @Param('workspaceId') workspaceIdOrSlug: string,
+    @Req() req: AuthenticatedRequest,
+    @Query('limit') limit?: string,
+  ): Promise<DocumentListItem[]> {
+    const userId = Number(req.user.id);
+    const workspaceId =
+      await this.workspaceService.resolveId(workspaceIdOrSlug);
+    const member = await this.workspaceService.assertMember(
+      workspaceId,
+      userId,
+    );
+    const parsed = Number.parseInt(limit ?? '', 10);
+    const take = Number.isFinite(parsed)
+      ? Math.min(MAX_RECENT_DOCUMENTS, Math.max(1, parsed))
+      : DEFAULT_RECENT_DOCUMENTS;
+    const docs = await this.documentService.listDocumentsWithAuthor({
+      where: { workspaceId },
+      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+      take,
     });
     return this.attachMeta(docs, new Map([[workspaceId, member.role]]), userId);
   }
@@ -308,7 +361,7 @@ export class DocumentController {
   async getDocumentById(
     @Param('id') id: string,
     @Req() req: AuthenticatedRequest,
-  ): Promise<DocumentModel | null> {
+  ): Promise<WithThumbnail<DocumentModel>> {
     const doc = await this.documentService.document({ id });
     if (!doc) {
       throw new NotFoundException('Document not found');
@@ -317,7 +370,7 @@ export class DocumentController {
       doc.workspaceId,
       Number(req.user.id),
     );
-    return doc;
+    return withThumbnail(doc);
   }
 
   @Get('documents')
@@ -342,7 +395,7 @@ export class DocumentController {
   async createDocument(
     @Req() req: AuthenticatedRequest,
     @Body() body: CreateDocumentInWorkspaceDto,
-  ): Promise<DocumentModel> {
+  ): Promise<WithThumbnail<DocumentModel>> {
     const userId = Number(req.user.id);
     await this.workspaceService.assertMember(body.workspaceId, userId);
     assertFileIdAllowed(body.type, body.fileId);
@@ -357,7 +410,7 @@ export class DocumentController {
         body.workspaceId,
       );
     }
-    return this.documentService.createDocument(
+    const created = await this.documentService.createDocument(
       {
         title: body.title,
         type: body.type ?? 'sheet',
@@ -371,6 +424,7 @@ export class DocumentController {
       },
       { actorId: userId, source: creationSource(body.fileId) },
     );
+    return withThumbnail(created);
   }
 
   // Bulk move must be declared before `documents/:id` so the literal `move`
@@ -446,14 +500,87 @@ export class DocumentController {
   async copyDocument(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
-  ): Promise<DocumentModel> {
+  ): Promise<WithThumbnail<DocumentModel>> {
     const doc = await this.documentService.document({ id });
     if (!doc) {
       throw new NotFoundException('Document not found');
     }
     const userId = Number(req.user.id);
     await this.workspaceService.assertMember(doc.workspaceId, userId);
-    return this.documentCopyService.copy(doc, userId);
+    return withThumbnail(await this.documentCopyService.copy(doc, userId));
+  }
+
+  /**
+   * Replace a document's preview (docs/design/document-thumbnails.md):
+   * multipart `sm` and `lg` image renditions plus a `hash` text field (base64
+   * ThumbHash). Gated like a rename — any workspace member may, since a
+   * preview is derived from content they can already edit. Stores both
+   * blobs, points the row at them, then deletes the ones they replaced.
+   * Never advances `updatedAt`, so it does not re-sort the list.
+   */
+  @Put('documents/:id/thumbnail')
+  @Throttle(THUMBNAIL_THROTTLE)
+  // Multer caps every file at the larger rendition's limit while parsing, so
+  // an oversized body is rejected before it is buffered; `sm`'s tighter cap
+  // is checked after.
+  @UseInterceptors(
+    FileFieldsInterceptor(
+      [
+        { name: 'sm', maxCount: 1 },
+        { name: 'lg', maxCount: 1 },
+      ],
+      { limits: { fileSize: MAX_THUMBNAIL_BYTES.lg, files: 2, fields: 1 } },
+    ),
+  )
+  async putThumbnail(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @UploadedFiles()
+    files: { sm?: ThumbnailUpload[]; lg?: ThumbnailUpload[] } | undefined,
+    @Body('hash') hash: string | undefined,
+  ): Promise<{ thumbnailVersion: string; thumbnailHash: string }> {
+    const doc = await this.documentService.document({ id });
+    if (!doc) {
+      throw new NotFoundException('Document not found');
+    }
+    await this.workspaceService.assertMember(
+      doc.workspaceId,
+      Number(req.user.id),
+    );
+    const sm = thumbnailRendition('sm', files?.sm?.[0]);
+    const lg = thumbnailRendition('lg', files?.lg?.[0]);
+    const validHash = thumbnailHash(hash);
+
+    const stored: string[] = [];
+    let result: Awaited<ReturnType<DocumentService['setThumbnail']>>;
+    try {
+      for (const rendition of [sm, lg]) {
+        const { id: blobId } = await this.fileService.upload(
+          rendition.buffer,
+          rendition.mimeType,
+          rendition.name,
+        );
+        stored.push(blobId);
+      }
+      result = await this.documentService.setThumbnail(id, {
+        smId: stored[0],
+        lgId: stored[1],
+        hash: validHash,
+      });
+    } catch (err) {
+      await this.deleteBlobIds(stored);
+      throw err;
+    }
+    if (!result) {
+      // Trashed or deleted while the renditions were uploading.
+      await this.deleteBlobIds(stored);
+      throw new NotFoundException('Document not found');
+    }
+    await this.deleteBlobIds(result.previous);
+    return {
+      thumbnailVersion: result.doc.thumbnailAt!.toISOString(),
+      thumbnailHash: validHash,
+    };
   }
 
   @Patch('documents/:id')
@@ -461,7 +588,7 @@ export class DocumentController {
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() body: UpdateDocumentDto,
-  ): Promise<DocumentModel> {
+  ): Promise<WithThumbnail<DocumentModel>> {
     const doc = await this.documentService.document({ id });
     if (!doc) {
       throw new NotFoundException('Document not found');
@@ -512,7 +639,12 @@ export class DocumentController {
       }
     }
 
-    return this.documentService.updateDocument({ where: { id }, data }, userId);
+    return withThumbnail(
+      await this.documentService.updateDocument(
+        { where: { id }, data },
+        userId,
+      ),
+    );
   }
 
   /**
@@ -530,7 +662,7 @@ export class DocumentController {
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Query('permanent') permanent?: string,
-  ): Promise<DocumentModel> {
+  ): Promise<WithThumbnail<DocumentModel>> {
     const hard = isPermanent(permanent);
     const doc = hard
       ? await this.documentService.trashedDocument({ id })
@@ -550,14 +682,14 @@ export class DocumentController {
         id,
       });
       if (!trashed) throw new NotFoundException('Document not found');
-      return trashed;
+      return withThumbnail(trashed);
     }
     if (!(await this.documentService.purgeTrashedDocument(id, userId))) {
       // Restored or purged by somebody else between the read and the write.
       throw new NotFoundException('Document not found in trash');
     }
     await this.deleteBlobs([doc]);
-    return doc;
+    return withThumbnail(doc);
   }
 
   /**
@@ -570,7 +702,7 @@ export class DocumentController {
   async restoreDocument(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
-  ): Promise<DocumentModel> {
+  ): Promise<WithThumbnail<DocumentModel>> {
     const doc = await this.documentService.documentIncludingTrashed({ id });
     if (!doc || doc.deletedAt === null) {
       throw new NotFoundException('Document not found in trash');
@@ -586,7 +718,7 @@ export class DocumentController {
       // Restored or purged by somebody else between the read and the write.
       throw new NotFoundException('Document not found in trash');
     }
-    return restored;
+    return withThumbnail(restored);
   }
 
   /**
@@ -647,17 +779,25 @@ export class DocumentController {
    * orphaned object has operational visibility.
    */
   private async deleteBlobs(
-    docs: Array<Pick<DocumentModel, 'fileId'> | null>,
+    docs: Array<Pick<
+      DocumentModel,
+      'fileId' | 'thumbnailSmId' | 'thumbnailLgId'
+    > | null>,
   ): Promise<void> {
     for (const doc of docs) {
-      if (doc?.fileId && VALID_FILE_ID_PATTERN.test(doc.fileId)) {
-        await this.fileService.delete(doc.fileId).catch((err) => {
-          console.warn(
-            `[DocumentController] Failed to delete blob ${doc.fileId}:`,
-            err instanceof Error ? err.message : err,
-          );
-        });
-      }
+      if (doc) await this.deleteBlobIds(documentBlobIds(doc));
+    }
+  }
+
+  /** Best-effort delete of stored blobs; failures are logged, not thrown. */
+  private async deleteBlobIds(ids: string[]): Promise<void> {
+    for (const id of ids) {
+      await this.fileService.delete(id).catch((err) => {
+        console.warn(
+          `[DocumentController] Failed to delete blob ${id}:`,
+          err instanceof Error ? err.message : err,
+        );
+      });
     }
   }
 }

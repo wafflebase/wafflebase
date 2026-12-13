@@ -24,7 +24,10 @@ touches ship in the same PR: **inline row thumbnails** in the documents list
 and **prev/next navigation** through the images in the same folder.
 
 Comments/sharing (a `image-<id>` Yorkie doc, mirroring PDF Phase 2) and a
-full documents-list **gallery/grid view** are explicit Non-Goals here.
+full documents-list **gallery/grid view** are explicit Non-Goals here. The
+grid view and stored thumbnails later shipped in
+[document-thumbnails.md](document-thumbnails.md), which replaced the inline
+row thumbnail described below.
 
 ### Goals
 
@@ -46,9 +49,11 @@ full documents-list **gallery/grid view** are explicit Non-Goals here.
 - **Comments / presence / sharing** for images (the `image-<id>` Yorkie doc,
   mirroring PDF Phase 2). The `image-` key prefix is *reserved* so this stays
   purely additive later, but nothing attaches it in this work.
-- **Documents-list gallery/grid view** (a list-wide layout toggle). Deferred —
-  tracked as a TODO below. This PR only adds a per-row inline thumbnail.
-- Server-side thumbnail generation (sharp) and stored thumbnail blobs.
+- **Documents-list gallery/grid view** (a list-wide layout toggle). Deferred
+  here; shipped later in [document-thumbnails.md](document-thumbnails.md).
+- Thumbnail generation and stored thumbnail blobs. Stored thumbnails later
+  shipped in [document-thumbnails.md](document-thumbnails.md) — generated in
+  the browser, not by server-side sharp.
 - Image editing / annotation / crop / rotate. Viewing only.
 - SVG, HEIC, AVIF, BMP, TIFF, RAW. Only the four safe raster formats above.
   SVG is excluded on purpose (script-execution surface).
@@ -215,6 +220,10 @@ type-dispatcher:
 
 ### Documents list — inline row thumbnails (D1)
 
+> Superseded by [document-thumbnails.md](document-thumbnails.md): `ImageThumb`
+> is gone; rows show a stored `sm` rendition from an immutable URL instead of
+> the full original in a `blob:` URL, which re-downloaded on every remount.
+
 For `type === "image"` rows only, the leading type icon is replaced by a small
 **inline thumbnail** (e.g. a fixed ~40×40 box, `object-cover`, rounded):
 
@@ -252,14 +261,14 @@ with this feature:
 
 ### TODO (follow-ups, not in this PR)
 
-- **Gallery/grid view (D2)** — a list-wide layout toggle showing large image
-  tiles, à la Google Drive's grid. Bigger UI change affecting all document
-  types; deferred.
+- ~~**Gallery/grid view (D2)**~~ — shipped in
+  [document-thumbnails.md](document-thumbnails.md) for all document types.
 - **Comments / presence / sharing** — attach the reserved `image-<id>` Yorkie
   doc and reuse the shared comments module + presence pattern, mirroring PDF
   Phase 2 slices 1–5.
-- **Server thumbnails / more formats (SVG, HEIC, AVIF)** — if list-download
-  cost or format demand warrants it.
+- ~~**Stored thumbnails**~~ — shipped (client-generated) in
+  [document-thumbnails.md](document-thumbnails.md).
+- **More formats (SVG, HEIC, AVIF)** — if format demand warrants it.
 
 ## Risks and Mitigation
 
@@ -270,7 +279,8 @@ with this feature:
 - **List thumbnail download cost** — many large images in view download full
   bytes (no server thumbnail). Mitigation: `IntersectionObserver`-gated lazy
   fetch + `revokeObjectURL`; the `private` cache amortizes repeat views.
-  Server-side thumbnails remain an available follow-up.
+  Since replaced by stored renditions
+  ([document-thumbnails.md](document-thumbnails.md)).
 - **Oversized upload mid-batch** — an image > 25 MB is rejected by the backend.
   Mitigation: the queue surfaces a per-row `error` with the reason; other items
   continue (existing multi-file-upload behavior).
@@ -301,8 +311,9 @@ with this feature:
 - **Frontend routing**: `getDocumentPath({ type: "image" })` → `/f/:id`.
 - **Viewer**: `FileDetail` mounts `ImageViewer` for an image doc and `PdfCollab`
   for a pdf doc; prev/next disabled at list ends; keyboard ←/→ navigates.
-- **List thumbnail**: `ImageThumb` fetches only after intersection; falls back
-  to the icon on error.
+- **List thumbnail**: (as shipped then) `ImageThumb` fetched only after
+  intersection and fell back to the icon on error; now `DocThumbnail`
+  ([document-thumbnails.md](document-thumbnails.md)).
 - **Manual smoke** (`pnpm dev`): drop a mixed batch (image + xlsx/pdf +
   unsupported) → images land as `image` docs, unsupported skipped; open an
   image, zoom/download, arrow-key through workspace images; list shows inline

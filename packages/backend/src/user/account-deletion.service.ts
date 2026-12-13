@@ -9,7 +9,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { announceMembershipRaw } from 'src/chat/chat-bus';
 import { PrismaService } from 'src/database/prisma.service';
-import { VALID_FILE_ID_PATTERN } from 'src/file/file.constants';
+import { lockWorkspaceBlobIds } from 'src/file/document-blobs';
 import { FileService } from 'src/file/file.service';
 import { WebhookEventService } from 'src/webhook/webhook-event.service';
 import { removeMemberInTx } from 'src/workspace/member-teardown';
@@ -203,15 +203,13 @@ export class AccountDeletionService {
 
   /**
    * Deletes the workspaces and the bots that lived in them. Returns the blob
-   * ids of their file-backed documents, removed once the transaction has
-   * committed (a rolled-back deletion must not have lost any file).
+   * ids of their documents (files and preview renditions), removed once the
+   * transaction has committed (a rolled-back deletion must not have lost
+   * any file).
    */
   private async deleteWorkspaces(tx: Tx, ids: string[]): Promise<string[]> {
     if (ids.length === 0) return [];
-    const docs = await tx.document.findMany({
-      where: { workspaceId: { in: ids }, fileId: { not: null } },
-      select: { fileId: true },
-    });
+    const fileIds = await lockWorkspaceBlobIds(tx, ids);
     const bots = await tx.user.findMany({
       where: { kind: 'bot', botWorkspaceId: { in: ids } },
       select: { id: true },
@@ -224,9 +222,7 @@ export class AccountDeletionService {
         where: { id: { in: bots.map((b) => b.id) }, kind: 'bot' },
       });
     }
-    return docs
-      .map((d) => d.fileId)
-      .filter((id): id is string => !!id && VALID_FILE_ID_PATTERN.test(id));
+    return fileIds;
   }
 
   /**

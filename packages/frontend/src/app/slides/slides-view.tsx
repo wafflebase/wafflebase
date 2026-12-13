@@ -38,6 +38,7 @@ import {
 import { setupSlidesImagePaths } from "./slides-image-input";
 import { renderDeckThumbnail } from "./slides-thumbnail";
 import { registerThumbnailSource } from "@/lib/thumbnail-capture";
+import { useThumbnailAutoCapture } from "@/hooks/use-thumbnail-auto-capture";
 import { installSlideRenderHook } from "./slide-render-hook";
 import { mapPresenceToPeerView } from "./peer-view";
 import { FIT_ZOOM, type ZoomController } from "@/app/shared/zoom/zoom-controller";
@@ -239,6 +240,8 @@ export function SlidesView({
   // no presentation covers it.
   useZoomShortcuts(zoomController, { enabled: !presenting });
   const { doc, loading, error } = useDocument<YorkieSlidesRoot, SlidesPresence>();
+  // Keep the documents-list preview current while this deck is edited.
+  useThumbnailAutoCapture(documentId, { doc, enabled: readOnly !== true });
   const readOnlyMount = readOnly === true;
   // The latest permission, for the mount-effect cleanup: render runs before
   // passive cleanup, so on a viewer downgrade the teardown of the writable

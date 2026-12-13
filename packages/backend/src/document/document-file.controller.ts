@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Controller,
   ForbiddenException,
   Get,
@@ -10,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { Throttle } from '@nestjs/throttler';
 import { OptionalJwtAuthGuard } from 'src/auth/optional-jwt-auth.guard';
 import { DocumentService } from './document.service';
 import { WorkspaceService } from '../workspace/workspace.service';
@@ -17,6 +19,12 @@ import { ShareLinkService } from '../share-link/share-link.service';
 import { FileService } from '../file/file.service';
 import { VALID_FILE_ID_PATTERN } from '../file/file.constants';
 import { fileResponseHeaders } from './file-response.util';
+import {
+  THUMBNAIL_THROTTLE,
+  isThumbnailSize,
+  thumbnailBlobId,
+  thumbnailContentType,
+} from './document-thumbnail';
 
 /**
  * The one document route that serves both workspace members (JWT) and
@@ -61,6 +69,46 @@ export class DocumentFileController {
     res.setHeader('Content-Type', headers.contentType);
     res.setHeader('Content-Disposition', headers.disposition);
     res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.end(Buffer.from(body));
+  }
+
+  /**
+   * A document's preview rendition (docs/design/document-thumbnails.md), with
+   * the same access rule as its file. The URL carries `v=<thumbnailVersion>`,
+   * which changes on every upload, so the response is cacheable forever: a
+   * remounted list row is served from the browser cache, not refetched.
+   */
+  @Get('documents/:id/thumbnail')
+  @Throttle(THUMBNAIL_THROTTLE)
+  async getDocumentThumbnail(
+    @Param('id') id: string,
+    @Query('size') size: string | undefined,
+    @Query('token') token: string | undefined,
+    @Req() req: { user?: { id: number | string } },
+    @Res() res: Response,
+  ): Promise<void> {
+    const rendition = size ?? 'sm';
+    if (!isThumbnailSize(rendition)) {
+      throw new BadRequestException('size must be "sm" or "lg"');
+    }
+    const doc = await this.documentService.document({ id });
+    if (!doc) {
+      throw new NotFoundException('Document not found');
+    }
+
+    await this.assertCanRead(doc.workspaceId, id, req.user?.id, token);
+
+    const blobId = thumbnailBlobId(doc, rendition);
+    const contentType = blobId ? thumbnailContentType(blobId) : null;
+    if (!blobId || !contentType) {
+      throw new NotFoundException('Document has no thumbnail');
+    }
+    // A blob replaced by a concurrent upload since the row was read is gone:
+    // `getObject` answers that 404 itself.
+    const { body } = await this.fileService.getObject(blobId);
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.end(Buffer.from(body));
   }

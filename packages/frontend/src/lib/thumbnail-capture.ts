@@ -98,6 +98,30 @@ export function hasThumbnailSource(documentId: string): boolean {
 export async function captureThumbnail(
   documentId: string,
 ): Promise<Blob | null> {
+  const canvas = await captureThumbnailCanvas(documentId);
+  if (!canvas) return null;
+  const blob = await encodeThumbnail(canvas);
+  if (!blob) {
+    warn(
+      "the canvas could not be encoded — most likely tainted by a " +
+        "third-party image, which sends no CORS header and so cannot be " +
+        "read back",
+    );
+  }
+  return blob;
+}
+
+/**
+ * The document's picture as its source drew it, not yet downscaled or
+ * encoded, or `null` (see {@link captureThumbnail}) — for a caller that
+ * makes its own renditions and should not decode a lossy encode back.
+ *
+ * The canvas may be the live editor canvas: read it as soon as this
+ * resolves, before awaiting anything else, and never draw into it.
+ */
+export async function captureThumbnailCanvas(
+  documentId: string,
+): Promise<HTMLCanvasElement | null> {
   const source = sources.get(documentId);
   if (!source) return null;
 
@@ -116,15 +140,7 @@ export async function captureThumbnail(
     warn("the editor had nothing to render");
     return null;
   }
-  const blob = await encodeThumbnail(canvas);
-  if (!blob) {
-    warn(
-      "the canvas could not be encoded — most likely tainted by a " +
-        "third-party image, which sends no CORS header and so cannot be " +
-        "read back",
-    );
-  }
-  return blob;
+  return canvas;
 }
 
 function warn(reason: string, err?: unknown): void {

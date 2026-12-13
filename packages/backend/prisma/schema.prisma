@@ -207,6 +207,15 @@ model Document {
   /// everything people create. Unique per workspace: the seed's idempotency
   /// key. See docs/design/onboarding.md.
   sampleKey String?
+  /// Preview renditions shown in the documents list
+  /// (docs/design/document-thumbnails.md): blob ids for the small
+  /// (≤160px) and large (≤800px) images, a ThumbHash placeholder, and when
+  /// they were last written. All four are set together; null = no preview.
+  /// Writing them never advances `updatedAt` — a preview is not an edit.
+  thumbnailSmId String?
+  thumbnailLgId String?
+  thumbnailHash String?
+  thumbnailAt   DateTime?
 
   @@index([workspaceId, folderId])
   @@index([workspaceId, deletedAt])

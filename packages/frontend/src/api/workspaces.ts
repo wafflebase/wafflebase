@@ -243,6 +243,21 @@ export async function fetchWorkspaceDocuments(
   return res.json();
 }
 
+/**
+ * The workspace's most recently modified documents across every folder, in
+ * the list's row shape — the Recents row's source.
+ */
+export async function fetchRecentWorkspaceDocuments(
+  workspaceId: string,
+  limit = 6,
+): Promise<Document[]> {
+  const res = await fetchWithAuth(
+    `${BASE}/${seg(workspaceId)}/documents/recent?limit=${limit}`,
+  );
+  await assertOk(res, "Couldn't load recent documents");
+  return res.json();
+}
+
 /** One page of a workspace title search (docs/design/document-search.md). */
 export interface DocumentSearchResult {
   /** Best match first: exact title, prefix, then substring; newest within. */

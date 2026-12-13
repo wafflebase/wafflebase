@@ -151,11 +151,15 @@ export function PdfViewer({
   fileUrl,
   renderPageOverlay,
   onActivePageChange,
+  onDocumentLoaded,
   zoomDocId,
 }: {
   fileUrl: string;
   renderPageOverlay?: (pageIndex: number) => React.ReactNode;
   onActivePageChange?: (pageIndex: number) => void;
+  /** The parsed document, once, so a caller can reuse it (the list preview)
+   *  instead of downloading the file again. */
+  onDocumentLoaded?: (pdf: PDFDocumentProxy) => void;
   /**
    * Whose zoom to remember: the document id, or a share link's token.
    * Omitted, the zoom works but is not remembered.
@@ -163,6 +167,11 @@ export function PdfViewer({
   zoomDocId?: string;
 }) {
   const pdfRef = useRef<PDFDocumentProxy | null>(null);
+  // Read through a ref so a new callback identity never reloads the file.
+  const onDocumentLoadedRef = useRef(onDocumentLoaded);
+  useEffect(() => {
+    onDocumentLoadedRef.current = onDocumentLoaded;
+  });
   const pdfjsRef = useRef<PdfjsModule | null>(null);
   // The getDocument() loading task owns teardown (destroy) — the resolved
   // document proxy does not expose it in every pdf.js version.
@@ -297,6 +306,7 @@ export function PdfViewer({
         const pdf = await loadingTask.promise;
         if (cancelled) return;
         pdfRef.current = pdf;
+        onDocumentLoadedRef.current?.(pdf);
 
         // Collect natural page dimensions so placeholders reserve correct
         // space (and the scrollbar is accurate) before any raster.

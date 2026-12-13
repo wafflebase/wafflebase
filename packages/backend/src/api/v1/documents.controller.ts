@@ -25,7 +25,8 @@ import { AuthenticatedRequest } from '../../auth/auth.types';
 import { YorkieAdminService } from '../../yorkie/yorkie-admin.service';
 import { yorkieDocKey } from '../../yorkie/yorkie-doc-key';
 import { FileService } from '../../file/file.service';
-import { VALID_FILE_ID_PATTERN } from '../../file/file.constants';
+import { documentBlobIds } from '../../file/document-blobs';
+import { withThumbnail } from '../../document/document-thumbnail';
 import {
   ApiV1CreateDocumentDto,
   ApiV1UpdateDocumentDto,
@@ -70,10 +71,13 @@ export class ApiV1DocumentsController {
       .filter((value): value is string => typeof value === 'string')
       .flatMap((value) => value.split(','))
       .some((part) => part.trim() === 'editors');
-    if (!wantsEditors || docs.length === 0) return docs;
+    // Every response carries the public preview fields, never the internal
+    // blob ids behind them (`withThumbnail`).
+    const items = docs.map(withThumbnail);
+    if (!wantsEditors || docs.length === 0) return items;
     const keys = docs.map((d) => yorkieDocKey(d.type, d.id));
     const editorsByKey = await this.yorkieAdminService.getEditors(keys);
-    return docs.map((d, i) => {
+    return items.map((d, i) => {
       const editors = editorsByKey.get(keys[i]);
       return editors ? { ...d, editors } : d;
     });
@@ -85,7 +89,7 @@ export class ApiV1DocumentsController {
     @Req() req: AuthenticatedRequest,
     @Body() body: ApiV1CreateDocumentDto,
   ) {
-    return this.documentService.createDocument(
+    const created = await this.documentService.createDocument(
       {
         title: body.title,
         type:
@@ -100,6 +104,7 @@ export class ApiV1DocumentsController {
       },
       { actorId: Number(req.user.id), source: { kind: 'blank' } },
     );
+    return withThumbnail(created);
   }
 
   @Get(':documentId')
@@ -107,10 +112,12 @@ export class ApiV1DocumentsController {
     @Param('workspaceId') workspaceId: string,
     @Param('documentId') documentId: string,
   ) {
-    return this.documentService.getDocumentOrThrow({
-      id: documentId,
-      workspaceId,
-    });
+    return withThumbnail(
+      await this.documentService.getDocumentOrThrow({
+        id: documentId,
+        workspaceId,
+      }),
+    );
   }
 
   /**
@@ -135,7 +142,9 @@ export class ApiV1DocumentsController {
       id: documentId,
       workspaceId,
     });
-    return this.documentCopyService.copy(doc, Number(req.user.id));
+    return withThumbnail(
+      await this.documentCopyService.copy(doc, Number(req.user.id)),
+    );
   }
 
   @Patch(':documentId')
@@ -187,9 +196,11 @@ export class ApiV1DocumentsController {
       }
     }
 
-    return this.documentService.updateDocument(
-      { where: { id: documentId }, data },
-      Number(req.user.id),
+    return withThumbnail(
+      await this.documentService.updateDocument(
+        { where: { id: documentId }, data },
+        Number(req.user.id),
+      ),
     );
   }
 
@@ -227,7 +238,7 @@ export class ApiV1DocumentsController {
         id: documentId,
       });
       if (!trashed) throw new NotFoundException('Document not found');
-      return trashed;
+      return withThumbnail(trashed);
     }
     if (
       !(await this.documentService.purgeTrashedDocument(
@@ -238,21 +249,22 @@ export class ApiV1DocumentsController {
       // Restored or purged by somebody else between the read and the write.
       throw new NotFoundException('Document not found in trash');
     }
-    if (doc.fileId && VALID_FILE_ID_PATTERN.test(doc.fileId)) {
-      // Same cleanup the JWT delete does. It became routine here once `POST
-      // /files` let this surface create blob documents in the first place;
-      // without it every CLI delete leaks its bytes. Best-effort — a failed
-      // cleanup must not fail the delete, but log it so an orphaned object has
-      // operational visibility. Only on a permanent delete: a trashed
-      // document can be restored, so its bytes must survive.
-      await this.fileService.delete(doc.fileId).catch((err) => {
+    // Same cleanup the JWT delete does — the file and any preview
+    // renditions. It became routine here once `POST /files` let this surface
+    // create blob documents in the first place; without it every CLI delete
+    // leaks its bytes. Best-effort — a failed cleanup must not fail the
+    // delete, but log it so an orphaned object has operational visibility.
+    // Only on a permanent delete: a trashed document can be restored, so its
+    // bytes must survive.
+    for (const blobId of documentBlobIds(doc)) {
+      await this.fileService.delete(blobId).catch((err) => {
         console.warn(
-          `[ApiV1DocumentsController] Failed to delete blob ${doc.fileId}:`,
+          `[ApiV1DocumentsController] Failed to delete blob ${blobId}:`,
           err instanceof Error ? err.message : err,
         );
       });
     }
-    return doc;
+    return withThumbnail(doc);
   }
 
   /** Restore a trashed document. 404 when it is missing or not trashed. */
@@ -275,7 +287,7 @@ export class ApiV1DocumentsController {
       Number(req.user.id),
     );
     if (!restored) throw new NotFoundException('Document not found in trash');
-    return restored;
+    return withThumbnail(restored);
   }
 
   /**

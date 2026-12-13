@@ -81,6 +81,7 @@ import {
   mountOffscreenHost,
   registerThumbnailSource,
 } from "@/lib/thumbnail-capture";
+import { useThumbnailAutoCapture } from "@/hooks/use-thumbnail-auto-capture";
 
 function isDefaultLikeStyle(style: CellStyle | undefined): boolean {
   if (!style) {
@@ -347,6 +348,8 @@ export function SheetView({
     SpreadsheetDocument,
     UserPresence
   >();
+  // Keep the documents-list preview current while this sheet is edited.
+  useThumbnailAutoCapture(documentId, { doc, enabled: !readOnly });
   // The grid container only exists once the document has loaded; the input
   // hooks attach when it does.
   const gridMounted = !loading && !error;

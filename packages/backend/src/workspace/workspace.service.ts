@@ -12,6 +12,8 @@ import {
   joinDefaultChannel,
 } from '../chat/default-channel';
 import { PrismaService } from '../database/prisma.service';
+import { lockWorkspaceBlobIds } from '../file/document-blobs';
+import { FileService } from '../file/file.service';
 import { SampleSeedService } from '../sample/sample-seed.service';
 import { NotificationService } from '../notification/notification.service';
 import { WebhookEventService } from '../webhook/webhook-event.service';
@@ -43,6 +45,7 @@ export class WorkspaceService {
     private readonly notifications: NotificationService,
     private readonly webhookEvents: WebhookEventService,
     private readonly samples: SampleSeedService,
+    private readonly files: FileService,
   ) {}
 
   async create(userId: number, data: { name: string }) {
@@ -137,7 +140,35 @@ export class WorkspaceService {
     if (workspaceCount <= 1) {
       throw new ForbiddenException('Cannot delete your last workspace');
     }
-    return this.prisma.workspace.delete({ where: { id: workspaceId } });
+    // The delete cascades the document rows but not the blobs they own —
+    // pdf/image/file originals and every document's preview renditions — so
+    // they are read, rows locked, in the same transaction as the delete (a
+    // preview uploaded in between would otherwise leak) and removed once it
+    // has committed (a rolled-back delete must not have lost any file).
+    // The cascade of a large workspace can outlast the 5 s interactive
+    // default, which would now fail a delete that used to succeed.
+    const { deleted, blobIds } = await this.prisma.$transaction(
+      async (tx) => {
+        const blobIds = await lockWorkspaceBlobIds(tx, [workspaceId]);
+        const deleted = await tx.workspace.delete({
+          where: { id: workspaceId },
+        });
+        return { deleted, blobIds };
+      },
+      { timeout: 60_000 },
+    );
+    // Best-effort: the workspace is already gone, and an orphaned blob is
+    // cheaper than failing a delete that succeeded.
+    for (const id of blobIds) {
+      await this.files.delete(id).catch((err: unknown) => {
+        this.logger.warn(
+          `Failed to delete blob ${id}: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      });
+    }
+    return deleted;
   }
 
   async removeMember(

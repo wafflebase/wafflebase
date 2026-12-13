@@ -4,6 +4,7 @@ import { Document as DocumentModel } from '@prisma/client';
 import { DocumentService } from './document.service';
 import { copyTitle, uniqueTitle } from './document-copy-title.util';
 import { FileService } from '../file/file.service';
+import { thumbnailBlobId } from './document-thumbnail';
 import { VALID_FILE_ID_PATTERN } from '../file/file.constants';
 import { YorkieService } from '../yorkie/yorkie.service';
 import { yorkieDocKeyPrefix } from '../yorkie/yorkie-doc-key';
@@ -291,6 +292,8 @@ export class DocumentCopyService {
       throw err;
     }
 
+    created = await this.copyThumbnail(source, created);
+
     // Best-effort, like the template's use counter: the document the caller
     // asked for exists, so a failed outbox insert must not fail the request.
     await this.documentService
@@ -305,6 +308,36 @@ export class DocumentCopyService {
           `document.created webhook event failed for ${created.id}: ${err}`,
         );
       });
+    return created;
+  }
+
+  /**
+   * Give the copy its own duplicate of the source's preview renditions
+   * (docs/design/document-thumbnails.md), so the new card is not blank until
+   * someone opens it. Best-effort: the copy itself already succeeded, so a
+   * failure only logs, discards what it stored, and returns `created` as is.
+   */
+  private async copyThumbnail(
+    source: DocumentModel,
+    created: DocumentModel,
+  ): Promise<DocumentModel> {
+    const smSource = thumbnailBlobId(source, 'sm');
+    const lgSource = thumbnailBlobId(source, 'lg');
+    if (!smSource || !lgSource || !source.thumbnailHash) return created;
+    const copied: string[] = [];
+    try {
+      copied.push(await this.fileService.copy(smSource));
+      copied.push(await this.fileService.copy(lgSource));
+      const result = await this.documentService.setThumbnail(created.id, {
+        smId: copied[0],
+        lgId: copied[1],
+        hash: source.thumbnailHash,
+      });
+      if (result) return result.doc;
+    } catch (err) {
+      this.logger.warn(`failed to copy thumbnail onto ${created.id}: ${err}`);
+    }
+    await Promise.all(copied.map((id) => this.discardBlob(id)));
     return created;
   }
 

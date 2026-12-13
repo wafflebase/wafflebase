@@ -37,6 +37,7 @@ import {
   registerThumbnailSource,
   withTheme,
 } from "@/lib/thumbnail-capture";
+import { useThumbnailAutoCapture } from "@/hooks/use-thumbnail-auto-capture";
 import { clearPendingImport, peekPendingImport } from "./pending-imports";
 import { insertImageFromFile, type DocsImageUpload } from "./image-insert";
 import { toast } from "sonner";
@@ -236,6 +237,8 @@ export function DocsView({
     position: { x: number; y: number; height: number };
   } | null>(null);
   const { doc, loading, error } = useDocument<YorkieDocsRoot>();
+  // Keep the documents-list preview current while this document is edited.
+  useThumbnailAutoCapture(documentId, { doc, enabled: !readOnly });
   const { resolvedTheme } = useTheme();
 
   const { data: me } = useQuery({

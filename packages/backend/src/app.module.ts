@@ -53,14 +53,16 @@ import { ShareModule } from './share/share.module';
         // Default access log → debug (silent at info). Every mutation
         // (POST/PUT/PATCH/DELETE) gets info so the audit trail covers
         // doc create, import, share, invite, api-key, datasource, etc.
-        // Two paths stay at debug because they're high-volume and not
-        // individually audit-worthy: image upload/fetch and cell-level
-        // CRUD via CLI. 5xx pages on-call, 4xx warns.
+        // Three paths stay at debug because they're high-volume and not
+        // individually audit-worthy: image upload/fetch, document preview
+        // upload/fetch, and cell-level CRUD via CLI. 5xx pages on-call, 4xx
+        // warns.
         customLogLevel: (req, res, err) => {
           if (err || res.statusCode >= 500) return 'error';
           if (res.statusCode >= 400) return 'warn';
           const isHighVolumePath =
             /\/images(?:\/|$)/.test(req.url ?? '') ||
+            /\/thumbnail(?:\?|$)/.test(req.url ?? '') ||
             /\/cells(?:\/|$)/.test(req.url ?? '');
           if (isHighVolumePath) return 'debug';
           const isMutation =

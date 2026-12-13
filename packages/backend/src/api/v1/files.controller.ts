@@ -24,6 +24,7 @@ import {
   createBlobDocument,
 } from '../../document/blob-document';
 import { fileResponseHeaders } from '../../document/file-response.util';
+import { withThumbnail } from '../../document/document-thumbnail';
 import { FileService } from '../../file/file.service';
 import { FolderService } from '../../folder/folder.service';
 import {
@@ -86,13 +87,15 @@ export class ApiV1FilesController {
     if (folderId) {
       await this.folderService.assertSameWorkspace(folderId, workspaceId);
     }
-    return createBlobDocument(this.fileService, this.documentService, {
-      file,
-      title,
-      workspaceId,
-      userId: Number(req.user.id),
-      folderId,
-    });
+    return withThumbnail(
+      await createBlobDocument(this.fileService, this.documentService, {
+        file,
+        title,
+        workspaceId,
+        userId: Number(req.user.id),
+        folderId,
+      }),
+    );
   }
 
   @Get(':documentId')

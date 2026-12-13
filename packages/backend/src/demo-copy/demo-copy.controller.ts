@@ -13,6 +13,10 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { AuthenticatedRequest } from 'src/auth/auth.types';
 import { UserThrottlerGuard } from 'src/notification/user-throttler.guard';
 import { DocumentCopyService } from 'src/document/document-copy.service';
+import {
+  type WithThumbnail,
+  withThumbnail,
+} from 'src/document/document-thumbnail';
 import { ShareLinkService } from 'src/share-link/share-link.service';
 import { WorkspaceService } from 'src/workspace/workspace.service';
 import { DemoCopyDto } from './demo-copy.dto';
@@ -45,7 +49,7 @@ export class DemoCopyController {
   async copy(
     @Req() req: AuthenticatedRequest,
     @Body() dto: DemoCopyDto,
-  ): Promise<DocumentModel> {
+  ): Promise<WithThumbnail<DocumentModel>> {
     const userId = Number(req.user.id);
     const allowed = demoCopyTokens((key) => this.config.get<string>(key));
     if (!allowed.has(dto.token)) {
@@ -64,10 +68,13 @@ export class DemoCopyController {
     const link = await this.shareLinkService.findByToken(dto.token);
 
     // Cross-workspace copy: re-hosts images and rolls itself back on failure.
-    return this.documentCopyService.copy(link.document, userId, {
-      workspaceId: member.workspaceId,
-      folderId: null,
-      title: link.document.title,
-    });
+    // The copy carries the demo's preview, so its row has blob ids to hide.
+    return withThumbnail(
+      await this.documentCopyService.copy(link.document, userId, {
+        workspaceId: member.workspaceId,
+        folderId: null,
+        title: link.document.title,
+      }),
+    );
   }
 }

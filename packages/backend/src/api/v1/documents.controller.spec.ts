@@ -258,6 +258,12 @@ describe('ApiV1DocumentsController.list editors', () => {
     { id: 'doc-2', type: 'doc', workspaceId: WS },
   ];
   const alice = { username: 'alice' };
+  // As listed: the internal thumbnail columns become the public fields.
+  const listed = docs.map((d) => ({
+    ...d,
+    thumbnailVersion: null,
+    thumbnailHash: null,
+  }));
 
   beforeEach(() => {
     documentService = { documents: jest.fn().mockResolvedValue(docs) };
@@ -283,12 +289,12 @@ describe('ApiV1DocumentsController.list editors', () => {
   // key, and API/CLI callers never render them — so a plain list must not
   // reach Yorkie at all.
   it('does not ask Yorkie for editors by default', async () => {
-    await expect(controller.list(WS)).resolves.toEqual(docs);
+    await expect(controller.list(WS)).resolves.toEqual(listed);
     expect(yorkieAdminService.getEditors).not.toHaveBeenCalled();
   });
 
   it('ignores an include list that does not name editors', async () => {
-    await expect(controller.list(WS, 'author')).resolves.toEqual(docs);
+    await expect(controller.list(WS, 'author')).resolves.toEqual(listed);
     expect(yorkieAdminService.getEditors).not.toHaveBeenCalled();
   });
 
@@ -298,24 +304,26 @@ describe('ApiV1DocumentsController.list editors', () => {
       yorkieDocKey('sheet', 'doc-1'),
       yorkieDocKey('doc', 'doc-2'),
     ]);
-    expect(rows).toEqual([{ ...docs[0], editors: [alice] }, docs[1]]);
+    expect(rows).toEqual([{ ...listed[0], editors: [alice] }, listed[1]]);
   });
 
   it('accepts editors anywhere in a comma-separated include list', async () => {
     const rows = await controller.list(WS, 'author, editors');
-    expect(rows).toEqual([{ ...docs[0], editors: [alice] }, docs[1]]);
+    expect(rows).toEqual([{ ...listed[0], editors: [alice] }, listed[1]]);
   });
 
   it('accepts editors from a repeated include param', async () => {
     const rows = await controller.list(WS, ['author', 'editors']);
-    expect(rows).toEqual([{ ...docs[0], editors: [alice] }, docs[1]]);
+    expect(rows).toEqual([{ ...listed[0], editors: [alice] }, listed[1]]);
   });
 
   // `?include[x]=editors` reaches the handler as an object; it must be
   // ignored rather than crash the list with a 500.
   it('ignores a non-string include value', async () => {
-    await expect(controller.list(WS, { x: 'editors' })).resolves.toEqual(docs);
-    await expect(controller.list(WS, [['editors']])).resolves.toEqual(docs);
+    await expect(controller.list(WS, { x: 'editors' })).resolves.toEqual(
+      listed,
+    );
+    await expect(controller.list(WS, [['editors']])).resolves.toEqual(listed);
     expect(yorkieAdminService.getEditors).not.toHaveBeenCalled();
   });
 
@@ -326,6 +334,25 @@ describe('ApiV1DocumentsController.list editors', () => {
     expect(documentService.documents).toHaveBeenCalledWith({
       where: { workspaceId: WS },
       orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
+    });
+  });
+
+  it('never exposes the internal thumbnail blob ids', async () => {
+    documentService.documents.mockResolvedValue([
+      {
+        ...docs[0],
+        thumbnailSmId: 'sm-id',
+        thumbnailLgId: 'lg-id',
+        thumbnailHash: 'aGFzaA==',
+        thumbnailAt: new Date('2026-12-13T00:00:00.000Z'),
+      },
+    ]);
+    const [row] = await controller.list(WS);
+    expect(row).not.toHaveProperty('thumbnailSmId');
+    expect(row).not.toHaveProperty('thumbnailLgId');
+    expect(row).toMatchObject({
+      thumbnailVersion: '2026-12-13T00:00:00.000Z',
+      thumbnailHash: 'aGFzaA==',
     });
   });
 

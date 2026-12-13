@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   PutObjectCommand,
@@ -183,5 +183,34 @@ describe('FileService.copy', () => {
     expect(args.CopySource).toBe(
       'wafflebase-files/wafflebase/aaaaaaaa-1111.png',
     );
+  });
+});
+
+describe('FileService.getObject', () => {
+  function sendOf(svc: FileService): jest.Mock {
+    return (svc as unknown as { s3: { send: jest.Mock } }).s3.send;
+  }
+
+  it('answers 404 for a key that no longer exists', async () => {
+    const svc = makeService();
+    sendOf(svc).mockRejectedValueOnce(
+      Object.assign(new Error('The specified key does not exist.'), {
+        name: 'NoSuchKey',
+        $metadata: { httpStatusCode: 404 },
+      }),
+    );
+    await expect(svc.getObject('gone.webp')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('lets any other storage failure through as itself', async () => {
+    const svc = makeService();
+    const outage = Object.assign(new Error('Service Unavailable'), {
+      name: 'ServiceUnavailable',
+      $metadata: { httpStatusCode: 503 },
+    });
+    sendOf(svc).mockRejectedValueOnce(outage);
+    await expect(svc.getObject('x.webp')).rejects.toBe(outage);
   });
 });

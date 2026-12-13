@@ -491,6 +491,48 @@ export class DocumentService {
   }
 
   /**
+   * Point a live document at a new pair of thumbnail renditions
+   * (docs/design/document-thumbnails.md) and stamp `thumbnailAt`. Returns the
+   * updated row and the blob ids it replaced, which the caller deletes — or
+   * `null` when the document is missing or trashed, in which case the caller
+   * discards the blobs it just stored.
+   *
+   * The row is locked while the old ids are read, so two concurrent uploads
+   * serialize: each sees the other's ids as "previous" and no rendition is
+   * orphaned. Deliberately leaves `updatedAt` alone and emits no webhook
+   * event — a preview is derived from the content, not an edit to it.
+   */
+  async setThumbnail(
+    id: string,
+    thumbnail: { smId: string; lgId: string; hash: string },
+  ): Promise<{ doc: Document; previous: string[] } | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<
+        { thumbnailSmId: string | null; thumbnailLgId: string | null }[]
+      >`
+        SELECT "thumbnailSmId", "thumbnailLgId"
+        FROM "Document"
+        WHERE id = ${id} AND "deletedAt" IS NULL
+        FOR UPDATE`;
+      if (rows.length === 0) return null;
+      const doc = await tx.document.update({
+        where: { id },
+        data: {
+          thumbnailSmId: thumbnail.smId,
+          thumbnailLgId: thumbnail.lgId,
+          thumbnailHash: thumbnail.hash,
+          thumbnailAt: new Date(),
+        },
+      });
+      const previous = [rows[0].thumbnailSmId, rows[0].thumbnailLgId].filter(
+        (prev): prev is string =>
+          !!prev && prev !== thumbnail.smId && prev !== thumbnail.lgId,
+      );
+      return { doc, previous };
+    });
+  }
+
+  /**
    * Advance a document's `updatedAt` to `at`, but only if it moves the time
    * forward. Used by the Yorkie `DocumentRootChanged` event webhook, whose
    * delivery is at-least-once, unordered, and retried — so this must be

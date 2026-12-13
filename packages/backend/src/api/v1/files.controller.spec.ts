@@ -73,6 +73,27 @@ describe('ApiV1FilesController.upload', () => {
     ).resolves.toMatchObject({ type: 'file' });
   });
 
+  it('answers with the public preview fields, not the blob columns', async () => {
+    uploadReturns(`${UUID}.png`);
+    documentService.createDocument.mockImplementation(
+      (data: Record<string, unknown>) => ({
+        id: 'doc-1',
+        ...data,
+        thumbnailSmId: null,
+        thumbnailLgId: null,
+        thumbnailHash: null,
+        thumbnailAt: null,
+      }),
+    );
+    const result = await controller.upload(WS, multer('shot.png'), {}, req());
+    expect(result).toMatchObject({
+      thumbnailVersion: null,
+      thumbnailHash: null,
+    });
+    expect(result).not.toHaveProperty('thumbnailSmId');
+    expect(result).not.toHaveProperty('thumbnailAt');
+  });
+
   it('does not scope-check a JWT caller, whose access the guard settled', async () => {
     uploadReturns(`${UUID}.zip`);
     await expect(

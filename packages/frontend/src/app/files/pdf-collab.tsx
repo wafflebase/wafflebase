@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { useDocument } from '@yorkie-js/react';
 import { IconMessage, IconMessagePlus } from '@tabler/icons-react';
 
@@ -323,7 +324,12 @@ export function PdfHeaderActions() {
  * thread detail, and the new-thread composer. Must render inside
  * `PdfCollabProvider`.
  */
-export function PdfCollabBody() {
+export function PdfCollabBody({
+  onDocumentLoaded,
+}: {
+  /** See `PdfViewer`. */
+  onDocumentLoaded?: (pdf: PDFDocumentProxy) => void;
+} = {}) {
   const {
     readOnly,
     fileUrl,
@@ -365,6 +371,7 @@ export function PdfCollabBody() {
           fileUrl={fileUrl}
           zoomDocId={zoomDocId}
           onActivePageChange={onActivePageChange}
+          onDocumentLoaded={onDocumentLoaded}
           renderPageOverlay={(pageIndex) => (
             <>
               <PdfCommentLayer

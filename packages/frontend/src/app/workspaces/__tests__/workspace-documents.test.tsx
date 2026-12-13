@@ -8,7 +8,10 @@ vi.mock("@/api/workspaces", () => ({
     Promise.resolve([
       { id: "ws-1", name: "Acme", slug: "acme", createdAt: "2026-01-01" },
     ]),
-  fetchWorkspaceDocuments: () => Promise.resolve([]),
+  // A real round trip's gap, so `isFetching` is observably true mid-poll
+  // rather than flipping back inside one notify batch.
+  fetchWorkspaceDocuments: () =>
+    new Promise((resolve) => setTimeout(() => resolve([]), 20)),
 }));
 vi.mock("@/api/folders", () => ({
   fetchFolders: () => Promise.resolve([]),
@@ -20,20 +23,26 @@ type ListProps = {
   onPageIndexChange?: (pageIndex: number) => void;
   onNavigateFolder?: (id: string | null) => void;
 };
-const list = vi.hoisted(() => ({ props: null as ListProps | null }));
+const list = vi.hoisted(() => ({
+  props: null as ListProps | null,
+  renders: 0,
+}));
 vi.mock("@/app/documents/document-list", () => ({
   DocumentList: (props: ListProps) => {
     list.props = props;
+    list.renders += 1;
     return <div data-testid="document-list" />;
   },
 }));
 
 import WorkspaceDocuments from "@/app/workspaces/workspace-documents";
 
-function renderAt(url: string) {
-  const client = new QueryClient({
+function renderAt(
+  url: string,
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
-  });
+  }),
+) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[url]}>
@@ -80,5 +89,26 @@ describe("WorkspaceDocuments list page", () => {
     list.props = null;
     act(() => onNavigateFolder!("f2"));
     await waitFor(() => expect(list.props?.pageIndex).toBe(0));
+  });
+});
+
+describe("WorkspaceDocuments presence poll", () => {
+  it("does not re-render the list when a poll returns the same documents", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    renderAt("/w/acme/documents", client);
+    await waitFor(() => expect(list.props).not.toBeNull());
+    // Let the first fetches (workspaces, folders, documents) settle.
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    const before = list.renders;
+
+    // What the 5 s interval does: refetch, receive an equal array.
+    await act(() =>
+      client.refetchQueries({ queryKey: ["workspaces", "acme", "documents"] }),
+    );
+
+    // `isFetching` flipped twice; nothing the page reads changed.
+    expect(list.renders).toBe(before);
   });
 });

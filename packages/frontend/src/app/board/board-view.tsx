@@ -110,6 +110,7 @@ import {
   frameContent,
   registerThumbnailSource,
 } from "@/lib/thumbnail-capture";
+import { useThumbnailAutoCapture } from "@/hooks/use-thumbnail-auto-capture";
 import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
 import { attachWheelZoom } from "@/app/shared/zoom/use-wheel-zoom";
 import { ZoomToast } from "@/app/shared/zoom/zoom-toast";
@@ -346,6 +347,8 @@ export function BoardView({
   // Board sections (Shift+S); lifted for the toolbar like `editor`.
   const [sections, setSections] = useState<BoardSections | null>(null);
   const { doc, loading, error } = useDocument<YorkieBoardRoot, BoardPresence>();
+  // Keep the documents-list preview current while this board is edited.
+  useThumbnailAutoCapture(documentId, { doc, enabled: readOnly !== true });
   // The section tool and the ritual tools (stamp / comment) come from two
   // features that each disarm the hand and insert modes; this makes them
   // disarm each other too, so exactly one board tool is ever live.

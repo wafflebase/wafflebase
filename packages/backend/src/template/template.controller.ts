@@ -34,6 +34,10 @@ import {
   UseTemplateDto,
 } from './template.dto';
 import { TemplateReviewerGuard } from './template-reviewer.guard';
+import {
+  type WithThumbnail,
+  withThumbnail,
+} from 'src/document/document-thumbnail';
 
 /**
  * The template gallery (docs/design/template-gallery.md).
@@ -221,7 +225,10 @@ export class TemplateController {
     @Param('id') id: string,
     @Req() req: AuthenticatedRequest,
     @Body() body: UseTemplateDto,
-  ): Promise<DocumentModel> {
-    return this.templateService.use(id, Number(req.user.id), body);
+  ): Promise<WithThumbnail<DocumentModel>> {
+    // A use is a document copy, which carries the source's preview.
+    return withThumbnail(
+      await this.templateService.use(id, Number(req.user.id), body),
+    );
   }
 }

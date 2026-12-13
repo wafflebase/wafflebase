@@ -620,7 +620,19 @@ All document endpoints require JWT authentication.
 | `DELETE` | `/documents/:id` | Move to the trash (manager: workspace owner or author); `?permanent=true` deletes a trashed document for good, blob included (`404` while it is live) |
 | `POST` | `/documents/delete` | Bulk trash (`{ ids }`), or bulk permanent delete of trashed ids (`{ ids, permanent: true }`); manager of every id |
 | `POST` | `/documents/:id/restore` | Restore a trashed document (manager); `404` if it is not in the trash |
+| `GET` | `/workspaces/:wid/documents/recent` | The workspace's most recently modified live documents across every folder, list row shape (member); `?limit=` 1–24, default 6. Feeds the list's Recents row |
 | `GET` | `/workspaces/:wid/trash` | Trashed documents of a workspace, most recent first (member); rows carry `canManage` + `deletedAt` |
+| `PUT` | `/documents/:id/thumbnail` | Replace the document's preview (any member): multipart `sm` (≤64 KB) and `lg` (≤512 KB) image files (`image/webp`/`png`/`jpeg`, bytes must match) and a `hash` text field (base64 ThumbHash, ≤64 chars). Deletes the replaced blobs; never advances `updatedAt`. Returns `{ thumbnailVersion, thumbnailHash }` |
+| `GET` | `/documents/:id/thumbnail` | `?size=sm\|lg&v=<thumbnailVersion>`; same access as `/documents/:id/file` (member JWT or `?token=` share link). `Cache-Control: private, max-age=31536000, immutable`; `404` when there is none |
+
+**Previews.** Every document the API returns (lists, search results, single
+documents, and the create/copy/update/trash/restore responses, `/api/v1`
+included) carries `thumbnailVersion` (ISO time of the last preview
+upload, used as the cache-busting `v`; `null` = no preview) and
+`thumbnailHash` (base64 ThumbHash placeholder). Clients render and upload the
+renditions; a copy duplicates them, and a permanent delete or a workspace
+delete removes them. The internal blob ids are never returned.
+Design: [`docs/design/document-thumbnails.md`](../../docs/design/document-thumbnails.md).
 
 **Trash.** Deleting a document moves it to the trash (`Document.deletedAt`)
 rather than destroying it, and a trashed document is invisible everywhere a live

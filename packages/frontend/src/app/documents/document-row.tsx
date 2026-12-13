@@ -1,0 +1,171 @@
+import type { MouseEvent } from "react";
+import {
+  Copy,
+  Download,
+  Eye,
+  FolderOutput,
+  MoreHorizontal,
+  Pencil,
+  Trash2,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import type { Document, Folder } from "@/types/documents";
+import type { RowActions } from "./document-row-model";
+import { getDocumentPath, isBlobBacked } from "./document-list-utils";
+import { OpenInNewWindowItem } from "./open-in-new-window-item";
+
+const stop = (e: MouseEvent<HTMLElement>) => e.stopPropagation();
+
+/** The "…" menu of a folder row or card. */
+export function FolderRowMenu({
+  folder,
+  actions,
+}: {
+  folder: Folder;
+  actions: RowActions;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-8"
+          aria-label={`Actions for ${folder.name}`}
+        >
+          <MoreHorizontal />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem
+          onClick={(e: MouseEvent<HTMLElement>) => {
+            stop(e);
+            actions.renameFolder(folder);
+          }}
+        >
+          <Pencil className="mr-2 h-4 w-4" />
+          Rename
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={(e: MouseEvent<HTMLElement>) => {
+            stop(e);
+            actions.moveFolder(folder);
+          }}
+        >
+          <FolderOutput className="mr-2 h-4 w-4" />
+          Move to…
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          className="text-destructive focus:text-destructive"
+          onClick={(e: MouseEvent<HTMLElement>) => {
+            stop(e);
+            actions.deleteFolder(folder);
+          }}
+        >
+          <Trash2 className="mr-2 h-4 w-4" />
+          Delete
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** The "…" menu of a document row or card. */
+export function DocRowMenu({
+  doc,
+  actions,
+}: {
+  doc: Document;
+  actions: RowActions;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        {/* `icon`, not a bare `h-8 w-8`: the icon size is what takes
+            the 44px width floor on a coarse pointer. */}
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-8"
+          aria-label={`Actions for ${doc.title}`}
+        >
+          <MoreHorizontal />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem
+          onClick={(e: MouseEvent<HTMLElement>) => {
+            stop(e);
+            actions.quickLook(doc);
+          }}
+        >
+          <Eye className="mr-2 h-4 w-4" />
+          Quick look
+        </DropdownMenuItem>
+        <OpenInNewWindowItem path={getDocumentPath(doc)} />
+        {isBlobBacked(doc.type) && (
+          <DropdownMenuItem
+            onClick={(e: MouseEvent<HTMLElement>) => {
+              stop(e);
+              actions.download(doc);
+            }}
+          >
+            <Download className="mr-2 h-4 w-4" />
+            Download
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem
+          onClick={(e: MouseEvent<HTMLElement>) => {
+            stop(e);
+            actions.renameDoc(doc);
+          }}
+        >
+          <Pencil className="mr-2 h-4 w-4" />
+          Rename
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          // Same pending guard as the bulk button: copying is not
+          // idempotent, so a second click while the first is in flight
+          // would create a second copy.
+          disabled={actions.copyPending}
+          onClick={(e: MouseEvent<HTMLElement>) => {
+            stop(e);
+            actions.copyDoc(doc);
+          }}
+        >
+          <Copy className="mr-2 h-4 w-4" />
+          Make a copy
+        </DropdownMenuItem>
+        {doc.canManage && (
+          <DropdownMenuItem
+            onClick={(e: MouseEvent<HTMLElement>) => {
+              stop(e);
+              actions.moveDoc(doc);
+            }}
+          >
+            <FolderOutput className="mr-2 h-4 w-4" />
+            Move to…
+          </DropdownMenuItem>
+        )}
+        {doc.canManage && (
+          <DropdownMenuItem
+            className="text-destructive focus:text-destructive"
+            onClick={(e: MouseEvent<HTMLElement>) => {
+              stop(e);
+              actions.trashDoc(doc);
+            }}
+          >
+            <Trash2 className="mr-2 h-4 w-4" />
+            Move to Trash
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

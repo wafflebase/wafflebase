@@ -275,6 +275,13 @@ export interface UploadDeps {
   applyContent: typeof applyImportedContentDefault;
   deleteDoc: typeof discardDocument;
   sleep: (ms: number) => Promise<void>;
+  /** Fire-and-forget: make an image/PDF document's preview from the local
+   *  file, so the list never downloads the original back to draw it. */
+  publishThumbnail: (
+    documentId: string,
+    file: File,
+    kind: "image" | "pdf",
+  ) => void;
 }
 
 // The importers and the content writer reach every editor engine, and the
@@ -298,6 +305,11 @@ const defaultDeps: UploadDeps = {
     (await import("./apply-imported-content")).applyImportedContent(...args),
   deleteDoc: discardDocument,
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  publishThumbnail: (documentId, file, kind) => {
+    void import("@/lib/document-thumbnail")
+      .then((m) => m.thumbnailFromLocalFile(documentId, file, kind))
+      .catch(() => undefined);
+  },
 };
 
 let activeDeps: UploadDeps = defaultDeps;
@@ -500,6 +512,15 @@ async function runItem(item: UploadItem): Promise<void> {
             fileSize: size,
             mimeType,
           });
+          // Started before `finish` refreshes the list. The new row arrives
+          // with no thumbnail yet, and its backfill must join this attempt
+          // rather than download the original: the list reaches the same
+          // module through a later `import()` (after a refetch, a render and
+          // an intersection), whose continuation runs after this one's, so
+          // the attempt is always registered first.
+          if (item.kind !== "file") {
+            d.publishThumbnail(created.id, file, item.kind);
+          }
           finish(item.id, created);
         }
         break;
