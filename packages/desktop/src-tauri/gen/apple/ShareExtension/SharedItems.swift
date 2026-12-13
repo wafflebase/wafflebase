@@ -3,6 +3,7 @@
 
 import Foundation
 import ImageIO
+import UIKit
 import UniformTypeIdentifiers
 
 struct SharedFile {
@@ -61,7 +62,20 @@ enum SharedItems {
             return .file(try await copy(provider, type: type))
         }
         if let type = types.first(where: { $0.conforms(to: .image) }) {
-            return .file(try await jpeg(provider, type: type))
+            if let file = try await jpeg(provider, type: type) { return .file(file) }
+            // A UIImage the host registered as an image type (often bare
+            // public.image), rather than a file: what the system writes out
+            // for it is an NSKeyedArchiver plist ImageIO cannot read, and
+            // canLoadObject says no. The item itself is the UIImage.
+            if let image = try? await item(UIImage.self, type: type, from: provider) {
+                return .file(try jpeg(image, suggestedName: provider.suggestedName))
+            }
+            return .file(try await copy(provider, type: type))
+        }
+        // The same object under a type that is not an image one
+        // (com.apple.uikit.image).
+        if provider.canLoadObject(ofClass: UIImage.self) {
+            return .file(try await jpeg(object: provider))
         }
         if let type = types.first(where: { $0.conforms(to: .audiovisualContent) }) {
             return .file(try await copy(provider, type: type))
@@ -119,9 +133,9 @@ enum SharedItems {
         }
     }
 
-    /// The provider's image for `type` as a JPEG. If ImageIO cannot read it,
-    /// the file is copied as is instead.
-    private static func jpeg(_ provider: NSItemProvider, type: UTType) async throws -> SharedFile {
+    /// The provider's image for `type` as a JPEG, or nil if ImageIO cannot
+    /// read what the provider hands over.
+    private static func jpeg(_ provider: NSItemProvider, type: UTType) async throws -> SharedFile? {
         try await withCheckedThrowingContinuation { continuation in
             _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
                 guard let url else {
@@ -130,7 +144,6 @@ enum SharedItems {
                 }
                 continuation.resume(with: Result {
                     try jpeg(url, suggestedName: provider.suggestedName)
-                        ?? copy(url, suggestedName: provider.suggestedName, type: type)
                 })
             }
         }
@@ -178,14 +191,10 @@ enum SharedItems {
             properties[kCGImagePropertyGPSDictionary] = gps
         }
 
-        let name = suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        var base = ((name.isEmpty ? source.lastPathComponent : name) as NSString)
-            .deletingPathExtension
-            .replacingOccurrences(of: "/", with: "-")
-        if base.isEmpty { base = "image" }
-
         let directory = try newDirectory()
-        let destination = directory.appendingPathComponent("\(base).jpg")
+        let destination = directory.appendingPathComponent(
+            jpegName(suggestedName, fallback: source.lastPathComponent)
+        )
         guard let output = CGImageDestinationCreateWithURL(
             destination as CFURL, UTType.jpeg.identifier as CFString, 1, nil
         ) else {
@@ -198,6 +207,74 @@ enum SharedItems {
             return nil
         }
         return SharedFile(url: destination, filename: destination.lastPathComponent, mimeType: "image/jpeg")
+    }
+
+    /// The provider's UIImage as a JPEG.
+    private static func jpeg(object provider: NSItemProvider) async throws -> SharedFile {
+        let image: UIImage = try await withCheckedThrowingContinuation { continuation in
+            _ = provider.loadObject(ofClass: UIImage.self) { object, error in
+                if let image = object as? UIImage {
+                    continuation.resume(returning: image)
+                } else {
+                    continuation.resume(throwing: error ?? CocoaError(.fileReadUnknown))
+                }
+            }
+        }
+        return try jpeg(image, suggestedName: provider.suggestedName)
+    }
+
+    /// The item the host registered for `type`, if it is a `T`.
+    private static func item<T>(_: T.Type, type: UTType, from provider: NSItemProvider) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: type.identifier) { item, error in
+                if let value = item as? T {
+                    continuation.resume(returning: value)
+                } else {
+                    continuation.resume(throwing: error ?? CocoaError(.fileReadUnknown))
+                }
+            }
+        }
+    }
+
+    /// `image` as a JPEG, at most `maxPixelSize` on its long edge. The host
+    /// already holds it decoded, so only the copy that is drawn smaller adds
+    /// to the extension's memory.
+    private static func jpeg(_ image: UIImage, suggestedName: String?) throws -> SharedFile {
+        guard let data = capped(image).jpegData(compressionQuality: 0.9) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let directory = try newDirectory()
+        let destination = directory.appendingPathComponent(
+            jpegName(suggestedName, fallback: "")
+        )
+        try data.write(to: destination)
+        return SharedFile(url: destination, filename: destination.lastPathComponent, mimeType: "image/jpeg")
+    }
+
+    /// `image` drawn at most `maxPixelSize` pixels on its long edge.
+    private static func capped(_ image: UIImage) -> UIImage {
+        let width = image.size.width * image.scale
+        let height = image.size.height * image.scale
+        let longEdge = max(width, height)
+        guard longEdge > CGFloat(maxPixelSize) else { return image }
+        let factor = CGFloat(maxPixelSize) / longEdge
+        let size = CGSize(width: (width * factor).rounded(), height: (height * factor).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+    }
+
+    /// `<name>.jpg` from the host's suggested name, else `fallback`, else
+    /// `image`, without the original extension.
+    private static func jpegName(_ suggestedName: String?, fallback: String) -> String {
+        let name = suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var base = ((name.isEmpty ? fallback : name) as NSString)
+            .deletingPathExtension
+            .replacingOccurrences(of: "/", with: "-")
+        if base.isEmpty { base = "image" }
+        return "\(base).jpg"
     }
 
     /// Copies `source` into a directory of its own, so two files with the
