@@ -31,6 +31,7 @@ describe('mayBroadcast', () => {
     ],
     ['a bot', { authorKind: 'bot' }, false],
     ['a post through an API key', { apiKeyId: 'k1' }, false],
+    ['a post through an OAuth token', { viaToken: true }, false],
     ['an edit that introduces it', { mode: 'edit' }, false],
     [
       'an edit that keeps it',

@@ -97,6 +97,7 @@ describe('ApiV1ChatController', () => {
     expect(messages.post).toHaveBeenCalledWith(ME, 'c-1', {
       body: 'hello **team**',
       apiKeyId: 'key-1',
+      viaToken: true,
     });
     expect(res).toEqual({
       id: 'm-1',
@@ -114,6 +115,25 @@ describe('ApiV1ChatController', () => {
     expect(messages.post).toHaveBeenCalledWith(ME, 'c-1', {
       body: 'hi',
       apiKeyId: undefined,
+      viaToken: false,
+    });
+  });
+
+  it('marks an OAuth-token post as token-borne so it cannot broadcast', async () => {
+    const { controller, messages } = harness();
+    const oauthReq = {
+      user: {
+        id: ME,
+        isApiKey: true,
+        oauthGrantId: 'g-1',
+        scopes: ['read', 'write'],
+      },
+    } as never;
+    await controller.post(WS, 'c-1', oauthReq, { text: '@channel hi' });
+    expect(messages.post).toHaveBeenCalledWith(ME, 'c-1', {
+      body: '@channel hi',
+      apiKeyId: undefined,
+      viaToken: true,
     });
   });
 

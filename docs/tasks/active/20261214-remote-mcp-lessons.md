@@ -12,3 +12,14 @@
 - Parallel workstreams that call each other's routes drift on payload
   names even with a written contract; check the caller against the real DTOs
   at integration and pin the shapes with a contract test.
+
+## Self-review log
+
+- Round 1 (correctness/test-adequacy weight): 9 blocking. Fixed: OAuth chat
+  posts could `@channel` (added `viaToken` to `mayBroadcast`); CIMD fetch
+  success/size/timeout/rebinding tests; prune filter tests; a DI wiring test
+  that fails when `OAuthModule` loses `@Global`; per-route CORS so `/mcp` and
+  the OAuth bearer endpoints answer any origin without credentials and expose
+  `WWW-Authenticate`. Disputed with evidence: zod lockfile (root override,
+  frozen install passes) and the loopback throttle bucket (XFF + trust
+  proxy).

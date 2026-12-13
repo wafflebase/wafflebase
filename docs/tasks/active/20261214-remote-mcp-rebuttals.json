@@ -1,0 +1,26 @@
+[
+  {
+    "findingKey": "blast-radius::pnpm-lock.yaml::lockfile-specifier-for-zod-does-not",
+    "lens": "blast-radius",
+    "file": "pnpm-lock.yaml",
+    "summary": "Lockfile specifier for `zod` does not match the declared range, so `pnpm install --frozen-lockfile` fails for the whole monorepo",
+    "claim": "The specifier is rewritten by the root pnpm override, and a frozen install succeeds.",
+    "evidence": [
+      "pnpm-lock.yaml:62 — root overrides contain `zod@>=4.0.0 <4.6.6: 4.6.6`, so pnpm records the overridden specifier 4.6.6 for packages/backend's declared `^4.2.0` (pnpm-lock.yaml:213-215).",
+      "`pnpm install --frozen-lockfile` on this branch head prints `Done in 2.3s` with no ERR_PNPM_OUTDATED_LOCKFILE.",
+      "The same override pattern already applies to other packages listed at pnpm-lock.yaml:60-63 (@vitest/mocker, katex, postcss-selector-parser)."
+    ]
+  },
+  {
+    "findingKey": "blast-radius::packages/backend/src/app.module.ts::all-mcp-tool-traffic-collapses-onto",
+    "lens": "blast-radius",
+    "file": "packages/backend/src/app.module.ts",
+    "summary": "All MCP tool traffic collapses onto one 127.0.0.1 throttle bucket, so MCP users rate-limit each other",
+    "claim": "Loopback calls carry the MCP caller's IP in X-Forwarded-For, so they land in that caller's bucket whenever the backend trusts its proxy — the same condition every other per-IP limit already depends on.",
+    "evidence": [
+      "packages/backend/src/mcp/v1-client.ts:95 sets `X-Forwarded-For` to the /mcp request's resolved client IP (asserted in packages/backend/src/mcp/tools.spec.ts:418).",
+      "packages/backend/src/main.ts:47-49 enables Express `trust proxy` from BACKEND_TRUST_PROXY; with it set (the documented production setting behind the edge) `req.ip` of the loopback request resolves to that forwarded client IP, not 127.0.0.1.",
+      "With BACKEND_TRUST_PROXY unset, every request — MCP or not — already keys on the proxy's address, so MCP adds no new collapse; docs/design/remote-mcp.md Risks section records this."
+    ]
+  }
+]

@@ -92,6 +92,9 @@ export class ApiV1ChatController {
     const message = await this.messages.post(userId, channelId, {
       body: body.text,
       apiKeyId: req.user.isApiKey ? req.user.apiKeyId : undefined,
+      // An OAuth token has no apiKeyId; it is still not the person's
+      // session, so it must not broadcast (`mayBroadcast`).
+      viaToken: req.user.isApiKey === true,
     });
     return {
       id: message.id,

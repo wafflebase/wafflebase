@@ -75,6 +75,8 @@ interface BroadcastOrigin {
   threadRootId: string | null;
   alsoInChannel: boolean;
   apiKeyId: string | null;
+  /** Posted with an API key or OAuth token, not a session. */
+  viaToken?: boolean;
   /** Edit only: the body as stored before this edit. */
   stored?: string;
 }
@@ -242,6 +244,7 @@ export class ChatMessageService {
       clientId?: string;
       agentTaskId?: string;
       apiKeyId?: string;
+      viaToken?: boolean;
     },
   ): Promise<ChatMessageDto> {
     checkBody(data.body);
@@ -263,6 +266,7 @@ export class ChatMessageService {
       threadRootId,
       alsoInChannel: threadRootId !== null && data.alsoInChannel === true,
       apiKeyId: data.apiKeyId ?? null,
+      viaToken: data.viaToken === true || data.apiKeyId !== undefined,
     });
     const broadcasts = broadcastsIn(body);
 
@@ -1026,6 +1030,7 @@ export class ChatMessageService {
       alsoInChannel: origin.alsoInChannel,
       authorKind: (author?.kind ?? 'bot') as UserKind,
       apiKeyId: origin.apiKeyId,
+      viaToken: origin.viaToken === true,
       mode: origin.mode,
       stored: broadcastsIn(origin.stored ?? ''),
       personMembers,
