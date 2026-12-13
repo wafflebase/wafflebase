@@ -38,15 +38,14 @@ export const LG_MAX_BYTES = 512 * 1024;
 
 /** Originals past this are not downloaded just to make a preview. */
 export const BACKFILL_MAX_BYTES = 25 * 1024 * 1024;
-/** Backfills downloading and rendering at once, across the whole app. */
-export const BACKFILL_CONCURRENCY = 2;
 /**
- * Backfills allowed to wait for a slot. A manager scrolling a folder of
- * hundreds of legacy files would otherwise queue a download for every one;
- * past this a request is turned away unremembered, and asked again when its
- * row next scrolls into view.
+ * Backfills downloading and rendering at once, across the whole app. The
+ * queue behind them needs no cap of its own: a request waits only while its
+ * tile is on screen (leaving aborts it), so it is bounded by the viewport —
+ * and a cap would leave the visible tiles it turned away as icons until they
+ * were scrolled off and back.
  */
-export const BACKFILL_MAX_QUEUED = 8;
+export const BACKFILL_CONCURRENCY = 2;
 
 /** WebP qualities tried in turn until a rendition fits its byte limit. */
 const WEBP_QUALITIES = [0.82, 0.65, 0.45];
@@ -300,9 +299,21 @@ export async function publishThumbnail(
   source: ThumbnailInput,
 ): Promise<ThumbnailState | null> {
   if (refused.has(documentId)) return null;
+  const renditions = await makeRenditions(source);
+  return renditions ? publishRenditions(documentId, renditions) : null;
+}
+
+/**
+ * {@link publishThumbnail} for renditions already made — the editors' auto
+ * capture makes them first so it can skip an unchanged picture by its `sm`
+ * bytes. Same contract: the new state or `null`, never throws.
+ */
+export async function publishRenditions(
+  documentId: string,
+  renditions: Renditions,
+): Promise<ThumbnailState | null> {
+  if (refused.has(documentId)) return null;
   try {
-    const renditions = await makeRenditions(source);
-    if (!renditions) return null;
     const state = await deps.upload(documentId, renditions);
     if (boundClient) applyToCache(boundClient, documentId, state);
     return state;
@@ -382,7 +393,21 @@ function patchDocuments(
 
 /** What each document's backfill came to this session, success or not. */
 const settled = new Map<string, ThumbnailState | null>();
-const inflight = new Map<string, Promise<ThumbnailState | null>>();
+
+/**
+ * An attempt in progress, shared by every caller asking about its document.
+ * It owns its cancellation: `interest` counts the callers whose signal has
+ * not aborted, and only when the last of them goes is it cancelled — one
+ * tile scrolling away must not cancel the download another tile, still on
+ * screen, joined. A caller with no signal (an upload, a viewer) never loses
+ * interest, so nothing cancels an attempt it is part of.
+ */
+type Attempt = {
+  promise: Promise<ThumbnailState | null>;
+  controller: AbortController;
+  interest: number;
+};
+const inflight = new Map<string, Attempt>();
 let running = 0;
 const waiting: Array<() => void> = [];
 
@@ -398,32 +423,67 @@ function abortError(): DOMException {
  * Run `task` for `documentId` at most once per session: concurrent callers
  * share the attempt, later ones get its outcome. Remembering failures is the
  * point — a list re-rendering every poll must not retry a broken file forever.
- * An aborted attempt (its row left the screen) is the exception: it is not an
- * outcome, so it is forgotten and the next caller starts afresh.
+ * An aborted attempt (every interested row left the screen) is the
+ * exception: it is not an outcome, so it is forgotten and the next caller
+ * starts afresh.
  */
 function once(
   documentId: string,
-  task: () => Promise<ThumbnailState | null>,
+  task: (signal: AbortSignal) => Promise<ThumbnailState | null>,
+  signal?: AbortSignal,
 ): Promise<ThumbnailState | null> {
   if (settled.has(documentId)) {
     return Promise.resolve(settled.get(documentId) ?? null);
   }
-  const pending = inflight.get(documentId);
-  if (pending) return pending;
-  const attempt = task()
-    .then(
-      (result) => {
-        settled.set(documentId, result);
-        return result;
-      },
-      (err: unknown) => {
-        if (!isAbort(err)) settled.set(documentId, null);
-        return null;
-      },
-    )
-    .finally(() => inflight.delete(documentId));
-  inflight.set(documentId, attempt);
-  return attempt;
+  let attempt = inflight.get(documentId);
+  if (!attempt) {
+    const controller = new AbortController();
+    const forget = () => {
+      if (inflight.get(documentId) === current) inflight.delete(documentId);
+    };
+    const current: Attempt = {
+      controller,
+      interest: 0,
+      promise: task(controller.signal).then(
+        (result) => {
+          settled.set(documentId, result);
+          forget();
+          return result;
+        },
+        (err: unknown) => {
+          if (!isAbort(err)) settled.set(documentId, null);
+          forget();
+          return null;
+        },
+      ),
+    };
+    inflight.set(documentId, current);
+    attempt = current;
+  }
+  join(documentId, attempt, signal);
+  return attempt.promise;
+}
+
+/** Count `signal` as interest in `attempt`, cancelling it when all is gone. */
+function join(documentId: string, attempt: Attempt, signal?: AbortSignal) {
+  if (!signal) {
+    attempt.interest = Infinity;
+    return;
+  }
+  attempt.interest += 1;
+  signal.addEventListener(
+    "abort",
+    () => {
+      attempt.interest -= 1;
+      if (attempt.interest > 0) return;
+      // Off the map now, not when the rejection lands, so a tile coming
+      // back into view meanwhile starts afresh instead of joining the
+      // attempt being cancelled.
+      if (inflight.get(documentId) === attempt) inflight.delete(documentId);
+      attempt.controller.abort();
+    },
+    { once: true },
+  );
 }
 
 /**
@@ -464,9 +524,10 @@ async function withSlot<T>(
  * downloaded, decoded (a PDF's first page), published. Resolves to the new
  * state or `null` (not a blob type, already has one, too large, failed).
  *
- * `signal` is the caller's interest: aborting it (the row scrolled away or
- * unmounted) takes a queued attempt off the queue and cancels a download in
- * progress, and the document is asked about afresh next time.
+ * `signal` is the caller's interest. Once every caller sharing the attempt
+ * has aborted (their rows scrolled away or unmounted), a queued attempt
+ * leaves the queue and a download in progress is cancelled, and the document
+ * is asked about afresh next time.
  */
 export function backfillBlobThumbnail(
   doc: Document,
@@ -477,15 +538,14 @@ export function backfillBlobThumbnail(
   if ((doc.fileSize ?? 0) > BACKFILL_MAX_BYTES) return Promise.resolve(null);
   if (signal?.aborted) return Promise.resolve(null);
   const id = String(doc.id);
-  const known = settled.has(id) || inflight.has(id);
-  if (!known && waiting.length >= BACKFILL_MAX_QUEUED) {
-    return Promise.resolve(null);
-  }
-  return once(id, () =>
-    withSlot(async () => {
-      const source = await deps.render(doc, signal);
-      return source ? publishThumbnail(id, source) : null;
-    }, signal),
+  return once(
+    id,
+    (shared) =>
+      withSlot(async () => {
+        const source = await deps.render(doc, shared);
+        return source ? publishThumbnail(id, source) : null;
+      }, shared),
+    signal,
   );
 }
 
@@ -533,9 +593,19 @@ export function backfillThumbnailFromPdf(
   documentId: string,
   pdf: PDFDocumentProxy,
 ): Promise<ThumbnailState | null> {
-  return once(documentId, async () =>
-    publishThumbnail(documentId, await drawPdfFirstPage(pdf)),
-  );
+  return once(documentId, async () => {
+    let canvas: HTMLCanvasElement;
+    try {
+      canvas = await drawPdfFirstPage(pdf);
+    } catch (err) {
+      // The proxy is the viewer's: closing it mid-render destroys its
+      // loading task. That says nothing about the file, so it is forgotten
+      // like an abort rather than remembered as a failure.
+      if (pdf.loadingTask?.destroyed) throw abortError();
+      throw err;
+    }
+    return publishThumbnail(documentId, canvas);
+  });
 }
 
 /** The picture a blob document's thumbnail is made from. */

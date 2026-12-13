@@ -55,10 +55,11 @@ export const IMAGE_RETRY_MS = 6000;
  * ThumbHash paints underneath while the image decodes.
  *
  * Without one it shows the type icon on a tinted surface. An image or PDF
- * the viewer may edit renders its own thumbnail once it scrolls into view
+ * renders its own thumbnail once it scrolls into view
  * (`backfillBlobThumbnail` dedupes, rate-limits and never retries a
  * failure), and the refreshed list row then carries the version. Scrolling it
- * away again before it starts, or while it downloads, cancels it.
+ * away again before it starts, or while it downloads, cancels it — unless
+ * another tile of the same document is still on screen and sharing it.
  */
 export function DocThumbnail({
   doc,
@@ -71,7 +72,10 @@ export function DocThumbnail({
   size: ThumbnailSize;
   className?: string;
   /** Whether this viewer may generate a missing image/PDF thumbnail.
-   *  Defaults to `doc.canManage`; the server is the real gate. */
+   *  Defaults to every signed-in viewer (no share `token`): any workspace
+   *  member may upload a preview — the PUT's gate is membership, not
+   *  `canManage` — while an anonymous upload would bounce to the login
+   *  page. */
   backfill?: boolean;
   /** Share-link token, for an anonymous viewer. */
   token?: string;
@@ -119,7 +123,7 @@ export function DocThumbnail({
   const wantsBackfill =
     version === null &&
     BACKFILLABLE.has(doc.type) &&
-    (backfill ?? doc.canManage === true);
+    (backfill ?? token === undefined);
   // Read through a ref so a list poll handing over a fresh `doc` object does
   // not tear the observer down and cancel a download in progress.
   const docRef = useRef(doc);

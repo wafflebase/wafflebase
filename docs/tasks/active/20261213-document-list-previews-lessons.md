@@ -16,3 +16,12 @@
 - Playwright `page.goto` is a full navigation: React unmount effects do not
   run, so "capture on unmount" must be tested through an in-app route
   change, and needs an idle/visibility trigger for real tab closes.
+- Shared in-flight work must not inherit one caller's cancellation. A
+  once-per-key attempt bound to the first caller's `AbortSignal` let one
+  tile scrolling away cancel the download a still-visible tile had joined.
+  Give the shared attempt its own controller and abort it only when every
+  joined signal has aborted; a caller with no signal pins it.
+- A row lock only serializes with readers that take it too. Reading blob ids
+  inside the deleting transaction is not enough under READ COMMITTED: a
+  concurrent `setThumbnail` holding `FOR UPDATE` commits new ids the plain
+  read never sees. Read them with `FOR UPDATE` as well.

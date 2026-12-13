@@ -20,7 +20,14 @@ describe('DemoCopyController', () => {
     workspaceId: 'demo-ws',
     deletedAt: null,
   };
-  const created = { id: 'new-doc', title: 'Quarterly plan' };
+  const created = {
+    id: 'new-doc',
+    title: 'Quarterly plan',
+    thumbnailSmId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.webp',
+    thumbnailLgId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb.webp',
+    thumbnailHash: 'hash',
+    thumbnailAt: new Date('2026-12-13T00:00:00Z'),
+  };
 
   let controller: DemoCopyController;
   let workspaceService: { assertMember: jest.Mock };
@@ -60,7 +67,14 @@ describe('DemoCopyController', () => {
       workspaceId: 'my-slug',
     });
 
-    expect(result).toBe(created);
+    // Serialized like every other document response: the public preview
+    // fields, never the internal blob ids.
+    expect(result).toEqual({
+      id: 'new-doc',
+      title: 'Quarterly plan',
+      thumbnailVersion: '2026-12-13T00:00:00.000Z',
+      thumbnailHash: 'hash',
+    });
     expect(workspaceService.assertMember).toHaveBeenCalledWith('my-slug', USER);
     expect(shareLinkService.findByToken).toHaveBeenCalledWith('demo-sheet');
     expect(documentCopyService.copy).toHaveBeenCalledWith(source, USER, {

@@ -1,4 +1,9 @@
-import { Injectable, BadRequestException, OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  NotFoundException,
+  OnModuleInit,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   S3Client,
@@ -46,6 +51,16 @@ export function uploadSizeError(
     (ext !== null && IMAGE_EXTENSIONS.has(ext));
   const cap = isImage ? MAX_IMAGE_UPLOAD_BYTES : maxFileSize;
   return bytes > cap ? `File too large (max ${cap / 1024 / 1024} MB)` : null;
+}
+
+/**
+ * Whether `err` is S3 saying the key does not exist. Both spellings are
+ * checked because the SDK reports a missing key as `NoSuchKey` on
+ * `GetObject` and as a bare 404 on some other paths.
+ */
+function isMissingObject(err: unknown): boolean {
+  const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+  return e?.name === 'NoSuchKey' || e?.$metadata?.httpStatusCode === 404;
 }
 
 @Injectable()
@@ -175,12 +190,24 @@ export class FileService implements OnModuleInit {
     return newId;
   }
 
+  /**
+   * Read a stored blob. A key that does not exist is a 404, not the 500 an
+   * unhandled S3 `NoSuchKey` becomes: a row can point at a blob that is
+   * already gone (a preview replaced by a concurrent upload between reading
+   * the row and reading the object), and that is an ordinary outcome, not a
+   * server fault to log with a stack trace. Any other failure stays itself.
+   */
   async getObject(
     id: string,
   ): Promise<{ body: Uint8Array; contentType: string }> {
-    const response = await this.s3.send(
-      new GetObjectCommand({ Bucket: this.bucket, Key: this.storageKey(id) }),
-    );
+    const response = await this.s3
+      .send(
+        new GetObjectCommand({ Bucket: this.bucket, Key: this.storageKey(id) }),
+      )
+      .catch((err: unknown) => {
+        if (isMissingObject(err)) throw new NotFoundException('File not found');
+        throw err;
+      });
     const body = response.Body
       ? await (
           response.Body as { transformToByteArray: () => Promise<Uint8Array> }

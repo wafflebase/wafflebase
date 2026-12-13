@@ -43,11 +43,12 @@ import { FileService } from '../file/file.service';
 import { isDocumentManager } from './document-access';
 import { assertFileIdAllowed } from './document-file-id.util';
 import { FolderService } from '../folder/folder.service';
+import { documentBlobIds } from '../file/document-blobs';
 import {
   MAX_THUMBNAIL_BYTES,
+  THUMBNAIL_THROTTLE,
   type ThumbnailUpload,
   type WithThumbnail,
-  documentBlobIds,
   thumbnailHash,
   thumbnailRendition,
   withThumbnail,
@@ -96,10 +97,6 @@ function creationSource(fileId: string | undefined): DocumentSource {
 function isPermanent(value: string | undefined): boolean {
   return value === 'true';
 }
-
-// A documents list backfilling previews uploads them in a burst; match the
-// file routes' raised bucket rather than the global 120/min.
-const THUMBNAIL_THROTTLE = { default: { limit: 600, ttl: 60_000 } } as const;
 
 /** The Recents row's default size, and the most one request may ask for. */
 const DEFAULT_RECENT_DOCUMENTS = 6;

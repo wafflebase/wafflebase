@@ -129,11 +129,21 @@ merely caches the newer image under an old URL nobody asks for again.
 
 Responses never expose the internal blob ids: every document response
 (JWT controller and REST v1, including create, copy, PATCH, trash and
-restore) goes through `withThumbnail()`.
+restore, the v1 file upload, template use and demo copy) goes through
+`withThumbnail()`.
+
+A rendition replaced by a concurrent upload between reading the row and
+reading the object is gone from storage; `FileService.getObject` answers a
+missing key with 404, not a 500.
 
 Blob cleanup: hard delete, account deletion and workspace deletion remove
 each document's thumbnail blobs (and, for workspace deletion, the original
-file blobs, which previously leaked).
+file blobs, which previously leaked). The two workspace-level deletions read
+the blob ids with `lockWorkspaceBlobIds` (`src/file/document-blobs.ts`):
+`SELECT … FOR UPDATE` on the document rows inside the deleting transaction,
+the same row lock `setThumbnail` takes, so a preview uploaded concurrently
+is either read and deleted or finds its row gone and discards itself. The
+blobs are deleted after the commit.
 
 The GET throttle is 600/min so a grid of 50 cards on a cold cache does not
 hit the global 120/min limit.
@@ -150,11 +160,11 @@ so the list updates before the next poll).
 
 | Type                                | Trigger                                                                                                                                                                                                                                                                         |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| sheet, doc, slides, note, board     | `useThumbnailAutoCapture` in each editor view. Armed only by a local edit (Yorkie `local-change`), then captures 30 s after the last edit, when the tab is hidden, and on unmount, through the template gallery's `captureThumbnail` sources. Skips a picture byte-identical (SHA-256) to the last one. Signed-in editors only. |
+| sheet, doc, slides, note, board     | `useThumbnailAutoCapture` in each editor view. Armed only by a local edit (Yorkie `local-change`), then captures 30 s after the last edit, when the tab is hidden, and on unmount, through the template gallery's thumbnail sources (`captureThumbnailCanvas`: the source canvas goes straight to `makeRenditions`, with no intermediate WebP decoded back). Skips a picture whose `sm` rendition is byte-identical (SHA-256) to the last one. A failed upload leaves the edit pending for the next trigger. Signed-in editors only. |
 | image, PDF — upload                 | The upload queue (and chat's share-file) calls `thumbnailFromLocalFile(id, file, kind)` right after the document is created: images decode the local `File`, PDFs render page 1 from its bytes; no download. It registers in the same once-per-session memory as the list backfill, so the uploader's list joins it instead of downloading the original. |
 | image — viewer                      | `ImageViewer`'s `onImageLoaded` hands the already-downloaded bytes to `backfillThumbnailFrom`.                                                                                                                                                                                  |
 | PDF — viewer                        | `PdfViewer`'s `onDocumentLoaded(pdf)` hands the already-parsed document to `backfillThumbnailFromPdf`, so opening a PDF never downloads it twice.                                                                                                                              |
-| image, PDF — list                   | `DocThumbnail` calls `backfillBlobThumbnail(doc)` once a tile without a thumbnail scrolls into view (IntersectionObserver), for viewers allowed to edit.                                                                                                                         |
+| image, PDF — list                   | `DocThumbnail` calls `backfillBlobThumbnail(doc)` once a tile without a thumbnail scrolls into view (IntersectionObserver), for every signed-in member (the PUT's gate is membership) — never for a share-link viewer.                                                         |
 
 ### Backfill limits
 
@@ -164,11 +174,17 @@ pdfjs build and worker as `pdf-viewer.tsx`, imported on demand) and
 publishes. It:
 
 - dedupes in-flight work per document id across every caller;
-- runs at most 2 at a time and queues at most 8 more
-  (`BACKFILL_MAX_QUEUED`); extra requests are turned away, not remembered;
+- runs at most 2 at a time; the rest wait in a queue with no cap of its
+  own, because only on-screen tiles are in it (a cap turned visible tiles
+  away and left them as icons until scrolled off and back);
 - takes an `AbortSignal`: `DocThumbnail` aborts when its tile leaves the
-  viewport or unmounts, so fast scrolling does not pile up downloads, and an
-  aborted attempt is retried the next time the tile comes into view;
+  viewport or unmounts, so fast scrolling does not pile up downloads. The
+  shared attempt counts its callers' interest and is cancelled only when
+  every one has aborted (an upload or viewer caller, with no signal, keeps
+  it alive); an aborted attempt is retried the next time a tile comes into
+  view;
+- forgets, rather than remembers, a PDF viewer's render cut short by the
+  viewer closing (its loading task destroyed);
 - skips originals over 25 MB, checking `Content-Length` before reading;
 - decodes straight to the `lg` edge (`createImageBitmap` resize options,
   after reading the intrinsic size), so a large photo is never decoded at
@@ -300,8 +316,6 @@ re-render `DocumentList`.
 - **Untrusted uploads.** The server never decodes the image, enforces size
   caps and checks magic bytes against the declared type, and serves with a
   type derived from its own blob id plus `nosniff`.
-- **v1 API surface.** `/api/v1` document responses return raw rows and so
-  include the new internal columns; reshaping that API is left for a
-  follow-up.
-- **Workspace delete** has never removed its documents' blobs; thumbnails
-  inherit that existing gap.
+- **v1 API surface.** `/api/v1` document responses go through
+  `withThumbnail()` like the JWT routes, so they carry `thumbnailVersion`
+  and `thumbnailHash` instead of the internal columns.

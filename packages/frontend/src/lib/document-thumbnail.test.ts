@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import { HttpError } from "@/api/http-error";
+import type { PDFDocumentProxy } from "pdfjs-dist";
 import type { Document } from "@/types/documents";
 import {
   BACKFILL_MAX_BYTES,
-  BACKFILL_MAX_QUEUED,
   LG_EDGE,
   LG_MAX_BYTES,
   SM_MAX_BYTES,
@@ -12,6 +12,7 @@ import {
   applyToCache,
   backfillBlobThumbnail,
   backfillThumbnailFrom,
+  backfillThumbnailFromPdf,
   fitWithin,
   makeRenditions,
   publishThumbnail,
@@ -339,27 +340,67 @@ describe("backfillBlobThumbnail", () => {
     expect(render).toHaveBeenCalledTimes(3);
   });
 
-  it("passes the abort signal on to the download", async () => {
+  it("passes an abort signal on to the download", async () => {
     const render = vi.fn().mockResolvedValue(null);
     __resetForTest({ upload, render });
     const interest = new AbortController();
     await backfillBlobThumbnail(doc("a"), interest.signal);
-    expect(render).toHaveBeenCalledWith(expect.anything(), interest.signal);
+    expect(render).toHaveBeenCalledWith(expect.anything(), expect.any(AbortSignal));
   });
 
-  it("turns away backfills past the queue cap, unremembered", async () => {
+  it("keeps a shared attempt running while another caller still wants it", async () => {
+    const gate = deferred<HTMLCanvasElement | null>();
+    const render = vi.fn<
+      (doc: Document, signal?: AbortSignal) => Promise<HTMLCanvasElement | null>
+    >(() => gate.promise);
+    __resetForTest({ upload, render });
+    const left = new AbortController();
+    const stayed = new AbortController();
+    void backfillBlobThumbnail(doc("a"), left.signal);
+    const second = backfillBlobThumbnail(doc("a"), stayed.signal);
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1));
+    // The first tile scrolls away; the second is still on screen.
+    left.abort();
+    expect(render.mock.calls[0][1]!.aborted).toBe(false);
+    gate.resolve(fakeCanvas(20, 20));
+    expect(await second).toEqual({ thumbnailVersion: "v", thumbnailHash: "h" });
+    expect(render).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels a shared attempt once every caller has lost interest", async () => {
+    const render = vi.fn(
+      (_doc: Document, signal?: AbortSignal) =>
+        new Promise<HTMLCanvasElement | null>((_resolve, reject) =>
+          signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          ),
+        ),
+    );
+    __resetForTest({ upload, render });
+    const one = new AbortController();
+    const two = new AbortController();
+    const first = backfillBlobThumbnail(doc("a"), one.signal);
+    void backfillBlobThumbnail(doc("a"), two.signal);
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1));
+    one.abort();
+    two.abort();
+    expect(render.mock.calls[0][1]!.aborted).toBe(true);
+    expect(await first).toBeNull();
+    // Not remembered: back in view, it is asked afresh.
+    void backfillBlobThumbnail(doc("a"), new AbortController().signal);
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(2));
+  });
+
+  it("queues every on-screen request rather than turning any away", async () => {
     const gate = deferred<HTMLCanvasElement | null>();
     const render = vi.fn(() => gate.promise);
     __resetForTest({ upload, render });
-    const ids = Array.from({ length: 2 + BACKFILL_MAX_QUEUED + 1 }, (_, i) => `d${i}`);
+    const ids = Array.from({ length: 20 }, (_, i) => `d${i}`);
     const all = ids.map((id) => backfillBlobThumbnail(doc(id)));
-    // The last one found the queue full and resolved at once.
-    expect(await all[all.length - 1]).toBeNull();
+    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(2));
     gate.resolve(null);
     await Promise.all(all);
-    expect(render).toHaveBeenCalledTimes(2 + BACKFILL_MAX_QUEUED);
-    await backfillBlobThumbnail(doc(ids[ids.length - 1]));
-    expect(render).toHaveBeenCalledTimes(3 + BACKFILL_MAX_QUEUED);
+    expect(render).toHaveBeenCalledTimes(ids.length);
   });
 
   it("lets a list backfill join an upload's local-file attempt", async () => {
@@ -384,6 +425,39 @@ describe("backfillBlobThumbnail", () => {
     const big = { size: BACKFILL_MAX_BYTES + 1 } as Blob;
     expect(await thumbnailFromLocalFile("a", big, "pdf")).toBeNull();
     expect(renderPdf).not.toHaveBeenCalled();
+  });
+
+  it("forgets a PDF render the viewer cut short by closing", async () => {
+    __resetForTest({ upload });
+    const closed = {
+      loadingTask: { destroyed: true },
+      getPage: () => Promise.reject(new Error("Worker was destroyed")),
+    } as unknown as PDFDocumentProxy;
+    expect(await backfillThumbnailFromPdf("a", closed)).toBeNull();
+    const open = {
+      loadingTask: { destroyed: false },
+      getPage: () =>
+        Promise.resolve({
+          getViewport: () => ({ width: 100, height: 100 }),
+          render: () => ({ promise: Promise.resolve() }),
+        }),
+    } as unknown as PDFDocumentProxy;
+    expect(await backfillThumbnailFromPdf("a", open)).toEqual({
+      thumbnailVersion: "v",
+      thumbnailHash: "h",
+    });
+  });
+
+  it("remembers a PDF that fails to render while still open", async () => {
+    __resetForTest({ upload });
+    const broken = {
+      loadingTask: { destroyed: false },
+      getPage: vi.fn(() => Promise.reject(new Error("bad page"))),
+    };
+    const pdf = broken as unknown as PDFDocumentProxy;
+    expect(await backfillThumbnailFromPdf("a", pdf)).toBeNull();
+    expect(await backfillThumbnailFromPdf("a", pdf)).toBeNull();
+    expect(broken.getPage).toHaveBeenCalledTimes(1);
   });
 
   it("shares its memory with a viewer that already holds the picture", async () => {

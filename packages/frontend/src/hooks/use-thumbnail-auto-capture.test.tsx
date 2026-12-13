@@ -3,14 +3,19 @@ import type { ReactNode } from "react";
 import { act, renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const captureThumbnail = vi.fn<(id: string) => Promise<Blob | null>>();
-const publishThumbnail = vi.fn<(id: string, blob: Blob) => Promise<unknown>>();
+const captureThumbnailCanvas =
+  vi.fn<(id: string) => Promise<HTMLCanvasElement | null>>();
+const makeRenditions = vi.fn<(source: unknown) => Promise<unknown>>();
+const publishRenditions =
+  vi.fn<(id: string, renditions: unknown) => Promise<unknown>>();
 
 vi.mock("@/lib/thumbnail-capture", () => ({
-  captureThumbnail: (id: string) => captureThumbnail(id),
+  captureThumbnailCanvas: (id: string) => captureThumbnailCanvas(id),
 }));
 vi.mock("@/lib/document-thumbnail", () => ({
-  publishThumbnail: (id: string, blob: Blob) => publishThumbnail(id, blob),
+  makeRenditions: (source: unknown) => makeRenditions(source),
+  publishRenditions: (id: string, renditions: unknown) =>
+    publishRenditions(id, renditions),
   bindThumbnailQueryClient: () => {},
 }));
 vi.mock("@/api/auth", () => ({ fetchMeOptional: vi.fn() }));
@@ -23,9 +28,14 @@ import {
   type ChangeFeed,
 } from "./use-thumbnail-auto-capture";
 
-/** A capture result whose bytes are named by `tag`, for `digest` to read. */
+/** A rendition whose bytes are named by `tag`, for `digest` to read. */
 function blob(tag: string): Blob {
   return Object.assign(new Blob([tag], { type: "image/webp" }), { tag });
+}
+
+/** A capture result whose `sm` rendition is named by `tag`. */
+function renditions(tag: string) {
+  return { sm: blob(tag), lg: blob(`${tag}-lg`), hash: "h" };
 }
 
 /** Lets queued promise callbacks run under fake timers. */
@@ -37,8 +47,10 @@ beforeEach(() => {
   // Only the idle timer is faked: SubtleCrypto and Blob reads in the real
   // digest resolve through the event loop.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  captureThumbnail.mockReset().mockResolvedValue(blob("a"));
-  publishThumbnail.mockReset().mockResolvedValue({ thumbnailVersion: "v" });
+  const canvas = document.createElement("canvas");
+  captureThumbnailCanvas.mockReset().mockResolvedValue(canvas);
+  makeRenditions.mockReset().mockResolvedValue(renditions("a"));
+  publishRenditions.mockReset().mockResolvedValue({ thumbnailVersion: "v" });
 });
 
 afterEach(() => {
@@ -48,7 +60,7 @@ afterEach(() => {
 describe("createAutoCapture", () => {
   function setup(overrides: Partial<AutoCaptureDeps> = {}) {
     const deps: AutoCaptureDeps = {
-      capture: vi.fn().mockResolvedValue(blob("a")),
+      capture: vi.fn().mockResolvedValue(renditions("a")),
       publish: vi.fn().mockResolvedValue({ thumbnailVersion: "v" }),
       digest: vi.fn(async (b: Blob) => (b as Blob & { tag: string }).tag),
       ...overrides,
@@ -74,7 +86,7 @@ describe("createAutoCapture", () => {
     vi.advanceTimersByTime(1);
     await settle();
     expect(deps.capture).toHaveBeenCalledTimes(1);
-    expect(deps.publish).toHaveBeenCalledWith("doc-1", expect.any(Blob));
+    expect(deps.publish).toHaveBeenCalledWith("doc-1", renditions("a"));
   });
 
   it("starts the closing capture synchronously, before teardown", () => {
@@ -98,8 +110,8 @@ describe("createAutoCapture", () => {
     const { deps, capture } = setup({
       capture: vi
         .fn()
-        .mockResolvedValueOnce(blob("a"))
-        .mockResolvedValueOnce(blob("b")),
+        .mockResolvedValueOnce(renditions("a"))
+        .mockResolvedValueOnce(renditions("b")),
     });
     capture.noteChange();
     await capture.flush();
@@ -117,6 +129,34 @@ describe("createAutoCapture", () => {
     capture.noteChange();
     await capture.flush();
     expect(deps.publish).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the edit pending when the upload fails", async () => {
+    const { deps, capture } = setup({
+      publish: vi.fn().mockResolvedValueOnce(null).mockResolvedValue({}),
+    });
+    capture.noteChange();
+    await capture.flush();
+    // No new edit: the failed one is still owed, so the next trigger (here
+    // the editor closing) retries it.
+    await capture.dispose();
+    expect(deps.publish).toHaveBeenCalledTimes(2);
+    // ...and once it lands, nothing more is owed.
+    await capture.flush();
+    expect(deps.capture).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry a failed upload on its own", async () => {
+    const { deps, capture } = setup({
+      publish: vi.fn().mockResolvedValue(null),
+    });
+    capture.noteChange();
+    vi.advanceTimersByTime(CAPTURE_IDLE_MS);
+    await settle();
+    expect(deps.publish).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(CAPTURE_IDLE_MS * 10);
+    await settle();
+    expect(deps.publish).toHaveBeenCalledTimes(1);
   });
 
   it("does nothing when the editor has no picture to give", async () => {
@@ -162,12 +202,12 @@ describe("useThumbnailAutoCapture", () => {
     await signIn();
     act(() => emit("remote-change"));
     vi.advanceTimersByTime(CAPTURE_IDLE_MS);
-    expect(captureThumbnail).not.toHaveBeenCalled();
+    expect(captureThumbnailCanvas).not.toHaveBeenCalled();
 
     act(() => emit("local-change"));
     vi.advanceTimersByTime(CAPTURE_IDLE_MS);
-    expect(captureThumbnail).toHaveBeenCalledWith("doc-1");
-    await vi.waitFor(() => expect(publishThumbnail).toHaveBeenCalledTimes(1));
+    expect(captureThumbnailCanvas).toHaveBeenCalledWith("doc-1");
+    await vi.waitFor(() => expect(publishRenditions).toHaveBeenCalledTimes(1));
   });
 
   it("captures when the tab is hidden", async () => {
@@ -182,8 +222,8 @@ describe("useThumbnailAutoCapture", () => {
       .mockReturnValue("hidden");
     document.dispatchEvent(new Event("visibilitychange"));
     visibility.mockRestore();
-    expect(captureThumbnail).toHaveBeenCalledTimes(1);
-    await vi.waitFor(() => expect(publishThumbnail).toHaveBeenCalledTimes(1));
+    expect(captureThumbnailCanvas).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(publishRenditions).toHaveBeenCalledTimes(1));
   });
 
   it("captures on unmount after an edit", async () => {
@@ -195,8 +235,25 @@ describe("useThumbnailAutoCapture", () => {
     await signIn();
     act(() => emit("local-change"));
     unmount();
-    expect(captureThumbnail).toHaveBeenCalledTimes(1);
-    await vi.waitFor(() => expect(publishThumbnail).toHaveBeenCalledTimes(1));
+    expect(captureThumbnailCanvas).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(publishRenditions).toHaveBeenCalledTimes(1));
+  });
+
+  it("makes the renditions from the editor's canvas, not a re-decoded encode", async () => {
+    const { doc, emit } = feed();
+    const canvas = document.createElement("canvas");
+    captureThumbnailCanvas.mockResolvedValue(canvas);
+    const { unmount } = renderHook(
+      () => useThumbnailAutoCapture("doc-1", { doc, enabled: true }),
+      { wrapper: wrapper({ id: 1 }) },
+    );
+    await signIn();
+    act(() => emit("local-change"));
+    unmount();
+    await vi.waitFor(() =>
+      expect(publishRenditions).toHaveBeenCalledWith("doc-1", renditions("a")),
+    );
+    expect(makeRenditions).toHaveBeenCalledWith(canvas);
   });
 
   it("stays off for a read-only viewer", async () => {
@@ -208,7 +265,7 @@ describe("useThumbnailAutoCapture", () => {
     await signIn();
     act(() => emit("local-change"));
     unmount();
-    expect(captureThumbnail).not.toHaveBeenCalled();
+    expect(captureThumbnailCanvas).not.toHaveBeenCalled();
   });
 
   it("stays off for an anonymous share-link visitor", async () => {
@@ -220,6 +277,6 @@ describe("useThumbnailAutoCapture", () => {
     await signIn();
     act(() => emit("local-change"));
     unmount();
-    expect(captureThumbnail).not.toHaveBeenCalled();
+    expect(captureThumbnailCanvas).not.toHaveBeenCalled();
   });
 });

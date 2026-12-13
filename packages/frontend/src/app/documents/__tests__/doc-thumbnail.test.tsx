@@ -213,8 +213,8 @@ describe("DocThumbnail", () => {
     expect(bind).toHaveBeenCalledWith(client);
   });
 
-  it("never backfills without edit rights, a stored thumbnail, or a non-blob type", () => {
-    render(<DocThumbnail doc={doc({ canManage: false })} size="sm" />);
+  it("never backfills for a share-link viewer, a stored thumbnail, or a non-blob type", () => {
+    render(<DocThumbnail doc={doc()} size="sm" token="share-token" />);
     render(
       <DocThumbnail doc={doc({ thumbnailVersion: "v1" })} size="sm" backfill />,
     );
@@ -223,9 +223,11 @@ describe("DocThumbnail", () => {
     expect(observers).toHaveLength(0);
   });
 
-  it("backfills a PDF the viewer manages by default", async () => {
+  it("backfills by default for any member, manager or not", async () => {
+    // The upload's gate is workspace membership, so every list surface
+    // (rows, grid, Recents) offers the same thing without passing a flag.
     render(
-      <DocThumbnail doc={doc({ type: "pdf", canManage: true })} size="lg" />,
+      <DocThumbnail doc={doc({ type: "pdf", canManage: false })} size="lg" />,
     );
     scrollIntoView();
     await waitFor(() => expect(backfill).toHaveBeenCalledTimes(1));

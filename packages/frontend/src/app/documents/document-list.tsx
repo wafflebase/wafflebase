@@ -347,15 +347,8 @@ const ROW_THUMB_CLASS = "h-10 w-10 rounded-sm";
  * so titles share a start and rows a height whether or not they have a
  * preview.
  */
-function RowThumb({ doc, backfill }: { doc: Document; backfill: boolean }) {
-  return (
-    <DocThumbnail
-      doc={doc}
-      size="sm"
-      backfill={backfill}
-      className={ROW_THUMB_CLASS}
-    />
-  );
+function RowThumb({ doc }: { doc: Document }) {
+  return <DocThumbnail doc={doc} size="sm" className={ROW_THUMB_CLASS} />;
 }
 
 /**
@@ -461,7 +454,7 @@ const COLUMNS: Array<ColumnDef<ListRow>> = [
       const doc = r.item;
       return (
         <div className="flex min-w-0 items-center gap-2">
-          <RowThumb doc={doc} backfill={actions.backfill} />
+          <RowThumb doc={doc} />
           {/* Shown exactly as typed: the editor header and the folder rows
               beside it do not re-case titles, so neither does the list. */}
           <div className="flex min-w-0 flex-col items-start">
@@ -1420,9 +1413,6 @@ export function DocumentList({
     searchActive: search.active,
     folders,
     discussed,
-    // Any member may edit a workspace document, so any member may give an
-    // image or PDF its missing thumbnail; the server is the real gate.
-    backfill: true,
   };
 
   const table = useReactTable({

@@ -1,6 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
 import {
-  documentBlobIds,
   thumbnailHash,
   thumbnailRendition,
   withThumbnail,
@@ -80,19 +79,6 @@ describe('thumbnailHash', () => {
       expect(() => thumbnailHash(value)).toThrow(BadRequestException);
     },
   );
-});
-
-describe('documentBlobIds', () => {
-  it('lists the file and both renditions, dropping malformed ids', () => {
-    expect(
-      documentBlobIds({
-        fileId: `${BLOB}.pdf`,
-        thumbnailSmId: `${BLOB}.webp`,
-        thumbnailLgId: '../escape',
-      }),
-    ).toEqual([`${BLOB}.pdf`, `${BLOB}.webp`]);
-    expect(documentBlobIds({ fileId: null })).toEqual([]);
-  });
 });
 
 describe('withThumbnail', () => {

@@ -67,9 +67,6 @@ function createMockPrisma() {
     user: {
       findMany: jest.fn().mockResolvedValue([]),
     },
-    document: {
-      findMany: jest.fn().mockResolvedValue([]),
-    },
     botPairingCode: {
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
@@ -77,6 +74,7 @@ function createMockPrisma() {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     $executeRaw: jest.fn().mockResolvedValue(1),
+    $queryRaw: jest.fn().mockResolvedValue([]),
     // `removeMember` runs its membership delete + key revocation in one
     // interactive transaction. Passing the same mock client through means a
     // test sees the calls exactly as it would outside one; the value of the
@@ -416,7 +414,28 @@ describe('WorkspaceService', () => {
     it('deletes the blobs its documents owned, after the workspace', async () => {
       prisma.workspaceMember.findUnique.mockResolvedValue({ role: 'owner' });
       prisma.workspaceMember.count.mockResolvedValue(2);
-      prisma.document.findMany.mockResolvedValue([
+      // Which calls ran inside the transaction callback.
+      const events: string[] = [];
+      let inTx = false;
+      prisma.$transaction.mockImplementation(
+        async (fn: (tx: unknown) => Promise<unknown>) => {
+          inTx = true;
+          try {
+            return await fn(prisma);
+          } finally {
+            inTx = false;
+          }
+        },
+      );
+      let lock = '';
+      prisma.$queryRaw.mockImplementation(
+        (strings: TemplateStringsArray, ...values: unknown[]) => {
+          events.push(`${inTx ? 'tx' : 'db'}:read`);
+          lock = Prisma.sql(strings, ...values).sql;
+          return Promise.resolve(rows);
+        },
+      );
+      const rows = [
         {
           fileId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.pdf',
           thumbnailSmId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb.webp',
@@ -427,8 +446,9 @@ describe('WorkspaceService', () => {
           thumbnailSmId: 'dddddddd-dddd-dddd-dddd-dddddddddddd.webp',
           thumbnailLgId: null,
         },
-      ]);
+      ];
       prisma.workspace.delete.mockImplementation(() => {
+        events.push(`${inTx ? 'tx' : 'db'}:delete`);
         expect(files.delete).not.toHaveBeenCalled();
         return Promise.resolve({ id: 'w' });
       });
@@ -445,6 +465,10 @@ describe('WorkspaceService', () => {
         'cccccccc-cccc-cccc-cccc-cccccccccccc.webp',
         'dddddddd-dddd-dddd-dddd-dddddddddddd.webp',
       ]);
+      // Read with the rows locked, in the same transaction as the delete, so
+      // a preview uploaded in between cannot slip past the cleanup.
+      expect(events).toEqual(['tx:read', 'tx:delete']);
+      expect(lock).toMatch(/FOR UPDATE$/);
     });
 
     it('throws ForbiddenException if workspace is the users last', async () => {

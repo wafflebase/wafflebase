@@ -25,10 +25,8 @@ import { AuthenticatedRequest } from '../../auth/auth.types';
 import { YorkieAdminService } from '../../yorkie/yorkie-admin.service';
 import { yorkieDocKey } from '../../yorkie/yorkie-doc-key';
 import { FileService } from '../../file/file.service';
-import {
-  documentBlobIds,
-  withThumbnail,
-} from '../../document/document-thumbnail';
+import { documentBlobIds } from '../../file/document-blobs';
+import { withThumbnail } from '../../document/document-thumbnail';
 import {
   ApiV1CreateDocumentDto,
   ApiV1UpdateDocumentDto,

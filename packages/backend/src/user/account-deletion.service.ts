@@ -9,7 +9,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { announceMembershipRaw } from 'src/chat/chat-bus';
 import { PrismaService } from 'src/database/prisma.service';
-import { VALID_FILE_ID_PATTERN } from 'src/file/file.constants';
+import { lockWorkspaceBlobIds } from 'src/file/document-blobs';
 import { FileService } from 'src/file/file.service';
 import { WebhookEventService } from 'src/webhook/webhook-event.service';
 import { removeMemberInTx } from 'src/workspace/member-teardown';
@@ -209,17 +209,7 @@ export class AccountDeletionService {
    */
   private async deleteWorkspaces(tx: Tx, ids: string[]): Promise<string[]> {
     if (ids.length === 0) return [];
-    const docs = await tx.document.findMany({
-      where: {
-        workspaceId: { in: ids },
-        OR: [
-          { fileId: { not: null } },
-          { thumbnailSmId: { not: null } },
-          { thumbnailLgId: { not: null } },
-        ],
-      },
-      select: { fileId: true, thumbnailSmId: true, thumbnailLgId: true },
-    });
+    const fileIds = await lockWorkspaceBlobIds(tx, ids);
     const bots = await tx.user.findMany({
       where: { kind: 'bot', botWorkspaceId: { in: ids } },
       select: { id: true },
@@ -232,11 +222,7 @@ export class AccountDeletionService {
         where: { id: { in: bots.map((b) => b.id) }, kind: 'bot' },
       });
     }
-    // The user layer may not import `src/document` (eslint.arch), so this
-    // repeats `documentBlobIds` rather than sharing it.
-    return docs
-      .flatMap((d) => [d.fileId, d.thumbnailSmId, d.thumbnailLgId])
-      .filter((id): id is string => !!id && VALID_FILE_ID_PATTERN.test(id));
+    return fileIds;
   }
 
   /**

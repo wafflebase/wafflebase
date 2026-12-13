@@ -10,6 +10,16 @@ import { VALID_FILE_ID_PATTERN } from '../file/file.constants';
  */
 export type ThumbnailSize = 'sm' | 'lg';
 
+/**
+ * Rate limit for both thumbnail routes. A documents grid requests one
+ * preview per visible card at once, and a list backfilling previews uploads
+ * them in a burst; the global 120/min would 429 a large folder. Matches the
+ * image and file routes.
+ */
+export const THUMBNAIL_THROTTLE = {
+  default: { limit: 600, ttl: 60_000 },
+} as const;
+
 /** Per-rendition byte caps. `lg` is also the Multer per-file limit. */
 export const MAX_THUMBNAIL_BYTES: Record<ThumbnailSize, number> = {
   sm: 64 * 1024,
@@ -124,6 +134,19 @@ type ThumbnailColumns = Pick<
   'thumbnailSmId' | 'thumbnailLgId' | 'thumbnailHash' | 'thumbnailAt'
 >;
 
+/**
+ * The type a stored rendition is served as, derived from the extension of
+ * the blob id we minted — never echoed from storage — or null for one that
+ * is not a rendition format.
+ */
+export function thumbnailContentType(blobId: string): string | null {
+  const ext = blobId.split('.').pop()?.toLowerCase();
+  const entry = Object.entries(THUMBNAIL_FORMATS).find(
+    ([, format]) => format.ext === ext,
+  );
+  return entry ? entry[0] : null;
+}
+
 /** The stored blob id of one rendition, or null when there is none. */
 export function thumbnailBlobId(
   doc: Pick<Document, 'thumbnailSmId' | 'thumbnailLgId'>,
@@ -131,18 +154,6 @@ export function thumbnailBlobId(
 ): string | null {
   const id = size === 'sm' ? doc.thumbnailSmId : doc.thumbnailLgId;
   return id && VALID_FILE_ID_PATTERN.test(id) ? id : null;
-}
-
-/**
- * Every blob a document row owns — its file plus its thumbnail renditions —
- * filtered to well-formed blob ids, for the cleanup after a permanent delete.
- */
-export function documentBlobIds(
-  doc: Partial<Pick<Document, 'fileId' | 'thumbnailSmId' | 'thumbnailLgId'>>,
-): string[] {
-  return [doc.fileId, doc.thumbnailSmId, doc.thumbnailLgId].filter(
-    (id): id is string => !!id && VALID_FILE_ID_PATTERN.test(id),
-  );
 }
 
 /**

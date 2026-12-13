@@ -160,7 +160,6 @@ function DocCard({
         <DocThumbnail
           doc={doc}
           size="lg"
-          backfill={actions.backfill}
           className="aspect-[16/10] w-full border-b"
         />
         <div className="absolute top-2 left-2 flex">

@@ -41,9 +41,6 @@ function makePrisma(memberships: unknown[] = []) {
       findFirst: jest.fn().mockResolvedValue(null),
     },
     workspace: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
-    document: {
-      findMany: jest.fn().mockResolvedValue([{ fileId: BLOB }]),
-    },
     apiKey: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     workspaceInvite: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     shareLink: { findMany: jest.fn().mockResolvedValue([]) },
@@ -51,7 +48,15 @@ function makePrisma(memberships: unknown[] = []) {
     dataSource: { findMany: jest.fn().mockResolvedValue([]) },
     bigQuerySource: { findMany: jest.fn().mockResolvedValue([]) },
     lakehouseSource: { findMany: jest.fn().mockResolvedValue([]) },
-    $queryRaw: jest.fn().mockResolvedValue([]),
+    // The workspace lock reads nothing back; the locked read of the deleted
+    // workspaces' documents finds one blob.
+    $queryRaw: jest.fn((strings: TemplateStringsArray) =>
+      Promise.resolve(
+        strings.join('?').includes('FROM "Document"')
+          ? [{ fileId: BLOB, thumbnailSmId: null, thumbnailLgId: null }]
+          : [],
+      ),
+    ),
     $executeRaw: jest.fn().mockResolvedValue(1),
     $transaction: jest.fn(),
   };
@@ -174,8 +179,11 @@ describe('AccountDeletionService.deleteAccount', () => {
     let lock: Prisma.Sql | undefined;
     prisma.$queryRaw.mockImplementation(
       (strings: TemplateStringsArray, ...values: unknown[]) => {
-        tag('lock');
-        lock = Prisma.sql(strings, ...values);
+        const sql = Prisma.sql(strings, ...values);
+        if (sql.sql.includes('FROM "Workspace"')) {
+          tag('lock');
+          lock = sql;
+        }
         return Promise.resolve([]);
       },
     );

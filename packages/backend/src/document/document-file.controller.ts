@@ -19,22 +19,12 @@ import { ShareLinkService } from '../share-link/share-link.service';
 import { FileService } from '../file/file.service';
 import { VALID_FILE_ID_PATTERN } from '../file/file.constants';
 import { fileResponseHeaders } from './file-response.util';
-import { isThumbnailSize, thumbnailBlobId } from './document-thumbnail';
-
-// A documents grid requests one preview per visible card at once; the global
-// 120/min would 429 a large folder. Matches the image read routes.
-const THUMBNAIL_THROTTLE = { default: { limit: 600, ttl: 60_000 } } as const;
-
-/**
- * The formats `PUT /documents/:id/thumbnail` accepts, by the extension it
- * gives the stored blob. The response type is derived from the id we minted,
- * never echoed from storage.
- */
-const THUMBNAIL_CONTENT_TYPES: Record<string, string> = {
-  webp: 'image/webp',
-  png: 'image/png',
-  jpg: 'image/jpeg',
-};
+import {
+  THUMBNAIL_THROTTLE,
+  isThumbnailSize,
+  thumbnailBlobId,
+  thumbnailContentType,
+} from './document-thumbnail';
 
 /**
  * The one document route that serves both workspace members (JWT) and
@@ -110,12 +100,12 @@ export class DocumentFileController {
     await this.assertCanRead(doc.workspaceId, id, req.user?.id, token);
 
     const blobId = thumbnailBlobId(doc, rendition);
-    const contentType = blobId
-      ? THUMBNAIL_CONTENT_TYPES[blobId.split('.').pop()!.toLowerCase()]
-      : undefined;
+    const contentType = blobId ? thumbnailContentType(blobId) : null;
     if (!blobId || !contentType) {
       throw new NotFoundException('Document has no thumbnail');
     }
+    // A blob replaced by a concurrent upload since the row was read is gone:
+    // `getObject` answers that 404 itself.
     const { body } = await this.fileService.getObject(blobId);
     res.setHeader('Content-Type', contentType);
     res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');

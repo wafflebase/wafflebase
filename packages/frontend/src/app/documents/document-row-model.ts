@@ -51,6 +51,4 @@ export type RowActions = {
   searchActive: boolean;
   folders: Folder[];
   discussed: Map<string, DiscussionSignal>;
-  /** Whether a missing image/PDF thumbnail may be generated here. */
-  backfill: boolean;
 };

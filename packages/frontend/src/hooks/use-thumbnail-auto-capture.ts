@@ -1,10 +1,12 @@
 import { useContext, useEffect, useLayoutEffect, useState } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { fetchMeOptional } from "@/api/auth";
-import { captureThumbnail } from "@/lib/thumbnail-capture";
+import { captureThumbnailCanvas } from "@/lib/thumbnail-capture";
 import {
   bindThumbnailQueryClient,
-  publishThumbnail,
+  makeRenditions,
+  publishRenditions,
+  type Renditions,
 } from "@/lib/document-thumbnail";
 
 /** Quiet time after the last local edit before the picture is retaken. */
@@ -21,16 +23,37 @@ export interface ChangeFeed {
 }
 
 export interface AutoCaptureDeps {
-  capture: (documentId: string) => Promise<Blob | null>;
-  publish: (documentId: string, blob: Blob) => Promise<unknown>;
+  capture: (documentId: string) => Promise<Renditions | null>;
+  publish: (documentId: string, renditions: Renditions) => Promise<unknown>;
   digest: (blob: Blob) => Promise<string | null>;
 }
 
 const defaultDeps: AutoCaptureDeps = {
-  capture: captureThumbnail,
-  publish: publishThumbnail,
+  capture: captureRenditions,
+  publish: publishRenditions,
   digest: digestBlob,
 };
+
+/**
+ * The editor's picture made straight into renditions: one lossy encode per
+ * rendition, not an intermediate WebP decoded back first. `makeRenditions`
+ * reads the canvas before its first await, so a live editor canvas is copied
+ * while it still shows the document.
+ */
+async function captureRenditions(
+  documentId: string,
+): Promise<Renditions | null> {
+  const canvas = await captureThumbnailCanvas(documentId);
+  if (!canvas) return null;
+  const renditions = await makeRenditions(canvas);
+  if (!renditions) {
+    console.warn(
+      "[thumbnail] no thumbnail captured: the canvas could not be read " +
+        "back — most likely tainted by a third-party image",
+    );
+  }
+  return renditions;
+}
 
 /** Hex SHA-256 of `blob`, or `null` where SubtleCrypto is unavailable. */
 async function digestBlob(blob: Blob): Promise<string | null> {
@@ -52,8 +75,11 @@ async function digestBlob(blob: Blob): Promise<string | null> {
  * - `noteChange()` marks the document edited and restarts the idle timer.
  * - The idle timer, `flush()` and `dispose()` take the picture and publish
  *   it, unless nothing was edited since the last one.
- * - A picture byte-identical to the last one published is not uploaded
- *   (an edit that was undone, a cursor move recorded as a change).
+ * - A picture byte-identical to the last one published (compared by its
+ *   `sm` rendition) is not uploaded (an edit that was undone, a cursor move
+ *   recorded as a change).
+ * - A failed upload leaves the document edited, so the next trigger (idle,
+ *   hidden tab, close) tries again; nothing is retried on a timer of its own.
  *
  * The capture starts synchronously inside `flush()` — before its first
  * await — which is what lets `dispose()` photograph an editor that the same
@@ -73,12 +99,14 @@ export function createAutoCapture(
     timer = undefined;
   };
 
-  const publish = async (blob: Blob | null) => {
-    if (!blob) return;
-    const digest = await deps.digest(blob);
+  /** Upload `renditions` unless unchanged. Throws when the upload failed. */
+  const publish = async (renditions: Renditions | null) => {
+    if (!renditions) return;
+    const digest = await deps.digest(renditions.sm);
     if (digest !== null && digest === lastDigest) return;
-    const published = await deps.publish(documentId, blob);
-    if (published && digest !== null) lastDigest = digest;
+    const published = await deps.publish(documentId, renditions);
+    if (!published) throw new Error("thumbnail upload failed");
+    if (digest !== null) lastDigest = digest;
   };
 
   const flush = (): Promise<void> => {
@@ -88,7 +116,11 @@ export function createAutoCapture(
     const captured = deps.capture(documentId).catch(() => null);
     // Uploads run one after another, so a slow earlier one can never land
     // after — and overwrite — a newer picture.
-    chain = chain.then(() => captured.then(publish)).catch(() => undefined);
+    chain = chain
+      .then(() => captured.then(publish))
+      .catch(() => {
+        dirty = true;
+      });
     return chain;
   };
 
