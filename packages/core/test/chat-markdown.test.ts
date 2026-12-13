@@ -773,14 +773,19 @@ describe('adversarial input at the 4,000-character cap', () => {
 
   it.each(cases)('%s', (_name, body) => {
     expect(body.length).toBeLessThanOrEqual(4100);
-    // Warm up once, then time.
+    // Warm up once, then keep the best of five runs: a super-linear parse
+    // costs 100× the budget, while one sample under a parallel test run
+    // can lose 10ms+ to the scheduler.
     parseChatMarkdown(body);
-    const t0 = performance.now();
-    parseChatMarkdown(body);
-    chatPlainText(body);
-    maskChatCode(body);
-    caretInCode(body, body.length);
-    const elapsed = performance.now() - t0;
+    let elapsed = Infinity;
+    for (let run = 0; run < 5; run++) {
+      const t0 = performance.now();
+      parseChatMarkdown(body);
+      chatPlainText(body);
+      maskChatCode(body);
+      caretInCode(body, body.length);
+      elapsed = Math.min(elapsed, performance.now() - t0);
+    }
     expect(elapsed).toBeLessThan(20);
   });
 
