@@ -25,6 +25,7 @@
     "seed:templates": "node dist/template/seed/seed-templates.js",
     "seed:templates:build": "nest build && node dist/template/seed/seed-templates.js",
     "migrate": "prisma migrate dev --name init",
+    "seed:appstore-demo": "tsx scripts/seed-appstore-demo.ts",
     "migrate:yorkie:worksheet-shape": "tsx scripts/migrate-yorkie-worksheet-shape.ts",
     "migrate:yorkie:cf-ranges": "tsx scripts/migrate-yorkie-cf-ranges.ts",
     "register:templates": "node dist/template/seed/register-templates.js",
