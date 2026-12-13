@@ -313,6 +313,23 @@ describe('ShareService', () => {
         expect(messages.post).not.toHaveBeenCalled();
       });
 
+      it('stores an extension-less image as an image, named by its bytes', async () => {
+        // A host app's bare `public.image`: no extension, no MIME.
+        const bare = {
+          ...multer('image'),
+          buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]),
+        } as Express.Multer.File;
+
+        await upload({ target: 'folder' }, [bare]);
+
+        expect(files.upload).toHaveBeenCalledWith(
+          expect.any(Buffer),
+          'image/jpeg',
+          'image.jpg',
+        );
+        expect(created(0)).toMatchObject({ title: 'image.jpg', type: 'image' });
+      });
+
       it('stores at the workspace root without a folderId', async () => {
         await upload({ target: 'folder' }, [multer('notes.txt')]);
 

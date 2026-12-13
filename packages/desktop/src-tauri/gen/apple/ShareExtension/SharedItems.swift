@@ -2,6 +2,7 @@
 // extension's temporary directory, and links and text gathered as one string.
 
 import Foundation
+import ImageIO
 import UniformTypeIdentifiers
 
 struct SharedFile {
@@ -52,11 +53,17 @@ enum SharedItems {
     private static func load(_ provider: NSItemProvider) async throws -> Item? {
         let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
 
-        // Images and movies keep the type the host registered first, so a
-        // HEIC photo stays HEIC and the server sees the original.
-        if let type = types.first(where: { $0.conforms(to: .image) })
-            ?? types.first(where: { $0.conforms(to: .audiovisualContent) })
-        {
+        // An image in a format the server keeps as an image goes as is, in
+        // the first such type the host registered. Any other image (HEIC,
+        // TIFF, or only the abstract public.image) is re-encoded as JPEG, or
+        // it would arrive as a generic file.
+        if let type = types.first(where: { imageTypes.contains($0) }) {
+            return .file(try await copy(provider, type: type))
+        }
+        if let type = types.first(where: { $0.conforms(to: .image) }) {
+            return .file(try await jpeg(provider, type: type))
+        }
+        if let type = types.first(where: { $0.conforms(to: .audiovisualContent) }) {
             return .file(try await copy(provider, type: type))
         }
         // A file from Files or another app: its URL, or a typed payload.
@@ -77,6 +84,9 @@ enum SharedItems {
         }
         return nil
     }
+
+    /// The image formats the server stores as image documents.
+    private static let imageTypes: [UTType] = [.jpeg, .png, .gif, .webP]
 
     private static func loadObject<T: _ObjectiveCBridgeable>(
         _: T.Type,
@@ -109,6 +119,87 @@ enum SharedItems {
         }
     }
 
+    /// The provider's image for `type` as a JPEG. If ImageIO cannot read it,
+    /// the file is copied as is instead.
+    private static func jpeg(_ provider: NSItemProvider, type: UTType) async throws -> SharedFile {
+        try await withCheckedThrowingContinuation { continuation in
+            _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
+                guard let url else {
+                    continuation.resume(throwing: error ?? CocoaError(.fileReadUnknown))
+                    return
+                }
+                continuation.resume(with: Result {
+                    try jpeg(url, suggestedName: provider.suggestedName)
+                        ?? copy(url, suggestedName: provider.suggestedName, type: type)
+                })
+            }
+        }
+    }
+
+    /// The long edge a re-encoded image is capped at. The extension is
+    /// killed at about 120 MB; decoding an 8000x6000 HEIC peaked near 88 MB
+    /// at 3072 (122 MB at 4096), leaving room for the rest of the process.
+    private static let maxPixelSize = 3072
+
+    /// Re-encodes the primary image of `source` as `<name>.jpg`, upright and
+    /// at most `maxPixelSize` on its long edge, keeping the EXIF and GPS
+    /// metadata. ImageIO decodes straight to the capped size, so a 48 MP
+    /// photo never sits in memory at full size. Nil if it fails.
+    private static func jpeg(_ source: URL, suggestedName: String?) throws -> SharedFile? {
+        let accessing = source.startAccessingSecurityScopedResource()
+        defer { if accessing { source.stopAccessingSecurityScopedResource() } }
+
+        guard let image = CGImageSourceCreateWithURL(source as CFURL, nil),
+              CGImageSourceGetCount(image) > 0
+        else { return nil }
+        let index = CGImageSourceGetPrimaryImageIndex(image)
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let pixels = CGImageSourceCreateThumbnailAtIndex(image, index, options as CFDictionary)
+        else { return nil }
+
+        // The transform already turned the pixels upright, and they may be
+        // smaller: drop the orientation and dimensions the source recorded.
+        let metadata = CGImageSourceCopyPropertiesAtIndex(image, index, nil) as? [CFString: Any] ?? [:]
+        var properties: [CFString: Any] = [
+            kCGImageDestinationLossyCompressionQuality: 0.9,
+            kCGImagePropertyOrientation: 1,
+        ]
+        if var exif = metadata[kCGImagePropertyExifDictionary] as? [CFString: Any] {
+            exif[kCGImagePropertyExifPixelXDimension] = nil
+            exif[kCGImagePropertyExifPixelYDimension] = nil
+            properties[kCGImagePropertyExifDictionary] = exif
+        }
+        if let gps = metadata[kCGImagePropertyGPSDictionary] {
+            properties[kCGImagePropertyGPSDictionary] = gps
+        }
+
+        let name = suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var base = ((name.isEmpty ? source.lastPathComponent : name) as NSString)
+            .deletingPathExtension
+            .replacingOccurrences(of: "/", with: "-")
+        if base.isEmpty { base = "image" }
+
+        let directory = try newDirectory()
+        let destination = directory.appendingPathComponent("\(base).jpg")
+        guard let output = CGImageDestinationCreateWithURL(
+            destination as CFURL, UTType.jpeg.identifier as CFString, 1, nil
+        ) else {
+            try? FileManager.default.removeItem(at: directory)
+            return nil
+        }
+        CGImageDestinationAddImage(output, pixels, properties as CFDictionary)
+        guard CGImageDestinationFinalize(output) else {
+            try? FileManager.default.removeItem(at: directory)
+            return nil
+        }
+        return SharedFile(url: destination, filename: destination.lastPathComponent, mimeType: "image/jpeg")
+    }
+
     /// Copies `source` into a directory of its own, so two files with the
     /// same name do not collide and the name sent is the original one.
     private static func copy(
@@ -119,11 +210,17 @@ enum SharedItems {
         let accessing = source.startAccessingSecurityScopedResource()
         defer { if accessing { source.stopAccessingSecurityScopedResource() } }
 
-        let type = type ?? UTType(filenameExtension: source.pathExtension) ?? .data
-        let filename = filename(source, suggestedName: suggestedName, type: type)
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var type = type ?? UTType(filenameExtension: source.pathExtension) ?? .data
+        var filename = filename(source, suggestedName: suggestedName, type: type)
+        // Neither the name nor the type says what this is (public.data, or
+        // the abstract public.image): read the first bytes instead.
+        if (filename as NSString).pathExtension.isEmpty, type.preferredMIMEType == nil,
+           let sniffed = sniff(source), let ext = sniffed.preferredFilenameExtension
+        {
+            type = sniffed
+            filename += ".\(ext)"
+        }
+        let directory = try newDirectory()
         let destination = directory.appendingPathComponent(filename)
         try FileManager.default.copyItem(at: source, to: destination)
 
@@ -131,6 +228,47 @@ enum SharedItems {
             ?? type.preferredMIMEType
             ?? "application/octet-stream"
         return SharedFile(url: destination, filename: filename, mimeType: mimeType)
+    }
+
+    private static func newDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    private static func sniff(_ file: URL) -> UTType? {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: 16)).flatMap(sniff)
+    }
+
+    /// The format a file's first bytes announce, for the formats the server
+    /// treats specially.
+    static func sniff(_ header: Data) -> UTType? {
+        let bytes = [UInt8](header.prefix(16))
+        func has(_ prefix: [UInt8], at offset: Int = 0) -> Bool {
+            bytes.count >= offset + prefix.count
+                && Array(bytes[offset ..< offset + prefix.count]) == prefix
+        }
+        func has(_ ascii: String, at offset: Int = 0) -> Bool {
+            has(Array(ascii.utf8), at: offset)
+        }
+        if has([0xFF, 0xD8, 0xFF]) { return .jpeg }
+        if has([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) { return .png }
+        if has("GIF8") { return .gif }
+        if has("RIFF"), has("WEBP", at: 8) { return .webP }
+        if has("%PDF") { return .pdf }
+        // ISO base media: "ftyp" then the major brand.
+        if has("ftyp", at: 4) {
+            if ["heic", "heix", "hevc", "hevx", "heim", "heis"].contains(where: { has($0, at: 8) }) {
+                return .heic
+            }
+            if ["mif1", "msf1", "heif"].contains(where: { has($0, at: 8) }) {
+                return .heif
+            }
+        }
+        return nil
     }
 
     /// The host's suggested name with the type's extension, else the file's

@@ -25,6 +25,7 @@ import { FolderService } from '../folder/folder.service';
 import { WorkspaceService } from '../workspace/workspace.service';
 import { ShareUploadDto } from './share.dto';
 import type { ShareUser } from './share-token.guard';
+import { withSniffedImageType } from './shared-image-type';
 
 /** At most this many files per share: one message's card limit. */
 export const MAX_SHARE_FILES = 10;
@@ -156,18 +157,21 @@ export class ShareService {
   async upload(
     userId: number,
     workspaceIdOrSlug: string,
-    files: Express.Multer.File[],
+    shared: Express.Multer.File[],
     dto: ShareUploadDto,
   ): Promise<ShareResult> {
     const { workspaceId } = await this.channels.assertWorkspaceMember(
       userId,
       workspaceIdOrSlug,
     );
-    if (files.length > MAX_SHARE_FILES) {
+    if (shared.length > MAX_SHARE_FILES) {
       throw new BadRequestException(
         `Share at most ${MAX_SHARE_FILES} files at once`,
       );
     }
+    // Before the size check, so an image named by its bytes gets the image
+    // cap and lands as an image document.
+    const files = await Promise.all(shared.map(withSniffedImageType));
     for (const file of files) {
       const tooLarge = uploadSizeError(
         file.size,
