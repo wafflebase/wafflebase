@@ -28,6 +28,7 @@
     "seed:appstore-demo": "tsx scripts/seed-appstore-demo.ts",
     "migrate:yorkie:worksheet-shape": "tsx scripts/migrate-yorkie-worksheet-shape.ts",
     "migrate:yorkie:cf-ranges": "tsx scripts/migrate-yorkie-cf-ranges.ts",
+    "oauth:create-client": "tsx scripts/oauth-create-client.ts",
     "register:templates": "node dist/template/seed/register-templates.js",
     "register:templates:build": "nest build && node dist/template/seed/register-templates.js",
     "sync:templates": "node dist/template/seed/sync-templates.js",
@@ -38,6 +39,7 @@
     "@aws-sdk/client-s3": "^3.1028.0",
     "@duckdb/node-api": "1.5.5-r.2",
     "@google-cloud/bigquery": "^9.0.1",
+    "@modelcontextprotocol/server": "^2.5.0",
     "@nestjs/common": "^11.1.0",
     "@nestjs/config": "^4.0.2",
     "@nestjs/core": "^11.1.18",
@@ -74,7 +76,8 @@
     "pg": "^8.18.0",
     "pino-http": "^11.0.0",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "zod": "^4.2.0"
   },
   "devDependencies": {
     "@azure/storage-blob": "^12.33.0",

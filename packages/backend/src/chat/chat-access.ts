@@ -89,6 +89,12 @@ export interface BroadcastContext {
   authorKind: UserKind;
   /** Set when an API key posted it (every bot reply, the CLI). */
   apiKeyId: string | null;
+  /**
+   * Posted with a delegated token rather than the person's session: an API
+   * key or an OAuth access token held by a connected agent. An OAuth post has
+   * no `apiKeyId`, so this is what keeps it from broadcasting.
+   */
+  viaToken?: boolean;
   mode: 'post' | 'edit';
   /** Edit only: the broadcasts the stored body already holds. */
   stored: ReadonlySet<BroadcastKind>;
@@ -113,7 +119,9 @@ export function mayBroadcast(
 ): boolean {
   if (ctx.kind !== 'public' && ctx.kind !== 'private') return false;
   if (ctx.threadRootId !== null && !ctx.alsoInChannel) return false;
-  if (ctx.authorKind !== 'person' || ctx.apiKeyId !== null) return false;
+  if (ctx.authorKind !== 'person' || ctx.apiKeyId !== null || ctx.viaToken) {
+    return false;
+  }
   if (ctx.mode === 'edit' && !ctx.stored.has(broadcast)) return false;
   return ctx.personMembers <= BROADCAST_MAX_RECIPIENTS;
 }

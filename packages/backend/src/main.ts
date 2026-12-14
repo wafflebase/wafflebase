@@ -12,6 +12,7 @@ import * as bodyParser from 'body-parser';
 import * as cookieParser from 'cookie-parser';
 import type { IncomingMessage } from 'http';
 import { Logger } from 'nestjs-pino';
+import { corsOptionsDelegate } from './common/cors-options';
 import { AppModule } from './app.module';
 
 /**
@@ -78,23 +79,9 @@ async function bootstrap() {
       transformOptions: { enableImplicitConversion: false },
     }),
   );
-  app.enableCors({
-    origin: [process.env.FRONTEND_URL],
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-    // `sentry-trace` and `baggage` are what link a browser trace to this
-    // server's. They are listed because this is an explicit allow-list: the
-    // frontend SDK attaches both to every call bound for this origin, and a
-    // preflight that refuses them does not merely lose the trace — it fails
-    // the request. Harmless when nobody has configured Sentry, since the
-    // frontend attaches nothing unless `VITE_SENTRY_DSN` is set.
-    allowedHeaders: [
-      'Content-Type',
-      'Authorization',
-      'sentry-trace',
-      'baggage',
-    ],
-  });
+  // The SPA keeps its credentialed allow-list; the MCP / OAuth bearer
+  // routes answer any origin without credentials (`common/cors-options.ts`).
+  app.enableCors(corsOptionsDelegate(process.env.FRONTEND_URL));
   await app.listen(process.env.PORT ?? 3000);
 }
 bootstrap();

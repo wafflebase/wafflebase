@@ -4,6 +4,7 @@ import {
   IconExternalLink,
   IconLock,
   IconPalette,
+  IconPlugConnected,
   IconUser,
 } from "@tabler/icons-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -11,6 +12,7 @@ import { DOCUMENTATION_URL, SITE_PAGES } from "@/app/home/site-pages";
 import { cn } from "@/lib/utils";
 import { AppearanceSection } from "./appearance-section";
 import { BlockedUsersSection } from "./blocked-users-section";
+import { ConnectedAppsSection } from "./connected-apps-section";
 import { DatesSection } from "./dates-section";
 import { DeleteAccountSection } from "./delete-account-section";
 import {
@@ -21,6 +23,7 @@ import {
 
 const CONTENT: Record<SettingsSectionId, () => React.ReactNode> = {
   account: () => <DeleteAccountSection />,
+  "connected-apps": () => <ConnectedAppsSection />,
   privacy: () => <BlockedUsersSection />,
   appearance: () => <AppearanceSection />,
   dates: () => <DatesSection />,
@@ -28,6 +31,7 @@ const CONTENT: Record<SettingsSectionId, () => React.ReactNode> = {
 
 const ICONS: Record<SettingsSectionId, React.ComponentType<{ className?: string }>> = {
   account: IconUser,
+  "connected-apps": IconPlugConnected,
   privacy: IconLock,
   appearance: IconPalette,
   dates: IconCalendar,

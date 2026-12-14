@@ -31,6 +31,7 @@ Every environment variable a Wafflebase deployment reads, grouped by feature.
 | `BACKEND_TRUST_PROXY` | No | `0` | Number of proxy hops to trust for the client IP. Set `1` behind one TLS proxy |
 | `BACKEND_JSON_BODY_LIMIT` | No | `25mb` | Request body limit for JSON, form, and text bodies. Raise it if large imports with inline images are rejected |
 | `WAFFLEBASE_API_ORIGIN` | No | origin of `GITHUB_CALLBACK_URL` | The backend's public origin. Used to recognize this deployment's own absolute image URLs when copying a document across workspaces. Set it to the same origin as `VITE_BACKEND_API_URL` |
+| `PUBLIC_API_URL` | No | `WAFFLEBASE_API_ORIGIN` | The backend's public URL, without a trailing slash. Names the [MCP server](/developers/mcp) (`<url>/mcp`) and the OAuth issuer that agents connect to. Set it explicitly in production, to the same origin as `VITE_BACKEND_API_URL` |
 
 ::: danger
 Set `BACKEND_TRUST_PROXY` only when a proxy really is in front. At `0` behind a proxy, every request shares one rate-limit bucket. Above `0` with no proxy, clients can spoof `X-Forwarded-For` and evade rate limits.

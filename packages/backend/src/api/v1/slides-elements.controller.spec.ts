@@ -1,0 +1,245 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { MAX_FONT_SIZE } from '@wafflebase/docs';
+import type { Block } from '@wafflebase/docs';
+import { MemSlidesStore } from '@wafflebase/slides';
+import type { Element, Slide } from '@wafflebase/slides';
+import { ApiV1SlidesElementsController } from './slides-elements.controller';
+
+const WS = 'ws-1';
+const DOC = 'doc-1';
+const FRAME = { x: 10, y: 20, w: 300, h: 100, rotation: 0 };
+
+/**
+ * A deck with one `title-body` slide (two seeded text placeholders) plus a
+ * bare shape, an image, and a group holding a text box — every branch the
+ * list and the patch take.
+ */
+function harness(type = 'slides') {
+  const store = new MemSlidesStore();
+  let slideId!: string;
+  const ids: Record<string, string> = {};
+  store.batch(() => {
+    slideId = store.addSlide('title-body');
+    ids.shape = store.addElement(slideId, {
+      type: 'shape',
+      frame: FRAME,
+      data: { kind: 'rect' },
+    });
+    ids.image = store.addElement(slideId, {
+      type: 'image',
+      frame: FRAME,
+      data: { src: 'https://example.com/a.png' },
+    });
+    ids.group = store.addElement(slideId, {
+      type: 'group',
+      frame: FRAME,
+      data: { children: [] },
+    });
+    ids.nested = store.addElement(
+      slideId,
+      {
+        type: 'text',
+        frame: FRAME,
+        data: {
+          blocks: [
+            {
+              id: 'b1',
+              type: 'paragraph',
+              inlines: [{ text: 'inside', style: { bold: true } }],
+              style: {} as Block['style'],
+            },
+          ],
+        },
+      },
+      ids.group,
+    );
+  });
+  const root = store.read() as unknown as Record<string, unknown>;
+  const slide = () => (root.slides as Slide[]).find((s) => s.id === slideId)!;
+  const el = (id: string): { data: Record<string, unknown> } => {
+    const walk = (els: Element[]): Element | undefined => {
+      for (const e of els) {
+        if (e.id === id) return e;
+        if (e.type === 'group') {
+          const hit = walk(e.data.children);
+          if (hit) return hit;
+        }
+      }
+      return undefined;
+    };
+    return walk(slide().elements) as unknown as {
+      data: Record<string, unknown>;
+    };
+  };
+  const title = slide().elements.find(
+    (e) => e.placeholderRef?.type === 'title',
+  )!;
+  ids.title = title.id;
+
+  const update = jest.fn((fn: (r: Record<string, unknown>) => void) =>
+    fn(root),
+  );
+  const doc = { getRoot: () => root, update };
+  const withDocument = jest.fn(
+    (
+      ...args: [id: string, cb: (d: typeof doc) => unknown, options?: unknown]
+    ) => Promise.resolve(args[1](doc)),
+  );
+  const documentService = {
+    getDocumentOrThrow: jest
+      .fn()
+      .mockResolvedValue({ id: DOC, workspaceId: WS, type }),
+  };
+  const controller = new ApiV1SlidesElementsController(
+    documentService as never,
+    { withDocument } as never,
+  );
+  return { controller, withDocument, update, slideId, ids, el, slide };
+}
+
+describe('ApiV1SlidesElementsController', () => {
+  it('refuses a non-slides document before opening Yorkie', async () => {
+    const { controller, withDocument, slideId } = harness('doc');
+    await expect(controller.list(WS, DOC, slideId)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(withDocument).not.toHaveBeenCalled();
+  });
+
+  describe('list', () => {
+    it('reports every element, groups flattened, read-only', async () => {
+      const { controller, withDocument, slideId, ids } = harness();
+      const { elements } = await controller.list(WS, DOC, slideId);
+      expect(withDocument.mock.calls[0][2]).toMatchObject({
+        docKeyPrefix: 'slides-',
+        syncMode: 'readonly',
+      });
+      const byId = new Map(elements.map((e) => [e.id, e]));
+      expect(byId.get(ids.title)).toMatchObject({
+        kind: 'text',
+        text: '',
+        placeholder: 'title',
+      });
+      expect(byId.get(ids.shape)).toEqual({
+        id: ids.shape,
+        kind: 'shape',
+        text: '',
+        x: 10,
+        y: 20,
+        width: 300,
+        height: 100,
+      });
+      expect(byId.get(ids.image)).not.toHaveProperty('text');
+      expect(byId.get(ids.nested)).toMatchObject({
+        kind: 'text',
+        text: 'inside',
+        parentId: ids.group,
+      });
+    });
+
+    it('404s an unknown slide', async () => {
+      const { controller } = harness();
+      await expect(controller.list(WS, DOC, 'nope')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+  });
+
+  describe('setText', () => {
+    it('replaces a placeholder’s text keeping its first-run style', async () => {
+      const { controller, slideId, ids, el } = harness();
+      const before = (el(ids.title).data as { blocks: Block[] }).blocks[0];
+      const res = await controller.setText(WS, DOC, slideId, ids.title, {
+        text: 'Quarterly review\nQ4 2026',
+      });
+      expect(res).toMatchObject({ id: ids.title, kind: 'text' });
+      expect(res.text).toBe('Quarterly review\nQ4 2026');
+
+      const blocks = (el(ids.title).data as { blocks: Block[] }).blocks;
+      expect(blocks.map((b) => b.inlines[0].text)).toEqual([
+        'Quarterly review',
+        'Q4 2026',
+      ]);
+      for (const b of blocks) {
+        expect(b.inlines[0].style).toEqual(before.inlines[0].style);
+        expect(b.style.alignment).toBe(before.style.alignment);
+      }
+      expect(new Set(blocks.map((b) => b.id)).size).toBe(2);
+    });
+
+    it('writes only the element’s blocks, never the whole data object', async () => {
+      const { controller, slideId, ids, el } = harness();
+      const data = el(ids.title).data;
+      await controller.setText(WS, DOC, slideId, ids.title, { text: 'Hi' });
+      // Same object: `blocks` was assigned on it, `data` was not replaced,
+      // so a peer's concurrent change to another field of it survives.
+      expect(el(ids.title).data).toBe(data);
+    });
+
+    it('creates a shape’s text body on first write', async () => {
+      const { controller, slideId, ids, el } = harness();
+      const res = await controller.setText(WS, DOC, slideId, ids.shape, {
+        text: 'Label',
+      });
+      expect(res.text).toBe('Label');
+      const text = (el(ids.shape).data as { text?: { blocks: Block[] } }).text;
+      expect(text?.blocks[0].inlines[0].text).toBe('Label');
+    });
+
+    it('leaves an untyped shape body-less when set to empty text', async () => {
+      const { controller, slideId, ids, update, el } = harness();
+      await controller.setText(WS, DOC, slideId, ids.shape, { text: '' });
+      expect(update).not.toHaveBeenCalled();
+      expect(el(ids.shape).data).not.toHaveProperty('text');
+    });
+
+    it('reaches a text box inside a group', async () => {
+      const { controller, slideId, ids, el } = harness();
+      const res = await controller.setText(WS, DOC, slideId, ids.nested, {
+        text: 'changed',
+      });
+      expect(res).toMatchObject({ parentId: ids.group, text: 'changed' });
+      const blocks = (el(ids.nested).data as { blocks: Block[] }).blocks;
+      expect(blocks[0].inlines[0]).toEqual({
+        text: 'changed',
+        style: { bold: true },
+      });
+    });
+
+    it('bands a poisoned first run instead of committing it', async () => {
+      const { controller, slideId, ids, el } = harness();
+      const seeded = (el(ids.title).data as { blocks: Block[] }).blocks;
+      seeded[0].inlines[0].style.fontSize = 1e9;
+      await controller.setText(WS, DOC, slideId, ids.title, { text: 'x' });
+      const blocks = (el(ids.title).data as { blocks: Block[] }).blocks;
+      expect(blocks[0].inlines[0].style.fontSize).toBe(MAX_FONT_SIZE);
+    });
+
+    it('400s an element that holds no text, without writing', async () => {
+      const { controller, slideId, ids, update } = harness();
+      await expect(
+        controller.setText(WS, DOC, slideId, ids.image, { text: 'x' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('404s an unknown element or slide', async () => {
+      const { controller, slideId, ids } = harness();
+      await expect(
+        controller.setText(WS, DOC, slideId, 'nope', { text: 'x' }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(
+        controller.setText(WS, DOC, 'nope', ids.title, { text: 'x' }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('400s a missing or non-string text', async () => {
+      const { controller, slideId, ids } = harness();
+      for (const body of [undefined, {}, { text: 3 }, []]) {
+        await expect(
+          controller.setText(WS, DOC, slideId, ids.title, body),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      }
+    });
+  });
+});

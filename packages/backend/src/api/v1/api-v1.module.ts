@@ -10,6 +10,7 @@ import { ApiV1WorksheetDimensionsController } from './worksheet-dimensions.contr
 import { ApiV1WorksheetChartsController } from './worksheet-charts.controller';
 import { ApiV1WorksheetStructureController } from './worksheet-structure.controller';
 import { ApiV1DocsContentController } from './docs-content.controller';
+import { ApiV1DocsEditController } from './docs-edit.controller';
 import { ApiV1CommentsController } from './comments.controller';
 import { ApiV1SlidesController } from './slides.controller';
 import { ApiV1BoardController } from './board.controller';
@@ -20,6 +21,13 @@ import { ApiV1ShareImageUploadController } from './image-share-upload.controller
 import { ApiV1FilesController } from './files.controller';
 import { ApiV1FoldersController } from './folders.controller';
 import { ApiV1AgentTasksController } from './agent-tasks.controller';
+import { ApiV1SlidesElementsController } from './slides-elements.controller';
+import { ApiV1ChatController } from './chat.controller';
+import { ApiV1RevisionsController } from './revisions.controller';
+// `GET documents?q=` runs the web title search (documents.controller.ts).
+import { DocumentSearchService } from '../../document/document-search';
+// API-key chat posts go through the web's chat services (chat.controller.ts).
+import { ChatModule } from '../../chat/chat.module';
 import { WorkspaceScopeGuard } from './workspace-scope.guard';
 import { DocumentService } from '../../document/document.service';
 import { PrismaService } from '../../database/prisma.service';
@@ -59,6 +67,7 @@ import { OptionalCombinedAuthGuard } from '../../api-key/optional-combined-auth.
     // This module provides its own `DocumentService`, which emits.
     WebhookEventModule,
     AgentModule,
+    ChatModule,
   ],
   controllers: [
     ApiV1DocumentsController,
@@ -73,6 +82,7 @@ import { OptionalCombinedAuthGuard } from '../../api-key/optional-combined-auth.
     ApiV1WorksheetStructureController,
     ApiV1WorksheetImagesController,
     ApiV1DocsContentController,
+    ApiV1DocsEditController,
     ApiV1CommentsController,
     ApiV1SlidesController,
     ApiV1BoardController,
@@ -82,9 +92,13 @@ import { OptionalCombinedAuthGuard } from '../../api-key/optional-combined-auth.
     ApiV1FilesController,
     ApiV1FoldersController,
     ApiV1AgentTasksController,
+    ApiV1SlidesElementsController,
+    ApiV1ChatController,
+    ApiV1RevisionsController,
   ],
   providers: [
     DocumentService,
+    DocumentSearchService,
     PrismaService,
     WorkspaceScopeGuard,
     JwtAuthGuard,

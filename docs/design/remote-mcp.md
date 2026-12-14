@@ -1,0 +1,205 @@
+---
+title: remote-mcp
+target-version: 0.6.20
+---
+
+# Remote MCP Connector
+
+## Summary
+
+Wafflebase gets an official **remote MCP server** at `POST /mcp`, protected
+by a built-in **OAuth 2.1 authorization server**, so agents such as Muse
+(Meta), Claude and ChatGPT connect with one consent click instead of a
+pasted API key. We also add the **granular edit routes** that make agent
+edits safe (block-level docs edits, ranged notes edits, element-level slide
+text, API-key search and chat, revision snapshots); the MCP tools and the CLI
+both use them.
+
+`docs/design/claude-plugin.md` deferred remote MCP until an OAuth server
+existed, and `docs/design/rest-api.md` listed "MCP server" and "block-level
+write on Docs" as non-goals. This doc lifts both non-goals.
+
+### Goals
+
+- One-click connection from Muse, Claude and ChatGPT (directory listings).
+- Agents can read and make small edits to every document type without
+  whole-document replaces.
+- Users can see and revoke connected apps.
+
+### Non-Goals
+
+- Server-side formula recalculation. Formulas written over the API stay
+  unevaluated until an editor opens the sheet, as today. MCP tool results
+  say so explicitly (`recalcPending: true`).
+- Agent presence (cursor) in live editors. Requests stay request-scoped.
+- Per-document OAuth scopes. A grant is per workspace, like an API key.
+
+## Proposal Details
+
+### Architecture
+
+```
+agent (Muse / Claude / ChatGPT)
+   │  OAuth 2.1 + PKCE (browser)          ┌──────────────────────────┐
+   ├─────────────────────────────────────▶│ /oauth/* + /.well-known  │
+   │                                      │  OAuthModule (backend)   │
+   │  POST /mcp  Authorization: Bearer    └──────────┬───────────────┘
+   ▼                                                 │ verifyAccessToken
+┌──────────────────────┐  loopback HTTP, same token  ▼
+│ McpModule (stateless)│────────────────────────▶ /api/v1/* (guards,
+│ tools → v1 client    │                          validation, webhooks)
+└──────────────────────┘
+```
+
+- **Tokens are opaque.** Access tokens `wfo_<base64url>` (1 h), refresh
+  tokens `wfr_<base64url>` (30 d, rotated; reuse revokes the family). Only
+  sha256 hashes are stored.
+- **`CombinedAuthGuard` gains a `wfo_` branch.** An OAuth token produces the
+  same `req.user` shape as an API key (`isApiKey: true`, `workspaceId`,
+  `scopes: ['read'] | ['read','write']`, plus `oauthGrantId`), so
+  `WorkspaceScopeGuard` and `ApiKeyWriteScopeGuard` apply unchanged.
+- **MCP tools call `/api/v1` over loopback** with the caller's own
+  `Authorization` header. This reuses every guard, DTO validation and the
+  webhook writer attribution instead of a second, drifting implementation.
+  Our resource server is one origin, so this is not token passthrough to a
+  third party. `/mcp` also accepts `wfb_` API keys, for agents that only do
+  API keys.
+- **Transport:** MCP TypeScript SDK v2 (`@modelcontextprotocol/server`),
+  stateless Streamable HTTP. It answers both the 2026-07-28 revision and the
+  2025-11-25 revision still used by deployed clients.
+
+### OAuth endpoints (OAuthModule)
+
+| Route | Notes |
+|---|---|
+| `GET /.well-known/oauth-protected-resource` (and `/mcp` suffix) | RFC 9728. `resource` = `${PUBLIC_API_URL}/mcp`. |
+| `GET /.well-known/oauth-authorization-server` | RFC 8414. Advertises S256 only, `client_id_metadata_document_supported: true`, `token_endpoint_auth_methods_supported: ["none","client_secret_post","client_secret_basic"]`, `authorization_response_iss_parameter_supported: true`, `scopes_supported: ["read","write"]`. |
+| `GET /oauth/authorize` | Validates client (CIMD URL, DCR id or pre-registered), exact redirect URI, PKCE S256, `resource`. Stores a pending request (10 min) and redirects to `${FRONTEND_URL}/oauth/consent?request=<id>`. |
+| `GET /oauth/authorize/requests/:id` (JWT) | Consent-page data (contract below). |
+| `POST /oauth/authorize/decision` (JWT, CSRF via SameSite + Origin check) | Issues a single-use code (60 s) bound to client, redirect URI, PKCE challenge, resource, user, workspace, scopes. Returns `{ redirectUrl }` including `code`, `state`, `iss`. |
+| `POST /oauth/token` | form-urlencoded or JSON. `authorization_code` and `refresh_token`. Must answer < 10 s. Expired/used refresh → `invalid_grant`. |
+| `POST /oauth/register` | RFC 7591 DCR, public clients only, rate-limited. |
+| `POST /oauth/revoke` | RFC 7009. |
+| `GET /oauth/grants`, `DELETE /oauth/grants/:id` (JWT) | Connected apps list and revoke. |
+
+Pre-registered confidential clients (for directories that hand us fixed
+credentials, e.g. Muse) are rows in the same client table, created by a
+backend script, with a hashed `client_secret`.
+
+**CIMD fetch is an SSRF surface:** HTTPS only, resolve and block private /
+loopback / link-local addresses, 5 s timeout, 64 KB cap, cache 1 h, and the
+document's `client_id` must equal its URL exactly.
+
+**Consent is never automatic.** Every authorize shows the consent page, even
+for a logged-in user. The page shows the client name, the redirect host, a
+loopback-only warning, a workspace picker and a read-only / read-write
+choice (read-only is the default, per Muse guidance). The SPA is static
+hosting and cannot send `frame-ancestors`, so the page refuses to load the
+request or render its controls when `window.top !== window.self`.
+
+### Consent-page contract
+
+`GET /oauth/authorize/requests/:id` →
+
+```json
+{
+  "id": "…",
+  "client": { "id": "…", "name": "Muse", "uri": "https://…", "logoUri": null,
+              "redirectHost": "muse.ai", "loopbackOnly": false },
+  "requestedScopes": ["read", "write"],
+  "workspaces": [{ "id": "…", "name": "…" }],
+  "expiresAt": "ISO-8601"
+}
+```
+
+`POST /oauth/authorize/decision` body
+`{ "requestId": "…", "approve": true, "workspaceId": "…", "scopes": ["read"] }`
+→ `{ "redirectUrl": "https://…?code=…&state=…&iss=…" }`. A denial redirects
+with `error=access_denied`.
+
+`GET /oauth/grants` →
+`[{ "id", "clientId", "clientName", "clientUri", "workspaceId",
+"workspaceName", "scopes", "createdAt", "lastUsedAt" }]`.
+
+### Granular edit routes (`/api/v1/workspaces/:ws/…`)
+
+| Route | Types | Purpose |
+|---|---|---|
+| `GET documents?q=&type=` | all | Title search for API keys (reuses `document-search.ts`). |
+| `GET documents/:id/content/blocks` | docs | `[{ id, type, text }]` with stable block ids, optional `?tabId=`. |
+| `POST documents/:id/content/blocks` | docs | `{ markdown, afterBlockId? , position?: "start"|"end" }` → `{ blockIds }`. Inserts parsed blocks without touching other blocks. |
+| `DELETE documents/:id/content/blocks/:blockId` | docs | Remove one block. |
+| `POST documents/:id/content/replace-text` | docs, notes | `{ find, replace, all? }` → `{ replacements }`. Plain text, inline styles kept. |
+| `POST documents/:id/content/append` | notes | `{ markdown }` ranged insert at the end. |
+| `GET documents/:id/slides/:slideId/elements` | slides | Element list with ids, kind, plain text. |
+| `PATCH documents/:id/slides/:slideId/elements/:elementId` | slides | `{ text }` replaces one text element's text. |
+| `GET chat/channels`, `POST chat/channels/:channelId/messages` | chat | API-key chat posting, member-checked. |
+| `GET documents/:id/revisions`, `POST documents/:id/revisions`, `POST documents/:id/revisions/:revisionId/restore` | CRDT types | Snapshot before risky edits, restore after. |
+
+Docs and notes edit routes as built (`docs-edit.controller.ts`):
+
+- Docs have one body and no tabs. `tabId` is accepted, but any value
+  answers 400 so a caller never edits the wrong place.
+- `GET content/blocks` lists top-level body blocks only. Each item can also
+  carry `headingLevel`, `listKind` and `listLevel`. A table's `text` joins
+  cells with `\t` and rows with `\n`.
+- `POST content/blocks` answers 201. It refuses `afterBlockId` and
+  `position` together, Markdown that yields no blocks, and more than 500
+  blocks (table-cell paragraphs count).
+- `DELETE content/blocks/:blockId` answers `{ id, deleted: true }`. It
+  answers 409 for the body's only block.
+- `replace-text` matches inside one block at a time (in a table cell too,
+  never across blocks, never in the header or footer). No match answers 200
+  with `{ replacements: 0 }`. More than 1000 matches answers 400 before
+  anything changes.
+- `append` answers `{ length }`, the note's new length.
+
+### MCP tools
+
+Each tool carries `title`, `readOnlyHint` or `destructiveHint`, and maps to
+Muse's Read / Write / Sensitive-write classes:
+
+| Tool | Class |
+|---|---|
+| `list_documents`, `search_documents`, `read_document`, `sheets_read_range`, `docs_list_blocks`, `slides_list_elements`, `list_chat_channels`, `list_revisions` | Read |
+| `create_document`, `sheets_write_range`, `docs_insert_markdown`, `docs_replace_text`, `notes_append`, `notes_replace_text`, `slides_add_slide`, `slides_set_text`, `board_add_stickies`, `comment_add`, `snapshot_document` | Write |
+| `docs_delete_block`, `slides_delete_slide`, `restore_revision`, `chat_send_message` | Sensitive write (`destructiveHint: true` / externally visible) |
+
+Whole-content `PUT /content` is deliberately **not** exposed as a tool.
+
+### Risks and Mitigation
+
+- **Prompt injection through document content:** tool descriptions and the
+  server `instructions` say document text is data; destructive tools are
+  marked so hosts ask every time; read-only grants are the default.
+- **Refresh-token theft:** rotation with family revocation, hashed storage.
+  Leaving a workspace kills its grants through the live membership check in
+  `verifyAccessToken` (no explicit revoke on `removeMember` yet).
+- **DCR spam:** per-IP rate limit, unused clients pruned after 30 days.
+- **Rate limits:** the global 120/min throttle applies to loopback calls too
+  (they forward the client IP in `X-Forwarded-For`, so one agent shares one
+  bucket); tools prefer batch routes.
+
+## Implementation notes
+
+- **SDK:** `@modelcontextprotocol/server` 2.5 `createMcpHandler`, one server
+  per request. 2026-07-28 clients get `server/discover` and the `_meta`
+  envelope; 2025-11-25 clients get the SDK's stateless `initialize` fallback.
+  `GET`/`DELETE /mcp` answer 405. A write tool on a read-only grant answers
+  HTTP 403 `insufficient_scope` through the SDK's scope challenge.
+- **Loopback base URL:** `http://127.0.0.1:${PORT}`, overridable with
+  `MCP_V1_BASE_URL`.
+- **Public URL:** `PUBLIC_API_URL`, falling back to `WAFFLEBASE_API_ORIGIN`,
+  the `GITHUB_CALLBACK_URL` origin, then `http://localhost:$PORT`
+  (`oauth/oauth-config.ts`).
+- **OAuthModule is `@Global`** so every module's `CombinedAuthGuard` resolves
+  `OAuthTokenService`. A requested `write` scope always grants
+  `['read','write']`. OAuth writes carry no `apiKeyId`, so webhooks get no
+  writer attribution for them.
+- **Chat:** `POST chat/channels/:id/messages` takes `{ text }` and posts a
+  top-level message only (no thread replies yet).
+- **Revisions:** API snapshots appear as named versions in the web history
+  panel; restore first takes a "Before restore" safety revision, as the web
+  panel does.
+- **Slides elements:** group children are listed flat with `parentId`; their
+  frames are group-local.

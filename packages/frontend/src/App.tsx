@@ -119,6 +119,9 @@ const InviteAccept = lazyWithRetry(
   () => import("@/app/workspaces/invite-accept"),
 );
 const CopyDemoPage = lazyWithRetry(() => import("@/app/demo/copy-demo-page"));
+const OAuthConsentPage = lazyWithRetry(
+  () => import("@/app/oauth/consent-page"),
+);
 
 /**
  * Data sources moved into workspace settings; keep old links and bookmarks
@@ -240,6 +243,13 @@ function App() {
                         a signed-out visitor signs in with returnTo and comes
                         back here (docs/design/onboarding.md). */}
                     <Route path="/demo/copy" element={<CopyDemoPage />} />
+                    {/* An agent's OAuth sign-in lands here. Private so a
+                        signed-out visitor signs in with returnTo and comes
+                        back to the same request (docs/design/remote-mcp.md). */}
+                    <Route
+                      path="/oauth/consent"
+                      element={<OAuthConsentPage />}
+                    />
                     <Route path="/d/:id" element={<DocsDetail />} />
                     <Route path="/p/:id" element={<SlidesDetail />} />
                     <Route path="/s/:id" element={<DocumentDetail />} />

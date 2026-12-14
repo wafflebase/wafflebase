@@ -37,9 +37,8 @@ which consumes this surface — lives in [cli.md](cli.md).
   limit *is* enforced — see §5.9 Rate limiting.)
 - Frontend UI for API key management beyond the existing workspace
   settings page.
-- MCP server (may be added later as a thin wrapper over the REST API).
-- Block-level write or patch on Docs (only whole-document replace via
-  content endpoint).
+- MCP server and block-level Docs writes were non-goals here; both are now
+  covered by [remote-mcp.md](remote-mcp.md).
 
 ## Proposal Details
 

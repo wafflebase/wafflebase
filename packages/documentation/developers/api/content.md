@@ -1,12 +1,12 @@
 ---
 title: Document content
-description: Endpoints to read and replace the content of docs, decks, notes, and boards, edit a deck's slides, and work with comment threads.
+description: Endpoints to read and replace the content of docs, decks, notes, and boards, edit blocks and text in place, edit a deck's slides, and work with comment threads.
 type: reference
 ---
 
 # Document content
 
-Endpoints to read and replace the content of docs, decks, notes, and boards, edit a deck's slides, and work with comment threads.
+Endpoints to read and replace the content of docs, decks, notes, and boards, edit blocks and text in place, edit a deck's slides, and work with comment threads.
 
 Paths are relative to `$WFB_API/workspaces/$WS/documents/$DOC`. Authentication and error shapes are on the [REST API overview](/developers/api/). For sheets, use the [Sheets](/developers/api/sheets) endpoints instead. The CLI equivalents are `wafflebase docs content` and `docs set-content`; see [Replace a doc's content from JSON](/developers/cli/documents#replace-a-doc-s-content-from-json).
 
@@ -41,7 +41,7 @@ This saves a doc's content to a file you can edit and send back.
 Replaces the whole document with the JSON you send, and returns it. Request bodies are limited to 25 MB by default.
 
 ::: warning PUT replaces everything
-Anything a collaborator changes between your `GET` and your `PUT` is lost, and every optional field you leave out is cleared. Always `GET` the content, edit what comes back, and `PUT` all of it. To add or move slides or board elements without replacing the rest, use the [slide](#slides) or [board](/developers/api/board) endpoints instead.
+Anything a collaborator changes between your `GET` and your `PUT` is lost, and every optional field you leave out is cleared. Always `GET` the content, edit what comes back, and `PUT` all of it. To change part of a document without replacing the rest, use the [doc and note](#edit-docs-and-notes-in-place), [slide](#slides), or [board](/developers/api/board) endpoints instead.
 :::
 
 ```bash
@@ -82,6 +82,118 @@ The API checks the structure it needs to store the content and refuses anything 
 - **Board.** Every element is checked like a deck element. `meta.unit` must be `in` or `cm`.
 
 The nested shapes are the editors' own. The reliable way to learn one is to build the content in the editor, `GET` it, and change what you need.
+
+## Edit docs and notes in place
+
+These change only the blocks or text they name, so edits that collaborators make elsewhere at the same time are kept. Called on the wrong document type, they return `400 content/<route> supports 'doc' documents only; this document is '<type>'` (or `'doc' and 'note'` for replace-text).
+
+A doc has one body and no tabs. The doc routes accept a `tabId`, but any non-empty value is `400 This document has a single body and no tabs; omit tabId`.
+
+### List blocks
+
+`GET /content/blocks`
+
+Returns the top-level blocks of a doc's body, in order, each with a stable ID:
+
+```json
+{
+  "blocks": [
+    { "id": "block-1762075200000-1", "type": "heading", "text": "Launch plan", "headingLevel": 1 },
+    { "id": "block-1762075200000-2", "type": "paragraph", "text": "We ship on Friday." },
+    { "id": "block-1762075200000-3", "type": "list-item", "text": "Write the notes", "listKind": "unordered", "listLevel": 0 }
+  ]
+}
+```
+
+| Field | Description |
+|---|---|
+| `id` | Block ID, for [Insert blocks](#insert-blocks) and [Delete a block](#delete-a-block) |
+| `type` | Block type, such as `paragraph`, `heading`, `list-item`, or `table` |
+| `text` | Plain text. A table joins cells with `\t` and rows with `\n` |
+| `headingLevel` | Headings only |
+| `listKind`, `listLevel` | List items only |
+
+Blocks in the header, footer, and table cells are not listed.
+
+### Insert blocks
+
+`POST /content/blocks`
+
+Parses Markdown into blocks and inserts them without touching the others.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `markdown` | string | Yes | 1 to 200,000 characters |
+| `afterBlockId` | string | No | Insert after this block |
+| `position` | string | No | `start` or `end`. Default `end` |
+
+```bash
+curl -s -X POST \
+  -H "Authorization: Bearer $WFB_KEY" -H "Content-Type: application/json" \
+  -d '{"markdown": "## Risks\n\n- Vendor delay\n- Budget", "afterBlockId": "block-1762075200000-2"}' \
+  "$WFB_API/workspaces/$WS/documents/$DOC/content/blocks"
+```
+
+This adds a heading and a two-item list after the second block. It answers `201` with the new block IDs, in order:
+
+```json
+{ "blockIds": ["block-1765702800000-81726354", "block-1765702800000-90817263", "block-1765702800000-11223344"] }
+```
+
+- Sending both `afterBlockId` and `position` is `400`.
+- Markdown that produces no blocks is `400 markdown produced no blocks`.
+- One request inserts at most 500 blocks, counting paragraphs inside table cells. More is `400`.
+- An unknown `afterBlockId` is `404`.
+
+### Delete a block
+
+`DELETE /content/blocks/<blockId>`
+
+Removes one top-level block and returns `{ "id": "<blockId>", "deleted": true }`. An unknown block is `404`. The body's only block cannot be deleted: `409`.
+
+### Replace text
+
+`POST /content/replace-text`
+
+Finds and replaces plain text in a doc or a note. Formatting around the match is kept.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `find` | string | Yes | Text to find, 1 to 10,000 characters. Case-sensitive |
+| `replace` | string | Yes | Replacement, up to 100,000 characters. May be empty |
+| `all` | boolean | No | Replace every match. Default: the first match only |
+
+```bash
+curl -s -X POST \
+  -H "Authorization: Bearer $WFB_KEY" -H "Content-Type: application/json" \
+  -d '{"find": "Friday", "replace": "Monday", "all": true}' \
+  "$WFB_API/workspaces/$WS/documents/$DOC/content/replace-text"
+```
+
+This returns the number of replacements, such as `{ "replacements": 2 }`.
+
+- In a doc, a match lies inside one block, a table cell included. Text that spans two blocks, and text in the header or footer, is not matched.
+- No match answers `200` with `{ "replacements": 0 }`.
+- More than 1,000 matches is `400`, and nothing changes.
+
+### Append to a note
+
+`POST /content/append`
+
+Adds Markdown to the end of a `note` and returns the note's new length, such as `{ "length": 1824 }`.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `markdown` | string | Yes | 1 to 200,000 characters |
+
+```bash
+curl -s -X POST \
+  -H "Authorization: Bearer $WFB_KEY" -H "Content-Type: application/json" \
+  -d '{"markdown": "\n## 2026-12-14\n\n- Deployed 0.7.0\n"}' \
+  "$WFB_API/workspaces/$WS/documents/$DOC/content/append"
+```
+
+The text is added as you send it, so start it with a line break when the note does not end with one.
 
 ## Slides
 
@@ -132,6 +244,51 @@ Moves the slide to a 1-based position. A position past the end moves it to the e
 Deletes the slide. `index` is absent from the response. The last slide cannot be deleted: `409`. Delete the document instead.
 
 An unknown slide is `404 Slide not found`.
+
+### List a slide's elements
+
+`GET /slides/<slideId>/elements`
+
+Returns `{ "elements": [ ... ] }`, one entry per element on the slide, from back to front. The children of a group follow the group.
+
+```json
+{
+  "elements": [
+    { "id": "el-title", "kind": "text", "text": "Q4 review", "x": 120, "y": 80, "width": 1680, "height": 160, "placeholder": "title" },
+    { "id": "el-chart", "kind": "image", "x": 120, "y": 300, "width": 800, "height": 600 }
+  ]
+}
+```
+
+| Field | Description |
+|---|---|
+| `id` | Element ID |
+| `kind` | `text`, `shape`, `image`, `table`, `group`, and so on |
+| `text` | Plain text, one line per paragraph. Only on elements that hold text |
+| `x`, `y`, `width`, `height` | Position and size on the slide |
+| `placeholder` | The layout slot the element fills, such as `title` or `body` |
+| `parentId` | The group a nested element belongs to. Its position is relative to that group |
+
+Get slide IDs from [`GET /content`](#read-content).
+
+### Set an element's text
+
+`PATCH /slides/<slideId>/elements/<elementId>` with `{ "text": "..." }`
+
+Replaces the text of one text box or shape. Each line becomes a paragraph styled like the element's current first line, so a title keeps its font, size, and color. Nothing else on the slide changes.
+
+```bash
+curl -s -X PATCH \
+  -H "Authorization: Bearer $WFB_KEY" -H "Content-Type: application/json" \
+  -d '{"text": "Q4 review\nRevenue up 12%"}' \
+  "$WFB_API/workspaces/$WS/documents/$DOC/slides/$SLIDE/elements/el-title"
+```
+
+This returns the element's updated summary, in the same shape as the list.
+
+- `text` is required and at most 100,000 characters.
+- An element that holds no text, such as an image, table, or connector, is `400`.
+- An unknown element is `404 Element not found`.
 
 ## Comments
 
@@ -226,4 +383,5 @@ Only the author of the comment, or of the thread's first comment, can delete. An
 - [Comments](/collaborate/comments) for how threads look in the editors.
 - [Version history](/collaborate/version-history) to restore a document after a bad `PUT`.
 - [Boards](/developers/api/board) to add stickies and sections without replacing a board.
+- [Revisions](/developers/api/documents-and-folders#revisions) to snapshot a document before a large edit.
 - [`wafflebase slides`](/developers/cli/slides-and-board) to build and check a deck from the terminal.
