@@ -26,7 +26,7 @@ import {
   type Ref,
 } from '@wafflebase/sheets';
 import { parseCellStyle } from '../../yorkie/cell-style';
-import { assertSheetDocument } from './sheet-document.util';
+import { assertSheetDocument, sheetRootForRead } from './sheet-document.util';
 import { parseCellRef } from './cell-ref.util';
 import { findWorksheet, worksheetOrThrow } from './worksheet-lookup.util';
 
@@ -88,7 +88,10 @@ export class ApiV1CellsController {
     return this.yorkieService.withDocument(
       documentId,
       (doc) => {
-        const worksheet = findWorksheet<Worksheet>(doc.getRoot(), tabId);
+        const worksheet = findWorksheet<Worksheet>(
+          sheetRootForRead(doc.getRoot(), initialSpreadsheetDocument),
+          tabId,
+        );
         if (!worksheet) throw new NotFoundException('Tab not found');
 
         const cells = getWorksheetEntries(worksheet).map(([ref, cell]) => ({
@@ -125,7 +128,10 @@ export class ApiV1CellsController {
     return this.yorkieService.withDocument(
       documentId,
       (doc) => {
-        const worksheet = findWorksheet<Worksheet>(doc.getRoot(), tabId);
+        const worksheet = findWorksheet<Worksheet>(
+          sheetRootForRead(doc.getRoot(), initialSpreadsheetDocument),
+          tabId,
+        );
         if (!worksheet) throw new NotFoundException('Tab not found');
 
         const cell = getWorksheetCell(worksheet, ref);
@@ -211,9 +217,9 @@ export class ApiV1CellsController {
     @Param('documentId') documentId: string,
     @Param('tabId') tabId: string,
     @Body()
-    // Each entry is a `BatchCell`, `null` (delete), or the bare-value
+    body // Each entry is a `BatchCell`, `null` (delete), or the bare-value
     // shorthand `parseBatchCell` resolves — so `unknown`, checked below.
-    body: { cells: Record<string, unknown> },
+    : { cells: Record<string, unknown> },
   ) {
     await this.assertSheetWrite(documentId, workspaceId);
     // The parameter type is a claim about client JSON, not a guarantee, and
