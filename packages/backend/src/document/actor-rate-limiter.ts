@@ -34,6 +34,17 @@ export class ActorRateLimiter {
   }
 
   /**
+   * Give back a slot {@link take} counted, for an event that will be
+   * redelivered: the redelivery takes it again, so one event never counts
+   * twice. A window that has already rolled over is left alone.
+   */
+  refund(actorId: number): void {
+    const window = this.windows.get(actorId);
+    if (!window || this.now() - window.start >= this.windowMs) return;
+    if (window.count > 0) window.count -= 1;
+  }
+
+  /**
    * Drop expired windows once the map has grown, so a stream of one-off
    * actors cannot grow it without bound. Amortised: the scan runs only past
    * a size where it is rare.

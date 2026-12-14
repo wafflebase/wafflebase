@@ -228,6 +228,10 @@ export class YorkieEventController {
         );
         return;
       }
+      // Yorkie will redeliver this event, and the redelivery must not be
+      // refused by the slot this attempt used. Only an event that reached a
+      // final outcome stays counted.
+      this.actorLimit.refund(actorId);
       throw err;
     }
   }
@@ -266,7 +270,10 @@ async function commentDtoFromEvent(
     type,
     documentId,
     threadId: fields.threadId,
-    commentId: fields.commentId,
+    // A resolve has no comment of its own: the DTO skips `commentId`'s
+    // validators for it, and the client's plan never sends one, so a value
+    // here would reach the column unchecked. Its dedupe key is the thread.
+    commentId: type === 'thread_resolved' ? undefined : fields.commentId,
     recipientUserIds: fields.recipientUserIds,
     preview: fields.preview,
   });

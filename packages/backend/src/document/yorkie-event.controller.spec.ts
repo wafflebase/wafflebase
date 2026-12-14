@@ -319,6 +319,26 @@ describe('YorkieEventController', () => {
       expect(createFromComment).not.toHaveBeenCalled();
     });
 
+    // The DTO skips `commentId`'s validators for a resolve, so a non-string
+    // would otherwise reach the String? column and fail on every retry.
+    it.each([{}, 'comment-1', 42])(
+      'drops a commentId %p on a resolve',
+      async (commentId) => {
+        await controller.handleEvent(
+          changeEvent({
+            type: 'thread.resolved',
+            payload: { threadId: 'thread-1', commentId, recipientUserIds: [2] },
+          }),
+        );
+        const [, dto] = createFromComment.mock.calls[0] as [
+          number,
+          Record<string, unknown>,
+        ];
+        expect(dto.type).toBe('thread_resolved');
+        expect(dto.commentId).toBeUndefined();
+      },
+    );
+
     it('takes type and document from the event, never the payload', async () => {
       await controller.handleEvent(
         changeEvent({
@@ -411,6 +431,39 @@ describe('YorkieEventController', () => {
         await send(1);
         expect(createFromComment).toHaveBeenCalledTimes(
           CHANGE_EVENTS_PER_ACTOR_PER_MINUTE + 1,
+        );
+      });
+
+      it('gives the slot back when the event is retried', async () => {
+        // The 30th event fails with a 503 and goes back to Yorkie; its
+        // redelivery must still fit in the window.
+        await send(CHANGE_EVENTS_PER_ACTOR_PER_MINUTE - 1);
+        createFromComment.mockRejectedValueOnce(
+          new ServiceUnavailableException('busy'),
+        );
+        await expect(controller.handleEvent(changeEvent())).rejects.toThrow(
+          'busy',
+        );
+        await send(1);
+        expect(createFromComment).toHaveBeenCalledTimes(
+          CHANGE_EVENTS_PER_ACTOR_PER_MINUTE + 1,
+        );
+        await expect(
+          createFromComment.mock.results.at(-1)?.value,
+        ).resolves.toEqual({ created: 1 });
+        // The window is now full: the next event is dropped.
+        await send(1);
+        expect(createFromComment).toHaveBeenCalledTimes(
+          CHANGE_EVENTS_PER_ACTOR_PER_MINUTE + 1,
+        );
+      });
+
+      it('keeps the slot of an event refused for good', async () => {
+        await send(CHANGE_EVENTS_PER_ACTOR_PER_MINUTE - 1);
+        createFromComment.mockRejectedValueOnce(new ForbiddenException('no'));
+        await send(2);
+        expect(createFromComment).toHaveBeenCalledTimes(
+          CHANGE_EVENTS_PER_ACTOR_PER_MINUTE,
         );
       });
 

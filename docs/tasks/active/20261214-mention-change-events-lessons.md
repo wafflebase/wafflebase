@@ -27,6 +27,10 @@
 - **`decide()` keeps its shape.** The subject comes from a sibling
   `evaluate()` that returns the decision with the verified identity, so the
   decision tests and the subject tests stay separate.
+- **Review round 2 (CodeRabbit, #1287).** A retried event gives its limiter
+  slot back (`refund`), so a 503 on the 30th event cannot get its redelivery
+  refused. A resolve never forwards `commentId`: the DTO skips its validators
+  for that type, so `{}` would have reached Prisma and failed on every retry.
 
 ## Known limitations
 
