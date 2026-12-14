@@ -182,6 +182,13 @@ Whole-content `PUT /content` is deliberately **not** exposed as a tool.
 
 ## Implementation notes
 
+- **Muse host verification:** Muse proves we control the MCP host by fetching
+  `/.well-known/muse-challenge/<token>` and expecting exactly
+  `muse-challenge=<token>` as plain text. Only tokens listed in
+  `MUSE_DOMAIN_CHALLENGES` answer; echoing any token would let anyone verify
+  our host for their own connector. Served by the app, not the shared ALB, so
+  the ingress group stays untouched.
+
 - **SDK:** `@modelcontextprotocol/server` 2.5 `createMcpHandler`, one server
   per request. 2026-07-28 clients get `server/discover` and the `_meta`
   envelope; 2025-11-25 clients get the SDK's stateless `initialize` fallback.
