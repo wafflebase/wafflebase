@@ -39,6 +39,15 @@ describe('ApiV1TabsController create/rename', () => {
     );
   });
 
+  describe('list', () => {
+    it('lists the canonical Sheet1 for a never-opened (empty) sheet', async () => {
+      root = {} as SpreadsheetDocument;
+      await expect(controller.list(WS, DOC)).resolves.toEqual([
+        { id: 'tab-1', name: 'Sheet1', type: 'sheet', kind: undefined },
+      ]);
+    });
+  });
+
   describe('create', () => {
     it('adds tab metadata, order and an empty worksheet', async () => {
       const res = (await controller.create(WS, DOC, { name: 'History' })) as {
@@ -232,9 +241,7 @@ describe('ApiV1TabsController delete/move/duplicate', () => {
       root.sheets[output].pivotTable = {
         sourceTabId: 'tab-1',
       } as never;
-      await expect(
-        controller.remove(WS, DOC, 'tab-1'),
-      ).rejects.toMatchObject({
+      await expect(controller.remove(WS, DOC, 'tab-1')).rejects.toMatchObject({
         message: expect.stringContaining(output),
       });
       expect(root.tabs['tab-1']).toBeDefined();

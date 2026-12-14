@@ -251,6 +251,11 @@ PUBLIC_API_URL=                         # Optional, this backend's public base
                                         # WAFFLEBASE_API_ORIGIN, then the
                                         # origin of GITHUB_CALLBACK_URL, then
                                         # http://localhost:$PORT.
+MUSE_DOMAIN_CHALLENGES=                 # Optional, comma-separated Muse (Meta)
+                                        # host-ownership challenge tokens.
+                                        # GET /.well-known/muse-challenge/<token>
+                                        # answers `muse-challenge=<token>` only
+                                        # for listed tokens (404 otherwise).
 WAFFLEBASE_API_ORIGIN=                  # Optional, this deployment's own public
                                         # API origin (scheme + host + port).
                                         # Used to decide whether an absolute
