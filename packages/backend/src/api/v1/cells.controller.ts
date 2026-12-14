@@ -21,12 +21,14 @@ import {
   getWorksheetCell,
   getWorksheetEntries,
   initialSpreadsheetDocument,
+  parseColumnLabel,
+  parseRef,
   updateWorksheetCell,
   writeWorksheetCell,
   type Ref,
 } from '@wafflebase/sheets';
 import { parseCellStyle } from '../../yorkie/cell-style';
-import { assertSheetDocument } from './sheet-document.util';
+import { assertSheetDocument, sheetRootForRead } from './sheet-document.util';
 import { parseCellRef } from './cell-ref.util';
 import { findWorksheet, worksheetOrThrow } from './worksheet-lookup.util';
 
@@ -88,7 +90,10 @@ export class ApiV1CellsController {
     return this.yorkieService.withDocument(
       documentId,
       (doc) => {
-        const worksheet = findWorksheet<Worksheet>(doc.getRoot(), tabId);
+        const worksheet = findWorksheet<Worksheet>(
+          sheetRootForRead(doc.getRoot(), initialSpreadsheetDocument),
+          tabId,
+        );
         if (!worksheet) throw new NotFoundException('Tab not found');
 
         const cells = getWorksheetEntries(worksheet).map(([ref, cell]) => ({
@@ -104,10 +109,9 @@ export class ApiV1CellsController {
 
         if (!range) return cells;
 
-        const refs = expandRange(range);
-        if (!refs) return cells;
-        const refSet = new Set(refs);
-        return cells.filter((c) => refSet.has(c.ref));
+        const inRange = rangeFilter(range);
+        if (!inRange) return cells;
+        return cells.filter((c) => inRange(c.ref));
       },
       { syncMode: 'readonly' },
     );
@@ -125,7 +129,10 @@ export class ApiV1CellsController {
     return this.yorkieService.withDocument(
       documentId,
       (doc) => {
-        const worksheet = findWorksheet<Worksheet>(doc.getRoot(), tabId);
+        const worksheet = findWorksheet<Worksheet>(
+          sheetRootForRead(doc.getRoot(), initialSpreadsheetDocument),
+          tabId,
+        );
         if (!worksheet) throw new NotFoundException('Tab not found');
 
         const cell = getWorksheetCell(worksheet, ref);
@@ -210,10 +217,9 @@ export class ApiV1CellsController {
     @Param('workspaceId') workspaceId: string,
     @Param('documentId') documentId: string,
     @Param('tabId') tabId: string,
-    @Body()
-    // Each entry is a `BatchCell`, `null` (delete), or the bare-value
-    // shorthand `parseBatchCell` resolves — so `unknown`, checked below.
-    body: { cells: Record<string, unknown> },
+    @Body() // Each entry is a `BatchCell`, `null` (delete), or the bare-value
+    body // shorthand `parseBatchCell` resolves — so `unknown`, checked below.
+    : { cells: Record<string, unknown> },
   ) {
     await this.assertSheetWrite(documentId, workspaceId);
     // The parameter type is a claim about client JSON, not a guarantee, and
@@ -310,41 +316,24 @@ function parseBatchCell(ref: string, raw: unknown): BatchCell | null {
 }
 
 /**
- * Expand a range like "A1:C3" into individual cell refs.
- * Returns null if the range format is invalid.
+ * A membership test for a range like "A1:C3" (corners in any order), or null
+ * if the format is invalid. It checks a stored cell against the bounds rather
+ * than enumerating the range: a whole-sheet range is ~17 billion refs, and a
+ * row beyond 2^53 never advances, so enumeration could hang the event loop.
+ * Bounds that are not safe integers match nothing.
  */
-function expandRange(range: string): string[] | null {
+function rangeFilter(range: string): ((ref: string) => boolean) | null {
   const match = range.match(/^([A-Z]+)(\d+):([A-Z]+)(\d+)$/i);
   if (!match) return null;
-
-  const startCol = colToIndex(match[1].toUpperCase());
-  const startRow = parseInt(match[2], 10);
-  const endCol = colToIndex(match[3].toUpperCase());
-  const endRow = parseInt(match[4], 10);
-
-  const refs: string[] = [];
-  for (let row = startRow; row <= endRow; row++) {
-    for (let col = startCol; col <= endCol; col++) {
-      refs.push(indexToCol(col) + row);
-    }
-  }
-  return refs;
-}
-
-function colToIndex(col: string): number {
-  let index = 0;
-  for (let i = 0; i < col.length; i++) {
-    index = index * 26 + (col.charCodeAt(i) - 64);
-  }
-  return index;
-}
-
-function indexToCol(index: number): string {
-  let col = '';
-  while (index > 0) {
-    const remainder = (index - 1) % 26;
-    col = String.fromCharCode(65 + remainder) + col;
-    index = Math.floor((index - 1) / 26);
-  }
-  return col;
+  const c1 = parseColumnLabel(match[1]);
+  const r1 = Number(match[2]);
+  const c2 = parseColumnLabel(match[3]);
+  const r2 = Number(match[4]);
+  if (![c1, r1, c2, r2].every(Number.isSafeInteger)) return () => false;
+  const [top, bottom] = r1 <= r2 ? [r1, r2] : [r2, r1];
+  const [left, right] = c1 <= c2 ? [c1, c2] : [c2, c1];
+  return (ref) => {
+    const { r, c } = parseRef(ref);
+    return r >= top && r <= bottom && c >= left && c <= right;
+  };
 }

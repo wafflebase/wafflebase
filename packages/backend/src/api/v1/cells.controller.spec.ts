@@ -91,6 +91,29 @@ describe('ApiV1CellsController initialRoot', () => {
     expect(lastOptions()?.syncMode).toBe('readonly');
   });
 
+  // `range` filters the stored cells; it must never enumerate the range.
+  // A whole-sheet range is ~17 billion refs, and a row past 2^53 never
+  // advances, so enumeration hung the event loop (CodeRabbit on #1288).
+  it('getCells filters by range bounds without enumerating the range', async () => {
+    await controller.batchUpdate(WS, DOC, 'tab-1', {
+      cells: { A1: 'a', C3: 'c', Z99: 'z' },
+    } as never);
+    const refs = async (range: string) =>
+      (
+        (await controller.getCells(WS, DOC, 'tab-1', range)) as {
+          ref: string;
+        }[]
+      )
+        .map((c) => c.ref)
+        .sort();
+    await expect(refs('A1:A1')).resolves.toEqual(['A1']);
+    await expect(refs('C3:A1')).resolves.toEqual(['A1', 'C3']);
+    await expect(refs('A1:XFD1048576')).resolves.toEqual(['A1', 'C3', 'Z99']);
+    await expect(refs('A9007199254740992:A9007199254740992')).resolves.toEqual(
+      [],
+    );
+  });
+
   it('setCell merges style into the cell and keeps the value', async () => {
     await controller.setCell(WS, DOC, 'tab-1', 'A1', {
       value: 'x',
@@ -150,7 +173,9 @@ describe('ApiV1CellsController initialRoot', () => {
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(withDocument).not.toHaveBeenCalled();
-    expect(getWorksheetCell(root.sheets['tab-1'], parseRef('A1'))).toBeUndefined();
+    expect(
+      getWorksheetCell(root.sheets['tab-1'], parseRef('A1')),
+    ).toBeUndefined();
   });
 
   // The shorthand every CLI recipe passes. `"Name".value` is `undefined`, so
@@ -162,8 +187,12 @@ describe('ApiV1CellsController initialRoot', () => {
     });
 
     expect(res).toEqual({ updated: 2 });
-    expect(getWorksheetCell(root.sheets['tab-1'], parseRef('A1'))?.v).toBe('Name');
-    expect(getWorksheetCell(root.sheets['tab-1'], parseRef('B1'))?.v).toBe('Score');
+    expect(getWorksheetCell(root.sheets['tab-1'], parseRef('A1'))?.v).toBe(
+      'Name',
+    );
+    expect(getWorksheetCell(root.sheets['tab-1'], parseRef('B1'))?.v).toBe(
+      'Score',
+    );
   });
 
   it('batchUpdate stores a bare string starting with = as a formula', async () => {
@@ -181,7 +210,9 @@ describe('ApiV1CellsController initialRoot', () => {
 
   it('batchUpdate stores a bare number entry as its digits', async () => {
     await controller.batchUpdate(WS, DOC, 'tab-1', { cells: { C1: 95 } });
-    expect(getWorksheetCell(root.sheets['tab-1'], parseRef('C1'))?.v).toBe('95');
+    expect(getWorksheetCell(root.sheets['tab-1'], parseRef('C1'))?.v).toBe(
+      '95',
+    );
   });
 
   // Neither a cell nor a value any recipe writes — and blanking the cell
@@ -189,15 +220,20 @@ describe('ApiV1CellsController initialRoot', () => {
   it.each([
     ['a boolean', true],
     ['an array', ['x']],
-  ])('batchUpdate rejects an entry that is %s, writing nothing', async (_l, entry) => {
-    await expect(
-      controller.batchUpdate(WS, DOC, 'tab-1', {
-        cells: { A1: { value: '1' }, B1: entry },
-      }),
-    ).rejects.toBeInstanceOf(BadRequestException);
-    expect(withDocument).not.toHaveBeenCalled();
-    expect(getWorksheetCell(root.sheets['tab-1'], parseRef('A1'))).toBeUndefined();
-  });
+  ])(
+    'batchUpdate rejects an entry that is %s, writing nothing',
+    async (_l, entry) => {
+      await expect(
+        controller.batchUpdate(WS, DOC, 'tab-1', {
+          cells: { A1: { value: '1' }, B1: entry },
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(withDocument).not.toHaveBeenCalled();
+      expect(
+        getWorksheetCell(root.sheets['tab-1'], parseRef('A1')),
+      ).toBeUndefined();
+    },
+  );
 
   it('batchUpdate applies per-cell style', async () => {
     await controller.batchUpdate(WS, DOC, 'tab-1', {
@@ -310,6 +346,30 @@ describe('ApiV1CellsController initialRoot', () => {
         expect(withDocument).not.toHaveBeenCalled();
       },
     );
+
+    // A sheet created over the API and never opened has an empty root until
+    // its first write seeds the canonical tab-1 root. Reads describe that
+    // seed, so a client can read before writing (and is told the tab exists,
+    // since a write to it succeeds), without seeding anything themselves.
+    it('reads a never-opened sheet as the canonical empty tab-1, unseeded', async () => {
+      const emptyDoc = { getRoot: () => ({}) as SpreadsheetDocument };
+      withDocument.mockImplementation(
+        (_id: string, cb: (d: typeof emptyDoc) => unknown) =>
+          Promise.resolve(cb(emptyDoc)),
+      );
+
+      await expect(
+        controller.getCells(WS, DOC, 'tab-1', undefined),
+      ).resolves.toEqual([]);
+      await expect(
+        controller.getCell(WS, DOC, 'tab-1', 'B2'),
+      ).resolves.toMatchObject({
+        ref: 'B2',
+        value: null,
+      });
+      expect(lastOptions()?.initialRoot).toBeUndefined();
+      expect(lastOptions()?.syncMode).toBe('readonly');
+    });
 
     // The refusal keys on the document's type, not on the attach coming back
     // empty — so an unknown tab on a genuine sheet is still `404 Tab not

@@ -27,7 +27,7 @@ import {
   resolveRename,
 } from '../../yorkie/tab-ops';
 import { unwrapJson } from '../../yorkie/yorkie-json';
-import { assertSheetDocument } from './sheet-document.util';
+import { assertSheetDocument, sheetRootForRead } from './sheet-document.util';
 import { findWorksheet } from './worksheet-lookup.util';
 import {
   initialSpreadsheetDocument,
@@ -71,7 +71,10 @@ export class ApiV1TabsController {
     return this.yorkieService.withDocument(
       documentId,
       (doc) => {
-        const root = doc.getRoot();
+        const root = sheetRootForRead(
+          doc.getRoot(),
+          initialSpreadsheetDocument,
+        );
         const tabOrder = root.tabOrder ?? [];
         const tabs = root.tabs ?? {};
 

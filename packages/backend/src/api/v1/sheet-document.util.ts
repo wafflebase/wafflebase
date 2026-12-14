@@ -50,3 +50,19 @@ export async function assertSheetDocument(
   }
   return doc;
 }
+
+/**
+ * The root a sheet *read* should describe. A sheet created over the API and
+ * never opened has an empty Yorkie root until its first write applies
+ * `initialSpreadsheetDocument()` as `initialRoot` (every v1 write verb passes
+ * it). Reading that empty root as "no tabs" contradicted the write path: a
+ * client was told the sheet had no tab, while a write to `tab-1` succeeded.
+ * Reads therefore see the seed the first write will create. Nothing is
+ * written: reads stay `readonly` and never pass `initialRoot`.
+ */
+export function sheetRootForRead<T extends object>(root: T, seed: () => T): T {
+  const tabOrder = (root as { tabOrder?: unknown[] }).tabOrder;
+  return Array.isArray(tabOrder) || (tabOrder && typeof tabOrder === 'object')
+    ? root
+    : seed();
+}
