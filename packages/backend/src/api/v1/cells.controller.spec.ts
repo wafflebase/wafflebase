@@ -91,6 +91,29 @@ describe('ApiV1CellsController initialRoot', () => {
     expect(lastOptions()?.syncMode).toBe('readonly');
   });
 
+  // `range` filters the stored cells; it must never enumerate the range.
+  // A whole-sheet range is ~17 billion refs, and a row past 2^53 never
+  // advances, so enumeration hung the event loop (CodeRabbit on #1288).
+  it('getCells filters by range bounds without enumerating the range', async () => {
+    await controller.batchUpdate(WS, DOC, 'tab-1', {
+      cells: { A1: 'a', C3: 'c', Z99: 'z' },
+    } as never);
+    const refs = async (range: string) =>
+      (
+        (await controller.getCells(WS, DOC, 'tab-1', range)) as {
+          ref: string;
+        }[]
+      )
+        .map((c) => c.ref)
+        .sort();
+    await expect(refs('A1:A1')).resolves.toEqual(['A1']);
+    await expect(refs('C3:A1')).resolves.toEqual(['A1', 'C3']);
+    await expect(refs('A1:XFD1048576')).resolves.toEqual(['A1', 'C3', 'Z99']);
+    await expect(refs('A9007199254740992:A9007199254740992')).resolves.toEqual(
+      [],
+    );
+  });
+
   it('setCell merges style into the cell and keeps the value', async () => {
     await controller.setCell(WS, DOC, 'tab-1', 'A1', {
       value: 'x',
