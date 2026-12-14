@@ -33,6 +33,7 @@ import { ModerationModule } from './moderation/moderation.module';
 import { ShareModule } from './share/share.module';
 import { OAuthModule } from './oauth/oauth.module';
 import { McpModule } from './mcp/mcp.module';
+import { DomainVerificationModule } from './domain-verification/domain-verification.module';
 
 @Module({
   imports: [
@@ -141,6 +142,7 @@ import { McpModule } from './mcp/mcp.module';
     ShareModule,
     OAuthModule,
     McpModule,
+    DomainVerificationModule,
     // Wires the SDK that `instrument.ts` already initialized into Nest's
     // lifecycle, so spans carry the handler that produced them. A no-op when
     // no `SENTRY_DSN` was configured — `Sentry.init` was never called, and the
