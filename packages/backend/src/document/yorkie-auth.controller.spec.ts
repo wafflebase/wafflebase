@@ -517,6 +517,147 @@ describe('YorkieAuthController.handleAuth (shadow vs enforce)', () => {
   });
 });
 
+describe('YorkieAuthController.handleAuth (subject)', () => {
+  // Yorkie hands the subject back on every change event pushed under this
+  // check, and the event webhook takes the notification's actor from it. So
+  // only a verified end user may get one, and only on an allowed answer.
+  const pushPull = {
+    method: 'PushPull',
+    token: 't',
+    attributes: [{ key: 'sheet-1', verb: 'rw' as const }],
+  };
+
+  function mockRes() {
+    const status = jest.fn();
+    return { res: { status } as unknown as Response, status };
+  }
+
+  it('names an end user it allows', async () => {
+    const c = makeController({
+      identity: { typ: 'yorkie', sub: 7 },
+      doc: { id: '1', workspaceId: 'ws' },
+      members: new Set([7]),
+    });
+    const { res, status } = mockRes();
+    expect(await c.handleAuth(pushPull, res)).toEqual({
+      allowed: true,
+      reason: 'ok',
+      subject: 'user:7',
+    });
+    expect(status).toHaveBeenCalledWith(200);
+  });
+
+  it('names an end user on a client-scoped method', async () => {
+    const c = makeController({ identity: { typ: 'yorkie', sub: 7 } });
+    const body = await c.handleAuth(
+      { method: 'ActivateClient', token: 't' },
+      mockRes().res,
+    );
+    expect(body.subject).toBe('user:7');
+  });
+
+  it('names nobody for a share-link visitor', async () => {
+    const c = makeController({
+      identity: { typ: 'yorkie-share', shareToken: 's' },
+      share: { documentId: '1', role: 'editor' },
+    });
+    const body = await c.handleAuth(pushPull, mockRes().res);
+    expect(body.allowed).toBe(true);
+    expect(body).not.toHaveProperty('subject');
+  });
+
+  it.each([
+    ['unscoped', { typ: 'yorkie-service' as const }],
+    ['scoped', { typ: 'yorkie-service' as const, key: 'sheet-1' }],
+  ])('names nobody for the %s service token', async (_label, identity) => {
+    const c = makeController({ identity });
+    const body = await c.handleAuth(pushPull, mockRes().res);
+    expect(body.allowed).toBe(true);
+    expect(body).not.toHaveProperty('subject');
+  });
+
+  it('names nobody on a deny, even a verified end user', async () => {
+    const c = makeController({
+      identity: { typ: 'yorkie', sub: 7 },
+      doc: { id: '1', workspaceId: 'ws' },
+      members: new Set(),
+    });
+    const { res, status } = mockRes();
+    const body = await c.handleAuth(pushPull, res);
+    expect(status).toHaveBeenCalledWith(403);
+    expect(body).toEqual({
+      allowed: false,
+      reason: 'no access to document',
+    });
+  });
+
+  it('names nobody when the token does not verify', async () => {
+    const c = makeController({ identity: 'throw' });
+    const { res, status } = mockRes();
+    const body = await c.handleAuth(pushPull, res);
+    expect(status).toHaveBeenCalledWith(401);
+    expect(body).not.toHaveProperty('subject');
+  });
+
+  // Shadow mode lets a would-be deny through, but the event path must not
+  // inherit that: only a real allow names its user.
+  it('names nobody it would have denied in shadow mode', async () => {
+    const c = makeController({
+      enforce: false,
+      identity: { typ: 'yorkie', sub: 7 },
+      doc: { id: '1', workspaceId: 'ws' },
+      members: new Set(),
+    });
+    const { res, status } = mockRes();
+    expect(await c.handleAuth(pushPull, res)).toEqual({
+      allowed: true,
+      reason: 'shadow',
+    });
+    expect(status).toHaveBeenCalledWith(200);
+  });
+
+  it('names an end user shadow mode really allows', async () => {
+    const c = makeController({
+      enforce: false,
+      identity: { typ: 'yorkie', sub: 7 },
+      doc: { id: '1', workspaceId: 'ws' },
+      members: new Set([7]),
+    });
+    expect(await c.handleAuth(pushPull, mockRes().res)).toEqual({
+      allowed: true,
+      reason: 'ok',
+      subject: 'user:7',
+    });
+  });
+
+  it('names nobody in shadow mode when the token does not verify', async () => {
+    const c = makeController({ enforce: false, identity: 'throw' });
+    const body = await c.handleAuth(pushPull, mockRes().res);
+    expect(body.allowed).toBe(true);
+    expect(body).not.toHaveProperty('subject');
+  });
+
+  // A detach is allowed without a token check but can carry the client's last
+  // change pack, events included.
+  it('names a verified end user on DetachDocument', async () => {
+    const c = makeController({ identity: { typ: 'yorkie', sub: 7 } });
+    const body = await c.handleAuth(
+      { method: 'DetachDocument', token: 't' },
+      mockRes().res,
+    );
+    expect(body).toEqual({ allowed: true, reason: 'ok', subject: 'user:7' });
+  });
+
+  it('still allows DetachDocument without a subject on a bad token', async () => {
+    const c = makeController({ identity: 'throw' });
+    const { res, status } = mockRes();
+    expect(
+      await c.handleAuth({ method: 'DetachDocument', token: 'bad' }, res),
+    ).toEqual({ allowed: true, reason: 'ok' });
+    expect(status).toHaveBeenCalledWith(200);
+  });
+});
+
 describe('YorkieAuthController.decide (revision methods)', () => {
   // Yorkie validates webhook registration against a method enum that does
   // contain all four `*Revision` names, so a deployment can register them —

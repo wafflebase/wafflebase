@@ -9,6 +9,7 @@ import { WorkspaceService } from '../workspace/workspace.service';
 import { isYorkieAuthEnforced } from '../yorkie/yorkie-auth-enforcement';
 import { parseYorkieDocKey } from '../yorkie/yorkie-doc-key';
 import { YORKIE_SERVICE_TOKEN_TYPE } from '../yorkie/yorkie-service-token';
+import { formatYorkieSubject } from '../yorkie/yorkie-subject';
 import { YorkieSignatureGuard } from './yorkie-signature.guard';
 
 /**
@@ -38,6 +39,28 @@ interface AuthDecision {
   status: 200 | 401 | 403;
   allowed: boolean;
   reason: string;
+}
+
+/**
+ * A decision together with the identity the token verified to, or `null` when
+ * it did not verify (or was never checked). The identity is what the response
+ * `subject` is derived from; the decision alone stays what {@link
+ * YorkieAuthController.decide} returns.
+ */
+interface AuthEvaluation {
+  decision: AuthDecision;
+  identity: YorkieTokenPayload | null;
+}
+
+/**
+ * Response body. `subject` names the end user Yorkie should attach to change
+ * events pushed under this check (`DocumentChangeEvent`); Yorkie honours it on
+ * 200 + allowed only, and we send it on nothing else.
+ */
+interface AuthResponseBody {
+  allowed: boolean;
+  reason: string;
+  subject?: string;
 }
 
 /**
@@ -136,6 +159,12 @@ const READ_GATED_METHODS = new Set(['AttachDocument']);
  * posture, so {@link logPosture} says at boot which one this deployment is in
  * rather than leaving the gap to be inferred from a quiet log.
  *
+ * An allowed answer for a verified end-user token also carries
+ * `subject: "user:<id>"`. Yorkie keeps it with the auth check and hands it
+ * back on every `DocumentChangeEvent` pushed under it, which is how
+ * `YorkieEventController` learns who wrote a comment event without
+ * trusting the event's own payload. See `docs/design/notifications.md`.
+ *
  * Registering the methods on the Yorkie project is still a separate, manual
  * step: with none registered Yorkie never calls this endpoint and nothing here
  * runs. That is the switch that disables the feature; the variable only chooses
@@ -187,8 +216,8 @@ export class YorkieAuthController {
   async handleAuth(
     @Body() body: YorkieAuthBody,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<{ allowed: boolean; reason: string }> {
-    const decision = await this.decide(body);
+  ): Promise<AuthResponseBody> {
+    const { decision, identity } = await this.evaluate(body);
 
     if (!this.enforce && !decision.allowed) {
       // Shadow mode: surface what we *would* have done, but let the request
@@ -204,11 +233,15 @@ export class YorkieAuthController {
         `[shadow] would deny method=${body?.method} target=${target} status=${decision.status} reason=${decision.reason}`,
       );
       res.status(ALLOW.status);
+      // No subject: the request goes through only because enforcement is
+      // off, and an actor the real decision refused must not be attributed
+      // change events — the event path would otherwise inherit shadow mode.
       return { allowed: ALLOW.allowed, reason: 'shadow' };
     }
 
     res.status(decision.status);
-    return { allowed: decision.allowed, reason: decision.reason };
+    const answer = { allowed: decision.allowed, reason: decision.reason };
+    return decision.allowed ? withSubject(answer, subjectOf(identity)) : answer;
   }
 
   /**
@@ -217,18 +250,42 @@ export class YorkieAuthController {
    * verify-token-then-check-attributes path.
    */
   async decide(body: YorkieAuthBody): Promise<AuthDecision> {
+    return (await this.evaluate(body)).decision;
+  }
+
+  /** {@link decide}, plus the identity the token verified to. */
+  private async evaluate(body: YorkieAuthBody): Promise<AuthEvaluation> {
     const method = body?.method ?? '';
     if (method === ALWAYS_ALLOWED_METHOD) {
-      return ALLOW;
+      // Allowed whatever the token says, but a detach goes through Yorkie's
+      // `packs.PushPull` and can carry the client's last change pack — with
+      // its change events. A token that does verify still names its user so
+      // those events keep their actor; one that does not changes nothing.
+      // No document check backs this subject — the attribution rests on
+      // `createFromComment`'s own membership check, as every event's does.
+      return { decision: ALLOW, identity: this.tryVerify(body?.token) };
     }
 
-    let identity: YorkieTokenPayload;
+    const identity = this.tryVerify(body?.token);
+    if (!identity) {
+      return { decision: UNAUTHENTICATED, identity: null };
+    }
+    return { decision: await this.decideFor(identity, method, body), identity };
+  }
+
+  private tryVerify(token: string | undefined): YorkieTokenPayload | null {
     try {
-      identity = this.authService.verifyYorkieToken(body?.token ?? '');
+      return this.authService.verifyYorkieToken(token ?? '');
     } catch {
-      return UNAUTHENTICATED;
+      return null;
     }
+  }
 
+  private async decideFor(
+    identity: YorkieTokenPayload,
+    method: string,
+    body: YorkieAuthBody,
+  ): Promise<AuthDecision> {
     // This backend's own Yorkie client (`YorkieService`). Every server-side
     // path — the v1 content endpoints, `DocumentCopyService`, template
     // publish/seed — authorized its caller against Postgres before opening the
@@ -372,4 +429,22 @@ export class YorkieAuthController {
       return false;
     }
   }
+}
+
+/**
+ * The response `subject` for a verified identity: `user:<id>` for an end user,
+ * nothing for a share-link visitor (nobody in particular) or the backend's
+ * service token (acts for no user). See `src/yorkie/yorkie-subject.ts`.
+ */
+function subjectOf(identity: YorkieTokenPayload | null): string | undefined {
+  return identity?.typ === 'yorkie'
+    ? formatYorkieSubject(identity.sub)
+    : undefined;
+}
+
+function withSubject(
+  answer: { allowed: boolean; reason: string },
+  subject: string | undefined,
+): AuthResponseBody {
+  return subject ? { ...answer, subject } : answer;
 }

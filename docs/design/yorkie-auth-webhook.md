@@ -68,7 +68,15 @@ Request body Yorkie POSTs to us:
 ```
 
 - `verb`: `"r"` (read) or `"rw"` (read-write).
-- Response: `{ "allowed": true, "reason": "ok" }`.
+- Response: `{ "allowed": true, "reason": "ok" }`. An allowed answer for a
+  verified end-user token also carries `"subject": "user:<id>"`, and so does
+  an always-allowed `DetachDocument` whose token verifies — with no document
+  check behind it, so attribution still rests on `createFromComment`'s
+  membership check. A shadow-mode 200 that overrides a deny carries none. Yorkie keeps it with the auth check (it is cached with the
+  response) and returns it on each `DocumentChangeEvent` pushed under it; it
+  is never stored or sent to clients. Share-link visitors and the service
+  token get none. See [notifications.md](notifications.md) § Comment events
+  through Yorkie.
 - Status semantics (from yorkie `pkg/webhook/client.go`): `200` → allowed;
   `401 Unauthenticated` → token invalid/expired, triggers the client's
   `authTokenInjector('token expired')` refresh + retry; `403 PermissionDenied`

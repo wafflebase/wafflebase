@@ -268,6 +268,65 @@ membership check inside the service. What it is *not* subject to is
 bounded by the one-comment-per-request shape of these verbs, and each verb
 notifies at most the thread's participants.
 
+### Comment events through Yorkie (`DocumentChangeEvent`)
+
+A Yorkie server with the `change-events` capability lets a client attach
+app-defined events to a change (`doc.update(updater, { events })`) and
+delivers each one through the project's event webhook once the change is
+stored. It is the same report as `POST /notifications/comment`, but two of its
+fields stop being the client's word:
+
+- **Actor.** The auth webhook answers an allowed request from an end user
+  with `subject: "user:<id>"` (`yorkie-auth.controller.ts`, format in
+  `src/yorkie/yorkie-subject.ts`). Yorkie keeps it with the auth check and
+  puts it on every event pushed under it. Share-link visitors and the
+  backend's service token get no subject, so their events have no actor and
+  are dropped; so does a request shadow mode lets through despite a deny.
+  `DetachDocument` names its user whenever the token verifies, without a
+  document check, because a detach can carry the last change pack; that
+  attribution, like every event's, still rests on `createFromComment`'s
+  membership check.
+- **Document.** It is the document Yorkie stored the change in
+  (`attributes.key`), not a `documentId` the client names.
+
+`POST /internal/yorkie/events` (`yorkie-event.controller.ts`) maps the event
+type — `comment.mention` → `comment_mention`, `comment.reply` →
+`comment_reply`, `thread.resolved` → `thread_resolved` — and reads the payload
+`{ threadId, commentId?, recipientUserIds, preview }` through the same
+`CommentNotificationDto` decorators. It then calls the same
+`NotificationService.createFromComment`, so membership, the 20-recipient cap,
+preview sanitising and the `dedupeKey` all apply unchanged. An event and a
+POST for one comment write one row: same `(recipientId, type, dedupeKey)`,
+absorbed by the unique index.
+
+What the webhook answers differs from the route because Yorkie retries a
+non-200:
+
+| Case | Answer |
+|------|--------|
+| No `user:<id>` subject, unknown event type, unknown key | 200, logged |
+| Payload fails the DTO | 200, logged |
+| Actor over 30 events per minute | 200, logged, dropped |
+| Service 4xx other than 429 (trashed document, actor not a member) | 200, logged |
+| Service 5xx or 429, any other error (database) | 500 — Yorkie retries, the dedupe key absorbs a repeat |
+
+Unknown payload fields are dropped rather than rejected, unlike the route: a
+rejection here is a silently lost notification, and a newer frontend adding a
+field would lose every event on an older backend. `type` and `documentId` are
+never read from the payload.
+
+Delivery is best effort and at most once (no outbox on either side).
+`UserThrottlerGuard` cannot apply — Yorkie is the caller — so the handler keeps
+its own fixed window of 30 events per actor per minute, the route's limit
+(`ActorRateLimiter`). Like the guard's in-memory store it counts per replica.
+Yorkie caps a change at 10 events and a payload at 4 KiB, and the service caps
+the fan-out per event at 20 recipients as before.
+
+The frontend keeps posting until a js-sdk release can emit events; it will
+switch per document on `doc.supportsChangeEvents()`, and the POST stays as the
+fallback for servers without the capability. Projects opt in by adding
+`DocumentChangeEvent` to the event webhook's events.
+
 ### Creating join notifications
 
 `WorkspaceService.acceptInvite()` (`packages/backend/src/workspace/workspace.service.ts`) already runs
@@ -293,6 +352,14 @@ a fabricated preview, but only targeting users who share a workspace with it —
 people it could reach anyway by posting a real comment. Rate limiting and the
 length cap bound the abuse. Content verification remains available as a later
 upgrade behind the same endpoint.
+
+The change-event path narrows *who* and *where*, not *what*. Its actor is
+the end user the auth webhook verified for the push and its document is the
+one the change was stored in, so neither can be named by the payload. The
+payload — thread, comment, recipients, preview — is still the client's, and
+the event is not proof that the stored change contains that comment: Yorkie
+never reads either. The residual risk above is unchanged; the per-user
+limit is the handler's own window rather than the route's guard.
 
 ### Delivery — SSE
 
@@ -396,6 +463,13 @@ row was written degrades to a row that goes nowhere rather than to
   excluded from its own event, repeated `commentId` yields one row, preview
   truncation and control-character stripping, 404/403 paths, and that the list
   select carries the workspace while `dedupeKey`/`recipientId` stay server-side.
+- `packages/backend/src/document/yorkie-event.controller.spec.ts` — a
+  `DocumentChangeEvent` becomes `createFromComment` with the subject as actor
+  and the mapped type; no subject, unknown type or key, and an invalid payload
+  are ignored with 200; an event and a POST for one comment write the same row.
+- `packages/backend/src/document/yorkie-auth.controller.spec.ts` — `subject`
+  only for a verified end user on an allowed answer (shadow mode and
+  `DetachDocument` included), never for share links or the service token.
 - `packages/backend/src/notification/notification-hub.spec.ts` — publish reaches subscribers, unsubscribe stops
   delivery, no cross-user leakage.
 - `packages/backend/src/notification/notification-stream.spec.ts` — the SSE
@@ -450,7 +524,9 @@ version bump.
   unique index is no brake, and nothing is deleted. *Mitigation:* none in v1
   beyond the throttle — the abuse is attributable (every row carries
   `actorId`) and confined to workspace peers. A per-recipient-per-day ceiling
-  or the retention job would bound it; both are deferred.
+  or the retention job would bound it; both are deferred. The change-event
+  path has the same 30-per-minute limit per actor, counted per replica, and
+  the route and the events count separately, so one user can reach twice it.
 - **Cursor ties.** One report inserts its whole batch at a single `createdAt`,
   so a timestamp-only cursor would skip every row sharing a page boundary.
   *Mitigation:* the cursor is the composite `(createdAt, id)` pair
