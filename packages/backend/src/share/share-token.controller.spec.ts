@@ -142,4 +142,16 @@ describe('ShareTokenController', () => {
 
     expect(service.revoke).not.toHaveBeenCalled();
   });
+
+  // A `wfs_` token lives 30 days; a review account is temporary
+  // (auth/review-login.ts), so it cannot mint one.
+  it('refuses to mint for a review account', async () => {
+    const controller = new ShareTokenController(service as never);
+    service.mint.mockClear();
+    const req = { user: { id: '7', authProvider: 'review' } } as never;
+    await expect(
+      Promise.resolve().then(() => controller.mint(req, { deviceId: DEVICE })),
+    ).rejects.toThrow(/Review accounts cannot create/);
+    expect(service.mint).not.toHaveBeenCalled();
+  });
 });

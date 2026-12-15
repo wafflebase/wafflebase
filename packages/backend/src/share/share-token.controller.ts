@@ -15,6 +15,7 @@ import { AuthenticatedRequest } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { UserThrottlerGuard } from '../notification/user-throttler.guard';
 import { MintShareTokenDto } from './share.dto';
+import { assertNotReviewAccount } from '../auth/review-login';
 import { ShareTokenService, ShareTokenSummary } from './share-token.service';
 
 /**
@@ -39,6 +40,7 @@ export class ShareTokenController {
     @Req() req: AuthenticatedRequest,
     @Body() body: MintShareTokenDto,
   ): Promise<{ token: string; expiresAt: string }> {
+    assertNotReviewAccount(req.user, 'share tokens');
     return this.tokens.mint(Number(req.user.id), body.deviceId);
   }
 

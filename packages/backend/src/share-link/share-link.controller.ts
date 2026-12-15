@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { ShareLinkService } from './share-link.service';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
+import { assertNotReviewAccount } from '../auth/review-login';
 import { AuthenticatedRequest } from 'src/auth/auth.types';
 
 const EXPIRATION_MAP: Record<string, number> = {
@@ -31,6 +32,7 @@ export class ShareLinkController {
     @Req() req: AuthenticatedRequest,
     @Body() body: { role: string; expiration: string | null },
   ) {
+    assertNotReviewAccount(req.user, 'share links');
     const expiresAt =
       body.expiration && EXPIRATION_MAP[body.expiration]
         ? new Date(Date.now() + EXPIRATION_MAP[body.expiration])
@@ -58,10 +60,7 @@ export class ShareLinkController {
 
   @Delete('share-links/:id')
   @UseGuards(JwtAuthGuard)
-  async delete(
-    @Param('id') id: string,
-    @Req() req: AuthenticatedRequest,
-  ) {
+  async delete(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
     return this.shareLinkService.delete(id, Number(req.user.id));
   }
 

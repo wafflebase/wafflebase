@@ -13,3 +13,9 @@
   minted under the bot id, so review expiry never reached it). Fixed: test
   for both `emailVerifiedAt` paths; review accounts are refused API keys,
   bots and pairing codes (403), with `authProvider` now on the JWT user.
+- Self-review round 2: share links and `wfs_` share tokens minted by a
+  review account also outlived it; refused (403) like keys and bots.
+  Disputed: case-sensitive `findOrCreateUser` vs the case-insensitive review
+  lookup (review emails are on our own domain; the clash fails closed).
+- Never `git checkout` the main checkout while a self-review round runs on it:
+  the lenses read the working tree. Use a worktree for side work.
