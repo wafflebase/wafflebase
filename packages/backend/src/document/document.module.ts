@@ -16,6 +16,7 @@ import { FolderModule } from '../folder/folder.module';
 import { ImageModule } from '../image/image.module';
 import { TemplateSyncModule } from '../template/template-sync.module';
 import { WebhookEventModule } from '../webhook/webhook-event.module';
+import { NotificationModule } from '../notification/notification.module';
 import { DemoCopyController } from '../demo-copy/demo-copy.controller';
 
 @Module({
@@ -33,6 +34,9 @@ import { DemoCopyController } from '../demo-copy/demo-copy.controller';
     TemplateSyncModule,
     // Lifecycle and content events (docs/design/webhooks.md).
     WebhookEventModule,
+    // Comment events Yorkie delivers as `DocumentChangeEvent`
+    // (docs/design/notifications.md). Imports only `PushModule`, so no cycle.
+    NotificationModule,
   ],
   controllers: [
     DocumentController,
