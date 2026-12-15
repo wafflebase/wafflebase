@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from 'src/database/prisma.service';
 import { isDocumentManager } from '../document/document-access';
+import { assertNotReviewAccount } from '../auth/review-login';
 import { isLiveDocument, LIVE_DOCUMENT } from '../document/live-document';
 
 const SHARE_LINK_ROLES = ['viewer', 'editor'] as const;
@@ -91,6 +92,15 @@ export class ShareLinkService {
         'Only the workspace owner or document owner can create editor links',
       );
     }
+
+    // The one place every link is minted (Share dialog, template publish),
+    // so the one place a temporary review account is refused a link that
+    // would outlive it.
+    const creator = await this.prisma.user.findUnique({
+      where: { id: createdBy },
+      select: { authProvider: true },
+    });
+    assertNotReviewAccount(creator ?? undefined, 'share links');
 
     return this.prisma.shareLink.create({
       data: {

@@ -19,3 +19,8 @@
   lookup (review emails are on our own domain; the clash fails closed).
 - Never `git checkout` the main checkout while a self-review round runs on it:
   the lenses read the working tree. Use a worktree for side work.
+- Self-review round 3 (bound): template publish minted a share link through
+  ShareLinkService directly, bypassing the controller check. Moved the
+  refusal into ShareLinkService.create, the one place every link is minted.
+  Gate a credential where it is created, not at each route that reaches it.
+  The case-sensitivity dispute was upheld again; left for a human read.

@@ -1,9 +1,8 @@
-import { ForbiddenException } from '@nestjs/common';
 import type { AuthenticatedRequest } from '../auth/auth.types';
 import { ShareLinkController } from './share-link.controller';
 
-// A share link outlives its creator's sign-in, and a review account is
-// temporary (auth/review-login.ts), so review accounts cannot mint links.
+// Review accounts are refused in ShareLinkService.create, the one place
+// every link is minted (share-link.service.spec.ts).
 describe('ShareLinkController.create', () => {
   function harness() {
     const shareLinkService = {
@@ -25,16 +24,5 @@ describe('ShareLinkController.create', () => {
       7,
       null,
     );
-  });
-
-  it('refuses a review account', async () => {
-    const { controller, shareLinkService } = harness();
-    const req = {
-      user: { id: '7', authProvider: 'review' },
-    } as unknown as AuthenticatedRequest;
-    await expect(
-      controller.create('doc-1', req, { role: 'viewer', expiration: null }),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(shareLinkService.create).not.toHaveBeenCalled();
   });
 });
