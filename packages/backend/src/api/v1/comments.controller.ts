@@ -181,8 +181,8 @@ export class ApiV1CommentsController {
   /**
    * Report a comment event to the notification pipeline.
    *
-   * Fire-and-forget, exactly like `notifyCommentEvent` in the frontend and for
-   * the same reason: the comment is already committed to the CRDT, so a failed
+   * Fire-and-forget, exactly like `postCommentNotifications` in the frontend
+   * and for the same reason: the comment is already committed to the CRDT, so a failed
    * notification must never turn a successful write into an error for the
    * caller.
    */

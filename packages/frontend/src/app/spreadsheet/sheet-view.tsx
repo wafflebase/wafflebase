@@ -37,7 +37,6 @@ import { fetchMeOptional } from "@/api/auth";
 import { Loader } from "@/components/loader";
 import { FormattingToolbar } from "@/components/formatting-toolbar";
 import { useTheme } from "@/components/theme-provider";
-import { notifyCommentEvent } from "@/components/comments/notify";
 import {
   shouldApplyUndoJump,
   type UndoJumpTarget,
@@ -1184,17 +1183,8 @@ export function SheetView({
       }
       const store = storeRef.current;
       if (!store) throw new Error("Spreadsheet not ready");
-      const thread = await store.addThread(
-        activeCellCommentAnchor,
-        body,
-        commentAuthor,
-      );
-      notifyCommentEvent({
-        event: "thread",
+      await store.addThread(activeCellCommentAnchor, body, commentAuthor, {
         documentId,
-        actorUserId: commentAuthor.userId,
-        thread,
-        comment: thread.comments[thread.comments.length - 1],
       });
     },
     [activeCellCommentAnchor, commentAuthor, documentId],
@@ -1205,17 +1195,7 @@ export function SheetView({
       if (!commentAuthor) throw new Error("Sign in to reply");
       const store = storeRef.current;
       if (!store) throw new Error("Spreadsheet not ready");
-      const comment = await store.addReply(threadId, body, commentAuthor);
-      const thread = (await store.listThreads()).find((t) => t.id === threadId);
-      if (thread) {
-        notifyCommentEvent({
-          event: "reply",
-          documentId,
-          actorUserId: commentAuthor.userId,
-          thread,
-          comment,
-        });
-      }
+      await store.addReply(threadId, body, commentAuthor, { documentId });
     },
     [commentAuthor, documentId],
   );
@@ -1224,18 +1204,9 @@ export function SheetView({
     async (threadId: string) => {
       if (!commentAuthor) return;
       const store = storeRef.current;
-      await store?.setThreadResolved(threadId, true, commentAuthor);
-      const resolvedThread = (await store?.listThreads())?.find(
-        (t) => t.id === threadId,
-      );
-      if (resolvedThread) {
-        notifyCommentEvent({
-          event: "resolve",
-          documentId,
-          actorUserId: commentAuthor.userId,
-          thread: resolvedThread,
-        });
-      }
+      await store?.setThreadResolved(threadId, true, commentAuthor, {
+        documentId,
+      });
       // Only close the popover if no other unresolved threads remain on this cell.
       // The just-resolved thread may still appear in activeCellThreads at call time,
       // so we exclude it explicitly when counting remaining open threads.

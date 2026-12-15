@@ -11,7 +11,6 @@ import type { Document } from "@yorkie-js/react";
 import type { BoardAnchor, CommentAuthor, Thread } from "@/types/comments";
 import type { YorkieBoardRoot } from "@/types/board-document";
 import { useWorkspaceMembers } from "@/components/comments/use-workspace-members";
-import { notifyCommentEvent } from "@/components/comments/notify";
 import { BoardCommentStore } from "./board-comment-store";
 import { createRitualTool, type RitualTool } from "./ritual-tool";
 import {
@@ -39,8 +38,8 @@ function sameIds(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
  * Board comments + the ritual tool state, shared between the header (the
  * Comments toggle), the side panel and the canvas. Mirrors
  * `PdfCollabStateProvider`: one `BoardCommentStore` over the attached
- * document, threads re-read on content changes, and every write reported
- * to `/notifications/comment` through the shared `notifyCommentEvent`.
+ * document, threads re-read on content changes, and every write's
+ * notifications reported by the store (`updateWithCommentNotifications`).
  */
 export function BoardCollabProvider({
   doc,
@@ -115,22 +114,11 @@ export function BoardCollabProvider({
     return { key: `u${currentUser.id}`, name: currentUser.username, author };
   }, [currentUser]);
 
-  const listThread = useCallback(
-    (threadId: string) =>
-      store?.listThreadsSync().find((t) => t.id === threadId) ?? null,
-    [store],
-  );
-
   const addThread = useCallback(
     async (anchor: BoardAnchor, body: string) => {
       if (!store || !user || readOnly) return null;
-      const t = await store.addThread(anchor, body, user.author);
-      notifyCommentEvent({
-        event: "thread",
+      const t = await store.addThread(anchor, body, user.author, {
         documentId,
-        actorUserId: user.author.userId,
-        thread: t,
-        comment: t.comments[t.comments.length - 1],
       });
       refresh();
       return t.id;
@@ -141,41 +129,21 @@ export function BoardCollabProvider({
   const addReply = useCallback(
     async (threadId: string, body: string) => {
       if (!store || !user || readOnly) return;
-      const comment = await store.addReply(threadId, body, user.author);
-      const thread = listThread(threadId);
-      if (thread) {
-        notifyCommentEvent({
-          event: "reply",
-          documentId,
-          actorUserId: user.author.userId,
-          thread,
-          comment,
-        });
-      }
+      await store.addReply(threadId, body, user.author, { documentId });
       refresh();
     },
-    [store, user, readOnly, documentId, refresh, listThread],
+    [store, user, readOnly, documentId, refresh],
   );
 
   const setResolved = useCallback(
     async (threadId: string, resolved: boolean) => {
       if (!store || !user || readOnly) return;
-      await store.setThreadResolved(threadId, resolved, user.author);
-      // Reopening is not an event anyone is waiting on.
-      if (resolved) {
-        const thread = listThread(threadId);
-        if (thread) {
-          notifyCommentEvent({
-            event: "resolve",
-            documentId,
-            actorUserId: user.author.userId,
-            thread,
-          });
-        }
-      }
+      await store.setThreadResolved(threadId, resolved, user.author, {
+        documentId,
+      });
       refresh();
     },
-    [store, user, readOnly, documentId, refresh, listThread],
+    [store, user, readOnly, documentId, refresh],
   );
 
   const editComment = useCallback(

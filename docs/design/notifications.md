@@ -253,9 +253,11 @@ Callers are the four comment controllers —
 whose threads live at `root.comments[threadId]` like pdf and docs), and the
 sheets comment path. The endpoint does not look at the document type, so
 boards needed no backend change.
-Each fires the report **after** the CRDT write succeeds, and ignores failures:
-the comment is already saved, so a failed notification must not surface an
-error to the author.
+Each passes its `documentId` to the comment store's write, which reports
+once the CRDT write succeeds — as change events on the write when the server
+can take them, else this POST — and ignores failures: the comment is already
+saved, so a failed notification must not surface an error to the author. See
+"Frontend — comment events on the write" below.
 
 The API comment routes are the fourth caller and the one that does not go
 through this endpoint at all: `ApiV1CommentsController` already holds the
@@ -322,10 +324,11 @@ its own fixed window of 30 events per actor per minute, the route's limit
 Yorkie caps a change at 10 events and a payload at 4 KiB, and the service caps
 the fan-out per event at 20 recipients as before.
 
-The frontend keeps posting until a js-sdk release can emit events; it will
-switch per document on `doc.supportsChangeEvents()`, and the POST stays as the
-fallback for servers without the capability. Projects opt in by adding
-`DocumentChangeEvent` to the event webhook's events.
+The frontend attaches these events to the comment write itself and switches
+per document on `doc.supportsChangeEvents()`; the POST stays as the fallback
+for servers without the capability (see
+[Frontend — comment events on the write](#frontend--comment-events-on-the-write)).
+Projects opt in by adding `DocumentChangeEvent` to the event webhook's events.
 
 ### Creating join notifications
 
@@ -456,6 +459,56 @@ identifies a workspace-level notification — a reader belongs to several, and
 href is built from. Nullable on the client, so a workspace deleted since the
 row was written degrades to a row that goes nowhere rather than to
 `/w/undefined/settings`.
+
+### Frontend — comment events on the write
+
+When the document's server can take change events, a comment's notifications
+ride on the comment write itself instead of a separate POST, so the actor is
+the user the auth webhook verified, not the client's word.
+
+The seam is the comment stores' three notifying writes — `addThread`,
+`addReply` and `setThreadResolved` (resolving only) on the sheets
+`YorkieStore`, the docs `YorkieCommentStore`, `PdfCommentStore` and
+`BoardCommentStore`. Each takes an optional trailing
+`notify: { documentId }`. All four build the new comment's ids before their
+`doc.update`, so they plan with `planCommentNotifications` against the thread
+as it will be after the write, then hand the update to
+`updateWithCommentNotifications` (`components/comments/notify.ts`):
+
+- `doc.supportsChangeEvents()` true and the plans map to events → one
+  `doc.update(updater, { events })`, no POST.
+- Otherwise → `doc.update(updater)`, then one fire-and-forget POST per plan,
+  as before.
+- `update` refuses the events (it checks them, and the capability, before the
+  updater runs) → the write is retried without events and the plans are
+  POSTed. An error from the updater itself is the write's own failure: it
+  propagates as it would without events, and nothing is POSTed.
+
+`toCommentChangeEvents` (`components/comments/comment-change-events.ts`) maps
+a plan to `{ type, payload }` with the backend's types (`comment.mention`,
+`comment.reply`, `thread.resolved`) and payload
+`{ threadId, commentId?, recipientUserIds, preview }`, dropping `commentId`
+on a resolve. It keeps Yorkie's limits: `preview` is trimmed by code point
+until the payload's JSON fits 4,096 UTF-8 bytes, and a write whose plans do
+not all fit (more than 10, or too many recipients even without a preview)
+falls back to the POST as a whole. Without a `documentId` (an anonymous
+share-link session) a write plans nothing.
+
+Because an event and a POST for one comment share the dedupe key, the switch
+can happen per document, and a client that both sent an event and POSTed
+would still write one row.
+
+**Rollout order.** Ship the backend receiver and enable
+`DocumentChangeEvent` in the project's event webhook events *before* this
+frontend. `supportsChangeEvents()` reflects the server capability, not the
+project's webhook subscription: a frontend on a capable server would stop
+POSTing while nothing receives the events, and those notifications would be
+lost without an error anywhere.
+
+Tests: `packages/frontend/tests/components/comments/comment-change-events.test.ts`
+(the mapping and its limits) and `comment-write-notify.test.ts` (the write
+helper, and each of the four stores with the capability, without it, and with
+the events refused).
 
 ### Testing
 

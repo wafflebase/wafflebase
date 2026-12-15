@@ -15,7 +15,6 @@ import {
   extractAnchorContext,
   resolveDocsAnchor,
 } from "./docs-anchor";
-import { notifyCommentEvent } from "@/components/comments/notify";
 import { computeCommentMarkers } from "./decorations";
 import {
   StaleCommentAnchorError,
@@ -282,14 +281,7 @@ export function useDocsComments(opts: UseDocsCommentsOpts): UseDocsCommentsHandl
       // it open so the user can retry; CommentComposer already logs the
       // error and keeps the body intact (it clears only on resolve).
       try {
-        const thread = await store.addThread(pending, body, currentUser);
-        notifyCommentEvent({
-          event: 'thread',
-          documentId,
-          actorUserId: currentUser.userId,
-          thread,
-          comment: thread.comments[thread.comments.length - 1],
-        });
+        await store.addThread(pending, body, currentUser, { documentId });
       } catch (err) {
         // A collaborator deleted the anchored text between compose and
         // submit. The range can't be re-anchored, so retrying is futile —
@@ -312,17 +304,7 @@ export function useDocsComments(opts: UseDocsCommentsOpts): UseDocsCommentsHandl
     async (threadId: string, body: string) => {
       const store = storeRef.current;
       if (!store || !currentUser) return;
-      const comment = await store.addReply(threadId, body, currentUser);
-      const thread = (await store.listThreads()).find((t) => t.id === threadId);
-      if (thread) {
-        notifyCommentEvent({
-          event: 'reply',
-          documentId,
-          actorUserId: currentUser.userId,
-          thread,
-          comment,
-        });
-      }
+      await store.addReply(threadId, body, currentUser, { documentId });
     },
     [currentUser, documentId],
   );
@@ -350,24 +332,11 @@ export function useDocsComments(opts: UseDocsCommentsOpts): UseDocsCommentsHandl
       const store = storeRef.current;
       if (!store || !currentUser) return;
       const resolving = !thread.resolved;
-      await store.setThreadResolved(thread.id, resolving, currentUser);
-      // Only resolving is worth a notification; reopening is not an event
-      // anyone is waiting on.
-      if (resolving) {
-        // Re-read rather than reusing the `thread` prop: that is a React
-        // snapshot, and a reply Yorkie applied since the last render would be
-        // missing from it — dropping that participant from the recipients.
-        // The sheets and pdf paths already do this.
-        const current = (await store.listThreads()).find(
-          (t) => t.id === thread.id,
-        );
-        notifyCommentEvent({
-          event: 'resolve',
-          documentId,
-          actorUserId: currentUser.userId,
-          thread: current ?? thread,
-        });
-      }
+      // The store reads the thread at the write, so a reply Yorkie applied
+      // since the last render still counts its author as a recipient.
+      await store.setThreadResolved(thread.id, resolving, currentUser, {
+        documentId,
+      });
     },
     [currentUser, documentId],
   );
