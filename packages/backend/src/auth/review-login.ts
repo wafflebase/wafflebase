@@ -38,7 +38,7 @@ export const REVIEW_SALT_BYTES = 16;
 export const REVIEW_KEY_BYTES = 64;
 
 /** Longer passwords are refused before hashing, so one cannot cost more. */
-const MAX_PASSWORD_LENGTH = 1024;
+export const REVIEW_MAX_PASSWORD_LENGTH = 1024;
 
 export interface ReviewAccount {
   /** Lower-cased. */
@@ -249,7 +249,7 @@ export async function verifyReviewCredentials(
   password: unknown,
 ): Promise<string | null> {
   if (typeof email !== 'string' || typeof password !== 'string') return null;
-  if (!password || password.length > MAX_PASSWORD_LENGTH) return null;
+  if (!password || password.length > REVIEW_MAX_PASSWORD_LENGTH) return null;
   const account = accounts.get(email.trim().toLowerCase());
   const target = account ?? DUMMY_ACCOUNT;
   const key = await scryptAsync(password, target.salt);

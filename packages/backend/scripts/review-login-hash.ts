@@ -18,6 +18,7 @@ import {
   hashReviewEntry,
   REVIEW_MAX_DAYS,
   reviewExpiryDate,
+  REVIEW_MAX_PASSWORD_LENGTH,
 } from '../src/auth/review-login';
 
 const DEFAULT_DAYS = 14;
@@ -114,6 +115,11 @@ async function main(): Promise<void> {
     password = await readPiped();
   }
   if (password.length < 12) usage('use a password of at least 12 characters');
+  // The login endpoint refuses anything longer before hashing, so an entry
+  // made from it could never sign in.
+  if (password.length > REVIEW_MAX_PASSWORD_LENGTH) {
+    usage(`use a password of at most ${REVIEW_MAX_PASSWORD_LENGTH} characters`);
+  }
 
   console.log(await hashReviewEntry(email, password, reviewExpiryDate(days)));
 }

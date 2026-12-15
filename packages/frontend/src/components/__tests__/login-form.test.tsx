@@ -1,9 +1,9 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
-import { LoginForm } from "@/components/login-form";
-import LoginPage from "@/app/login/page";
+import { LoginForm } from '@/components/login-form';
+import LoginPage from '@/app/login/page';
 
 /**
  * The refusal half of the OAuth `state` check, and the only thing it leaves a
@@ -20,41 +20,41 @@ function renderForm(error?: string | null, googleEnabled = false) {
   );
 }
 
-describe("LoginForm", () => {
-  it("shows no alert when there is no error", () => {
+describe('LoginForm', () => {
+  it('shows no alert when there is no error', () => {
     renderForm(null);
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
     // getByText throws on no match, so this is the same assertion strength
     // as toBeInTheDocument().
-    expect(screen.getByText("Continue with GitHub")).toBeTruthy();
+    expect(screen.getByText('Continue with GitHub')).toBeTruthy();
   });
 
   // Both spellings of the same refusal have been in the callback's
   // vocabulary, so both have to reach a real message rather than the
   // fallback.
-  it.each(["oauth_state", "login_state"])(
-    "explains the %s refusal and keeps the retry available",
+  it.each(['oauth_state', 'login_state'])(
+    'explains the %s refusal and keeps the retry available',
     (code) => {
       renderForm(code);
-      const alert = screen.getByRole("alert");
-      expect(alert.textContent).toContain("expired");
-      expect(alert.textContent).toContain("another tab");
-      expect(alert.textContent).toContain("Sign in again");
+      const alert = screen.getByRole('alert');
+      expect(alert.textContent).toContain('expired');
+      expect(alert.textContent).toContain('another tab');
+      expect(alert.textContent).toContain('Sign in again');
       // The retry path has to survive the error, or the message is advice
       // the page cannot take.
       expect(
-        screen.getByRole("link", { name: /continue with github/i }),
+        screen.getByRole('link', { name: /continue with github/i }),
       ).toBeTruthy();
     },
   );
 
   // A workspace bot's account is never signed in to; the callback refuses it
   // with `bot_account`, which has to read as that rather than the fallback.
-  it("explains the bot_account refusal", () => {
-    renderForm("bot_account");
-    const alert = screen.getByRole("alert");
-    expect(alert.textContent).toContain("bot");
-    expect(alert.textContent).not.toContain("could not be completed");
+  it('explains the bot_account refusal', () => {
+    renderForm('bot_account');
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('bot');
+    expect(alert.textContent).not.toContain('could not be completed');
   });
 
   /**
@@ -63,23 +63,25 @@ describe("LoginForm", () => {
    * every self-hosted install to a 404, and one that is never there would
    * hide the feature on the installs that configured it.
    */
-  it("offers no Google button by default", () => {
+  it('offers no Google button by default', () => {
     renderForm(null);
-    expect(screen.queryByRole("link", { name: /continue with google/i })).toBeNull();
+    expect(
+      screen.queryByRole('link', { name: /continue with google/i }),
+    ).toBeNull();
   });
 
-  it("offers Google alongside GitHub when the deployment has it", () => {
+  it('offers Google alongside GitHub when the deployment has it', () => {
     renderForm(null, true);
-    const google = screen.getByRole("link", { name: /continue with google/i });
-    expect(google.getAttribute("href")).toContain("/auth/google");
+    const google = screen.getByRole('link', { name: /continue with google/i });
+    expect(google.getAttribute('href')).toContain('/auth/google');
     expect(
-      screen.getByRole("link", { name: /continue with github/i }),
+      screen.getByRole('link', { name: /continue with github/i }),
     ).toBeTruthy();
   });
 
   // `returnTo` is what carries a template link through the sign-in; it has
   // to survive whichever provider the visitor picks.
-  it("forwards returnTo on every provider", () => {
+  it('forwards returnTo on every provider', () => {
     render(
       <MemoryRouter>
         <LoginForm returnTo="/t/abc" googleEnabled appleEnabled />
@@ -90,8 +92,8 @@ describe("LoginForm", () => {
       /continue with google/i,
       /continue with apple/i,
     ]) {
-      expect(screen.getByRole("link", { name }).getAttribute("href")).toContain(
-        "returnTo=%2Ft%2Fabc",
+      expect(screen.getByRole('link', { name }).getAttribute('href')).toContain(
+        'returnTo=%2Ft%2Fabc',
       );
     }
   });
@@ -101,28 +103,28 @@ describe("LoginForm", () => {
    * wants it beside GitHub wherever the deployment has it). Its link is
    * `/auth/apple`, which the desktop and iOS shells intercept.
    */
-  it("offers no Apple button by default", () => {
+  it('offers no Apple button by default', () => {
     renderForm(null, true);
     expect(
-      screen.queryByRole("link", { name: /continue with apple/i }),
+      screen.queryByRole('link', { name: /continue with apple/i }),
     ).toBeNull();
   });
 
-  it("offers Apple when the deployment has it", () => {
+  it('offers Apple when the deployment has it', () => {
     render(
       <MemoryRouter>
         <LoginForm appleEnabled />
       </MemoryRouter>,
     );
-    const apple = screen.getByRole("link", { name: /continue with apple/i });
-    expect(apple.getAttribute("href")).toMatch(/\/auth\/apple$/);
+    const apple = screen.getByRole('link', { name: /continue with apple/i });
+    expect(apple.getAttribute('href')).toMatch(/\/auth\/apple$/);
     expect(screen.getByText(/Use your GitHub or Apple account/)).toBeTruthy();
     expect(
-      screen.queryByRole("link", { name: /continue with google/i }),
+      screen.queryByRole('link', { name: /continue with google/i }),
     ).toBeNull();
   });
 
-  it("names every offered provider", () => {
+  it('names every offered provider', () => {
     render(
       <MemoryRouter>
         <LoginForm googleEnabled appleEnabled />
@@ -133,22 +135,22 @@ describe("LoginForm", () => {
     ).toBeTruthy();
   });
 
-  it.each(["oauth_denied", "apple_failed"])(
-    "explains the %s refusal",
+  it.each(['oauth_denied', 'apple_failed'])(
+    'explains the %s refusal',
     (code) => {
       renderForm(code);
-      expect(screen.getByRole("alert").textContent).not.toContain(
-        "could not be completed",
+      expect(screen.getByRole('alert').textContent).not.toContain(
+        'could not be completed',
       );
     },
   );
 
-  it("falls back to a generic message for an unknown code", () => {
-    renderForm("something_new");
-    const alert = screen.getByRole("alert");
-    expect(alert.textContent).toContain("could not be completed");
+  it('falls back to a generic message for an unknown code', () => {
+    renderForm('something_new');
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('could not be completed');
     // Never echo the raw code back into the page.
-    expect(alert.textContent).not.toContain("something_new");
+    expect(alert.textContent).not.toContain('something_new');
   });
 
   // `error` is whatever the URL says, so a lookup that walks the prototype
@@ -156,31 +158,34 @@ describe("LoginForm", () => {
   // function, which React renders as nothing, and `__proto__` gives an object,
   // which React refuses to render at all — taking the login page down with it.
   // Enumerated rather than sampled, because the two failure modes differ.
-  it.each(["toString", "constructor", "valueOf", "hasOwnProperty", "__proto__"])(
-    "does not read the message for %s off the prototype chain",
-    (name) => {
-      renderForm(name);
-      expect(screen.getByRole("alert").textContent).toContain(
-        "could not be completed",
-      );
-      expect(
-        screen.getByRole("link", { name: /continue with github/i }),
-      ).toBeTruthy();
-    },
-  );
+  it.each([
+    'toString',
+    'constructor',
+    'valueOf',
+    'hasOwnProperty',
+    '__proto__',
+  ])('does not read the message for %s off the prototype chain', (name) => {
+    renderForm(name);
+    expect(screen.getByRole('alert').textContent).toContain(
+      'could not be completed',
+    );
+    expect(
+      screen.getByRole('link', { name: /continue with github/i }),
+    ).toBeTruthy();
+  });
 });
 
-describe("LoginPage", () => {
+describe('LoginPage', () => {
   // The page asks the backend which providers exist. Stubbed so the test
   // does not depend on a network call — `fetchAuthProviders` swallows a
   // failure into "GitHub only", which would hide a regression here.
   function stubProviders(body: unknown, ok = true) {
     const fetchMock = vi.fn().mockResolvedValue({ ok, json: async () => body });
-    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal('fetch', fetchMock);
     return fetchMock;
   }
 
-  function renderPage(entry = "/login") {
+  function renderPage(entry = '/login') {
     render(
       <MemoryRouter initialEntries={[entry]}>
         <LoginPage />
@@ -203,154 +208,156 @@ describe("LoginPage", () => {
    * stub, deleting the effect, reading the wrong field, or never passing
    * `googleEnabled` down all still pass.
    */
-  it("offers Google once the backend says the deployment has it", async () => {
+  it('offers Google once the backend says the deployment has it', async () => {
     const fetchMock = stubProviders({ github: true, google: true });
     renderPage();
 
-    const google = await screen.findByRole("link", {
+    const google = await screen.findByRole('link', {
       name: /continue with google/i,
     });
-    expect(google.getAttribute("href")).toContain("/auth/google");
+    expect(google.getAttribute('href')).toContain('/auth/google');
     expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining("/auth/providers"),
+      expect.stringContaining('/auth/providers'),
     );
   });
 
-  it("offers Apple once the backend says the deployment has it", async () => {
+  it('offers Apple once the backend says the deployment has it', async () => {
     stubProviders({ github: true, google: false, apple: true });
     renderPage();
 
-    const apple = await screen.findByRole("link", {
+    const apple = await screen.findByRole('link', {
       name: /continue with apple/i,
     });
-    expect(apple.getAttribute("href")).toContain("/auth/apple");
+    expect(apple.getAttribute('href')).toContain('/auth/apple');
   });
 
-  it("keeps Apple off when the backend does not report it", async () => {
+  it('keeps Apple off when the backend does not report it', async () => {
     const fetchMock = stubProviders({ github: true, google: true });
     renderPage();
 
-    await screen.findByRole("link", { name: /continue with google/i });
+    await screen.findByRole('link', { name: /continue with google/i });
     expect(fetchMock).toHaveBeenCalled();
     expect(
-      screen.queryByRole("link", { name: /continue with apple/i }),
+      screen.queryByRole('link', { name: /continue with apple/i }),
     ).toBeNull();
   });
 
-  it("keeps Google off when the backend says it is not configured", async () => {
+  it('keeps Google off when the backend says it is not configured', async () => {
     const fetchMock = stubProviders({ github: true, google: false });
     renderPage();
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(
-      screen.queryByRole("link", { name: /continue with google/i }),
+      screen.queryByRole('link', { name: /continue with google/i }),
     ).toBeNull();
     expect(
-      screen.getByRole("link", { name: /continue with github/i }),
+      screen.getByRole('link', { name: /continue with github/i }),
     ).toBeTruthy();
   });
 
   // A login page whose backend is unreachable still has to offer the login
   // every deployment has, rather than rendering an error or a dead button.
-  it("degrades to GitHub only when the request fails", async () => {
-    const fetchMock = vi.fn().mockRejectedValue(new Error("offline"));
-    vi.stubGlobal("fetch", fetchMock);
+  it('degrades to GitHub only when the request fails', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error('offline'));
+    vi.stubGlobal('fetch', fetchMock);
     renderPage();
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(
-      screen.getByRole("link", { name: /continue with github/i }),
+      screen.getByRole('link', { name: /continue with github/i }),
     ).toBeTruthy();
     expect(
-      screen.queryByRole("link", { name: /continue with google/i }),
+      screen.queryByRole('link', { name: /continue with google/i }),
     ).toBeNull();
   });
 
-  it("wires ?error= from the URL into the form", () => {
+  it('wires ?error= from the URL into the form', () => {
     render(
-      <MemoryRouter initialEntries={["/login?error=oauth_state"]}>
+      <MemoryRouter initialEntries={['/login?error=oauth_state']}>
         <LoginPage />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("alert").textContent).toContain("expired");
+    expect(screen.getByRole('alert').textContent).toContain('expired');
   });
 
   // The docs are a separate site (VitePress under /docs), not a route of this
   // app. A client-side <Link> rendered nothing at /docs — a blank page on the
   // web, and one the desktop shell never saw, so it could not send it to the
   // system browser. It has to be a real page navigation.
-  it("links Docs as a page navigation, not an app route", () => {
+  it('links Docs as a page navigation, not an app route', () => {
     render(
-      <MemoryRouter initialEntries={["/login"]}>
+      <MemoryRouter initialEntries={['/login']}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="*" element={<p>unmatched route</p>} />
         </Routes>
       </MemoryRouter>,
     );
-    const docs = screen.getByRole("link", { name: "Docs" });
-    expect(docs.getAttribute("href")).toBe("/docs/");
+    const docs = screen.getByRole('link', { name: 'Docs' });
+    expect(docs.getAttribute('href')).toBe('/docs/');
     fireEvent.click(docs);
-    expect(screen.queryByText("unmatched route")).toBeNull();
+    expect(screen.queryByText('unmatched route')).toBeNull();
   });
 
-  it("renders no alert on a plain visit", () => {
+  it('renders no alert on a plain visit', () => {
     render(
-      <MemoryRouter initialEntries={["/login"]}>
+      <MemoryRouter initialEntries={['/login']}>
         <LoginPage />
       </MemoryRouter>,
     );
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 
-describe("LoginForm for an invite link", () => {
+describe('LoginForm for an invite link', () => {
   // `PrivateRoute` sends a signed-out invitee here with the invite as
   // `returnTo`; the page should say where signing in takes them, and the
   // invite must ride along on the provider link.
-  it("names the invitation and carries it to the provider", () => {
+  it('names the invitation and carries it to the provider', () => {
     render(
       <MemoryRouter>
         <LoginForm returnTo="/invite/tok123" />
       </MemoryRouter>,
     );
     expect(
-      screen.getByRole("heading", { name: "You've been invited" }),
+      screen.getByRole('heading', { name: "You've been invited" }),
     ).toBeTruthy();
     expect(screen.getByText(/join the workspace/)).toBeTruthy();
     expect(
-      screen.getByRole("link", { name: /continue with github/i }).getAttribute("href"),
-    ).toContain(`returnTo=${encodeURIComponent("/invite/tok123")}`);
+      screen
+        .getByRole('link', { name: /continue with github/i })
+        .getAttribute('href'),
+    ).toContain(`returnTo=${encodeURIComponent('/invite/tok123')}`);
   });
 
-  it("keeps the ordinary heading for any other returnTo", () => {
+  it('keeps the ordinary heading for any other returnTo', () => {
     render(
       <MemoryRouter>
         <LoginForm returnTo="/t/abc" />
       </MemoryRouter>,
     );
     expect(
-      screen.getByRole("heading", { name: "Sign in to Wafflebase" }),
+      screen.getByRole('heading', { name: 'Sign in to Wafflebase' }),
     ).toBeTruthy();
   });
 });
 
-describe("LoginForm reviewer sign-in", () => {
+describe('LoginForm reviewer sign-in', () => {
   // Off almost everywhere: only a deployment that set
   // REVIEW_LOGIN_ACCOUNTS reports `review: true`.
-  it("offers no review link unless the deployment has review accounts", () => {
+  it('offers no review link unless the deployment has review accounts', () => {
     render(
       <MemoryRouter>
         <LoginForm />
       </MemoryRouter>,
     );
     expect(
-      screen.queryByRole("button", { name: /sign in with a review account/i }),
+      screen.queryByRole('button', { name: /sign in with a review account/i }),
     ).toBeNull();
     expect(screen.queryByLabelText(/password/i)).toBeNull();
   });
 
-  it("reveals the form behind a secondary link", () => {
+  it('reveals the form behind a secondary link', () => {
     render(
       <MemoryRouter>
         <LoginForm reviewEnabled />
@@ -358,7 +365,7 @@ describe("LoginForm reviewer sign-in", () => {
     );
     expect(screen.queryByLabelText(/password/i)).toBeNull();
     fireEvent.click(
-      screen.getByRole("button", { name: /sign in with a review account/i }),
+      screen.getByRole('button', { name: /sign in with a review account/i }),
     );
     expect(screen.getByLabelText(/review account email/i)).toBeTruthy();
     expect(screen.getByLabelText(/password/i)).toBeTruthy();
@@ -368,61 +375,65 @@ describe("LoginForm reviewer sign-in", () => {
 
   // A native form post, so the backend's 303 + cookies are a navigation
   // like any OAuth callback, carrying the same returnTo the buttons use.
-  it("posts natively to the backend with the return path", () => {
+  it('posts natively to the backend with the return path', () => {
     render(
       <MemoryRouter>
-        <LoginForm reviewEnabled reviewOpen returnTo="/oauth/consent?request=abc" />
+        <LoginForm
+          reviewEnabled
+          reviewOpen
+          returnTo="/oauth/consent?request=abc"
+        />
       </MemoryRouter>,
     );
-    const form = screen.getByRole("form", {
+    const form = screen.getByRole('form', {
       name: /sign in with a review account/i,
     }) as HTMLFormElement;
-    expect(form.getAttribute("method")).toBe("post");
-    expect(form.getAttribute("action")).toMatch(/\/auth\/review\/login$/);
+    expect(form.getAttribute('method')).toBe('post');
+    expect(form.getAttribute('action')).toMatch(/\/auth\/review\/login$/);
     const data = new FormData(form);
-    expect(data.get("returnTo")).toBe("/oauth/consent?request=abc");
+    expect(data.get('returnTo')).toBe('/oauth/consent?request=abc');
     expect(
       (screen.getByLabelText(/review account email/i) as HTMLInputElement).name,
-    ).toBe("email");
+    ).toBe('email');
     expect((screen.getByLabelText(/password/i) as HTMLInputElement).name).toBe(
-      "password",
+      'password',
     );
   });
 
-  it("sends no returnTo field when there is no return path", () => {
+  it('sends no returnTo field when there is no return path', () => {
     render(
       <MemoryRouter>
         <LoginForm reviewEnabled reviewOpen />
       </MemoryRouter>,
     );
-    const form = screen.getByRole("form", {
+    const form = screen.getByRole('form', {
       name: /sign in with a review account/i,
     }) as HTMLFormElement;
-    expect(new FormData(form).has("returnTo")).toBe(false);
+    expect(new FormData(form).has('returnTo')).toBe(false);
   });
 
-  it("explains a failed review sign-in", () => {
+  it('explains a failed review sign-in', () => {
     render(
       <MemoryRouter>
         <LoginForm reviewEnabled reviewOpen error="review_login_failed" />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("alert").textContent).toBe(
-      "That review account email or password is incorrect.",
+    expect(screen.getByRole('alert').textContent).toBe(
+      'That review account email or password is incorrect.',
     );
   });
 });
 
-describe("LoginPage reviewer sign-in", () => {
+describe('LoginPage reviewer sign-in', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
   // `?review=1` is what a failed attempt comes back with, so the form is
   // open again, holding the return path the backend preserved.
-  it("opens the form for ?review=1 once the backend reports review", async () => {
+  it('opens the form for ?review=1 once the backend reports review', async () => {
     vi.stubGlobal(
-      "fetch",
+      'fetch',
       vi.fn().mockResolvedValue({
         ok: true,
         json: async () => ({ github: true, review: true }),
@@ -431,34 +442,49 @@ describe("LoginPage reviewer sign-in", () => {
     render(
       <MemoryRouter
         initialEntries={[
-          "/login?error=review_login_failed&review=1&returnTo=%2Fw%2Fx",
+          '/login?error=review_login_failed&review=1&returnTo=%2Fw%2Fx',
         ]}
       >
         <LoginPage />
       </MemoryRouter>,
     );
-    const form = (await screen.findByRole("form", {
+    const form = (await screen.findByRole('form', {
       name: /sign in with a review account/i,
     })) as HTMLFormElement;
-    expect(new FormData(form).get("returnTo")).toBe("/w/x");
-    expect(screen.getByRole("alert").textContent).toContain("incorrect");
+    expect(new FormData(form).get('returnTo')).toBe('/w/x');
+    expect(screen.getByRole('alert').textContent).toContain('incorrect');
   });
 
-  it("keeps the review link off when the backend does not report it", async () => {
+  it('keeps the review link off when the backend does not report it', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ github: true, google: true }),
     });
-    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal('fetch', fetchMock);
     render(
-      <MemoryRouter initialEntries={["/login?review=1"]}>
+      <MemoryRouter initialEntries={['/login?review=1']}>
         <LoginPage />
       </MemoryRouter>,
     );
-    await screen.findByRole("link", { name: /continue with google/i });
-    expect(screen.queryByRole("form")).toBeNull();
+    await screen.findByRole('link', { name: /continue with google/i });
+    expect(screen.queryByRole('form')).toBeNull();
     expect(
-      screen.queryByRole("button", { name: /sign in with a review account/i }),
+      screen.queryByRole('button', { name: /sign in with a review account/i }),
     ).toBeNull();
+  });
+
+  it('hides the reviewer form inside an app shell', () => {
+    const w = window as { __WAFFLEBASE_DESKTOP__?: unknown };
+    w.__WAFFLEBASE_DESKTOP__ = { platform: 'ios' };
+    try {
+      render(
+        <MemoryRouter>
+          <LoginForm reviewEnabled reviewOpen />
+        </MemoryRouter>,
+      );
+      expect(screen.queryByLabelText(/password/i)).toBeNull();
+    } finally {
+      delete w.__WAFFLEBASE_DESKTOP__;
+    }
   });
 });
