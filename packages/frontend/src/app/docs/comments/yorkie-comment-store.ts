@@ -1,6 +1,11 @@
 import type { Document } from '@yorkie-js/react';
 
 import type { CommentStore } from '@/components/comments/comment-store.ts';
+import {
+  planCommentWrite,
+  updateWithCommentNotifications,
+  type CommentNotifyContext,
+} from '@/components/comments/notify.ts';
 import type {
   Comment,
   CommentAuthor,
@@ -149,13 +154,28 @@ export class YorkieCommentStore
     input: PendingDocsAnchor,
     body: string,
     author: CommentAuthor,
+    notify?: CommentNotifyContext,
   ): Promise<Thread<DocsRangeAnchor>> {
     const text = assertNonEmptyBody(body);
     const threadId = this.newId();
     const rootCommentId = this.newId();
     const ts = this.now();
+    const plans = planCommentWrite(notify, () => {
+      const comment: Comment = {
+        id: rootCommentId,
+        author: copyAuthor(author),
+        body: text,
+        createdAt: ts,
+      };
+      return {
+        event: 'thread',
+        actorUserId: author.userId,
+        thread: { id: threadId, comments: [comment] },
+        comment,
+      };
+    });
 
-    this.doc.update((root) => {
+    updateWithCommentNotifications(this.doc, (root) => {
       const tree = root.content;
       // Re-resolve the compose-time paths against the current tree. A
       // concurrent delete can shrink the tree so the stored paths point
@@ -196,7 +216,7 @@ export class YorkieCommentStore
         resolved: false,
         createdAt: toYorkieMs(ts),
       };
-    });
+    }, plans);
 
     const stored = this.doc.getRoot().comments?.[threadId];
     if (!stored) {
@@ -209,6 +229,7 @@ export class YorkieCommentStore
     threadId: string,
     body: string,
     author: CommentAuthor,
+    notify?: CommentNotifyContext,
   ): Promise<Comment> {
     const text = assertNonEmptyBody(body);
     const reply: Comment = {
@@ -217,11 +238,26 @@ export class YorkieCommentStore
       body: text,
       createdAt: toYorkieMs(this.now()),
     };
-
-    this.doc.update((root) => {
-      const t = this.requireThread(root, threadId);
-      t.comments.push(reply);
+    const plans = planCommentWrite(notify, () => {
+      const before = this.findThread(threadId);
+      if (!before) return undefined;
+      const comment = copyComment(reply);
+      return {
+        event: 'reply',
+        actorUserId: author.userId,
+        thread: { id: threadId, comments: [...before.comments, comment] },
+        comment,
+      };
     });
+
+    updateWithCommentNotifications(
+      this.doc,
+      (root) => {
+        const t = this.requireThread(root, threadId);
+        t.comments.push(reply);
+      },
+      plans,
+    );
 
     return copyComment(reply);
   }
@@ -260,19 +296,35 @@ export class YorkieCommentStore
     threadId: string,
     resolved: boolean,
     by: CommentAuthor,
+    notify?: CommentNotifyContext,
   ): Promise<void> {
     const ts = toYorkieMs(this.now());
-    this.doc.update((root) => {
-      const t = this.requireThread(root, threadId);
-      t.resolved = resolved;
-      if (resolved) {
-        t.resolvedAt = ts;
-        t.resolvedBy = copyAuthor(by);
-      } else {
-        delete t.resolvedAt;
-        delete t.resolvedBy;
-      }
-    });
+    // Only resolving is worth a notification; reopening is not an event
+    // anyone is waiting on. The thread is read here, at the write, so a reply
+    // Yorkie applied since the panel last rendered still counts its author.
+    const plans = resolved
+      ? planCommentWrite(notify, () => {
+          const thread = this.findThread(threadId);
+          return thread
+            ? { event: 'resolve', actorUserId: by.userId, thread }
+            : undefined;
+        })
+      : [];
+    updateWithCommentNotifications(
+      this.doc,
+      (root) => {
+        const t = this.requireThread(root, threadId);
+        t.resolved = resolved;
+        if (resolved) {
+          t.resolvedAt = ts;
+          t.resolvedBy = copyAuthor(by);
+        } else {
+          delete t.resolvedAt;
+          delete t.resolvedBy;
+        }
+      },
+      plans,
+    );
   }
 
   async listThreads(opts?: {
@@ -290,6 +342,12 @@ export class YorkieCommentStore
     return () => {
       this.subscribers.delete(cb);
     };
+  }
+
+  /** A plain copy of the thread as it stands, before a write. */
+  private findThread(threadId: string): Thread<DocsRangeAnchor> | undefined {
+    const stored = this.doc.getRoot().comments?.[threadId];
+    return stored ? copyDocsThread(stored) : undefined;
   }
 
   private requireThread(

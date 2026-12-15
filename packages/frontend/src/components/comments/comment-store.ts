@@ -4,6 +4,7 @@ import type {
   CommentAuthor,
   Thread,
 } from './types.ts';
+import type { CommentNotifyContext } from './notify.ts';
 
 /**
  * `AnchorInput` is what the caller passes to addThread; `A` is what's
@@ -16,14 +17,31 @@ export interface CommentStore<
   A extends CommentAnchor = CommentAnchor,
   AnchorInput = A,
 > {
-  addThread(input: AnchorInput, body: string, author: CommentAuthor): Promise<Thread<A>>;
-  addReply(threadId: string, body: string, author: CommentAuthor): Promise<Comment>;
+  /**
+   * `notify`, on the three writes that can notify someone, names the
+   * document to report the comment's notifications for. A Yorkie-backed
+   * store attaches them to the write's own change when the server can take
+   * change events, and POSTs them otherwise (`updateWithCommentNotifications`).
+   */
+  addThread(
+    input: AnchorInput,
+    body: string,
+    author: CommentAuthor,
+    notify?: CommentNotifyContext,
+  ): Promise<Thread<A>>;
+  addReply(
+    threadId: string,
+    body: string,
+    author: CommentAuthor,
+    notify?: CommentNotifyContext,
+  ): Promise<Comment>;
   editComment(threadId: string, commentId: string, body: string): Promise<void>;
   deleteComment(threadId: string, commentId: string): Promise<void>;
   setThreadResolved(
     threadId: string,
     resolved: boolean,
     by: CommentAuthor,
+    notify?: CommentNotifyContext,
   ): Promise<void>;
   /**
    * Read threads. Filter by resolved state; anchor-based filtering belongs

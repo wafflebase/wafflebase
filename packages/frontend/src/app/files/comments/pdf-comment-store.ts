@@ -1,6 +1,11 @@
 import type { Document } from '@yorkie-js/react';
 
 import type { CommentStore } from '@/components/comments/comment-store.ts';
+import {
+  planCommentWrite,
+  updateWithCommentNotifications,
+  type CommentNotifyContext,
+} from '@/components/comments/notify.ts';
 import type {
   Comment,
   CommentAuthor,
@@ -113,30 +118,49 @@ export class PdfCommentStore implements CommentStore<PdfAnchor> {
     anchor: PdfAnchor,
     body: string,
     author: CommentAuthor,
+    notify?: CommentNotifyContext,
   ): Promise<Thread<PdfAnchor>> {
     const text = assertNonEmptyBody(body);
     const threadId = this.newId();
     const rootCommentId = this.newId();
     const ts = this.now();
-
-    this.doc.update((root) => {
-      // Seeded at bootstrap (initialPdfRoot); guard only for legacy docs.
-      if (!root.comments) root.comments = {};
-      root.comments[threadId] = {
-        id: threadId,
-        anchor: copyAnchor(anchor),
-        comments: [
-          {
-            id: rootCommentId,
-            author: copyAuthor(author),
-            body: text,
-            createdAt: toYorkieMs(ts),
-          },
-        ],
-        resolved: false,
-        createdAt: toYorkieMs(ts),
+    const plans = planCommentWrite(notify, () => {
+      const comment: Comment = {
+        id: rootCommentId,
+        author: copyAuthor(author),
+        body: text,
+        createdAt: ts,
+      };
+      return {
+        event: 'thread',
+        actorUserId: author.userId,
+        thread: { id: threadId, comments: [comment] },
+        comment,
       };
     });
+
+    updateWithCommentNotifications(
+      this.doc,
+      (root) => {
+        // Seeded at bootstrap (initialPdfRoot); guard only for legacy docs.
+        if (!root.comments) root.comments = {};
+        root.comments[threadId] = {
+          id: threadId,
+          anchor: copyAnchor(anchor),
+          comments: [
+            {
+              id: rootCommentId,
+              author: copyAuthor(author),
+              body: text,
+              createdAt: toYorkieMs(ts),
+            },
+          ],
+          resolved: false,
+          createdAt: toYorkieMs(ts),
+        };
+      },
+      plans,
+    );
 
     const stored = this.doc.getRoot().comments?.[threadId];
     if (!stored) throw new Error('addThread: thread vanished after insert');
@@ -147,6 +171,7 @@ export class PdfCommentStore implements CommentStore<PdfAnchor> {
     threadId: string,
     body: string,
     author: CommentAuthor,
+    notify?: CommentNotifyContext,
   ): Promise<Comment> {
     const text = assertNonEmptyBody(body);
     const reply: Comment = {
@@ -155,9 +180,24 @@ export class PdfCommentStore implements CommentStore<PdfAnchor> {
       body: text,
       createdAt: toYorkieMs(this.now()),
     };
-    this.doc.update((root) => {
-      this.requireThread(root, threadId).comments.push(reply);
+    const plans = planCommentWrite(notify, () => {
+      const before = this.findThread(threadId);
+      if (!before) return undefined;
+      const comment = copyComment(reply);
+      return {
+        event: 'reply',
+        actorUserId: author.userId,
+        thread: { id: threadId, comments: [...before.comments, comment] },
+        comment,
+      };
     });
+    updateWithCommentNotifications(
+      this.doc,
+      (root) => {
+        this.requireThread(root, threadId).comments.push(reply);
+      },
+      plans,
+    );
     return copyComment(reply);
   }
 
@@ -190,19 +230,34 @@ export class PdfCommentStore implements CommentStore<PdfAnchor> {
     threadId: string,
     resolved: boolean,
     by: CommentAuthor,
+    notify?: CommentNotifyContext,
   ): Promise<void> {
     const ts = toYorkieMs(this.now());
-    this.doc.update((root) => {
-      const t = this.requireThread(root, threadId);
-      t.resolved = resolved;
-      if (resolved) {
-        t.resolvedAt = ts;
-        t.resolvedBy = copyAuthor(by);
-      } else {
-        delete t.resolvedAt;
-        delete t.resolvedBy;
-      }
-    });
+    // Only resolving is worth a notification; reopening is not an event
+    // anyone is waiting on.
+    const plans = resolved
+      ? planCommentWrite(notify, () => {
+          const thread = this.findThread(threadId);
+          return thread
+            ? { event: 'resolve', actorUserId: by.userId, thread }
+            : undefined;
+        })
+      : [];
+    updateWithCommentNotifications(
+      this.doc,
+      (root) => {
+        const t = this.requireThread(root, threadId);
+        t.resolved = resolved;
+        if (resolved) {
+          t.resolvedAt = ts;
+          t.resolvedBy = copyAuthor(by);
+        } else {
+          delete t.resolvedAt;
+          delete t.resolvedBy;
+        }
+      },
+      plans,
+    );
   }
 
   async listThreads(opts?: { resolved?: boolean }): Promise<Thread<PdfAnchor>[]> {
@@ -218,6 +273,12 @@ export class PdfCommentStore implements CommentStore<PdfAnchor> {
     return () => {
       this.subscribers.delete(cb);
     };
+  }
+
+  /** A plain copy of the thread as it stands, before a write. */
+  private findThread(threadId: string): Thread<PdfAnchor> | undefined {
+    const stored = this.doc.getRoot().comments?.[threadId];
+    return stored ? copyPdfThread(stored) : undefined;
   }
 
   private requireThread(root: YorkiePdfRoot, threadId: string): Thread<PdfAnchor> {

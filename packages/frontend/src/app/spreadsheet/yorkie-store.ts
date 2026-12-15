@@ -72,6 +72,11 @@ import {
   applyResolveThread,
   copyThread,
 } from "./yorkie-worksheet-comments";
+import {
+  planCommentWrite,
+  updateWithCommentNotifications,
+  type CommentNotifyContext,
+} from "@/components/comments/notify";
 
 export class YorkieStore implements Store {
   private doc: Document<SpreadsheetDocument, UserPresence>;
@@ -1415,6 +1420,7 @@ export class YorkieStore implements Store {
     anchor: CommentAnchor,
     body: string,
     author: CommentAuthor,
+    notify?: CommentNotifyContext,
   ): Promise<Thread> {
     this.assertWritable('addThread');
     if (anchor.kind === 'sheet-cell' && anchor.tabId !== this.tabId) {
@@ -1430,10 +1436,20 @@ export class YorkieStore implements Store {
       () => crypto.randomUUID(),
       () => Date.now(),
     );
-    this.doc.update((root) => {
-      const ws = root.sheets[this.tabId];
-      applyAddThread(ws, thread);
-    });
+    const plans = planCommentWrite(notify, () => ({
+      event: "thread",
+      actorUserId: author.userId,
+      thread,
+      comment: thread.comments[0],
+    }));
+    updateWithCommentNotifications(
+      this.doc,
+      (root) => {
+        const ws = root.sheets[this.tabId];
+        applyAddThread(ws, thread);
+      },
+      plans,
+    );
     return thread;
   }
 
@@ -1441,23 +1457,34 @@ export class YorkieStore implements Store {
     threadId: string,
     body: string,
     author: CommentAuthor,
+    notify?: CommentNotifyContext,
   ): Promise<Comment> {
     this.assertWritable('addReply');
-    let reply!: Comment;
-    this.doc.update((root) => {
-      const ws = root.sheets[this.tabId];
-      const existing = ws.comments?.[threadId];
-      if (!existing) throw new Error(`Thread not found: ${threadId}`);
-      const next = addReply(
-        existing,
-        body,
-        author,
-        () => crypto.randomUUID(),
-        () => Date.now(),
-      );
-      reply = next.comments[next.comments.length - 1];
-      applyAddReply(ws, threadId, reply);
-    });
+    // Built before the write, so the notifications planned from it can ride
+    // on the write's own change.
+    const existing = this.doc.getRoot().sheets[this.tabId]?.comments?.[threadId];
+    if (!existing) throw new Error(`Thread not found: ${threadId}`);
+    const next = addReply(
+      copyThread(existing as Thread),
+      body,
+      author,
+      () => crypto.randomUUID(),
+      () => Date.now(),
+    );
+    const reply = next.comments[next.comments.length - 1];
+    const plans = planCommentWrite(notify, () => ({
+      event: "reply",
+      actorUserId: author.userId,
+      thread: next,
+      comment: reply,
+    }));
+    updateWithCommentNotifications(
+      this.doc,
+      (root) => {
+        applyAddReply(root.sheets[this.tabId], threadId, reply);
+      },
+      plans,
+    );
     return reply;
   }
 
@@ -1480,11 +1507,37 @@ export class YorkieStore implements Store {
     threadId: string,
     resolved: boolean,
     by: CommentAuthor,
+    notify?: CommentNotifyContext,
   ): Promise<void> {
     this.assertWritable('setThreadResolved');
-    this.doc.update((root) => {
-      applyResolveThread(root.sheets[this.tabId], threadId, resolved, by, Date.now());
-    });
+    // Only resolving is worth a notification; reopening is not an event
+    // anyone is waiting on.
+    const plans = resolved
+      ? planCommentWrite(notify, () => {
+          const stored =
+            this.doc.getRoot().sheets[this.tabId]?.comments?.[threadId];
+          return stored
+            ? {
+                event: "resolve",
+                actorUserId: by.userId,
+                thread: copyThread(stored as Thread),
+              }
+            : undefined;
+        })
+      : [];
+    updateWithCommentNotifications(
+      this.doc,
+      (root) => {
+        applyResolveThread(
+          root.sheets[this.tabId],
+          threadId,
+          resolved,
+          by,
+          Date.now(),
+        );
+      },
+      plans,
+    );
   }
 
   async listThreads(opts?: {
