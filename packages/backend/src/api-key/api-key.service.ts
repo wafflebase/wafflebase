@@ -3,6 +3,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { reviewAccessAllowed } from '../auth/review-login';
 import { PrismaService } from '../database/prisma.service';
 import { createHash, randomBytes } from 'crypto';
 
@@ -121,12 +122,21 @@ export class ApiKeyService {
   async validateKey(rawKey: string) {
     const hashedKey = createHash('sha256').update(rawKey).digest('hex');
 
-    const apiKey = await this.prisma.apiKey.findUnique({
+    // The minting user rides the same query: a review account's keys die
+    // with its REVIEW_LOGIN_ACCOUNTS entry (`reviewAccessAllowed`).
+    const row = await this.prisma.apiKey.findUnique({
       where: { hashedKey },
+      include: { creator: { select: { authProvider: true, email: true } } },
     });
 
-    if (!apiKey) {
+    if (!row) {
       throw new UnauthorizedException('Invalid API key');
+    }
+
+    const { creator, ...apiKey } = row;
+
+    if (!reviewAccessAllowed(creator)) {
+      throw new UnauthorizedException('API key has expired');
     }
 
     if (apiKey.revokedAt) {

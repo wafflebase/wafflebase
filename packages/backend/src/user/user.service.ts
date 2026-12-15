@@ -201,10 +201,13 @@ export class UserService {
    * The sample welcome note is seeded only after the transaction commits: it
    * writes a Yorkie document, which no Prisma transaction can hold, and it
    * never throws, so it cannot fail the sign-in (docs/design/onboarding.md).
+   *
+   * `emailVerifiedAt` defaults to now, since every OAuth caller has verified
+   * the address. Passing `null` explicitly creates a row outside the
+   * mergeable population — the reviewer sign-in does, so no provider can
+   * ever merge into a review account (`auth/review-login.ts`).
    */
-  private async createUserWithWorkspace(
-    data: Prisma.UserCreateInput,
-  ): Promise<User> {
+  async createUserWithWorkspace(data: Prisma.UserCreateInput): Promise<User> {
     const { user, workspaceId } = await this.insertUserWithWorkspace(data);
     try {
       await this.samples.seedWelcome(workspaceId);
@@ -225,11 +228,15 @@ export class UserService {
       try {
         return await this.prisma.$transaction(async (tx) => {
           const newUser = await tx.user.create({
-            // Every caller has verified the address (see `findOrCreateUser`),
-            // so the row starts out in the mergeable population.
+            // Every OAuth caller has verified the address (see
+            // `findOrCreateUser`), so the row starts out in the mergeable
+            // population — unless the caller says `null` explicitly.
             data: {
               ...data,
-              emailVerifiedAt: data.emailVerifiedAt ?? new Date(),
+              emailVerifiedAt:
+                data.emailVerifiedAt === undefined
+                  ? new Date()
+                  : data.emailVerifiedAt,
             },
           });
           const slug = await freeSlug(tx, base, attempt);

@@ -2,6 +2,9 @@ import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from 'src/database/prisma.service';
 import { ApiKeyService } from './api-key.service';
 import { createHash } from 'crypto';
+import { hashReviewEntry, reviewExpiryDate } from '../auth/review-login';
+
+const GITHUB_CREATOR = { authProvider: 'github', email: 'a@example.com' };
 
 function createMockPrisma() {
   return {
@@ -180,14 +183,19 @@ describe('ApiKeyService', () => {
         revokedAt: null,
         expiresAt: null,
       };
-      prisma.apiKey.findUnique.mockResolvedValue(apiKey);
+      prisma.apiKey.findUnique.mockResolvedValue({
+        ...apiKey,
+        creator: GITHUB_CREATOR,
+      });
       prisma.apiKey.update.mockResolvedValue({});
 
       const result = await service.validateKey(rawKey);
 
+      // The joined creator is only for the review check, never returned.
       expect(result).toEqual(apiKey);
       expect(prisma.apiKey.findUnique).toHaveBeenCalledWith({
         where: { hashedKey },
+        include: { creator: { select: { authProvider: true, email: true } } },
       });
     });
 
@@ -205,6 +213,7 @@ describe('ApiKeyService', () => {
         hashedKey,
         revokedAt: new Date(),
         expiresAt: null,
+        creator: GITHUB_CREATOR,
       });
 
       await expect(service.validateKey(rawKey)).rejects.toBeInstanceOf(
@@ -218,6 +227,7 @@ describe('ApiKeyService', () => {
         hashedKey,
         revokedAt: null,
         expiresAt: new Date(Date.now() - 1000),
+        creator: GITHUB_CREATOR,
       });
 
       await expect(service.validateKey(rawKey)).rejects.toBeInstanceOf(
@@ -234,6 +244,7 @@ describe('ApiKeyService', () => {
         scopes: ['read'],
         revokedAt: null,
         expiresAt: null,
+        creator: GITHUB_CREATOR,
       };
       prisma.apiKey.findUnique.mockResolvedValue(apiKey);
       prisma.apiKey.update.mockResolvedValue({});
@@ -243,6 +254,62 @@ describe('ApiKeyService', () => {
       expect(prisma.apiKey.update).toHaveBeenCalledWith({
         where: { id: 'k1' },
         data: { lastUsedAt: expect.any(Date) },
+      });
+    });
+
+    // A key minted by a review account dies with its REVIEW_LOGIN_ACCOUNTS
+    // entry, like the account's sessions and connector tokens.
+    describe('keys minted by a review account', () => {
+      const saved = process.env.REVIEW_LOGIN_ACCOUNTS;
+      const reviewCreator = {
+        authProvider: 'review',
+        email: 'reviewer@example.com',
+      };
+      let entry: string;
+
+      beforeAll(async () => {
+        entry = await hashReviewEntry(
+          reviewCreator.email,
+          'correct-horse-battery',
+          reviewExpiryDate(14),
+        );
+      });
+
+      beforeEach(() => {
+        prisma.apiKey.findUnique.mockResolvedValue({
+          id: 'k1',
+          hashedKey,
+          revokedAt: null,
+          expiresAt: null,
+          creator: reviewCreator,
+        });
+        prisma.apiKey.update.mockResolvedValue({});
+      });
+
+      afterEach(() => {
+        if (saved === undefined) delete process.env.REVIEW_LOGIN_ACCOUNTS;
+        else process.env.REVIEW_LOGIN_ACCOUNTS = saved;
+      });
+
+      it('accepts the key while the entry is live', async () => {
+        process.env.REVIEW_LOGIN_ACCOUNTS = entry;
+        await expect(service.validateKey(rawKey)).resolves.toMatchObject({
+          id: 'k1',
+        });
+      });
+
+      it('refuses the key once the entry is removed or expired', async () => {
+        delete process.env.REVIEW_LOGIN_ACCOUNTS;
+        await expect(service.validateKey(rawKey)).rejects.toBeInstanceOf(
+          UnauthorizedException,
+        );
+        process.env.REVIEW_LOGIN_ACCOUNTS = entry.replace(
+          /@\d{4}-\d{2}-\d{2}$/,
+          '@2020-01-01',
+        );
+        await expect(service.validateKey(rawKey)).rejects.toBeInstanceOf(
+          UnauthorizedException,
+        );
       });
     });
   });

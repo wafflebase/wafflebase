@@ -5,6 +5,7 @@ import type { PrismaService } from '../database/prisma.service';
 import { OAuthError } from './oauth-error';
 import { sha256Hex } from './oauth-crypto';
 import { OAuthTokenService } from './oauth-token.service';
+import { hashReviewEntry, reviewExpiryDate } from '../auth/review-login';
 
 type Row = Record<string, any>;
 
@@ -22,9 +23,14 @@ function fakePrisma() {
     grants: [] as Row[],
     tokens: [] as Row[],
     members: [] as Row[],
+    users: [] as Row[],
   };
-  const withGrant = (t: Row | undefined) =>
-    t ? { ...t, grant: db.grants.find((g) => g.id === t.grantId) } : null;
+  const withGrant = (t: Row | undefined) => {
+    if (!t) return null;
+    const grant = db.grants.find((g) => g.id === t.grantId);
+    const user = db.users.find((u) => u.id === grant?.userId);
+    return { ...t, grant: grant && { ...grant, user } };
+  };
   const updateMany =
     (rows: Row[]) =>
     ({ where, data }: Row) => {
@@ -113,6 +119,7 @@ describe('OAuthTokenService', () => {
     db = fake.db;
     service = new OAuthTokenService(fake.prisma);
     db.members.push({ id: 'm1', workspaceId: 'ws-1', userId: 7 });
+    db.users.push({ id: 7, authProvider: 'github', email: 'u7@example.com' });
   });
 
   afterAll(() => {
@@ -314,6 +321,53 @@ describe('OAuthTokenService', () => {
       db.members.push({ id: 'm1', workspaceId: 'ws-1', userId: 7 });
       await service.revokeGrant(7, db.grants[0].id);
       expect(await service.verifyAccessToken(res.access_token)).toBeNull();
+    });
+
+    // A review account's connector tokens die with its
+    // REVIEW_LOGIN_ACCOUNTS entry, so removing the variable revokes them.
+    describe('review accounts', () => {
+      let entry: string;
+
+      beforeAll(async () => {
+        entry = await hashReviewEntry(
+          'u7@example.com',
+          'correct-horse-battery',
+          reviewExpiryDate(14),
+        );
+      });
+
+      beforeEach(() => {
+        db.users[0].authProvider = 'review';
+      });
+
+      it('accepts a token while the entry is live', async () => {
+        process.env.REVIEW_LOGIN_ACCOUNTS = entry;
+        const res = await exchange(addCode());
+        expect(
+          await service.verifyAccessToken(res.access_token),
+        ).not.toBeNull();
+      });
+
+      it('refuses the token once the entry expires or is removed', async () => {
+        process.env.REVIEW_LOGIN_ACCOUNTS = entry;
+        const res = await exchange(addCode());
+        process.env.REVIEW_LOGIN_ACCOUNTS = entry.replace(
+          /@\d{4}-\d{2}-\d{2}$/,
+          '@2020-01-01',
+        );
+        expect(await service.verifyAccessToken(res.access_token)).toBeNull();
+        delete process.env.REVIEW_LOGIN_ACCOUNTS;
+        expect(await service.verifyAccessToken(res.access_token)).toBeNull();
+      });
+
+      it('leaves a non-review user unaffected', async () => {
+        db.users[0].authProvider = 'google';
+        delete process.env.REVIEW_LOGIN_ACCOUNTS;
+        const res = await exchange(addCode());
+        expect(
+          await service.verifyAccessToken(res.access_token),
+        ).not.toBeNull();
+      });
     });
 
     it('caps the token scopes at the grant scopes', async () => {

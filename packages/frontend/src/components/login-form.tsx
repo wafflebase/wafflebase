@@ -1,6 +1,8 @@
+import { useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { WbButton } from "@/app/home/primitives/wb-button";
+import { Input } from "@/components/ui/input";
 import { isInviteReturn } from "@/app/login/login-path";
 
 /**
@@ -68,6 +70,13 @@ const LOGIN_ERRORS = new Map<string, string>([
     "apple_failed",
     "Apple could not confirm that sign-in. Sign in again.",
   ],
+  // The reviewer email + password form. One message for every cause — a
+  // wrong password, an unknown address, an address that is a real account —
+  // so the page tells nobody which addresses exist.
+  [
+    "review_login_failed",
+    "That review account email or password is incorrect.",
+  ],
 ]);
 
 /** "GitHub", "GitHub or Google", "GitHub, Google or Apple". */
@@ -89,9 +98,23 @@ export function LoginForm({
   returnTo,
   googleEnabled = false,
   appleEnabled = false,
+  reviewEnabled = false,
+  reviewOpen = false,
   ...props
-}: React.ComponentPropsWithoutRef<"form"> & {
+}: React.ComponentPropsWithoutRef<"div"> & {
   error?: string | null;
+  /**
+   * Whether this deployment has reviewer accounts (`review` from
+   * `GET /auth/providers`, set by `REVIEW_LOGIN_ACCOUNTS`). Off by default
+   * and on almost nowhere: it exists for a connector directory's test
+   * users, who cannot pass an OAuth provider's new-device challenge.
+   */
+  reviewEnabled?: boolean;
+  /**
+   * Show the reviewer form already expanded (`?review=1`, which a failed
+   * reviewer sign-in comes back with).
+   */
+  reviewOpen?: boolean;
   /**
    * Whether this deployment offers Sign in with Apple, per
    * `GET /auth/providers`. Defaults to false for the same reason as Google.
@@ -133,9 +156,12 @@ export function LoginForm({
   // see that they are on their way into a workspace, not being offered a
   // new one of their own.
   const invited = isInviteReturn(returnTo);
+  const [reviewShown, setReviewShown] = useState(reviewOpen);
 
+  // A `div`, not a `form`: the provider buttons are plain links, and the
+  // reviewer form below is a real `<form>`, which may not nest in another.
   return (
-    <form className={cn("flex flex-col gap-7", className)} {...props}>
+    <div className={cn("flex flex-col gap-7", className)} {...props}>
       <div className="flex flex-col items-center gap-2 text-center">
         <h1
           className="font-display font-semibold text-[28px] tracking-[-0.02em] text-[color:var(--wb-ink)] m-0"
@@ -232,6 +258,76 @@ export function LoginForm({
           </WbButton>
         )}
       </div>
+      {reviewEnabled &&
+        (reviewShown ? (
+          <ReviewLoginForm returnTo={returnTo} />
+        ) : (
+          <button
+            type="button"
+            onClick={() => setReviewShown(true)}
+            className="self-center -my-3 px-2 py-2 text-[13px] text-[color:var(--wb-sub)] underline-offset-4 hover:underline hover:text-[color:var(--wb-ink)] rounded-md cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--wb-syrup)]/40 transition-colors"
+          >
+            Sign in with a review account
+          </button>
+        ))}
+    </div>
+  );
+}
+
+/**
+ * The reviewer email + password form (`POST /auth/review/login`), for the
+ * temporary test accounts a connector directory's reviewers are given; the
+ * backend expires them (at most 31 days) and their sessions with them.
+ *
+ * A native form post, not `fetch`: the backend answers with the session
+ * cookies and a `303` to the frontend, exactly as an OAuth callback does,
+ * so the browser navigates and no script handles a credential response. The
+ * backend checks `Origin` against this site, and `returnTo` rides along the
+ * same way the provider links carry it, re-validated there.
+ */
+function ReviewLoginForm({ returnTo }: { returnTo?: string | null }) {
+  const id = useId();
+  const labelClass = "text-[13px] font-medium text-[color:var(--wb-ink)]";
+  return (
+    <form
+      method="post"
+      action={`${import.meta.env.VITE_BACKEND_API_URL}/auth/review/login`}
+      aria-label="Sign in with a review account"
+      className="flex flex-col gap-3 border-t border-[color:var(--wb-rule)] pt-6"
+    >
+      {returnTo && <input type="hidden" name="returnTo" value={returnTo} />}
+      <p className="text-[12.5px] leading-[1.5] text-[color:var(--wb-sub)] m-0">
+        For app-directory reviewers. Accounts expire automatically.
+      </p>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={`${id}-email`} className={labelClass}>
+          Review account email
+        </label>
+        <Input
+          id={`${id}-email`}
+          name="email"
+          type="email"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          required
+        />
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={`${id}-password`} className={labelClass}>
+          Password
+        </label>
+        <Input
+          id={`${id}-password`}
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          required
+        />
+      </div>
+      <WbButton type="submit" variant="ghost" size="lg" className="w-full mt-1">
+        Sign in
+      </WbButton>
     </form>
   );
 }

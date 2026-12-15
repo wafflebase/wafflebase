@@ -1,6 +1,7 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { OAuthClient, Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { reviewAccessAllowed } from '../auth/review-login';
 import { PrismaService } from '../database/prisma.service';
 import {
   ACCESS_TOKEN_TTL_MS,
@@ -64,7 +65,8 @@ export function isOurResource(resource: string): boolean {
  * Issues, verifies, rotates and revokes OAuth tokens.
  *
  * `verifyAccessToken` returns the identity for a live `wfo_` token (hash
- * match, not expired, grant not revoked, workspace membership intact) and
+ * match, not expired, grant not revoked, workspace membership intact, and —
+ * for a review account — its reviewer entry still live) and
  * `null` otherwise. It also bumps the grant's `lastUsedAt`.
  */
 @Injectable()
@@ -80,9 +82,15 @@ export class OAuthTokenService {
     ) {
       return null;
     }
+    // The grant's user rides the same query: a review account's tokens die
+    // with its `REVIEW_LOGIN_ACCOUNTS` entry (`reviewAccessAllowed`).
     const row = await this.prisma.oAuthToken.findUnique({
       where: { hashedToken: sha256Hex(token) },
-      include: { grant: true },
+      include: {
+        grant: {
+          include: { user: { select: { authProvider: true, email: true } } },
+        },
+      },
     });
     const now = new Date();
     if (
@@ -90,7 +98,8 @@ export class OAuthTokenService {
       row.kind !== 'access' ||
       row.revokedAt ||
       row.expiresAt <= now ||
-      row.grant.revokedAt
+      row.grant.revokedAt ||
+      !reviewAccessAllowed(row.grant.user)
     ) {
       return null;
     }

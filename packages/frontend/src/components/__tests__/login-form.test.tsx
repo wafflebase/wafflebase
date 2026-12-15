@@ -334,3 +334,131 @@ describe("LoginForm for an invite link", () => {
     ).toBeTruthy();
   });
 });
+
+describe("LoginForm reviewer sign-in", () => {
+  // Off almost everywhere: only a deployment that set
+  // REVIEW_LOGIN_ACCOUNTS reports `review: true`.
+  it("offers no review link unless the deployment has review accounts", () => {
+    render(
+      <MemoryRouter>
+        <LoginForm />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.queryByRole("button", { name: /sign in with a review account/i }),
+    ).toBeNull();
+    expect(screen.queryByLabelText(/password/i)).toBeNull();
+  });
+
+  it("reveals the form behind a secondary link", () => {
+    render(
+      <MemoryRouter>
+        <LoginForm reviewEnabled />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByLabelText(/password/i)).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: /sign in with a review account/i }),
+    );
+    expect(screen.getByLabelText(/review account email/i)).toBeTruthy();
+    expect(screen.getByLabelText(/password/i)).toBeTruthy();
+    // Says plainly these are temporary reviewer accounts, not a sign-up.
+    expect(screen.getByText(/accounts expire automatically/i)).toBeTruthy();
+  });
+
+  // A native form post, so the backend's 303 + cookies are a navigation
+  // like any OAuth callback, carrying the same returnTo the buttons use.
+  it("posts natively to the backend with the return path", () => {
+    render(
+      <MemoryRouter>
+        <LoginForm reviewEnabled reviewOpen returnTo="/oauth/consent?request=abc" />
+      </MemoryRouter>,
+    );
+    const form = screen.getByRole("form", {
+      name: /sign in with a review account/i,
+    }) as HTMLFormElement;
+    expect(form.getAttribute("method")).toBe("post");
+    expect(form.getAttribute("action")).toMatch(/\/auth\/review\/login$/);
+    const data = new FormData(form);
+    expect(data.get("returnTo")).toBe("/oauth/consent?request=abc");
+    expect(
+      (screen.getByLabelText(/review account email/i) as HTMLInputElement).name,
+    ).toBe("email");
+    expect((screen.getByLabelText(/password/i) as HTMLInputElement).name).toBe(
+      "password",
+    );
+  });
+
+  it("sends no returnTo field when there is no return path", () => {
+    render(
+      <MemoryRouter>
+        <LoginForm reviewEnabled reviewOpen />
+      </MemoryRouter>,
+    );
+    const form = screen.getByRole("form", {
+      name: /sign in with a review account/i,
+    }) as HTMLFormElement;
+    expect(new FormData(form).has("returnTo")).toBe(false);
+  });
+
+  it("explains a failed review sign-in", () => {
+    render(
+      <MemoryRouter>
+        <LoginForm reviewEnabled reviewOpen error="review_login_failed" />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("alert").textContent).toBe(
+      "That review account email or password is incorrect.",
+    );
+  });
+});
+
+describe("LoginPage reviewer sign-in", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // `?review=1` is what a failed attempt comes back with, so the form is
+  // open again, holding the return path the backend preserved.
+  it("opens the form for ?review=1 once the backend reports review", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ github: true, review: true }),
+      }),
+    );
+    render(
+      <MemoryRouter
+        initialEntries={[
+          "/login?error=review_login_failed&review=1&returnTo=%2Fw%2Fx",
+        ]}
+      >
+        <LoginPage />
+      </MemoryRouter>,
+    );
+    const form = (await screen.findByRole("form", {
+      name: /sign in with a review account/i,
+    })) as HTMLFormElement;
+    expect(new FormData(form).get("returnTo")).toBe("/w/x");
+    expect(screen.getByRole("alert").textContent).toContain("incorrect");
+  });
+
+  it("keeps the review link off when the backend does not report it", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ github: true, google: true }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <MemoryRouter initialEntries={["/login?review=1"]}>
+        <LoginPage />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("link", { name: /continue with google/i });
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /sign in with a review account/i }),
+    ).toBeNull();
+  });
+});
