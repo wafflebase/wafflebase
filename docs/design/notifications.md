@@ -324,10 +324,11 @@ its own fixed window of 30 events per actor per minute, the route's limit
 Yorkie caps a change at 10 events and a payload at 4 KiB, and the service caps
 the fan-out per event at 20 recipients as before.
 
-The frontend keeps posting until a js-sdk release can emit events; it will
-switch per document on `doc.supportsChangeEvents()`, and the POST stays as the
-fallback for servers without the capability. Projects opt in by adding
-`DocumentChangeEvent` to the event webhook's events.
+The frontend attaches these events to the comment write itself and switches
+per document on `doc.supportsChangeEvents()`; the POST stays as the fallback
+for servers without the capability (see
+[Frontend — comment events on the write](#frontend--comment-events-on-the-write)).
+Projects opt in by adding `DocumentChangeEvent` to the event webhook's events.
 
 ### Creating join notifications
 
