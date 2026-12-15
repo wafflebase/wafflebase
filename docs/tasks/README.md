@@ -18,6 +18,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
+| review login (2026-12-16) | [20261216-review-login-todo.md](./active/20261216-review-login-todo.md) | [20261216-review-login-lessons.md](./active/20261216-review-login-lessons.md) |
 | release v0.6.27 (2026-12-14) | [20261214-release-v0.6.27-todo.md](./active/20261214-release-v0.6.27-todo.md) | [20261214-release-v0.6.27-lessons.md](./active/20261214-release-v0.6.27-lessons.md) |
 | chat custom emoji (2026-12-12) | [20261212-chat-custom-emoji-todo.md](./active/20261212-chat-custom-emoji-todo.md) | [20261212-chat-custom-emoji-lessons.md](./active/20261212-chat-custom-emoji-lessons.md) |
 | ci parallel verify (2026-12-11) | [20261211-ci-parallel-verify-todo.md](./active/20261211-ci-parallel-verify-todo.md) | [20261211-ci-parallel-verify-lessons.md](./active/20261211-ci-parallel-verify-lessons.md) |
@@ -63,4 +64,4 @@ Track task-specific plan/review and lessons files using the active/archive layou
 - Archived task count: 742
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: release v0.6.27 (2026-12-14)
+Latest active task: review login (2026-12-16)

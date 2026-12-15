@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import { BotController, BotPairingController } from './bot.controller';
 import type { AuthenticatedRequest } from '../auth/auth.types';
 
@@ -35,7 +36,33 @@ describe('BotController', () => {
     expect(botService.create).toHaveBeenCalledWith('team', 7, 'deck-bot');
     expect(botService.remove).toHaveBeenCalledWith('team', 7, 50);
     expect(botService.createPairingCode).toHaveBeenCalledWith('team', 7, 50);
-    expect(botService.disconnectHost).toHaveBeenCalledWith('team', 7, 50, 'key-7');
+    expect(botService.disconnectHost).toHaveBeenCalledWith(
+      'team',
+      7,
+      50,
+      'key-7',
+    );
+  });
+});
+
+// A bot's key is minted under the bot's own id, so the review-expiry check
+// on API keys would never reach the review account that created the bot.
+// Review accounts therefore cannot create bots or pairing codes at all.
+describe('BotController review accounts', () => {
+  const REVIEW = {
+    user: { id: '7', authProvider: 'review' },
+  } as unknown as AuthenticatedRequest;
+
+  it('refuses to create a bot or a pairing code', async () => {
+    const { controller, botService } = harness();
+    await expect(
+      controller.create('team', REVIEW, { name: 'deck-bot' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      controller.createPairingCode('team', 50, REVIEW),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(botService.create).not.toHaveBeenCalled();
+    expect(botService.createPairingCode).not.toHaveBeenCalled();
   });
 });
 

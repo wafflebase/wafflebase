@@ -11,8 +11,20 @@
  * buttons that do what the browser's own already do.
  */
 export function isDesktopAppShell(): boolean {
-  if (typeof window === "undefined") return false;
+  if (typeof window === 'undefined') return false;
   const marker = (window as { __WAFFLEBASE_DESKTOP__?: { platform?: unknown } })
     .__WAFFLEBASE_DESKTOP__;
-  return !!marker && marker.platform !== "ios";
+  return !!marker && marker.platform !== 'ios';
+}
+
+/**
+ * Whether this page runs inside any Wafflebase app shell (desktop or iOS).
+ * The shell hands cross-origin navigations, form posts included, to the
+ * system browser, so a flow that ends in a POST to the backend cannot
+ * complete in it.
+ */
+export function isAppShell(): boolean {
+  if (typeof window === 'undefined') return false;
+  return !!(window as { __WAFFLEBASE_DESKTOP__?: unknown })
+    .__WAFFLEBASE_DESKTOP__;
 }

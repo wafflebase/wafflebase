@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { Request } from 'express';
 import { UserService } from '../user/user.service';
 import { sessionCookieName } from './oauth-state';
+import { reviewAccessAllowed } from './review-login';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -48,11 +49,18 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (!account || account.kind === 'bot') {
       throw new UnauthorizedException('Account not found');
     }
+    // A review account lives only as long as its `REVIEW_LOGIN_ACCOUNTS`
+    // entry: expiring or removing the entry ends its sessions here.
+    if (!reviewAccessAllowed(account)) {
+      throw new UnauthorizedException('Review account expired');
+    }
     return {
       id: payload.sub,
       username: payload.username,
       email: payload.email,
       photo: payload.photo,
+      // Lets a route refuse review accounts (`assertNotReviewAccount`).
+      authProvider: account.authProvider,
     };
   }
 }

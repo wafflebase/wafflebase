@@ -92,6 +92,24 @@ APPLE_SIGNIN_CALLBACK_URL=               # text (`\n` escapes are accepted),
                                         # Apple as App Review requires. With
                                         # neither key set nothing is kept and
                                         # deletion cannot revoke.
+REVIEW_LOGIN_ACCOUNTS=                  # Optional. Temporary email + password
+                                        # test users for an app-directory
+                                        # review (Muse), `;`-separated:
+                                        #   email=scrypt$<salt>$<hash>@YYYY-MM-DD
+                                        # from `review-login:hash` (below).
+                                        # Each entry is live through the end
+                                        # of its UTC date; one with no date,
+                                        # a bad date, or a date more than 31
+                                        # days out is ignored with a warning.
+                                        # Unset (or all expired), the form is
+                                        # hidden, POST /auth/review/login
+                                        # answers 404, and every review
+                                        # user's sessions, connector tokens
+                                        # and API keys stop working at once.
+                                        # Users are created with
+                                        # authProvider `review`, unverified
+                                        # email, never merged with a real
+                                        # account. Single-quote it in a shell.
 COOKIE_SECURE=                          # Optional. Whether session and login
                                         # cookies carry `Secure` (and so the
                                         # `__Host-` prefix). Unset — the normal
@@ -610,7 +628,8 @@ pnpm --filter @wafflebase/backend exec prisma migrate deploy
 | `GET` | `/auth/google/callback` | - | OAuth callback; same browser `state` check as GitHub's, then session cookies |
 | `GET` | `/auth/apple` | - | Initiate Sign in with Apple (`response_mode=form_post`; mints the `state`, a `nonce` derived from the same secret, and the `SameSite=None` Apple state cookie). `?mode=desktop` and `?mode=mobile` take the same parameters, consent page and gates as GitHub's; `?mode=cli` answers `400`. `404` unless `APPLE_SIGNIN_*` is configured with an https callback |
 | `POST` | `/auth/apple/callback` | - | Apple's `form_post` return: requires a `state` matching the Apple state cookie, redeems `code` with an ES256 client secret, verifies the ID token (Apple's keys, `iss`, `aud`, `exp`, `nonce`), resolves the user by Apple `sub` then verified email, then session cookies (browser) or a PKCE-bound code to the loopback port or `wafflebase://auth/callback` (native) |
-| `GET` | `/auth/providers` | - | `{ github, google, apple, desktop: { github, google, apple, windowsOrigin }, mobile: { github, apple } }` — which sign-in buttons the login page should offer, which the desktop and iOS apps can run (`mobile.*` is `false` unless `WAFFLEBASE_MOBILE_SIGNIN=true`), and whether the Windows app's handoff origin is still accepted |
+| `GET` | `/auth/providers` | - | `{ github, google, apple, desktop: { github, google, apple, windowsOrigin }, mobile: { github, apple }, review }` — which sign-in buttons the login page should offer, which the desktop and iOS apps can run (`mobile.*` is `false` unless `WAFFLEBASE_MOBILE_SIGNIN=true`), whether the Windows app's handoff origin is still accepted, and whether an unexpired `REVIEW_LOGIN_ACCOUNTS` entry exists |
+| `POST` | `/auth/review/login` | Frontend `Origin` | Form or JSON `email`, `password`, optional `returnTo` → session cookies + `303` to the frontend; any failure `303`s to `/login?error=review_login_failed&review=1` (keeping `returnTo`). `404` with no live `REVIEW_LOGIN_ACCOUNTS` entry, `403` from any origin but `FRONTEND_URL`'s, 5/min per IP |
 | `POST` | `/auth/desktop/session` | Desktop `Origin` | Form `code`, `verifier` from a `?mode=desktop` or `?mode=mobile` login (`mobile` only while `WAFFLEBASE_MOBILE_SIGNIN=true`) → session cookies + `303 FRONTEND_URL`; `403` from any origin but `tauri://localhost` and `http://tauri.localhost` (the latter droppable with `WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN=false`) |
 | `GET` | `/auth/me` | JWT | Get current authenticated user |
 | `POST` | `/auth/refresh` | Refresh cookie | Rotate access/refresh cookies |
@@ -1379,6 +1398,22 @@ pnpm --filter @wafflebase/backend oauth:create-client \
 It prints `client_id` and `client_secret` once (needs `DATABASE_URL`).
 Expired requests, codes and tokens, and dynamically registered clients
 unused for 30 days, are pruned hourly.
+
+A directory that reviews with its own username/password test users (Muse
+does, and wants no 2FA) gets temporary reviewer accounts instead of OAuth
+ones (`docs/design/remote-mcp.md` § Reviewer sign-in). Generate one entry
+per account and join them with `;` in `REVIEW_LOGIN_ACCOUNTS`:
+
+```bash
+pnpm --filter @wafflebase/backend review-login:hash reviewer@example.com [--days N]
+```
+
+It reads the password from stdin (hidden on a terminal, or piped) and prints
+`email=scrypt$…$…@YYYY-MM-DD`, expiring at the end of the UTC day `N` days
+from today (default 14, at most 31). When the review ends, unset the
+variable — that revokes the accounts' sessions, connector tokens and API
+keys — and
+delete the review users' data.
 
 ### REST API v1 (`/api/v1/`)
 

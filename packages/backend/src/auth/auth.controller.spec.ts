@@ -1,4 +1,8 @@
-import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Request, Response } from 'express';
 import {
@@ -11,6 +15,7 @@ import { AuthService } from './auth.service';
 import { AppleSignInService } from './apple-signin';
 import { CliAuthStore, hashCliVerifier } from './cli-auth.store';
 import { JwtStrategy } from './jwt.strategy';
+import { hashReviewEntry, reviewExpiryDate } from './review-login';
 import {
   cliStateCookieName,
   createWebOAuthState,
@@ -40,7 +45,9 @@ describe('AuthController', () => {
 
   const userService = {
     user: jest.fn(),
+    users: jest.fn(),
     findOrCreateUser: jest.fn(),
+    createUserWithWorkspace: jest.fn(),
     claimGithubWorkspaces: jest.fn(),
   } as unknown as UserService;
 
@@ -107,7 +114,9 @@ describe('AuthController', () => {
 
     await controller.refresh(req, res);
 
-    expect(authService.verifyRefreshToken).toHaveBeenCalledWith('refresh-token');
+    expect(authService.verifyRefreshToken).toHaveBeenCalledWith(
+      'refresh-token',
+    );
     expect(userService.user).toHaveBeenCalledWith({ id: 7 });
     expect(res.cookie).toHaveBeenCalledWith(
       'wafflebase_session',
@@ -226,9 +235,7 @@ describe('AuthController', () => {
       await controller.githubAuthCallback(req as any, res, stateToken);
 
       expect(res.redirect).toHaveBeenCalledWith(
-        expect.stringMatching(
-          /^http:\/\/127\.0\.0\.1:9876\/callback\?code=.+/,
-        ),
+        expect.stringMatching(/^http:\/\/127\.0\.0\.1:9876\/callback\?code=.+/),
       );
       // Should NOT set cookies for CLI flow
       expect(res.cookie).not.toHaveBeenCalled();
@@ -908,6 +915,8 @@ describe('AuthController', () => {
       process.env.WAFFLEBASE_MOBILE_SIGNIN = 'true';
       // Apple is optional like Google; off unless a case configures it.
       delete process.env.APPLE_SIGNIN_CLIENT_ID;
+      // So is the reviewer form.
+      delete process.env.REVIEW_LOGIN_ACCOUNTS;
     });
 
     it('reports Google off until all three variables are set', () => {
@@ -918,8 +927,14 @@ describe('AuthController', () => {
         github: true,
         google: false,
         apple: false,
-        desktop: { github: true, google: false, apple: false, windowsOrigin: true },
+        desktop: {
+          github: true,
+          google: false,
+          apple: false,
+          windowsOrigin: true,
+        },
         mobile: { github: true, apple: false },
+        review: false,
       });
 
       process.env.GOOGLE_CLIENT_ID = 'id';
@@ -934,8 +949,14 @@ describe('AuthController', () => {
         google: true,
         // Google has no loopback mode yet, configured or not.
         apple: false,
-        desktop: { github: true, google: false, apple: false, windowsOrigin: true },
+        desktop: {
+          github: true,
+          google: false,
+          apple: false,
+          windowsOrigin: true,
+        },
         mobile: { github: true, apple: false },
+        review: false,
       });
     });
 
@@ -1757,7 +1778,10 @@ describe('AuthController', () => {
       ['no code', () => ({ verifier: CLI_VERIFIER })],
       ['an array code', (code) => ({ code: [code], verifier: CLI_VERIFIER })],
       ['an empty code', () => ({ code: '', verifier: CLI_VERIFIER })],
-      ['an overlong code', () => ({ code: 'c'.repeat(201), verifier: CLI_VERIFIER })],
+      [
+        'an overlong code',
+        () => ({ code: 'c'.repeat(201), verifier: CLI_VERIFIER }),
+      ],
     ])('303s to the sign-in page on %s', async (_, body) => {
       const code = cliAuthStore.createCode(42, CLI_CHALLENGE, 'desktop');
       const res = createMockResponse();
@@ -1845,6 +1869,305 @@ describe('AuthController', () => {
         303,
         'http://localhost:5173/login?error=desktop_session',
       );
+    });
+  });
+
+  describe('POST /auth/review/login', () => {
+    const saved = { ...process.env };
+    const PASSWORD = 'correct-horse-battery';
+    let entry: string;
+
+    const reviewUser = {
+      id: 91,
+      kind: 'human',
+      authProvider: 'review',
+      username: 'reviewer',
+      email: 'reviewer@example.com',
+      emailVerifiedAt: null,
+      photo: null,
+    };
+
+    function reviewRequest(
+      body: Record<string, unknown>,
+      origin: string | null = 'http://localhost:5173',
+    ): Request {
+      return {
+        headers: origin === null ? {} : { origin },
+        body,
+        cookies: {},
+      } as unknown as Request;
+    }
+
+    const failedUrl = (returnTo?: string) =>
+      'http://localhost:5173/login?error=review_login_failed&review=1' +
+      (returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : '');
+
+    beforeAll(async () => {
+      entry = await hashReviewEntry(
+        'Reviewer@Example.com',
+        PASSWORD,
+        reviewExpiryDate(14),
+      );
+    });
+
+    beforeEach(() => {
+      process.env.FRONTEND_URL = 'http://localhost:5173';
+      process.env.REVIEW_LOGIN_ACCOUNTS = entry;
+      (authService.createTokens as jest.Mock).mockReturnValue({
+        accessToken: 'at',
+        refreshToken: 'rt',
+      });
+      (userService.users as jest.Mock).mockResolvedValue([]);
+      (userService.createUserWithWorkspace as jest.Mock).mockResolvedValue(
+        reviewUser,
+      );
+    });
+
+    afterEach(() => {
+      process.env = { ...saved };
+    });
+
+    it('is reported by GET /auth/providers only when configured', () => {
+      expect(controller.authProviders().review).toBe(true);
+      process.env.REVIEW_LOGIN_ACCOUNTS = 'reviewer@example.com=nope';
+      expect(controller.authProviders().review).toBe(false);
+      // Expired: kept out of the flag, like an unset variable.
+      process.env.REVIEW_LOGIN_ACCOUNTS = entry.replace(
+        /@\d{4}-\d{2}-\d{2}$/,
+        '@2020-01-01',
+      );
+      expect(controller.authProviders().review).toBe(false);
+      delete process.env.REVIEW_LOGIN_ACCOUNTS;
+      expect(controller.authProviders().review).toBe(false);
+    });
+
+    it('answers 404 when no account is configured', async () => {
+      delete process.env.REVIEW_LOGIN_ACCOUNTS;
+      const res = createMockResponse();
+      await expect(
+        controller.reviewLogin(
+          reviewRequest({ email: 'reviewer@example.com', password: PASSWORD }),
+          res,
+        ),
+      ).rejects.toThrow(NotFoundException);
+      expect(res.cookie).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['another origin', 'https://evil.example'],
+      ['a null origin', 'null'],
+      ['no origin', null],
+    ])('answers 403 from %s (login CSRF)', async (_label, origin) => {
+      const res = createMockResponse();
+      await expect(
+        controller.reviewLogin(
+          reviewRequest(
+            { email: 'reviewer@example.com', password: PASSWORD },
+            origin,
+          ),
+          res,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(userService.users).not.toHaveBeenCalled();
+      expect(res.cookie).not.toHaveBeenCalled();
+    });
+
+    it('creates a review-provider user on first sign-in and returns 303 to returnTo', async () => {
+      const res = createMockResponse();
+      await controller.reviewLogin(
+        reviewRequest({
+          email: 'REVIEWER@example.com',
+          password: PASSWORD,
+          returnTo: '/oauth/consent?request=abc',
+        }),
+        res,
+      );
+
+      expect(userService.users).toHaveBeenCalledWith({
+        where: {
+          email: { equals: 'reviewer@example.com', mode: 'insensitive' },
+        },
+        take: 2,
+      });
+      expect(userService.createUserWithWorkspace).toHaveBeenCalledWith({
+        authProvider: 'review',
+        username: 'reviewer',
+        email: 'reviewer@example.com',
+        emailVerifiedAt: null,
+      });
+      // Never the OAuth path, which links accounts by email.
+      expect(userService.findOrCreateUser).not.toHaveBeenCalled();
+      expect(authService.createTokens).toHaveBeenCalledWith(reviewUser);
+      expect(res.cookie).toHaveBeenCalledWith(
+        'wafflebase_session',
+        'at',
+        expect.objectContaining({ httpOnly: true }),
+      );
+      expect(res.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173/oauth/consent?request=abc',
+      );
+    });
+
+    it('signs an existing review user in without creating another', async () => {
+      (userService.users as jest.Mock).mockResolvedValue([reviewUser]);
+      const res = createMockResponse();
+      await controller.reviewLogin(
+        reviewRequest({
+          email: 'reviewer@example.com',
+          password: PASSWORD,
+          returnTo: 'https://evil.example/',
+        }),
+        res,
+      );
+
+      expect(userService.createUserWithWorkspace).not.toHaveBeenCalled();
+      // An unsafe returnTo is dropped, not followed.
+      expect(res.redirect).toHaveBeenCalledWith(303, 'http://localhost:5173');
+    });
+
+    it.each([
+      ['github', 'human'],
+      ['google', 'human'],
+      ['review', 'bot'],
+    ])(
+      'refuses an address held by a %s %s user',
+      async (authProvider, kind) => {
+        (userService.users as jest.Mock).mockResolvedValue([
+          { ...reviewUser, authProvider, kind },
+        ]);
+        const res = createMockResponse();
+        await controller.reviewLogin(
+          reviewRequest({
+            email: 'reviewer@example.com',
+            password: PASSWORD,
+            returnTo: '/w/x',
+          }),
+          res,
+        );
+
+        expect(res.redirect).toHaveBeenCalledWith(303, failedUrl('/w/x'));
+        expect(res.cookie).not.toHaveBeenCalled();
+        expect(authService.createTokens).not.toHaveBeenCalled();
+        expect(userService.createUserWithWorkspace).not.toHaveBeenCalled();
+      },
+    );
+
+    it('answers a wrong password and an unknown email identically', async () => {
+      const wrong = createMockResponse();
+      await controller.reviewLogin(
+        reviewRequest({
+          email: 'reviewer@example.com',
+          password: 'not-the-password',
+          returnTo: '/w/x',
+        }),
+        wrong,
+      );
+      const unknown = createMockResponse();
+      await controller.reviewLogin(
+        reviewRequest({
+          email: 'stranger@example.com',
+          password: PASSWORD,
+          returnTo: '/w/x',
+        }),
+        unknown,
+      );
+
+      expect(wrong.redirect).toHaveBeenCalledWith(303, failedUrl('/w/x'));
+      expect((unknown.redirect as jest.Mock).mock.calls).toEqual(
+        (wrong.redirect as jest.Mock).mock.calls,
+      );
+      expect(userService.users).not.toHaveBeenCalled();
+      expect(wrong.cookie).not.toHaveBeenCalled();
+      expect(unknown.cookie).not.toHaveBeenCalled();
+    });
+
+    it('refuses a missing password without a return path', async () => {
+      const res = createMockResponse();
+      await controller.reviewLogin(
+        reviewRequest({ email: 'reviewer@example.com' }),
+        res,
+      );
+      expect(res.redirect).toHaveBeenCalledWith(303, failedUrl());
+    });
+
+    it('refuses an expired entry like an unknown email', async () => {
+      process.env.REVIEW_LOGIN_ACCOUNTS = `${entry.replace(
+        /@\d{4}-\d{2}-\d{2}$/,
+        '@2020-01-01',
+      )};other@example.com=${entry.split('=')[1]}`;
+      const res = createMockResponse();
+      await controller.reviewLogin(
+        reviewRequest({ email: 'reviewer@example.com', password: PASSWORD }),
+        res,
+      );
+      expect(res.redirect).toHaveBeenCalledWith(303, failedUrl());
+      expect(res.cookie).not.toHaveBeenCalled();
+    });
+
+    describe('refresh', () => {
+      function refreshRequest(): Request {
+        return {
+          cookies: {},
+          body: { refreshToken: 'review-refresh' },
+        } as unknown as Request;
+      }
+
+      beforeEach(() => {
+        (authService.verifyRefreshToken as jest.Mock).mockReturnValue({
+          sub: 91,
+        });
+      });
+
+      it('refreshes a review user while the entry is live', async () => {
+        (userService.user as jest.Mock).mockResolvedValue(reviewUser);
+        const res = createMockResponse();
+        await controller.refresh(refreshRequest(), res);
+        expect(res.json).toHaveBeenCalled();
+      });
+
+      it.each([
+        ['removed', () => delete process.env.REVIEW_LOGIN_ACCOUNTS],
+        [
+          'expired',
+          () => {
+            process.env.REVIEW_LOGIN_ACCOUNTS = entry.replace(
+              /@\d{4}-\d{2}-\d{2}$/,
+              '@2020-01-01',
+            );
+          },
+        ],
+      ])('refuses a review user once the entry is %s', async (_l, change) => {
+        change();
+        (userService.user as jest.Mock).mockResolvedValue(reviewUser);
+        const res = createMockResponse();
+        await expect(controller.refresh(refreshRequest(), res)).rejects.toThrow(
+          UnauthorizedException,
+        );
+        expect(authService.createTokens).not.toHaveBeenCalled();
+      });
+
+      it('leaves a non-review user with the same address alone', async () => {
+        delete process.env.REVIEW_LOGIN_ACCOUNTS;
+        (userService.user as jest.Mock).mockResolvedValue({
+          ...reviewUser,
+          authProvider: 'github',
+        });
+        const res = createMockResponse();
+        await controller.refresh(refreshRequest(), res);
+        expect(res.json).toHaveBeenCalled();
+      });
+    });
+
+    it('ends a failed lookup in the same redirect, not a 500', async () => {
+      (userService.users as jest.Mock).mockRejectedValue(new Error('db down'));
+      const res = createMockResponse();
+      await controller.reviewLogin(
+        reviewRequest({ email: 'reviewer@example.com', password: PASSWORD }),
+        res,
+      );
+      expect(res.redirect).toHaveBeenCalledWith(303, failedUrl());
+      expect(res.cookie).not.toHaveBeenCalled();
     });
   });
 });

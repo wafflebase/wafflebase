@@ -22,6 +22,9 @@ function createMockPrisma() {
     workspaceMember: {
       findUnique: jest.fn(),
     },
+    user: {
+      findUnique: jest.fn().mockResolvedValue({ authProvider: 'github' }),
+    },
     shareLink: {
       create: jest.fn(),
       findUnique: jest.fn(),
@@ -88,6 +91,18 @@ describe('ShareLinkService', () => {
       ).resolves.toMatchObject({ role: 'editor' });
     });
 
+    // Every path that mints a link (the Share dialog, template publishing)
+    // comes through here, so this is where a temporary review account
+    // (auth/review-login.ts) is refused a credential that would outlive it.
+    it('refuses a review account on every path', async () => {
+      asMember('owner');
+      prisma.user.findUnique.mockResolvedValueOnce({ authProvider: 'review' });
+      await expect(
+        service.create(DOC_ID, 'viewer', OWNER_ID, null),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(prisma.shareLink.create).not.toHaveBeenCalled();
+    });
+
     it('lets a plain member create a viewer link', async () => {
       asMember('member');
       await expect(
@@ -124,16 +139,23 @@ describe('ShareLinkService', () => {
 
     it('hides editor links from a plain member and flags no editor rights', async () => {
       asMember('member');
-      prisma.shareLink.findMany.mockResolvedValue([OWNER_EDITOR, MEMBER_VIEWER]);
+      prisma.shareLink.findMany.mockResolvedValue([
+        OWNER_EDITOR,
+        MEMBER_VIEWER,
+      ]);
       const result = await service.findByDocument(DOC_ID, MEMBER_ID);
       // The owner's editor link is filtered out; only the member's viewer link remains.
       expect(result.links.map((l) => l.id)).toEqual(['l-viewer']);
       expect(result.permissions).toEqual({ canCreateEditorLink: false });
     });
 
-    it('keeps a non-manager\'s own editor link visible (demoted ex-manager)', async () => {
+    it("keeps a non-manager's own editor link visible (demoted ex-manager)", async () => {
       // MEMBER_ID minted this editor link while still an owner, then was demoted.
-      const ownEditor = { id: 'l-own-editor', role: 'editor', createdBy: MEMBER_ID };
+      const ownEditor = {
+        id: 'l-own-editor',
+        role: 'editor',
+        createdBy: MEMBER_ID,
+      };
       asMember('member');
       prisma.shareLink.findMany.mockResolvedValue([OWNER_EDITOR, ownEditor]);
       const result = await service.findByDocument(DOC_ID, MEMBER_ID);
@@ -149,13 +171,18 @@ describe('ShareLinkService', () => {
         { id: 'other', role: 'viewer', createdBy: OUTSIDER_ID },
       ]);
       const result = await service.findByDocument(DOC_ID, MEMBER_ID);
-      const byId = Object.fromEntries(result.links.map((l) => [l.id, l.canDelete]));
+      const byId = Object.fromEntries(
+        result.links.map((l) => [l.id, l.canDelete]),
+      );
       expect(byId).toEqual({ 'l-viewer': true, other: false });
     });
 
     it('gives the owner every link with full delete + editor rights', async () => {
       asMember('owner');
-      prisma.shareLink.findMany.mockResolvedValue([OWNER_EDITOR, MEMBER_VIEWER]);
+      prisma.shareLink.findMany.mockResolvedValue([
+        OWNER_EDITOR,
+        MEMBER_VIEWER,
+      ]);
       const result = await service.findByDocument(DOC_ID, OWNER_ID);
       expect(result.links.map((l) => l.id)).toEqual(['l-editor', 'l-viewer']);
       expect(result.links.every((l) => l.canDelete)).toBe(true);

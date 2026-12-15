@@ -66,6 +66,18 @@ describe('ApiKeyController', () => {
     });
   });
 
+  // A review account is temporary (auth/review-login.ts): an API key it
+  // minted would outlive it, so review accounts cannot mint keys at all.
+  it('refuses a review account', async () => {
+    const req = {
+      user: { id: String(MEMBER), authProvider: 'review' },
+    } as unknown as AuthenticatedRequest;
+    await expect(
+      controller.create('ws-1', req, { name: 'CI' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(apiKeyService.create).not.toHaveBeenCalled();
+  });
+
   describe('list', () => {
     it('narrows a member to their own keys', async () => {
       await controller.list('ws-1', requestFor(MEMBER));

@@ -180,6 +180,49 @@ Whole-content `PUT /content` is deliberately **not** exposed as a tool.
   (they forward the client IP in `X-Forwarded-For`, so one agent shares one
   bucket); tools prefer batch routes.
 
+### Reviewer sign-in
+
+Muse reviews a connector with pre-provisioned **username/password** test
+users and no second factor. Wafflebase otherwise signs in only through
+GitHub, Google and Apple, whose new-device email challenges a reviewer
+cannot pass. So a deployment may list temporary reviewer accounts in
+`REVIEW_LOGIN_ACCOUNTS` (`src/auth/review-login.ts`), and the login page
+then shows a small "Sign in with a review account" form that natively POSTs
+to `POST /auth/review/login`.
+
+- **Entries:** `email=scrypt$<salt>$<hash>@YYYY-MM-DD`, from
+  `pnpm --filter @wafflebase/backend review-login:hash <email> [--days N]`
+  (default 14 days). No plaintext is stored; a malformed entry is ignored
+  with a warning that names only its position.
+- **Temporary by construction:** an entry is live through the end of its UTC
+  date. One with no date, a bad date, or a date more than 31 days out is
+  ignored. `GET /auth/providers` reports `review: true` only while an
+  unexpired entry exists.
+- **Expiry revokes, not just refuses:** `reviewAccessAllowed` runs, for users
+  with `authProvider: 'review'` only, in `JwtStrategy.validate` (session
+  JWT), the session refresh and the desktop/CLI redemption
+  (`canHoldSession`), `OAuthTokenService.verifyAccessToken` (`wfo_`
+  connector tokens) and `ApiKeyService.validateKey` (`wfb_` keys the account
+  minted). An expired or removed entry, or unsetting the variable,
+  cuts every one of them at once. Other users pay a string compare.
+- **Isolation:** a review user is created with `authProvider: 'review'` and
+  `emailVerifiedAt` null, so no OAuth sign-in merges into it
+  (`findOrCreateUser` refuses the cross-provider merge) and it never signs
+  into an existing account: an address already held by any non-review user
+  (case-insensitive) is refused.
+- **Login hardening:** `Origin` must equal `FRONTEND_URL`'s (login CSRF),
+  5 attempts/min per IP, scrypt (N=16384) compared with `timingSafeEqual`,
+  and an unknown email still costs one scrypt against a dummy. Every failure
+  is the same `303` to `/login?error=review_login_failed&review=1`.
+- **After the review:** unset the variable (or let it expire), rotate the
+  passwords before any later review, and delete the review users and their
+  workspaces' data.
+
+- **No lasting credentials.** A review account cannot create API keys, bots,
+  bot pairing codes, share links or `wfs_` share tokens (403). An API key is checked against its creator and a
+  bot's key is minted under the bot's id, so expiry could not reach either;
+  share links and share tokens likewise outlive a sign-in.
+
 ## Implementation notes
 
 - **Muse host verification:** Muse proves we control the MCP host by fetching

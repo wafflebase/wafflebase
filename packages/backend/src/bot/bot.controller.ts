@@ -14,6 +14,7 @@ import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AuthenticatedRequest } from '../auth/auth.types';
 import { BotService } from './bot.service';
+import { assertNotReviewAccount } from '../auth/review-login';
 import { CreateBotDto, PairHostDto } from './bot.dto';
 
 /**
@@ -40,6 +41,7 @@ export class BotController {
     @Req() req: AuthenticatedRequest,
     @Body() body: CreateBotDto,
   ) {
+    assertNotReviewAccount(req.user, 'bots');
     return this.botService.create(workspaceId, Number(req.user.id), body.name);
   }
 
@@ -75,6 +77,7 @@ export class BotController {
     @Param('botId', ParseIntPipe) botId: number,
     @Req() req: AuthenticatedRequest,
   ) {
+    assertNotReviewAccount(req.user, 'bot pairing codes');
     return this.botService.createPairingCode(
       workspaceId,
       Number(req.user.id),

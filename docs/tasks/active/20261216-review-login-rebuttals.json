@@ -1,0 +1,14 @@
+[
+  {
+    "findingKey": "blast-radius::packages/backend/src/user/user.service.ts::findorcreateuser-matches-email-case-sensitively-while",
+    "lens": "blast-radius",
+    "file": "packages/backend/src/user/user.service.ts",
+    "summary": "`findOrCreateUser` matches email case-sensitively while the new review path matches case-insensitively, so a differently-cased OAuth sign-in can create a real row beside a review row and then lock review sign-in out permanently",
+    "claim": "Not reachable in practice and fails closed; widening findOrCreateUser to case-insensitive matching would change sign-in for every user.",
+    "evidence": [
+      "Review accounts are addresses on wafflebase.io, a domain the maintainer controls (docs/design/remote-mcp.md § Reviewer sign-in); a differently-cased OAuth sign-in needs an OAuth provider to verify that mailbox, which only the maintainer can do.",
+      "If it happened anyway, packages/backend/src/auth/auth.controller.ts reviewLogin refuses when the case-insensitive lookup returns more than one row (existing.length > 1): review sign-in is denied, no session is issued, no real account is entered.",
+      "findOrCreateUser's exact-match semantics predate this branch and govern every GitHub/Google/Apple sign-in; changing them is a separate, wider decision than a temporary reviewer login."
+    ]
+  }
+]

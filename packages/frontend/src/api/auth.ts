@@ -230,6 +230,8 @@ export type AuthProviders = {
   google: boolean;
   /** Sign in with Apple (`APPLE_SIGNIN_*` on the backend). */
   apple: boolean;
+  /** Reviewer email + password accounts (`REVIEW_LOGIN_ACCOUNTS`). */
+  review: boolean;
 };
 
 /**
@@ -245,7 +247,12 @@ export type AuthProviders = {
  * only" — which is what every deployment has today.
  */
 export async function fetchAuthProviders(): Promise<AuthProviders> {
-  const fallback: AuthProviders = { github: true, google: false, apple: false };
+  const fallback: AuthProviders = {
+    github: true,
+    google: false,
+    apple: false,
+    review: false,
+  };
   try {
     const res = await fetch(
       `${import.meta.env.VITE_BACKEND_API_URL}/auth/providers`
@@ -258,6 +265,7 @@ export async function fetchAuthProviders(): Promise<AuthProviders> {
       github: body.github !== false,
       google: body.google === true,
       apple: body.apple === true,
+      review: body.review === true,
     };
   } catch {
     return fallback;

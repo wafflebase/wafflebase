@@ -9,6 +9,7 @@ import {
   Get,
   HttpCode,
   Logger,
+  NotFoundException,
   Post,
   Query,
   Req,
@@ -76,6 +77,14 @@ import {
   loginReturnCookieOptions,
   safeReturnPath,
 } from './login-return-path';
+import { frontendOrigin } from '../oauth/oauth-config';
+import {
+  activeReviewAccounts,
+  REVIEW_AUTH_PROVIDER,
+  reviewAccessAllowed,
+  reviewLoginConfigured,
+  verifyReviewCredentials,
+} from './review-login';
 
 const DEFAULT_ACCESS_COOKIE_MAX_AGE_MS = 60 * 60 * 1000;
 const DEFAULT_REFRESH_COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -170,9 +179,14 @@ function isValidDesktopRedemption(code: unknown, verifier: unknown): boolean {
  * already refuses one (`BotSignInRefusedError`), so a CLI or desktop code
  * can never name a bot; these checks keep the redeeming and refresh paths
  * from relying on that.
+ *
+ * Nor may a review account whose `REVIEW_LOGIN_ACCOUNTS` entry has expired
+ * or been removed: that is what stops its refresh token outliving it.
  */
-function canHoldSession(user: Pick<User, 'kind'>): boolean {
-  return user.kind !== 'bot';
+function canHoldSession(
+  user: Pick<User, 'kind' | 'authProvider' | 'email'>,
+): boolean {
+  return user.kind !== 'bot' && reviewAccessAllowed(user);
 }
 
 /** Where a native login (`cli`, `desktop`, `mobile`) is told how it ended. */
@@ -727,6 +741,9 @@ export class AuthController {
    * Unlike Google it has the native modes, behind the same gates as GitHub's
    * (`AppleAuthGuard` runs `nativeLoginStart`), so `desktop.apple` and
    * `mobile.apple` are GitHub's answers with Apple's configuration on top.
+   *
+   * `review` says whether the reviewer email + password form is offered
+   * (`REVIEW_LOGIN_ACCOUNTS`, see `reviewLogin`).
    */
   @Get('providers')
   authProviders() {
@@ -745,7 +762,95 @@ export class AuthController {
         github: cliLoginAvailable() && mobileSignInEnabled(),
         apple: apple && cliLoginAvailable() && mobileSignInEnabled(),
       },
+      review: reviewLoginConfigured(),
     };
+  }
+
+  /**
+   * Reviewer-only email + password sign-in, for a connector directory's
+   * pre-provisioned test users (`review-login.ts`,
+   * `docs/design/remote-mcp.md` § Reviewer sign-in).
+   *
+   * The login page posts a native form here, so like `desktopSession` the
+   * body is read off the request and every failure is a `303` back to the
+   * sign-in page rather than JSON on the backend origin:
+   *
+   * - `404` while no account is configured — the route does not exist.
+   * - `403` unless `Origin` is the frontend's. This signs in the browser
+   *   that sent it, so a cross-site form post would be login CSRF.
+   * - A wrong password, an unknown email, and an address that already
+   *   belongs to a real (non-review) user all answer the same
+   *   `?error=review_login_failed`: a review account never signs into, or
+   *   merges with, somebody's real account.
+   *
+   * A first sign-in creates the user under `authProvider: 'review'` with
+   * `emailVerifiedAt` left null, so no OAuth sign-in can merge into it
+   * (`UserService.findOrCreateUser` refuses the cross-provider merge).
+   */
+  @Post('review/login')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async reviewLogin(@Req() req: Request, @Res() res: Response) {
+    const accounts = activeReviewAccounts();
+    if (accounts.size === 0) {
+      throw new NotFoundException();
+    }
+    const expected = frontendOrigin();
+    const origin = req.headers?.origin;
+    if (!expected || typeof origin !== 'string' || origin !== expected) {
+      throw new ForbiddenException('Cross-origin sign-in is not allowed');
+    }
+
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const returnPath = safeReturnPath(body.returnTo);
+    const refuse = () =>
+      res.redirect(303, this.reviewLoginErrorUrl(returnPath));
+
+    const email = await verifyReviewCredentials(
+      accounts,
+      body.email,
+      body.password,
+    );
+    if (!email) return refuse();
+
+    let user: User;
+    try {
+      // Matched case-insensitively: a real account stored as `Ada@x` must
+      // refuse the review address `ada@x` too, not sit beside it.
+      const existing = await this.userService.users({
+        where: { email: { equals: email, mode: 'insensitive' } },
+        take: 2,
+      });
+      if (existing.length > 0) {
+        if (
+          existing.length > 1 ||
+          existing[0].authProvider !== REVIEW_AUTH_PROVIDER ||
+          !canHoldSession(existing[0])
+        ) {
+          this.logger.warn(
+            'review login refused: the address belongs to a non-review user',
+          );
+          return refuse();
+        }
+        user = existing[0];
+      } else {
+        user = await this.userService.createUserWithWorkspace({
+          authProvider: REVIEW_AUTH_PROVIDER,
+          username: email.slice(0, email.indexOf('@')),
+          email,
+          emailVerifiedAt: null,
+        });
+      }
+    } catch (e) {
+      this.logger.error(
+        `review login: user lookup failed: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return refuse();
+    }
+
+    return this.finishWebLogin(req, res, user, {
+      seeOther: true,
+      returnPath,
+    });
   }
 
   @Get('google')
@@ -810,12 +915,20 @@ export class AuthController {
    * `seeOther: true` answers with 303 rather than the default 302, for a
    * login that ends on a POST (Apple's `form_post`): after a POST a 302 may
    * keep the method and re-POST to `FRONTEND_URL`; a 303 is always a GET.
+   *
+   * `returnPath`, when given, is an already-validated path that replaces the
+   * cookie's (the reviewer form posts its own); a leftover cookie is still
+   * cleared.
    */
   private finishWebLogin(
     req: Request,
     res: Response,
     user: User,
-    options: { secure?: boolean; seeOther?: boolean } = {},
+    options: {
+      secure?: boolean;
+      seeOther?: boolean;
+      returnPath?: string | null;
+    } = {},
   ) {
     const tokens = this.authService.createTokens(user);
     this.setAuthCookies(res, tokens.accessToken, tokens.refreshToken, options);
@@ -826,7 +939,9 @@ export class AuthController {
     }
     const target = loginRedirectUrl(
       this.configService.get('FRONTEND_URL')!,
-      safeReturnPath(returnCookie),
+      options.returnPath !== undefined
+        ? options.returnPath
+        : safeReturnPath(returnCookie),
     );
     return options.seeOther ? res.redirect(303, target) : res.redirect(target);
   }
@@ -1015,6 +1130,18 @@ export class AuthController {
       this.configService.get<string>('FRONTEND_URL') ?? ''
     ).replace(/\/+$/, '');
     return `${frontend}/login?error=${encodeURIComponent(code)}`;
+  }
+
+  /**
+   * The reviewer form's one refusal: back to the sign-in page with the form
+   * open (`review=1`) and the validated return path still attached, so a
+   * retry lands where the first attempt meant to.
+   */
+  private reviewLoginErrorUrl(returnPath: string | null): string {
+    const returnParam = returnPath
+      ? `&returnTo=${encodeURIComponent(returnPath)}`
+      : '';
+    return `${this.loginErrorUrl('review_login_failed')}&review=1${returnParam}`;
   }
 
   private setAuthCookies(

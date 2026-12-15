@@ -58,10 +58,7 @@ export class ShareLinkController {
 
   @Delete('share-links/:id')
   @UseGuards(JwtAuthGuard)
-  async delete(
-    @Param('id') id: string,
-    @Req() req: AuthenticatedRequest,
-  ) {
+  async delete(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
     return this.shareLinkService.delete(id, Number(req.user.id));
   }
 

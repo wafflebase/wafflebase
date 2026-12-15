@@ -27,6 +27,8 @@ export default function LoginPage() {
   const [googleEnabled, setGoogleEnabled] = useState(false);
   // Sign in with Apple, optional the same way.
   const [appleEnabled, setAppleEnabled] = useState(false);
+  // The reviewer email + password form, on only where accounts are set.
+  const [reviewEnabled, setReviewEnabled] = useState(false);
 
   useEffect(() => {
     setPageTitle("Sign in — Wafflebase");
@@ -38,6 +40,7 @@ export default function LoginPage() {
       if (cancelled) return;
       setGoogleEnabled(providers.google);
       setAppleEnabled(providers.apple);
+      setReviewEnabled(providers.review);
     });
     return () => {
       cancelled = true;
@@ -81,6 +84,8 @@ export default function LoginPage() {
               returnTo={searchParams.get("returnTo")}
               googleEnabled={googleEnabled}
               appleEnabled={appleEnabled}
+              reviewEnabled={reviewEnabled}
+              reviewOpen={searchParams.get("review") === "1"}
             />
           </div>
 

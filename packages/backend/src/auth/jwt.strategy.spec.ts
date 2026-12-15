@@ -2,8 +2,13 @@ import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { UserService } from '../user/user.service';
 import { JwtStrategy } from './jwt.strategy';
+import { hashReviewEntry, reviewExpiryDate } from './review-login';
 
-function makeStrategy(account: { kind: string } | null = { kind: 'person' }) {
+function makeStrategy(
+  account: { kind: string; authProvider?: string; email?: string } | null = {
+    kind: 'person',
+  },
+) {
   const users = {
     user: jest.fn().mockResolvedValue(account),
   } as unknown as UserService;
@@ -31,6 +36,7 @@ describe('JwtStrategy.validate', () => {
       username: 'alice',
       email: 'alice@example.com',
       photo: null,
+      authProvider: undefined,
     });
   });
 
@@ -64,5 +70,62 @@ describe('JwtStrategy.validate', () => {
     await expect(makeStrategy().validate(base)).rejects.toThrow(
       UnauthorizedException,
     );
+  });
+
+  // A review account lives only as long as its REVIEW_LOGIN_ACCOUNTS entry:
+  // expiring or removing it ends sessions already issued.
+  describe('review accounts', () => {
+    const saved = process.env.REVIEW_LOGIN_ACCOUNTS;
+    const review = {
+      kind: 'person',
+      authProvider: 'review',
+      email: 'reviewer@example.com',
+    };
+    let entry: string;
+
+    beforeAll(async () => {
+      entry = await hashReviewEntry(
+        'reviewer@example.com',
+        'correct-horse-battery',
+        reviewExpiryDate(14),
+      );
+    });
+
+    afterEach(() => {
+      if (saved === undefined) delete process.env.REVIEW_LOGIN_ACCOUNTS;
+      else process.env.REVIEW_LOGIN_ACCOUNTS = saved;
+    });
+
+    it('accepts a review user while the entry is live', async () => {
+      process.env.REVIEW_LOGIN_ACCOUNTS = entry;
+      await expect(
+        makeStrategy(review).validate({ ...base, tokenType: 'access' }),
+      ).resolves.toMatchObject({ id: 1 });
+    });
+
+    it.each([
+      ['removed', undefined],
+      ['expired', 'EXPIRED'],
+    ])('rejects a review user once the entry is %s', async (_l, value) => {
+      if (value === undefined) delete process.env.REVIEW_LOGIN_ACCOUNTS;
+      else
+        process.env.REVIEW_LOGIN_ACCOUNTS = entry.replace(
+          /@\d{4}-\d{2}-\d{2}$/,
+          '@2020-01-01',
+        );
+      await expect(
+        makeStrategy(review).validate({ ...base, tokenType: 'access' }),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('leaves a non-review user with the same address alone', async () => {
+      delete process.env.REVIEW_LOGIN_ACCOUNTS;
+      await expect(
+        makeStrategy({ ...review, authProvider: 'google' }).validate({
+          ...base,
+          tokenType: 'access',
+        }),
+      ).resolves.toMatchObject({ id: 1 });
+    });
   });
 });
