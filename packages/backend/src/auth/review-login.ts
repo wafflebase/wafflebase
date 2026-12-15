@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { ForbiddenException, Logger } from '@nestjs/common';
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 
 /**
@@ -255,4 +255,19 @@ export async function verifyReviewCredentials(
   const key = await scryptAsync(password, target.salt);
   const matches = timingSafeEqual(key, target.key);
   return account && matches ? account.email : null;
+}
+
+/**
+ * Refuse a review account a credential that would outlive it. A review
+ * account lives only as long as its entry, but an API key it mints is
+ * checked against its creator, and a bot's key is minted under the bot's
+ * own id, so expiry could not reach either. Review accounts need neither.
+ */
+export function assertNotReviewAccount(
+  user: { authProvider?: string } | undefined,
+  what: string,
+): void {
+  if (user?.authProvider === REVIEW_AUTH_PROVIDER) {
+    throw new ForbiddenException(`Review accounts cannot create ${what}`);
+  }
 }

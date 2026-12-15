@@ -36,6 +36,7 @@ describe('JwtStrategy.validate', () => {
       username: 'alice',
       email: 'alice@example.com',
       photo: null,
+      authProvider: undefined,
     });
   });
 

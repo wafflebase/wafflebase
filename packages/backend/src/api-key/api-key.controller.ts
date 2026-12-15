@@ -12,6 +12,7 @@ import { ApiKeyService } from './api-key.service';
 import { WorkspaceService } from '../workspace/workspace.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { AuthenticatedRequest } from '../auth/auth.types';
+import { assertNotReviewAccount } from '../auth/review-login';
 import { CreateApiKeyDto } from './api-key.dto';
 
 /**
@@ -42,6 +43,7 @@ export class ApiKeyController {
     @Req() req: AuthenticatedRequest,
     @Body() body: CreateApiKeyDto,
   ) {
+    assertNotReviewAccount(req.user, 'API keys');
     const userId = Number(req.user.id);
     const resolvedId = await this.workspaceService.resolveId(workspaceId);
     await this.workspaceService.assertMember(resolvedId, userId);

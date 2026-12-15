@@ -59,6 +59,8 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       username: payload.username,
       email: payload.email,
       photo: payload.photo,
+      // Lets a route refuse review accounts (`assertNotReviewAccount`).
+      authProvider: account.authProvider,
     };
   }
 }

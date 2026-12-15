@@ -142,6 +142,31 @@ function makePrisma() {
   };
 }
 
+describe('UserService.createUserWithWorkspace', () => {
+  // A review account (auth/review-login.ts) is created with an explicit
+  // null so it stays outside the population a cross-provider sign-in may
+  // merge into; an omitted value means "verified now", as before.
+  it('keeps an explicit null emailVerifiedAt, defaults an omitted one to now', async () => {
+    const prisma = makePrisma();
+    const users = new UserService(prisma.client, noEvents(), noSamples());
+
+    const review = await users.createUserWithWorkspace({
+      authProvider: 'review',
+      username: 'reviewer',
+      email: 'reviewer@x.com',
+      emailVerifiedAt: null,
+    });
+    const oauth = await users.createUserWithWorkspace({
+      authProvider: 'github',
+      username: 'ada',
+      email: 'ada@x.com',
+    });
+
+    expect(review.emailVerifiedAt).toBeNull();
+    expect(oauth.emailVerifiedAt).toBeInstanceOf(Date);
+  });
+});
+
 describe('UserService.findOrCreateUser', () => {
   function service() {
     const prisma = makePrisma();

@@ -8,3 +8,8 @@
   forms. Check the parent element before adding a native form post.
 - A default parameter swallows an explicit `undefined` in a test helper; use
   `null` as the "absent" sentinel.
+- Self-review round 1: test-adequacy (no test for the explicit-null
+  `emailVerifiedAt` branch) and blast-radius/security (a bot's API key is
+  minted under the bot id, so review expiry never reached it). Fixed: test
+  for both `emailVerifiedAt` paths; review accounts are refused API keys,
+  bots and pairing codes (403), with `authProvider` now on the JWT user.

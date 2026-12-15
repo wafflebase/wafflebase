@@ -218,6 +218,10 @@ to `POST /auth/review/login`.
   passwords before any later review, and delete the review users and their
   workspaces' data.
 
+- **No lasting credentials.** A review account cannot create API keys, bots or
+  bot pairing codes (403). An API key is checked against its creator and a
+  bot's key is minted under the bot's id, so expiry could not reach either.
+
 ## Implementation notes
 
 - **Muse host verification:** Muse proves we control the MCP host by fetching
