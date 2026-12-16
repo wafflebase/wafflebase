@@ -231,6 +231,9 @@ to `POST /auth/review/login`.
   `MUSE_DOMAIN_CHALLENGES` answer; echoing any token would let anyone verify
   our host for their own connector. Served by the app, not the shared ALB, so
   the ingress group stays untouched.
+- **ChatGPT host verification:** the plugin portal fetches the fixed path
+  `/.well-known/openai-apps-challenge` and expects exactly its token as plain
+  text, served from `OPENAI_APPS_CHALLENGE` (404 while unset).
 
 - **SDK:** `@modelcontextprotocol/server` 2.5 `createMcpHandler`, one server
   per request. 2026-07-28 clients get `server/discover` and the `_meta`
