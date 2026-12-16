@@ -14,7 +14,7 @@
  * failure here has to mean "the wrong tab opened" and nothing else.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
@@ -50,13 +50,20 @@ const fakeDoc = {
   clearHistory: vi.fn(),
 };
 
+// What `useDocument` answers; a test swaps it to walk the route through the
+// provider's loading phase.
+let documentState: { doc: unknown; root: unknown; loading: boolean } = {
+  doc: fakeDoc,
+  root: fakeRoot,
+  loading: false,
+};
+let useDocumentCalls = 0;
+
 vi.mock("@yorkie-js/react", () => ({
-  useDocument: () => ({
-    doc: fakeDoc,
-    root: fakeRoot,
-    loading: false,
-    error: undefined,
-  }),
+  useDocument: () => {
+    useDocumentCalls += 1;
+    return { ...documentState, error: undefined };
+  },
   // `use-document-rename` builds a selector hook at module scope.
   createDocumentSelector: () => () => undefined,
 }));
@@ -130,15 +137,17 @@ function renderRoute() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const tree = () => (
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/d/doc-1"]}>
         <Routes>
           <Route path="/d/:id" element={<DocumentDetail />} />
         </Routes>
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const result = render(tree());
+  return { ...result, rerenderRoute: () => result.rerender(tree()) };
 }
 
 describe("opening a multi-tab spreadsheet", () => {
@@ -162,5 +171,54 @@ describe("opening a multi-tab spreadsheet", () => {
     await waitFor(() =>
       expect(screen.getByTestId("grid")).toHaveAttribute("data-tab-id", "t1"),
     );
+  });
+
+  // Until attach finishes, Yorkie's provider hands out the seed `initialRoot`
+  // as `root`, with `doc` still unset. Resolving the tab against that seed
+  // picked `tab-1`, and since a saved workbook still has `tab-1` the choice
+  // stuck: a workbook whose original Sheet1 had been moved right opened there.
+  it("opens on the leftmost tab when tab-1 is not the leftmost", async () => {
+    const seedRoot = {
+      tabs: { "tab-1": { id: "tab-1", name: "Sheet1", type: "sheet" } },
+      tabOrder: ["tab-1"],
+      sheets: { "tab-1": worksheet() },
+    };
+    const loadedRoot = {
+      tabs: {
+        t2: { id: "t2", name: "Sheet2", type: "sheet" },
+        t3: { id: "t3", name: "Sheet3", type: "sheet" },
+        "tab-1": { id: "tab-1", name: "Sheet1", type: "sheet" },
+      },
+      tabOrder: ["t2", "t3", "tab-1"],
+      sheets: { t2: worksheet(), t3: worksheet(), "tab-1": worksheet() },
+    };
+    useDocumentCalls = 0;
+    documentState = { doc: undefined, root: seedRoot, loading: true };
+    try {
+      const { rerenderRoute } = renderRoute();
+      // Let the route mount and run its effects against the seed root.
+      await waitFor(() => expect(useDocumentCalls).toBeGreaterThan(0));
+      await act(async () => {});
+
+      documentState = {
+        doc: { ...fakeDoc, getRoot: () => loadedRoot },
+        root: loadedRoot,
+        loading: false,
+      };
+      rerenderRoute();
+
+      await waitFor(() =>
+        expect(screen.getByTestId("grid")).toHaveAttribute("data-tab-id", "t2"),
+      );
+      const tabs = screen.getAllByRole("tab");
+      expect(tabs.map((tab) => tab.textContent)).toEqual([
+        "Sheet2",
+        "Sheet3",
+        "Sheet1",
+      ]);
+      expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+    } finally {
+      documentState = { doc: fakeDoc, root: fakeRoot, loading: false };
+    }
   });
 });
