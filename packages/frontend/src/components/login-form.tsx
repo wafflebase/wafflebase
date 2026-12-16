@@ -154,6 +154,9 @@ export function LoginForm({
   // Most-held account first: Google, then Apple, then GitHub. All three
   // share one style, so no provider is pushed over the others; Apple's
   // guidelines ask that its button be as prominent as any other.
+  // A lone GitHub button (the self-hosted default) is the page's one
+  // action, so it keeps the primary fill.
+  const onlyGitHub = !showGoogle && !appleEnabled;
   const providers = providerList([
     ...(showGoogle ? ['Google'] : []),
     ...(appleEnabled ? ['Apple'] : []),
@@ -248,7 +251,12 @@ export function LoginForm({
             </Link>
           </WbButton>
         )}
-        <WbButton asChild variant="ghost" size="lg" className="w-full">
+        <WbButton
+          asChild
+          variant={onlyGitHub ? 'primary' : 'ghost'}
+          size="lg"
+          className="w-full"
+        >
           <Link to={startUrl('github')} rel="noopener noreferrer">
             <svg
               xmlns="http://www.w3.org/2000/svg"

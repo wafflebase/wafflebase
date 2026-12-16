@@ -142,6 +142,18 @@ describe('LoginForm', () => {
     expect(classes.size).toBe(1);
   });
 
+  // Without Google or Apple the GitHub button is the page's only action, so
+  // it stays the filled primary rather than reading as a secondary choice.
+  it('keeps a lone GitHub button primary', () => {
+    renderForm(null);
+    const lone = screen.getByRole('link', { name: /continue with github/i });
+    renderForm(null, true);
+    const [, beside] = screen.getAllByRole('link', {
+      name: /continue with github/i,
+    });
+    expect(lone.className).not.toBe(beside.className);
+  });
+
   /**
    * The desktop and iOS shells take over only the GitHub and Apple links;
    * Google has no native mode there, so its link would sign in the system
