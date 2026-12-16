@@ -6,12 +6,13 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 742
+Total archived tasks: 743
 
-## 2026/12 (42 tasks)
+## 2026/12 (43 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| login provider order (2026-12-16) | [20261216-login-provider-order-todo.md](./2026/12/20261216-login-provider-order-todo.md) | [20261216-login-provider-order-lessons.md](./2026/12/20261216-login-provider-order-lessons.md) |
 | comment change events (2026-12-14) | [20261214-comment-change-events-todo.md](./2026/12/20261214-comment-change-events-todo.md) | [20261214-comment-change-events-lessons.md](./2026/12/20261214-comment-change-events-lessons.md) |
 | mention change events (2026-12-14) | [20261214-mention-change-events-todo.md](./2026/12/20261214-mention-change-events-todo.md) | [20261214-mention-change-events-lessons.md](./2026/12/20261214-mention-change-events-lessons.md) |
 | release v0.6.26 (2026-12-14) | [20261214-release-v0.6.26-todo.md](./2026/12/20261214-release-v0.6.26-todo.md) | [20261214-release-v0.6.26-lessons.md](./2026/12/20261214-release-v0.6.26-lessons.md) |

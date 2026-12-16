@@ -18,7 +18,6 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
-| login provider order (2026-12-16) | [20261216-login-provider-order-todo.md](./active/20261216-login-provider-order-todo.md) | [20261216-login-provider-order-lessons.md](./active/20261216-login-provider-order-lessons.md) |
 | review login (2026-12-16) | [20261216-review-login-todo.md](./active/20261216-review-login-todo.md) | [20261216-review-login-lessons.md](./active/20261216-review-login-lessons.md) |
 | release v0.6.27 (2026-12-14) | [20261214-release-v0.6.27-todo.md](./active/20261214-release-v0.6.27-todo.md) | [20261214-release-v0.6.27-lessons.md](./active/20261214-release-v0.6.27-lessons.md) |
 | chat custom emoji (2026-12-12) | [20261212-chat-custom-emoji-todo.md](./active/20261212-chat-custom-emoji-todo.md) | [20261212-chat-custom-emoji-lessons.md](./active/20261212-chat-custom-emoji-lessons.md) |
@@ -62,7 +61,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 742
+- Archived task count: 743
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: login provider order (2026-12-16)
+Latest active task: review login (2026-12-16)
