@@ -374,15 +374,18 @@ function DocumentLayout({ documentId }: { documentId: string }) {
   // Re-evaluated on every root change (`docRoot`), not only while nothing is
   // selected: a peer's delete or a revision restore can remove the tab being
   // viewed, and the stale id would leave the store reading a missing sheet.
+  // Not before `doc` is set: until attach finishes, `docRoot` is the seed
+  // `initialRoot` (`tab-1` only), and selecting it here would stick on load
+  // to wherever `tab-1` sits in the real workbook instead of the first tab.
   useEffect(() => {
-    if (!docRoot) return;
+    if (!doc || !docRoot) return;
     const next = resolveActiveTabId(
       docRoot.tabOrder,
       docRoot.tabs,
       activeTabId,
     );
     if (next !== activeTabId) setActiveTabId(next);
-  }, [docRoot, activeTabId]);
+  }, [doc, docRoot, activeTabId]);
 
   // A document card's `?at=`: switch to its tab and select its range, through
   // the same two-step hand-off an undo into another tab uses (the target
