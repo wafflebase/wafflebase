@@ -274,6 +274,10 @@ MUSE_DOMAIN_CHALLENGES=                 # Optional, comma-separated Muse (Meta)
                                         # GET /.well-known/muse-challenge/<token>
                                         # answers `muse-challenge=<token>` only
                                         # for listed tokens (404 otherwise).
+OPENAI_APPS_CHALLENGE=                  # Optional, the ChatGPT plugin portal's
+                                        # domain token. GET /.well-known/
+                                        # openai-apps-challenge answers it as
+                                        # plain text (404 while unset).
 WAFFLEBASE_API_ORIGIN=                  # Optional, this deployment's own public
                                         # API origin (scheme + host + port).
                                         # Used to decide whether an absolute
