@@ -309,6 +309,8 @@ The login-page-only, same-window, secure-origin rules are unchanged.
 The frontend shows "Continue with Apple" whenever `/auth/providers` reports
 `apple`. Inside the app, if `mobile.apple` (or `desktop.apple`) is false,
 the shell explains why after the click rather than hiding the button.
+Google is different: no shell has a Google path at all, so the login page
+does not render it inside an app (`desktop-app.md` §3 Sign-in).
 
 ### 6. Account deletion (Guideline 5.1.1(v))
 

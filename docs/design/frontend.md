@@ -576,9 +576,11 @@ link on an interval and on focus.
 Authentication is handled entirely via the backend (GitHub — and optionally
 Google — OAuth + JWT cookies). The frontend's role is:
 
-1. **Login page** — Renders a link to `VITE_BACKEND_API_URL/auth/github`, and
-   one to `/auth/google` when `GET /auth/providers` reports that this
-   deployment has a Google OAuth client. That call is what decides the second
+1. **Login page** — Renders provider links in the order Google, Apple,
+   GitHub, at equal weight (a lone GitHub link keeps the primary fill).
+   `/auth/google` appears when `GET /auth/providers` reports that this
+   deployment has a Google OAuth client, and never inside an app shell,
+   which has no Google sign-in path. That call is what decides the Google
    button: Google is optional and configured per *install*, so a build-time
    `VITE_` flag could not answer it for an image built once. It never
    rejects — an unreachable backend degrades to GitHub only, which is what

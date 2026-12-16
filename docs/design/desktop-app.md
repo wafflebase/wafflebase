@@ -224,9 +224,10 @@ The login page renders links to `<backend>/auth/github` and, when configured,
   there.
 
 So the shell intercepts those navigations and runs the login in the system
-browser. The first release intercepts GitHub only; Google follows the same
-path in Phase 2, and until then a "Continue with Google" link opens in the
-system browser like any other backend link. It reuses the CLI's flow and its defenses unchanged, under a new
+browser. The first release intercepts GitHub (and later Apple) only; Google follows
+the same path in Phase 2. Until then the login page leaves "Continue with
+Google" out inside any app shell (`isAppShell()`): followed there, it would
+sign in the system browser and leave the app signed out. It reuses the CLI's flow and its defenses unchanged, under a new
 `mode=desktop`:
 
 ```text

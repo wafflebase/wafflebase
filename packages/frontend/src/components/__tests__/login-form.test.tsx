@@ -140,18 +140,16 @@ describe('LoginForm', () => {
     ]);
     const classes = new Set(links.map((link) => link.className));
     expect(classes.size).toBe(1);
+    expect(links[0].className).not.toContain('bg-primary');
   });
 
   // Without Google or Apple the GitHub button is the page's only action, so
   // it stays the filled primary rather than reading as a secondary choice.
   it('keeps a lone GitHub button primary', () => {
     renderForm(null);
-    const lone = screen.getByRole('link', { name: /continue with github/i });
-    renderForm(null, true);
-    const [, beside] = screen.getAllByRole('link', {
-      name: /continue with github/i,
-    });
-    expect(lone.className).not.toBe(beside.className);
+    expect(
+      screen.getByRole('link', { name: /continue with github/i }).className,
+    ).toContain('bg-primary');
   });
 
   /**
@@ -159,22 +157,27 @@ describe('LoginForm', () => {
    * Google has no native mode there, so its link would sign in the system
    * browser and leave the app signed out.
    */
-  it('leaves Google out inside an app shell', () => {
-    vi.stubGlobal('__WAFFLEBASE_DESKTOP__', { platform: 'ios' });
-    try {
-      render(
-        <MemoryRouter>
-          <LoginForm googleEnabled appleEnabled />
-        </MemoryRouter>,
-      );
-      expect(
-        screen.queryByRole('link', { name: /continue with google/i }),
-      ).toBeNull();
-      expect(screen.getByText(/Use your Apple or GitHub account/)).toBeTruthy();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
+  it.each(['ios', 'macos'])(
+    'leaves Google out inside the %s shell',
+    (platform) => {
+      vi.stubGlobal('__WAFFLEBASE_DESKTOP__', { platform });
+      try {
+        render(
+          <MemoryRouter>
+            <LoginForm googleEnabled appleEnabled />
+          </MemoryRouter>,
+        );
+        expect(
+          screen.queryByRole('link', { name: /continue with google/i }),
+        ).toBeNull();
+        expect(
+          screen.getByText(/Use your Apple or GitHub account/),
+        ).toBeTruthy();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it('names every offered provider', () => {
     render(
