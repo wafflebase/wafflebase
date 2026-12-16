@@ -16,7 +16,7 @@ In this tutorial you sign in, find your way from Chat, build a contact list in a
 ## 1. Sign in
 
 1. Go to [wafflebase.io](https://wafflebase.io) and click **Sign in**.
-2. Click **Continue with GitHub**. Or click **Continue with Apple** or **Continue with Google** if the page offers it.
+2. Click **Continue with Google**, **Continue with Apple**, or **Continue with GitHub**. Google and Apple appear only where the deployment offers them.
 3. Approve the request on the provider's page.
 
 Your first sign-in creates a workspace for you and opens it on **Chat**, the first item in the sidebar, in the **#general** channel.
