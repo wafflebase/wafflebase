@@ -118,10 +118,50 @@ describe('LoginForm', () => {
     );
     const apple = screen.getByRole('link', { name: /continue with apple/i });
     expect(apple.getAttribute('href')).toMatch(/\/auth\/apple$/);
-    expect(screen.getByText(/Use your GitHub or Apple account/)).toBeTruthy();
+    expect(screen.getByText(/Use your Apple or GitHub account/)).toBeTruthy();
     expect(
       screen.queryByRole('link', { name: /continue with google/i }),
     ).toBeNull();
+  });
+
+  // Most-held account first, every button the same weight: none of them
+  // is the filled primary that would push one provider over the others.
+  it('orders the buttons Google, Apple, GitHub at equal weight', () => {
+    render(
+      <MemoryRouter>
+        <LoginForm googleEnabled appleEnabled />
+      </MemoryRouter>,
+    );
+    const links = screen.getAllByRole('link', { name: /continue with/i });
+    expect(links.map((link) => link.textContent?.trim())).toEqual([
+      'Continue with Google',
+      'Continue with Apple',
+      'Continue with GitHub',
+    ]);
+    const classes = new Set(links.map((link) => link.className));
+    expect(classes.size).toBe(1);
+  });
+
+  /**
+   * The desktop and iOS shells take over only the GitHub and Apple links;
+   * Google has no native mode there, so its link would sign in the system
+   * browser and leave the app signed out.
+   */
+  it('leaves Google out inside an app shell', () => {
+    vi.stubGlobal('__WAFFLEBASE_DESKTOP__', { platform: 'ios' });
+    try {
+      render(
+        <MemoryRouter>
+          <LoginForm googleEnabled appleEnabled />
+        </MemoryRouter>,
+      );
+      expect(
+        screen.queryByRole('link', { name: /continue with google/i }),
+      ).toBeNull();
+      expect(screen.getByText(/Use your Apple or GitHub account/)).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('names every offered provider', () => {
@@ -131,7 +171,7 @@ describe('LoginForm', () => {
       </MemoryRouter>,
     );
     expect(
-      screen.getByText(/Use your GitHub, Google or Apple account/),
+      screen.getByText(/Use your Google, Apple or GitHub account/),
     ).toBeTruthy();
   });
 

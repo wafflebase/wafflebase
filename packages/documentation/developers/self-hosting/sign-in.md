@@ -65,7 +65,7 @@ Set all four. If `GITHUB_USER_EMAIL_URL` is missing, sign-in fails with `Bad cre
 
 4. Restart the backend.
 
-The sign-in page shows **Continue with Google** below the GitHub button. All three variables are required. With one missing, the button does not appear and the backend logs `Google sign-in is disabled:` followed by the missing names.
+The sign-in page shows **Continue with Google** first, above Apple and GitHub. The desktop and iOS apps leave it out. All three variables are required. With one missing, the button does not appear and the backend logs `Google sign-in is disabled:` followed by the missing names.
 
 ![Sign-in page with Continue with GitHub and Continue with Google buttons](/images/developers/self-hosting/sign-in-providers.png)
 
