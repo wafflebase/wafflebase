@@ -166,6 +166,15 @@ describe("shareLinkUrl", () => {
       );
     });
 
+    // On the SPA's own origin `/s/:id` is the sheet editor route.
+    it("keeps the SPA link when the backend is this origin's root", () => {
+      for (const backend of [window.location.origin, `${window.location.origin}/`, "/"]) {
+        expect(shareLinkUrl("abc", "", backend)).toBe(
+          `${window.location.origin}/shared/abc`,
+        );
+      }
+    });
+
     // The backend redirects to `FRONTEND_URL/shared/:token`, and
     // `FRONTEND_URL` is an origin: on a sub-path deployment that is a 404.
     it("keeps the SPA link under a router basename", () => {

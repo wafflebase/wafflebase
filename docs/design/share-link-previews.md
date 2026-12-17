@@ -141,14 +141,11 @@ image instead of the fallback.
   `FRONTEND_URL` is already required (CORS, login redirects).
 - **API** (`og:url`, `og:image`): `publicApiUrl()` when the operator set
   any of its sources (`PUBLIC_API_URL`, `WAFFLEBASE_API_ORIGIN`,
-  `GITHUB_CALLBACK_URL`), else the request's own origin
-  (`Host`, with the scheme from `X-Forwarded-Proto` when it names `http` or
-  `https`, else `req.protocol`: behind a TLS proxy without
-  `BACKEND_TRUST_PROXY`, `req.protocol` is `http`). The request
-  fallback covers installs that sign in with Google or Apple only and set
-  none of the three, where `publicApiUrl()` would answer `localhost`. A
-  forged `Host` can only change the response sent to the forger, and the
-  page is `no-store`.
+  `GITHUB_CALLBACK_URL`). With none set (an install that signs in with
+  Google or Apple only), `og:url` is the SPA's `/shared/:token` and the image
+  is the fallback picture, since the thumbnail route needs an absolute API
+  URL. The request's `Host` and `X-Forwarded-Proto` are never used: they are
+  unvalidated, and a crawler caches the card.
 
 ### Crawler detection
 
@@ -178,7 +175,9 @@ relative base such as `/api` works. When `VITE_BACKEND_API_URL` is empty
 that only forwards the API's prefixes) it keeps returning
 `<origin><basename>/shared/<token>`: there is no way to know from the
 browser whether that proxy forwards `/s/`. It also keeps the `/shared/`
-link whenever `VITE_FRONTEND_BASENAME` is set: the backend redirects to
+link when the backend URL is the root of the frontend's own origin, where
+`/s/:id` is the SPA's sheet editor route, and whenever
+`VITE_FRONTEND_BASENAME` is set: the backend redirects to
 `FRONTEND_URL/shared/:token`, which on a sub-path deployment is a 404.
 
 The frontend's Sentry scrubber (`lib/redact-url.ts`) does **not** treat `s`

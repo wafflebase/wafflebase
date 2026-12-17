@@ -179,6 +179,25 @@ describe('scrubEvent', () => {
     expect(options?.beforeSendTransaction).toBe(options?.beforeSend);
   });
 
+  // Ties what `init` actually received to the redaction, not just to a
+  // function being present.
+  it('redacts through the hook that init received', async () => {
+    const options = await loadWith({ SENTRY_DSN: DSN });
+    const beforeSend = options?.beforeSend as unknown as (
+      event: Event,
+      hint: unknown,
+    ) => Event | null;
+    const event = beforeSend(
+      {
+        request: { url: `https://api.example.com/s/${TOKEN}` },
+        transaction: `GET /s/${TOKEN}`,
+      },
+      {},
+    );
+    expect(event?.request?.url).toBe('https://api.example.com/s/<redacted>');
+    expect(JSON.stringify(event)).not.toContain(TOKEN);
+  });
+
   it.each([
     [`/s/${TOKEN}`, '/s/<redacted>'],
     [`/s/${TOKEN}/image?v=3`, '/s/<redacted>/image?v=3'],

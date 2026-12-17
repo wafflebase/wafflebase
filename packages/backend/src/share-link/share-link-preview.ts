@@ -205,18 +205,17 @@ export function renderPreviewPage(card: PreviewCard): string {
 }
 
 /**
- * The backend's public base URL for `og:url` and `og:image`.
- * `publicApiUrl()` when the operator configured one of its sources; otherwise
- * the request's own origin, because `publicApiUrl()` would fall back to
- * `localhost` on an install that signs in with Google or Apple only.
+ * The backend's public base URL for `og:url` and `og:image`, or null when the
+ * operator configured none of `publicApiUrl()`'s sources (it would answer
+ * `localhost` on an install that signs in with Google or Apple only).
+ *
+ * Never the request's `Host` or `X-Forwarded-Proto`: unvalidated, they would
+ * let anyone put their own origin into a card a crawler caches.
  */
-export function previewApiBase(
-  requestOrigin: string,
-  env: Env = process.env,
-): string {
+export function previewApiBase(env: Env = process.env): string | null {
   const configured =
     env.PUBLIC_API_URL?.trim() ||
     env.WAFFLEBASE_API_ORIGIN?.trim() ||
     env.GITHUB_CALLBACK_URL?.trim();
-  return configured ? publicApiUrl(env) : requestOrigin.replace(/\/+$/, '');
+  return configured ? publicApiUrl(env) : null;
 }

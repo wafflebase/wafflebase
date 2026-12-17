@@ -28,8 +28,14 @@ export function shareLinkUrl(
   const prefix = basename.replace(/\/$/, "");
   const backend = backendUrl.trim();
   if (backend && !prefix) {
-    const base = new URL(backend, window.location.origin).href;
-    return `${base.replace(/\/+$/, "")}/s/${encoded}`;
+    const url = new URL(backend, window.location.origin);
+    // A backend at the root of this very origin shares its paths with the
+    // SPA, whose `/s/:id` is the sheet editor: `/s/<token>` would open a sheet.
+    const atSpaRoot =
+      url.origin === window.location.origin && url.pathname.replace(/\/+$/, "") === "";
+    if (!atSpaRoot) {
+      return `${url.href.replace(/\/+$/, "")}/s/${encoded}`;
+    }
   }
   // The router is mounted under the basename (`App.tsx`), so a link without
   // it 404s on a sub-path deployment — and a printed QR cannot be re-copied.

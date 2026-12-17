@@ -153,30 +153,22 @@ describe('ShareLinkPreviewController', () => {
       expect(res.text).toContain(`https://api.example.com/s/${evil}"`);
     });
 
-    it("uses the request's origin when no API URL is configured", async () => {
+    // A forged Host or X-Forwarded-Proto must never reach a cached card.
+    it('ignores request headers when no API URL is configured', async () => {
       delete process.env.PUBLIC_API_URL;
       delete process.env.WAFFLEBASE_API_ORIGIN;
       delete process.env.GITHUB_CALLBACK_URL;
-      shareLinkService.findByToken.mockRejectedValue(new NotFoundException());
+      shareLinkService.findByToken.mockResolvedValue(liveLink());
       const res = await get(`/s/${TOKEN}`, CRAWLER)
-        .set('Host', 'api.selfhosted.test')
+        .set('Host', 'evil.test')
+        .set('X-Forwarded-Proto', 'https')
         .expect(200);
+      expect(res.text).not.toContain('evil.test');
       expect(res.text).toContain(
-        `content="http://api.selfhosted.test/s/${TOKEN}"`,
+        `<meta property="og:url" content="https://app.example.com/shared/${TOKEN}">`,
       );
-    });
-
-    it("takes the scheme from a TLS proxy's X-Forwarded-Proto", async () => {
-      delete process.env.PUBLIC_API_URL;
-      delete process.env.WAFFLEBASE_API_ORIGIN;
-      delete process.env.GITHUB_CALLBACK_URL;
-      shareLinkService.findByToken.mockRejectedValue(new NotFoundException());
-      const res = await get(`/s/${TOKEN}`, CRAWLER)
-        .set('Host', 'api.selfhosted.test')
-        .set('X-Forwarded-Proto', 'https, http')
-        .expect(200);
       expect(res.text).toContain(
-        `content="https://api.selfhosted.test/s/${TOKEN}"`,
+        '<meta property="og:image" content="https://app.example.com/og-image.png">',
       );
     });
   });

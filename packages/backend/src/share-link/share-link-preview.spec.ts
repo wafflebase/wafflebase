@@ -169,20 +169,18 @@ describe('renderPreviewPage', () => {
 describe('previewApiBase', () => {
   it('uses the configured public API URL', () => {
     expect(
-      previewApiBase('http://internal:3000', {
+      previewApiBase({
         PUBLIC_API_URL: 'https://example.com/api/',
       }),
     ).toBe('https://example.com/api');
     expect(
-      previewApiBase('http://internal:3000', {
+      previewApiBase({
         GITHUB_CALLBACK_URL: 'https://api.example.com/auth/github/callback',
       }),
     ).toBe('https://api.example.com');
   });
 
-  it("falls back to the request's origin when nothing is configured", () => {
-    expect(previewApiBase('https://api.example.com', {})).toBe(
-      'https://api.example.com',
-    );
+  it('is null when nothing is configured', () => {
+    expect(previewApiBase({})).toBeNull();
   });
 });
