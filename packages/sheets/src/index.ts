@@ -572,6 +572,7 @@ export {
   SHORTCUTS,
   formatCombo,
   localizedShortcuts,
+  shortcutCategoryLabel,
   type ShortcutEntry,
   type ShortcutCategory,
   type ShortcutId,

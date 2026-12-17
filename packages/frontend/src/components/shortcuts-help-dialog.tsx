@@ -15,34 +15,41 @@ import {
  * `category` is a narrow string union; this widened shape lets a
  * single dialog component render any of them.
  */
-export interface ShortcutItem {
-  category: string;
+export interface ShortcutItem<C extends string = string> {
+  category: C;
   keys: ReadonlyArray<string>;
   description: string;
 }
 
-interface ShortcutsHelpDialogProps {
+interface ShortcutsHelpDialogProps<C extends string> {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title?: string;
-  shortcuts: ReadonlyArray<ShortcutItem>;
+  shortcuts: ReadonlyArray<ShortcutItem<C>>;
   /**
    * Categories rendered, in display order. Anything in `shortcuts`
    * that isn't listed here is hidden — keeps the modal tidy when an
    * engine ships extra debug shortcuts.
    */
-  categoryOrder: ReadonlyArray<string>;
+  categoryOrder: ReadonlyArray<C>;
   formatCombo: (combo: string, isMac: boolean) => string;
+  /**
+   * The heading shown for a category id, in the UI language. Called at
+   * render time; the default shows the id as is, for callers whose
+   * categories are already display labels.
+   */
+  categoryLabel?: (category: C) => string;
 }
 
-export function ShortcutsHelpDialog({
+export function ShortcutsHelpDialog<C extends string>({
   open,
   onOpenChange,
   title,
   shortcuts,
   categoryOrder,
   formatCombo,
-}: ShortcutsHelpDialogProps) {
+  categoryLabel = identity,
+}: ShortcutsHelpDialogProps<C>) {
   const grouped = useMemo(() => groupByCategory(shortcuts), [shortcuts]);
 
   return (
@@ -61,7 +68,7 @@ export function ShortcutsHelpDialog({
             return (
               <section key={category}>
                 <h3 className="text-sm font-semibold text-muted-foreground mb-2">
-                  {category}
+                  {categoryLabel(category)}
                 </h3>
                 <ul className="space-y-1">
                   {entries.map((entry, idx) => (
@@ -94,10 +101,14 @@ export function ShortcutsHelpDialog({
   );
 }
 
-function groupByCategory(
-  entries: ReadonlyArray<ShortcutItem>,
-): Map<string, ShortcutItem[]> {
-  const map = new Map<string, ShortcutItem[]>();
+function identity(category: string): string {
+  return category;
+}
+
+function groupByCategory<C extends string>(
+  entries: ReadonlyArray<ShortcutItem<C>>,
+): Map<C, ShortcutItem<C>[]> {
+  const map = new Map<C, ShortcutItem<C>[]>();
   for (const entry of entries) {
     const list = map.get(entry.category);
     if (list) {

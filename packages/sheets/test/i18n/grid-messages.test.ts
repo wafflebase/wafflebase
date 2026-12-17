@@ -14,7 +14,10 @@ import { buildNumberFormatPresets } from '../../src/model/worksheet/format-prese
 import { calculatePivot } from '../../src/model/pivot/calculate';
 import { createSpreadsheetDocument } from '../../src/model/workbook/worksheet-document';
 import { getNextDefaultSheetName } from '../../src/model/workbook/tab-name';
-import { localizedShortcuts } from '../../src/view/shortcuts-catalog';
+import {
+  localizedShortcuts,
+  shortcutCategoryLabel,
+} from '../../src/view/shortcuts-catalog';
 import { toSref } from '../../src/model/core/coordinates';
 import type { Grid, PivotTableDefinition } from '../../src/model/core/types';
 
@@ -69,6 +72,7 @@ describe('sheets in Korean', () => {
     setLocale('ko');
     const undo = localizedShortcuts().find((s) => s.keys.includes('Mod+Z'));
     expect(undo).toMatchObject({ categoryLabel: '실행 기록', description: '실행 취소' });
+    expect(shortcutCategoryLabel('History')).toBe('실행 기록');
   });
 
   describe('pivot headers follow the pivot locale, not the viewer', () => {

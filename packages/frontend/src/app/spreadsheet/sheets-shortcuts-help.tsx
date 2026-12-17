@@ -2,6 +2,7 @@ import {
   formatCombo,
   localizedShortcuts,
   sheetsShortcutsMessages,
+  shortcutCategoryLabel,
   type ShortcutCategory,
 } from "@wafflebase/sheets";
 import { ShortcutsHelpDialog } from "@/components/shortcuts-help-dialog";
@@ -28,21 +29,14 @@ export function SheetsShortcutsHelp({
   open,
   onOpenChange,
 }: SheetsShortcutsHelpProps) {
-  // The dialog groups by the category string it renders as the heading, so
-  // hand it the localized labels for both the entries and the order.
-  const t = sheetsShortcutsMessages();
-  const shortcuts = localizedShortcuts().map((entry) => ({
-    category: entry.categoryLabel,
-    keys: entry.keys,
-    description: entry.description,
-  }));
   return (
     <ShortcutsHelpDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={t.title}
-      shortcuts={shortcuts}
-      categoryOrder={CATEGORY_ORDER.map((category) => t.categories[category])}
+      title={sheetsShortcutsMessages().title}
+      shortcuts={localizedShortcuts()}
+      categoryOrder={CATEGORY_ORDER}
+      categoryLabel={shortcutCategoryLabel}
       formatCombo={formatCombo}
     />
   );

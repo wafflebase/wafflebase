@@ -15,7 +15,7 @@
  * A combo is a `+`-joined string; alternative combos are an array.
  *
  * Category and description labels live in `shortcuts.messages.ts`; read them
- * at render time through `localizedShortcuts()`.
+ * at render time through `localizedShortcuts()` and `shortcutCategoryLabel()`.
  */
 import {
   sheetsShortcutsMessages,
@@ -99,6 +99,11 @@ export const SHORTCUTS: ReadonlyArray<ShortcutEntry> = [
   // Help ---------------------------------------------------------------
   { category: 'Help', keys: ['Mod+/'],                   id: 'showShortcuts' },
 ];
+
+/** A category's heading in the UI language. */
+export function shortcutCategoryLabel(category: ShortcutCategory): string {
+  return sheetsShortcutsMessages().categories[category];
+}
 
 /** The catalog with its labels in the UI language, for the help dialog. */
 export function localizedShortcuts(): ReadonlyArray<{

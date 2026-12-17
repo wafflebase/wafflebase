@@ -1,4 +1,9 @@
-import { SHORTCUTS, formatCombo, type ShortcutCategory } from "@wafflebase/docs";
+import {
+  SHORTCUTS,
+  formatCombo,
+  shortcutCategoryLabel,
+  type ShortcutCategory,
+} from "@wafflebase/docs";
 import { ShortcutsHelpDialog } from "@/components/shortcuts-help-dialog";
 import { docsMessages } from "./messages";
 
@@ -30,6 +35,7 @@ export function DocsShortcutsHelp({
       title={docsMessages().keyboardShortcuts}
       shortcuts={SHORTCUTS}
       categoryOrder={CATEGORY_ORDER}
+      categoryLabel={shortcutCategoryLabel}
       formatCombo={formatCombo}
     />
   );
