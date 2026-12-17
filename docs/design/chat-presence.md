@@ -839,8 +839,8 @@ open, and never a person who hides their document.
   not 30. A backend from before this feature refuses `documentId` (strict
   validation, 400); the client then drops the field for the session, so a
   frontend deployed ahead of its backend keeps presence working.
-- **Privacy.** "Show which document I'm in" in the account menu, beside
-  "Set yourself away", on by default. A workspace member can already see
+- **Privacy.** "Show which document I'm in" in account settings → Privacy
+  (it moved there from the account menu), on by default. A workspace member can already see
   who is in a document from its own avatars, so on by default shows little
   that was hidden. Off, the server stores no document for that person's
   connections and the endpoint answers nothing.

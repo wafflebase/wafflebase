@@ -12,11 +12,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DOCUMENTATION_URL } from "@/app/home/site-pages";
 import { cn } from "@/lib/utils";
 import { AppearanceSection } from "./appearance-section";
-import { BlockedUsersSection } from "./blocked-users-section";
 import { ConnectedAppsSection } from "./connected-apps-section";
 import { DatesSection } from "./dates-section";
 import { DeleteAccountSection } from "./delete-account-section";
 import { LanguageSection } from "./language-section";
+import { PrivacySection } from "./privacy-section";
 import { settingsMessages } from "./messages";
 import {
   SETTINGS_GROUPS,
@@ -27,7 +27,7 @@ import {
 const CONTENT: Record<SettingsSectionId, () => React.ReactNode> = {
   account: () => <DeleteAccountSection />,
   "connected-apps": () => <ConnectedAppsSection />,
-  privacy: () => <BlockedUsersSection />,
+  privacy: () => <PrivacySection />,
   appearance: () => <AppearanceSection />,
   language: () => <LanguageSection />,
   dates: () => <DatesSection />,

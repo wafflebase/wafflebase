@@ -3,20 +3,20 @@ import { toast } from "sonner";
 
 import { fetchShowDocument, setShowDocument } from "@/api/chat-live";
 import { userFacingError } from "@/api/http-error";
-import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu";
+import { SettingSwitchRow } from "@/components/setting-switch-row";
 import { chatMessages } from "./messages";
 import { reportPresenceNow } from "./use-presence-reporter";
 
 const SHOW_DOCUMENT_KEY = ["chat", "presence", "show-document"] as const;
 
 /**
- * "Show which document I'm in" in the account menu, beside "Set yourself
- * away". On by default: co-members who can open the document see its title
+ * "Show which document I'm in", in account settings → Privacy. On by
+ * default: co-members who can open the document see its title
  * on the person's card; off, the card shows no "In" row. The check flips
  * at once and flips back if the server refuses. Nothing shows against a
  * backend without it.
  */
-export function ShowDocumentMenuItem() {
+export function ShowDocumentSetting() {
   const t = chatMessages().presence;
   const queryClient = useQueryClient();
   const { data: show } = useQuery({
@@ -46,22 +46,12 @@ export function ShowDocumentMenuItem() {
   });
   if (show === undefined || show === null) return null;
   return (
-    <DropdownMenuCheckboxItem
+    <SettingSwitchRow
+      label={t.showDocument}
+      hint={t.showDocumentHint}
       checked={show}
-      onSelect={(e) => {
-        // The menu stays open to show the check change.
-        e.preventDefault();
-        toggle.mutate(!show);
-      }}
       disabled={toggle.isPending}
-      className="cursor-pointer items-start"
-    >
-      <span className="grid gap-0.5">
-        <span>{t.showDocument}</span>
-        <span className="text-xs text-muted-foreground">
-          {t.showDocumentHint}
-        </span>
-      </span>
-    </DropdownMenuCheckboxItem>
+      onCheckedChange={(next) => toggle.mutate(next)}
+    />
   );
 }

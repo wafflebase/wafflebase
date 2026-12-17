@@ -1,5 +1,5 @@
 /**
- * "Record my document views" in the account menu: an optimistic checkbox
+ * "Record my document views" in account settings: an optimistic switch
  * that rolls back with a toast when the server refuses, and is absent
  * against a backend without the setting. Turning it off reaches the shared
  * setting (which the member tracker reads) at once; turning it on only once
@@ -9,10 +9,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-} from "@/components/ui/dropdown-menu";
 
 const fetchRecordViews = vi.fn(() => Promise.resolve<boolean | null>(true));
 const setRecordViews = vi.fn((next: boolean) => Promise.resolve(next));
@@ -24,27 +20,23 @@ const toastError = vi.fn();
 vi.mock("sonner", () => ({ toast: { error: (m: string) => toastError(m) } }));
 
 import { AuthExpiredError } from "@/api/auth";
-import { RecordViewsMenuItem } from "@/components/record-views-menu-item";
+import { RecordViewsSetting } from "@/components/record-views-setting";
 import { RECORD_VIEWS_KEY } from "@/hooks/use-record-views";
 
 let client: QueryClient;
-function renderOpenMenu() {
+function renderSetting() {
   client = new QueryClient();
   render(
     <QueryClientProvider client={client}>
-      <DropdownMenu open>
-        <DropdownMenuContent>
-          <RecordViewsMenuItem />
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <RecordViewsSetting />
     </QueryClientProvider>,
   );
 }
 
 const item = () =>
-  screen.findByRole("menuitemcheckbox", { name: /^Record my document views/ });
+  screen.findByRole("switch", { name: "Record my document views" });
 
-describe("RecordViewsMenuItem", () => {
+describe("RecordViewsSetting", () => {
   beforeEach(() => {
     fetchRecordViews.mockReset().mockResolvedValue(true);
     setRecordViews.mockReset().mockImplementation((next) => Promise.resolve(next));
@@ -52,16 +44,16 @@ describe("RecordViewsMenuItem", () => {
   });
 
   it("shows the setting with its helper text, checked by default", async () => {
-    renderOpenMenu();
+    renderSetting();
     const el = await item();
     expect(el.getAttribute("aria-checked")).toBe("true");
-    expect(el.textContent).toContain(
+    expect(el).toHaveAccessibleDescription(
       "Adds your opens to workspace view counts. Your name is never shown.",
     );
   });
 
   it("flips at once and saves", async () => {
-    renderOpenMenu();
+    renderSetting();
     fireEvent.click(await item());
     expect((await item()).getAttribute("aria-checked")).toBe("false");
     await waitFor(() => expect(setRecordViews).toHaveBeenCalledWith(false));
@@ -70,7 +62,7 @@ describe("RecordViewsMenuItem", () => {
 
   it("flips back with a toast when the server refuses", async () => {
     setRecordViews.mockRejectedValue(new Error("nope"));
-    renderOpenMenu();
+    renderSetting();
     fireEvent.click(await item());
     await waitFor(() => expect(toastError).toHaveBeenCalled());
     expect((await item()).getAttribute("aria-checked")).toBe("true");
@@ -78,7 +70,7 @@ describe("RecordViewsMenuItem", () => {
 
   it("stops recording at once when turned off", async () => {
     setRecordViews.mockReturnValue(new Promise(() => {}));
-    renderOpenMenu();
+    renderSetting();
     fireEvent.click(await item());
     await waitFor(() =>
       expect(client.getQueryData(RECORD_VIEWS_KEY)).toBe(false),
@@ -91,7 +83,7 @@ describe("RecordViewsMenuItem", () => {
     setRecordViews.mockReturnValue(
       new Promise<boolean>((resolve) => (confirm = resolve)),
     );
-    renderOpenMenu();
+    renderSetting();
     fireEvent.click(await item());
 
     // The check shows the pending value; the setting the tracker reads
@@ -112,7 +104,7 @@ describe("RecordViewsMenuItem", () => {
   it("never starts recording when turning it on fails", async () => {
     fetchRecordViews.mockResolvedValue(false);
     setRecordViews.mockRejectedValue(new Error("nope"));
-    renderOpenMenu();
+    renderSetting();
     fireEvent.click(await item());
     await waitFor(() => expect(toastError).toHaveBeenCalled());
     expect(client.getQueryData(RECORD_VIEWS_KEY)).toBe(false);
@@ -121,7 +113,7 @@ describe("RecordViewsMenuItem", () => {
 
   it("rolls back without a toast when the session has expired", async () => {
     setRecordViews.mockRejectedValue(new AuthExpiredError());
-    renderOpenMenu();
+    renderSetting();
     fireEvent.click(await item());
     await waitFor(() =>
       expect(client.getQueryData(RECORD_VIEWS_KEY)).toBe(true),
@@ -135,7 +127,7 @@ describe("RecordViewsMenuItem", () => {
 
   it("is absent against a backend without the setting", async () => {
     fetchRecordViews.mockResolvedValue(null);
-    renderOpenMenu();
+    renderSetting();
     await waitFor(() => expect(fetchRecordViews).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.queryByText("Record my document views")).toBeNull();

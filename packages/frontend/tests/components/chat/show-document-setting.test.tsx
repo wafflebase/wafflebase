@@ -2,15 +2,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ShowDocumentMenuItem } from "@/components/chat/show-document-menu-item";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { ShowDocumentSetting } from "@/components/chat/show-document-setting";
 
 /*
- * "Show which document I'm in" in the account menu
+ * "Show which document I'm in" in account settings → Privacy
  * (docs/design/chat-presence.md § Where a person is): on by default, flips
  * at once, and flips back when the server refuses.
  */
@@ -35,22 +30,15 @@ function renderMenu() {
   });
   render(
     <QueryClientProvider client={client}>
-      <DropdownMenu open>
-        <DropdownMenuTrigger>Account</DropdownMenuTrigger>
-        <DropdownMenuContent>
-          <ShowDocumentMenuItem />
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <ShowDocumentSetting />
     </QueryClientProvider>,
   );
 }
 
 const item = () =>
-  screen.findByRole("menuitemcheckbox", {
-    name: /^Show which document I'm in/,
-  });
+  screen.findByRole("switch", { name: "Show which document I'm in" });
 
-describe("ShowDocumentMenuItem", () => {
+describe("ShowDocumentSetting", () => {
   it("shows the setting checked by default and turns it off", async () => {
     fetchShowDocumentSpy.mockResolvedValue(true);
     let resolve: (v: boolean) => void = () => {};
@@ -85,6 +73,6 @@ describe("ShowDocumentMenuItem", () => {
     fetchShowDocumentSpy.mockResolvedValue(null);
     renderMenu();
     await waitFor(() => expect(fetchShowDocumentSpy).toHaveBeenCalled());
-    expect(screen.queryByRole("menuitemcheckbox")).toBeNull();
+    expect(screen.queryByRole("switch")).toBeNull();
   });
 });
