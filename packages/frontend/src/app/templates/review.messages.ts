@@ -40,7 +40,7 @@ export const templateReviewMessages = defineMessages({
   ko: {
     done: {
       approve: "템플릿을 승인했습니다",
-      reject: "템플릿을 거부했습니다",
+      reject: "템플릿을 반려했습니다",
       takedown: "템플릿을 내렸습니다",
     },
     closeFailed:
@@ -57,17 +57,17 @@ export const templateReviewMessages = defineMessages({
     subtitle: "공개 갤러리에 등록되기 전에 결정을 기다리는 제출물입니다.",
     empty: "검토를 기다리는 항목이 없습니다.",
     byAuthor: (name: string) => `${name} · `,
-    rejectPlaceholder: "사유(거부 시 게시자에게 전송됨)",
+    rejectPlaceholder: "사유 (반려하면 게시자에게 전달됩니다)",
     preview: "미리보기",
     noPreview: "미리보기 없음",
     approve: "승인",
-    reject: "거부",
+    reject: "반려",
     takeDown: "내리기",
     reports: "신고",
     reportsHint:
-      "누군가 신고한 템플릿입니다. 신고만으로는 아무것도 바뀌지 않으며, 신고 종료와 템플릿 결정은 별개의 작업입니다.",
+      "누군가 신고한 템플릿입니다. 신고만으로는 아무것도 바뀌지 않습니다. 신고를 닫는 일과 템플릿을 결정하는 일은 따로 합니다.",
     noReports: "신고된 항목이 없습니다.",
-    takedownPlaceholder: "사유(게시자에게 전송됨)",
+    takedownPlaceholder: "사유 (게시자에게 전달됩니다)",
     takedownLabel: (title: string) => `${title}을(를) 내리는 사유`,
     dismiss: "기각",
   },
