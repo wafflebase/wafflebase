@@ -179,7 +179,8 @@ export class FormSubmitService {
   /**
    * Accept one submission into the inbox: 202 `{ accepted, seq }`. In
    * order: size cap (413), 404, audience (401/404), per-form rate limit
-   * (429), honeypot (a fake 202), closed (409), body shape (400), answers
+   * (429), honeypot (a fake 202), closed (409), a stale `version` (409
+   * `form-updated` with the current one), body shape (400), answers
    * against the published definition (422 `{ errors }`), then the insert —
    * which re-checks `accepting` and one-response-per-member under the
    * publication's row lock (409).
@@ -218,9 +219,31 @@ export class FormSubmitService {
     }
 
     if (!publication.accepting) throw closed();
+    // A respondent who loaded an older version answered a different form:
+    // validating those answers against the new one would report errors for
+    // questions they never saw. The page reloads the definition and keeps
+    // the answers, keyed by stable question ids.
+    if (request.version !== undefined && request.version !== null) {
+      if (!Number.isInteger(request.version)) {
+        throw new BadRequestException("'version' must be an integer");
+      }
+      if (request.version !== publication.version) {
+        throw new ConflictException({
+          code: 'form-updated',
+          message:
+            'This form was updated; review your answers and submit again',
+          version: publication.version,
+        });
+      }
+    }
     const definition = publication.definition as unknown as FormDefinition;
     const answers = parseAnswers(request.answers);
-    const result = validateFormAnswers(definition, answers);
+    // Author regex rules are skipped here: they would run author-controlled
+    // patterns on respondent text on the event loop (ReDoS). The browser
+    // enforces them (`FormCheckOptions`).
+    const result = validateFormAnswers(definition, answers, {
+      patterns: false,
+    });
     if (!result.ok) {
       throw new UnprocessableEntityException({ errors: result.errors });
     }

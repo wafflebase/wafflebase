@@ -36,6 +36,17 @@ describe("public forms api", () => {
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ credentials: "include" });
   });
 
+  it("always sends the version the respondent saw", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(respond(202, { accepted: true, seq: 1 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await submitPublicForm("x", { answers: { q: "a" }, version: 3, website: "" });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      answers: { q: "a" },
+      version: 3,
+      website: "",
+    });
+  });
+
   it("maps 404 to not-found", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(404)));
     expect((await codeOf(fetchPublicForm("x"))).code).toBe("not-found");
@@ -48,12 +59,16 @@ describe("public forms api", () => {
         .fn()
         .mockResolvedValueOnce(respond(422, { errors: { q1: "required" } }))
         .mockResolvedValueOnce(respond(409, { code: "already-responded" }))
-        .mockResolvedValueOnce(respond(409, { message: "Form is closed" })),
+        .mockResolvedValueOnce(respond(409, { message: "Form is closed" }))
+        .mockResolvedValueOnce(respond(409, { code: "form-updated", version: 4 })),
     );
-    const invalid = await codeOf(submitPublicForm("x", { answers: {} }));
+    const invalid = await codeOf(submitPublicForm("x", { answers: {}, version: 1 }));
     expect(invalid.code).toBe("invalid");
     expect(invalid.errors).toEqual({ q1: "required" });
-    expect((await codeOf(submitPublicForm("x", { answers: {} }))).code).toBe("already-responded");
-    expect((await codeOf(submitPublicForm("x", { answers: {} }))).code).toBe("closed");
+    expect((await codeOf(submitPublicForm("x", { answers: {}, version: 1 }))).code).toBe("already-responded");
+    expect((await codeOf(submitPublicForm("x", { answers: {}, version: 1 }))).code).toBe("closed");
+    const updated = await codeOf(submitPublicForm("x", { answers: {}, version: 1 }));
+    expect(updated.code).toBe("form-updated");
+    expect(updated.version).toBe(4);
   });
 });

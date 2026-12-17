@@ -20,7 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { isAuthExpiredError } from "@/api/auth";
-import { uploadImageFile } from "@/app/spreadsheet/image-upload";
+import { postSharedImage, resolveBackendPath } from "@/api/images";
 import type { FormStore } from "./form-store";
 import { formsMessages } from "./messages";
 
@@ -52,8 +52,10 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }:
     if (!file || !workspaceId) return;
     setUploading(true);
     try {
-      const { url } = await uploadImageFile(file, workspaceId);
-      store.setTheme({ headerImage: url });
+      // The public image route, not the workspace one: anonymous respondents
+      // to a `link` form have no session to read a workspace image with.
+      const { id } = await postSharedImage(file, file.name);
+      store.setTheme({ headerImage: `/images/${encodeURIComponent(id)}` });
     } catch (err) {
       if (!isAuthExpiredError(err)) {
         console.error("Form header image upload failed", err);
@@ -123,7 +125,7 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }:
         {theme.headerImage ? (
           <div className="flex items-center gap-3">
             <img
-              src={theme.headerImage}
+              src={resolveBackendPath(theme.headerImage)}
               alt=""
               className="h-16 w-40 rounded-md border object-cover"
             />

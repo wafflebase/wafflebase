@@ -138,4 +138,61 @@ describe("FormRespondPage", () => {
     expect(honeypot).toHaveAttribute("tabindex", "-1");
     expect(honeypot?.closest('[aria-hidden="true"]')).not.toBeNull();
   });
+
+  it("reloads a republished form, keeps fitting answers and waits for a new submit", async () => {
+    const user = userEvent.setup();
+    const before = view();
+    before.definition.items.push({
+      id: "q-side",
+      kind: "question",
+      type: "choice",
+      title: "Side",
+      required: false,
+      options: [
+        { id: "o-rice", label: "Rice" },
+        { id: "o-gone", label: "Fries" },
+      ],
+    });
+    const after = view({ version: 4 });
+    after.definition.items.push(
+      {
+        id: "q-side",
+        kind: "question",
+        type: "choice",
+        title: "Side",
+        required: false,
+        options: [{ id: "o-rice", label: "Rice" }],
+      },
+      { id: "q-drink", kind: "question", type: "short", title: "Drink", required: true },
+    );
+    fetchMock.mockResolvedValueOnce(before).mockResolvedValueOnce(after);
+    submitMock.mockRejectedValueOnce(new PublicFormError("form-updated", 409, { version: 4 }));
+    renderPage();
+
+    await user.type(await screen.findByRole("textbox", { name: /^Dish/ }), "Soup");
+    await user.click(screen.getByRole("radio", { name: "Fries" }));
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+
+    expect(
+      await screen.findByText("This form was updated. Please review your answers and submit again."),
+    ).toBeInTheDocument();
+    expect(submitMock).toHaveBeenCalledTimes(1);
+    expect(submitMock.mock.calls[0][1]).toMatchObject({ version: 3 });
+    expect(screen.getByRole("textbox", { name: /^Dish/ })).toHaveValue("Soup");
+    expect(screen.getByRole("radio", { name: "Rice" })).not.toBeChecked();
+    expect(screen.getByRole("textbox", { name: /^Drink/ })).toHaveValue("");
+    expect(window.sessionStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect(JSON.parse(window.sessionStorage.getItem("wafflebase:form-answers:pub1:v4") ?? "{}")).toEqual({
+      "q-dish": "Soup",
+    });
+
+    submitMock.mockResolvedValueOnce({ accepted: true, seq: 9 });
+    await user.type(screen.getByRole("textbox", { name: /^Drink/ }), "Tea");
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    expect(submitMock.mock.calls[1][1]).toMatchObject({
+      version: 4,
+      answers: { "q-dish": "Soup", "q-drink": "Tea" },
+    });
+    expect(await screen.findByText("Thanks, see you at lunch.")).toBeInTheDocument();
+  });
 });

@@ -196,6 +196,41 @@ describe('FormSubmitService', () => {
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
+    it('409s a stale version before validating, naming the current one', async () => {
+      const err = await service
+        // Answers that would fail validation: the version check comes first.
+        .submit(PUBLIC_ID, { answers: {}, version: 2 }, undefined, 'ip')
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ConflictException);
+      expect((err as ConflictException).getResponse()).toMatchObject({
+        code: 'form-updated',
+        version: 3,
+      });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('accepts the current version, or none', async () => {
+      await expect(
+        service.submit(
+          PUBLIC_ID,
+          { answers: { q1: 'a' }, version: 3 },
+          undefined,
+          'ip',
+        ),
+      ).resolves.toMatchObject({ accepted: true });
+      await expect(
+        service.submit(PUBLIC_ID, { answers: { q1: 'a' } }, undefined, 'ip'),
+      ).resolves.toMatchObject({ accepted: true });
+      await expect(
+        service.submit(
+          PUBLIC_ID,
+          { answers: { q1: 'a' }, version: 'x' },
+          undefined,
+          'ip',
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
     it('caps the payload size', async () => {
       const big = 'x'.repeat(MAX_SUBMIT_BYTES);
       await expect(

@@ -6,7 +6,9 @@ import {
 } from '@wafflebase/sheets';
 import {
   APPLIED_RETENTION_MS,
+  BROKEN_LINK_RETRY_MS,
   FormMaterializerService,
+  SUBMISSIONS_PER_BATCH,
 } from './form-materializer.service';
 import { createResponseTab, formTabMeta } from './form-sheet';
 
@@ -88,7 +90,9 @@ describe('FormMaterializerService', () => {
           .mockResolvedValue([{ formId: FORM, definition: DEFINITION }]),
       },
       formSubmission: {
-        findMany: jest.fn(() => Promise.resolve(pending())),
+        findMany: jest.fn(({ where }: { where: { formId: string } }) =>
+          Promise.resolve(pending().filter((r) => r.formId === where.formId)),
+        ),
         updateMany: jest.fn(
           ({
             where,
@@ -205,6 +209,142 @@ describe('FormMaterializerService', () => {
       where: {
         appliedAt: { lt: new Date(now.getTime() - APPLIED_RETENTION_MS) },
       },
+    });
+  });
+
+  it('reads links through the live-document filter on both sides', async () => {
+    await service.materializeSheet(SHEET);
+    expect(
+      (tx.formLink as { findMany: jest.Mock }).findMany,
+    ).toHaveBeenCalledWith({
+      where: {
+        sheetId: SHEET,
+        sheet: { deletedAt: null },
+        form: { deletedAt: null },
+      },
+    });
+  });
+
+  it('does not let a form whose tab is gone starve another form on the sheet', async () => {
+    const OTHER = 'form-2';
+    const otherTab = createResponseTab(root, OTHER, [NAME]).tabId;
+    (tx.formLink as { findMany: jest.Mock }).findMany.mockResolvedValue([
+      // The broken form is listed first and has more rows than one batch.
+      { formId: FORM, sheetId: SHEET, tabId: 'gone' },
+      { formId: OTHER, sheetId: SHEET, tabId: otherTab },
+    ]);
+    (tx.formPublication as { findMany: jest.Mock }).findMany.mockResolvedValue([
+      { formId: FORM, definition: DEFINITION },
+      { formId: OTHER, definition: DEFINITION },
+    ]);
+    for (let seq = 4; seq <= SUBMISSIONS_PER_BATCH + 10; seq++) {
+      rows.push({
+        id: `s${seq}`,
+        formId: FORM,
+        seq,
+        answers: { qname: `R${seq}` },
+        submittedAt: new Date(),
+        appliedAt: null,
+      });
+    }
+    rows.push({
+      id: 'o1',
+      formId: OTHER,
+      seq: 1,
+      answers: { qname: 'Other' },
+      submittedAt: new Date(),
+      appliedAt: null,
+    });
+    const result = await service.materializeSheet(SHEET);
+    expect(result).toEqual({
+      kind: 'applied',
+      forms: { [OTHER]: { lastAppliedSeq: 1, marked: 1 } },
+    });
+    expect(pending().filter((r) => r.formId === FORM)).toHaveLength(
+      SUBMISSIONS_PER_BATCH + 10,
+    );
+    expect(pending().filter((r) => r.formId === OTHER)).toHaveLength(0);
+  });
+
+  describe('runOnce and sheetsWithPending', () => {
+    let linkFindMany: jest.Mock;
+    let runs: string[];
+
+    beforeEach(() => {
+      linkFindMany = jest.fn();
+      (prisma as { formLink?: unknown }).formLink = { findMany: linkFindMany };
+      runs = [];
+      jest
+        .spyOn(service, 'materializeSheet')
+        .mockImplementation((sheetId: string) => {
+          runs.push(sheetId);
+          return Promise.resolve(
+            sheetId === 'broken'
+              ? ({ kind: 'unbound' } as const)
+              : ({ kind: 'idle' } as const),
+          );
+        });
+    });
+
+    it('queries live sheets of live forms with pending rows', async () => {
+      linkFindMany.mockResolvedValue([]);
+      await service.sheetsWithPending(new Date());
+      expect(linkFindMany).toHaveBeenCalledWith({
+        where: {
+          sheet: { deletedAt: null },
+          form: {
+            deletedAt: null,
+            formPublication: { submissions: { some: { appliedAt: null } } },
+          },
+        },
+        select: { sheetId: true },
+        distinct: ['sheetId'],
+        orderBy: { sheetId: 'asc' },
+        take: 20,
+      });
+    });
+
+    it('materializes every sheet found, and backs off an unbound one in the query', async () => {
+      let now = new Date('2026-12-18T00:00:00Z');
+      service.now = () => now;
+      linkFindMany.mockResolvedValue([
+        { sheetId: 'a' },
+        { sheetId: 'broken' },
+        { sheetId: 'b' },
+      ]);
+      await service.runOnce();
+      expect(runs).toEqual(['a', 'broken', 'b']);
+
+      // Next tick: the broken sheet is excluded by the query itself, so it
+      // does not use up the tick's quota.
+      await service.runOnce();
+      const second = linkFindMany.mock.calls[1] as [
+        { where: { sheetId?: unknown } },
+      ];
+      expect(second[0].where.sheetId).toEqual({ notIn: ['broken'] });
+
+      // After the backoff expires it is eligible again.
+      now = new Date(now.getTime() + BROKEN_LINK_RETRY_MS + 1);
+      await service.runOnce();
+      const third = linkFindMany.mock.calls[2] as [
+        { where: { sheetId?: unknown } },
+      ];
+      expect(third[0].where.sheetId).toBeUndefined();
+    });
+
+    it('keeps going when one sheet fails', async () => {
+      linkFindMany.mockResolvedValue([{ sheetId: 'x' }, { sheetId: 'y' }]);
+      const materialize = jest
+        .spyOn(service, 'materializeSheet')
+        .mockImplementationOnce(() => Promise.reject(new Error('yorkie down')));
+      jest
+        .spyOn(
+          (service as unknown as { logger: { error: () => void } }).logger,
+          'error',
+        )
+        .mockImplementation(() => undefined);
+      await service.runOnce();
+      expect(materialize).toHaveBeenCalledTimes(2);
     });
   });
 });

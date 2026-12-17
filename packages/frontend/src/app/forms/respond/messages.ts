@@ -21,6 +21,7 @@ export const formRespondMessages = defineMessages({
     loadFailedBody: "Check your connection and try again.",
     retry: "Try again",
     madeWith: "Made with Wafflebase",
+    formUpdated: "This form was updated. Please review your answers and submit again.",
     honeypot: "Leave this field empty",
   },
   ko: {
@@ -42,6 +43,7 @@ export const formRespondMessages = defineMessages({
     loadFailedBody: "연결을 확인한 뒤 다시 시도해 주세요.",
     retry: "다시 시도",
     madeWith: "Wafflebase로 만듦",
+    formUpdated: "설문지가 수정되었습니다. 답변을 확인한 뒤 다시 제출해 주세요.",
     honeypot: "이 칸은 비워 두세요",
   },
 });

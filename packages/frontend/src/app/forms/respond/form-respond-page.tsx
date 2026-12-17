@@ -19,11 +19,19 @@ import {
 import { FormRenderer, type FormSubmitResult } from "@/app/forms/renderer/form-renderer";
 import { formRendererMessages } from "@/app/forms/renderer/messages";
 import { formRespondMessages } from "./messages";
+import { carryAnswers } from "./carry-answers";
 import { useRespondentLocale } from "./respondent-locale";
 
 type LoadState =
   | { kind: "loading" }
-  | { kind: "ready"; view: PublicFormView }
+  | {
+      kind: "ready";
+      view: PublicFormView;
+      /** Answers carried over a republish; they win over the stored draft. */
+      carried?: FormAnswers;
+      /** Set after a republish under the respondent. */
+      updated?: boolean;
+    }
   | { kind: "error"; code: PublicFormErrorCode | "network" };
 
 /** What the page shows once the form is loaded, besides the form itself. */
@@ -142,6 +150,8 @@ export default function FormRespondPage() {
   const [blocked, setBlocked] = useState<Blocked>(null);
   const [attempt, setAttempt] = useState(0);
   const honeypotRef = useRef<HTMLInputElement>(null);
+  /** The renderer's answers as typed, including pages off the branch path. */
+  const latestAnswers = useRef<FormAnswers>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -170,7 +180,31 @@ export default function FormRespondPage() {
     setPageTitle(formTitle || formRendererMessages().untitledForm);
   }, [formTitle]);
 
-  const initialAnswers = useMemo(() => (view ? readSaved(view) : undefined), [view]);
+  const carried = state.kind === "ready" ? state.carried : undefined;
+  const initialAnswers = useMemo(
+    () => carried ?? (view ? readSaved(view) : undefined),
+    [carried, view],
+  );
+  useEffect(() => {
+    latestAnswers.current = initialAnswers ?? {};
+  }, [initialAnswers]);
+
+  /**
+   * The author republished while this respondent was filling in the form:
+   * load the new version, keep every answer that still fits, move the draft
+   * to the new version's key, and let the respondent review before
+   * submitting again. Never submits on their behalf.
+   */
+  const reloadUpdated = useCallback(
+    async (previous: PublicFormView, answers: FormAnswers) => {
+      const next = await fetchPublicForm(publicId);
+      const kept = carryAnswers(previous.definition, next.definition, answers);
+      clearSaved(previous);
+      writeSaved(next, kept);
+      setState({ kind: "ready", view: next, carried: kept, updated: true });
+    },
+    [publicId],
+  );
 
   const handleSubmit = useCallback(
     async (answers: FormAnswers): Promise<FormSubmitResult> => {
@@ -190,13 +224,20 @@ export default function FormRespondPage() {
             setBlocked(error.code);
             return { ok: true };
           }
+          if (error.code === "form-updated") {
+            // A failed reload throws, and the renderer offers to submit again.
+            await reloadUpdated(view, { ...latestAnswers.current, ...answers });
+            // The renderer remounts on the new version; this one stays
+            // "submitting" until then instead of flashing a confirmation.
+            return new Promise<FormSubmitResult>(() => {});
+          }
         }
         // Network failure or a 5xx: the renderer keeps the answers and
         // offers to submit again.
         throw error;
       }
     },
-    [publicId, view],
+    [publicId, reloadUpdated, view],
   );
 
   if (state.kind === "loading") {
@@ -288,11 +329,17 @@ export default function FormRespondPage() {
 
   return (
     <FormRenderer
+      // A new version starts a fresh renderer from the carried answers.
+      key={state.view.version}
       definition={definition}
       mode="live"
       workspaceName={workspaceName}
       initialAnswers={initialAnswers}
-      onAnswersChange={(answers) => writeSaved(state.view, answers)}
+      notice={state.updated ? t.formUpdated : undefined}
+      onAnswersChange={(answers) => {
+        latestAnswers.current = answers;
+        writeSaved(state.view, answers);
+      }}
       onSubmit={handleSubmit}
       className="min-h-dvh"
       footer={<Footer />}

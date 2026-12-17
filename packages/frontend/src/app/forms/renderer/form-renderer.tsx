@@ -9,7 +9,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, Info } from "lucide-react";
 import {
   formPages,
   formPath,
@@ -55,6 +55,8 @@ export type FormRendererProps = {
   onAnswersChange?: (answers: FormAnswers) => void;
   /** Extra fields inside the `<form>` (the respondent page's honeypot). */
   extraFields?: ReactNode;
+  /** A status line above the questions, e.g. "This form was updated". */
+  notice?: string;
   /** Shown under the form column, on the theme's background. */
   footer?: ReactNode;
   className?: string;
@@ -96,6 +98,7 @@ export function FormRenderer({
   initialAnswers,
   onAnswersChange,
   extraFields,
+  notice: pageNotice,
   footer,
   className,
 }: FormRendererProps) {
@@ -345,6 +348,15 @@ export function FormRenderer({
         onSubmit={handleSubmit}
       >
         <div ref={pageHeadingRef} tabIndex={-1} className="flex flex-col gap-3 outline-none">
+          {pageNotice && (
+            <p
+              role="status"
+              className="flex items-start gap-2 rounded-lg border border-(--form-accent) bg-(--form-wash) px-4 py-3 text-sm text-(--form-ink)"
+            >
+              <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-(--form-accent)" />
+              <span>{pageNotice}</span>
+            </p>
+          )}
           {showProgress && (
             <div className="px-1">
               <div className="mb-1.5 text-sm text-(--form-sub) tabular-nums">

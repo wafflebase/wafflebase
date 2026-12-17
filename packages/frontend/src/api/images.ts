@@ -82,6 +82,15 @@ export function imageUrl(id: string): string {
 }
 
 /**
+ * A stored root-relative backend path (such as a form's `/images/<id>`
+ * header) as a URL the browser can load; anything else is returned as is.
+ * Stored paths stay relative so a document does not pin the API host.
+ */
+export function resolveBackendPath(path: string): string {
+  return path.startsWith("/") && !path.startsWith("//") ? `${BACKEND_BASE}${path}` : path;
+}
+
+/**
  * The origin the API serves images from, for
  * `setCredentialedImageOrigins`.
  *

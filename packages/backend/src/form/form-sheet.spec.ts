@@ -5,7 +5,8 @@ import {
   createWorksheetCellKey,
   type SpreadsheetDocument,
 } from '@wafflebase/sheets';
-import { parseFormDefinition } from './form-definition';
+import { MAX_VALIDATION_PATTERN } from '@wafflebase/core/forms';
+import { isServedImageUrl, parseFormDefinition } from './form-definition';
 import {
   applySubmissions,
   createResponseTab,
@@ -105,6 +106,77 @@ describe('parseFormDefinition', () => {
     ['an unknown audience', { items: [NAME], settings: { audience: 'world' } }],
   ])('rejects %s', (_label, raw) => {
     expect(() => parseFormDefinition(raw)).toThrow(BadRequestException);
+  });
+
+  it('caps a regex validation pattern, naming the path', () => {
+    const withPattern = (pattern: string) => ({
+      items: [{ ...NAME, validation: { kind: 'regex', pattern } }],
+    });
+    expect(
+      parseFormDefinition(withPattern('x'.repeat(MAX_VALIDATION_PATTERN)))
+        .items[0],
+    ).toMatchObject({ validation: { kind: 'regex' } });
+    expect(() =>
+      parseFormDefinition(withPattern('x'.repeat(MAX_VALIDATION_PATTERN + 1))),
+    ).toThrow('items[0].validation.pattern');
+  });
+
+  describe('theme.headerImage', () => {
+    const ID = '0123abcd-0123-4abc-8def-0123456789ab.png';
+    const options = {
+      workspaceId: 'ws-1',
+      apiBase: 'https://api.example.com',
+    };
+    const parse = (headerImage: unknown, opts = options) =>
+      parseFormDefinition({ items: [NAME], theme: { headerImage } }, opts);
+
+    it.each([
+      `/api/v1/workspaces/ws-1/images/${ID}`,
+      `https://api.example.com/api/v1/workspaces/ws-1/images/${ID}`,
+      `/images/${ID}`,
+      `https://api.example.com/images/${ID}`,
+    ])('accepts an image this deployment serves: %s', (url) => {
+      expect(parse(url).theme.headerImage).toBe(url);
+    });
+
+    it.each([
+      ['another origin', `https://evil.example/images/${ID}`],
+      [
+        'a look-alike origin',
+        `https://api.example.com.evil.example/images/${ID}`,
+      ],
+      ['protocol-relative', `//evil.example/images/${ID}`],
+      ['javascript:', 'javascript:alert(1)'],
+      ['data:', 'data:image/png;base64,AAAA'],
+      ['another workspace', `/api/v1/workspaces/ws-2/images/${ID}`],
+      ['a bad image id', '/images/pixel.gif'],
+      ['a query string', `/images/${ID}?track=1`],
+      ['a traversal', `/api/v1/workspaces/ws-1/images/../../${ID}`],
+      ['a non-string', 5],
+    ])('rejects %s with a 400 naming the path', (_label, url) => {
+      expect(() => parse(url)).toThrow('theme.headerImage');
+    });
+
+    it('treats null and empty as no image', () => {
+      expect(parse(null).theme).not.toHaveProperty('headerImage');
+      expect(parse('').theme).not.toHaveProperty('headerImage');
+    });
+
+    it('drops instead of failing for reads', () => {
+      expect(
+        parseFormDefinition(
+          { items: [NAME], theme: { headerImage: 'javascript:x' } },
+          { ...options, dropBadHeaderImage: true },
+        ).theme,
+      ).toEqual({ preset: 'maple' });
+    });
+
+    it('without an apiBase only accepts root-relative URLs', () => {
+      expect(isServedImageUrl(`https://api.example.com/images/${ID}`, {})).toBe(
+        false,
+      );
+      expect(isServedImageUrl(`/images/${ID}`, {})).toBe(true);
+    });
   });
 
   it('requires a question only when asked (publish)', () => {
@@ -213,7 +285,11 @@ describe('response tab', () => {
       (c) => c !== nameCol && c !== meta.timestampColId,
     );
     applySubmissions(meta, ws, definition([NAME, COLOR]), [
-      { seq: 1, answers: { qname: 'Ann', qcolor: ['r'] }, submittedAt: new Date('2026-12-18T09:30:05Z') },
+      {
+        seq: 1,
+        answers: { qname: 'Ann', qcolor: ['r'] },
+        submittedAt: new Date('2026-12-18T09:30:05Z'),
+      },
     ]);
     expect(meta.columns.qname).not.toBe(nameCol);
     expect(grid(ws)).toEqual([

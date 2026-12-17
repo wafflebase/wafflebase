@@ -190,6 +190,15 @@ describe('validateFormAnswers', () => {
     });
   });
 
+  it('skips author patterns when asked (server-side ReDoS guard)', () => {
+    const def = {
+      ...createFormDefinition(),
+      items: [question('q', { validation: { kind: 'regex', pattern: '^(a+)+$' } })],
+    };
+    expect(validateFormAnswers(def, { q: 'b' }).ok).toBe(false);
+    expect(validateFormAnswers(def, { q: 'b' }, { patterns: false }).ok).toBe(true);
+  });
+
   it('ignores a broken author pattern', () => {
     const def = {
       ...createFormDefinition(),

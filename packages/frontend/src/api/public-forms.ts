@@ -19,6 +19,8 @@ const BACKEND_BASE = import.meta.env.VITE_BACKEND_API_URL ?? "";
  * - `not-found`: unknown or unpublished public id (404).
  * - `closed`: the form stopped accepting responses (409).
  * - `already-responded`: one response per member, and this member has one (409).
+ * - `form-updated`: the author republished since the respondent loaded the
+ *   form (409); `version` is the current one. Reload the view and resubmit.
  * - `invalid`: the answers failed server validation (422); see `errors`.
  * - `failed`: anything else (5xx, rate limit, a proxy). Worth a retry.
  */
@@ -28,6 +30,7 @@ export type PublicFormErrorCode =
   | "not-found"
   | "closed"
   | "already-responded"
+  | "form-updated"
   | "invalid"
   | "failed";
 
@@ -35,16 +38,23 @@ export class PublicFormError extends HttpError {
   readonly code: PublicFormErrorCode;
   /** Per-question errors, for `invalid`. */
   readonly errors: Record<string, FormAnswerError>;
+  /** For `form-updated`: the publication version now live, when sent. */
+  readonly version?: number;
 
   constructor(
     code: PublicFormErrorCode,
     status: number,
-    options: { errors?: Record<string, FormAnswerError>; retryAfterMs?: number } = {},
+    options: {
+      errors?: Record<string, FormAnswerError>;
+      retryAfterMs?: number;
+      version?: number;
+    } = {},
   ) {
     super(`Public form request failed: ${code}`, status, options.retryAfterMs);
     this.name = "PublicFormError";
     this.code = code;
     this.errors = options.errors ?? {};
+    this.version = options.version;
   }
 }
 
@@ -68,7 +78,9 @@ async function readJson(response: Response): Promise<Record<string, unknown>> {
 /** Reads a 409 body's reason: an explicit `code`, else the message's words. */
 function conflictCode(body: Record<string, unknown>): PublicFormErrorCode {
   const code = typeof body.code === "string" ? body.code : "";
-  if (code === "already-responded" || code === "closed") return code;
+  if (code === "already-responded" || code === "closed" || code === "form-updated") {
+    return code;
+  }
   const message = typeof body.message === "string" ? body.message : "";
   return /already/i.test(message) ? "already-responded" : "closed";
 }
@@ -89,7 +101,12 @@ async function toError(response: Response): Promise<PublicFormError> {
   if (status === 401) return new PublicFormError("sign-in-required", status);
   if (status === 403) return new PublicFormError("forbidden", status);
   if (status === 404) return new PublicFormError("not-found", status);
-  if (status === 409) return new PublicFormError(conflictCode(await readJson(response)), status);
+  if (status === 409) {
+    const body = await readJson(response);
+    return new PublicFormError(conflictCode(body), status, {
+      version: typeof body.version === "number" ? body.version : undefined,
+    });
+  }
   if (status === 422) {
     return new PublicFormError("invalid", status, {
       errors: answerErrors(await readJson(response)),
@@ -124,12 +141,14 @@ export async function fetchPublicForm(publicId: string): Promise<PublicFormView>
 }
 
 /**
- * Submits a response. Throws {@link PublicFormError}: `invalid` with per-
- * question `errors` on 422, `closed` or `already-responded` on 409.
+ * Submits a response. `version` is required: it is the publication the
+ * respondent saw, and the server refuses answers to a version that is no
+ * longer live. Throws {@link PublicFormError}: `invalid` with per-question
+ * `errors` on 422; `closed`, `already-responded` or `form-updated` on 409.
  */
 export async function submitPublicForm(
   publicId: string,
-  body: FormSubmitRequest,
+  body: FormSubmitRequest & { version: number },
 ): Promise<FormSubmitResponse> {
   const response = await send(formUrl(publicId, "/responses"), {
     method: "POST",

@@ -18,7 +18,8 @@ import { DocumentService } from '../document/document.service';
 import { YorkieService } from '../yorkie/yorkie.service';
 import { yorkieDocKeyPrefix } from '../yorkie/yorkie-doc-key';
 import { unwrapJson } from '../yorkie/yorkie-json';
-import { parseFormDefinition } from './form-definition';
+import { parseFormDefinition, type ParseOptions } from './form-definition';
+import { publicApiUrl } from '../oauth/oauth-config';
 import {
   createResponseTab,
   formTabMeta,
@@ -114,7 +115,7 @@ export class FormService {
   /** The definition as collaborators see it now, rebuilt and checked. */
   private async readDraft(
     formId: string,
-    options?: { requireQuestion?: boolean },
+    options?: ParseOptions,
   ): Promise<FormDefinition> {
     const raw = await this.yorkieService.withDocument(
       formId,
@@ -124,13 +125,21 @@ export class FormService {
     return parseFormDefinition(raw, options);
   }
 
+  /** Where this workspace's header images may come from. */
+  private imageSource(workspaceId: string): ParseOptions {
+    return { workspaceId, apiBase: publicApiUrl() };
+  }
+
   /** `GET .../definition`: the draft, through the publish-time sanitizer. */
   async getDefinition(
     workspaceId: string,
     documentId: string,
   ): Promise<FormDefinition> {
     await this.assertForm(documentId, workspaceId);
-    return this.readDraft(documentId);
+    return this.readDraft(documentId, {
+      ...this.imageSource(workspaceId),
+      dropBadHeaderImage: true,
+    });
   }
 
   /**
@@ -144,7 +153,7 @@ export class FormService {
     documentId: string,
     raw: unknown,
   ): Promise<FormDefinition> {
-    const definition = parseFormDefinition(raw);
+    const definition = parseFormDefinition(raw, this.imageSource(workspaceId));
     await this.assertForm(documentId, workspaceId);
     await this.yorkieService.withDocument(
       documentId,
@@ -169,6 +178,7 @@ export class FormService {
   async publish(workspaceId: string, documentId: string): Promise<FormStatus> {
     await this.assertForm(documentId, workspaceId);
     const definition = await this.readDraft(documentId, {
+      ...this.imageSource(workspaceId),
       requireQuestion: true,
     });
     const snapshot = definition as unknown as Prisma.InputJsonValue;
@@ -303,7 +313,9 @@ export class FormService {
    */
   private async linkQuestions(formId: string): Promise<FormQuestion[]> {
     try {
-      return formQuestions(await this.readDraft(formId));
+      return formQuestions(
+        await this.readDraft(formId, { dropBadHeaderImage: true }),
+      );
     } catch (err) {
       if (!(err instanceof BadRequestException)) throw err;
       const publication = await this.prisma.formPublication.findUnique({

@@ -693,6 +693,13 @@ publications, the response link and the submission inbox live in Postgres
   which rebuilds the definition from known fields and answers `400` naming
   the first bad path. `PUT` replaces the root in one `doc.update`. A form may
   have no questions until publish, which requires one.
+  - A regex validation `pattern` is capped at `MAX_VALIDATION_PATTERN` (200)
+    characters. The server never runs author patterns; the browser does.
+  - `theme.headerImage` must be an image this deployment serves:
+    `/api/v1/workspaces/<this workspace>/images/<id>` or `/images/<id>`,
+    root-relative or under `PUBLIC_API_URL`. The respondent page renders it
+    as `<img src>`, so any other URL (another origin, `javascript:`,
+    `data:`) is a `400`. `GET` drops a bad one instead of failing.
 - **Publish** snapshots the draft into `FormPublication`. The first publish
   mints `publicId`; later ones bump `version` and keep it.
   `FormStatus.respondUrl` is `<FRONTEND_URL origin>/r/<publicId>`. When a
@@ -705,9 +712,11 @@ publications, the response link and the submission inbox live in Postgres
 - **Submit** checks, in order: size (64 KB, `413`), audience, rate limit
   (per form: 10/min per member, 60/min per IP for anonymous respondents,
   since one IP is often a whole office behind NAT; `429`), honeypot
-  `website` (fake `202`,
-  nothing stored), closed (`409 { code: 'closed' }`), answers against the
-  published version (`422 { errors }`), and one response per member
+  `website` (fake `202`, nothing stored), closed (`409 { code: 'closed' }`),
+  a stale `version` (`409 { code: 'form-updated', version }`; the page
+  reloads the definition and keeps answers keyed by question id), answers
+  against the published version (`422 { errors }`), and one response per
+  member
   (`409 { code: 'already-responded' }`). `seq` is allocated under the
   publication row lock.
 - **Materializer** (`FormMaterializerService`, every 3 s) drains the inbox.
@@ -718,6 +727,13 @@ publications, the response link and the submission inbox live in Postgres
   - It advances the tab's `lastAppliedSeq`, so a replay after a crash never
     duplicates a row.
   - It deletes submissions applied more than 30 days ago.
+  - Each form gets its own batch quota (500 rows). A form whose tab is gone
+    keeps its rows pending without starving the sheet's other forms. A sheet
+    where nothing could apply is retried after a minute; the scan excludes
+    it in the query itself.
+  - A link whose form or sheet is in the trash is skipped. Its pending rows
+    stay pending and apply on restore, because the 30-day sweep deletes only
+    applied rows. A permanent delete cascades them away.
 
 ### 6. Module Structure
 

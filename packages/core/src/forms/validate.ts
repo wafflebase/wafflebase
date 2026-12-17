@@ -12,6 +12,20 @@ export const MAX_SHORT_ANSWER = 1_000;
 /** Longest accepted paragraph answer, in characters. */
 export const MAX_PARAGRAPH_ANSWER = 10_000;
 
+/** Longest author-supplied validation pattern, in characters. */
+export const MAX_VALIDATION_PATTERN = 200;
+
+/**
+ * Options for the answer checks.
+ *
+ * `patterns: false` skips author-supplied regex rules. The server passes it:
+ * a pattern is the author's code running on respondent text, and a
+ * catastrophic-backtracking pattern would block the event loop for every
+ * request (ReDoS). The respondent's browser still enforces the pattern, and
+ * bypassing it only degrades that respondent's own answer.
+ */
+export type FormCheckOptions = { patterns?: boolean };
+
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -22,7 +36,11 @@ function isBlank(value: FormAnswerValue | undefined): boolean {
   return value.trim() === '';
 }
 
-function checkText(question: FormQuestion, text: string): FormAnswerError | null {
+function checkText(
+  question: FormQuestion,
+  text: string,
+  options: FormCheckOptions,
+): FormAnswerError | null {
   const max = question.type === 'paragraph' ? MAX_PARAGRAPH_ANSWER : MAX_SHORT_ANSWER;
   if (text.length > max) return 'too-long';
   const rule = question.validation;
@@ -51,6 +69,8 @@ function checkText(question: FormQuestion, text: string): FormAnswerError | null
         return 'url';
       }
     case 'regex':
+      if (options.patterns === false) return null;
+      if (rule.pattern.length > MAX_VALIDATION_PATTERN) return null;
       try {
         return new RegExp(rule.pattern).test(text) ? null : 'pattern';
       } catch {
@@ -64,6 +84,7 @@ function checkText(question: FormQuestion, text: string): FormAnswerError | null
 export function checkFormAnswer(
   question: FormQuestion,
   value: FormAnswerValue,
+  options: FormCheckOptions = {},
 ): FormAnswerError | null {
   if (OPTION_QUESTION_TYPES.has(question.type)) {
     const ids = new Set((question.options ?? []).map((o) => o.id));
@@ -92,7 +113,7 @@ export function checkFormAnswer(
     case 'time':
       return TIME.test(value) ? null : 'invalid-value';
     default:
-      return checkText(question, value);
+      return checkText(question, value, options);
   }
 }
 
@@ -109,6 +130,7 @@ export type FormValidationResult =
 export function validateFormAnswers(
   definition: FormDefinition,
   answers: FormAnswers,
+  options: FormCheckOptions = {},
 ): FormValidationResult {
   const pages = formPages(definition);
   const path = formPath(definition, answers);
@@ -123,7 +145,7 @@ export function validateFormAnswers(
         if (question.required) errors[question.id] = 'required';
         continue;
       }
-      const error = checkFormAnswer(question, value as FormAnswerValue);
+      const error = checkFormAnswer(question, value as FormAnswerValue, options);
       if (error) errors[question.id] = error;
       else normalized[question.id] = value as FormAnswerValue;
     }

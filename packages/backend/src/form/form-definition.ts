@@ -13,7 +13,11 @@ import type {
   FormValidation,
   SectionTarget,
 } from '@wafflebase/core/forms';
-import { OPTION_QUESTION_TYPES } from '@wafflebase/core/forms';
+import {
+  MAX_VALIDATION_PATTERN,
+  OPTION_QUESTION_TYPES,
+} from '@wafflebase/core/forms';
+import { VALID_IMAGE_ID_PATTERN } from '../image/image.constants';
 
 /**
  * Publish-time validation of a form definition read from the `form-<id>`
@@ -163,8 +167,15 @@ function validation(value: unknown, path: string): FormValidation | undefined {
       return { kind: 'email' };
     case 'url':
       return { kind: 'url' };
-    case 'regex':
-      return { kind: 'regex', pattern: text(value.pattern, `${path}.pattern`) };
+    case 'regex': {
+      const pattern = text(value.pattern, `${path}.pattern`);
+      // The respondent page runs this pattern on every keystroke; a long one
+      // is the easy half of a ReDoS. The server never runs it at all.
+      if (pattern.length > MAX_VALIDATION_PATTERN) {
+        fail(`${path}.pattern`, `is longer than ${MAX_VALIDATION_PATTERN}`);
+      }
+      return { kind: 'regex', pattern };
+    }
     default:
       fail(`${path}.kind`, 'is not a known validation');
   }
@@ -237,18 +248,68 @@ function section(value: Obj, path: string, itemId: string): FormSection {
   return out;
 }
 
-function theme(value: unknown): FormTheme {
+/** Where a header image may come from; see {@link isServedImageUrl}. */
+export type ImageSource = {
+  /** The form's workspace: a workspace image must be one of its own. */
+  workspaceId?: string;
+  /** This backend's public base URL (`publicApiUrl()`), for absolute URLs. */
+  apiBase?: string;
+};
+
+const WORKSPACE_IMAGE_PATH =
+  /^\/api\/v1\/workspaces\/([^/?#]+)\/images\/([^/?#]+)$/;
+const SHARED_IMAGE_PATH = /^\/images\/([^/?#]+)$/;
+
+/**
+ * Whether `url` is an image this deployment serves: what the image upload
+ * routes return — `/api/v1/workspaces/<wid>/images/<id>` (workspace-scoped)
+ * or `/images/<id>` (public) — root-relative, or prefixed with this backend's
+ * own base URL the way the frontend's `resolveImageUrl` stores it. Anything
+ * else (another origin, a tracking pixel, `javascript:` or `data:`) is
+ * refused: the public respondent page renders it as `<img src>`.
+ */
+export function isServedImageUrl(url: string, source: ImageSource): boolean {
+  let path: string;
+  if (url.startsWith('/') && !url.startsWith('//')) {
+    path = url;
+  } else if (source.apiBase && url.startsWith(`${source.apiBase}/`)) {
+    path = url.slice(source.apiBase.length);
+  } else {
+    return false;
+  }
+  const shared = SHARED_IMAGE_PATH.exec(path);
+  if (shared) return VALID_IMAGE_ID_PATTERN.test(shared[1]);
+  const scoped = WORKSPACE_IMAGE_PATH.exec(path);
+  if (!scoped || !VALID_IMAGE_ID_PATTERN.test(scoped[2])) return false;
+  return source.workspaceId === undefined || scoped[1] === source.workspaceId;
+}
+
+function theme(value: unknown, options: ParseOptions): FormTheme {
   const raw = isObj(value) ? value : {};
   const out: FormTheme = {
     preset: PRESETS.has(raw.preset as FormThemePresetId)
       ? (raw.preset as FormThemePresetId)
       : 'maple',
   };
-  // Theme fields degrade to the preset rather than failing a publish: the
-  // respondent page validates the accent against its own swatch list anyway.
-  if (typeof raw.headerImage === 'string' && raw.headerImage.length <= 2048) {
-    out.headerImage = raw.headerImage;
+  // An empty or null header image means "none" (the builder clears it so).
+  if (
+    raw.headerImage !== undefined &&
+    raw.headerImage !== null &&
+    raw.headerImage !== ''
+  ) {
+    const url = raw.headerImage;
+    if (
+      typeof url === 'string' &&
+      url.length <= 2048 &&
+      isServedImageUrl(url, options)
+    ) {
+      out.headerImage = url;
+    } else if (!options.dropBadHeaderImage) {
+      fail('theme.headerImage', 'must be an image uploaded to this workspace');
+    }
   }
+  // The other theme fields degrade to the preset rather than failing: the
+  // respondent page validates the accent against its own swatch list anyway.
   if (typeof raw.accent === 'string' && raw.accent.length <= 64) {
     out.accent = raw.accent;
   }
@@ -286,15 +347,25 @@ function settings(value: unknown): FormSettings {
   };
 }
 
+export type ParseOptions = ImageSource & {
+  /** Publish only: a form nobody can answer is not worth a public link. */
+  requireQuestion?: boolean;
+  /**
+   * Drop a header image that fails {@link isServedImageUrl} instead of
+   * failing: for reads, so one bad field does not hide the whole draft.
+   */
+  dropBadHeaderImage?: boolean;
+};
+
 /**
  * Rebuilds `raw` as a `FormDefinition`, or throws a 400 naming the first
- * offending path. `requireQuestion` is set for publish only: a form nobody
- * can answer is not worth a public link, but a draft may be empty.
+ * offending path. See {@link ParseOptions}.
  */
 export function parseFormDefinition(
   raw: unknown,
-  { requireQuestion = false }: { requireQuestion?: boolean } = {},
+  options: ParseOptions = {},
 ): FormDefinition {
+  const { requireQuestion = false } = options;
   if (!isObj(raw)) fail('root', 'must be an object');
   const ids = new Set<string>();
   const items = array(raw.items, 'items', MAX_FORM_ITEMS).map(
@@ -316,7 +387,7 @@ export function parseFormDefinition(
     title: text(raw.title, 'title'),
     description: text(raw.description, 'description'),
     items,
-    theme: theme(raw.theme),
+    theme: theme(raw.theme, options),
     settings: settings(raw.settings),
   };
   if (JSON.stringify(definition).length > MAX_DEFINITION_BYTES) {

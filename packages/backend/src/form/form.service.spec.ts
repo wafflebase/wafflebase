@@ -267,6 +267,35 @@ describe('FormService', () => {
       );
     });
 
+    it('PUT and publish refuse a header image from outside the workspace', async () => {
+      const ID = '0123abcd-0123-4abc-8def-0123456789ab.png';
+      const foreign = {
+        items: [NAME],
+        theme: {
+          preset: 'maple',
+          headerImage: `/api/v1/workspaces/ws-2/images/${ID}`,
+        },
+      };
+      await expect(service.putDefinition(WS, FORM, foreign)).rejects.toThrow(
+        'theme.headerImage',
+      );
+      roots[FORM] = foreign;
+      await expect(service.publish(WS, FORM)).rejects.toThrow(
+        'theme.headerImage',
+      );
+      // A read drops it rather than hiding the draft.
+      await expect(service.getDefinition(WS, FORM)).resolves.toMatchObject({
+        theme: { preset: 'maple' },
+      });
+      const own = `/api/v1/workspaces/${WS}/images/${ID}`;
+      await expect(
+        service.putDefinition(WS, FORM, {
+          ...foreign,
+          theme: { preset: 'maple', headerImage: own },
+        }),
+      ).resolves.toMatchObject({ theme: { headerImage: own } });
+    });
+
     it('PUT accepts a form with no questions but publish refuses it', async () => {
       await service.putDefinition(WS, FORM, { items: [] });
       await expect(service.publish(WS, FORM)).rejects.toBeInstanceOf(

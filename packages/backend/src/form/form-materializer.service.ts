@@ -7,6 +7,7 @@ import {
 import type { FormAnswers, FormDefinition } from '@wafflebase/core/forms';
 import type { SpreadsheetDocument } from '@wafflebase/sheets';
 import { PrismaService } from '../database/prisma.service';
+import { LIVE_DOCUMENT } from '../document/live-document';
 import { YorkieService } from '../yorkie/yorkie.service';
 import { applySubmissions, formTabMeta } from './form-sheet';
 
@@ -14,7 +15,7 @@ import { applySubmissions, formTabMeta } from './form-sheet';
 export const MATERIALIZE_INTERVAL_MS = 3_000;
 /** Sheets materialized per tick, one Yorkie write each. */
 const SHEETS_PER_TICK = 20;
-/** Submissions written per sheet per tick; the rest wait for the next. */
+/** Submissions written per form per tick; the rest wait for the next. */
 export const SUBMISSIONS_PER_BATCH = 500;
 /** A sheet whose link resolves to no tab is retried after this long. */
 export const BROKEN_LINK_RETRY_MS = 60_000;
@@ -29,6 +30,14 @@ const PURGE_INTERVAL_MS = 60 * 60 * 1000;
 const SHEET_LOCK_CLASS = 0x66726d31;
 /** A sheet write holds its lock and transaction through the Yorkie sync. */
 const SHEET_TX_TIMEOUT_MS = 120_000;
+
+type PendingRow = {
+  id: string;
+  formId: string;
+  seq: number;
+  answers: unknown;
+  submittedAt: Date;
+};
 
 /** What one sheet's run did, for tests and logs. */
 export type SheetRunResult =
@@ -144,22 +153,36 @@ export class FormMaterializerService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Linked sheets with at least one pending submission, minus backed-off ones. */
-  private async sheetsWithPending(now: Date): Promise<string[]> {
+  /**
+   * Live linked sheets with at least one pending submission from a live form,
+   * minus backed-off ones. The backoff is excluded in the query, not after
+   * `take`, so backed-off sheets never use up the tick's quota.
+   *
+   * A trashed form or sheet is skipped: its pending rows stay pending (the
+   * 30-day sweep deletes only applied rows) and apply if it is restored; a
+   * permanent delete cascades them away.
+   */
+  async sheetsWithPending(now: Date): Promise<string[]> {
+    const backedOff: string[] = [];
+    for (const [sheetId, at] of this.retryAt) {
+      if (at > now.getTime()) backedOff.push(sheetId);
+      else this.retryAt.delete(sheetId);
+    }
     const links = await this.prisma.formLink.findMany({
       where: {
+        ...(backedOff.length > 0 && { sheetId: { notIn: backedOff } }),
+        sheet: LIVE_DOCUMENT,
         form: {
+          ...LIVE_DOCUMENT,
           formPublication: { submissions: { some: { appliedAt: null } } },
         },
       },
       select: { sheetId: true },
       distinct: ['sheetId'],
-      take: SHEETS_PER_TICK * 2,
+      orderBy: { sheetId: 'asc' },
+      take: SHEETS_PER_TICK,
     });
-    return links
-      .map((l) => l.sheetId)
-      .filter((id) => (this.retryAt.get(id) ?? 0) <= now.getTime())
-      .slice(0, SHEETS_PER_TICK);
+    return links.map((l) => l.sheetId);
   }
 
   /**
@@ -173,29 +196,36 @@ export class FormMaterializerService implements OnModuleInit, OnModuleDestroy {
           SELECT pg_try_advisory_xact_lock(${SHEET_LOCK_CLASS}::int, hashtext(${sheetId})) AS locked`;
         if (!lock?.locked) return { kind: 'locked' } as const;
 
-        const links = await tx.formLink.findMany({ where: { sheetId } });
+        const links = await tx.formLink.findMany({
+          where: { sheetId, sheet: LIVE_DOCUMENT, form: LIVE_DOCUMENT },
+        });
         if (links.length === 0) return { kind: 'idle' } as const;
         const formIds = links.map((l) => l.formId);
-        const [publications, pending] = await Promise.all([
-          tx.formPublication.findMany({
-            where: { formId: { in: formIds } },
-            select: { formId: true, definition: true },
-          }),
-          // Ordered by form then seq, so each form's slice is its oldest
-          // pending prefix and `lastAppliedSeq` only moves forward.
-          tx.formSubmission.findMany({
-            where: { formId: { in: formIds }, appliedAt: null },
-            orderBy: [{ formId: 'asc' }, { seq: 'asc' }],
-            take: SUBMISSIONS_PER_BATCH,
-            select: {
-              id: true,
-              formId: true,
-              seq: true,
-              answers: true,
-              submittedAt: true,
-            },
-          }),
-        ]);
+        const publications = await tx.formPublication.findMany({
+          where: { formId: { in: formIds } },
+          select: { formId: true, definition: true },
+        });
+        // Each form gets its own quota of its oldest pending rows, in seq
+        // order (so `lastAppliedSeq` only moves forward). A shared quota
+        // would let one form whose tab is gone fill every batch with rows
+        // that never leave the inbox, starving the sheet's other forms.
+        const pending: PendingRow[] = [];
+        for (const formId of formIds) {
+          pending.push(
+            ...(await tx.formSubmission.findMany({
+              where: { formId, appliedAt: null },
+              orderBy: { seq: 'asc' },
+              take: SUBMISSIONS_PER_BATCH,
+              select: {
+                id: true,
+                formId: true,
+                seq: true,
+                answers: true,
+                submittedAt: true,
+              },
+            })),
+          );
+        }
         if (pending.length === 0) return { kind: 'idle' } as const;
 
         const definitions = new Map(
@@ -204,7 +234,7 @@ export class FormMaterializerService implements OnModuleInit, OnModuleDestroy {
             p.definition as unknown as FormDefinition,
           ]),
         );
-        const byForm = new Map<string, typeof pending>();
+        const byForm = new Map<string, PendingRow[]>();
         for (const row of pending) {
           const list = byForm.get(row.formId) ?? [];
           list.push(row);
@@ -237,7 +267,7 @@ export class FormMaterializerService implements OnModuleInit, OnModuleDestroy {
                   definitions.get(link.formId)!,
                   byForm.get(link.formId)!.map((s) => ({
                     seq: s.seq,
-                    answers: s.answers as unknown as FormAnswers,
+                    answers: s.answers as FormAnswers,
                     submittedAt: s.submittedAt,
                   })),
                 );
