@@ -155,7 +155,7 @@ describe("shareLinkUrl", () => {
     });
 
     it("resolves a relative backend URL against this origin", () => {
-      expect(shareLinkUrl("abc", "/app", "/api")).toBe(
+      expect(shareLinkUrl("abc", "", "/api")).toBe(
         `${window.location.origin}/api/s/abc`,
       );
     });
@@ -166,10 +166,19 @@ describe("shareLinkUrl", () => {
       );
     });
 
+    // The backend redirects to `FRONTEND_URL/shared/:token`, and
+    // `FRONTEND_URL` is an origin: on a sub-path deployment that is a 404.
+    it("keeps the SPA link under a router basename", () => {
+      expect(shareLinkUrl("abc", "/app/", "https://api.example.com")).toBe(
+        `${window.location.origin}/app/shared/abc`,
+      );
+    });
+
     // Every production call site omits the optional arguments, so the
     // default is the path that actually ships.
     it("defaults to VITE_BACKEND_API_URL", () => {
       vi.stubEnv("VITE_BACKEND_API_URL", "https://api.example.com");
+      vi.stubEnv("VITE_FRONTEND_BASENAME", "");
       expect(shareLinkUrl("abc")).toBe("https://api.example.com/s/abc");
     });
   });

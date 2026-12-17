@@ -165,6 +165,20 @@ describe('ShareLinkPreviewController', () => {
         `content="http://api.selfhosted.test/s/${TOKEN}"`,
       );
     });
+
+    it("takes the scheme from a TLS proxy's X-Forwarded-Proto", async () => {
+      delete process.env.PUBLIC_API_URL;
+      delete process.env.WAFFLEBASE_API_ORIGIN;
+      delete process.env.GITHUB_CALLBACK_URL;
+      shareLinkService.findByToken.mockRejectedValue(new NotFoundException());
+      const res = await get(`/s/${TOKEN}`, CRAWLER)
+        .set('Host', 'api.selfhosted.test')
+        .set('X-Forwarded-Proto', 'https, http')
+        .expect(200);
+      expect(res.text).toContain(
+        `content="https://api.selfhosted.test/s/${TOKEN}"`,
+      );
+    });
   });
 
   describe('GET /s/:token/image', () => {

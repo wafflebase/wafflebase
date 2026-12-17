@@ -15,7 +15,9 @@ import { seg } from "./url";
  * A relative backend URL (`/api`, a same-origin proxy) resolves against this
  * page. An empty one means the API is served at the root of this origin
  * behind a proxy that forwards only its own prefixes, so whether `/s/` reaches
- * the backend is unknowable from here: keep the SPA link.
+ * the backend is unknowable from here: keep the SPA link. So does a router
+ * basename: the backend redirects to `FRONTEND_URL/shared/:token`, and
+ * `FRONTEND_URL` is an origin, so a sub-path deployment would land on a 404.
  */
 export function shareLinkUrl(
   token: string,
@@ -23,14 +25,15 @@ export function shareLinkUrl(
   backendUrl: string = import.meta.env.VITE_BACKEND_API_URL ?? "",
 ): string {
   const encoded = encodeURIComponent(token);
+  const prefix = basename.replace(/\/$/, "");
   const backend = backendUrl.trim();
-  if (backend) {
+  if (backend && !prefix) {
     const base = new URL(backend, window.location.origin).href;
     return `${base.replace(/\/+$/, "")}/s/${encoded}`;
   }
   // The router is mounted under the basename (`App.tsx`), so a link without
   // it 404s on a sub-path deployment — and a printed QR cannot be re-copied.
-  return `${window.location.origin}${basename.replace(/\/$/, "")}/shared/${encoded}`;
+  return `${window.location.origin}${prefix}/shared/${encoded}`;
 }
 
 export type ShareLink = {

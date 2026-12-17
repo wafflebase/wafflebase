@@ -135,13 +135,16 @@ image instead of the fallback.
 ### Origins
 
 - **Frontend** (`/shared/` target, fallback image): `frontendUrl()` from
-  `oauth/oauth-config.ts`, i.e. `FRONTEND_URL` including any sub-path, so
-  `<FRONTEND_URL>/og-image.png` resolves under a basename too.
+  `oauth/oauth-config.ts`, i.e. `FRONTEND_URL`. It is documented as the
+  frontend's public origin, so it carries no router basename; a sub-path
+  deployment keeps handing out `/shared/` links (see Frontend below).
   `FRONTEND_URL` is already required (CORS, login redirects).
 - **API** (`og:url`, `og:image`): `publicApiUrl()` when the operator set
   any of its sources (`PUBLIC_API_URL`, `WAFFLEBASE_API_ORIGIN`,
   `GITHUB_CALLBACK_URL`), else the request's own origin
-  (`req.protocol` + `Host`, honouring `BACKEND_TRUST_PROXY`). The request
+  (`Host`, with the scheme from `X-Forwarded-Proto` when it names `http` or
+  `https`, else `req.protocol`: behind a TLS proxy without
+  `BACKEND_TRUST_PROXY`, `req.protocol` is `http`). The request
   fallback covers installs that sign in with Google or Apple only and set
   none of the three, where `publicApiUrl()` would answer `localhost`. A
   forged `Host` can only change the response sent to the forger, and the
@@ -174,7 +177,13 @@ relative base such as `/api` works. When `VITE_BACKEND_API_URL` is empty
 (backend served at the root of the frontend's own origin, behind a proxy
 that only forwards the API's prefixes) it keeps returning
 `<origin><basename>/shared/<token>`: there is no way to know from the
-browser whether that proxy forwards `/s/`.
+browser whether that proxy forwards `/s/`. It also keeps the `/shared/`
+link whenever `VITE_FRONTEND_BASENAME` is set: the backend redirects to
+`FRONTEND_URL/shared/:token`, which on a sub-path deployment is a 404.
+
+The frontend's Sentry scrubber (`lib/redact-url.ts`) treats `s` as a
+capability prefix next to `shared`, as the backend's access-log redaction
+does.
 
 The SPA route `/shared/:token` is unchanged, so every link already handed
 out keeps opening the document. No SPA route for `/s/` is added; the

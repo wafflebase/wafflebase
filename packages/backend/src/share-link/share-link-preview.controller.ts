@@ -64,7 +64,7 @@ export class ShareLinkPreviewController {
       return;
     }
 
-    const apiBase = previewApiBase(`${req.protocol}://${req.get('host')}`);
+    const apiBase = previewApiBase(requestOrigin(req));
     const url = `${apiBase}/s/${encoded}`;
     const fallbackImage = `${frontendUrl()}/og-image.png`;
 
@@ -141,6 +141,20 @@ export class ShareLinkPreviewController {
       throw err;
     }
   }
+}
+
+/**
+ * The origin this request reached, for an install that configures no public
+ * API URL. Behind a TLS-terminating proxy `req.protocol` is `http` unless
+ * `BACKEND_TRUST_PROXY` is set, which would put an unreachable `http://` image
+ * in the card, so the proxy's `X-Forwarded-Proto` wins when it names a scheme.
+ * Spoofing it only changes a `no-store` page served to the spoofer.
+ */
+function requestOrigin(req: Request): string {
+  const forwarded = req.get('x-forwarded-proto')?.split(',')[0].trim();
+  const proto =
+    forwarded === 'https' || forwarded === 'http' ? forwarded : req.protocol;
+  return `${proto}://${req.get('host')}`;
 }
 
 function hasCardImage(doc: LiveLink['document']): boolean {
