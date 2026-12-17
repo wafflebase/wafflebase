@@ -1,3 +1,5 @@
+import type { Locale } from '@wafflebase/core/i18n';
+
 /**
  * Reference type represents reference to cells in the sheet.
  */
@@ -348,6 +350,13 @@ export type PivotTableDefinition = {
     rows: boolean;
     columns: boolean;
   };
+  /**
+   * The language of the generated headers ("Grand Total", "SUM of …") and
+   * of group ordering, stamped from the creator's UI language. Absent on
+   * pivots created before it existed, which read as English. Pinning it
+   * keeps the materialized cells identical whoever recalculates them.
+   */
+  locale?: Locale;
 };
 
 /**

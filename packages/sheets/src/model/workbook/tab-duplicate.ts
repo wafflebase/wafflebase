@@ -1,4 +1,5 @@
 import { generateTabId, getUniqueTabName, normalizeTabName } from './tab-name';
+import { sheetsModelMessages } from '../messages';
 import type {
   SpreadsheetDocument,
   TabMeta,
@@ -45,7 +46,11 @@ export function duplicateTab(
   const source = root.tabs[tabId];
   const preferred =
     normalizeTabName(requestedName ?? '') || `${source.name} (copy)`;
-  const name = getUniqueTabName(root.tabs, preferred, 'Sheet');
+  const name = getUniqueTabName(
+    root.tabs,
+    preferred,
+    sheetsModelMessages().tabs.sheetFallback,
+  );
   const newTabId = generateTabId();
   const type = source.type;
 

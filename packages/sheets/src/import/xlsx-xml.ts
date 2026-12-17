@@ -1,4 +1,5 @@
 // Shared XLSX part helpers used by the workbook importer, the style-table
+import { sheetsImportMessages } from './messages';
 // parser and the drawing reader. XLSX parts are namespaced; we match by local
 // name so the same code works regardless of prefix.
 
@@ -43,7 +44,7 @@ export function readText(node: Node | null | undefined): string {
 export function parseXml(xml: string, path: string): Document {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length > 0) {
-    throw new Error(`Invalid XLSX XML in ${path}.`);
+    throw new Error(sheetsImportMessages().errors.xlsxBadXml(path));
   }
   return doc;
 }

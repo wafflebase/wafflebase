@@ -22,6 +22,7 @@ import {
   type LakehouseReadResult,
 } from '@/types/lakehouse';
 import { TimeTravelSlider } from './time-travel-slider';
+import { spreadsheetMessages } from './messages';
 
 type LakehouseViewProps = {
   tabId: string;
@@ -151,7 +152,7 @@ export function LakehouseView({ tabId, readOnly = false }: LakehouseViewProps) {
         setCanvasError(
           errorMessage(
             initializationError,
-            "Couldn't set up the lakehouse grid",
+            spreadsheetMessages().lakehouse.setupFailed,
           ),
         );
       });
@@ -198,7 +199,10 @@ export function LakehouseView({ tabId, readOnly = false }: LakehouseViewProps) {
           return;
         }
         setHistoryError(
-          errorMessage(historyFetchError, "Couldn't load the commit history"),
+          errorMessage(
+            historyFetchError,
+            spreadsheetMessages().lakehouse.historyFailed,
+          ),
         );
       })
       .finally(() => {
@@ -244,7 +248,10 @@ export function LakehouseView({ tabId, readOnly = false }: LakehouseViewProps) {
             sheetRef.current === currentSheet
           ) {
             setCanvasError(
-              errorMessage(reloadError, "Couldn't clear the lakehouse grid"),
+              errorMessage(
+                reloadError,
+                spreadsheetMessages().lakehouse.clearFailed,
+              ),
             );
           }
         });
@@ -253,7 +260,7 @@ export function LakehouseView({ tabId, readOnly = false }: LakehouseViewProps) {
     if (!sourceId) {
       setReading(false);
       setHistoryReadyKey(undefined);
-      setReadError('No lakehouse source connected to this tab');
+      setReadError(spreadsheetMessages().lakehouse.noSource);
       return () => controller.abort();
     }
 
@@ -309,7 +316,7 @@ export function LakehouseView({ tabId, readOnly = false }: LakehouseViewProps) {
           return;
         }
         setReadError(
-          errorMessage(readFailure, "Couldn't read the lakehouse table"),
+          errorMessage(readFailure, spreadsheetMessages().lakehouse.readFailed),
         );
       })
       .finally(() => {
@@ -371,6 +378,7 @@ export function LakehouseView({ tabId, readOnly = false }: LakehouseViewProps) {
   }
 
   const visibleError = readError ?? historyError ?? canvasError;
+  const t = spreadsheetMessages().lakehouse;
 
   return (
     <div className="flex h-full w-full flex-col">
@@ -383,22 +391,24 @@ export function LakehouseView({ tabId, readOnly = false }: LakehouseViewProps) {
           latestLabel={
             activeAsOfKind === 'snapshot' ||
             history.some(({ ref }) => ref.kind === 'snapshot')
-              ? 'Latest in configured metadata'
-              : 'Latest'
+              ? t.latestInMetadata
+              : t.latest
           }
           onCommit={handleTimeTravelCommit}
         />
         <div className="flex min-w-32 shrink-0 flex-col items-end text-xs text-muted-foreground">
           {reading ? (
-            <span>Loading rows…</span>
+            <span>{t.loadingRows}</span>
           ) : result ? (
             <span>
-              {result.rowCount} row{result.rowCount === 1 ? '' : 's'}
-              {result.truncated ? ' (truncated)' : ''} in {result.executionTime}
-              ms
+              {spreadsheetMessages().query.summary(
+                result.rowCount,
+                !!result.truncated,
+                result.executionTime,
+              )}
             </span>
           ) : (
-            <span>No rows loaded</span>
+            <span>{t.noRows}</span>
           )}
         </div>
       </div>

@@ -8,6 +8,7 @@ import {
   Ref,
 } from '../core/types';
 import { inferInput } from './input';
+import { sheetsModelMessages } from '../messages';
 
 export const CHECKBOX_TRUE = 'TRUE';
 export const CHECKBOX_FALSE = 'FALSE';
@@ -344,28 +345,29 @@ export function describeDateRule(rule: DataValidationRule): string {
   const operands = rule.values ?? [];
   const complete =
     op === 'dateValid' || operands.slice(0, need).every((o) => !!o);
-  if (!complete) return 'must be a valid date';
+  const t = sheetsModelMessages().validation.date;
+  if (!complete) return t.valid;
   const a = operands[0];
   const b = operands[1];
   const lo = a <= b ? a : b;
   const hi = a <= b ? b : a;
   switch (op) {
     case 'dateEquals':
-      return `must be ${a}`;
+      return t.equals(a);
     case 'dateBefore':
-      return `must be before ${a}`;
+      return t.before(a);
     case 'dateOnOrBefore':
-      return `must be on or before ${a}`;
+      return t.onOrBefore(a);
     case 'dateAfter':
-      return `must be after ${a}`;
+      return t.after(a);
     case 'dateOnOrAfter':
-      return `must be on or after ${a}`;
+      return t.onOrAfter(a);
     case 'dateBetween':
-      return `must be between ${lo} and ${hi}`;
+      return t.between(lo, hi);
     case 'dateNotBetween':
-      return `must not be between ${lo} and ${hi}`;
+      return t.notBetween(lo, hi);
     default:
-      return 'must be a valid date';
+      return t.valid;
   }
 }
 
@@ -479,8 +481,9 @@ export function describeNumberRule(rule: DataValidationRule): string {
   // index: `[].slice(0, need).every()` is vacuously true for a missing array.
   let filled = true;
   for (let i = 0; i < need; i++) if (!operands[i]) filled = false;
+  const t = sheetsModelMessages().validation.number;
   if (op !== 'numberValid' && !filled) {
-    return 'must be a number';
+    return t.valid;
   }
   const a = parseNumberOperand(operands[0]);
   const b = parseNumberOperand(operands[1]);
@@ -488,41 +491,42 @@ export function describeNumberRule(rule: DataValidationRule): string {
   const hi = a !== undefined && b !== undefined ? Math.max(a, b) : b;
   switch (op) {
     case 'numberEquals':
-      return `must equal ${a}`;
+      return t.equals(String(a));
     case 'numberNotEquals':
-      return `must not equal ${a}`;
+      return t.notEquals(String(a));
     case 'numberGreater':
-      return `must be greater than ${a}`;
+      return t.greater(String(a));
     case 'numberGreaterEq':
-      return `must be greater than or equal to ${a}`;
+      return t.greaterEq(String(a));
     case 'numberLess':
-      return `must be less than ${a}`;
+      return t.less(String(a));
     case 'numberLessEq':
-      return `must be less than or equal to ${a}`;
+      return t.lessEq(String(a));
     case 'numberBetween':
-      return `must be between ${lo} and ${hi}`;
+      return t.between(String(lo), String(hi));
     case 'numberNotBetween':
-      return `must not be between ${lo} and ${hi}`;
+      return t.notBetween(String(lo), String(hi));
     default:
-      return 'must be a number';
+      return t.valid;
   }
 }
 
 export function describeTextRule(rule: DataValidationRule): string {
   const op = rule.operator ?? 'textContains';
   const operand = (rule.values ?? [])[0];
-  if (op === 'textIsEmail') return 'must be a valid email';
-  if (op === 'textIsUrl') return 'must be a valid URL';
-  if (!operand) return 'is not valid';
+  const t = sheetsModelMessages().validation.text;
+  if (op === 'textIsEmail') return t.email;
+  if (op === 'textIsUrl') return t.url;
+  if (!operand) return t.invalid;
   switch (op) {
     case 'textContains':
-      return `must contain "${operand}"`;
+      return t.contains(operand);
     case 'textNotContains':
-      return `must not contain "${operand}"`;
+      return t.notContains(operand);
     case 'textEquals':
-      return `must be exactly "${operand}"`;
+      return t.equals(operand);
     default:
-      return 'is not valid';
+      return t.invalid;
   }
 }
 

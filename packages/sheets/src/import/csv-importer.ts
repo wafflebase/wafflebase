@@ -7,6 +7,7 @@ import {
 import type { Ref } from '../model/core/types';
 import { cellFromInput } from '../model/worksheet/input';
 import type { ImportedSheet } from './imported-sheet';
+import { sheetsImportMessages } from './messages';
 
 /**
  * `toImportText` renders one source value as the text `inferInput` would have
@@ -360,15 +361,13 @@ export function createTableWriter(options?: {
         // separately rather than blaming columns for a row of long text.
         if (oversizedRowWidth !== undefined) {
           throw new Error(
-            `This file has too many columns to import (${oversizedRowWidth}).`,
+            sheetsImportMessages().errors.tooManyColumns(oversizedRowWidth),
           );
         }
         if (truncated) {
-          throw new Error(
-            'This file has too much data in a single row to import.',
-          );
+          throw new Error(sheetsImportMessages().errors.rowTooLarge);
         }
-        throw new Error('This file does not contain any data.');
+        throw new Error(sheetsImportMessages().errors.noData);
       }
 
       // Grow both axes to the final extent once, then fill. The last buffered
@@ -408,7 +407,9 @@ export function createTableWriter(options?: {
       }
 
       return {
-        name: options?.sheetName?.trim() || 'Imported Sheet',
+        name:
+          options?.sheetName?.trim() ||
+          sheetsImportMessages().names.importedSheet,
         worksheet,
         rowCount,
         cellCount,

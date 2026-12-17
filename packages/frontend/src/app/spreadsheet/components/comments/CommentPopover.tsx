@@ -7,6 +7,7 @@ import {
 import { CommentThreadCard } from "@/components/comments/components/CommentThreadCard";
 import type { CommentAuthor } from "@/types/comments";
 import type { Thread } from "@wafflebase/sheets";
+import { spreadsheetMessages } from "../../messages";
 
 type Props = {
   threads: Thread[];
@@ -85,12 +86,14 @@ export function CommentPopover({
     return () => document.removeEventListener("keydown", handler);
   }, [onClose]);
 
+  const t = spreadsheetMessages().comments;
+
   return (
     <div
       ref={popoverRef}
       className="flex w-80 flex-col gap-3 rounded-lg border bg-background p-4 shadow-lg"
       role="dialog"
-      aria-label="Comments"
+      aria-label={t.label}
     >
       {threads.map((thread, threadIdx) => (
         <div
@@ -113,7 +116,7 @@ export function CommentPopover({
 
       {threads.length === 0 && !isReadOnly && (
         <CommentComposer
-          submitLabel="Comment"
+          submitLabel={t.submit}
           onSubmit={(body) => onAddThread(body)}
           autoFocus
           members={members}
@@ -122,9 +125,7 @@ export function CommentPopover({
 
       {isReadOnly && threads.length === 0 && (
         <p className="text-xs text-muted-foreground">
-          {currentUser === null
-            ? "Sign in to leave a comment."
-            : "You have view-only access to this document."}
+          {currentUser === null ? t.signInToComment : t.viewOnly}
         </p>
       )}
     </div>

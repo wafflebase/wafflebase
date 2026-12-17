@@ -1,3 +1,5 @@
+import { spreadsheetMessages } from "./messages";
+
 /**
  * A sheet title from an imported file's name: the name without its
  * extension, or `fallback` when nothing is left. Kept apart from
@@ -6,7 +8,7 @@
  */
 export function sheetImportBaseName(
   fileName: string,
-  fallback = "Imported Sheet",
+  fallback = spreadsheetMessages().imports.sheet,
 ): string {
   const dot = fileName.lastIndexOf(".");
   const baseName = (dot >= 0 ? fileName.slice(0, dot) : fileName).trim();

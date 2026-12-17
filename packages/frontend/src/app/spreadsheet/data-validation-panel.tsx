@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { dataValidationMessages } from "./data-validation.messages";
 import {
   Select,
   SelectContent,
@@ -37,35 +38,36 @@ type DataValidationPanelProps = {
   getSelectionRange: () => string | null;
 };
 
-const DATE_OPERATORS: { value: DataValidationOperator; label: string }[] = [
-  { value: "dateValid", label: "is a valid date" },
-  { value: "dateEquals", label: "date is" },
-  { value: "dateBefore", label: "date is before" },
-  { value: "dateOnOrBefore", label: "date is on or before" },
-  { value: "dateAfter", label: "date is after" },
-  { value: "dateOnOrAfter", label: "date is on or after" },
-  { value: "dateBetween", label: "date is between" },
-  { value: "dateNotBetween", label: "date is not between" },
+// Operators in menu order; labels come from the message table.
+const DATE_OPERATORS: DataValidationOperator[] = [
+  "dateValid",
+  "dateEquals",
+  "dateBefore",
+  "dateOnOrBefore",
+  "dateAfter",
+  "dateOnOrAfter",
+  "dateBetween",
+  "dateNotBetween",
 ];
 
-const NUMBER_OPERATORS: { value: DataValidationOperator; label: string }[] = [
-  { value: "numberValid", label: "is a valid number" },
-  { value: "numberEquals", label: "is equal to" },
-  { value: "numberNotEquals", label: "is not equal to" },
-  { value: "numberGreater", label: "greater than" },
-  { value: "numberGreaterEq", label: "greater than or equal to" },
-  { value: "numberLess", label: "less than" },
-  { value: "numberLessEq", label: "less than or equal to" },
-  { value: "numberBetween", label: "between" },
-  { value: "numberNotBetween", label: "not between" },
+const NUMBER_OPERATORS: DataValidationOperator[] = [
+  "numberValid",
+  "numberEquals",
+  "numberNotEquals",
+  "numberGreater",
+  "numberGreaterEq",
+  "numberLess",
+  "numberLessEq",
+  "numberBetween",
+  "numberNotBetween",
 ];
 
-const TEXT_OPERATORS: { value: DataValidationOperator; label: string }[] = [
-  { value: "textContains", label: "contains" },
-  { value: "textNotContains", label: "does not contain" },
-  { value: "textEquals", label: "is exactly" },
-  { value: "textIsEmail", label: "is valid email" },
-  { value: "textIsUrl", label: "is valid URL" },
+const TEXT_OPERATORS: DataValidationOperator[] = [
+  "textContains",
+  "textNotContains",
+  "textEquals",
+  "textIsEmail",
+  "textIsUrl",
 ];
 
 // The date / number / text kinds share one editor shape: an operator select +
@@ -74,29 +76,25 @@ const TEXT_OPERATORS: { value: DataValidationOperator; label: string }[] = [
 const COMPARISON_KINDS: Record<
   "date" | "number" | "text",
   {
-    operators: { value: DataValidationOperator; label: string }[];
+    operators: DataValidationOperator[];
     inputType: "date" | "number" | "text";
     defaultOp: DataValidationOperator;
-    label: string;
   }
 > = {
   date: {
     operators: DATE_OPERATORS,
     inputType: "date",
     defaultOp: "dateValid",
-    label: "Date",
   },
   number: {
     operators: NUMBER_OPERATORS,
     inputType: "number",
     defaultOp: "numberValid",
-    label: "Number",
   },
   text: {
     operators: TEXT_OPERATORS,
     inputType: "text",
     defaultOp: "textContains",
-    label: "Text",
   },
 };
 
@@ -116,18 +114,22 @@ function newRule(kind: DataValidationKind, ranges: Range[]): DataValidationRule 
 }
 
 function kindLabel(rule: DataValidationRule): string {
-  if (rule.kind === "checkbox") return "Checkbox";
+  const t = dataValidationMessages();
+  if (rule.kind === "checkbox") return t.kinds.checkbox;
   if (isComparisonKind(rule.kind)) {
     const config = COMPARISON_KINDS[rule.kind];
-    const op = config.operators.find(
-      (o) => o.value === (rule.operator ?? config.defaultOp),
-    );
-    return `${config.label} (${op?.label ?? config.operators[0].label})`;
+    const op = config.operators.includes(rule.operator ?? config.defaultOp)
+      ? (rule.operator ?? config.defaultOp)
+      : config.operators[0];
+    return t.kindWithDetail(t.kinds[rule.kind], t.operators[op]);
   }
   const opts = rule.list ?? [];
-  if (opts.length === 0) return "Dropdown";
+  if (opts.length === 0) return t.kinds.list;
   const shown = opts.slice(0, 3).join(", ");
-  return `Dropdown (${shown}${opts.length > 3 ? ", …" : ""})`;
+  return t.kindWithDetail(
+    t.kinds.list,
+    `${shown}${opts.length > 3 ? ", …" : ""}`,
+  );
 }
 
 /**
@@ -143,6 +145,7 @@ export function DataValidationPanel({
   onClose,
   getSelectionRange,
 }: DataValidationPanelProps) {
+  const t = dataValidationMessages();
   const [rules, setRules] = useState<DataValidationRule[]>([]);
   const [selectedRuleId, setSelectedRuleId] = useState<string | null>(null);
   // A rule started for the selection when the panel opened. It lives in
@@ -267,7 +270,7 @@ export function DataValidationPanel({
     if (!selectedRule) return;
     const parsed = parseA1Ranges(rangeInput);
     if (!parsed) {
-      toast.error("Enter valid A1 ranges like A1:D20 or A1:B10, D1:E10.");
+      toast.error(t.invalidRanges);
       return;
     }
     updateRule(selectedRule.id, { ranges: parsed });
@@ -276,7 +279,7 @@ export function DataValidationPanel({
   const handleUseSelectionRange = () => {
     const selectionRange = getSelectionRange();
     if (!selectionRange) {
-      toast.error("Select a cell range first.");
+      toast.error(t.selectRangeFirst);
       return;
     }
     setRangeInput(selectionRange);
@@ -373,17 +376,17 @@ export function DataValidationPanel({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <IconListCheck size={16} className="text-primary" />
-            <p className="text-sm font-semibold">Data validation</p>
+            <p className="text-sm font-semibold">{t.title}</p>
           </div>
           <p className="pt-1 text-xs text-pretty text-muted-foreground">
-            Checkbox, dropdown, date, number, and text rules for this sheet.
+            {t.hint}
           </p>
         </div>
         <button
           type="button"
           className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
           onClick={onClose}
-          aria-label="Close data validation panel"
+          aria-label={t.close}
         >
           <IconX size={16} />
         </button>
@@ -391,9 +394,7 @@ export function DataValidationPanel({
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 pb-6">
         <div className="flex items-center justify-between">
-          <Label className="text-xs text-muted-foreground">
-            Rules
-          </Label>
+          <Label className="text-xs text-muted-foreground">{t.rules}</Label>
           <Button
             type="button"
             size="sm"
@@ -401,13 +402,13 @@ export function DataValidationPanel({
             onClick={() => addRule("list")}
           >
             <IconPlus size={14} />
-            Add
+            {t.add}
           </Button>
         </div>
 
         {rules.length === 0 ? (
           <div className="rounded-lg border border-dashed bg-muted/20 p-4 text-center text-xs text-muted-foreground">
-            Add a rule and choose a range to validate.
+            {t.empty}
           </div>
         ) : (
           <div className="space-y-2">
@@ -429,7 +430,7 @@ export function DataValidationPanel({
                     <p className="truncate text-sm font-medium">{kindLabel(rule)}</p>
                     {rule.id === draftId && (
                       <span className="shrink-0 rounded bg-muted px-1.5 text-2xs text-muted-foreground">
-                        Unsaved
+                        {t.unsaved}
                       </span>
                     )}
                   </div>
@@ -444,7 +445,7 @@ export function DataValidationPanel({
                     size="icon"
                     className="h-7 w-7 text-muted-foreground hover:text-destructive"
                     onClick={() => handleDeleteRule(rule.id)}
-                    aria-label="Delete rule"
+                    aria-label={t.deleteRule}
                   >
                     <IconX size={14} />
                   </Button>
@@ -459,7 +460,7 @@ export function DataValidationPanel({
             <Separator />
 
             <section className="space-y-2 rounded-lg border p-3">
-              <Label htmlFor="dv-apply-range">Apply to range</Label>
+              <Label htmlFor="dv-apply-range">{t.applyToRange}</Label>
               <div className="flex items-center gap-2">
                 <Input
                   id="dv-apply-range"
@@ -473,7 +474,7 @@ export function DataValidationPanel({
                   size="sm"
                   onClick={handleApplyRange}
                 >
-                  Apply
+                  {t.apply}
                 </Button>
               </div>
               <Button
@@ -483,13 +484,13 @@ export function DataValidationPanel({
                 className="h-8 px-2 text-xs"
                 onClick={handleUseSelectionRange}
               >
-                Use selected range
+                {t.useSelection}
               </Button>
             </section>
 
             <section className="space-y-3 rounded-lg border p-3">
               <div className="space-y-2">
-                <Label htmlFor="dv-criteria">Criteria</Label>
+                <Label htmlFor="dv-criteria">{t.criteria}</Label>
                 <Select
                   value={selectedRule.kind}
                   onValueChange={(v) => handleChangeKind(v as DataValidationKind)}
@@ -498,11 +499,11 @@ export function DataValidationPanel({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="list">Dropdown</SelectItem>
-                    <SelectItem value="checkbox">Checkbox</SelectItem>
-                    <SelectItem value="date">Date</SelectItem>
-                    <SelectItem value="number">Number</SelectItem>
-                    <SelectItem value="text">Text</SelectItem>
+                    <SelectItem value="list">{t.kinds.list}</SelectItem>
+                    <SelectItem value="checkbox">{t.kinds.checkbox}</SelectItem>
+                    <SelectItem value="date">{t.kinds.date}</SelectItem>
+                    <SelectItem value="number">{t.kinds.number}</SelectItem>
+                    <SelectItem value="text">{t.kinds.text}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -510,20 +511,20 @@ export function DataValidationPanel({
               {selectedRule.kind === "list" && (
                 <>
                   <div className="space-y-1.5">
-                    <Label htmlFor="dv-options">Options (one per line)</Label>
+                    <Label htmlFor="dv-options">{t.options}</Label>
                     <Textarea
                       id="dv-options"
                       value={optionsText}
                       onChange={(e) => setOptionsText(e.target.value)}
                       onBlur={handleCommitOptions}
                       rows={5}
-                      placeholder={"Red\nGreen\nBlue"}
+                      placeholder={t.optionsPlaceholder}
                     />
                   </div>
 
                   <div className="flex items-center justify-between">
                     <Label htmlFor="dv-show-arrow" className="font-normal">
-                      Show dropdown arrow
+                      {t.showArrow}
                     </Label>
                     <Switch
                       id="dv-show-arrow"
@@ -535,7 +536,7 @@ export function DataValidationPanel({
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label>If the data is invalid</Label>
+                    <Label>{t.ifInvalid}</Label>
                     <RadioGroup
                       value={selectedRule.onInvalid ?? "warning"}
                       onValueChange={(v) =>
@@ -548,13 +549,13 @@ export function DataValidationPanel({
                       <div className="flex items-center gap-2">
                         <RadioGroupItem value="warning" id="dv-warning" />
                         <Label htmlFor="dv-warning" className="font-normal">
-                          Show a warning
+                          {t.showWarning}
                         </Label>
                       </div>
                       <div className="flex items-center gap-2">
                         <RadioGroupItem value="reject" id="dv-reject" />
                         <Label htmlFor="dv-reject" className="font-normal">
-                          Reject the input
+                          {t.rejectInput}
                         </Label>
                       </div>
                     </RadioGroup>
@@ -570,7 +571,7 @@ export function DataValidationPanel({
                   return (
                     <>
                       <div className="space-y-1.5">
-                        <Label htmlFor="dv-cmp-op">Condition</Label>
+                        <Label htmlFor="dv-cmp-op">{t.condition}</Label>
                         <Select
                           value={op}
                           onValueChange={(v) =>
@@ -584,8 +585,8 @@ export function DataValidationPanel({
                           </SelectTrigger>
                           <SelectContent>
                             {config.operators.map((o) => (
-                              <SelectItem key={o.value} value={o.value}>
-                                {o.label}
+                              <SelectItem key={o} value={o}>
+                                {t.operators[o]}
                               </SelectItem>
                             ))}
                           </SelectContent>
@@ -596,7 +597,7 @@ export function DataValidationPanel({
                         <div className="flex items-center gap-2">
                           <Input
                             type={config.inputType}
-                            aria-label="Value"
+                            aria-label={t.value}
                             value={selectedRule.values?.[0] ?? ""}
                             onChange={(e) => {
                               const next = [...(selectedRule.values ?? [])];
@@ -607,11 +608,11 @@ export function DataValidationPanel({
                           {operandCount === 2 && (
                             <>
                               <span className="text-xs text-muted-foreground">
-                                and
+                                {t.and}
                               </span>
                               <Input
                                 type={config.inputType}
-                                aria-label="End value"
+                                aria-label={t.endValue}
                                 value={selectedRule.values?.[1] ?? ""}
                                 onChange={(e) => {
                                   const next = [...(selectedRule.values ?? [])];
@@ -625,7 +626,7 @@ export function DataValidationPanel({
                       )}
 
                       <div className="space-y-1.5">
-                        <Label>If the data is invalid</Label>
+                        <Label>{t.ifInvalid}</Label>
                         <RadioGroup
                           value={selectedRule.onInvalid ?? "warning"}
                           onValueChange={(v) =>
@@ -641,7 +642,7 @@ export function DataValidationPanel({
                               htmlFor="dv-cmp-warning"
                               className="font-normal"
                             >
-                              Show a warning
+                              {t.showWarning}
                             </Label>
                           </div>
                           <div className="flex items-center gap-2">
@@ -650,7 +651,7 @@ export function DataValidationPanel({
                               htmlFor="dv-cmp-reject"
                               className="font-normal"
                             >
-                              Reject the input
+                              {t.rejectInput}
                             </Label>
                           </div>
                         </RadioGroup>
@@ -661,7 +662,7 @@ export function DataValidationPanel({
 
               {selectedRule.kind === "checkbox" && (
                 <p className="text-xs text-muted-foreground">
-                  Cells become checkboxes storing TRUE / FALSE.
+                  {t.checkboxHint}
                 </p>
               )}
             </section>
@@ -677,16 +678,16 @@ export function DataValidationPanel({
             size="sm"
             onClick={handleCancelDraft}
           >
-            Cancel
+            {t.cancel}
           </Button>
           <Button
             type="button"
             size="sm"
             onClick={handleSaveDraft}
             disabled={draftIncomplete}
-            title={draftIncomplete ? "Add at least one option" : undefined}
+            title={draftIncomplete ? t.needOption : undefined}
           >
-            Done
+            {t.done}
           </Button>
         </div>
       )}

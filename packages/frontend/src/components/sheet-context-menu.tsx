@@ -30,6 +30,7 @@ import {
   IconSnowflake,
   IconSnowflakeOff,
 } from "@tabler/icons-react";
+import { sheetContextMenuMessages } from "@/app/spreadsheet/context-menu.messages";
 
 type MenuType = "cell" | "row" | "column";
 
@@ -299,20 +300,16 @@ export function SheetContextMenu({
     [spreadsheet, menuType],
   );
 
+  const t = sheetContextMenuMessages();
   const structuralDisabled = readOnly || structureLocked;
 
   const cellRows = cellSpan ? cellSpan.bottom - cellSpan.top + 1 : 1;
   const cellCols = cellSpan ? cellSpan.right - cellSpan.left + 1 : 1;
-  const cellRowLabel = cellRows > 1 ? `${cellRows} rows` : "row";
-  const cellColLabel = cellCols > 1 ? `${cellCols} columns` : "column";
 
   const count =
     selectionInfo && menuType === selectionInfo.axis
       ? selectionInfo.to - selectionInfo.from + 1
       : 1;
-
-  const rowLabel = count > 1 ? `${count} rows` : "row";
-  const colLabel = count > 1 ? `${count} columns` : "column";
 
   // "Freeze up to row N" freezes through the last header of the selection.
   // Past `MaxSnappedFreeze` the model refuses the boundary (see `merging.ts`),
@@ -331,13 +328,11 @@ export function SheetContextMenu({
     const min = Math.min(...adjacentHidden);
     const max = Math.max(...adjacentHidden);
     if (menuType === "row") {
-      return min === max
-        ? `Show row ${min}`
-        : `Show rows ${min}\u2013${max}`;
+      return min === max ? t.showRow(min) : t.showRows(min, max);
     }
     return min === max
-      ? `Show column ${toColumnLabel(min)}`
-      : `Show columns ${toColumnLabel(min)}\u2013${toColumnLabel(max)}`;
+      ? t.showColumn(toColumnLabel(min))
+      : t.showColumns(toColumnLabel(min), toColumnLabel(max));
   })();
 
   return (
@@ -353,59 +348,59 @@ export function SheetContextMenu({
         {menuType === "cell" && (
           <>
             <ContextMenuItem disabled={readOnly} onSelect={onCut}>
-              <IconCut size={16} /> Cut
+              <IconCut size={16} /> {t.cut}
             </ContextMenuItem>
             <ContextMenuItem onSelect={onCopy}>
-              <IconCopy size={16} /> Copy
+              <IconCopy size={16} /> {t.copy}
             </ContextMenuItem>
             <ContextMenuItem disabled={readOnly} onSelect={onPaste}>
-              <IconClipboard size={16} /> Paste
+              <IconClipboard size={16} /> {t.paste}
             </ContextMenuItem>
             <ContextMenuItem disabled={readOnly} onSelect={onDeleteCellData}>
-              <IconTrash size={16} /> Delete values
+              <IconTrash size={16} /> {t.deleteValues}
             </ContextMenuItem>
             <ContextMenuSeparator />
             <ContextMenuItem
               disabled={structuralDisabled}
               onSelect={() => handleCellInsertRows("above")}
             >
-              <IconRowInsertTop size={16} /> Insert {cellRowLabel} above
+              <IconRowInsertTop size={16} /> {t.insertRowsAbove(cellRows)}
             </ContextMenuItem>
             <ContextMenuItem
               disabled={structuralDisabled}
               onSelect={() => handleCellInsertRows("below")}
             >
-              <IconRowInsertBottom size={16} /> Insert {cellRowLabel} below
+              <IconRowInsertBottom size={16} /> {t.insertRowsBelow(cellRows)}
             </ContextMenuItem>
             <ContextMenuItem
               disabled={structuralDisabled}
               onSelect={() => handleCellInsertColumns("left")}
             >
-              <IconColumnInsertLeft size={16} /> Insert {cellColLabel} left
+              <IconColumnInsertLeft size={16} /> {t.insertColumnsLeft(cellCols)}
             </ContextMenuItem>
             <ContextMenuItem
               disabled={structuralDisabled}
               onSelect={() => handleCellInsertColumns("right")}
             >
-              <IconColumnInsertRight size={16} /> Insert {cellColLabel} right
+              <IconColumnInsertRight size={16} /> {t.insertColumnsRight(cellCols)}
             </ContextMenuItem>
             <ContextMenuSeparator />
             <ContextMenuItem
               disabled={structuralDisabled}
               onSelect={handleCellDeleteRows}
             >
-              <IconTrash size={16} /> Delete {cellRowLabel}
+              <IconTrash size={16} /> {t.deleteRows(cellRows)}
             </ContextMenuItem>
             <ContextMenuItem
               disabled={structuralDisabled}
               onSelect={handleCellDeleteColumns}
             >
-              <IconTrash size={16} /> Delete {cellColLabel}
+              <IconTrash size={16} /> {t.deleteColumns(cellCols)}
             </ContextMenuItem>
             {(onInsertComment || onSendToChat) && <ContextMenuSeparator />}
             {onInsertComment && (
               <ContextMenuItem disabled={readOnly} onSelect={onInsertComment}>
-                <IconMessage size={16} /> Insert comment
+                <IconMessage size={16} /> {t.insertComment}
                 <span className="ml-auto text-xs text-muted-foreground">
                   {navigator.platform.startsWith("Mac") ? "⌘+⌥+M" : "Ctrl+Alt+M"}
                 </span>
@@ -413,7 +408,7 @@ export function SheetContextMenu({
             )}
             {onSendToChat && (
               <ContextMenuItem onSelect={onSendToChat}>
-                <IconMessages size={16} /> Send to chat
+                <IconMessages size={16} /> {t.sendToChat}
               </ContextMenuItem>
             )}
             {onOpenDataValidation && (
@@ -423,7 +418,7 @@ export function SheetContextMenu({
                   disabled={readOnly}
                   onSelect={onOpenDataValidation}
                 >
-                  <IconListCheck size={16} /> Data validation
+                  <IconListCheck size={16} /> {t.dataValidation}
                 </ContextMenuItem>
               </>
             )}
@@ -431,7 +426,7 @@ export function SheetContextMenu({
               <>
                 <ContextMenuSeparator />
                 <ContextMenuItem disabled={readOnly} onSelect={onInsertPivotTable}>
-                  <IconLayoutRows size={16} /> Insert pivot table
+                  <IconLayoutRows size={16} /> {t.insertPivotTable}
                 </ContextMenuItem>
               </>
             )}
@@ -439,7 +434,7 @@ export function SheetContextMenu({
               <>
                 <ContextMenuSeparator />
                 <ContextMenuItem disabled={readOnly} onSelect={onDeleteImage}>
-                  <IconTrash size={16} /> Delete image
+                  <IconTrash size={16} /> {t.deleteImage}
                 </ContextMenuItem>
               </>
             )}
@@ -448,17 +443,17 @@ export function SheetContextMenu({
         {menuType === "row" && (
           <>
             <ContextMenuItem disabled={structuralDisabled} onSelect={onInsertBefore}>
-              <IconRowInsertTop size={16} /> Insert {rowLabel} above
+              <IconRowInsertTop size={16} /> {t.insertRowsAbove(count)}
             </ContextMenuItem>
             <ContextMenuItem disabled={structuralDisabled} onSelect={onInsertAfter}>
-              <IconRowInsertBottom size={16} /> Insert {rowLabel} below
+              <IconRowInsertBottom size={16} /> {t.insertRowsBelow(count)}
             </ContextMenuItem>
             <ContextMenuItem disabled={structuralDisabled} onSelect={onDeleteRowCol}>
-              <IconTrash size={16} /> Delete {rowLabel}
+              <IconTrash size={16} /> {t.deleteRows(count)}
             </ContextMenuItem>
             <ContextMenuSeparator />
             <ContextMenuItem disabled={readOnly} onSelect={handleHideRowCol}>
-              <IconEyeOff size={16} /> Hide {rowLabel}
+              <IconEyeOff size={16} /> {t.hideRows(count)}
             </ContextMenuItem>
             {adjacentHidden.length > 0 && (
               <ContextMenuItem
@@ -474,7 +469,7 @@ export function SheetContextMenu({
                 disabled={readOnly}
                 onSelect={() => handleFreeze(freezeLine)}
               >
-                <IconSnowflake size={16} /> Freeze up to row {freezeLine}
+                <IconSnowflake size={16} /> {t.freezeUpToRow(freezeLine)}
               </ContextMenuItem>
             )}
             {currentFreeze > 0 && (
@@ -482,7 +477,7 @@ export function SheetContextMenu({
                 disabled={readOnly}
                 onSelect={() => handleFreeze(0)}
               >
-                <IconSnowflakeOff size={16} /> Unfreeze rows
+                <IconSnowflakeOff size={16} /> {t.unfreezeRows}
               </ContextMenuItem>
             )}
           </>
@@ -490,17 +485,17 @@ export function SheetContextMenu({
         {menuType === "column" && (
           <>
             <ContextMenuItem disabled={structuralDisabled} onSelect={onInsertBefore}>
-              <IconColumnInsertLeft size={16} /> Insert {colLabel} left
+              <IconColumnInsertLeft size={16} /> {t.insertColumnsLeft(count)}
             </ContextMenuItem>
             <ContextMenuItem disabled={structuralDisabled} onSelect={onInsertAfter}>
-              <IconColumnInsertRight size={16} /> Insert {colLabel} right
+              <IconColumnInsertRight size={16} /> {t.insertColumnsRight(count)}
             </ContextMenuItem>
             <ContextMenuItem disabled={structuralDisabled} onSelect={onDeleteRowCol}>
-              <IconTrash size={16} /> Delete {colLabel}
+              <IconTrash size={16} /> {t.deleteColumns(count)}
             </ContextMenuItem>
             <ContextMenuSeparator />
             <ContextMenuItem disabled={readOnly} onSelect={handleHideRowCol}>
-              <IconEyeOff size={16} /> Hide {colLabel}
+              <IconEyeOff size={16} /> {t.hideColumns(count)}
             </ContextMenuItem>
             {adjacentHidden.length > 0 && (
               <ContextMenuItem
@@ -516,7 +511,8 @@ export function SheetContextMenu({
                 disabled={readOnly}
                 onSelect={() => handleFreeze(freezeLine)}
               >
-                <IconSnowflake size={16} /> Freeze up to column {toColumnLabel(freezeLine)}
+                <IconSnowflake size={16} />{" "}
+                {t.freezeUpToColumn(toColumnLabel(freezeLine))}
               </ContextMenuItem>
             )}
             {currentFreeze > 0 && (
@@ -524,7 +520,7 @@ export function SheetContextMenu({
                 disabled={readOnly}
                 onSelect={() => handleFreeze(0)}
               >
-                <IconSnowflakeOff size={16} /> Unfreeze columns
+                <IconSnowflakeOff size={16} /> {t.unfreezeColumns}
               </ContextMenuItem>
             )}
           </>

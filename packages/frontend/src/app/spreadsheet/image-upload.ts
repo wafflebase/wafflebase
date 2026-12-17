@@ -1,5 +1,6 @@
 import { postWorkspaceImage } from "@/api/images";
 import { downscaleImageFile } from "./image-downscale";
+import { spreadsheetMessages } from "./messages";
 
 const BACKEND_BASE = import.meta.env.VITE_BACKEND_API_URL ?? "";
 
@@ -27,7 +28,7 @@ export async function uploadImageFile(
   workspaceId: string,
 ): Promise<UploadResult> {
   if (!ALLOWED_TYPES.includes(file.type)) {
-    throw new Error(`Unsupported file type: ${file.type}`);
+    throw new Error(spreadsheetMessages().image.unsupportedType(file.type));
   }
 
   const upload =
@@ -51,13 +52,15 @@ export async function uploadImageFile(
  * guessing whether they missed by 200 KB or by 40 MB.
  */
 function tooLargeMessage(original: File, downscaled: File): string {
+  const t = spreadsheetMessages().image;
   const limit = formatBytes(MAX_FILE_SIZE);
   if (downscaled === original) {
-    return `Image is ${formatBytes(original.size)}, over the ${limit} limit`;
+    return t.tooLarge(formatBytes(original.size), limit);
   }
-  return (
-    `Image is still ${formatBytes(downscaled.size)} after downscaling ` +
-    `(was ${formatBytes(original.size)}), over the ${limit} limit`
+  return t.stillTooLarge(
+    formatBytes(downscaled.size),
+    formatBytes(original.size),
+    limit,
   );
 }
 
@@ -83,13 +86,13 @@ function loadImageDimensions(
       if (img.naturalWidth > 0 && img.naturalHeight > 0) {
         resolve({ width: img.naturalWidth, height: img.naturalHeight });
       } else {
-        reject(new Error("Image has zero dimensions"));
+        reject(new Error(spreadsheetMessages().image.empty));
       }
       URL.revokeObjectURL(url);
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error("The file isn't a readable image"));
+      reject(new Error(spreadsheetMessages().image.unreadable));
     };
     img.src = url;
   });

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_LOCALE, setLocale } from '@wafflebase/core/i18n';
 import type { Spreadsheet } from '@wafflebase/sheets';
 import { SheetContextMenu } from '@/components/sheet-context-menu';
 
@@ -317,5 +318,27 @@ describe('SheetContextMenu Send to chat', () => {
     expect(item.getAttribute('aria-disabled')).toBeNull();
     fireEvent.click(item);
     await waitFor(() => expect(onSendToChat).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('SheetContextMenu in Korean', () => {
+  afterEach(() => setLocale(DEFAULT_LOCALE));
+
+  it('labels the cell menu in the UI language', async () => {
+    setLocale('ko');
+    renderMenu(
+      createSpreadsheet({
+        range: [
+          { r: 4, c: 3 },
+          { r: 6, c: 4 },
+        ],
+      }),
+    );
+
+    expect(await screen.findByRole('menuitem', { name: '복사' })).toBeTruthy();
+    expect(
+      screen.getByRole('menuitem', { name: '위에 행 3개 삽입' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: '열 2개 삭제' })).toBeTruthy();
   });
 });

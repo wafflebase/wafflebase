@@ -10,6 +10,7 @@ import {
 import type { SheetChart, SpreadsheetDocument } from "@/types/worksheet";
 export { COLOR_PALETTES, getSeriesColor } from "./chart-colors";
 import { getSeriesColor } from "./chart-colors";
+import { chartMessages } from "./chart.messages";
 
 type ParsedRange = readonly [
   { r: number; c: number },
@@ -209,10 +210,11 @@ export function getDefaultChartTitle(
     "sourceTabId" | "sourceRange" | "xAxisColumn" | "seriesColumns"
   >,
 ): string {
+  const t = chartMessages();
   const sheet = root.sheets[chart.sourceTabId];
   const parsed = parseA1Range(chart.sourceRange);
-  if (!sheet || !parsed) return "Chart";
-  if (!detectChartSourceLayout(sheet, parsed).headerRow) return "Chart";
+  if (!sheet || !parsed) return t.untitled;
+  if (!detectChartSourceLayout(sheet, parsed).headerRow) return t.untitled;
 
   const selection = resolveChartColumns(root, chart);
   const headerOf = (column: string | null) => {
@@ -221,16 +223,16 @@ export function getDefaultChartTitle(
   };
 
   const names = selection.seriesColumns.map(headerOf).filter(Boolean);
-  if (names.length === 0) return "Chart";
+  if (names.length === 0) return t.untitled;
   const series =
     names.length === 1
       ? names[0]
       : names.length === 2
-        ? `${names[0]} and ${names[1]}`
-        : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+        ? t.titleTwo(names[0], names[1])
+        : t.titleMany(names.slice(0, -1).join(", "), names[names.length - 1]);
   if (names.length === 1) return series;
   const axis = headerOf(selection.xAxisColumn);
-  return axis ? `${series} by ${axis}` : series;
+  return axis ? t.titleBy(series, axis) : series;
 }
 
 type Box = { left: number; top: number; right: number; bottom: number };
@@ -495,7 +497,8 @@ export function buildChartDataset(
     const position = r - firstDataRow + 1;
     const row: Record<string, string | number> = {};
     row[xKey] = xAxisIndex
-      ? getCellDisplayValue(sourceSheet, r, xAxisIndex) || `Row ${position}`
+      ? getCellDisplayValue(sourceSheet, r, xAxisIndex) ||
+        chartMessages().rowLabel(position)
       : position;
 
     let hasNumericSeries = false;
@@ -573,7 +576,7 @@ export function buildPieDataset(
     }
 
     entries.push({
-      name: label || `Row ${r - firstDataRow + 1}`,
+      name: label || chartMessages().rowLabel(r - firstDataRow + 1),
       value: numeric,
       color: getSeriesColor(entries.length, palette),
     });
@@ -595,7 +598,7 @@ function getColumnLabel(
   hasHeaderRow: boolean,
 ): string {
   const header = hasHeaderRow ? getCellRawValue(sheet, headerRow, col) : "";
-  return header || `Column ${toColumnName(col)}`;
+  return header || chartMessages().columnLabel(toColumnName(col));
 }
 
 /** Number formats the value axis repeats from its source cells. */

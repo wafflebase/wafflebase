@@ -11,6 +11,8 @@ import type {
 import { parseSourceData } from './parse';
 import { applyFilters, buildGroups } from './group';
 import { aggregateValues } from './aggregate';
+import { DEFAULT_LOCALE } from '@wafflebase/core/i18n';
+import { sheetsModelMessages } from '../messages';
 
 /**
  * Collect all leaf nodes from a group tree, preserving order.
@@ -92,8 +94,10 @@ export function calculatePivot(
   const filtered = applyFilters(records, def.filterFields);
 
   // 3. Build row and column groups.
-  const rowRoot = buildGroups(filtered, def.rowFields);
-  const colRoot = buildGroups(filtered, def.columnFields);
+  const locale = def.locale ?? DEFAULT_LOCALE;
+  const t = sheetsModelMessages.in(locale).pivot;
+  const rowRoot = buildGroups(filtered, def.rowFields, locale);
+  const colRoot = buildGroups(filtered, def.columnFields, locale);
 
   // 4. Flatten leaves.
   const rowLeaves = flattenLeaves(rowRoot, []);
@@ -117,7 +121,7 @@ export function calculatePivot(
       for (const colLeaf of colLeaves) {
         for (const vf of valueFields) {
           headerRow.push({
-            value: `${colLeaf.label} - ${vf.aggregation} of ${vf.label}`,
+            value: `${colLeaf.label} - ${t.aggregateOf(vf.aggregation, vf.label)}`,
             type: 'colHeader',
           });
         }
@@ -125,7 +129,7 @@ export function calculatePivot(
       if (def.showTotals.columns) {
         for (const vf of valueFields) {
           headerRow.push({
-            value: `Grand Total - ${vf.aggregation} of ${vf.label}`,
+            value: `${t.grandTotal} - ${t.aggregateOf(vf.aggregation, vf.label)}`,
             type: 'colHeader',
           });
         }
@@ -142,7 +146,7 @@ export function calculatePivot(
         });
       }
       if (def.showTotals.columns) {
-        headerRow.push({ value: 'Grand Total', type: 'colHeader' });
+        headerRow.push({ value: t.grandTotal, type: 'colHeader' });
       }
       cells.push(headerRow);
     }
@@ -151,7 +155,7 @@ export function calculatePivot(
     const headerRow: PivotCell[] = [{ value: '', type: 'empty' }];
     for (const vf of valueFields) {
       headerRow.push({
-        value: `${vf.aggregation} of ${vf.label}`,
+        value: t.aggregateOf(vf.aggregation, vf.label),
         type: 'colHeader',
       });
     }
@@ -222,9 +226,7 @@ export function calculatePivot(
   // 7. Build grand total row.
   if (def.showTotals.rows) {
     const allRowIndices = allIndices(rowRoot);
-    const totalRow: PivotCell[] = [
-      { value: 'Grand Total', type: 'total' },
-    ];
+    const totalRow: PivotCell[] = [{ value: t.grandTotal, type: 'total' }];
 
     if (hasColumns) {
       for (const colLeaf of colLeaves) {

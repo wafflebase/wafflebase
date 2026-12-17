@@ -1192,6 +1192,7 @@ export class YorkieStore implements Store {
       showTotals: pt.showTotals
         ? { rows: pt.showTotals.rows, columns: pt.showTotals.columns }
         : { rows: true, columns: true },
+      ...(pt.locale ? { locale: pt.locale } : {}),
     } as PivotTableDefinition;
   }
 

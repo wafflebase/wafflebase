@@ -22,6 +22,8 @@ import {
   toSref,
 } from "@wafflebase/sheets";
 import type { SpreadsheetDocument } from "@/types/worksheet";
+import { getLocale } from "@wafflebase/core/i18n";
+import { pivotMessages } from "./messages";
 
 type UsePivotTableProps = {
   doc: YorkieDoc<SpreadsheetDocument> | null;
@@ -61,7 +63,25 @@ function readPivotProxy(
     showTotals: pt.showTotals
       ? { rows: pt.showTotals.rows, columns: pt.showTotals.columns }
       : { rows: true, columns: true },
+    ...(pt.locale ? { locale: pt.locale } : {}),
   } as PivotTableDefinition;
+}
+
+/**
+ * Pins the pivot's header language to the editor's UI language the first
+ * time a pivot with no fields is configured — in effect its creation, since
+ * an empty pivot has produced no headers yet. A pivot that already has
+ * fields (or a locale) keeps what it has, so its "Grand Total" never flips
+ * language because someone else edited it.
+ */
+function withCreatorLocale(def: PivotTableDefinition): PivotTableDefinition {
+  if (def.locale) return def;
+  const empty =
+    def.rowFields.length === 0 &&
+    def.columnFields.length === 0 &&
+    def.valueFields.length === 0 &&
+    def.filterFields.length === 0;
+  return empty ? { ...def, locale: getLocale() } : def;
 }
 
 export function usePivotTable({ doc, tabId }: UsePivotTableProps) {
@@ -168,7 +188,7 @@ export function usePivotTable({ doc, tabId }: UsePivotTableProps) {
 
   const updateDefinition = useCallback(
     (updater: (def: PivotTableDefinition) => PivotTableDefinition) => {
-      setDefinition((prev) => (prev ? updater(prev) : prev));
+      setDefinition((prev) => (prev ? updater(withCreatorLocale(prev)) : prev));
     },
     [],
   );
@@ -297,7 +317,8 @@ export function usePivotTable({ doc, tabId }: UsePivotTableProps) {
     try {
       const range = parseRange(definition.sourceRange);
       const { headers } = parseSourceData(sourceGrid, range);
-      return headers.map((h, i) => h || `Column ${i + 1}`);
+      const t = pivotMessages();
+      return headers.map((h, i) => h || t.unnamedColumn(i + 1));
     } catch {
       return [];
     }

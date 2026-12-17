@@ -22,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Toggle } from "@/components/ui/toggle";
+import { conditionalFormatMessages } from "./conditional-format.messages";
 import {
   Popover,
   PopoverContent,
@@ -50,23 +51,16 @@ type ConditionalFormatPanelProps = {
   getSelectionRange: () => string | null;
 };
 
-const OPERATOR_LABELS: Record<ConditionalFormatOperator, string> = {
-  isEmpty: "Is empty",
-  isNotEmpty: "Is not empty",
-  textContains: "Text contains",
-  greaterThan: "Greater than",
-  between: "Is between",
-  dateBefore: "Date before",
-  dateAfter: "Date after",
-};
-
-const OPERATOR_OPTIONS: Array<{
-  value: ConditionalFormatOperator;
-  label: string;
-}> = Object.entries(OPERATOR_LABELS).map(([value, label]) => ({
-  value: value as ConditionalFormatOperator,
-  label,
-}));
+/** Operators in menu order; labels come from the message table. */
+const OPERATORS: ReadonlyArray<ConditionalFormatOperator> = [
+  "isEmpty",
+  "isNotEmpty",
+  "textContains",
+  "greaterThan",
+  "between",
+  "dateBefore",
+  "dateAfter",
+];
 
 /**
  * `DEFAULT_RULE_STYLE` is Google Sheets' default for a new rule: a light green
@@ -86,13 +80,17 @@ function newRule(ranges: Range[]): ConditionalFormatRule {
 }
 
 function describeRule(rule: ConditionalFormatRule): string {
+  const t = conditionalFormatMessages();
+  const operator = t.operators[rule.op];
   if (rule.op === "between") {
-    return `${OPERATOR_LABELS[rule.op]} ${rule.value ?? ""} and ${rule.value2 ?? ""}`.trim();
+    return t.describe
+      .between(operator, rule.value ?? "", rule.value2 ?? "")
+      .trim();
   }
-  if (rule.op === "isEmpty" || rule.op === "isNotEmpty") {
-    return OPERATOR_LABELS[rule.op];
+  if (rule.op === "isEmpty" || rule.op === "isNotEmpty" || !rule.value) {
+    return operator;
   }
-  return `${OPERATOR_LABELS[rule.op]} ${rule.value ?? ""}`.trim();
+  return t.describe.single(operator, rule.value);
 }
 
 function requiresSingleValue(op: ConditionalFormatOperator): boolean {
@@ -105,13 +103,14 @@ function requiresSingleValue(op: ConditionalFormatOperator): boolean {
 }
 
 function summarizeStyle(rule: ConditionalFormatRule): string {
+  const t = conditionalFormatMessages().styleTokens;
   const tokens: string[] = [];
-  if (rule.style.b) tokens.push("B");
-  if (rule.style.i) tokens.push("I");
-  if (rule.style.u) tokens.push("U");
-  if (rule.style.tc) tokens.push("Text");
-  if (rule.style.bg) tokens.push("Fill");
-  return tokens.length > 0 ? tokens.join(" · ") : "No style";
+  if (rule.style.b) tokens.push(t.bold);
+  if (rule.style.i) tokens.push(t.italic);
+  if (rule.style.u) tokens.push(t.underline);
+  if (rule.style.tc) tokens.push(t.text);
+  if (rule.style.bg) tokens.push(t.fill);
+  return tokens.length > 0 ? tokens.join(" · ") : t.none;
 }
 
 /**
@@ -123,6 +122,7 @@ export function ConditionalFormatPanel({
   onClose,
   getSelectionRange,
 }: ConditionalFormatPanelProps) {
+  const t = conditionalFormatMessages();
   const [rules, setRules] = useState<ConditionalFormatRule[]>([]);
   const [selectedRuleId, setSelectedRuleId] = useState<string | null>(null);
   // A rule started for the selection when the panel opened. It lives in
@@ -298,7 +298,7 @@ export function ConditionalFormatPanel({
 
     const parsed = parseA1Ranges(rangeInput);
     if (!parsed) {
-      toast.error("Enter valid A1 ranges like A1:D20 or A1:B10, D1:E10.");
+      toast.error(t.invalidRanges);
       return;
     }
     updateRule(selectedRule.id, { ranges: parsed });
@@ -307,7 +307,7 @@ export function ConditionalFormatPanel({
   const handleUseSelectionRange = () => {
     const selectionRange = getSelectionRange();
     if (!selectionRange) {
-      toast.error("Select a cell range first.");
+      toast.error(t.selectRangeFirst);
       return;
     }
     setRangeInput(selectionRange);
@@ -327,17 +327,17 @@ export function ConditionalFormatPanel({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <IconPalette size={16} className="text-primary" />
-            <p className="text-sm font-semibold">Conditional formatting</p>
+            <p className="text-sm font-semibold">{t.title}</p>
           </div>
           <p className="truncate pt-1 text-xs text-muted-foreground">
-            Rules are applied from top to bottom.
+            {t.hint}
           </p>
         </div>
         <button
           type="button"
           className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
           onClick={onClose}
-          aria-label="Close conditional format panel"
+          aria-label={t.close}
         >
           <IconX size={16} />
         </button>
@@ -345,18 +345,16 @@ export function ConditionalFormatPanel({
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 pb-6">
         <div className="flex items-center justify-between">
-          <Label className="text-xs text-muted-foreground">
-            Rules
-          </Label>
+          <Label className="text-xs text-muted-foreground">{t.rules}</Label>
           <Button type="button" size="sm" className="gap-1" onClick={handleAddRule}>
             <IconPlus size={14} />
-            Add
+            {t.add}
           </Button>
         </div>
 
         {rules.length === 0 ? (
           <div className="rounded-lg border border-dashed bg-muted/20 p-4 text-center text-xs text-muted-foreground">
-            Add a rule and choose a range to start formatting.
+            {t.empty}
           </div>
         ) : (
           <div className="space-y-2">
@@ -381,11 +379,11 @@ export function ConditionalFormatPanel({
                           {index + 1}
                         </span>
                         <p className="truncate text-sm font-medium">
-                          {OPERATOR_LABELS[rule.op]}
+                          {t.operators[rule.op]}
                         </p>
                         {rule.id === draftId && (
                           <span className="shrink-0 rounded bg-muted px-1.5 text-2xs text-muted-foreground">
-                            Unsaved
+                            {t.unsaved}
                           </span>
                         )}
                       </div>
@@ -425,7 +423,7 @@ export function ConditionalFormatPanel({
                     className="h-7 w-7"
                     disabled={index === 0}
                     onClick={() => handleMoveRule(rule.id, -1)}
-                    aria-label="Move rule up"
+                    aria-label={t.moveUp}
                   >
                     <IconArrowUp size={14} />
                   </Button>
@@ -436,7 +434,7 @@ export function ConditionalFormatPanel({
                     className="h-7 w-7"
                     disabled={index === rules.length - 1}
                     onClick={() => handleMoveRule(rule.id, 1)}
-                    aria-label="Move rule down"
+                    aria-label={t.moveDown}
                   >
                     <IconArrowDown size={14} />
                   </Button>
@@ -446,7 +444,7 @@ export function ConditionalFormatPanel({
                     size="icon"
                     className="h-7 w-7 text-muted-foreground hover:text-destructive"
                     onClick={() => handleDeleteRule(rule.id)}
-                    aria-label="Delete rule"
+                    aria-label={t.deleteRule}
                   >
                     <IconX size={14} />
                   </Button>
@@ -461,7 +459,7 @@ export function ConditionalFormatPanel({
             <Separator />
 
             <section className="space-y-2 rounded-lg border p-3">
-              <Label htmlFor="cf-apply-range">Apply to range</Label>
+              <Label htmlFor="cf-apply-range">{t.applyToRange}</Label>
               <div className="flex items-center gap-2">
                 <Input
                   id="cf-apply-range"
@@ -470,7 +468,7 @@ export function ConditionalFormatPanel({
                   placeholder="A1:B10, D1:E10"
                 />
                 <Button type="button" variant="outline" size="sm" onClick={handleApplyRange}>
-                  Apply
+                  {t.apply}
                 </Button>
               </div>
               <Button
@@ -480,12 +478,12 @@ export function ConditionalFormatPanel({
                 className="h-8 px-2 text-xs"
                 onClick={handleUseSelectionRange}
               >
-                Use selected range
+                {t.useSelection}
               </Button>
             </section>
 
             <section className="space-y-2 rounded-lg border p-3">
-              <Label htmlFor="cf-operator">Format rules</Label>
+              <Label htmlFor="cf-operator">{t.formatRules}</Label>
               <Select
                 value={selectedRule.op}
                 onValueChange={(value) => {
@@ -517,9 +515,9 @@ export function ConditionalFormatPanel({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {OPERATOR_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
+                  {OPERATORS.map((op) => (
+                    <SelectItem key={op} value={op}>
+                      {t.operators[op]}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -527,14 +525,14 @@ export function ConditionalFormatPanel({
 
               {requiresSingleValue(selectedRule.op) && (
                 <Input
-                  aria-label="Value"
+                  aria-label={t.value}
                   value={selectedRule.value || ""}
                   placeholder={
                     selectedRule.op === "textContains"
-                      ? "Enter text"
+                      ? t.enterText
                       : selectedRule.op === "greaterThan"
-                        ? "Enter number"
-                        : "YYYY-MM-DD"
+                        ? t.enterNumber
+                        : t.datePlaceholder
                   }
                   onChange={(event) =>
                     updateRule(selectedRule.id, {
@@ -548,8 +546,8 @@ export function ConditionalFormatPanel({
                 <div className="grid grid-cols-2 gap-2">
                   <Input
                     value={selectedRule.value || ""}
-                    aria-label="Minimum value"
-                    placeholder="Min"
+                    aria-label={t.minimumValue}
+                    placeholder={t.min}
                     onChange={(event) =>
                       updateRule(selectedRule.id, {
                         value: event.target.value,
@@ -558,8 +556,8 @@ export function ConditionalFormatPanel({
                   />
                   <Input
                     value={selectedRule.value2 || ""}
-                    aria-label="Maximum value"
-                    placeholder="Max"
+                    aria-label={t.maximumValue}
+                    placeholder={t.max}
                     onChange={(event) =>
                       updateRule(selectedRule.id, {
                         value2: event.target.value,
@@ -571,7 +569,7 @@ export function ConditionalFormatPanel({
             </section>
 
             <section className="space-y-3 rounded-lg border p-3">
-              <Label>Formatting style</Label>
+              <Label>{t.formattingStyle}</Label>
               <div className="flex items-center gap-2">
                 <Toggle
                   pressed={!!selectedRule.style.b}
@@ -582,7 +580,7 @@ export function ConditionalFormatPanel({
                       b: !selectedRule.style.b,
                     })
                   }
-                  aria-label="Toggle bold"
+                  aria-label={t.toggleBold}
                 >
                   <IconBold size={14} />
                 </Toggle>
@@ -595,7 +593,7 @@ export function ConditionalFormatPanel({
                       i: !selectedRule.style.i,
                     })
                   }
-                  aria-label="Toggle italic"
+                  aria-label={t.toggleItalic}
                 >
                   <IconItalic size={14} />
                 </Toggle>
@@ -608,7 +606,7 @@ export function ConditionalFormatPanel({
                       u: !selectedRule.style.u,
                     })
                   }
-                  aria-label="Toggle underline"
+                  aria-label={t.toggleUnderline}
                 >
                   <span className="text-xs font-semibold underline">U</span>
                 </Toggle>
@@ -618,13 +616,13 @@ export function ConditionalFormatPanel({
                     <ColorSwatchButton
                       icon={<IconTypography size={14} />}
                       color={selectedRule.style.tc || "var(--foreground)"}
-                      label="Text color"
+                      label={t.textColor}
                     />
                   </PopoverTrigger>
                   <PopoverContent align="start" className="w-auto p-2">
                     <ColorPickerGrid
                       colors={TEXT_COLORS}
-                      colorKind="text color"
+                      colorKind={t.textColorKind}
                       onSelect={(color) => {
                         updateRuleStyle(selectedRule.id, { tc: color });
                         setTcOpen(false);
@@ -642,13 +640,13 @@ export function ConditionalFormatPanel({
                     <ColorSwatchButton
                       icon={<IconDropletHalf2Filled size={14} />}
                       color={selectedRule.style.bg || "var(--background)"}
-                      label="Background color"
+                      label={t.backgroundColor}
                     />
                   </PopoverTrigger>
                   <PopoverContent align="start" className="w-auto p-2">
                     <ColorPickerGrid
                       colors={BG_COLORS}
-                      colorKind="background color"
+                      colorKind={t.backgroundColorKind}
                       onSelect={(color) => {
                         updateRuleStyle(selectedRule.id, { bg: color });
                         setBgOpen(false);
@@ -657,7 +655,7 @@ export function ConditionalFormatPanel({
                         updateRuleStyle(selectedRule.id, { bg: undefined });
                         setBgOpen(false);
                       }}
-                      noneLabel="None"
+                      noneLabel={t.none}
                     />
                   </PopoverContent>
                 </Popover>
@@ -675,10 +673,10 @@ export function ConditionalFormatPanel({
             size="sm"
             onClick={handleCancelDraft}
           >
-            Cancel
+            {t.cancel}
           </Button>
           <Button type="button" size="sm" onClick={handleSaveDraft}>
-            Done
+            {t.done}
           </Button>
         </div>
       )}

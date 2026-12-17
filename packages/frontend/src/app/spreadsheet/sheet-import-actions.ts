@@ -14,6 +14,7 @@ import { uploadImageFile } from "./image-upload";
 import { getUniqueTabName } from "@/app/documents/tab-name";
 import { parseCsvFile } from "./csv-actions";
 import { sheetImportBaseName } from "./sheet-import-name";
+import { spreadsheetMessages } from "./messages";
 
 export { sheetImportBaseName };
 
@@ -43,6 +44,7 @@ export function createSpreadsheetDocumentFromImportedSheets(
   const tabOrder: string[] = [];
   const sheets: SpreadsheetDocument["sheets"] = {};
 
+  const t = spreadsheetMessages().imports;
   importedSheets.forEach((sheet, index) => {
     const tabId = `tab-${index + 1}`;
     const tab: TabMeta = {
@@ -50,7 +52,7 @@ export function createSpreadsheetDocumentFromImportedSheets(
       name: getUniqueTabName(
         tabs,
         sheet.name,
-        index === 0 ? "Imported Sheet" : `Imported Sheet ${index + 1}`,
+        index === 0 ? t.sheet : t.sheetN(index + 1),
       ),
       type: "sheet",
     };
@@ -144,7 +146,10 @@ async function importJson(
   file: File,
   mode: JsonImportMode,
 ): Promise<ImportedSpreadsheetFile> {
-  const sheetName = sheetImportBaseName(file.name, "Imported JSON");
+  const sheetName = sheetImportBaseName(
+    file.name,
+    spreadsheetMessages().imports.json,
+  );
   const text = new TextDecoder().decode(await file.arrayBuffer());
   const importedSheet = importJsonText(text, {
     sheetName,
@@ -175,7 +180,10 @@ async function importCsv(file: File): Promise<ImportedSpreadsheetFile> {
 }
 
 async function importParquet(file: File): Promise<ImportedSpreadsheetFile> {
-  const sheetName = sheetImportBaseName(file.name, "Imported Parquet");
+  const sheetName = sheetImportBaseName(
+    file.name,
+    spreadsheetMessages().imports.parquet,
+  );
   const importedSheet = await importParquetFile(await file.arrayBuffer(), {
     sheetName,
   });

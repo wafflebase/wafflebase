@@ -8,6 +8,8 @@ import {
   ensureWorksheetExtent,
   writeWorksheetCell,
 } from '../model/workbook/worksheet-grid';
+import { sheetsImportMessages } from './messages';
+import { getLocale } from '@wafflebase/core/i18n';
 
 export type ParquetImportOptions = {
   sheetName: string;
@@ -47,7 +49,9 @@ function assertParquetCellLimit(metadata: {
   const potentialCells = (metadata.num_rows + 1n) * BigInt(columnCount);
   if (potentialCells > BigInt(MAX_IMPORT_CELLS)) {
     throw new Error(
-      `Parquet import exceeds the ${MAX_IMPORT_CELLS.toLocaleString()}-cell limit`,
+      sheetsImportMessages().errors.parquetCellLimit(
+        MAX_IMPORT_CELLS.toLocaleString(getLocale()),
+      ),
     );
   }
 }
@@ -72,7 +76,7 @@ export async function importParquetFile(
     (column) => column.element.name,
   );
   if (columns.length === 0) {
-    throw new Error('Parquet import contains no columns');
+    throw new Error(sheetsImportMessages().errors.noColumns('Parquet'));
   }
 
   const rowCount = Number(metadata.num_rows);
@@ -83,7 +87,7 @@ export async function importParquetFile(
     s: { b: true },
   }));
   if (budget.tryAddRow(headerCells)) {
-    throw new Error('Parquet import exceeds the spreadsheet limit');
+    throw new Error(sheetsImportMessages().errors.parquetSheetLimit);
   }
   ensureWorksheetExtent(worksheet, { r: rowCount + 1, c: columns.length });
   headerCells.forEach((cell, index) => {
@@ -119,11 +123,12 @@ export async function importParquetFile(
     },
   });
   if (budgetExceeded) {
-    throw new Error('Parquet import exceeds the spreadsheet limit');
+    throw new Error(sheetsImportMessages().errors.parquetSheetLimit);
   }
 
   return {
-    name: options.sheetName.trim() || 'Imported Parquet',
+    name:
+      options.sheetName.trim() || sheetsImportMessages().names.importedParquet,
     worksheet,
     cellCount,
     rowCount: rowCount + 1,

@@ -6,6 +6,8 @@ import {
   type LakehouseHistoryEntry,
   type LakehouseHistoryRef,
 } from '@/types/lakehouse';
+import { intlLocale } from '@/lib/i18n/format';
+import { spreadsheetMessages } from './messages';
 
 type TimeTravelSliderProps = {
   history: LakehouseHistoryEntry[];
@@ -23,15 +25,16 @@ function describeEntry(entry: LakehouseHistoryEntry): string {
     const parsed = new Date(entry.timestamp);
     label = Number.isNaN(parsed.getTime())
       ? entry.timestamp
-      : parsed.toLocaleString();
+      : parsed.toLocaleString(intlLocale());
   }
   return entry.operation ? `${label} · ${entry.operation}` : label;
 }
 
 function describeRef(ref: LakehouseHistoryRef): string {
+  const t = spreadsheetMessages().lakehouse;
   return ref.kind === 'version'
-    ? `Version ${ref.version}`
-    : `Snapshot ${ref.snapshotId}`;
+    ? t.version(ref.version)
+    : t.snapshot(ref.snapshotId);
 }
 
 /**
@@ -43,9 +46,11 @@ export function TimeTravelSlider({
   value,
   loading = false,
   disabled = false,
-  latestLabel = 'Latest',
+  latestLabel,
   onCommit,
 }: TimeTravelSliderProps) {
+  const t = spreadsheetMessages().lakehouse;
+  latestLabel ??= t.latest;
   const orderedHistory = history;
   const valueKey = lakehouseHistoryRefKey(value);
   const committedIndex =
@@ -71,7 +76,7 @@ export function TimeTravelSlider({
   const selectedEntry =
     draftIndex < orderedHistory.length ? orderedHistory[draftIndex] : undefined;
   const selectedLabel = isOutsideLoadedHistory
-    ? `${describeRef(value)} · outside loaded history`
+    ? t.outsideHistory(describeRef(value))
     : loading && value !== undefined && committedIndex < 0
       ? describeRef(value)
       : selectedEntry
@@ -92,7 +97,7 @@ export function TimeTravelSlider({
   return (
     <div className="grid min-w-0 flex-1 gap-1.5">
       <div className="flex items-center justify-between gap-3 text-xs">
-        <span className="font-medium">Time travel</span>
+        <span className="font-medium">{t.timeTravel}</span>
         <span className="truncate text-muted-foreground" title={selectedLabel}>
           {selectedLabel}
         </span>
@@ -109,7 +114,7 @@ export function TimeTravelSlider({
           </div>
         ) : (
           <Slider
-            aria-label="Lakehouse commit"
+            aria-label={t.commit}
             min={0}
             max={Math.max(orderedHistory.length, 1)}
             step={1}

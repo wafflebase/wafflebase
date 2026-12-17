@@ -28,6 +28,7 @@ import {
   readText,
 } from './xlsx-xml';
 import { importWorksheetDrawing } from './xlsx-drawings';
+import { sheetsImportMessages } from './messages';
 
 type WorkbookSheetRef = {
   name: string;
@@ -118,7 +119,9 @@ function parseDate1904(workbookXml: string): boolean {
 function parseWorkbookSheets(workbookXml: string): WorkbookSheetRef[] {
   const doc = parseXml(workbookXml, XLSX_WORKBOOK_PATH);
   return childrenByLocalName(doc, 'sheet').map((sheet, index) => ({
-    name: sheet.getAttribute('name')?.trim() || `Sheet${index + 1}`,
+    name:
+      sheet.getAttribute('name')?.trim() ||
+      sheetsImportMessages().names.sheet(index + 1),
     relationshipId:
       sheet.getAttributeNS(OFFICE_RELATIONSHIP_NS, 'id') ??
       sheet.getAttribute('r:id') ??
@@ -447,12 +450,12 @@ export async function importXlsxWorkbook(
   const zip = await JSZip.loadAsync(workbookData);
   const workbookXml = await readZipText(zip, XLSX_WORKBOOK_PATH);
   if (!workbookXml) {
-    throw new Error('Invalid .xlsx file: missing workbook metadata.');
+    throw new Error(sheetsImportMessages().errors.xlsxNoWorkbook);
   }
 
   const workbookSheets = parseWorkbookSheets(workbookXml);
   if (workbookSheets.length === 0) {
-    throw new Error('This .xlsx file does not contain any sheets.');
+    throw new Error(sheetsImportMessages().errors.xlsxNoSheets);
   }
   const date1904 = parseDate1904(workbookXml);
 
@@ -486,13 +489,18 @@ export async function importXlsxWorkbook(
       worksheetPath = `xl/worksheets/sheet${index + 1}.xml`;
     } else {
       throw new Error(
-        `Invalid .xlsx file: unresolved worksheet relationship "${sheet.relationshipId ?? '(missing)'}" for sheet "${sheet.name}".`,
+        sheetsImportMessages().errors.xlsxUnresolvedSheet(
+          sheet.relationshipId ?? '(missing)',
+          sheet.name,
+        ),
       );
     }
     const worksheetXml = await readZipText(zip, worksheetPath);
 
     if (!worksheetXml) {
-      throw new Error(`Invalid .xlsx file: missing worksheet "${sheet.name}".`);
+      throw new Error(
+        sheetsImportMessages().errors.xlsxMissingSheet(sheet.name),
+      );
     }
 
     const worksheetDoc = parseXml(worksheetXml, sheet.name);

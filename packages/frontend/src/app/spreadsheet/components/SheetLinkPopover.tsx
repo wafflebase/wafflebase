@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { IconCheck, IconCopy, IconExternalLink } from "@tabler/icons-react";
 import { isSafeUrl } from "@wafflebase/core/url";
+import { spreadsheetMessages } from "../messages";
 
 interface SheetLinkPopoverProps {
   /** Every link in the hovered cell, in reading order. */
@@ -57,12 +58,13 @@ export function SheetLinkPopover({
   // what puts the string into an href.
   const safe = urls.filter(isSafeUrl);
   if (safe.length === 0) return null;
+  const t = spreadsheetMessages().links;
 
   return (
     <div
       className="flex max-w-sm min-w-64 flex-col rounded-lg border bg-background py-1 shadow-lg"
       role="dialog"
-      aria-label="Links in this cell"
+      aria-label={t.label}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
     >
@@ -83,7 +85,7 @@ export function SheetLinkPopover({
           </a>
           <button
             type="button"
-            aria-label={`Copy ${url}`}
+            aria-label={t.copy(url)}
             className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
             onClick={() => {
               // The write can be refused — an insecure origin, a lost focus,

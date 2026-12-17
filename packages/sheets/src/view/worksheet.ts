@@ -21,7 +21,9 @@ import {
 import { anchorToRef } from '../model/workbook/anchor-conversion';
 import { DimensionIndex } from '../model/worksheet/dimensions';
 import { RangeOpRefusal, Sheet } from '../model/worksheet/sheet';
+import { getLocale } from '@wafflebase/core/i18n';
 import { Theme, getThemeColor } from './theme';
+import { sheetsViewMessages } from './worksheet.messages';
 import { FormulaBar, parseNameBoxInput } from './formulabar';
 import { CellInput } from './cellinput';
 import { Overlay } from './overlay';
@@ -102,7 +104,7 @@ function validationRuleDetail(rule: DataValidationRule): string {
     case 'text':
       return `${describeTextRule(rule)}.`;
     default:
-      return 'does not match a value in the dropdown list.';
+      return `${sheetsViewMessages().validation.notInList}.`;
   }
 }
 
@@ -111,26 +113,7 @@ function validationRuleDetail(rule: DataValidationRule): string {
  * gesture, so the user learns why the drag or fill did nothing.
  */
 function refusalMessage(refusal: RangeOpRefusal): string {
-  switch (refusal) {
-    case 'merge-source-split':
-      return "Can't move part of a merged cell. Select the whole merge first.";
-    case 'merge-dest-partial':
-      return (
-        "Can't drop onto part of a merged cell. " +
-        'Unmerge the destination first.'
-      );
-    case 'merge-paste-partial':
-      return (
-        "Can't paste over part of a merged cell. " +
-        'Unmerge the destination first.'
-      );
-    case 'merge-paste-frozen':
-      return "Can't paste a merged cell across a frozen row or column.";
-    case 'merge-move-frozen':
-      return "Can't move a merged cell across a frozen row or column.";
-    case 'merge-autofill':
-      return "Can't autofill across merged cells. Unmerge them first.";
-  }
+  return sheetsViewMessages().refusal[refusal];
 }
 
 const ResizeEdgeThreshold = 6;
@@ -952,12 +935,16 @@ export class Worksheet {
     clientY: number,
     selectedCount: number,
   ): void {
-    const dimension = axis === 'column' ? 'Width' : 'Height';
-    const selectionLabel =
-      selectedCount > 1
-        ? ` (${selectedCount} ${axis === 'column' ? 'columns' : 'rows'})`
-        : '';
-    this.resizeTooltip.textContent = `${dimension}: ${Math.round(size)}px${selectionLabel}`;
+    const t = sheetsViewMessages().resize;
+    const px = Math.round(size);
+    this.resizeTooltip.textContent =
+      axis === 'column'
+        ? selectedCount > 1
+          ? t.widthOfColumns(px, selectedCount)
+          : t.width(px)
+        : selectedCount > 1
+          ? t.heightOfRows(px, selectedCount)
+          : t.height(px);
     this.resizeTooltip.style.left = `${clientX + 12}px`;
     this.resizeTooltip.style.top = `${clientY + 12}px`;
     this.resizeTooltip.style.display = 'block';
@@ -1144,7 +1131,10 @@ export class Worksheet {
       !isValidValueForRule(rule, value)
     ) {
       this.onValidationErrorCallback?.(
-        `"${value}" ${validationRuleDetail(rule)}`,
+        sheetsViewMessages().validation.rejected(
+          value,
+          validationRuleDetail(rule).replace(/\.$/, ''),
+        ),
       );
       return false;
     }
@@ -2444,9 +2434,11 @@ export class Worksheet {
     header.style.alignItems = 'center';
     header.style.justifyContent = 'space-between';
     header.style.padding = '2px 4px 6px';
-    const mkNav = (label: string, delta: number) => {
+    const mkNav = (label: string, ariaLabel: string, delta: number) => {
       const btn = document.createElement('div');
       btn.textContent = label;
+      btn.title = ariaLabel;
+      btn.setAttribute('aria-label', ariaLabel);
       btn.style.cursor = 'pointer';
       btn.style.padding = '2px 8px';
       btn.style.borderRadius = '4px';
@@ -2462,12 +2454,15 @@ export class Worksheet {
     };
     const title = document.createElement('div');
     title.style.fontWeight = '600';
-    title.textContent = `${new Date(year, month, 1).toLocaleString('en-US', {
+    const locale = getLocale();
+    title.textContent = new Date(year, month, 1).toLocaleDateString(locale, {
+      year: 'numeric',
       month: 'long',
-    })} ${year}`;
-    header.appendChild(mkNav('‹', -1));
+    });
+    const navLabels = sheetsViewMessages().datePicker;
+    header.appendChild(mkNav('‹', navLabels.previousMonth, -1));
     header.appendChild(title);
-    header.appendChild(mkNav('›', 1));
+    header.appendChild(mkNav('›', navLabels.nextMonth, 1));
     this.datePopover.appendChild(header);
 
     // Weekday labels + day grid (7 columns).
@@ -2475,7 +2470,12 @@ export class Worksheet {
     grid.style.display = 'grid';
     grid.style.gridTemplateColumns = 'repeat(7, 1fr)';
     grid.style.gap = '1px';
-    for (const wd of ['S', 'M', 'T', 'W', 'T', 'F', 'S']) {
+    // 2023-01-01 was a Sunday: name the week from it in the UI language.
+    const weekdayFormat = new Intl.DateTimeFormat(locale, { weekday: 'narrow' });
+    const weekdays = Array.from({ length: 7 }, (_, i) =>
+      weekdayFormat.format(new Date(2023, 0, 1 + i)),
+    );
+    for (const wd of weekdays) {
       const label = document.createElement('div');
       label.textContent = wd;
       label.style.textAlign = 'center';
@@ -2632,9 +2632,11 @@ export class Worksheet {
         options.length > 8
           ? `${options.slice(0, 8).join(', ')}, …`
           : options.join(', ');
-      message = `Invalid entry — must be one of: ${shown}`;
+      message = sheetsViewMessages().validation.invalidListEntry(shown);
     } else {
-      message = `Invalid entry — ${validationRuleDetail(rule).replace(/\.$/, '')}.`;
+      message = sheetsViewMessages().validation.invalidEntry(
+        validationRuleDetail(rule).replace(/\.$/, ''),
+      );
     }
     this.validationTooltip.textContent = message;
     this.validationTooltip.style.left = `${clientX + 12}px`;
@@ -2756,7 +2758,10 @@ export class Worksheet {
       const selectedCount = state.values.filter((value) =>
         state.selected.has(value),
       ).length;
-      summary.textContent = `Selected ${selectedCount} / ${state.values.length}`;
+      summary.textContent = sheetsViewMessages().filter.selected(
+        selectedCount,
+        state.values.length,
+      );
     }
 
     const selectAll = this.filterPanel.querySelector(
@@ -2812,6 +2817,7 @@ export class Worksheet {
       return button;
     };
 
+    const t = sheetsViewMessages().filter;
     this.filterPanel.innerHTML = '';
     const root = document.createElement('div');
     root.style.display = 'flex';
@@ -2824,11 +2830,11 @@ export class Worksheet {
     header.style.padding = '8px 10px';
     header.style.borderBottom = `1px solid ${borderColor}`;
     header.style.fontWeight = '600';
-    header.textContent = `Filter ${toColumnLabel(state.col)}`;
+    header.textContent = t.title(toColumnLabel(state.col));
     root.appendChild(header);
 
     const sortLabel = document.createElement('div');
-    sortLabel.textContent = 'Sort';
+    sortLabel.textContent = t.sort;
     sortLabel.style.padding = '8px 10px 4px';
     sortLabel.style.fontSize = '11px';
     sortLabel.style.opacity = '0.7';
@@ -2840,7 +2846,7 @@ export class Worksheet {
     sortRow.style.gap = '6px';
     sortRow.style.padding = '8px 10px 6px';
 
-    const sortAsc = makeButton('Sort A to Z');
+    const sortAsc = makeButton(t.sortAsc);
     sortAsc.onclick = () => {
       this.sheet!.sortFilterByColumn(state.col, 'asc').then((sorted) => {
         if (sorted) {
@@ -2849,7 +2855,7 @@ export class Worksheet {
         }
       });
     };
-    const sortDesc = makeButton('Sort Z to A');
+    const sortDesc = makeButton(t.sortDesc);
     sortDesc.onclick = () => {
       this.sheet!.sortFilterByColumn(state.col, 'desc').then((sorted) => {
         if (sorted) {
@@ -2862,7 +2868,7 @@ export class Worksheet {
     root.appendChild(sortRow);
 
     const modeLabel = document.createElement('div');
-    modeLabel.textContent = 'Filter';
+    modeLabel.textContent = t.filter;
     modeLabel.style.padding = '0 10px 4px';
     modeLabel.style.fontSize = '11px';
     modeLabel.style.opacity = '0.7';
@@ -2887,8 +2893,8 @@ export class Worksheet {
       return button;
     };
     modeRow.append(
-      makeModeButton('Filter by values', 'values'),
-      makeModeButton('Filter by condition', 'condition'),
+      makeModeButton(t.byValues, 'values'),
+      makeModeButton(t.byCondition, 'condition'),
     );
     root.appendChild(modeRow);
 
@@ -2905,7 +2911,7 @@ export class Worksheet {
       search.type = 'text';
       search.dataset.wbFilterSearch = 'true';
       search.value = state.search;
-      search.placeholder = 'Search values';
+      search.placeholder = t.searchValues;
       search.style.width = '100%';
       search.style.margin = '0 0 8px';
       search.style.height = '28px';
@@ -2928,7 +2934,7 @@ export class Worksheet {
       ).length;
       const summary = document.createElement('div');
       summary.dataset.wbFilterSummary = 'true';
-      summary.textContent = `Selected ${selectedCount} / ${allValues.length}`;
+      summary.textContent = t.selected(selectedCount, allValues.length);
       summary.style.margin = '0 0 8px';
       summary.style.fontSize = '11px';
       summary.style.opacity = '0.7';
@@ -2938,7 +2944,7 @@ export class Worksheet {
       const filteredValues = allValues
         .filter((value) => {
           if (!keyword) return true;
-          const label = value === '' ? '(Blanks)' : value;
+          const label = value === '' ? t.blanks : value;
           return label.toLowerCase().includes(keyword);
         })
         .slice(0, FilterPanelMaxVisibleValues);
@@ -2981,7 +2987,7 @@ export class Worksheet {
         this.renderFilterPanel();
       };
       const selectAllText = document.createElement('span');
-      selectAllText.textContent = 'Select all';
+      selectAllText.textContent = t.selectAll;
       selectAllRow.append(selectAll, selectAllText);
       valuesWrap.appendChild(selectAllRow);
 
@@ -2989,7 +2995,7 @@ export class Worksheet {
         const empty = document.createElement('div');
         empty.style.padding = '10px';
         empty.style.opacity = '0.7';
-        empty.textContent = 'No values';
+        empty.textContent = t.noValues;
         valuesWrap.appendChild(empty);
       } else {
         for (const value of filteredValues) {
@@ -3012,7 +3018,7 @@ export class Worksheet {
             this.syncFilterPanelValuesSelectionState(filteredValues);
           };
           const text = document.createElement('span');
-          text.textContent = value === '' ? '(Blanks)' : value;
+          text.textContent = value === '' ? t.blanks : value;
           text.style.overflow = 'hidden';
           text.style.textOverflow = 'ellipsis';
           text.style.whiteSpace = 'nowrap';
@@ -3037,14 +3043,16 @@ export class Worksheet {
       const conditionOptions: Array<{
         value: FilterCondition['op'];
         label: string;
-      }> = [
-        { value: 'contains', label: 'Contains' },
-        { value: 'notContains', label: 'Does not contain' },
-        { value: 'equals', label: 'Equals' },
-        { value: 'notEquals', label: 'Does not equal' },
-        { value: 'isEmpty', label: 'Is empty' },
-        { value: 'isNotEmpty', label: 'Is not empty' },
-      ];
+      }> = (
+        [
+          'contains',
+          'notContains',
+          'equals',
+          'notEquals',
+          'isEmpty',
+          'isNotEmpty',
+        ] as const
+      ).map((value) => ({ value, label: t.conditions[value] }));
 
       const currentOp =
         state.condition.op === 'in' ? 'contains' : state.condition.op;
@@ -3071,7 +3079,7 @@ export class Worksheet {
         const input = document.createElement('input');
         input.type = 'text';
         input.value = this.filterPanelState?.condition.value || '';
-        input.placeholder = 'Enter value';
+        input.placeholder = t.enterValue;
         input.style.height = '30px';
         input.style.padding = '0 8px';
         input.style.border = `1px solid ${borderColor}`;
@@ -3105,7 +3113,7 @@ export class Worksheet {
       button.style.cursor = 'not-allowed';
     };
 
-    const clear = makeButton('Clear');
+    const clear = makeButton(t.clear);
     clear.onclick = () => {
       this.sheet!.clearColumnFilter(state.col).then(() => {
         this.hideFilterPanel();
@@ -3116,10 +3124,10 @@ export class Worksheet {
       disableButton(clear);
     }
 
-    const cancel = makeButton('Cancel');
+    const cancel = makeButton(t.cancel);
     cancel.onclick = () => this.hideFilterPanel();
 
-    const apply = makeButton('Apply');
+    const apply = makeButton(t.apply);
     apply.dataset.wbFilterApply = 'true';
     apply.onclick = () => {
       void this.applyFilterPanel();

@@ -1,5 +1,6 @@
 import type { ImportedSheet } from './imported-sheet';
 import { importRecordsAsSheet, type ImportedRecord } from './record-importer';
+import { sheetsImportMessages } from './messages';
 
 export type JsonImportMode = 'auto' | 'ndjson';
 
@@ -15,7 +16,7 @@ function isJsonRecord(value: unknown): value is JsonRecord {
 }
 
 function noRecordsError(): Error {
-  return new Error('JSON import contains no records');
+  return new Error(sheetsImportMessages().errors.noRecords('JSON'));
 }
 
 function recordsFromParsedJson(parsed: unknown): JsonRecord[] {
@@ -24,7 +25,7 @@ function recordsFromParsedJson(parsed: unknown): JsonRecord[] {
   }
 
   if (!Array.isArray(parsed)) {
-    throw new Error('JSON must be an object or an array of objects');
+    throw new Error(sheetsImportMessages().errors.jsonShape);
   }
   if (parsed.length === 0) {
     throw noRecordsError();
@@ -32,7 +33,9 @@ function recordsFromParsedJson(parsed: unknown): JsonRecord[] {
 
   return parsed.map((value, index) => {
     if (!isJsonRecord(value)) {
-      throw new Error(`JSON record ${index + 1} must be an object`);
+      throw new Error(
+        sheetsImportMessages().errors.jsonRecordNotObject(index + 1),
+      );
     }
     return value;
   });
@@ -52,12 +55,16 @@ function parseNdjson(text: string): JsonRecord[] {
     try {
       parsed = JSON.parse(trimmed);
     } catch (error) {
-      const message = error instanceof Error ? `: ${error.message}` : '';
-      throw new Error(`Invalid NDJSON at line ${index + 1}${message}`);
+      const detail = error instanceof Error ? error.message : '';
+      throw new Error(
+        sheetsImportMessages().errors.ndjsonInvalid(index + 1, detail),
+      );
     }
 
     if (!isJsonRecord(parsed)) {
-      throw new Error(`NDJSON line ${index + 1} must be a JSON object`);
+      throw new Error(
+        sheetsImportMessages().errors.ndjsonLineNotObject(index + 1),
+      );
     }
     records.push(parsed);
   });
@@ -95,7 +102,7 @@ export function importJsonText(
   const records = parseRecords(text, options.mode ?? 'auto');
   return importRecordsAsSheet(records, {
     sheetName: options.sheetName,
-    fallbackName: 'Imported JSON',
+    fallbackName: sheetsImportMessages().names.importedJson,
     formatName: 'JSON',
   });
 }
