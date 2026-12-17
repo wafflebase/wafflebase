@@ -80,6 +80,15 @@ describe('tool catalog', () => {
     'chat_send_message',
   ];
 
+  // Write tools that replace existing content: hard to reverse without a
+  // snapshot, so hosts should confirm them.
+  const OVERWRITING = [
+    'sheets_write_range',
+    'docs_replace_text',
+    'notes_replace_text',
+    'slides_set_text',
+  ];
+
   it('exposes exactly the design-doc tools, each with a title', () => {
     expect(TOOLS.map((t) => t.name).sort()).toEqual(
       [...READ, ...WRITE, ...SENSITIVE].sort(),
@@ -91,16 +100,25 @@ describe('tool catalog', () => {
   });
 
   it('annotates each class the way hosts map Read / Write / Sensitive', () => {
+    // Hosts (the ChatGPT plugin scan) require all three hints as explicit
+    // booleans, read tools included.
+    for (const t of TOOLS) {
+      const a = annotationsFor(t);
+      expect(typeof a.readOnlyHint).toBe('boolean');
+      expect(typeof a.destructiveHint).toBe('boolean');
+      expect(typeof a.openWorldHint).toBe('boolean');
+    }
     for (const name of READ) {
       expect(annotationsFor(def(name))).toMatchObject({
         readOnlyHint: true,
+        destructiveHint: false,
         openWorldHint: false,
       });
     }
     for (const name of WRITE) {
       expect(annotationsFor(def(name))).toMatchObject({
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: OVERWRITING.includes(name),
         openWorldHint: false,
       });
     }

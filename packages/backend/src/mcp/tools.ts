@@ -42,6 +42,8 @@ export interface ToolDef<S extends z.ZodObject = z.ZodObject> {
   class: ToolClass;
   /** Reaches people outside the document (chat). */
   openWorld?: boolean;
+  /** A write that replaces existing content rather than adding to it. */
+  overwrites?: boolean;
   inputSchema: S;
   handler: (args: z.infer<S>, ctx: ToolContext) => Promise<Output>;
 }
@@ -51,17 +53,15 @@ function tool<S extends z.ZodObject>(def: ToolDef<S>): ToolDef {
 }
 
 export function annotationsFor(
-  def: Pick<ToolDef, 'title' | 'class' | 'openWorld'>,
+  def: Pick<ToolDef, 'title' | 'class' | 'openWorld' | 'overwrites'>,
 ) {
-  const openWorldHint = def.openWorld === true;
-  if (def.class === 'read') {
-    return { title: def.title, readOnlyHint: true, openWorldHint };
-  }
+  // Every hint is an explicit boolean: hosts such as the ChatGPT plugin scan
+  // refuse to infer the spec defaults (destructiveHint defaults to true).
   return {
     title: def.title,
-    readOnlyHint: false,
-    destructiveHint: def.class === 'sensitive',
-    openWorldHint,
+    readOnlyHint: def.class === 'read',
+    destructiveHint: def.class === 'sensitive' || def.overwrites === true,
+    openWorldHint: def.openWorld === true,
   };
 }
 
@@ -470,6 +470,7 @@ export const TOOLS: ToolDef[] = [
 
   tool({
     name: 'sheets_write_range',
+    overwrites: true,
     title: 'Write sheet range',
     class: 'write',
     description:
@@ -556,6 +557,7 @@ export const TOOLS: ToolDef[] = [
 
   tool({
     name: 'docs_replace_text',
+    overwrites: true,
     title: 'Replace text in document',
     class: 'write',
     description:
@@ -596,6 +598,7 @@ export const TOOLS: ToolDef[] = [
 
   tool({
     name: 'notes_replace_text',
+    overwrites: true,
     title: 'Replace text in note',
     class: 'write',
     description:
@@ -642,6 +645,7 @@ export const TOOLS: ToolDef[] = [
 
   tool({
     name: 'slides_set_text',
+    overwrites: true,
     title: 'Set slide element text',
     class: 'write',
     description:
