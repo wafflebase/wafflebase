@@ -10,3 +10,13 @@
   so the wrap flows instead of stacking whole groups.
 - `notes` failing to resolve `@wafflebase/core/i18n` after a rebase means
   `pnpm install` was not rerun, not a regression.
+
+## Self-review
+
+- Round 1: test-adequacy blocked — `recolorSelectedStickies` had no direct
+  test (the dock test mocks it). Fixed: three unit tests in
+  `sticky.test.ts`.
+- Impeccable `polish` (findings only; detector clean): the Sticky button
+  set `aria-expanded` while its tray was up, which focus release reads as
+  an open popup and so kept focus off the canvas (issue #882). Fixed and
+  pinned in the dock test. Shape icon kept as `IconShape` to match Slides.

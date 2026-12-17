@@ -261,6 +261,9 @@ describe("BoardToolDock sticky tray", () => {
     expect(pressed("Yellow")).toBe("true");
     // One live tool at a time: Select lets go while the tray is up.
     expect(pressed("Select")).toBe("false");
+    // Not a popup trigger: an `aria-expanded` button keeps focus from the
+    // canvas (issue #882).
+    expect(button("Sticky note").hasAttribute("aria-expanded")).toBe(false);
   });
 
   it("recolours the sticky just dropped rather than dropping another", async () => {

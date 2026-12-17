@@ -386,7 +386,9 @@ export function BoardToolDock({
       <TooltipTrigger asChild>
         <ToolCommandButton
           aria-label={t.stickyNote}
-          aria-expanded={tray === "sticky"}
+          // The look of a live tool while its tray is up. No
+          // `aria-expanded`: the tray is not a popup, and focus release
+          // (issue #882) keeps focus on any button that claims one.
           data-state={tray === "sticky" ? "on" : "off"}
           disabled={off}
           onClick={() => {
