@@ -2,19 +2,22 @@ import { Fragment } from "react";
 import {
   IconCalendar,
   IconExternalLink,
+  IconLanguage,
   IconLock,
   IconPalette,
   IconPlugConnected,
   IconUser,
 } from "@tabler/icons-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { DOCUMENTATION_URL, SITE_PAGES } from "@/app/home/site-pages";
+import { DOCUMENTATION_URL } from "@/app/home/site-pages";
 import { cn } from "@/lib/utils";
 import { AppearanceSection } from "./appearance-section";
 import { BlockedUsersSection } from "./blocked-users-section";
 import { ConnectedAppsSection } from "./connected-apps-section";
 import { DatesSection } from "./dates-section";
 import { DeleteAccountSection } from "./delete-account-section";
+import { LanguageSection } from "./language-section";
+import { settingsMessages } from "./messages";
 import {
   SETTINGS_GROUPS,
   SETTINGS_SECTIONS,
@@ -26,6 +29,7 @@ const CONTENT: Record<SettingsSectionId, () => React.ReactNode> = {
   "connected-apps": () => <ConnectedAppsSection />,
   privacy: () => <BlockedUsersSection />,
   appearance: () => <AppearanceSection />,
+  language: () => <LanguageSection />,
   dates: () => <DatesSection />,
 };
 
@@ -34,21 +38,21 @@ const ICONS: Record<SettingsSectionId, React.ComponentType<{ className?: string 
   "connected-apps": IconPlugConnected,
   privacy: IconLock,
   appearance: IconPalette,
+  language: IconLanguage,
   dates: IconCalendar,
 };
 
-const page = (href: string) => SITE_PAGES.find((p) => p.href === href)!;
-
 /**
  * Help, then legal. Anchors in a new tab: none is an app route, and leaving
- * the app for one would drop whatever is open under the settings.
+ * the app for one would drop whatever is open under the settings. The legal
+ * pages are the static files `SITE_PAGES` lists.
  */
 const FOOTER_LINKS = [
-  { label: "Documentation", href: DOCUMENTATION_URL },
-  page("/support"),
-  page("/privacy"),
-  page("/terms"),
-];
+  { key: "documentation", href: DOCUMENTATION_URL },
+  { key: "support", href: "/support" },
+  { key: "privacy", href: "/privacy" },
+  { key: "terms", href: "/terms" },
+] as const;
 
 /**
  * The account settings, one category at a time. One grid holds four areas:
@@ -77,6 +81,7 @@ export function AccountSettingsPanel({
   title?: React.ReactNode;
   className?: string;
 }) {
+  const t = settingsMessages();
   return (
     <Tabs
       value={section}
@@ -95,7 +100,7 @@ export function AccountSettingsPanel({
         </div>
       )}
       <TabsList
-        aria-label="Settings"
+        aria-label={t.title}
         className={cn(
           "h-auto w-full justify-start gap-1 overflow-x-auto rounded-none border-b bg-transparent p-2 [grid-area:nav]",
           "md:flex-col md:items-stretch md:justify-start md:gap-0.5 md:overflow-x-visible md:overflow-y-auto md:border-r md:border-b-0 md:bg-muted/60 md:dark:bg-muted/40",
@@ -103,13 +108,13 @@ export function AccountSettingsPanel({
         )}
       >
         {SETTINGS_GROUPS.map((group, i) => (
-          <Fragment key={group.label}>
+          <Fragment key={group.id}>
             {i > 0 && (
               // The groups part by a rule, not a heading: each tab already
               // names itself, and a tablist may hold only tabs.
               <hr aria-hidden="true" className="mx-3 my-1.5 max-md:hidden" />
             )}
-            {group.sections.map(({ id, label }) => {
+            {group.sections.map(({ id }) => {
               const Icon = ICONS[id];
               return (
                 <TabsTrigger
@@ -124,7 +129,7 @@ export function AccountSettingsPanel({
                   )}
                 >
                   <Icon className="text-muted-foreground in-data-[state=active]:text-selected-foreground max-md:hidden" />
-                  {label}
+                  {t.sections[id]}
                 </TabsTrigger>
               );
             })}
@@ -142,10 +147,10 @@ export function AccountSettingsPanel({
       ))}
       <footer className="border-t px-4 py-2 text-xs text-muted-foreground [grid-area:footer] md:border-t-0 md:border-r md:bg-muted/60 md:dark:bg-muted/40 md:px-5 md:pt-3 md:pb-5">
         <nav
-          aria-label="Help and legal"
+          aria-label={t.footer.label}
           className="flex flex-wrap gap-x-4 gap-y-1 md:flex-col md:gap-y-1.5"
         >
-          {FOOTER_LINKS.map(({ label, href }) => (
+          {FOOTER_LINKS.map(({ key, href }) => (
             <a
               key={href}
               href={href}
@@ -153,7 +158,7 @@ export function AccountSettingsPanel({
               rel="noopener noreferrer"
               className="group inline-flex w-fit items-center gap-1 rounded-xs hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
             >
-              {label}
+              {t.footer[key]}
               <IconExternalLink
                 aria-hidden="true"
                 className="size-3 opacity-60 group-hover:opacity-100"
@@ -161,7 +166,9 @@ export function AccountSettingsPanel({
             </a>
           ))}
         </nav>
-        <p className="mt-1 tabular-nums md:mt-3">Wafflebase v{__APP_VERSION__}</p>
+        <p className="mt-1 tabular-nums md:mt-3">
+          {t.footer.version(__APP_VERSION__)}
+        </p>
       </footer>
     </Tabs>
   );

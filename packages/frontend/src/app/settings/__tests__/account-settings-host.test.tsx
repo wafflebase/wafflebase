@@ -197,6 +197,7 @@ describe("the /settings page", () => {
       "Connected apps",
       "Privacy",
       "Appearance",
+      "Language",
       "Dates",
     ]);
 

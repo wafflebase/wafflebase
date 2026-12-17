@@ -7,6 +7,7 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { AccountSettingsPanel } from "./account-settings-panel";
+import { settingsMessages } from "./messages";
 import {
   DEFAULT_SETTINGS_SECTION,
   SETTINGS_SECTIONS,
@@ -32,6 +33,7 @@ export default function AccountSettingsDialog({
   onSectionChange: (section: SettingsSectionId) => void;
   onClose: () => void;
 }) {
+  const t = settingsMessages();
   const known = (SETTINGS_SECTIONS as readonly { id: string }[]).some(
     ({ id }) => id === section,
   );
@@ -58,9 +60,9 @@ export default function AccountSettingsDialog({
           onSectionChange={onSectionChange}
           title={
             <div className="flex items-center justify-between gap-2">
-              <DialogTitle className="leading-7">Settings</DialogTitle>
+              <DialogTitle className="leading-7">{t.title}</DialogTitle>
               <DialogClose
-                aria-label="Close settings"
+                aria-label={t.close}
                 className={cn(
                   // A phone: in flow at the end of the title row, so it
                   // sits under the safe area. The shared corner ✕ is placed
