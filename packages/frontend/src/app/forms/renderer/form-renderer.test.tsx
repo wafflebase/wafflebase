@@ -232,7 +232,7 @@ describe("FormRenderer", () => {
     render(<FormRenderer definition={definition} mode="preview" />);
     expect(screen.getByRole("textbox", { name: "Short" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Paragraph" })).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Choice" })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "Choice" })).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Tick" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Dropdown" })).toBeInTheDocument();
     expect(screen.getAllByRole("radio", { name: /^[1-5]$/ })).toHaveLength(5);

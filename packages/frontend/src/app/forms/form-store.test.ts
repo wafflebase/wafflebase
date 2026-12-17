@@ -229,6 +229,26 @@ describe('FormStore', () => {
     });
   });
 
+  it('restores a removed item at its index after later edits', () => {
+    const doc = makeDoc();
+    const store = new FormStore(doc);
+    const a = read(doc).items[0].id;
+    const b = store.addQuestion('choice');
+    const c = store.addQuestion('short');
+    store.updateQuestion(b, { title: 'Device' });
+    const removed = store.removeItem(b)!;
+    expect(removed.index).toBe(1);
+    store.updateQuestion(c, { title: 'Later edit' });
+    store.restoreItem(removed.item, removed.index);
+    const def = read(doc);
+    expect(def.items.map((i) => i.id)).toEqual([a, b, c]);
+    expect(question(def, b).title).toBe('Device');
+    expect(question(def, c).title).toBe('Later edit');
+    // A second restore is a no-op.
+    store.restoreItem(removed.item, removed.index);
+    expect(read(doc).items).toHaveLength(3);
+  });
+
   it('undoes a removal', () => {
     const doc = makeDoc();
     const store = new FormStore(doc);

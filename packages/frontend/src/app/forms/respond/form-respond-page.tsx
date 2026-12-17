@@ -19,6 +19,7 @@ import {
 import { FormRenderer, type FormSubmitResult } from "@/app/forms/renderer/form-renderer";
 import { formRendererMessages } from "@/app/forms/renderer/messages";
 import { formRespondMessages } from "./messages";
+import { useRespondentLocale } from "./respondent-locale";
 
 type LoadState =
   | { kind: "loading" }
@@ -73,11 +74,11 @@ function clearSaved(view: PublicFormView): void {
   }
 }
 
-function Footer({ workspaceName }: { workspaceName?: string }) {
+/** The workspace already names itself in the header; the footer credits the product. */
+function Footer() {
   const t = formRespondMessages();
   return (
-    <footer className="mx-auto flex w-full max-w-[40rem] flex-col items-center gap-1 px-4 pt-4 pb-8 text-center text-sm text-(--form-sub)">
-      {workspaceName && <span className="font-medium">{workspaceName}</span>}
+    <footer className="mx-auto flex w-full max-w-[40rem] justify-center px-4 pt-4 pb-8 text-center text-(--form-sub)">
       <Link
         to="/"
         className="text-xs underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--form-accent)"
@@ -110,7 +111,7 @@ function NoticePage({
       title={title}
       workspaceName={workspaceName}
       className="min-h-dvh"
-      footer={<Footer workspaceName={workspaceName} />}
+      footer={<Footer />}
     >
       <div className={FORM_CARD}>
         {heading && (
@@ -133,6 +134,8 @@ function NoticePage({
  * document). See docs/design/forms/forms.md, "Respondent page".
  */
 export default function FormRespondPage() {
+  // Before any message table is read below.
+  useRespondentLocale();
   const { publicId = "" } = useParams<{ publicId: string }>();
   const t = formRespondMessages();
   const [state, setState] = useState<LoadState>({ kind: "loading" });
@@ -292,7 +295,7 @@ export default function FormRespondPage() {
       onAnswersChange={(answers) => writeSaved(state.view, answers)}
       onSubmit={handleSubmit}
       className="min-h-dvh"
-      footer={<Footer workspaceName={workspaceName} />}
+      footer={<Footer />}
       extraFields={
         // Honeypot: off-screen rather than `display: none` (some bots skip
         // hidden inputs), out of the tab order and hidden from assistive tech.

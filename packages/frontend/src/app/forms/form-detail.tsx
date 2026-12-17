@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useId,
   useRef,
   useState,
   useSyncExternalStore,
@@ -164,6 +165,7 @@ function FormLayout({ documentId }: { documentId: string }) {
   const [previewOverlay, setPreviewOverlay] = useState(false);
   const [mobileInspector, setMobileInspector] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
+  const tabIdPrefix = `form-tab${useId().replace(/:/g, "")}`;
 
   const { data: documentData, isError: isDocumentError } = useQuery({
     queryKey: ["document", documentId],
@@ -324,7 +326,14 @@ function FormLayout({ documentId }: { documentId: string }) {
     setPreviewOverlay(true);
   }, [publication, draft, isMobile]);
 
-  const select = useCallback(
+  // Selection alone (arrow keys) never opens the phone inspector; a click,
+  // tap or Enter does (`activate`).
+  const select = useCallback((id: string) => {
+    setSelectedId(id);
+    setThemeOpen(false);
+  }, []);
+
+  const activate = useCallback(
     (id: string) => {
       setSelectedId(id);
       setThemeOpen(false);
@@ -335,11 +344,33 @@ function FormLayout({ documentId }: { documentId: string }) {
 
   const selectAndFocus = useCallback(
     (id: string) => {
-      select(id);
+      activate(id);
       setFocusToken((n) => n + 1);
     },
-    [select],
+    [activate],
   );
+
+  // "Back to outline" on a phone puts focus back on the row it left from.
+  const returnFocusTo = useRef<string | null>(null);
+  const closeMobileInspector = useCallback(() => {
+    returnFocusTo.current = selectedId;
+    setMobileInspector(false);
+    setThemeOpen(false);
+  }, [selectedId]);
+  useEffect(() => {
+    if (mobileInspector || !returnFocusTo.current) return;
+    const id = returnFocusTo.current;
+    returnFocusTo.current = null;
+    mainRef.current
+      ?.querySelector<HTMLElement>(`[data-outline-id="${CSS.escape(id)}"]`)
+      ?.focus();
+  }, [mobileInspector]);
+
+  const openTheme = useCallback(() => {
+    setPreviewOverlay(false);
+    setThemeOpen(true);
+    if (isMobile) setMobileInspector(true);
+  }, [isMobile]);
 
   const handleAddAfter = useCallback(
     (question: FormQuestion) => {
@@ -367,13 +398,16 @@ function FormLayout({ documentId }: { documentId: string }) {
       const index = definition.items.findIndex((i) => i.id === id);
       if (index === -1) return;
       const neighbor = definition.items[index + 1] ?? definition.items[index - 1];
-      store.removeItem(id);
+      const removed = store.removeItem(id);
       setSelectedId(neighbor ? neighbor.id : FORM_ROW_ID);
+      if (!removed) return;
+      // Undo restores this item from its snapshot. `store.undo()` would
+      // revert whatever this author changed last, not necessarily the delete.
       toast(msg.outline.deleted, {
         action: {
           label: msg.outline.undo,
           onClick: () => {
-            store.undo();
+            store.restoreItem(removed.item, removed.index);
             setSelectedId(id);
           },
         },
@@ -474,12 +508,15 @@ function FormLayout({ documentId }: { documentId: string }) {
     body = mobileInspector ? (
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex h-12 shrink-0 items-center border-b px-2">
-          <Button variant="ghost" size="sm" onClick={() => setMobileInspector(false)}>
+          <Button variant="ghost" size="sm" onClick={closeMobileInspector}>
             <IconChevronLeft aria-hidden />
             {msg.inspector.back}
           </Button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
+          {themeOpen ? (
+            <FormThemePanel theme={definition.theme} store={store} workspaceId={workspaceId} />
+          ) : (
           <FormInspector
             definition={definition}
             selectedId={selectedId}
@@ -488,10 +525,12 @@ function FormLayout({ documentId }: { documentId: string }) {
             onDuplicate={handleDuplicate}
             onDelete={(id) => {
               handleDelete(id);
-              setMobileInspector(false);
+              closeMobileInspector();
             }}
             focusToken={focusToken}
+            banner={linkBanner}
           />
+          )}
         </div>
       </div>
     ) : (
@@ -499,6 +538,7 @@ function FormLayout({ documentId }: { documentId: string }) {
         definition={definition}
         selectedId={selectedId}
         onSelect={select}
+        onActivate={activate}
         onAddAfter={handleAddAfter}
         onAddQuestion={handleAddQuestion}
         onAddSection={handleAddSection}
@@ -526,7 +566,12 @@ function FormLayout({ documentId }: { documentId: string }) {
         />
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
           {themeOpen ? (
-            <FormThemePanel theme={definition.theme} store={store} workspaceId={workspaceId} />
+            <FormThemePanel
+              theme={definition.theme}
+              store={store}
+              workspaceId={workspaceId}
+              onClose={() => setThemeOpen(false)}
+            />
           ) : (
             <FormInspector
               definition={definition}
@@ -583,6 +628,9 @@ function FormLayout({ documentId }: { documentId: string }) {
                   onPublish={() => publishMutation.mutate()}
                   onPreview={handlePreview}
                   onCopyLink={() => publication && void copyLink(publication.publicId)}
+                  onTheme={
+                    tab === "questions" && !(previewDocked && docked) ? openTheme : undefined
+                  }
                 />
               ),
               history: (
@@ -598,11 +646,14 @@ function FormLayout({ documentId }: { documentId: string }) {
               presence: <UserPresence />,
             }}
           />
-          <FormTabs tab={tab} onTabChange={setTab} responseCount={responseCount} />
+          <FormTabs idPrefix={tabIdPrefix} tab={tab} onTabChange={setTab} responseCount={responseCount} />
           <div className="flex min-h-0 flex-1 overflow-hidden">
             <main
               ref={mainRef}
               key={historyResetToken}
+              id={`${tabIdPrefix}-panel`}
+              role="tabpanel"
+              aria-labelledby={`${tabIdPrefix}-${tab}`}
               className={cn("flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden", tab !== "questions" && "overflow-y-auto")}
             >
               {body}
@@ -629,6 +680,7 @@ function FormLayout({ documentId }: { documentId: string }) {
                   device={isMobile ? "phone" : device}
                   onDeviceChange={setDevice}
                   workspaceName={currentWorkspace?.name}
+                  onThemeToggle={openTheme}
                   headerInset
                   className="min-h-0 flex-1"
                 />
@@ -642,10 +694,12 @@ function FormLayout({ documentId }: { documentId: string }) {
 }
 
 function FormTabs({
+  idPrefix,
   tab,
   onTabChange,
   responseCount,
 }: {
+  idPrefix: string;
   tab: FormTab;
   onTabChange: (tab: FormTab) => void;
   responseCount?: number;
@@ -674,6 +728,8 @@ function FormTabs({
           key={id}
           type="button"
           role="tab"
+          id={`${idPrefix}-${id}`}
+          aria-controls={`${idPrefix}-panel`}
           data-tab={id}
           aria-selected={tab === id}
           tabIndex={tab === id ? 0 : -1}

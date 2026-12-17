@@ -5,7 +5,12 @@ import {
   type FormDefinition,
   type FormResponsesPage,
 } from "@wafflebase/core/forms";
-import { matchColumns, splitCheckboxCell, summarizeResponses } from "./summarize";
+import {
+  formatSubmittedAt,
+  matchColumns,
+  splitCheckboxCell,
+  summarizeResponses,
+} from "./summarize";
 
 const definition: FormDefinition = {
   ...createFormDefinition("Survey"),
@@ -159,5 +164,18 @@ describe("matchColumns", () => {
         ["q2", 2],
       ]),
     );
+  });
+});
+
+describe("formatSubmittedAt", () => {
+  it("reads the sheet timestamp as UTC and formats it in the locale", () => {
+    expect(formatSubmittedAt("2026-12-18 09:05:00", "en-US", "Asia/Seoul")).toBe(
+      "Dec 18, 2026, 6:05 PM",
+    );
+    expect(formatSubmittedAt("2026-12-18 09:05:00", "ko-KR", "UTC")).toContain("2026");
+  });
+
+  it("leaves an edited cell as written", () => {
+    expect(formatSubmittedAt("yesterday", "en-US")).toBe("yesterday");
   });
 });

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { ChevronLeft, ChevronRight, ExternalLink, Sheet } from "lucide-react";
 import {
   formQuestions,
@@ -8,12 +9,19 @@ import {
   type FormResponsesPage,
   type FormStatus,
 } from "@wafflebase/core/forms";
-import { fetchFormResponses, fetchFormStatus } from "@/api/forms";
+import { fetchFormResponses, fetchFormStatus, linkFormSheet } from "@/api/forms";
+import { userFacingError } from "@/api/http-error";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { formResponsesMessages } from "./messages";
-import { matchColumns, summarizeResponses, type QuestionSummary } from "./summarize";
+import { intlLocale } from "@/lib/i18n/format";
+import {
+  formatSubmittedAt,
+  matchColumns,
+  summarizeResponses,
+  type QuestionSummary,
+} from "./summarize";
 
 /** Responses the summary reads in one request. */
 export const SUMMARY_LIMIT = 1000;
@@ -30,14 +38,32 @@ function percent(count: number, of: number): number {
   return of > 0 ? Math.round((count / of) * 100) : 0;
 }
 
-function LinkStrip({ status }: { status: FormStatus }) {
+function LinkStrip({
+  status,
+  linking,
+  onLink,
+}: {
+  status: FormStatus;
+  linking: boolean;
+  onLink: () => void;
+}) {
   const t = formResponsesMessages();
   const link = status.link;
   if (!link) {
+    const waiting = status.counts.pending;
     return (
       <div className="rounded-xl border border-dashed px-5 py-6">
         <h3 className="text-base font-semibold">{t.noLinkTitle}</h3>
+        {waiting > 0 && (
+          <p className="mt-1 text-sm font-medium text-warning tabular-nums">
+            {t.waitingForSheet(waiting)}
+          </p>
+        )}
         <p className="mt-1 max-w-prose text-sm text-muted-foreground">{t.noLinkBody}</p>
+        <Button variant="outline" className="mt-4" onClick={onLink} disabled={linking} aria-busy={linking || undefined}>
+          <Sheet aria-hidden="true" />
+          {linking ? t.linking : t.linkNewSheet}
+        </Button>
       </div>
     );
   }
@@ -280,7 +306,10 @@ function IndividualView({
           <div className="px-4 py-3">
             <dt className="text-xs font-medium text-muted-foreground">{t.submitted}</dt>
             <dd className="mt-0.5 text-sm tabular-nums">
-              {cell(timestampIndex === -1 ? undefined : timestampIndex)}
+              {formatSubmittedAt(
+                cell(timestampIndex === -1 ? undefined : timestampIndex),
+                intlLocale(),
+              )}
             </dd>
           </div>
           {questions.map((question) => {
@@ -339,12 +368,28 @@ export function FormResponsesTab({ workspaceId, documentId, definition }: FormRe
     placeholderData: (previous) => previous,
   });
 
+  const queryClient = useQueryClient();
+  const linkSheet = useMutation({
+    mutationFn: () => linkFormSheet(workspaceId, documentId),
+    onSuccess: (next) => {
+      queryClient.setQueryData(["form-status", workspaceId, documentId], next);
+      toast.success(t.linked(next.link?.sheetTitle ?? ""));
+    },
+    onError: (error) => toast.error(userFacingError(error, t.linkFailed)),
+  });
+
   const failed = status.isError || responses.isError;
   const loading = status.isPending || (linked && responses.isPending);
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6">
-      {status.data && <LinkStrip status={status.data} />}
+      {status.data && (
+        <LinkStrip
+          status={status.data}
+          linking={linkSheet.isPending}
+          onLink={() => linkSheet.mutate()}
+        />
+      )}
       {failed ? (
         <div className="flex flex-col items-center gap-3 py-12 text-center">
           <p className="text-sm text-muted-foreground">{t.loadFailed}</p>

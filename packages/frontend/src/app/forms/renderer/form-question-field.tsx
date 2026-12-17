@@ -23,7 +23,7 @@ type FieldProps = {
 };
 
 const TEXT_CONTROL =
-  "block w-full min-h-11 rounded-md border border-(--form-edge) bg-(--form-surface) px-3 py-2 text-base text-(--form-ink) caret-(--form-accent) placeholder:text-(--form-sub) shadow-xs outline-none transition-[border-color,box-shadow] focus-visible:border-(--form-accent) focus-visible:ring-[3px] focus-visible:ring-(--form-ring) aria-invalid:border-(--form-error)";
+  "block w-full min-h-11 rounded-md border border-(--form-edge) bg-(--form-surface) px-3 py-2 text-base text-(--form-ink) caret-(--form-accent) placeholder:text-(--form-sub) shadow-xs outline-none transition-[border-color,box-shadow] focus-visible:border-(--form-accent) focus-visible:ring-1 focus-visible:ring-(--form-accent) aria-invalid:border-(--form-error)";
 
 const CHOICE_ROW =
   "-mx-2 flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-base hover:bg-(--form-wash)";
@@ -32,7 +32,7 @@ const NATIVE_MARK =
   "size-5 shrink-0 cursor-pointer accent-(--form-accent) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--form-accent)";
 
 const TEXT_LINK =
-  "inline-flex min-h-11 items-center rounded-md px-2 -mx-2 text-sm font-medium text-(--form-accent) underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-(--form-ring)";
+  "inline-flex min-h-11 items-center rounded-md px-2 -mx-2 text-sm font-medium text-(--form-accent) underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--form-accent)";
 
 function optionLabel(label: string, index: number): string {
   return label.trim() || formRendererMessages().optionN(index + 1);
@@ -277,7 +277,7 @@ export const FormQuestionField = forwardRef<HTMLDivElement, FieldProps>(
             {stars.map((n) => (
               <label
                 key={n}
-                className="flex size-11 cursor-pointer items-center justify-center rounded-md hover:bg-(--form-wash) has-[input:focus-visible]:ring-[3px] has-[input:focus-visible]:ring-(--form-ring)"
+                className="flex size-11 cursor-pointer items-center justify-center rounded-md hover:bg-(--form-wash) has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-(--form-accent)"
               >
                 <input
                   type="radio"
@@ -324,10 +324,16 @@ export const FormQuestionField = forwardRef<HTMLDivElement, FieldProps>(
         )}
       >
         {isGroup ? (
+          // Radios take `radiogroup`, where `aria-required` is valid; a
+          // checkbox group has no required state in ARIA, so its legend
+          // carries "(required)" instead.
           <fieldset
             className="m-0 min-w-0 border-0 p-0"
+            role={question.type === "checkboxes" ? undefined : "radiogroup"}
             aria-describedby={describedBy}
-            aria-required={question.required || undefined}
+            aria-required={
+              question.type !== "checkboxes" && question.required ? true : undefined
+            }
           >
             <legend className={cn(headingClass, "p-0")}>{heading}</legend>
             {description}

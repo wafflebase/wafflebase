@@ -198,13 +198,27 @@ function SwitchRow({
   disabled?: boolean;
 }) {
   const id = useId();
+  const hintId = useId();
   return (
-    <div className="flex min-h-10 items-center gap-3">
-      <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} disabled={disabled} />
-      <label htmlFor={id} className="text-sm">
-        {label}
-      </label>
-      {hint && <span className="ml-auto hidden text-right text-xs text-muted-foreground lg:block">{hint}</span>}
+    <div className="flex min-h-10 items-start gap-3 py-2">
+      <Switch
+        id={id}
+        checked={checked}
+        onCheckedChange={onCheckedChange}
+        disabled={disabled}
+        aria-describedby={hint ? hintId : undefined}
+        className="mt-0.5"
+      />
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <label htmlFor={id} className="text-sm">
+          {label}
+        </label>
+        {hint && (
+          <span id={hintId} className="text-xs text-muted-foreground">
+            {hint}
+          </span>
+        )}
+      </div>
     </div>
   );
 }
@@ -362,7 +376,7 @@ function SortableOption({
       ref={setNodeRef}
       style={{ transform: DndCSS.Translate.toString(transform), transition }}
       className={cn(
-        "flex min-h-12 items-center gap-3 border-b bg-background py-1.5 pr-2 pl-2 last:border-b-0",
+        "flex flex-col border-b bg-background py-1.5 pr-2 pl-2 last:border-b-0",
         isDragging && "relative z-10 shadow-md",
       )}
     >
@@ -434,6 +448,7 @@ function OptionsTable({
                 <SortableOption key={option.id} id={option.id} disabled={readOnly}>
                   {(handle) => (
                     <>
+                      <div className="flex min-h-9 items-center gap-3">
                       {handle}
                       {question.type === "dropdown" ? (
                         <span className="w-4 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
@@ -467,23 +482,6 @@ function OptionsTable({
                         }}
                         className="h-9 min-w-0 flex-1 rounded-md bg-transparent px-2 text-base caret-primary outline-none placeholder:text-muted-foreground hover:bg-muted/60 focus-visible:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/50 md:pointer-fine:text-sm"
                       />
-                      {branching && (
-                        <Select
-                          value={targetValue(option.goTo, numbers)}
-                          disabled={readOnly}
-                          onValueChange={(value) =>
-                            store.setOptionGoTo(question.id, option.id, parseTarget(value))
-                          }
-                        >
-                          <SelectTrigger size="sm" className="w-44 shrink-0 sm:w-56" aria-label={t.goToLabel(label)}>
-                            <span className="text-muted-foreground">{t.goTo}:</span>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <TargetItems sections={sections} numbers={numbers} dangling={targetValue(option.goTo, numbers) === "missing"} />
-                          </SelectContent>
-                        </Select>
-                      )}
                       {!readOnly && (
                         <Button
                           variant="ghost"
@@ -495,6 +493,35 @@ function OptionsTable({
                         >
                           <IconX size={16} aria-hidden />
                         </Button>
+                      )}
+                      </div>
+                      {/* Go-to sits on its own line under the label: beside it, a
+                          fixed-width select squeezed the option text to nothing
+                          once the preview was docked. */}
+                      {branching && (
+                        <div className="flex pr-10 pb-1 pl-16">
+                        <Select
+                          value={targetValue(option.goTo, numbers)}
+                          disabled={readOnly}
+                          onValueChange={(value) =>
+                            store.setOptionGoTo(question.id, option.id, parseTarget(value))
+                          }
+                        >
+                          <SelectTrigger
+                            size="sm"
+                            className="w-full max-w-72 min-w-0"
+                            aria-label={t.goToLabel(label)}
+                          >
+                            <span className="shrink-0 text-muted-foreground">{t.goTo}:</span>
+                            <span className="min-w-0 flex-1 truncate text-left">
+                              <SelectValue />
+                            </span>
+                          </SelectTrigger>
+                          <SelectContent>
+                            <TargetItems sections={sections} numbers={numbers} dangling={targetValue(option.goTo, numbers) === "missing"} />
+                          </SelectContent>
+                        </Select>
+                        </div>
                       )}
                     </>
                   )}
@@ -573,6 +600,26 @@ function ValidationFields({
   const minId = useId();
   const maxId = useId();
   const patternId = useId();
+  const errorId = useId();
+
+  // Both mistakes are silent for respondents: an inverted range rejects every
+  // answer, and core skips a broken pattern rather than lock people out.
+  const rangeInverted =
+    (rule?.kind === "number" || rule?.kind === "length") &&
+    rule.min !== undefined &&
+    rule.max !== undefined &&
+    rule.min > rule.max;
+  const patternInvalid = (() => {
+    if (rule?.kind !== "regex" || rule.pattern === "") return false;
+    try {
+      new RegExp(rule.pattern);
+      return false;
+    } catch {
+      return true;
+    }
+  })();
+  const errorProps = (invalid: boolean) =>
+    invalid ? { "aria-invalid": true, "aria-describedby": errorId } : {};
 
   const setKind = (next: string) => {
     if (next === "none") store.setValidation(question.id, null);
@@ -615,6 +662,7 @@ function ValidationFields({
               inputMode="numeric"
               value={rule.min ?? ""}
               readOnly={readOnly}
+              {...errorProps(rangeInverted)}
               onChange={(e) => setBound("min", e.target.value)}
             />
           </div>
@@ -628,9 +676,15 @@ function ValidationFields({
               inputMode="numeric"
               value={rule.max ?? ""}
               readOnly={readOnly}
+              {...errorProps(rangeInverted)}
               onChange={(e) => setBound("max", e.target.value)}
             />
           </div>
+          {rangeInverted && (
+            <p id={errorId} className="col-span-2 text-xs text-destructive">
+              {t.minOverMax}
+            </p>
+          )}
         </div>
       )}
       {rule?.kind === "regex" && (
@@ -645,8 +699,14 @@ function ValidationFields({
             readOnly={readOnly}
             spellCheck={false}
             className="font-mono"
+            {...errorProps(patternInvalid)}
             onChange={(e) => store.setValidation(question.id, { kind: "regex", pattern: e.target.value })}
           />
+          {patternInvalid && (
+            <p id={errorId} className="mt-2 text-xs text-destructive">
+              {t.invalidPattern}
+            </p>
+          )}
         </div>
       )}
     </div>

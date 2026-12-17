@@ -184,3 +184,22 @@ export function summarizeResponses(
     }
   });
 }
+
+const SHEET_TIMESTAMP = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)$/;
+
+/**
+ * A response tab's Timestamp cell (UTC, `YYYY-MM-DD HH:MM:SS`) as a local
+ * date and time in `locale`. Anything else (a cell a person edited) shows
+ * as written.
+ */
+export function formatSubmittedAt(raw: string, locale: string, timeZone?: string): string {
+  const match = SHEET_TIMESTAMP.exec(raw.trim());
+  if (!match) return raw;
+  const date = new Date(`${match[1]}T${match[2]}Z`);
+  if (Number.isNaN(date.getTime())) return raw;
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone,
+  }).format(date);
+}

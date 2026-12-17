@@ -54,10 +54,52 @@ describe('buildOutline', () => {
         optionId: 'o1',
         label: 'Laptop',
         target: { kind: 'section', sectionId: 's2', number: 3, title: 'Laptop' },
+        implicit: false,
       },
-      { optionId: 'o2', label: 'Monitor', target: { kind: 'submit' } },
+      { optionId: 'o2', label: 'Monitor', target: { kind: 'submit' }, implicit: false },
+      // No goTo of its own: continues to the next section.
+      {
+        optionId: 'o3',
+        label: 'Other',
+        target: { kind: 'section', sectionId: 's2', number: 3, title: 'Laptop' },
+        implicit: true,
+      },
     ]);
     expect(laptop.next).toEqual({ kind: 'missing' });
+  });
+
+  it('lists no branches while no option branches', () => {
+    const def = form([
+      {
+        id: 'q',
+        kind: 'question',
+        type: 'choice',
+        title: '',
+        required: false,
+        options: [{ id: 'o', label: 'A' }],
+      },
+    ]);
+    expect(buildOutline(def)[0].questions[0].branches).toEqual([]);
+  });
+
+  it('sends implicit options to submit on the last page', () => {
+    const def = form([
+      {
+        id: 'q',
+        kind: 'question',
+        type: 'dropdown',
+        title: '',
+        required: false,
+        options: [
+          { id: 'a', label: 'A', goTo: { kind: 'submit' } },
+          { id: 'b', label: 'B' },
+        ],
+      },
+    ]);
+    expect(buildOutline(def)[0].questions[0].branches[1]).toMatchObject({
+      target: { kind: 'submit' },
+      implicit: true,
+    });
   });
 
   it('ignores goTo on non-branching types', () => {

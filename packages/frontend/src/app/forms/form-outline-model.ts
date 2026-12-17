@@ -33,6 +33,12 @@ export type OutlineBranch = {
   optionId: string;
   label: string;
   target: ResolvedTarget;
+  /**
+   * No goTo of its own: the option continues where the page does (its
+   * "after this section" target, else the next section or submit). Listed
+   * only once a sibling option branches, so every path is visible.
+   */
+  implicit: boolean;
 };
 
 export type OutlineQuestion = {
@@ -85,27 +91,43 @@ export function resolveTarget(
 /** The outline the builder's left pane draws: pages, numbered questions, branches. */
 export function buildOutline(definition: FormDefinition): OutlineSection[] {
   const numbers = sectionNumbers(definition);
+  const pages = formPages(definition);
   let questionNumber = 0;
-  return formPages(definition).map((page, index) => ({
-    section: page.section,
-    number: index + 1,
-    next: page.section?.next
+  return pages.map((page, index) => {
+    const next = page.section?.next
       ? resolveTarget(definition, page.section.next, numbers)
-      : null,
-    questions: page.questions.map((question) => {
-      questionNumber += 1;
-      const branches: OutlineBranch[] = BRANCHING_QUESTION_TYPES.has(question.type)
-        ? (question.options ?? [])
-            .filter((o) => o.goTo && o.goTo.kind !== 'next')
-            .map((o) => ({
-              optionId: o.id,
-              label: o.label,
-              target: resolveTarget(definition, o.goTo, numbers),
-            }))
-        : [];
-      return { question, number: questionNumber, branches };
-    }),
-  }));
+      : null;
+    const following = pages[index + 1]?.section;
+    // Where a respondent goes when nothing on this page branches; a target
+    // to a deleted section falls through, as `nextPageIndex` does.
+    const fallthrough: ResolvedTarget = following
+      ? { kind: 'section', sectionId: following.id, number: index + 2, title: following.title }
+      : { kind: 'submit' };
+    const pageDefault: ResolvedTarget =
+      next && next.kind !== 'missing' && next.kind !== 'next' ? next : fallthrough;
+    return {
+      section: page.section,
+      number: index + 1,
+      next,
+      questions: page.questions.map((question) => {
+        questionNumber += 1;
+        const options = BRANCHING_QUESTION_TYPES.has(question.type) ? question.options ?? [] : [];
+        const branchesAtAll = options.some((o) => o.goTo && o.goTo.kind !== 'next');
+        const branches: OutlineBranch[] = branchesAtAll
+          ? options.map((o) => {
+              const explicit = !!o.goTo && o.goTo.kind !== 'next';
+              return {
+                optionId: o.id,
+                label: o.label,
+                target: explicit ? resolveTarget(definition, o.goTo, numbers) : pageDefault,
+                implicit: !explicit,
+              };
+            })
+          : [];
+        return { question, number: questionNumber, branches };
+      }),
+    };
+  });
 }
 
 /** Whether any branch or section target points at a deleted section. */

@@ -85,15 +85,56 @@ describe("FormOutline", () => {
     expect(screen.getByRole("option", { name: "Section 2 Device" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Section 3 Laptop details" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Date: Untitled question" })).toBeInTheDocument();
-    const selected = screen.getByRole("option", { name: "Multiple choice: Which device?" });
+    const selected = screen.getByRole("option", {
+      name: "Multiple choice: Which device?, Laptop: Goes to section 3, Other: Goes to a deleted section",
+    });
     expect(selected).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("option", { name: "Short answer: Name, required" })).toBeInTheDocument();
     expect(screen.getByText("→ 3")).toBeInTheDocument();
-    expect(screen.getByText("Goes to a deleted section")).toBeInTheDocument();
+    // (dnd-kit adds its own live region, so look the warning up by text.)
+    expect(screen.getByText(/A branch points to a deleted section/)).toHaveAttribute("role", "status");
+    // The collapse control is not inside the listbox.
+    const listbox = screen.getByRole("listbox");
+    expect(listbox).not.toContainElement(screen.getByRole("button", { name: "Collapse outline" }));
+  });
+
+  it("shows implicit targets once a sibling option branches", () => {
+    renderOutline({
+      definition: {
+        ...definition(),
+        items: [
+          items[1],
+          {
+            ...(items[2] as FormQuestion),
+            options: [
+              { id: "o1", label: "Laptop", goTo: { kind: "submit" } },
+              { id: "o2", label: "Monitor" },
+            ],
+          },
+          items[3],
+        ],
+      },
+    });
+    expect(
+      screen.getByRole("option", {
+        name: "Multiple choice: Which device?, Laptop: Submits the form, Monitor: Continues to section 2",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/A branch points to a deleted section/)).not.toBeInTheDocument();
+  });
+
+  it("selects on arrows and activates only on click", () => {
+    const props = renderOutline({ onActivate: vi.fn() });
+    const row = screen.getByRole("option", { name: /^Multiple choice: Which device\?/ });
+    fireEvent.keyDown(row, { key: "ArrowDown" });
+    expect(props.onActivate).not.toHaveBeenCalled();
+    fireEvent.click(row);
+    expect(props.onActivate).toHaveBeenCalledWith("q2");
   });
 
   it("moves selection with the arrow keys and acts on Enter and Delete", () => {
     const props = renderOutline();
-    const row = screen.getByRole("option", { name: "Multiple choice: Which device?" });
+    const row = screen.getByRole("option", { name: /^Multiple choice: Which device\?/ });
     fireEvent.keyDown(row, { key: "ArrowDown" });
     expect(props.onSelect).toHaveBeenLastCalledWith("s2");
     fireEvent.keyDown(row, { key: "ArrowUp" });
@@ -116,7 +157,7 @@ describe("FormOutline", () => {
   it("speaks Korean", () => {
     setLocale("ko");
     renderOutline();
-    expect(screen.getByRole("option", { name: "객관식: Which device?" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /^객관식: Which device\?, 필수|^객관식: Which device\?/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "질문 추가" })).toBeInTheDocument();
   });
 });
@@ -188,6 +229,26 @@ describe("FormInspector", () => {
     act(() => rerender());
     expect(screen.getByLabelText("Option 3")).toBeInTheDocument();
     expect(screen.getAllByRole("combobox", { name: /^After .*, go to$/ })).toHaveLength(3);
+  });
+
+  it("flags an inverted range and a broken pattern", () => {
+    const { doc, rerender } = renderInspector("q1");
+    const store = new FormStore(doc);
+    store.setValidation("q1", { kind: "length", min: 5, max: 2 });
+    act(() => rerender());
+    expect(screen.getByLabelText("Minimum")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText(/Minimum is larger than maximum/)).toBeInTheDocument();
+    store.setValidation("q1", { kind: "regex", pattern: "([a-z" });
+    act(() => rerender());
+    expect(screen.getByLabelText("Regular expression")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText(/Not a valid regular expression/)).toBeInTheDocument();
+  });
+
+  it("ties the required hint to its switch", () => {
+    renderInspector("q1");
+    expect(screen.getByRole("switch", { name: "Required" })).toHaveAccessibleDescription(
+      "Respondents must answer before they can continue",
+    );
   });
 
   it("edits the form title and description from the form row", () => {

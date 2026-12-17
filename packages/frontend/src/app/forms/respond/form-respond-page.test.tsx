@@ -101,7 +101,7 @@ describe("FormRespondPage", () => {
     const dish = await screen.findByRole("textbox", { name: /^Dish/ });
     expect(dish).toHaveValue("Bibim");
     expect(document.title).toBe("Lunch order");
-    expect(screen.getByText("Yorkie Team", { selector: "footer *" })).toBeInTheDocument();
+    expect(screen.getByText("Yorkie Team", { selector: "header *" })).toBeInTheDocument();
     expect(screen.getByText("Made with Wafflebase")).toBeInTheDocument();
 
     await user.type(dish, "bap");

@@ -112,7 +112,9 @@ export function FormSettingsTab({
                 <label htmlFor={linkId} className="mb-2 block text-xs font-medium text-muted-foreground">
                   {t.respondLink}
                 </label>
-                <div className="flex gap-2">
+                {/* Stacked on phones: beside two buttons the input shows a few
+                    characters of the URL. */}
+                <div className="flex flex-col gap-2 sm:flex-row">
                   <Input
                     id={linkId}
                     readOnly
@@ -120,6 +122,7 @@ export function FormSettingsTab({
                     onFocus={(e) => e.currentTarget.select()}
                     className="font-mono"
                   />
+                  <div className="flex gap-2">
                   <Button variant="outline" onClick={onCopyLink}>
                     <IconCopy aria-hidden />
                     {t.copy}
@@ -130,6 +133,7 @@ export function FormSettingsTab({
                       {t.openLink}
                     </a>
                   </Button>
+                  </div>
                 </div>
               </div>
             </>

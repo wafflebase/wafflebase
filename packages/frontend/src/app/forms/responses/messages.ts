@@ -12,7 +12,15 @@ export const formResponsesMessages = defineMessages({
     pending: (n: number) => `${n} waiting to be written`,
     noLinkTitle: "No response sheet yet",
     noLinkBody:
-      "Link a sheet in Settings. Each response then lands as a row you can sort, filter and chart.",
+      "Link a sheet and each response lands as a row you can sort, filter and chart. To add the responses to a sheet you already have, use Settings.",
+    waitingForSheet: (n: number) =>
+      n === 1
+        ? "1 response waiting to be written to a sheet"
+        : `${n} responses waiting to be written to a sheet`,
+    linkNewSheet: "Link a new sheet",
+    linking: "Linking…",
+    linked: (title: string) => (title ? `Responses now go to ${title}` : "Sheet linked"),
+    linkFailed: "Couldn't link a sheet. Try again.",
     responses: (n: number) => (n === 1 ? "1 response" : `${n} responses`),
     view: "Response view",
     summary: "Summary",
@@ -46,7 +54,12 @@ export const formResponsesMessages = defineMessages({
     pending: (n: number) => `${n}개 기록 대기 중`,
     noLinkTitle: "응답 시트가 없습니다",
     noLinkBody:
-      "설정에서 시트를 연결하세요. 응답이 시트의 행으로 쌓여 정렬, 필터, 차트에 바로 쓸 수 있습니다.",
+      "시트를 연결하면 응답이 시트의 행으로 쌓여 정렬, 필터, 차트에 바로 쓸 수 있습니다. 기존 시트에 응답을 추가하려면 설정을 이용하세요.",
+    waitingForSheet: (n: number) => `시트에 기록되기를 기다리는 응답 ${n}개`,
+    linkNewSheet: "새 시트 연결",
+    linking: "연결 중…",
+    linked: (title: string) => (title ? `이제 응답이 ${title}에 기록됩니다` : "시트를 연결했습니다"),
+    linkFailed: "시트를 연결하지 못했습니다. 다시 시도해 주세요.",
     responses: (n: number) => `응답 ${n}개`,
     view: "응답 보기",
     summary: "요약",

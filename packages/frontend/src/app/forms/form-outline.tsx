@@ -44,7 +44,10 @@ export type OutlinePeer = { clientID: string; name: string; color: string };
 type FormOutlineProps = {
   definition: FormDefinition;
   selectedId: string | null;
+  /** Selection only (arrow keys, Home/End). */
   onSelect: (id: string) => void;
+  /** Click, tap or Enter on a row: on a phone this opens the inspector. */
+  onActivate?: (id: string) => void;
   /** Enter on a question: add the next question of its type after it. */
   onAddAfter: (question: FormQuestion) => void;
   onAddQuestion: () => void;
@@ -65,16 +68,27 @@ const ROW =
 const ROW_IDLE = "text-foreground/85 hover:bg-muted";
 const ROW_SELECTED = "bg-selected text-selected-foreground font-medium";
 
-function BranchBadge({ target }: { target: ResolvedTarget }) {
+/** What a branch target means, in words, for tooltips and row labels. */
+function targetText(target: ResolvedTarget, implicit: boolean): string {
   const t = formsMessages().outline;
+  if (target.kind === "missing") return t.branchMissing;
+  if (target.kind === "submit") return implicit ? t.branchImplicitSubmit : t.branchSubmit;
+  if (target.kind === "section") {
+    return implicit ? t.branchImplicit(target.number) : t.branchTo(target.number);
+  }
+  return "";
+}
+
+function BranchBadge({ target, implicit = false }: { target: ResolvedTarget; implicit?: boolean }) {
+  const t = formsMessages().outline;
+  const text = targetText(target, implicit);
   if (target.kind === "missing") {
     return (
       <span
         className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-sm border border-warning/60 bg-background px-1.5 text-xs leading-[18px] text-foreground"
-        title={t.branchMissing}
+        title={text}
       >
         <IconAlertTriangle size={12} className="text-warning" aria-hidden />
-        <span className="sr-only">{t.branchMissing}</span>
       </span>
     );
   }
@@ -83,8 +97,13 @@ function BranchBadge({ target }: { target: ResolvedTarget }) {
   if (!label) return null;
   return (
     <span
-      className="ml-auto shrink-0 rounded-sm border bg-background px-1.5 text-xs leading-[18px] text-muted-foreground tabular-nums"
-      title={target.kind === "submit" ? t.branchSubmit : t.branchTo((target as { number: number }).number)}
+      className={cn(
+        "ml-auto shrink-0 rounded-sm border px-1.5 text-xs leading-[18px] text-muted-foreground tabular-nums",
+        // An implicit target is where the option goes anyway: quieter than a
+        // branch the author set.
+        implicit ? "border-transparent" : "bg-background",
+      )}
+      title={text}
     >
       {label}
     </span>
@@ -95,19 +114,23 @@ function PeerDots({ peers }: { peers?: OutlinePeer[] }) {
   if (!peers || peers.length === 0) return null;
   const t = formsMessages().outline;
   return (
-    <span className="ml-1 flex shrink-0 -space-x-1">
+    <span className="ml-1 flex shrink-0 -space-x-1" aria-hidden>
       {peers.slice(0, 3).map((peer) => (
         <span
           key={peer.clientID}
           className="size-2.5 rounded-full ring-2 ring-sidebar"
           style={{ backgroundColor: peer.color }}
           title={t.editing(peer.name)}
-          aria-label={t.editing(peer.name)}
-          role="img"
         />
       ))}
     </span>
   );
+}
+
+/** Peers named for a row's accessible label. */
+function peersText(peers?: OutlinePeer[]): string[] {
+  const t = formsMessages().outline;
+  return (peers ?? []).filter((p) => p.name).map((p) => t.editing(p.name));
 }
 
 function SortableRow({
@@ -122,17 +145,15 @@ function SortableRow({
   const { setNodeRef, transform, transition, isDragging, attributes, listeners } =
     useSortable({ id, disabled });
   // The row itself is the drag handle, but keeps its own role and tab order:
-  // dnd-kit's attributes would turn it into a second "button" stop and its
-  // keyboard sensor would steal Enter, which adds a question here.
-  const { role: _role, tabIndex: _tabIndex, ...ariaRest } = attributes;
-  void _role;
-  void _tabIndex;
+  // dnd-kit's attributes would turn the wrapper into a second "button" inside
+  // the listbox, and its keyboard sensor would steal Enter, which adds a
+  // question here. Alt+Up/Down is the keyboard move.
+  void attributes;
   return (
     <div
       ref={setNodeRef}
       style={{ transform: DndCSS.Translate.toString(transform), transition }}
       className={cn("relative", isDragging && "z-10 opacity-80")}
-      {...ariaRest}
       {...listeners}
     >
       {children}
@@ -144,6 +165,7 @@ export function FormOutline({
   definition,
   selectedId,
   onSelect,
+  onActivate,
   onAddAfter,
   onAddQuestion,
   onAddSection,
@@ -225,11 +247,19 @@ export function FormOutline({
     "aria-selected": selectedId === id,
     "aria-label": label,
     tabIndex: selectedId === id || (selectedId === null && id === FORM_ROW_ID) ? 0 : -1,
-    onClick: () => onSelect(id),
+    onClick: () => {
+      onSelect(id);
+      onActivate?.(id);
+    },
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => handleRowKeyDown(event, id),
   });
 
   const formTitle = definition.title.trim() || t.untitledForm;
+  const broken = outline.some(
+    (s) =>
+      s.next?.kind === "missing" ||
+      s.questions.some((q) => q.branches.some((b) => b.target.kind === "missing")),
+  );
 
   if (collapsed && !fullWidth) {
     return (
@@ -274,39 +304,40 @@ export function FormOutline({
         fullWidth ? "min-h-0 flex-1" : "w-[280px] border-r",
       )}
     >
+      {!fullWidth && (
+        <div className="flex h-10 shrink-0 items-center justify-between pr-1 pl-4">
+          <span className="text-xs font-medium text-muted-foreground">{t.label}</span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-8 shrink-0 text-muted-foreground"
+                aria-label={t.collapse}
+                onClick={() => onCollapsedChange(true)}
+              >
+                <IconLayoutSidebarLeftCollapse size={16} aria-hidden />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{t.collapse}</TooltipContent>
+          </Tooltip>
+        </div>
+      )}
       <div
         ref={listRef}
         role="listbox"
         aria-label={t.label}
-        className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-3"
+        className={cn("flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-3", fullWidth && "pt-3")}
       >
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            {...rowProps(FORM_ROW_ID, t.formRow)}
-            className={cn(ROW, "h-8 px-2", selectedId === FORM_ROW_ID ? ROW_SELECTED : ROW_IDLE)}
-          >
-            <IconForms size={16} className="shrink-0 opacity-70" aria-hidden />
-            <span className="truncate font-medium">{formTitle}</span>
-            <PeerDots peers={peers?.get(FORM_ROW_ID)} />
-          </button>
-          {!fullWidth && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 shrink-0 text-muted-foreground"
-                  aria-label={t.collapse}
-                  onClick={() => onCollapsedChange(true)}
-                >
-                  <IconLayoutSidebarLeftCollapse size={16} aria-hidden />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{t.collapse}</TooltipContent>
-            </Tooltip>
-          )}
-        </div>
+        <button
+          type="button"
+          {...rowProps(FORM_ROW_ID, [t.formRow, ...peersText(peers?.get(FORM_ROW_ID))].join(", "))}
+          className={cn(ROW, "h-8 px-2", selectedId === FORM_ROW_ID ? ROW_SELECTED : ROW_IDLE)}
+        >
+          <IconForms size={16} className="shrink-0 opacity-70" aria-hidden />
+          <span className="truncate font-medium">{formTitle}</span>
+          <PeerDots peers={peers?.get(FORM_ROW_ID)} />
+        </button>
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}
@@ -315,7 +346,12 @@ export function FormOutline({
         >
           <SortableContext items={definition.items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
             {outline.map((section) => (
-              <div key={section.section?.id ?? "first"} className="mt-2 flex flex-col gap-0.5">
+              <div
+                key={section.section?.id ?? "first"}
+                role="group"
+                aria-label={t.section(section.number)}
+                className="mt-2 flex flex-col gap-0.5"
+              >
                 {section.section ? (
                   <SortableRow id={section.section.id} disabled={readOnly}>
                     <SectionRow
@@ -328,7 +364,10 @@ export function FormOutline({
                   </SortableRow>
                 ) : (
                   hasSections && (
-                    <div className="flex h-7 items-center gap-2 px-2 text-xs font-semibold text-muted-foreground">
+                    <div
+                      aria-hidden
+                      className="flex h-7 items-center gap-2 px-2 text-xs font-semibold text-muted-foreground"
+                    >
                       <SectionNumber n={section.number} />
                       {t.section(section.number)}
                     </div>
@@ -351,6 +390,15 @@ export function FormOutline({
           </SortableContext>
         </DndContext>
       </div>
+      {broken && (
+        <p
+          role="status"
+          className="mx-2 mb-2 flex items-start gap-2 rounded-md border border-warning/60 bg-background p-2 text-xs text-foreground"
+        >
+          <IconAlertTriangle size={14} className="mt-px shrink-0 text-warning" aria-hidden />
+          {t.brokenBranches}
+        </p>
+      )}
       {!readOnly && (
         <div className="flex gap-1 border-t px-2 py-2">
           <Button
@@ -374,6 +422,9 @@ export function FormOutline({
             {t.addSection}
           </Button>
         </div>
+      )}
+      {!readOnly && !fullWidth && (
+        <p className="px-4 pb-2 text-xs text-muted-foreground">{t.moveHint}</p>
       )}
     </nav>
   );
@@ -416,7 +467,16 @@ function SectionRow({
   return (
     <button
       type="button"
-      {...rowProps(section.id, `${t.section(outline.number)} ${title}`)}
+      {...rowProps(
+        section.id,
+        [
+          `${t.section(outline.number)} ${title}`,
+          ...(outline.next ? [targetText(outline.next, false)] : []),
+          ...peersText(peers),
+        ]
+          .filter(Boolean)
+          .join(", "),
+      )}
       className={cn(ROW, "h-8 px-2 text-xs font-semibold", selected ? ROW_SELECTED : ROW_IDLE)}
     >
       <SectionNumber n={outline.number} />
@@ -449,7 +509,17 @@ function QuestionRow({
     <>
       <button
         type="button"
-        {...rowProps(question.id, `${typeName}: ${title || t.untitledQuestion}`)}
+        {...rowProps(
+          question.id,
+          [
+            `${typeName}: ${title || t.untitledQuestion}`,
+            ...(question.required ? [t.a11yRequired] : []),
+            ...entry.branches.map((b) =>
+              t.a11yBranch(b.label || "—", targetText(b.target, b.implicit)),
+            ),
+            ...peersText(peers),
+          ].join(", "),
+        )}
         className={cn(ROW, "h-8 pr-2", indent ? "pl-4" : "pl-2", selected ? ROW_SELECTED : ROW_IDLE)}
       >
         <QuestionTypeGlyph
@@ -476,13 +546,14 @@ function QuestionRow({
 function BranchRow({ branch, indent }: { branch: OutlineBranch; indent: boolean }) {
   return (
     <div
+      aria-hidden
       className={cn(
         "flex h-6 min-w-0 items-center gap-2 pr-2 text-xs text-muted-foreground",
         indent ? "pl-10" : "pl-8",
       )}
     >
-      <span className="truncate">{branch.label}</span>
-      <BranchBadge target={branch.target} />
+      <span className="truncate">{branch.label || "—"}</span>
+      <BranchBadge target={branch.target} implicit={branch.implicit} />
     </div>
   );
 }

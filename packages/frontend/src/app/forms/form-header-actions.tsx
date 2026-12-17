@@ -1,4 +1,4 @@
-import { IconEye, IconLink, IconLoader2 } from "@tabler/icons-react";
+import { IconEye, IconLink, IconLoader2, IconPalette } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -14,6 +14,11 @@ type FormHeaderActionsProps = {
   onPublish: () => void;
   onPreview: () => void;
   onCopyLink: () => void;
+  /**
+   * Opens the theme panel. Passed only while the docked preview (which has
+   * its own Theme toggle) is off screen: below 1280px and on phones.
+   */
+  onTheme?: () => void;
 };
 
 /**
@@ -30,6 +35,7 @@ export function FormHeaderActions({
   onPublish,
   onPreview,
   onCopyLink,
+  onTheme,
 }: FormHeaderActionsProps) {
   const placement = useHeaderPlacement();
   const t = formsMessages().header;
@@ -53,6 +59,12 @@ export function FormHeaderActions({
           <IconEye aria-hidden />
           {t.preview}
         </DropdownMenuItem>
+        {onTheme && (
+          <DropdownMenuItem className="cursor-pointer" onSelect={onTheme}>
+            <IconPalette aria-hidden />
+            {formsMessages().preview.theme}
+          </DropdownMenuItem>
+        )}
         {published && (
           <DropdownMenuItem className="cursor-pointer" onSelect={onCopyLink}>
             <IconLink aria-hidden />
@@ -67,10 +79,24 @@ export function FormHeaderActions({
 
   return (
     <div className="flex items-center gap-1">
-      <Button variant="ghost" size="sm" onClick={onPreview}>
+      {/* Labels give way to icons below 1280px so the document title keeps
+          its room; the accessible name stays the label. */}
+      <Button variant="ghost" size="sm" onClick={onPreview} aria-label={t.preview} title={t.preview}>
         <IconEye aria-hidden />
-        {t.preview}
+        <span className="hidden xl:inline">{t.preview}</span>
       </Button>
+      {onTheme && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onTheme}
+          aria-label={formsMessages().preview.theme}
+          title={formsMessages().preview.theme}
+        >
+          <IconPalette aria-hidden />
+          <span className="hidden xl:inline">{formsMessages().preview.theme}</span>
+        </Button>
+      )}
       {published && (
         <Tooltip>
           <TooltipTrigger asChild>

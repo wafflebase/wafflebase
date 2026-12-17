@@ -48,7 +48,6 @@ export function formThemeStyle(theme: FormTheme | undefined): CSSProperties {
     "--form-rule": `color-mix(in srgb, ${INK} 14%, ${resolved.surface})`,
     "--form-edge": `color-mix(in srgb, ${INK} 45%, ${resolved.surface})`,
     "--form-wash": `color-mix(in srgb, ${resolved.accent} 8%, ${resolved.surface})`,
-    "--form-ring": `color-mix(in srgb, ${resolved.accent} 35%, transparent)`,
     "--form-selection": `color-mix(in srgb, ${resolved.accent} 22%, transparent)`,
     "--form-error": ERROR,
     "--form-title-font": pair.title,

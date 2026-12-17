@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from "react";
-import { IconCheck, IconPhoto, IconUpload } from "@tabler/icons-react";
+import { IconArrowLeft, IconCheck, IconPhoto, IconUpload } from "@tabler/icons-react";
 import { toast } from "sonner";
 import {
   FORM_ACCENTS,
@@ -32,6 +32,8 @@ type FormThemePanelProps = {
   store: FormStore;
   workspaceId?: string;
   readOnly?: boolean;
+  /** Returns the center pane to the selected item (or the phone's outline). */
+  onClose?: () => void;
 };
 
 /**
@@ -39,7 +41,7 @@ type FormThemePanelProps = {
  * the contrast-checked list, font pairing, background). The swatches show
  * form-theme colors as content; the panel itself stays editor chrome.
  */
-export function FormThemePanel({ theme, store, workspaceId, readOnly }: FormThemePanelProps) {
+export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }: FormThemePanelProps) {
   const t = formsMessages().theme;
   const resolved = resolveFormTheme(theme);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -54,7 +56,8 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly }: FormThem
       store.setTheme({ headerImage: url });
     } catch (err) {
       if (!isAuthExpiredError(err)) {
-        toast.error(t.uploadFailed(err instanceof Error ? err.message : String(err)));
+        console.error("Form header image upload failed", err);
+        toast.error(t.uploadFailed);
       }
     } finally {
       setUploading(false);
@@ -64,7 +67,15 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly }: FormThem
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-8 px-6 py-8 md:px-12">
-      <h2 className="text-base font-semibold">{t.title}</h2>
+      <div className="flex items-center gap-2">
+        <h2 className="text-base font-semibold">{t.title}</h2>
+        {onClose && (
+          <Button variant="ghost" size="sm" className="ml-auto" onClick={onClose}>
+            <IconArrowLeft aria-hidden />
+            {formsMessages().preview.closeTheme}
+          </Button>
+        )}
+      </div>
 
       <fieldset disabled={readOnly}>
         <legend className={LABEL}>{t.presets}</legend>

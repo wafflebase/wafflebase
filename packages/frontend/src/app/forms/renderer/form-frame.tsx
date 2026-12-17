@@ -9,11 +9,11 @@ export const FORM_CARD =
 
 /** The filled accent button: Next, Submit, Sign in. */
 export const FORM_PRIMARY_BUTTON =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-(--form-accent) px-6 text-base font-medium text-(--form-on-accent) shadow-xs outline-none transition-colors hover:bg-[color-mix(in_srgb,var(--form-accent),black_14%)] focus-visible:ring-[3px] focus-visible:ring-(--form-ring) disabled:cursor-default disabled:opacity-60";
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-(--form-accent) px-6 text-base font-medium text-(--form-on-accent) shadow-xs transition-colors hover:bg-[color-mix(in_srgb,var(--form-accent),black_14%)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--form-accent) disabled:cursor-default disabled:opacity-60";
 
 /** The quiet accent button: Back, Submit another response, Try again. */
 export const FORM_GHOST_BUTTON =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 text-base font-medium text-(--form-accent) outline-none transition-colors hover:bg-(--form-wash) focus-visible:ring-[3px] focus-visible:ring-(--form-ring)";
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 text-base font-medium text-(--form-accent) transition-colors hover:bg-(--form-wash) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--form-accent)";
 
 type FormFrameProps = {
   theme: FormTheme | undefined;

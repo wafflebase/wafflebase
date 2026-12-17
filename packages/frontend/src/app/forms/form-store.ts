@@ -191,11 +191,29 @@ export class FormStore {
    * written: the outline flags them, and respondents fall through to the
    * next page (`nextPageIndex`).
    */
-  removeItem(id: string): void {
+  removeItem(id: string): { item: FormItem; index: number } | null {
+    let removed: { item: FormItem; index: number } | null = null;
     this.update((root) => {
       const index = root.items.findIndex((i) => i.id === id);
-      if (index !== -1) root.items.splice(index, 1);
+      if (index === -1) return;
+      removed = { item: toPlain(root.items[index]) as FormItem, index };
+      root.items.splice(index, 1);
     }, 'form.removeItem');
+    return removed;
+  }
+
+  /**
+   * Puts a removed item back at `index` (clamped), unless an item with its id
+   * exists again. The delete toast's Undo uses this rather than `undo()`,
+   * which would revert whatever this author changed last, not the delete.
+   */
+  restoreItem(item: FormItem, index: number): void {
+    this.update((root) => {
+      if (!root.items) root.items = [];
+      if (root.items.some((i) => i.id === item.id)) return;
+      const at = Math.max(0, Math.min(index, root.items.length));
+      root.items.splice(at, 0, clone(item));
+    }, 'form.restoreItem');
   }
 
   /** Copies an item (fresh item and option ids) right after it; returns the copy's id. */
