@@ -6,12 +6,13 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 751
+Total archived tasks: 752
 
-## 2026/12 (50 tasks)
+## 2026/12 (51 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| workspace settings width (2026-12-18) | [20261218-workspace-settings-width-todo.md](./2026/12/20261218-workspace-settings-width-todo.md) | [20261218-workspace-settings-width-lessons.md](./2026/12/20261218-workspace-settings-width-lessons.md) |
 | i18n ko (2026-12-17) | [20261217-i18n-ko-todo.md](./2026/12/20261217-i18n-ko-todo.md) | [20261217-i18n-ko-lessons.md](./2026/12/20261217-i18n-ko-lessons.md) |
 | og link previews (2026-12-17) | [20261217-og-link-previews-todo.md](./2026/12/20261217-og-link-previews-todo.md) | [20261217-og-link-previews-lessons.md](./2026/12/20261217-og-link-previews-lessons.md) |
 | share link cards (2026-12-17) | [20261217-share-link-cards-todo.md](./2026/12/20261217-share-link-cards-todo.md) | [20261217-share-link-cards-lessons.md](./2026/12/20261217-share-link-cards-lessons.md) |
