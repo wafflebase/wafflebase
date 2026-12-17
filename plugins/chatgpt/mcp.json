@@ -1,6 +1,8 @@
 {
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
   "mcpServers": {
     "wafflebase": {
+      "type": "streamable-http",
       "url": "https://api.wafflebase.io/mcp",
       "extensions": {
         "com.openai": {
@@ -9,7 +11,9 @@
             "authorizationUrl": "https://api.wafflebase.io/oauth/authorize",
             "tokenUrl": "https://api.wafflebase.io/oauth/token",
             "registrationUrl": "https://api.wafflebase.io/oauth/register",
-            "client": { "mode": "cimd" }
+            "client": {
+              "mode": "cimd"
+            }
           }
         }
       }
