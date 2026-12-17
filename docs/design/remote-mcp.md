@@ -163,8 +163,12 @@ Docs and notes edit routes as built (`docs-edit.controller.ts`):
 
 ### MCP tools
 
-Each tool carries `title`, `readOnlyHint` or `destructiveHint`, and maps to
-Muse's Read / Write / Sensitive-write classes:
+Each tool carries `title` and all three of `readOnlyHint`, `destructiveHint`
+and `openWorldHint` as explicit booleans (the ChatGPT plugin scan rejects
+omitted hints), and maps to Muse's Read / Write / Sensitive-write classes.
+Writes that replace existing content (`sheets_write_range`,
+`docs_replace_text`, `notes_replace_text`, `slides_set_text`) also set
+`destructiveHint: true`, since only a snapshot undoes them:
 
 | Tool | Class |
 |---|---|

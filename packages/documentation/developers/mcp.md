@@ -96,7 +96,7 @@ An API key can read, change, and delete everything its creator can in that works
 
 ## Tools
 
-Each tool is marked for the client as read-only, a write, or a sensitive write. Clients use these marks to decide when to ask you first. Sensitive writes delete something, roll a document back, or are seen by other people.
+Each tool is marked for the client as read-only, a write, or a sensitive write. Clients use these marks to decide when to ask you first. Sensitive writes delete something, roll a document back, or are seen by other people. Writes marked "overwrites" replace existing content, so clients may also ask before running them; take a snapshot first if you may want to undo.
 
 | Tool | What it does | Kind |
 |---|---|---|
@@ -109,13 +109,13 @@ Each tool is marked for the client as read-only, a write, or a sensitive write. 
 | `list_chat_channels` | List the workspace chat channels you can read | Read |
 | `list_revisions` | List a document's saved versions, newest first | Read |
 | `create_document` | Create an empty sheet, doc, deck, note, or board | Write |
-| `sheets_write_range` | Write a grid of values or formulas into a sheet tab from an anchor cell | Write |
+| `sheets_write_range` | Write a grid of values or formulas into a sheet tab from an anchor cell | Write (overwrites) |
 | `docs_insert_markdown` | Insert Markdown as new blocks into a doc, after a block or at the start or end | Write |
-| `docs_replace_text` | Find and replace plain text in a doc, keeping its formatting | Write |
+| `docs_replace_text` | Find and replace plain text in a doc, keeping its formatting | Write (overwrites) |
 | `notes_append` | Append Markdown to the end of a note | Write |
-| `notes_replace_text` | Find and replace plain text in a note | Write |
+| `notes_replace_text` | Find and replace plain text in a note | Write (overwrites) |
 | `slides_add_slide` | Add a slide from a layout | Write |
-| `slides_set_text` | Replace the text of one text box or shape on a slide | Write |
+| `slides_set_text` | Replace the text of one text box or shape on a slide | Write (overwrites) |
 | `board_add_stickies` | Add sticky notes to a board in free space or beside an element | Write |
 | `comment_add` | Start a comment thread on a sheet cell or a PDF region | Write |
 | `snapshot_document` | Save a version of a document now | Write |
