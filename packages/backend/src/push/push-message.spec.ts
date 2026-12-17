@@ -37,6 +37,23 @@ describe('buildPushMessage', () => {
     });
   });
 
+  it("writes the title in the recipient's language", () => {
+    const { payload } = buildPushMessage(row(), 'ko');
+    expect(payload.aps.alert.title).toBe(
+      'alice 님이 Budget에서 회원님을 멘션했습니다',
+    );
+    // The preview is the user's own text and is never translated.
+    expect(payload.aps.alert.body).toBe('Can you check the totals?');
+  });
+
+  it.each([undefined, null, 'fr', ''])(
+    'falls back to English for a recipient locale of %p',
+    (locale) => {
+      const { payload } = buildPushMessage(row(), locale);
+      expect(payload.aps.alert.title).toBe('alice mentioned you in Budget');
+    },
+  );
+
   it('degrades the way the bell does for a deleted actor and an unknown type', () => {
     const { payload } = buildPushMessage(
       row({ type: 'something_new', actor: null, preview: null }),

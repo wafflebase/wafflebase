@@ -5,6 +5,7 @@ import { unregisterCurrentPushDevice } from "@/lib/apns-token";
 import { revokeCurrentShareToken } from "./share-tokens";
 import { isPrivatePath } from "@/lib/private-path";
 import { loginPathFor } from "@/app/login/login-path";
+import { adoptAccountLocale } from "@/lib/i18n/account-locale";
 
 export class AuthExpiredError extends Error {
   constructor() {
@@ -172,6 +173,17 @@ export async function logout(options: LogoutOptions = {}): Promise<void> {
 }
 
 /**
+ * Adopts the signed-in account's UI language in a browser that has none of
+ * its own (it may reload the page once; see `adoptAccountLocale`). Every
+ * session check goes through `fetchMe` or `fetchMeOptional`, so this covers
+ * both a fresh sign-in and a cold load.
+ */
+function withAccountLocale(user: User & { locale?: unknown }): User {
+  adoptAccountLocale(user?.locale);
+  return user;
+}
+
+/**
  * Fetches the current authenticated user.
  * Throws an error if the request fails.
  */
@@ -187,7 +199,7 @@ export async function fetchMe(): Promise<User> {
     throw new Error("Failed to fetch user");
   }
 
-  return res.json();
+  return withAccountLocale(await res.json());
 }
 
 /**
@@ -221,7 +233,7 @@ export async function fetchMeOptional(): Promise<User | null> {
     throw new Error("Failed to fetch user");
   }
 
-  return res.json();
+  return withAccountLocale(await res.json());
 }
 
 /** Which OAuth providers this deployment can sign somebody in with. */

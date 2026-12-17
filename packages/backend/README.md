@@ -635,7 +635,7 @@ pnpm --filter @wafflebase/backend exec prisma migrate deploy
 | `GET` | `/auth/providers` | - | `{ github, google, apple, desktop: { github, google, apple, windowsOrigin }, mobile: { github, apple }, review }` — which sign-in buttons the login page should offer, which the desktop and iOS apps can run (`mobile.*` is `false` unless `WAFFLEBASE_MOBILE_SIGNIN=true`), whether the Windows app's handoff origin is still accepted, and whether an unexpired `REVIEW_LOGIN_ACCOUNTS` entry exists |
 | `POST` | `/auth/review/login` | Frontend `Origin` | Form or JSON `email`, `password`, optional `returnTo` → session cookies + `303` to the frontend; any failure `303`s to `/login?error=review_login_failed&review=1` (keeping `returnTo`). `404` with no live `REVIEW_LOGIN_ACCOUNTS` entry, `403` from any origin but `FRONTEND_URL`'s, 5/min per IP |
 | `POST` | `/auth/desktop/session` | Desktop `Origin` | Form `code`, `verifier` from a `?mode=desktop` or `?mode=mobile` login (`mobile` only while `WAFFLEBASE_MOBILE_SIGNIN=true`) → session cookies + `303 FRONTEND_URL`; `403` from any origin but `tauri://localhost` and `http://tauri.localhost` (the latter droppable with `WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN=false`) |
-| `GET` | `/auth/me` | JWT | Get current authenticated user |
+| `GET` | `/auth/me` | JWT | Get current authenticated user, including `locale` (`"en"` \| `"ko"` \| `null`), the UI language saved from Settings |
 | `POST` | `/auth/refresh` | Refresh cookie | Rotate access/refresh cookies |
 | `POST` | `/auth/logout` | - | Clear session cookies |
 
@@ -647,6 +647,7 @@ is refused on every route, which is what ends a deleted account's sessions.
 | Method | Route | Auth | Description |
 |--------|-------|------|-------------|
 | `GET` | `/users/me/deletion` | JWT | `{ deleteWorkspaces, leaveWorkspaces, blockingWorkspaces }` (each `{ id, name, slug }`): what deleting the account would do right now |
+| `PUT` | `/users/me/locale` | JWT | Body `{ locale }`: `"en"`, `"ko"`, or `null` to follow the browser → `204`; `400` on anything else. `GET /auth/me` returns it, and pushes are written in it (English when null) |
 | `DELETE` | `/users/me` | JWT | Body `{ confirmation }` = the account's email (case-insensitive). Deletes the account → `204` with session cookies expired. `400` on a wrong confirmation; `409` with `blockingWorkspaces` while a workspace the user solely owns has other people in it. Workspaces with no other person are deleted with their documents; the rest are left as on a member removal. Documents, folders and chat messages they wrote stay unattributed; share links, template listings and data sources pass to the workspace's earliest remaining owner |
 
 ### Documents (`/documents`)

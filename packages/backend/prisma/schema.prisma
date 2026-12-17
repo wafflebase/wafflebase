@@ -70,7 +70,11 @@ model User {
   /// this person's editor opens (the client sends none) and their share-link
   /// views are recorded anonymously, with no user id.
   analyticsRecordViews   Boolean          @default(true)
-  chatPresence           ChatPresence[]
+  /// UI language picked in Settings → Language: "en" | "ko". Null follows
+  /// the browser. The web app keeps its own copy in localStorage (read at
+  /// boot) and syncs it here so pushes and a fresh browser use it too.
+  locale                 String?
+  chatPresence          ChatPresence[]
   pushDevices            PushDevice[]
   shareTokens            ShareToken[]
   oauthCodes             OAuthAuthorizationCode[]

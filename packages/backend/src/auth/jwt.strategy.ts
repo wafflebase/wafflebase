@@ -3,6 +3,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Request } from 'express';
+import { isLocale } from '@wafflebase/core/i18n';
 import { UserService } from '../user/user.service';
 import { sessionCookieName } from './oauth-state';
 import { reviewAccessAllowed } from './review-login';
@@ -61,6 +62,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       photo: payload.photo,
       // Lets a route refuse review accounts (`assertNotReviewAccount`).
       authProvider: account.authProvider,
+      // The UI language saved from Settings, read from the row (not the
+      // token) so a change on one device reaches the next `GET /auth/me`.
+      locale: isLocale(account.locale) ? account.locale : null,
     };
   }
 }

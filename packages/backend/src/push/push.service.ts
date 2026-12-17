@@ -35,6 +35,8 @@ const PUSH_SELECT = {
   actor: { select: { username: true } },
   document: { select: { id: true, title: true, type: true } },
   workspace: { select: { id: true, name: true } },
+  // The push is written in the recipient's language, not the actor's.
+  recipient: { select: { locale: true } },
 } as const;
 
 /**
@@ -154,7 +156,7 @@ export class PushService implements OnModuleDestroy {
 
     const sends: Promise<void>[] = [];
     for (const row of rows) {
-      const message = buildPushMessage(row);
+      const message = buildPushMessage(row, row.recipient?.locale);
       for (const device of devices) {
         if (device.userId !== row.recipientId) continue;
         sends.push(

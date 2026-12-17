@@ -13,10 +13,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { applyLocaleChoice } from "@/lib/i18n/account-locale";
 import {
   browserLanguages,
   getLocalePreference,
-  setLocalePreference,
 } from "@/lib/i18n/locale-preference";
 import { settingsMessages } from "./messages";
 
@@ -25,7 +25,8 @@ const SYSTEM = "system";
 
 /**
  * The UI language. The locale is fixed for a page's lifetime (see
- * `lib/i18n/boot.ts`), so a change is stored and the page reloads into it.
+ * `lib/i18n/boot.ts`), so a change is stored (in this browser and on the
+ * account) and the page reloads into it.
  */
 export function LanguageSection({
   reload = () => window.location.reload(),
@@ -41,11 +42,11 @@ export function LanguageSection({
   const change = (next: string) => {
     if (next === value) return;
     const locale = next === SYSTEM ? null : (next as Locale);
-    if (!setLocalePreference(locale)) {
+    // Stored here and saved on the account, so other browsers and pushes
+    // follow it; the account save is best-effort.
+    if (!applyLocaleChoice(locale, reload)) {
       toast.error(t.language.saveFailed);
-      return;
     }
-    reload();
   };
 
   return (

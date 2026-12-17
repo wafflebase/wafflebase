@@ -8,9 +8,14 @@
  * opens somewhere else, is a drift nobody notices until a user does — so the
  * rule lives here, once.
  *
- * Pure and dependency-free apart from the document-route grammar.
+ * Pure and dependency-free apart from the document-route grammar and the
+ * per-locale wording (`messages.ts`).
  */
 import { documentRoute } from '../document-link/index';
+import { getLocale, type Locale } from '../i18n/index';
+import { notificationMessages, type NotificationWords } from './messages';
+
+export { notificationMessages, type NotificationWords } from './messages';
 
 /**
  * The fields of a notification row these helpers read. Structural, so the
@@ -28,79 +33,68 @@ export interface NotificationTextInput {
   commentId: string | null;
 }
 
-/** Shown when the acting user has been deleted (`actor` is null). */
-const UNKNOWN_ACTOR = 'Someone';
-/** Shown when a document row exists but carries no usable title. */
-const UNTITLED_DOCUMENT = 'a document';
-/** Shown when the workspace relation is missing or carries no usable name. */
-const UNNAMED_WORKSPACE = 'the workspace';
-
 /**
- * One line describing what happened, in the same voice across every type.
- * An unrecognized type falls back to a generic sentence rather than leaking
- * its raw value, so a backend that learns a new type ahead of the client
- * degrades instead of rendering `comment_something_new`.
+ * One line describing what happened, in the same voice across every type,
+ * in `locale` (the page's UI locale by default; the backend passes the
+ * recipient's). An unrecognized type falls back to a generic sentence rather
+ * than leaking its raw value, so a backend that learns a new type ahead of
+ * the client degrades instead of rendering `comment_something_new`.
+ *
+ * A deleted actor, a document with no usable title and a missing workspace
+ * relation each read as that language's generic word ("Someone", "a
+ * document", "the workspace").
  */
-export function notificationSentence(n: NotificationTextInput): string {
-  const actor = n.actor?.username || UNKNOWN_ACTOR;
-  const document = n.document?.title || UNTITLED_DOCUMENT;
-  const workspace = n.workspace?.name || UNNAMED_WORKSPACE;
+export function notificationSentence(
+  n: NotificationTextInput,
+  locale: Locale = getLocale(),
+): string {
+  const t = notificationMessages.in(locale);
+  const w: NotificationWords = {
+    actor: n.actor?.username || null,
+    document: n.document?.title || null,
+    workspace: n.workspace?.name || null,
+  };
 
   switch (n.type) {
     case 'comment_mention':
-      return `${actor} mentioned you in ${document}`;
     case 'comment_reply':
-      return `${actor} replied to your comment in ${document}`;
     case 'thread_resolved':
-      return `${actor} resolved your comment in ${document}`;
     // Named, not "the workspace": the reader belongs to several, and this is
     // the one type that carries no document to identify itself by.
     case 'workspace_member_joined':
-      return `${actor} joined ${workspace}`;
     // The decision is the type, not a field — "your template was reviewed"
     // would make the reader open it to learn the one thing they want to know.
     case 'template_approved':
-      return `Your template ${document} is now in the public gallery`;
     case 'template_rejected':
-      return `Your template ${document} was not accepted into the gallery`;
     case 'template_removed':
-      return `Your template ${document} was removed from the gallery`;
     // No actor, and no "you": a collaborator or an editor-share-link holder
     // can change the document too, so naming the publisher as the editor would
     // often be wrong.
     case 'template_needs_review':
-      return `${document} left the public gallery for review after it changed`;
     // Reviewer-facing, so it names the queue rather than "your template".
     case 'template_review_queued':
-      return `${document} is waiting in the template review queue`;
     // Chat rows carry no document, and the channel name is not on the row;
     // the preview line under the sentence says what was written.
     case 'chat_mention':
-      return `${actor} mentioned you in chat`;
     case 'chat_thread_reply':
-      return `${actor} replied to a thread you're in`;
     // One row per DM, quoting its newest message; a group DM is a direct
     // message too.
     case 'chat_dm':
-      return `${actor} sent you a direct message`;
     // Owner-facing, from the delivery worker: no actor. The preview line
     // carries "<name>: <reason>", so the sentence only says what state it is.
     case 'webhook_failing':
-      return `A webhook in ${workspace} has been failing and will be turned off soon`;
     case 'webhook_disabled':
-      return `A webhook in ${workspace} was turned off`;
+      return t[n.type](w);
     // Owner-facing (docs/design/report-and-block.md). The reporter is never
     // named, so a reported member cannot learn who reported them by asking an
     // owner; the preview line carries the reason, never the reported text.
     case 'content_reported':
-      return n.document
-        ? `A comment in ${document} was reported`
-        : `A message in ${workspace} was reported`;
+      return n.document ? t.comment_reported(w) : t.message_reported(w);
     // Moderator-facing, like `template_review_queued`: it names the queue.
     case 'content_report_queued':
-      return 'A report is waiting in the moderation queue';
+      return t.content_report_queued;
     default:
-      return `${actor} sent you a notification`;
+      return t.unknown(w);
   }
 }
 

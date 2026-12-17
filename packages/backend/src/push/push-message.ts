@@ -1,3 +1,4 @@
+import { DEFAULT_LOCALE, isLocale } from '@wafflebase/core/i18n';
 import {
   notificationHref,
   notificationSentence,
@@ -75,12 +76,20 @@ function collapseIdFor(n: PushNotificationRow): string | null {
   }
 }
 
-/** The push for one notification row, within APNs' 4 KB. */
-export function buildPushMessage(n: PushNotificationRow): PushMessage {
+/**
+ * The push for one notification row, within APNs' 4 KB. `recipientLocale` is
+ * the recipient's saved `User.locale`; a missing or unsupported one reads in
+ * English, never in the server process's own locale.
+ */
+export function buildPushMessage(
+  n: PushNotificationRow,
+  recipientLocale?: string | null,
+): PushMessage {
+  const locale = isLocale(recipientLocale) ? recipientLocale : DEFAULT_LOCALE;
   const payload: ApnsPayload = {
     aps: {
       alert: {
-        title: truncate(notificationSentence(n), MAX_TITLE_LENGTH),
+        title: truncate(notificationSentence(n, locale), MAX_TITLE_LENGTH),
         // The bell's second line; empty when the row has none, which iOS
         // renders as a title-only alert.
         body: truncate(n.preview ?? '', MAX_BODY_LENGTH),

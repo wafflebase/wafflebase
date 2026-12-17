@@ -31,6 +31,7 @@ function notificationRow(over: Record<string, unknown> = {}) {
     actor: { username: 'alice' },
     document: { id: 'doc-1', title: 'Plan', type: 'sheet' },
     workspace: { id: 'ws-1', name: 'Acme' },
+    recipient: { locale: null },
     ...over,
   };
 }
@@ -183,6 +184,26 @@ describe('PushService', () => {
       expect(apns.send).toHaveBeenCalledWith(
         expect.objectContaining({ token: TOKEN_B, environment: 'sandbox' }),
       );
+    });
+
+    it("writes the push in the recipient's saved language", async () => {
+      prisma.notification.findMany.mockResolvedValue([
+        notificationRow({ recipient: { locale: 'ko' } }),
+      ]);
+
+      await service.notifyCreated(['n-1']);
+
+      const [query] = prisma.notification.findMany.mock.calls[0] as [
+        { select: { recipient?: unknown } },
+      ];
+      expect(query.select.recipient).toEqual({ select: { locale: true } });
+      const [send] = apns.send.mock.calls[0] as [
+        { payload: { aps: { alert: { title: string; body: string } } } },
+      ];
+      expect(send.payload.aps.alert).toEqual({
+        title: 'alice 님이 Plan에서 회원님의 댓글에 답글을 남겼습니다',
+        body: 'Looks good',
+      });
     });
 
     it('deletes a device APNs reports gone (410)', async () => {
