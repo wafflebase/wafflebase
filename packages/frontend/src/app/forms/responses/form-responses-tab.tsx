@@ -1,0 +1,394 @@
+import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronLeft, ChevronRight, ExternalLink, Sheet } from "lucide-react";
+import {
+  formQuestions,
+  type FormDefinition,
+  type FormResponsesPage,
+  type FormStatus,
+} from "@wafflebase/core/forms";
+import { fetchFormResponses, fetchFormStatus } from "@/api/forms";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { cn } from "@/lib/utils";
+import { formResponsesMessages } from "./messages";
+import { matchColumns, summarizeResponses, type QuestionSummary } from "./summarize";
+
+/** Responses the summary reads in one request. */
+export const SUMMARY_LIMIT = 1000;
+
+type FormResponsesTabProps = {
+  workspaceId: string;
+  documentId: string;
+  definition: FormDefinition;
+};
+
+function percent(count: number, of: number): number {
+  return of > 0 ? Math.round((count / of) * 100) : 0;
+}
+
+function LinkStrip({ status }: { status: FormStatus }) {
+  const t = formResponsesMessages();
+  const link = status.link;
+  if (!link) {
+    return (
+      <div className="rounded-xl border border-dashed px-5 py-6">
+        <h3 className="text-base font-semibold">{t.noLinkTitle}</h3>
+        <p className="mt-1 max-w-prose text-sm text-muted-foreground">{t.noLinkBody}</p>
+      </div>
+    );
+  }
+  const { pending, applied } = status.counts;
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3">
+      <Sheet aria-hidden="true" className="size-5 shrink-0 text-type-sheet" />
+      <div className="min-w-0 flex-1">
+        <div className="text-xs font-medium text-muted-foreground">{t.linkedSheet}</div>
+        <div className="truncate text-sm font-medium" title={link.sheetTitle}>
+          {link.sheetTitle}
+        </div>
+      </div>
+      <div className="text-sm text-muted-foreground tabular-nums">
+        {t.inSheet(applied)}
+        {pending > 0 && (
+          <>
+            <span aria-hidden="true"> · </span>
+            <span className="text-warning">{t.pending(pending)}</span>
+          </>
+        )}
+      </div>
+      <Button asChild variant="outline" size="sm">
+        <Link to={`/s/${encodeURIComponent(link.sheetId)}`}>
+          <ExternalLink aria-hidden="true" />
+          {t.openInSheet}
+        </Link>
+      </Button>
+    </div>
+  );
+}
+
+function BarRows({ summary }: { summary: Extract<QuestionSummary, { kind: "bars" }> }) {
+  const t = formResponsesMessages();
+  const max = Math.max(1, ...summary.bars.map((b) => b.count));
+  return (
+    <ul className="flex flex-col gap-2">
+      {summary.bars.map((bar, i) => {
+        const label = bar.label || t.optionN(i + 1);
+        const pct = percent(bar.count, summary.answered);
+        return (
+          <li
+            key={`${i}-${bar.label}`}
+            className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)_4.5rem] items-center gap-3 text-sm"
+          >
+            <span
+              className={cn("truncate", !bar.known && "text-muted-foreground")}
+              title={label}
+            >
+              {label}
+            </span>
+            <span aria-hidden="true" className="h-4 overflow-hidden rounded-sm bg-muted">
+              <span
+                className="block h-full rounded-sm bg-chart-1"
+                style={{ width: `${(bar.count / max) * 100}%` }}
+              />
+            </span>
+            <span className="text-right text-muted-foreground tabular-nums">
+              <span className="sr-only">{t.barValue(label, bar.count, pct)}</span>
+              <span aria-hidden="true">
+                {bar.count} · {pct}%
+              </span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function BarColumns({ summary }: { summary: Extract<QuestionSummary, { kind: "bars" }> }) {
+  const t = formResponsesMessages();
+  const max = Math.max(1, ...summary.bars.map((b) => b.count));
+  return (
+    <ul className="flex h-40 items-end">
+      {summary.bars.map((bar, i) => (
+        <li key={`${i}-${bar.label}`} className="flex h-full min-w-6 flex-1 flex-col items-center">
+          {/* No gap between items, so the baseline under them reads as one rule. */}
+          <span className="sr-only">
+            {t.barValue(bar.label, bar.count, percent(bar.count, summary.answered))}
+          </span>
+          <span aria-hidden="true" className="flex w-full flex-1 flex-col items-center justify-end px-0.5">
+            <span className="mb-1 text-xs text-muted-foreground tabular-nums">{bar.count}</span>
+            <span
+              className="block w-full max-w-12 rounded-t-sm bg-chart-1"
+              style={{ height: `${(bar.count / max) * 100}%`, minHeight: bar.count > 0 ? 2 : 0 }}
+            />
+          </span>
+          <span
+            aria-hidden="true"
+            className={cn(
+              "mt-1 w-full border-t pt-1 text-center text-xs tabular-nums",
+              !bar.known && "text-muted-foreground",
+            )}
+          >
+            {bar.label}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function SummaryView({
+  definition,
+  page,
+}: {
+  definition: FormDefinition;
+  page: FormResponsesPage;
+}) {
+  const t = formResponsesMessages();
+  const summaries = useMemo(() => summarizeResponses(definition, page), [definition, page]);
+  const responseCount = page.rows.length;
+  return (
+    <div className="flex flex-col">
+      {page.total > responseCount && (
+        <p className="mb-4 text-sm text-muted-foreground">
+          {t.capped(responseCount, page.total)}
+        </p>
+      )}
+      {summaries.map((summary) => (
+        <section
+          key={summary.question.id}
+          aria-labelledby={`summary-${summary.question.id}`}
+          className="border-b py-5 first:pt-0 last:border-b-0"
+        >
+          <h3 id={`summary-${summary.question.id}`} className="text-sm font-semibold">
+            {summary.question.title.trim() || t.untitledQuestion}
+          </h3>
+          {summary.kind === "no-column" ? (
+            <p className="mt-1 text-sm text-muted-foreground">{t.noColumn}</p>
+          ) : (
+            <>
+              <p className="mt-0.5 mb-3 text-xs text-muted-foreground tabular-nums">
+                {t.answered(summary.answered, responseCount)}
+              </p>
+              {summary.answered === 0 ? (
+                <p className="text-sm text-muted-foreground">{t.noAnswers}</p>
+              ) : summary.kind === "bars" ? (
+                summary.layout === "columns" ? (
+                  <BarColumns summary={summary} />
+                ) : (
+                  <BarRows summary={summary} />
+                )
+              ) : (
+                <div>
+                  <div className="mb-1.5 text-xs font-medium text-muted-foreground">
+                    {t.latestAnswers}
+                  </div>
+                  <ul className="flex flex-col divide-y rounded-md border">
+                    {summary.latest.map((answer, i) => (
+                      <li
+                        key={i}
+                        className="px-3 py-2 text-sm whitespace-pre-line [overflow-wrap:anywhere]"
+                      >
+                        {answer}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function IndividualView({
+  workspaceId,
+  documentId,
+  definition,
+  page,
+  applied,
+}: {
+  workspaceId: string;
+  documentId: string;
+  definition: FormDefinition;
+  page: FormResponsesPage;
+  applied: number;
+}) {
+  const t = formResponsesMessages();
+  const total = page.total;
+  // Newest first: triage starts from the latest response.
+  const [chosen, setChosen] = useState<number | null>(null);
+  const index = Math.min(chosen ?? total - 1, total - 1);
+  const inPage = index < page.rows.length;
+  const single = useQuery({
+    queryKey: ["form-response", workspaceId, documentId, applied, index],
+    queryFn: () => fetchFormResponses(workspaceId, documentId, { offset: index, limit: 1 }),
+    enabled: !inPage && index >= 0,
+  });
+  const row = inPage ? page.rows[index] : single.data?.rows[0];
+  const columns = inPage ? page.columns : (single.data?.columns ?? page.columns);
+
+  const questions = formQuestions(definition);
+  const matched = matchColumns(questions, columns);
+  const matchedIndexes = new Set(matched.values());
+  const others = columns
+    .map((column, i) => ({ column, i }))
+    .filter(({ i }) => i !== 0 && !matchedIndexes.has(i));
+
+  const cell = (i: number | undefined) => (i === undefined ? "" : (row?.[i] ?? "").trim());
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between gap-2">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t.previous}
+          disabled={index <= 0}
+          onClick={() => setChosen(index - 1)}
+        >
+          <ChevronLeft aria-hidden="true" />
+        </Button>
+        <div className="text-sm font-medium tabular-nums" aria-live="polite">
+          {t.responseOf(index + 1, total)}
+        </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t.next}
+          disabled={index >= total - 1}
+          onClick={() => setChosen(index + 1)}
+        >
+          <ChevronRight aria-hidden="true" />
+        </Button>
+      </div>
+      {!row ? (
+        <p className="py-8 text-center text-sm text-muted-foreground">
+          {single.isError ? t.loadFailed : t.loading}
+        </p>
+      ) : (
+        <dl className="flex flex-col divide-y rounded-xl border">
+          <div className="px-4 py-3">
+            <dt className="text-xs font-medium text-muted-foreground">{t.submitted}</dt>
+            <dd className="mt-0.5 text-sm tabular-nums">{cell(0)}</dd>
+          </div>
+          {questions.map((question) => {
+            const value = cell(matched.get(question.id));
+            return (
+              <div key={question.id} className="px-4 py-3">
+                <dt className="text-xs font-medium text-muted-foreground">
+                  {question.title.trim() || t.untitledQuestion}
+                </dt>
+                <dd
+                  className={cn(
+                    "mt-0.5 text-sm whitespace-pre-line [overflow-wrap:anywhere]",
+                    !value && "text-muted-foreground",
+                  )}
+                >
+                  {value || t.noAnswer}
+                </dd>
+              </div>
+            );
+          })}
+          {others.map(({ column, i }) => (
+            <div key={column.key || i} className="px-4 py-3">
+              <dt className="text-xs font-medium text-muted-foreground">{column.title}</dt>
+              <dd className="mt-0.5 text-sm whitespace-pre-line [overflow-wrap:anywhere]">
+                {cell(i) || <span className="text-muted-foreground">{t.noAnswer}</span>}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The builder's Responses tab. Reads the linked response tab through the
+ * backend (there is no second copy of the data): a link status strip, a
+ * per-question Summary and an Individual pager. Editor chrome: zinc tokens
+ * and the chart palette, never the form's theme.
+ */
+export function FormResponsesTab({ workspaceId, documentId, definition }: FormResponsesTabProps) {
+  const t = formResponsesMessages();
+  const status = useQuery({
+    queryKey: ["form-status", workspaceId, documentId],
+    queryFn: () => fetchFormStatus(workspaceId, documentId),
+    // Poll while the worker catches up, so pending turns into rows on screen.
+    refetchInterval: (query) => ((query.state.data?.counts.pending ?? 0) > 0 ? 5000 : false),
+  });
+  const linked = !!status.data?.link;
+  const applied = status.data?.counts.applied ?? 0;
+  const responses = useQuery({
+    // Keyed by the applied count, so newly written rows refetch the page.
+    queryKey: ["form-responses", workspaceId, documentId, applied],
+    queryFn: () => fetchFormResponses(workspaceId, documentId, { offset: 0, limit: SUMMARY_LIMIT }),
+    enabled: linked,
+    placeholderData: (previous) => previous,
+  });
+
+  const failed = status.isError || responses.isError;
+  const loading = status.isPending || (linked && responses.isPending);
+
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6">
+      {status.data && <LinkStrip status={status.data} />}
+      {failed ? (
+        <div className="flex flex-col items-center gap-3 py-12 text-center">
+          <p className="text-sm text-muted-foreground">{t.loadFailed}</p>
+          <Button
+            variant="outline"
+            onClick={() => {
+              void status.refetch();
+              if (linked) void responses.refetch();
+            }}
+          >
+            {t.retry}
+          </Button>
+        </div>
+      ) : loading ? (
+        <p role="status" className="py-12 text-center text-sm text-muted-foreground">
+          {t.loading}
+        </p>
+      ) : responses.data && responses.data.total > 0 ? (
+        <Tabs defaultValue="summary" className="gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-semibold tabular-nums">
+              {t.responses(responses.data.total)}
+            </h2>
+            <TabsList aria-label={t.view}>
+              <TabsTrigger value="summary" className="px-3">
+                {t.summary}
+              </TabsTrigger>
+              <TabsTrigger value="individual" className="px-3">
+                {t.individual}
+              </TabsTrigger>
+            </TabsList>
+          </div>
+          <TabsContent value="summary">
+            <SummaryView definition={definition} page={responses.data} />
+          </TabsContent>
+          <TabsContent value="individual">
+            <IndividualView
+              workspaceId={workspaceId}
+              documentId={documentId}
+              definition={definition}
+              page={responses.data}
+              applied={applied}
+            />
+          </TabsContent>
+        </Tabs>
+      ) : linked ? (
+        <div className="py-12 text-center">
+          <h2 className="text-base font-semibold">{t.emptyTitle}</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{t.emptyBody}</p>
+        </div>
+      ) : null}
+    </div>
+  );
+}

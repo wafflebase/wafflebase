@@ -1,0 +1,243 @@
+import { describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createFormDefinition, type FormDefinition } from "@wafflebase/core/forms";
+import { FormRenderer } from "./form-renderer";
+
+/**
+ * Page 1: name (required). Page "Device": a required choice where Laptop
+ * branches to "Laptop" and Monitor falls through to "Monitor". The Monitor
+ * page ends the form; the Laptop page is last anyway.
+ */
+function deviceForm(): FormDefinition {
+  return {
+    ...createFormDefinition("IT request"),
+    description: "Ask for equipment.",
+    items: [
+      { id: "q-name", kind: "question", type: "short", title: "Name", required: true },
+      { id: "s-device", kind: "section", title: "Device" },
+      {
+        id: "q-device",
+        kind: "question",
+        type: "choice",
+        title: "Which device?",
+        required: true,
+        options: [
+          { id: "o-laptop", label: "Laptop", goTo: { kind: "section", sectionId: "s-laptop" } },
+          { id: "o-monitor", label: "Monitor" },
+        ],
+      },
+      { id: "s-monitor", kind: "section", title: "Monitor", next: { kind: "submit" } },
+      {
+        id: "q-size",
+        kind: "question",
+        type: "short",
+        title: "Size in inches",
+        required: false,
+        validation: { kind: "number", min: 10, max: 50 },
+      },
+      { id: "s-laptop", kind: "section", title: "Laptop" },
+      {
+        id: "q-os",
+        kind: "question",
+        type: "dropdown",
+        title: "Operating system",
+        required: true,
+        options: [
+          { id: "o-mac", label: "macOS" },
+          { id: "o-win", label: "Windows" },
+        ],
+      },
+    ],
+  };
+}
+
+describe("FormRenderer", () => {
+  it("blocks Next on a blank required answer and clears the error once fixed", async () => {
+    const user = userEvent.setup();
+    render(<FormRenderer definition={deviceForm()} mode="live" onSubmit={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    const name = screen.getByRole("textbox", { name: /^Name/ });
+    expect(name).toHaveAttribute("aria-invalid", "true");
+    expect(name).toHaveAccessibleDescription("This question is required.");
+    expect(name).toHaveFocus();
+
+    await user.type(name, "Ada");
+    expect(name).not.toHaveAttribute("aria-invalid");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("heading", { name: "Device" })).toBeInTheDocument();
+    expect(screen.getByText("Page 2 of 3")).toBeInTheDocument();
+  });
+
+  it("follows an option's branch and Back returns along the walked path", async () => {
+    const user = userEvent.setup();
+    render(<FormRenderer definition={deviceForm()} mode="live" onSubmit={vi.fn()} />);
+
+    await user.type(screen.getByRole("textbox", { name: /^Name/ }), "Ada");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("radio", { name: "Laptop" }));
+    // Laptop skips the Monitor page; the Laptop page is the last one.
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("heading", { name: "Laptop" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Monitor" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Submit" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("heading", { name: "Device" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Laptop" })).toBeChecked();
+  });
+
+  it("shows Submit where a section ends the form, and validates rules inline", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue({ ok: true });
+    render(<FormRenderer definition={deviceForm()} mode="live" onSubmit={onSubmit} />);
+
+    await user.type(screen.getByRole("textbox", { name: /^Name/ }), "Ada");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("radio", { name: "Monitor" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("heading", { name: "Monitor" })).toBeInTheDocument();
+
+    const size = screen.getByRole("textbox", { name: /^Size in inches/ });
+    await user.type(size, "99");
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    expect(size).toHaveAccessibleDescription("Enter a number between 10 and 50.");
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await user.clear(size);
+    await user.type(size, "27");
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    // Only answers on the walked path are sent.
+    expect(onSubmit).toHaveBeenCalledWith({
+      "q-name": "Ada",
+      "q-device": "o-monitor",
+      "q-size": "27",
+    });
+    expect(await screen.findByText("Your response has been recorded.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Submit another response" }));
+    expect(screen.getByRole("textbox", { name: /^Name/ })).toHaveValue("");
+  });
+
+  it("shows server-rejected answers on their page", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi
+      .fn()
+      .mockResolvedValue({ ok: false, errors: { "q-name": "too-long" } });
+    render(<FormRenderer definition={deviceForm()} mode="live" onSubmit={onSubmit} />);
+
+    await user.type(screen.getByRole("textbox", { name: /^Name/ }), "Ada");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("radio", { name: "Laptop" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: /^Operating system/ }), "o-mac");
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+
+    const name = await screen.findByRole("textbox", { name: /^Name/ });
+    expect(name).toHaveAccessibleDescription("Use at most 1000 characters.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Check the highlighted questions");
+  });
+
+  it("keeps the answers and offers a retry when the submit request fails", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce({ ok: true });
+    const definition: FormDefinition = {
+      ...createFormDefinition("One page"),
+      items: [{ id: "q", kind: "question", type: "paragraph", title: "Notes", required: true }],
+    };
+    render(<FormRenderer definition={definition} mode="live" onSubmit={onSubmit} />);
+
+    await user.type(screen.getByRole("textbox", { name: /^Notes/ }), "hello");
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't send your response");
+    expect(screen.getByRole("textbox", { name: /^Notes/ })).toHaveValue("hello");
+
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    expect(await screen.findByText("Your response has been recorded.")).toBeInTheDocument();
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+  });
+
+  it("previews without onSubmit and follows the builder's selected question", async () => {
+    const user = userEvent.setup();
+    const definition = deviceForm();
+    const { rerender } = render(
+      <FormRenderer definition={definition} mode="preview" activeQuestionId="q-os" />,
+    );
+    expect(screen.getByRole("heading", { name: "Laptop" })).toBeInTheDocument();
+    const card = screen
+      .getByRole("combobox", { name: /^Operating system/ })
+      .closest("[data-question-id]");
+    expect(card).toHaveAttribute("data-active", "true");
+
+    rerender(<FormRenderer definition={definition} mode="preview" activeQuestionId="q-name" />);
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: /^Name/ })).toBeInTheDocument(),
+    );
+
+    await user.type(screen.getByRole("textbox", { name: /^Name/ }), "Ada");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("radio", { name: "Laptop" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: /^Operating system/ }), "o-win");
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    expect(screen.getByText(/This is a preview/)).toBeInTheDocument();
+  });
+
+  it("renders every question type with an accessible control", () => {
+    const definition: FormDefinition = {
+      ...createFormDefinition("All types"),
+      items: [
+        { id: "a", kind: "question", type: "short", title: "Short", required: false },
+        { id: "b", kind: "question", type: "paragraph", title: "Paragraph", required: false },
+        {
+          id: "c",
+          kind: "question",
+          type: "choice",
+          title: "Choice",
+          required: false,
+          options: [{ id: "c1", label: "One" }],
+        },
+        {
+          id: "d",
+          kind: "question",
+          type: "checkboxes",
+          title: "Boxes",
+          required: false,
+          options: [{ id: "d1", label: "Tick" }],
+        },
+        {
+          id: "e",
+          kind: "question",
+          type: "dropdown",
+          title: "Dropdown",
+          required: false,
+          options: [{ id: "e1", label: "Pick" }],
+        },
+        {
+          id: "f",
+          kind: "question",
+          type: "scale",
+          title: "Scale",
+          required: false,
+          scale: { min: 1, max: 5, minLabel: "Low", maxLabel: "High" },
+        },
+        { id: "g", kind: "question", type: "rating", title: "Rating", required: false, rating: { max: 3 } },
+        { id: "h", kind: "question", type: "date", title: "Date", required: false },
+        { id: "i", kind: "question", type: "time", title: "Time", required: false },
+      ],
+    };
+    render(<FormRenderer definition={definition} mode="preview" />);
+    expect(screen.getByRole("textbox", { name: "Short" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Paragraph" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Choice" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Tick" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Dropdown" })).toBeInTheDocument();
+    expect(screen.getAllByRole("radio", { name: /^[1-5]$/ })).toHaveLength(5);
+    expect(screen.getByRole("radio", { name: "2 stars of 3" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Date")).toHaveAttribute("type", "date");
+    expect(screen.getByLabelText("Time")).toHaveAttribute("type", "time");
+  });
+});

@@ -1,0 +1,307 @@
+import type {
+  FormAnswers,
+  FormDefinition,
+  FormQuestion,
+  FormResponsesPage,
+} from '@wafflebase/core/forms';
+import { formatFormAnswer, formQuestions } from '@wafflebase/core/forms';
+import {
+  appendWorksheetColumns,
+  appendWorksheetRows,
+  createWorksheet,
+  createWorksheetCellKey,
+  generateTabId,
+  getUniqueTabName,
+  readWorksheetRowsByColumnIds,
+  safeWorksheetRecordKeys,
+} from '@wafflebase/sheets';
+import type {
+  Cell,
+  SpreadsheetDocument,
+  TabMeta,
+  Worksheet,
+} from '@wafflebase/sheets';
+
+/**
+ * The response tab, as plain functions over a spreadsheet root. They mutate
+ * (inside `doc.update`) or read a root the way `yorkie/tab-ops.ts` does, so
+ * they run unchanged on a Yorkie proxy and on a plain object in unit tests.
+ *
+ * Every write goes through `appendWorksheetRows` / `appendWorksheetColumns`,
+ * which mint fresh axis ids instead of resolving numeric indices: a response
+ * never lands on an existing row, whatever people do to the tab meanwhile.
+ */
+
+export const RESPONSE_TAB_NAME = 'Form responses';
+export const TIMESTAMP_HEADER = 'Timestamp';
+/** `FormResponsesPage.columns[].key` of the timestamp column. */
+export const TIMESTAMP_KEY = 'timestamp';
+
+/** `tabs[tabId].form`: binds a tab to a form by axis id, not by position. */
+export type FormTabMeta = {
+  formId: string;
+  /** Question id → column id. Kept for deleted questions, too. */
+  columns: Record<string, string>;
+  timestampColId: string;
+  /**
+   * The header row, by id. Headers are rewritten only while this row is still
+   * in the tab: if the user deleted it, the first row is a response, and a
+   * rename must not overwrite an answer.
+   */
+  headerRowId: string;
+  /** Highest submission seq already written to this tab. */
+  lastAppliedSeq: number;
+};
+
+type FormTab = TabMeta & { form?: FormTabMeta };
+
+const HEADER_STYLE = { b: true };
+
+/** The tab's form meta when the tab exists and belongs to `formId`. */
+export function formTabMeta(
+  root: Partial<SpreadsheetDocument> | undefined,
+  tabId: string,
+  formId: string,
+): { meta: FormTabMeta; ws: Worksheet } | null {
+  const tabs = root?.tabs;
+  const sheets = root?.sheets;
+  if (!tabs || !sheets) return null;
+  // Real-key membership, as `findWorksheet` explains: a Yorkie proxy answers
+  // inherited names (`toJSON`, ...) with functions.
+  if (!safeWorksheetRecordKeys(tabs).includes(tabId)) return null;
+  if (!safeWorksheetRecordKeys(sheets).includes(tabId)) return null;
+  const meta = (tabs[tabId] as FormTab).form;
+  if (!meta || meta.formId !== formId) return null;
+  return { meta, ws: sheets[tabId] };
+}
+
+/**
+ * Adds a "Form responses" tab: a bold, frozen header row with `Timestamp`
+ * and one column per question, and the meta that binds it to `formId`.
+ */
+export function createResponseTab(
+  root: SpreadsheetDocument,
+  formId: string,
+  questions: FormQuestion[],
+): { tabId: string; name: string } {
+  root.tabs ??= {};
+  root.tabOrder ??= [];
+  root.sheets ??= {};
+  const tabId = generateTabId();
+  const name = getUniqueTabName(
+    root.tabs,
+    RESPONSE_TAB_NAME,
+    RESPONSE_TAB_NAME,
+  );
+  root.tabs[tabId] = { id: tabId, name, type: 'sheet' };
+  root.tabOrder.push(tabId);
+  root.sheets[tabId] = createWorksheet({ frozenRows: 1 });
+  // Re-read through the root: on a Yorkie proxy the assigned plain object
+  // becomes a CRDT object, and writes must go to that, not the original.
+  const ws = root.sheets[tabId];
+
+  const colIds = appendWorksheetColumns(ws, questions.length + 1);
+  const header: Record<string, Cell> = {
+    [colIds[0]]: { v: TIMESTAMP_HEADER, s: HEADER_STYLE },
+  };
+  const columns: Record<string, string> = {};
+  questions.forEach((q, i) => {
+    const colId = colIds[i + 1];
+    columns[q.id] = colId;
+    header[colId] = { v: headerTitle(q), s: HEADER_STYLE };
+  });
+  const [headerRowId] = appendWorksheetRows(ws, [header]);
+
+  const meta: FormTabMeta = {
+    formId,
+    columns,
+    timestampColId: colIds[0],
+    headerRowId,
+    lastAppliedSeq: 0,
+  };
+  (root.tabs[tabId] as FormTab).form = meta;
+  return { tabId, name };
+}
+
+function headerTitle(question: FormQuestion): string {
+  return question.title.trim() || 'Untitled question';
+}
+
+/** The header row's id while it is still in the tab. */
+function liveHeaderRow(meta: FormTabMeta, ws: Worksheet): string | undefined {
+  const id = meta.headerRowId;
+  return id && (ws.rowOrder ?? []).includes(id) ? id : undefined;
+}
+
+/**
+ * Sets each bound column's header cell to its question's current title, so a
+ * rename in the builder reaches the sheet. Only cells whose text differs are
+ * written (the cell's style is kept). Columns of questions no longer in the
+ * definition keep their header text. Returns the number of cells written.
+ */
+export function syncHeaderTitles(
+  meta: FormTabMeta,
+  ws: Worksheet,
+  definition: FormDefinition,
+): number {
+  const rowId = liveHeaderRow(meta, ws);
+  if (!rowId) return 0;
+  let written = 0;
+  for (const question of formQuestions(definition)) {
+    const colId = meta.columns[question.id];
+    if (!colId) continue;
+    const title = headerTitle(question);
+    const key = createWorksheetCellKey(rowId, colId);
+    const existing = ws.cells[key];
+    if (existing?.v === title) continue;
+    if (existing) existing.v = title;
+    else ws.cells[key] = { v: title, s: HEADER_STYLE };
+    written++;
+  }
+  return written;
+}
+
+/**
+ * Binds a fresh column, at the right, to every question that has none yet.
+ * Called only under the materializer's per-sheet lock: two writers adding a
+ * column for the same question would leave one of them orphaned.
+ */
+function bindMissingColumns(
+  meta: FormTabMeta,
+  ws: Worksheet,
+  definition: FormDefinition,
+): void {
+  const missing = formQuestions(definition).filter((q) => !meta.columns[q.id]);
+  if (missing.length === 0) return;
+  const colIds = appendWorksheetColumns(ws, missing.length);
+  missing.forEach((q, i) => {
+    meta.columns[q.id] = colIds[i];
+  });
+}
+
+/** A pending submission as the materializer hands it over. */
+export type PendingSubmission = {
+  seq: number;
+  answers: FormAnswers;
+  submittedAt: Date;
+};
+
+/**
+ * `YYYY-MM-DD HH:MM:SS` in UTC: a form the sheet's date parsing reads as a
+ * date-time, and one that sorts as text. The server has no respondent or
+ * author time zone to localize to.
+ */
+export function formatTimestamp(at: Date): string {
+  return at.toISOString().replace('T', ' ').slice(0, 19);
+}
+
+/**
+ * Appends the submissions above the tab's `lastAppliedSeq` as rows, then
+ * advances `lastAppliedSeq`. First it binds a column to any question that has
+ * none and syncs every bound header to its current title. `submissions` must
+ * be in seq order.
+ *
+ * Returns the seq the tab now records: every submission at or below it is in
+ * the sheet, including ones a crashed earlier run wrote before it could mark
+ * them applied.
+ */
+export function applySubmissions(
+  meta: FormTabMeta,
+  ws: Worksheet,
+  definition: FormDefinition,
+  submissions: PendingSubmission[],
+): { lastAppliedSeq: number; appended: number } {
+  bindMissingColumns(meta, ws, definition);
+  syncHeaderTitles(meta, ws, definition);
+  const fresh = submissions.filter((s) => s.seq > meta.lastAppliedSeq);
+  if (fresh.length === 0) {
+    return { lastAppliedSeq: meta.lastAppliedSeq, appended: 0 };
+  }
+
+  const byId = new Map(formQuestions(definition).map((q) => [q.id, q]));
+
+  const rows = fresh.map((submission) => {
+    const row: Record<string, Cell> = {
+      [meta.timestampColId]: { v: formatTimestamp(submission.submittedAt) },
+    };
+    for (const [questionId, value] of Object.entries(submission.answers)) {
+      const colId = meta.columns[questionId];
+      if (!colId) continue;
+      const question = byId.get(questionId);
+      // A question deleted since this response keeps its column; its answer
+      // is written raw (option ids stay ids) rather than dropped.
+      const v = question
+        ? formatFormAnswer(question, value)
+        : Array.isArray(value)
+          ? value.join(', ')
+          : String(value);
+      if (v !== '') row[colId] = { v };
+    }
+    return row;
+  });
+  appendWorksheetRows(ws, rows);
+  const lastAppliedSeq = fresh[fresh.length - 1].seq;
+  meta.lastAppliedSeq = lastAppliedSeq;
+  return { lastAppliedSeq, appended: rows.length };
+}
+
+/**
+ * The tab's responses: `Timestamp` then each bound question column, in sheet
+ * column order, with the header row's text as titles. Rows are read by column
+ * id below the header, so user columns and moved columns are handled.
+ */
+export function readResponses(
+  meta: FormTabMeta,
+  ws: Worksheet,
+  definition: FormDefinition | null,
+  offset: number,
+  limit: number,
+): FormResponsesPage {
+  const titles = new Map(
+    (definition ? formQuestions(definition) : []).map((q) => [q.id, q.title]),
+  );
+  const colOrder = ws.colOrder ?? [];
+  const position = (colId: string) => {
+    const index = colOrder.indexOf(colId);
+    return index === -1 ? Number.MAX_SAFE_INTEGER : index;
+  };
+  const headerRowId = liveHeaderRow(meta, ws);
+  const headerText = (colId: string) =>
+    headerRowId
+      ? (ws.cells?.[createWorksheetCellKey(headerRowId, colId)]?.v ?? '')
+      : '';
+
+  const bound = [
+    {
+      key: TIMESTAMP_KEY,
+      colId: meta.timestampColId,
+      fallback: TIMESTAMP_HEADER,
+    },
+    ...Object.entries(meta.columns).map(([questionId, colId]) => ({
+      key: questionId,
+      colId,
+      fallback: titles.get(questionId) ?? '',
+    })),
+  ]
+    // A column the user deleted is gone from `colOrder`; it has no cells.
+    .filter((c) => colOrder.includes(c.colId))
+    .sort((a, b) => position(a.colId) - position(b.colId));
+
+  // Responses are appended below the header; without one, every row is data.
+  const fromRow = headerRowId
+    ? (ws.rowOrder ?? []).indexOf(headerRowId) + 2
+    : 1;
+  const rows = readWorksheetRowsByColumnIds(
+    ws,
+    bound.map((c) => c.colId),
+    fromRow,
+  );
+  return {
+    columns: bound.map((c) => ({
+      key: c.key,
+      title: headerText(c.colId) || c.fallback,
+    })),
+    rows: rows.slice(offset, offset + limit),
+    total: rows.length,
+  };
+}

@@ -496,6 +496,19 @@ describe('DocumentCopyService', () => {
     expect(withDocument).toHaveBeenCalledTimes(2);
   });
 
+  it('reads and writes a form root under the form- key prefix', async () => {
+    const { service, withDocument } = makeService({
+      sourceRoot: { title: 'Survey', items: [{ id: 'q1' }] },
+    });
+    await service.copy({ ...SOURCE, type: 'form' } as never, 42);
+    for (const call of withDocument.mock.calls) {
+      expect(call[2]).toEqual(
+        expect.objectContaining({ docKeyPrefix: 'form-' }),
+      );
+    }
+    expect(withDocument).toHaveBeenCalledTimes(2);
+  });
+
   it('copies a document that sits at the workspace root', async () => {
     const { service, documentService } = makeService();
     await service.copy({ ...SOURCE, folderId: null } as never, 42);

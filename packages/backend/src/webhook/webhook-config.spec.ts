@@ -125,6 +125,9 @@ describe('document links', () => {
     expect(documentUrl(config, { id: 'a', type: 'image' })).toBe(
       'https://app.example.com/f/a',
     );
+    expect(documentUrl(config, { id: 'a', type: 'form' })).toBe(
+      'https://app.example.com/q/a',
+    );
   });
 
   it('omits links it cannot build', () => {

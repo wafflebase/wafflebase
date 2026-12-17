@@ -32,6 +32,7 @@ describe('document routes', () => {
     expect(documentRoute('slides')).toBe('p');
     expect(documentRoute('note')).toBe('n');
     expect(documentRoute('board')).toBe('b');
+    expect(documentRoute('form')).toBe('q');
     expect(documentRoute('pdf')).toBe('f');
     expect(documentRoute('image')).toBe('f');
     expect(documentRoute('file')).toBe('f');
@@ -50,6 +51,7 @@ describe('document routes', () => {
       'f',
       'n',
       'p',
+      'q',
       's',
     ]);
   });

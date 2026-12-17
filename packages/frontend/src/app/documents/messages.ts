@@ -84,6 +84,7 @@ export const documentsMessages = defineMessages({
         slides: "Slides",
         note: "Notes",
         board: "Board",
+        form: "Form",
       } as Record<string, string>,
       createdFromTemplate: "Document created from template",
       templateFailed:
@@ -192,6 +193,7 @@ export const documentsMessages = defineMessages({
         slides: "프레젠테이션",
         note: "노트",
         board: "보드",
+        form: "설문",
       },
       createdFromTemplate: "템플릿으로 문서를 만들었습니다",
       templateFailed:

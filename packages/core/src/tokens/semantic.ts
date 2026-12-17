@@ -140,6 +140,7 @@ type SemanticColorMap = {
   typePdf: string;
   typeImage: string;
   typeBoard: string;
+  typeForm: string;
   typeFile: string;
 };
 
@@ -202,6 +203,7 @@ const light: SemanticColorMap = {
   typePdf: palette.berry, // 4.86:1
   typeImage: 'oklch(0.56 0.15 355)', // rose, 5.05:1
   typeBoard: 'oklch(0.62 0.12 95)', // sticky-note gold, 3.64:1
+  typeForm: 'oklch(0.58 0.13 230)', // sky, 4.09:1
   typeFile: 'oklch(0.552 0.016 285.938)', // = mutedForeground, 4.83:1
 };
 
@@ -262,6 +264,7 @@ const dark: SemanticColorMap = {
   typePdf: palette.berryBright, // 6.93:1
   typeImage: 'oklch(0.75 0.12 355)', // 8.45:1
   typeBoard: palette.butter, // 12.66:1
+  typeForm: 'oklch(0.76 0.11 230)', // 9.48:1
   typeFile: 'oklch(0.705 0.015 286.067)', // = mutedForeground, 7.57:1
 };
 

@@ -665,6 +665,58 @@ thing; a self-hosted deployment depends on no AI vendor). Implemented by
   candidate lattice with a 2D difference array, O(boxes + candidates), where
   it used to test every candidate against every box.
 
+#### 5.11 Forms
+
+A `form` document's definition lives in its `form-<id>` Yorkie document;
+publications, the response link and the submission inbox live in Postgres
+(docs/design/forms/forms.md). Implemented by `src/form/`.
+
+| Method | Route | Body | Response |
+|--------|-------|------|----------|
+| `GET` | `.../forms/:did` | — | `FormStatus` |
+| `GET` | `.../forms/:did/definition` | — | `FormDefinition` (the draft, sanitized) |
+| `PUT` | `.../forms/:did/definition` | `FormDefinition` | `FormDefinition` (as saved) |
+| `POST` | `.../forms/:did/publish` | — | `FormStatus` |
+| `POST` | `.../forms/:did/link` | `{ sheetId? }` | `FormStatus` |
+| `GET` | `.../forms/:did/responses?offset&limit` | — | `FormResponsesPage` |
+| `GET` | `/api/v1/public/forms/:publicId` | — | `PublicFormView` |
+| `POST` | `/api/v1/public/forms/:publicId/responses` | `FormSubmitRequest` | `202 { accepted, seq }` |
+
+`.../` is `/api/v1/workspaces/:wid`. Shapes are `@wafflebase/core/forms`.
+
+- **Authorization**: the author routes use the v1 stack (write scope on
+  `PUT`/`POST`). Another workspace's form, or a trashed one, is `404`; a
+  non-form document is `400`. The public routes take an optional session.
+  A `members` form answers `401 { code: 'sign-in-required' }` without one,
+  and `404` to a non-member.
+- **Definition**: every read and write goes through `form-definition.ts`,
+  which rebuilds the definition from known fields and answers `400` naming
+  the first bad path. `PUT` replaces the root in one `doc.update`. A form may
+  have no questions until publish, which requires one.
+- **Publish** snapshots the draft into `FormPublication`. The first publish
+  mints `publicId`; later ones bump `version` and keep it.
+  `FormStatus.respondUrl` is `<FRONTEND_URL origin>/r/<publicId>`. When a
+  link exists, publish also renames the tab's bound header cells to the new
+  question titles.
+- **Link** adds a "Form responses" tab (bold, frozen header: `Timestamp` and
+  one column per question). It goes into `sheetId`, or into a new sheet
+  "<title> (Responses)" in the form's folder. Columns are bound by axis id in
+  the tab meta `tabs[tid].form`.
+- **Submit** checks, in order: size (64 KB, `413`), audience, rate limit
+  (10/min per form per member or IP, `429`), honeypot `website` (fake `202`,
+  nothing stored), closed (`409 { code: 'closed' }`), answers against the
+  published version (`422 { errors }`), and one response per member
+  (`409 { code: 'already-responded' }`). `seq` is allocated under the
+  publication row lock.
+- **Materializer** (`FormMaterializerService`, every 3 s) drains the inbox.
+  For each sheet it takes an advisory lock, then does one attach and one
+  `doc.update` for every form linked to that sheet:
+  - It writes rows with `appendWorksheetRows`.
+  - It adds a column for each new question and re-syncs header titles.
+  - It advances the tab's `lastAppliedSeq`, so a replay after a crash never
+    duplicates a row.
+  - It deletes submissions applied more than 30 days ago.
+
 ### 6. Module Structure
 
 ```

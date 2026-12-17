@@ -379,6 +379,62 @@
           }
         }
       },
+      "forms": {
+        "aliases": [
+          "form"
+        ],
+        "children": {
+          "create": {
+            "valueOptions": [
+              "--from-json",
+              "--title"
+            ],
+            "safety": "write",
+            "description": "Create a form document; with --from-json, also store its definition (the file is read before anything is created)"
+          },
+          "get": {
+            "safety": "read-only",
+            "description": "Print the form definition: title, description, items (questions and sections with ids), theme, settings"
+          },
+          "link": {
+            "valueOptions": [
+              "--sheet"
+            ],
+            "safety": "write",
+            "description": "Link a sheet for responses: adds a \"Form responses\" tab, in a new \"<title> (Responses)\" sheet unless --sheet is given"
+          },
+          "publish": {
+            "safety": "write",
+            "description": "Publish the form’s current definition (re-publishing bumps the version); prints the respondent URL"
+          },
+          "responses": {
+            "valueOptions": [
+              "--limit",
+              "--offset"
+            ],
+            "safety": "read-only",
+            "description": "Read responses from the linked response tab, oldest first (table/csv: one row per response keyed by column title)"
+          },
+          "set": {
+            "valueOptions": [
+              "--from-json"
+            ],
+            "safety": "destructive",
+            "description": "Replace the form definition from a JSON file (400 names the invalid path); respondents see it after the next publish. Keep question ids to keep their response columns"
+          },
+          "status": {
+            "safety": "read-only",
+            "description": "Show a form’s publication, linked sheet, and pending/applied response counts"
+          },
+          "submit": {
+            "valueOptions": [
+              "--answers"
+            ],
+            "safety": "write",
+            "description": "Submit one response to a published form by its public id (422 answers are reported as INVALID_ANSWERS)"
+          }
+        }
+      },
       "images": {
         "aliases": [
           "image"

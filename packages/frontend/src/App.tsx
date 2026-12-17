@@ -88,6 +88,10 @@ const SlidesDetail = lazyWithRetry(() => import("@/app/slides/slides-detail"));
 const FileDetail = lazyWithRetry(() => import("@/app/files/file-detail"));
 const NotesDetail = lazyWithRetry(() => import("@/app/notes/notes-detail"));
 const BoardDetail = lazyWithRetry(() => import("@/app/board/board-detail"));
+const FormDetail = lazyWithRetry(() => import("@/app/forms/form-detail"));
+const FormRespondPage = lazyWithRetry(
+  () => import("@/app/forms/respond/form-respond-page"),
+);
 const DocumentAnalyticsPage = lazyWithRetry(
   () => import("@/app/analytics/document-analytics"),
 );
@@ -167,6 +171,11 @@ function App() {
                     <Route path="/harness/hunt" element={<HuntHarnessPage />} />
                   )}
                   <Route path="/shared/:token" element={<SharedDocument />} />
+                  {/* Public on purpose: a form's respondent page answers
+                      anonymous respondents for a `link` audience and asks a
+                      `members` audience to sign in itself
+                      (docs/design/forms/forms.md). */}
+                  <Route path="/r/:publicId" element={<FormRespondPage />} />
                   {/* Public on purpose: a template link is handed to people who
                       may not have an account yet (docs/design/template-gallery.md). */}
                   <Route path="/t/:id" element={<TemplateLanding />} />
@@ -256,6 +265,7 @@ function App() {
                     <Route path="/f/:id" element={<FileDetail />} />
                     <Route path="/n/:id" element={<NotesDetail />} />
                     <Route path="/b/:id" element={<BoardDetail />} />
+                    <Route path="/q/:id" element={<FormDetail />} />
                   </Route>
                   {/* Anything no route above claims, signed in or not: a
                       public brand page with a way back to `/`. Top level, not

@@ -1,0 +1,197 @@
+/**
+ * Form definition types shared by the builder (frontend), the submit and
+ * materializer paths (backend) and the CLI. The definition is the Yorkie root
+ * of a `form-<id>` document and, snapshotted, the body of a publication.
+ */
+
+export type FormQuestionType =
+  | 'short'
+  | 'paragraph'
+  | 'choice'
+  | 'checkboxes'
+  | 'dropdown'
+  | 'scale'
+  | 'rating'
+  | 'date'
+  | 'time';
+
+/** Where a page goes next. Absent means the following page. */
+export type SectionTarget =
+  | { kind: 'next' }
+  | { kind: 'section'; sectionId: string }
+  | { kind: 'submit' };
+
+export type FormOption = {
+  id: string;
+  label: string;
+  /** Branch taken when this option is chosen (choice and dropdown only). */
+  goTo?: SectionTarget;
+};
+
+export type FormValidation =
+  | { kind: 'number'; min?: number; max?: number }
+  | { kind: 'length'; min?: number; max?: number }
+  | { kind: 'email' }
+  | { kind: 'url' }
+  | { kind: 'regex'; pattern: string };
+
+export type FormQuestion = {
+  /** Stable for the life of the form; never reused. Keys answers and columns. */
+  id: string;
+  kind: 'question';
+  type: FormQuestionType;
+  title: string;
+  description?: string;
+  required: boolean;
+  /** choice, checkboxes, dropdown. */
+  options?: FormOption[];
+  /** scale: low and high ends (low 0 or 1, high 2..10) with optional labels. */
+  scale?: { min: number; max: number; minLabel?: string; maxLabel?: string };
+  /** rating: number of stars, 3..10. */
+  rating?: { max: number };
+  /** short and paragraph only. */
+  validation?: FormValidation;
+};
+
+/** A section break. It starts a new page holding the questions after it. */
+export type FormSection = {
+  id: string;
+  kind: 'section';
+  title: string;
+  description?: string;
+  /** Page after this one when no answered option branches. */
+  next?: SectionTarget;
+};
+
+export type FormItem = FormQuestion | FormSection;
+
+export type FormThemePresetId =
+  | 'maple'
+  | 'denim'
+  | 'leaf'
+  | 'berry'
+  | 'charcoal'
+  | 'plain';
+
+export type FormFontPairing = 'sans' | 'serif-title' | 'serif';
+
+export type FormTheme = {
+  preset: FormThemePresetId;
+  /** Image URL served by the workspace's own file storage. */
+  headerImage?: string;
+  /** One of `FORM_ACCENTS`; anything else falls back to the preset's accent. */
+  accent?: string;
+  fonts?: FormFontPairing;
+  background?: 'plain' | 'tinted';
+};
+
+export type FormAudience = 'members' | 'link';
+
+export type FormSettings = {
+  /** `members` requires sign-in and workspace membership. */
+  audience: FormAudience;
+  /** Only meaningful for `members`; anonymous respondents cannot be counted. */
+  oneResponsePerMember: boolean;
+  /** Whether submissions are accepted at all. */
+  accepting: boolean;
+  confirmationMessage: string;
+  closedMessage: string;
+};
+
+/** The Yorkie root of a form document. */
+export type FormDefinition = {
+  title: string;
+  description: string;
+  items: FormItem[];
+  theme: FormTheme;
+  settings: FormSettings;
+};
+
+/**
+ * An answer as submitted: an option id for choice and dropdown, option ids
+ * for checkboxes, a decimal string for scale and rating, `YYYY-MM-DD` for
+ * date, `HH:MM` for time, and text otherwise.
+ */
+export type FormAnswerValue = string | string[];
+export type FormAnswers = Record<string, FormAnswerValue>;
+
+export type FormAnswerError =
+  | 'required'
+  | 'invalid-option'
+  | 'invalid-value'
+  | 'too-long'
+  | 'number'
+  | 'length'
+  | 'email'
+  | 'url'
+  | 'pattern';
+
+/** A page as respondents see it: an optional section header and its questions. */
+export type FormPage = {
+  section: FormSection | null;
+  questions: FormQuestion[];
+};
+
+// ---------------------------------------------------------------------------
+// REST contract (`/api/v1`). Shapes the backend returns and clients read.
+// ---------------------------------------------------------------------------
+
+export type FormPublicationSummary = {
+  publicId: string;
+  version: number;
+  publishedAt: string;
+  accepting: boolean;
+  audience: FormAudience;
+};
+
+export type FormLinkSummary = {
+  sheetId: string;
+  tabId: string;
+  sheetTitle: string;
+};
+
+/** `GET /workspaces/:wid/forms/:documentId` and the result of every mutation. */
+export type FormStatus = {
+  documentId: string;
+  publication: FormPublicationSummary | null;
+  link: FormLinkSummary | null;
+  /**
+   * The respondent page, `<FRONTEND_URL origin>/r/<publicId>`; null when
+   * unpublished or when the backend has no `FRONTEND_URL`.
+   */
+  respondUrl: string | null;
+  /** Submissions accepted but not yet written to the sheet, and written. */
+  counts: { pending: number; applied: number };
+};
+
+/** `GET /public/forms/:publicId`: what a respondent needs to render the form. */
+export type PublicFormView = {
+  publicId: string;
+  version: number;
+  workspaceName: string;
+  definition: FormDefinition;
+  /** False when closed; the page shows `definition.settings.closedMessage`. */
+  accepting: boolean;
+  /** Members only: whether this member already responded and may not again. */
+  alreadyResponded: boolean;
+};
+
+/** `POST /public/forms/:publicId/responses` body. */
+export type FormSubmitRequest = {
+  answers: FormAnswers;
+  /** Honeypot. Real respondents never fill it; a non-empty value is dropped. */
+  website?: string;
+  /** Publication version the respondent saw. */
+  version?: number;
+};
+
+export type FormSubmitResponse = { accepted: true; seq: number };
+
+/** `GET /workspaces/:wid/forms/:documentId/responses`. */
+export type FormResponsesPage = {
+  /** Header titles, `Timestamp` first, in sheet order. */
+  columns: Array<{ key: string; title: string }>;
+  /** Cell display values, one array per response, oldest first. */
+  rows: string[][];
+  total: number;
+};

@@ -16,6 +16,7 @@ export const documentTypeMessages = defineMessages({
       pdf: "PDFs",
       image: "Images",
       board: "Boards",
+      form: "Forms",
       file: "Files",
     },
     /** Menu labels for creating a blank document. */
@@ -25,6 +26,7 @@ export const documentTypeMessages = defineMessages({
       slides: "New presentation",
       note: "New note",
       board: "New board",
+      form: "New form",
     },
     /** Titles a new blank document is created with (persisted). */
     defaultTitles: {
@@ -33,6 +35,7 @@ export const documentTypeMessages = defineMessages({
       slides: "New Presentation",
       note: "New Note",
       board: "Untitled board",
+      form: "Untitled form",
     },
   },
   ko: {
@@ -44,6 +47,7 @@ export const documentTypeMessages = defineMessages({
       pdf: "PDF 파일",
       image: "이미지",
       board: "보드",
+      form: "설문",
       file: "파일",
     },
     create: {
@@ -52,6 +56,7 @@ export const documentTypeMessages = defineMessages({
       slides: "새 프레젠테이션",
       note: "새 노트",
       board: "새 보드",
+      form: "새 설문",
     },
     defaultTitles: {
       doc: "새 문서",
@@ -59,6 +64,7 @@ export const documentTypeMessages = defineMessages({
       slides: "새 프레젠테이션",
       note: "새 노트",
       board: "제목 없는 보드",
+      form: "제목 없는 설문",
     },
   },
 });

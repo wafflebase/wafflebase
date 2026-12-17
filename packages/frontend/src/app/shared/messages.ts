@@ -35,6 +35,10 @@ export const sharedMessages = defineMessages({
     linkUnavailable: "Link unavailable",
     askForNewLink: "Ask whoever shared it for a new link.",
     goHome: "Go to Wafflebase",
+    formTitle: "Forms aren't viewed through share links",
+    formBody:
+      "Respondents answer a form at its response link. To edit it, open it in its workspace.",
+    formOpenInEditor: "Open the form",
     zoom: {
       fit: "Fit",
       zoomIn: "Zoom in",
@@ -79,6 +83,10 @@ export const sharedMessages = defineMessages({
     linkUnavailable: "링크를 사용할 수 없습니다",
     askForNewLink: "링크를 공유한 사람에게 새 링크를 요청하세요.",
     goHome: "Wafflebase로 이동",
+    formTitle: "설문은 공유 링크로 볼 수 없습니다",
+    formBody:
+      "응답자는 응답 링크에서 설문에 답합니다. 설문을 편집하려면 워크스페이스에서 여세요.",
+    formOpenInEditor: "설문 열기",
     zoom: {
       fit: "맞춤",
       zoomIn: "확대",

@@ -292,6 +292,18 @@ export function authorizationHeader(config: CliConfig): string | undefined {
   return undefined;
 }
 
+/**
+ * The CRDT document types `POST /documents` creates; anything else the server
+ * coerces to `sheet` (`api/v1/documents.controller.ts`).
+ */
+export type CreatableDocumentType =
+  | 'doc'
+  | 'sheet'
+  | 'slides'
+  | 'note'
+  | 'board'
+  | 'form';
+
 export class HttpClient {
   constructor(private config: CliConfig) {}
 
@@ -442,9 +454,8 @@ export class HttpClient {
   listDocuments() {
     return this.request<unknown[]>('GET', '/documents');
   }
-  createDocument(title: string, type?: 'doc' | 'sheet' | 'slides' | 'note') {
-    const body: { title: string; type?: 'doc' | 'sheet' | 'slides' | 'note' } =
-      { title };
+  createDocument(title: string, type?: CreatableDocumentType) {
+    const body: { title: string; type?: CreatableDocumentType } = { title };
     if (type) body.type = type;
     return this.request('POST', '/documents', body);
   }

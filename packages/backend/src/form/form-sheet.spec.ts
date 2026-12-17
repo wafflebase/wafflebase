@@ -1,0 +1,286 @@
+import { BadRequestException } from '@nestjs/common';
+import type { FormDefinition, FormQuestion } from '@wafflebase/core/forms';
+import {
+  createSpreadsheetDocument,
+  createWorksheetCellKey,
+  type SpreadsheetDocument,
+} from '@wafflebase/sheets';
+import { parseFormDefinition } from './form-definition';
+import {
+  applySubmissions,
+  createResponseTab,
+  formatTimestamp,
+  formTabMeta,
+  readResponses,
+  syncHeaderTitles,
+} from './form-sheet';
+
+const FORM = 'form-1';
+
+function definition(items: FormDefinition['items']): FormDefinition {
+  return {
+    title: 'Intake',
+    description: '',
+    items,
+    theme: { preset: 'maple' },
+    settings: {
+      audience: 'link',
+      oneResponsePerMember: false,
+      accepting: true,
+      confirmationMessage: '',
+      closedMessage: '',
+    },
+  };
+}
+
+const NAME: FormQuestion = {
+  id: 'qname',
+  kind: 'question',
+  type: 'short',
+  title: 'Name',
+  required: true,
+};
+const COLOR: FormQuestion = {
+  id: 'qcolor',
+  kind: 'question',
+  type: 'checkboxes',
+  title: 'Colors',
+  required: false,
+  options: [
+    { id: 'r', label: 'Red' },
+    { id: 'b', label: 'Blue' },
+  ],
+};
+
+/** Cell values of a tab's rows, by sheet order, for the given columns. */
+function grid(ws: SpreadsheetDocument['sheets'][string]): string[][] {
+  return ws.rowOrder.map((r) =>
+    ws.colOrder.map((c) => ws.cells[createWorksheetCellKey(r, c)]?.v ?? ''),
+  );
+}
+
+describe('parseFormDefinition', () => {
+  it('rebuilds a valid definition, dropping unknown keys and defaulting', () => {
+    const parsed = parseFormDefinition({
+      title: 'T',
+      items: [
+        { ...NAME, extra: 1 },
+        { id: 's1', kind: 'section', title: 'S' },
+      ],
+      settings: { audience: 'link' },
+      junk: true,
+    });
+    expect(parsed.items[0]).toEqual(NAME);
+    expect(parsed.items[1]).toEqual({ id: 's1', kind: 'section', title: 'S' });
+    expect(parsed.settings).toEqual({
+      audience: 'link',
+      oneResponsePerMember: false,
+      accepting: true,
+      confirmationMessage: '',
+      closedMessage: '',
+    });
+    expect(parsed.theme).toEqual({ preset: 'maple' });
+    expect(parsed).not.toHaveProperty('junk');
+  });
+
+  it.each([
+    ['a non-object root', null],
+    ['an unknown question type', { items: [{ ...NAME, type: 'grid' }] }],
+    ['a duplicate item id', { items: [NAME, NAME] }],
+    [
+      'a duplicate option id',
+      {
+        items: [
+          {
+            ...COLOR,
+            options: [
+              { id: 'r', label: 'a' },
+              { id: 'r', label: 'b' },
+            ],
+          },
+        ],
+      },
+    ],
+    ['a non-string title', { items: [{ ...NAME, title: 5 }] }],
+    ['an unknown audience', { items: [NAME], settings: { audience: 'world' } }],
+  ])('rejects %s', (_label, raw) => {
+    expect(() => parseFormDefinition(raw)).toThrow(BadRequestException);
+  });
+
+  it('requires a question only when asked (publish)', () => {
+    const empty = { items: [{ id: 's', kind: 'section', title: '' }] };
+    expect(parseFormDefinition(empty).items).toHaveLength(1);
+    expect(parseFormDefinition({}).items).toEqual([]);
+    expect(() => parseFormDefinition(empty, { requireQuestion: true })).toThrow(
+      BadRequestException,
+    );
+  });
+});
+
+describe('response tab', () => {
+  let root: SpreadsheetDocument;
+
+  beforeEach(() => {
+    root = createSpreadsheetDocument();
+  });
+
+  it('adds a frozen header row: Timestamp then one column per question', () => {
+    const { tabId, name } = createResponseTab(root, FORM, [NAME, COLOR]);
+    expect(name).toBe('Form responses');
+    expect(root.tabOrder).toEqual(['tab-1', tabId]);
+    const ws = root.sheets[tabId];
+    expect(ws.frozenRows).toBe(1);
+    expect(grid(ws)).toEqual([['Timestamp', 'Name', 'Colors']]);
+    const bound = formTabMeta(root, tabId, FORM)!;
+    expect(bound.meta).toEqual({
+      formId: FORM,
+      columns: { qname: ws.colOrder[1], qcolor: ws.colOrder[2] },
+      timestampColId: ws.colOrder[0],
+      headerRowId: ws.rowOrder[0],
+      lastAppliedSeq: 0,
+    });
+    // Meta for another form is not this tab's.
+    expect(formTabMeta(root, tabId, 'other')).toBeNull();
+    expect(formTabMeta(root, 'missing', FORM)).toBeNull();
+  });
+
+  it('appends rows with formatted answers and advances lastAppliedSeq', () => {
+    const { tabId } = createResponseTab(root, FORM, [NAME, COLOR]);
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    const at = new Date('2026-12-18T09:30:05.123Z');
+    const result = applySubmissions(meta, ws, definition([NAME, COLOR]), [
+      {
+        seq: 1,
+        answers: { qname: 'Ann', qcolor: ['r', 'b'] },
+        submittedAt: at,
+      },
+      { seq: 2, answers: { qname: 'Bo' }, submittedAt: at },
+    ]);
+    expect(result).toEqual({ lastAppliedSeq: 2, appended: 2 });
+    expect(meta.lastAppliedSeq).toBe(2);
+    expect(grid(ws)).toEqual([
+      ['Timestamp', 'Name', 'Colors'],
+      ['2026-12-18 09:30:05', 'Ann', 'Red, Blue'],
+      ['2026-12-18 09:30:05', 'Bo', ''],
+    ]);
+  });
+
+  it('skips submissions at or below lastAppliedSeq (crash replay)', () => {
+    const { tabId } = createResponseTab(root, FORM, [NAME]);
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    const def = definition([NAME]);
+    const at = new Date();
+    applySubmissions(meta, ws, def, [
+      { seq: 1, answers: { qname: 'A' }, submittedAt: at },
+    ]);
+    // The same batch again, plus one new submission: only seq 2 is written.
+    const again = applySubmissions(meta, ws, def, [
+      { seq: 1, answers: { qname: 'A' }, submittedAt: at },
+      { seq: 2, answers: { qname: 'B' }, submittedAt: at },
+    ]);
+    expect(again).toEqual({ lastAppliedSeq: 2, appended: 1 });
+    expect(grid(ws).map((r) => r[1])).toEqual(['Name', 'A', 'B']);
+    // Nothing new: no write, seq unchanged.
+    expect(
+      applySubmissions(meta, ws, def, [
+        { seq: 2, answers: { qname: 'B' }, submittedAt: at },
+      ]),
+    ).toEqual({ lastAppliedSeq: 2, appended: 0 });
+    expect(ws.rowOrder).toHaveLength(3);
+  });
+
+  it('adds a column with a header for a question published after linking', () => {
+    const { tabId } = createResponseTab(root, FORM, [NAME]);
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    applySubmissions(meta, ws, definition([NAME, COLOR]), [
+      {
+        seq: 1,
+        answers: { qname: 'A', qcolor: ['b'] },
+        submittedAt: new Date(),
+      },
+    ]);
+    expect(meta.columns.qcolor).toBeDefined();
+    expect(grid(ws)[0]).toEqual(['Timestamp', 'Name', 'Colors']);
+    expect(grid(ws)[1].slice(1)).toEqual(['A', 'Blue']);
+  });
+
+  it('reads responses by column id, in sheet order, below the header', () => {
+    const { tabId } = createResponseTab(root, FORM, [NAME, COLOR]);
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    const def = definition([NAME, COLOR]);
+    applySubmissions(meta, ws, def, [
+      { seq: 1, answers: { qname: 'A' }, submittedAt: new Date(0) },
+      {
+        seq: 2,
+        answers: { qname: 'B', qcolor: ['r'] },
+        submittedAt: new Date(0),
+      },
+    ]);
+    // The user moves Colors before Name and renames its header.
+    ws.colOrder = [ws.colOrder[0], ws.colOrder[2], ws.colOrder[1]];
+    ws.cells[createWorksheetCellKey(ws.rowOrder[0], meta.columns.qcolor)] = {
+      v: 'Favorite colors',
+    };
+    const page = readResponses(meta, ws, def, 0, 50);
+    expect(page.columns).toEqual([
+      { key: 'timestamp', title: 'Timestamp' },
+      { key: 'qcolor', title: 'Favorite colors' },
+      { key: 'qname', title: 'Name' },
+    ]);
+    expect(page.total).toBe(2);
+    expect(page.rows).toEqual([
+      [formatTimestamp(new Date(0)), '', 'A'],
+      [formatTimestamp(new Date(0)), 'Red', 'B'],
+    ]);
+    expect(readResponses(meta, ws, def, 1, 1).rows).toEqual([
+      [formatTimestamp(new Date(0)), 'Red', 'B'],
+    ]);
+  });
+});
+
+describe('header sync', () => {
+  let root: SpreadsheetDocument;
+  let tabId: string;
+
+  beforeEach(() => {
+    root = createSpreadsheetDocument();
+    tabId = createResponseTab(root, FORM, [NAME, COLOR]).tabId;
+  });
+
+  it('renames bound headers, keeps style, and leaves removed questions alone', () => {
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    const renamed = definition([{ ...NAME, title: 'Full name' }]);
+    expect(syncHeaderTitles(meta, ws, renamed)).toBe(1);
+    expect(grid(ws)[0]).toEqual(['Timestamp', 'Full name', 'Colors']);
+    const cell =
+      ws.cells[createWorksheetCellKey(ws.rowOrder[0], meta.columns.qname)];
+    expect(cell.s).toEqual({ b: true });
+    // Unchanged titles write nothing.
+    expect(syncHeaderTitles(meta, ws, renamed)).toBe(0);
+  });
+
+  it('syncs headers on every apply, even with no new rows', () => {
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    applySubmissions(
+      meta,
+      ws,
+      definition([{ ...NAME, title: 'Who' }, COLOR]),
+      [],
+    );
+    expect(grid(ws)[0]).toEqual(['Timestamp', 'Who', 'Colors']);
+  });
+
+  it('never writes headers once the header row is deleted', () => {
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    applySubmissions(meta, ws, definition([NAME, COLOR]), [
+      { seq: 1, answers: { qname: 'Ann' }, submittedAt: new Date(0) },
+    ]);
+    ws.rowOrder.shift(); // the user deletes row 1
+    expect(
+      syncHeaderTitles(meta, ws, definition([{ ...NAME, title: 'X' }])),
+    ).toBe(0);
+    expect(grid(ws)[0][1]).toBe('Ann');
+    // With no header, every row reads as a response.
+    expect(readResponses(meta, ws, null, 0, 10).total).toBe(1);
+  });
+});

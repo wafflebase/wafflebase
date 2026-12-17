@@ -1,0 +1,562 @@
+import { useEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
+import {
+  DndContext,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import { CSS as DndCSS } from "@dnd-kit/utilities";
+import {
+  IconAlertTriangle,
+  IconForms,
+  IconLayoutSidebarLeftCollapse,
+  IconLayoutSidebarLeftExpand,
+  IconPlus,
+  IconSeparatorHorizontal,
+} from "@tabler/icons-react";
+import type { FormDefinition, FormQuestion, FormSection } from "@wafflebase/core/forms";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { QuestionTypeGlyph } from "./form-glyphs";
+import {
+  buildOutline,
+  type OutlineBranch,
+  type OutlineQuestion,
+  type OutlineSection,
+  type ResolvedTarget,
+} from "./form-outline-model";
+import { formsMessages } from "./messages";
+
+/** The outline row that selects the form's own title and description. */
+export const FORM_ROW_ID = "__form__";
+
+export type OutlinePeer = { clientID: string; name: string; color: string };
+
+type FormOutlineProps = {
+  definition: FormDefinition;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  /** Enter on a question: add the next question of its type after it. */
+  onAddAfter: (question: FormQuestion) => void;
+  onAddQuestion: () => void;
+  onAddSection: () => void;
+  onDelete: (id: string) => void;
+  onMove: (id: string, toIndex: number) => void;
+  collapsed: boolean;
+  onCollapsedChange: (collapsed: boolean) => void;
+  /** Peers keyed by the item they have selected. */
+  peers?: ReadonlyMap<string, OutlinePeer[]>;
+  /** Phone: the outline fills the screen and tapping opens the inspector. */
+  fullWidth?: boolean;
+  readOnly?: boolean;
+};
+
+const ROW =
+  "group/row flex w-full min-w-0 items-center gap-2 rounded-md text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11";
+const ROW_IDLE = "text-foreground/85 hover:bg-muted";
+const ROW_SELECTED = "bg-selected text-selected-foreground font-medium";
+
+function BranchBadge({ target }: { target: ResolvedTarget }) {
+  const t = formsMessages().outline;
+  if (target.kind === "missing") {
+    return (
+      <span
+        className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-sm border border-warning/60 bg-background px-1.5 text-xs leading-[18px] text-foreground"
+        title={t.branchMissing}
+      >
+        <IconAlertTriangle size={12} className="text-warning" aria-hidden />
+        <span className="sr-only">{t.branchMissing}</span>
+      </span>
+    );
+  }
+  const label =
+    target.kind === "submit" ? t.submitBadge : target.kind === "section" ? `→ ${target.number}` : null;
+  if (!label) return null;
+  return (
+    <span
+      className="ml-auto shrink-0 rounded-sm border bg-background px-1.5 text-xs leading-[18px] text-muted-foreground tabular-nums"
+      title={target.kind === "submit" ? t.branchSubmit : t.branchTo((target as { number: number }).number)}
+    >
+      {label}
+    </span>
+  );
+}
+
+function PeerDots({ peers }: { peers?: OutlinePeer[] }) {
+  if (!peers || peers.length === 0) return null;
+  const t = formsMessages().outline;
+  return (
+    <span className="ml-1 flex shrink-0 -space-x-1">
+      {peers.slice(0, 3).map((peer) => (
+        <span
+          key={peer.clientID}
+          className="size-2.5 rounded-full ring-2 ring-sidebar"
+          style={{ backgroundColor: peer.color }}
+          title={t.editing(peer.name)}
+          aria-label={t.editing(peer.name)}
+          role="img"
+        />
+      ))}
+    </span>
+  );
+}
+
+function SortableRow({
+  id,
+  disabled,
+  children,
+}: {
+  id: string;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
+  const { setNodeRef, transform, transition, isDragging, attributes, listeners } =
+    useSortable({ id, disabled });
+  // The row itself is the drag handle, but keeps its own role and tab order:
+  // dnd-kit's attributes would turn it into a second "button" stop and its
+  // keyboard sensor would steal Enter, which adds a question here.
+  const { role: _role, tabIndex: _tabIndex, ...ariaRest } = attributes;
+  void _role;
+  void _tabIndex;
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: DndCSS.Translate.toString(transform), transition }}
+      className={cn("relative", isDragging && "z-10 opacity-80")}
+      {...ariaRest}
+      {...listeners}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function FormOutline({
+  definition,
+  selectedId,
+  onSelect,
+  onAddAfter,
+  onAddQuestion,
+  onAddSection,
+  onDelete,
+  onMove,
+  collapsed,
+  onCollapsedChange,
+  peers,
+  fullWidth = false,
+  readOnly = false,
+}: FormOutlineProps) {
+  const t = formsMessages().outline;
+  const types = formsMessages().types;
+  const outline = useMemo(() => buildOutline(definition), [definition]);
+  const order = useMemo(
+    () => [FORM_ROW_ID, ...definition.items.map((i) => i.id)],
+    [definition.items],
+  );
+  const listRef = useRef<HTMLDivElement>(null);
+  const hasSections = definition.items.some((i) => i.kind === "section");
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+  );
+
+  // Keyboard selection moves focus with it, but only while focus is already
+  // in the outline: a peer's edit or a click in the inspector must not pull
+  // the caret here.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || !selectedId || !list.contains(document.activeElement)) return;
+    const row = list.querySelector<HTMLElement>(`[data-outline-id="${CSS.escape(selectedId)}"]`);
+    if (row && row !== document.activeElement) row.focus();
+  }, [selectedId]);
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const to = definition.items.findIndex((i) => i.id === over.id);
+    if (to !== -1) onMove(String(active.id), to);
+  };
+
+  const handleRowKeyDown = (event: KeyboardEvent<HTMLElement>, id: string) => {
+    const index = order.indexOf(id);
+    const item = definition.items.find((i) => i.id === id);
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      if (event.altKey) {
+        if (!item || readOnly) return;
+        const itemIndex = definition.items.indexOf(item);
+        onMove(id, Math.max(0, Math.min(definition.items.length - 1, itemIndex + delta)));
+        return;
+      }
+      const next = order[Math.max(0, Math.min(order.length - 1, index + delta))];
+      if (next) onSelect(next);
+      return;
+    }
+    if (event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      onSelect(event.key === "Home" ? order[0] : order[order.length - 1]);
+      return;
+    }
+    if (readOnly || !item) return;
+    if (event.key === "Enter" && item.kind === "question") {
+      event.preventDefault();
+      onAddAfter(item);
+      return;
+    }
+    if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      onDelete(id);
+    }
+  };
+
+  const rowProps: RowPropsFn = (id, label) => ({
+    "data-outline-id": id,
+    role: "option",
+    "aria-selected": selectedId === id,
+    "aria-label": label,
+    tabIndex: selectedId === id || (selectedId === null && id === FORM_ROW_ID) ? 0 : -1,
+    onClick: () => onSelect(id),
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => handleRowKeyDown(event, id),
+  });
+
+  const formTitle = definition.title.trim() || t.untitledForm;
+
+  if (collapsed && !fullWidth) {
+    return (
+      <nav
+        aria-label={t.label}
+        className="flex w-12 shrink-0 flex-col items-center gap-1 border-r bg-sidebar py-2"
+      >
+        <RailButton label={t.expand} onClick={() => onCollapsedChange(false)}>
+          <IconLayoutSidebarLeftExpand size={16} aria-hidden />
+        </RailButton>
+        <div
+          ref={listRef}
+          role="listbox"
+          aria-label={t.label}
+          className="flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto py-1"
+        >
+          {outline.map((section) => (
+            <RailSection
+              key={section.section?.id ?? "first"}
+              section={section}
+              selectedId={selectedId}
+              rowProps={rowProps}
+              untitled={t.untitledQuestion}
+              typeNames={types}
+            />
+          ))}
+        </div>
+        {!readOnly && (
+          <RailButton label={t.addQuestionLabel} onClick={onAddQuestion}>
+            <IconPlus size={16} aria-hidden />
+          </RailButton>
+        )}
+      </nav>
+    );
+  }
+
+  return (
+    <nav
+      aria-label={t.label}
+      className={cn(
+        "flex shrink-0 flex-col bg-sidebar",
+        fullWidth ? "min-h-0 flex-1" : "w-[280px] border-r",
+      )}
+    >
+      <div
+        ref={listRef}
+        role="listbox"
+        aria-label={t.label}
+        className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-3"
+      >
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            {...rowProps(FORM_ROW_ID, t.formRow)}
+            className={cn(ROW, "h-8 px-2", selectedId === FORM_ROW_ID ? ROW_SELECTED : ROW_IDLE)}
+          >
+            <IconForms size={16} className="shrink-0 opacity-70" aria-hidden />
+            <span className="truncate font-medium">{formTitle}</span>
+            <PeerDots peers={peers?.get(FORM_ROW_ID)} />
+          </button>
+          {!fullWidth && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 shrink-0 text-muted-foreground"
+                  aria-label={t.collapse}
+                  onClick={() => onCollapsedChange(true)}
+                >
+                  <IconLayoutSidebarLeftCollapse size={16} aria-hidden />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{t.collapse}</TooltipContent>
+            </Tooltip>
+          )}
+        </div>
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          modifiers={[restrictToVerticalAxis]}
+          onDragEnd={handleDragEnd}
+        >
+          <SortableContext items={definition.items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
+            {outline.map((section) => (
+              <div key={section.section?.id ?? "first"} className="mt-2 flex flex-col gap-0.5">
+                {section.section ? (
+                  <SortableRow id={section.section.id} disabled={readOnly}>
+                    <SectionRow
+                      section={section.section}
+                      outline={section}
+                      selected={selectedId === section.section.id}
+                      rowProps={rowProps}
+                      peers={peers?.get(section.section.id)}
+                    />
+                  </SortableRow>
+                ) : (
+                  hasSections && (
+                    <div className="flex h-7 items-center gap-2 px-2 text-xs font-semibold text-muted-foreground">
+                      <SectionNumber n={section.number} />
+                      {t.section(section.number)}
+                    </div>
+                  )
+                )}
+                {section.questions.map((entry) => (
+                  <SortableRow key={entry.question.id} id={entry.question.id} disabled={readOnly}>
+                    <QuestionRow
+                      entry={entry}
+                      selected={selectedId === entry.question.id}
+                      rowProps={rowProps}
+                      peers={peers?.get(entry.question.id)}
+                      indent={hasSections}
+                      typeName={types[entry.question.type]}
+                    />
+                  </SortableRow>
+                ))}
+              </div>
+            ))}
+          </SortableContext>
+        </DndContext>
+      </div>
+      {!readOnly && (
+        <div className="flex gap-1 border-t px-2 py-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="flex-1 justify-start text-muted-foreground"
+            onClick={onAddQuestion}
+            aria-label={t.addQuestionLabel}
+          >
+            <IconPlus aria-hidden />
+            {t.addQuestion}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="flex-1 justify-start text-muted-foreground"
+            onClick={onAddSection}
+            aria-label={t.addSectionLabel}
+          >
+            <IconSeparatorHorizontal aria-hidden />
+            {t.addSection}
+          </Button>
+        </div>
+      )}
+    </nav>
+  );
+}
+
+type RowProps = {
+  "data-outline-id": string;
+  role: "option";
+  "aria-selected": boolean;
+  "aria-label": string;
+  tabIndex: number;
+  onClick: () => void;
+  onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+};
+type RowPropsFn = (id: string, label: string) => RowProps;
+
+function SectionNumber({ n }: { n: number }) {
+  return (
+    <span className="grid size-[18px] shrink-0 place-items-center rounded-sm border bg-background text-xs font-medium text-muted-foreground tabular-nums">
+      {n}
+    </span>
+  );
+}
+
+function SectionRow({
+  section,
+  outline,
+  selected,
+  rowProps,
+  peers,
+}: {
+  section: FormSection;
+  outline: OutlineSection;
+  selected: boolean;
+  rowProps: RowPropsFn;
+  peers?: OutlinePeer[];
+}) {
+  const t = formsMessages().outline;
+  const title = section.title.trim() || t.untitledSection;
+  return (
+    <button
+      type="button"
+      {...rowProps(section.id, `${t.section(outline.number)} ${title}`)}
+      className={cn(ROW, "h-8 px-2 text-xs font-semibold", selected ? ROW_SELECTED : ROW_IDLE)}
+    >
+      <SectionNumber n={outline.number} />
+      <span className="truncate">{title}</span>
+      <PeerDots peers={peers} />
+      {outline.next && <BranchBadge target={outline.next} />}
+    </button>
+  );
+}
+
+function QuestionRow({
+  entry,
+  selected,
+  rowProps,
+  peers,
+  indent,
+  typeName,
+}: {
+  entry: OutlineQuestion;
+  selected: boolean;
+  rowProps: RowPropsFn;
+  peers?: OutlinePeer[];
+  indent: boolean;
+  typeName: string;
+}) {
+  const t = formsMessages().outline;
+  const { question } = entry;
+  const title = question.title.trim();
+  return (
+    <>
+      <button
+        type="button"
+        {...rowProps(question.id, `${typeName}: ${title || t.untitledQuestion}`)}
+        className={cn(ROW, "h-8 pr-2", indent ? "pl-4" : "pl-2", selected ? ROW_SELECTED : ROW_IDLE)}
+      >
+        <QuestionTypeGlyph
+          type={question.type}
+          className={cn("shrink-0", selected ? "text-selected-foreground" : "text-muted-foreground")}
+        />
+        <span className={cn("truncate", !title && "text-muted-foreground")}>
+          {title || t.untitledQuestion}
+        </span>
+        {question.required && (
+          <span className="shrink-0 text-muted-foreground" aria-hidden>
+            *
+          </span>
+        )}
+        <PeerDots peers={peers} />
+      </button>
+      {entry.branches.map((branch) => (
+        <BranchRow key={branch.optionId} branch={branch} indent={indent} />
+      ))}
+    </>
+  );
+}
+
+function BranchRow({ branch, indent }: { branch: OutlineBranch; indent: boolean }) {
+  return (
+    <div
+      className={cn(
+        "flex h-6 min-w-0 items-center gap-2 pr-2 text-xs text-muted-foreground",
+        indent ? "pl-10" : "pl-8",
+      )}
+    >
+      <span className="truncate">{branch.label}</span>
+      <BranchBadge target={branch.target} />
+    </div>
+  );
+}
+
+function RailButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-8 text-muted-foreground"
+          aria-label={label}
+          onClick={onClick}
+        >
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="right">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function RailSection({
+  section,
+  selectedId,
+  rowProps,
+  untitled,
+  typeNames,
+}: {
+  section: OutlineSection;
+  selectedId: string | null;
+  rowProps: RowPropsFn;
+  untitled: string;
+  typeNames: Record<FormQuestion["type"], string>;
+}) {
+  const t = formsMessages().outline;
+  return (
+    <>
+      {section.section && (
+        <button
+          type="button"
+          {...rowProps(section.section.id, t.section(section.number))}
+          className={cn(
+            "mt-1 grid size-8 place-items-center rounded-md text-xs font-semibold tabular-nums outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            selectedId === section.section.id ? ROW_SELECTED : "text-muted-foreground hover:bg-muted",
+          )}
+          title={section.section.title || t.section(section.number)}
+        >
+          {section.number}
+        </button>
+      )}
+      {section.questions.map(({ question }) => (
+        <button
+          key={question.id}
+          type="button"
+          {...rowProps(question.id, `${typeNames[question.type]}: ${question.title || untitled}`)}
+          className={cn(
+            "grid size-8 place-items-center rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            selectedId === question.id ? ROW_SELECTED : "text-muted-foreground hover:bg-muted",
+          )}
+          title={question.title || untitled}
+        >
+          <QuestionTypeGlyph type={question.type} />
+        </button>
+      ))}
+    </>
+  );
+}

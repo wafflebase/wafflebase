@@ -23,6 +23,7 @@ const TYPE_LABELS: Record<string, string> = {
   slides: 'Presentation',
   note: 'Note',
   board: 'Board',
+  form: 'Form',
   pdf: 'PDF',
   image: 'Image',
   file: 'File',

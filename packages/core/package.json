@@ -27,6 +27,12 @@
       "require": "./dist/cjs/emoji/index.js",
       "default": "./dist/emoji/index.js"
     },
+    "./forms": {
+      "types": "./dist/forms/index.d.ts",
+      "import": "./dist/forms/index.js",
+      "require": "./dist/cjs/forms/index.js",
+      "default": "./dist/forms/index.js"
+    },
     "./geometry": {
       "types": "./dist/geometry/index.d.ts",
       "import": "./dist/geometry/index.js",

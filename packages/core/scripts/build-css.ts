@@ -124,6 +124,7 @@ function semanticBlock(src: TokenSources, mode: 'light' | 'dark'): Block {
     ['--type-pdf', m.typePdf],
     ['--type-image', m.typeImage],
     ['--type-board', m.typeBoard],
+    ['--type-form', m.typeForm],
     ['--type-file', m.typeFile],
   ];
 }

@@ -22,6 +22,7 @@ export const DOCUMENT_TYPES = [
   'image',
   'board',
   'file',
+  'form',
 ] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 

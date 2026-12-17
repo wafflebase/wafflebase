@@ -991,7 +991,7 @@ describe('ApiV1DocumentsController body validation (global pipe)', () => {
     });
 
     it('still accepts the CRDT types it always accepted', async () => {
-      for (const type of ['doc', 'slides', 'note', 'board']) {
+      for (const type of ['doc', 'slides', 'note', 'board', 'form']) {
         documentService.createDocument.mockClear();
         const res = await request(server())
           .post(base)

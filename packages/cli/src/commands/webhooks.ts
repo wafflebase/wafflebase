@@ -114,7 +114,7 @@ function withFilters(command: Command): Command {
     )
     .option(
       '--document-type <type>',
-      'Only documents of this type (repeatable; sheet|doc|slides|note|board|pdf|image|file)',
+      'Only documents of this type (repeatable; sheet|doc|slides|note|board|form|pdf|image|file)',
       collect,
     )
     .option(

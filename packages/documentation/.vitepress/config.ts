@@ -570,6 +570,20 @@ export default defineConfig({
           ]
         },
         {
+          text: "Forms",
+          collapsed: true,
+          items: [
+            {
+              text: "Overview",
+              link: "/forms/"
+            },
+            {
+              text: "Publish a form and collect responses",
+              link: "/forms/collect-responses"
+            }
+          ]
+        },
+        {
           text: "Files",
           collapsed: true,
           items: [

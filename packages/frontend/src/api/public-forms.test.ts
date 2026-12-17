@@ -1,0 +1,59 @@
+// @vitest-environment dom-free
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { refreshAuthSession } from "./auth";
+import { fetchPublicForm, PublicFormError, submitPublicForm } from "./public-forms";
+
+vi.mock("./auth", () => ({ refreshAuthSession: vi.fn() }));
+
+function respond(status: number, body: unknown = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+async function codeOf(promise: Promise<unknown>) {
+  const error = await promise.catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(PublicFormError);
+  return error as PublicFormError;
+}
+
+describe("public forms api", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it("sends credentials and refreshes once before reporting sign-in required", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => respond(401, { code: "sign-in-required" }));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.mocked(refreshAuthSession).mockResolvedValue(true);
+
+    const error = await codeOf(fetchPublicForm("pub 1"));
+    expect(error.code).toBe("sign-in-required");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/api\/v1\/public\/forms\/pub%201$/);
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ credentials: "include" });
+  });
+
+  it("maps 404 to not-found", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(respond(404)));
+    expect((await codeOf(fetchPublicForm("x"))).code).toBe("not-found");
+  });
+
+  it("maps 422 to per-question errors and 409 to closed or already-responded", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(respond(422, { errors: { q1: "required" } }))
+        .mockResolvedValueOnce(respond(409, { code: "already-responded" }))
+        .mockResolvedValueOnce(respond(409, { message: "Form is closed" })),
+    );
+    const invalid = await codeOf(submitPublicForm("x", { answers: {} }));
+    expect(invalid.code).toBe("invalid");
+    expect(invalid.errors).toEqual({ q1: "required" });
+    expect((await codeOf(submitPublicForm("x", { answers: {} }))).code).toBe("already-responded");
+    expect((await codeOf(submitPublicForm("x", { answers: {} }))).code).toBe("closed");
+  });
+});

@@ -1,0 +1,235 @@
+import { useId, useRef, useState } from "react";
+import { IconCheck, IconPhoto, IconUpload } from "@tabler/icons-react";
+import { toast } from "sonner";
+import {
+  FORM_ACCENTS,
+  FORM_THEME_PRESETS,
+  FORM_THEME_PRESET_IDS,
+  resolveFormTheme,
+  type FormFontPairing,
+  type FormTheme,
+} from "@wafflebase/core/forms";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Toggle } from "@/components/ui/toggle";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { isAuthExpiredError } from "@/api/auth";
+import { uploadImageFile } from "@/app/spreadsheet/image-upload";
+import type { FormStore } from "./form-store";
+import { formsMessages } from "./messages";
+
+const LABEL = "mb-2 block text-xs font-medium text-muted-foreground";
+const FONT_PAIRINGS: readonly FormFontPairing[] = ["sans", "serif-title", "serif"];
+
+type FormThemePanelProps = {
+  theme: FormTheme;
+  store: FormStore;
+  workspaceId?: string;
+  readOnly?: boolean;
+};
+
+/**
+ * Presets plus the overrides the contract allows (header image, accent from
+ * the contrast-checked list, font pairing, background). The swatches show
+ * form-theme colors as content; the panel itself stays editor chrome.
+ */
+export function FormThemePanel({ theme, store, workspaceId, readOnly }: FormThemePanelProps) {
+  const t = formsMessages().theme;
+  const resolved = resolveFormTheme(theme);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const fontsId = useId();
+
+  const handleFile = async (file: File | undefined) => {
+    if (!file || !workspaceId) return;
+    setUploading(true);
+    try {
+      const { url } = await uploadImageFile(file, workspaceId);
+      store.setTheme({ headerImage: url });
+    } catch (err) {
+      if (!isAuthExpiredError(err)) {
+        toast.error(t.uploadFailed(err instanceof Error ? err.message : String(err)));
+      }
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  return (
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-8 px-6 py-8 md:px-12">
+      <h2 className="text-base font-semibold">{t.title}</h2>
+
+      <fieldset disabled={readOnly}>
+        <legend className={LABEL}>{t.presets}</legend>
+        <div className="grid grid-cols-3 gap-3">
+          {FORM_THEME_PRESET_IDS.map((id) => {
+            const preset = FORM_THEME_PRESETS[id];
+            const selected = resolved.preset === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => store.applyPreset(id)}
+                className={cn(
+                  "group flex flex-col overflow-hidden rounded-lg border text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                  selected ? "border-ring bg-selected" : "hover:bg-muted",
+                )}
+              >
+                <span
+                  className="flex h-10 items-end px-2 pb-1"
+                  style={{ backgroundColor: preset.header }}
+                >
+                  <span className="h-1.5 w-8 rounded-full" style={{ backgroundColor: preset.onHeader, opacity: 0.85 }} />
+                </span>
+                <span className="flex h-6 items-center gap-1.5 px-2" style={{ backgroundColor: preset.tinted }}>
+                  <span className="size-2.5 rounded-full" style={{ backgroundColor: preset.accent }} />
+                </span>
+                <span
+                  className={cn(
+                    "flex items-center gap-1 px-2 py-1.5 text-xs font-medium",
+                    selected && "text-selected-foreground",
+                  )}
+                >
+                  {t.presetNames[id]}
+                  {selected && <IconCheck size={14} className="ml-auto" aria-hidden />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+
+      <div>
+        <span className={LABEL}>{t.headerImage}</span>
+        {theme.headerImage ? (
+          <div className="flex items-center gap-3">
+            <img
+              src={theme.headerImage}
+              alt=""
+              className="h-16 w-40 rounded-md border object-cover"
+            />
+            {!readOnly && (
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" disabled={uploading} onClick={() => fileRef.current?.click()}>
+                  {uploading ? t.uploading : t.replaceImage}
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => store.setTheme({ headerImage: null })}>
+                  {t.removeImage}
+                </Button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={readOnly || uploading || !workspaceId}
+            onClick={() => fileRef.current?.click()}
+          >
+            {uploading ? <IconPhoto aria-hidden /> : <IconUpload aria-hidden />}
+            {uploading ? t.uploading : t.uploadImage}
+          </Button>
+        )}
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/png,image/jpeg,image/gif,image/webp"
+          className="hidden"
+          onChange={(e) => void handleFile(e.target.files?.[0])}
+        />
+      </div>
+
+      <fieldset disabled={readOnly}>
+        <legend className={LABEL}>{t.accent}</legend>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={!theme.accent}
+            onClick={() => store.setTheme({ accent: null })}
+            className={cn(
+              "h-8 rounded-md border px-2.5 text-xs font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              !theme.accent ? "border-ring bg-selected text-selected-foreground" : "hover:bg-muted",
+            )}
+          >
+            {t.accentDefault}
+          </button>
+          {FORM_ACCENTS.map((hex) => {
+            const selected = theme.accent?.toUpperCase() === hex;
+            return (
+              <button
+                key={hex}
+                type="button"
+                aria-pressed={selected}
+                aria-label={t.accentSwatch(hex)}
+                title={hex}
+                onClick={() => store.setTheme({ accent: hex })}
+                className={cn(
+                  "grid size-8 place-items-center rounded-full outline-none ring-offset-2 ring-offset-background focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                  selected && "ring-2 ring-ring",
+                )}
+                style={{ backgroundColor: hex }}
+              >
+                {selected && <IconCheck size={14} color="#FFFFFF" aria-hidden />}
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+
+      <div className="grid gap-6 sm:grid-cols-2">
+        <div>
+          <label htmlFor={fontsId} className={LABEL}>
+            {t.fonts}
+          </label>
+          <Select
+            value={resolved.fonts}
+            disabled={readOnly}
+            onValueChange={(v) => store.setTheme({ fonts: v as FormFontPairing })}
+          >
+            <SelectTrigger id={fontsId} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {FONT_PAIRINGS.map((f) => (
+                <SelectItem key={f} value={f}>
+                  {t.fontNames[f]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div>
+          <span className={LABEL}>{t.background}</span>
+          <div role="group" aria-label={t.background} className="flex gap-1">
+            <Toggle
+              variant="outline"
+              pressed={theme.background !== "tinted"}
+              disabled={readOnly}
+              onPressedChange={() => store.setTheme({ background: null })}
+            >
+              {t.backgroundPlain}
+            </Toggle>
+            <Toggle
+              variant="outline"
+              pressed={theme.background === "tinted"}
+              disabled={readOnly}
+              onPressedChange={() => store.setTheme({ background: "tinted" })}
+            >
+              {t.backgroundTinted}
+            </Toggle>
+          </div>
+        </div>
+      </div>
+
+      <p className="text-xs text-muted-foreground">{t.liveNote}</p>
+    </div>
+  );
+}

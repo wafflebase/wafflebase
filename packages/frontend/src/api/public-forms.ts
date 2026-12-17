@@ -1,0 +1,141 @@
+import type {
+  FormAnswerError,
+  FormSubmitRequest,
+  FormSubmitResponse,
+  PublicFormView,
+} from "@wafflebase/core/forms";
+import { refreshAuthSession } from "./auth";
+import { HttpError, parseRetryAfterMs } from "./http-error";
+import { seg } from "./url";
+
+const BACKEND_BASE = import.meta.env.VITE_BACKEND_API_URL ?? "";
+
+/**
+ * Why the public form endpoints refused a request, as the respondent page
+ * needs to tell the cases apart:
+ *
+ * - `sign-in-required`: a `members` form and no member session (401).
+ * - `forbidden`: signed in, but not a member of the form's workspace (403).
+ * - `not-found`: unknown or unpublished public id (404).
+ * - `closed`: the form stopped accepting responses (409).
+ * - `already-responded`: one response per member, and this member has one (409).
+ * - `invalid`: the answers failed server validation (422); see `errors`.
+ * - `failed`: anything else (5xx, rate limit, a proxy). Worth a retry.
+ */
+export type PublicFormErrorCode =
+  | "sign-in-required"
+  | "forbidden"
+  | "not-found"
+  | "closed"
+  | "already-responded"
+  | "invalid"
+  | "failed";
+
+export class PublicFormError extends HttpError {
+  readonly code: PublicFormErrorCode;
+  /** Per-question errors, for `invalid`. */
+  readonly errors: Record<string, FormAnswerError>;
+
+  constructor(
+    code: PublicFormErrorCode,
+    status: number,
+    options: { errors?: Record<string, FormAnswerError>; retryAfterMs?: number } = {},
+  ) {
+    super(`Public form request failed: ${code}`, status, options.retryAfterMs);
+    this.name = "PublicFormError";
+    this.code = code;
+    this.errors = options.errors ?? {};
+  }
+}
+
+export function isPublicFormError(error: unknown): error is PublicFormError {
+  return error instanceof PublicFormError;
+}
+
+function formUrl(publicId: string, suffix = ""): string {
+  return `${BACKEND_BASE}/api/v1/public/forms/${seg(publicId)}${suffix}`;
+}
+
+async function readJson(response: Response): Promise<Record<string, unknown>> {
+  try {
+    const body: unknown = await response.json();
+    return body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Reads a 409 body's reason: an explicit `code`, else the message's words. */
+function conflictCode(body: Record<string, unknown>): PublicFormErrorCode {
+  const code = typeof body.code === "string" ? body.code : "";
+  if (code === "already-responded" || code === "closed") return code;
+  const message = typeof body.message === "string" ? body.message : "";
+  return /already/i.test(message) ? "already-responded" : "closed";
+}
+
+function answerErrors(body: Record<string, unknown>): Record<string, FormAnswerError> {
+  const errors = body.errors;
+  if (!errors || typeof errors !== "object" || Array.isArray(errors)) return {};
+  const result: Record<string, FormAnswerError> = {};
+  for (const [id, value] of Object.entries(errors)) {
+    if (typeof value === "string") result[id] = value as FormAnswerError;
+  }
+  return result;
+}
+
+async function toError(response: Response): Promise<PublicFormError> {
+  const { status } = response;
+  const retryAfterMs = parseRetryAfterMs(response);
+  if (status === 401) return new PublicFormError("sign-in-required", status);
+  if (status === 403) return new PublicFormError("forbidden", status);
+  if (status === 404) return new PublicFormError("not-found", status);
+  if (status === 409) return new PublicFormError(conflictCode(await readJson(response)), status);
+  if (status === 422) {
+    return new PublicFormError("invalid", status, {
+      errors: answerErrors(await readJson(response)),
+    });
+  }
+  return new PublicFormError("failed", status, { retryAfterMs });
+}
+
+/**
+ * Sends a public form request with the session cookie, so a signed-in member
+ * is recognized. The endpoints take optional auth, so an expired access
+ * token answers 401 like no session at all: refresh once and retry before
+ * concluding the respondent must sign in. Never redirects or signs out, the
+ * way `fetchWithAuth` does: an anonymous respondent has nothing to lose.
+ */
+async function send(url: string, init: RequestInit): Promise<Response> {
+  const request = () => fetch(url, { ...init, credentials: "include" });
+  const response = await request();
+  if (response.status !== 401) return response;
+  return (await refreshAuthSession()) ? request() : response;
+}
+
+/**
+ * The published form a respondent renders. Throws {@link PublicFormError}
+ * (`not-found`, `sign-in-required`, `forbidden`, `failed`), or the
+ * `TypeError` `fetch` throws when the network is down.
+ */
+export async function fetchPublicForm(publicId: string): Promise<PublicFormView> {
+  const response = await send(formUrl(publicId), { method: "GET" });
+  if (!response.ok) throw await toError(response);
+  return response.json();
+}
+
+/**
+ * Submits a response. Throws {@link PublicFormError}: `invalid` with per-
+ * question `errors` on 422, `closed` or `already-responded` on 409.
+ */
+export async function submitPublicForm(
+  publicId: string,
+  body: FormSubmitRequest,
+): Promise<FormSubmitResponse> {
+  const response = await send(formUrl(publicId, "/responses"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw await toError(response);
+  return response.json();
+}

@@ -34,7 +34,10 @@ import { assertLiveDocument } from './live-document';
  * CRDT), so the copy is a whole-root snapshot assignment and needs no
  * per-type knowledge — a root field added later is copied for free.
  */
-const JSON_ROOT_TYPES = new Set(['sheet', 'slides', 'board']);
+// A form's root is its definition only: its publication and sheet link are
+// Postgres rows (`FormPublication`, `FormLink`), so a copy starts unpublished
+// and unlinked without any per-type stripping.
+const JSON_ROOT_TYPES = new Set(['sheet', 'slides', 'board', 'form']);
 
 /**
  * Document types with no CRDT content at all: their bytes are copied by

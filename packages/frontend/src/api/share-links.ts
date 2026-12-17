@@ -64,6 +64,7 @@ export type ResolvedShareLink = {
     | "pdf"
     | "note"
     | "board"
+    | "form"
     | "image"
     | "file";
 };

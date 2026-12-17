@@ -8,6 +8,7 @@ import { registerFilesCommand } from './commands/files.js';
 import { registerImagesCommand } from './commands/images.js';
 import { registerFoldersCommand } from './commands/folders.js';
 import { registerBoardCommand } from './commands/board.js';
+import { registerFormsCommand } from './commands/forms.js';
 import { registerCommentsCommand } from './commands/comments.js';
 import { registerApiKeysCommand } from './commands/api-keys.js';
 import { registerTemplatesCommand } from './commands/templates.js';
@@ -37,6 +38,7 @@ export function buildProgram(): Command {
   registerImagesCommand(program);
   registerFoldersCommand(program);
   registerBoardCommand(program);
+  registerFormsCommand(program);
   registerCommentsCommand(program);
   registerApiKeysCommand(program);
   registerTemplatesCommand(program);

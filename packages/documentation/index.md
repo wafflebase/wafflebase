@@ -43,6 +43,7 @@ Use it to:
 | [Slides](/slides/) | Presentations with themes, layouts, and animations | **New > New presentation** |
 | [Notes](/notes/) | Markdown notes with a live preview | **New > New note** |
 | [Board](/board/) | An infinite canvas for sticky notes, shapes, and drawing | **New > New board** |
+| [Forms](/forms/) | Surveys and intake forms whose responses land in a sheet | **New > New form** |
 | [Files](/files/upload) | PDFs, images, and any other file you upload | **New > Upload files…** |
 
 To bring in existing work, use **New > Upload files…** or drag files onto the documents list. A `.xlsx`, `.csv`, `.docx`, or `.pptx` file becomes an editable document. See [Import and export](/files/import-export).

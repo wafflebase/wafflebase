@@ -6,6 +6,21 @@ const AA_NORMAL = 4.5;
 const AA_LARGE = 3.0;
 
 describe('WCAG AA contrast', () => {
+  it.each(['light', 'dark'] as const)(
+    'every document-type hue clears 3:1 on background in %s mode',
+    (theme) => {
+      const m = semantic[theme];
+      const typeKeys = Object.keys(m).filter((k) => /^type[A-Z]/.test(k));
+      expect(typeKeys).toContain('typeForm');
+      for (const key of typeKeys) {
+        expect(
+          contrastRatio(m[key as keyof typeof m], m.background),
+          key,
+        ).toBeGreaterThanOrEqual(AA_LARGE);
+      }
+    },
+  );
+
   it('foreground vs background passes AA in light mode', () => {
     const ratio = contrastRatio(semantic.light.foreground, semantic.light.background);
     expect(ratio).toBeGreaterThanOrEqual(AA_NORMAL);

@@ -1,0 +1,205 @@
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Document } from "@yorkie-js/sdk";
+import { DEFAULT_LOCALE, setLocale } from "@wafflebase/core/i18n";
+import type { FormDefinition, FormItem, FormQuestion } from "@wafflebase/core/forms";
+import { createFormDefinition } from "@wafflebase/core/forms";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import {
+  normalizeFormRoot,
+  type FormPresence,
+  type YorkieFormRoot,
+} from "@/types/form-document";
+import { FORM_ROW_ID, FormOutline } from "./form-outline";
+import { FormInspector } from "./form-inspector";
+import { FormStore } from "./form-store";
+
+beforeAll(() => {
+  // jsdom lacks these; dnd-kit and Radix touch them.
+  if (typeof window.matchMedia !== "function") {
+    window.matchMedia = ((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+  }
+});
+
+afterEach(() => {
+  cleanup();
+  setLocale(DEFAULT_LOCALE);
+});
+
+const items: FormItem[] = [
+  { id: "q1", kind: "question", type: "short", title: "Name", required: true },
+  { id: "s1", kind: "section", title: "Device" },
+  {
+    id: "q2",
+    kind: "question",
+    type: "choice",
+    title: "Which device?",
+    required: false,
+    options: [
+      { id: "o1", label: "Laptop", goTo: { kind: "section", sectionId: "s2" } },
+      { id: "o2", label: "Other", goTo: { kind: "section", sectionId: "deleted" } },
+    ],
+  },
+  { id: "s2", kind: "section", title: "Laptop details" },
+  { id: "q3", kind: "question", type: "date", title: "", required: false },
+];
+
+function definition(): FormDefinition {
+  return { ...createFormDefinition("IT request"), items };
+}
+
+function renderOutline(overrides: Partial<Parameters<typeof FormOutline>[0]> = {}) {
+  const props = {
+    definition: definition(),
+    selectedId: "q2",
+    onSelect: vi.fn(),
+    onAddAfter: vi.fn(),
+    onAddQuestion: vi.fn(),
+    onAddSection: vi.fn(),
+    onDelete: vi.fn(),
+    onMove: vi.fn(),
+    collapsed: false,
+    onCollapsedChange: vi.fn(),
+    ...overrides,
+  };
+  render(
+    <TooltipProvider>
+      <FormOutline {...props} />
+    </TooltipProvider>,
+  );
+  return props;
+}
+
+describe("FormOutline", () => {
+  it("draws numbered sections, question rows and branch badges", () => {
+    renderOutline();
+    expect(screen.getByRole("option", { name: "Section 2 Device" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Section 3 Laptop details" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Date: Untitled question" })).toBeInTheDocument();
+    const selected = screen.getByRole("option", { name: "Multiple choice: Which device?" });
+    expect(selected).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("→ 3")).toBeInTheDocument();
+    expect(screen.getByText("Goes to a deleted section")).toBeInTheDocument();
+  });
+
+  it("moves selection with the arrow keys and acts on Enter and Delete", () => {
+    const props = renderOutline();
+    const row = screen.getByRole("option", { name: "Multiple choice: Which device?" });
+    fireEvent.keyDown(row, { key: "ArrowDown" });
+    expect(props.onSelect).toHaveBeenLastCalledWith("s2");
+    fireEvent.keyDown(row, { key: "ArrowUp" });
+    expect(props.onSelect).toHaveBeenLastCalledWith("s1");
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect((vi.mocked(props.onAddAfter).mock.calls[0][0] as FormQuestion).id).toBe("q2");
+    fireEvent.keyDown(row, { key: "Delete" });
+    expect(props.onDelete).toHaveBeenCalledWith("q2");
+    fireEvent.keyDown(row, { key: "ArrowDown", altKey: true });
+    expect(props.onMove).toHaveBeenCalledWith("q2", 3);
+  });
+
+  it("collapses to an icon rail", () => {
+    const props = renderOutline({ collapsed: true });
+    expect(screen.queryByText("Which device?")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Expand outline" }));
+    expect(props.onCollapsedChange).toHaveBeenCalledWith(false);
+  });
+
+  it("speaks Korean", () => {
+    setLocale("ko");
+    renderOutline();
+    expect(screen.getByRole("option", { name: "객관식: Which device?" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "질문 추가" })).toBeInTheDocument();
+  });
+});
+
+function makeStore(): { doc: Document<YorkieFormRoot, FormPresence>; store: FormStore } {
+  const doc = new Document<YorkieFormRoot, FormPresence>("form-render");
+  const seed = definition();
+  doc.update((root) => {
+    root.title = seed.title;
+    root.description = seed.description;
+    root.items = seed.items;
+    root.theme = seed.theme;
+    root.settings = seed.settings;
+  });
+  return { doc, store: new FormStore(doc) };
+}
+
+function read(doc: Document<YorkieFormRoot, FormPresence>): FormDefinition {
+  return normalizeFormRoot(JSON.parse(doc.getRoot().toJSON()));
+}
+
+describe("FormInspector", () => {
+  function renderInspector(selectedId: string) {
+    const { doc, store } = makeStore();
+    const view = render(
+      <TooltipProvider>
+        <FormInspector
+          definition={read(doc)}
+          selectedId={selectedId}
+          store={store}
+          onAddAfter={vi.fn()}
+          onDuplicate={vi.fn()}
+          onDelete={vi.fn()}
+          focusToken={0}
+        />
+      </TooltipProvider>,
+    );
+    const rerender = () =>
+      view.rerender(
+        <TooltipProvider>
+          <FormInspector
+            definition={read(doc)}
+            selectedId={selectedId}
+            store={store}
+            onAddAfter={vi.fn()}
+            onDuplicate={vi.fn()}
+            onDelete={vi.fn()}
+            focusToken={0}
+          />
+        </TooltipProvider>,
+      );
+    return { doc, rerender };
+  }
+
+  it("edits a choice question's title, options and required flag", () => {
+    const { doc, rerender } = renderInspector("q2");
+    expect(screen.getByText("Section 2 · Device / Question 2 of 3")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Question"), { target: { value: "Pick one" } });
+    fireEvent.change(screen.getByLabelText("Option 1"), { target: { value: "Notebook" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add option" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Required" }));
+
+    const q = read(doc).items.find((i) => i.id === "q2") as FormQuestion;
+    expect(q.title).toBe("Pick one");
+    expect(q.options!.map((o) => o.label)).toEqual(["Notebook", "Other", ""]);
+    expect(q.required).toBe(true);
+
+    act(() => rerender());
+    expect(screen.getByLabelText("Option 3")).toBeInTheDocument();
+    expect(screen.getAllByRole("combobox", { name: /^After .*, go to$/ })).toHaveLength(3);
+  });
+
+  it("edits the form title and description from the form row", () => {
+    const { doc } = renderInspector(FORM_ROW_ID);
+    fireEvent.change(screen.getByLabelText("Form title"), { target: { value: "Laptop request" } });
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Ask IT" } });
+    expect(read(doc)).toMatchObject({ title: "Laptop request", description: "Ask IT" });
+  });
+
+  it("edits a section's title", () => {
+    const { doc } = renderInspector("s1");
+    fireEvent.change(screen.getByLabelText("Section title"), { target: { value: "Hardware" } });
+    expect(read(doc).items.find((i) => i.id === "s1")).toMatchObject({ title: "Hardware" });
+  });
+});

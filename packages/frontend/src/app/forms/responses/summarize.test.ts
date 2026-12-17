@@ -1,0 +1,163 @@
+// @vitest-environment dom-free
+import { describe, expect, it } from "vitest";
+import {
+  createFormDefinition,
+  type FormDefinition,
+  type FormResponsesPage,
+} from "@wafflebase/core/forms";
+import { matchColumns, splitCheckboxCell, summarizeResponses } from "./summarize";
+
+const definition: FormDefinition = {
+  ...createFormDefinition("Survey"),
+  items: [
+    {
+      id: "q-color",
+      kind: "question",
+      type: "choice",
+      title: "Color",
+      required: false,
+      options: [
+        { id: "o-r", label: "Red" },
+        { id: "o-b", label: "Blue" },
+      ],
+    },
+    {
+      id: "q-wine",
+      kind: "question",
+      type: "checkboxes",
+      title: "Wine",
+      required: false,
+      options: [
+        { id: "o-rw", label: "Red, white" },
+        { id: "o-red", label: "Red" },
+        { id: "o-rose", label: "Rosé" },
+      ],
+    },
+    {
+      id: "q-score",
+      kind: "question",
+      type: "scale",
+      title: "Score",
+      required: false,
+      scale: { min: 1, max: 3 },
+    },
+    { id: "q-stars", kind: "question", type: "rating", title: "Stars", required: false, rating: { max: 4 } },
+    { id: "q-note", kind: "question", type: "paragraph", title: "Note", required: false },
+    { id: "q-gone", kind: "question", type: "short", title: "Not in sheet", required: false },
+  ],
+};
+
+const page: FormResponsesPage = {
+  columns: [
+    { key: "timestamp", title: "Timestamp" },
+    { key: "q-color", title: "Color" },
+    { key: "q-wine", title: "Wine" },
+    { key: "q-score", title: "Score" },
+    // An older tab keyed by title rather than id.
+    { key: "col-x", title: "Stars" },
+    { key: "q-note", title: "Note" },
+  ],
+  rows: [
+    ["t1", "Red", "Red, white, Rosé", "3", "4", "first"],
+    ["t2", "Blue", "Red", "3", "", ""],
+    ["t3", "Red", "Red, Red, white", "1", "2", "third"],
+    ["t4", "Green", "", "", "4", "fourth"],
+  ],
+  total: 4,
+};
+
+describe("summarizeResponses", () => {
+  const summaries = summarizeResponses(definition, page);
+  const byId = new Map(summaries.map((s) => [s.question.id, s]));
+
+  it("counts choices by label, keeping unknown labels after the options", () => {
+    expect(byId.get("q-color")).toMatchObject({
+      kind: "bars",
+      answered: 4,
+      layout: "rows",
+      bars: [
+        { label: "Red", count: 2, known: true },
+        { label: "Blue", count: 1, known: true },
+        { label: "Green", count: 1, known: false },
+      ],
+    });
+  });
+
+  it("splits checkbox cells without breaking labels that contain the separator", () => {
+    expect(byId.get("q-wine")).toMatchObject({
+      answered: 3,
+      bars: [
+        { label: "Red, white", count: 2 },
+        { label: "Red", count: 2 },
+        { label: "Rosé", count: 1 },
+      ],
+    });
+  });
+
+  it("builds a full distribution for scale and rating, zeros included", () => {
+    expect(byId.get("q-score")).toMatchObject({
+      layout: "columns",
+      answered: 3,
+      bars: [
+        { label: "1", count: 1 },
+        { label: "2", count: 0 },
+        { label: "3", count: 2 },
+      ],
+    });
+    expect(byId.get("q-stars")).toMatchObject({
+      answered: 3,
+      bars: [
+        { label: "1", count: 0 },
+        { label: "2", count: 1 },
+        { label: "3", count: 0 },
+        { label: "4", count: 2 },
+      ],
+    });
+  });
+
+  it("lists the latest text answers newest first, skipping blanks", () => {
+    expect(byId.get("q-note")).toEqual({
+      kind: "latest",
+      question: definition.items[4],
+      answered: 3,
+      latest: ["fourth", "third", "first"],
+    });
+  });
+
+  it("marks a question with no column", () => {
+    expect(byId.get("q-gone")).toMatchObject({ kind: "no-column" });
+  });
+});
+
+describe("splitCheckboxCell", () => {
+  it("prefers the longest known label", () => {
+    expect(splitCheckboxCell("Red, white, Red", ["Red", "Red, white"])).toEqual([
+      "Red, white",
+      "Red",
+    ]);
+  });
+
+  it("keeps unknown parts as their own labels", () => {
+    expect(splitCheckboxCell("A, Other", ["A"])).toEqual(["A", "Other"]);
+  });
+});
+
+describe("matchColumns", () => {
+  it("matches by key first and never reuses a column for a title match", () => {
+    const columns = [
+      { key: "timestamp", title: "Timestamp" },
+      { key: "q1", title: "Same" },
+      { key: "x", title: "Same" },
+    ];
+    const questions = [
+      { id: "q1", kind: "question", type: "short", title: "Same", required: false },
+      { id: "q2", kind: "question", type: "short", title: "Same", required: false },
+    ] as const;
+    expect(matchColumns([...questions], columns)).toEqual(
+      new Map([
+        ["q1", 1],
+        ["q2", 2],
+      ]),
+    );
+  });
+});

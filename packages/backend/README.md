@@ -212,6 +212,13 @@ WAFFLEBASE_WEBHOOKS_ENABLED=            # Optional. The literal `true` turns on
                                         # event rows, no outbound requests,
                                         # and every webhook route but the list
                                         # answers 404.
+FORMS_MATERIALIZER_ENABLED=             # Optional. `false` stops this replica's
+                                        # forms materializer, which writes
+                                        # accepted form responses into their
+                                        # linked sheet tab every 3 s.
+                                        # Submissions keep queueing in the
+                                        # inbox meanwhile. It is always off
+                                        # under NODE_ENV=test.
 WAFFLEBASE_WEBHOOK_ALLOWED_CIDRS=       # Optional, comma-separated exact CIDRs
                                         # (`10.0.4.0/24,fd00::/8`) the SSRF
                                         # guard lets through although they are
@@ -1599,6 +1606,25 @@ locked section, or anything in one, a `409` on move. A board past 50,000
 top-level elements, or with sections stacked so deep over its elements that
 membership would cost more than 2,000,000 checks, is a `400`. See
 [`docs/design/rest-api.md`](../../docs/design/rest-api.md) §5.10.
+
+#### Forms
+
+| Method | Route | Description |
+|--------|-------|-------------|
+| `GET` | `/api/v1/workspaces/:wid/forms/:did` | `FormStatus`: publication, link, `respondUrl`, pending/applied counts |
+| `GET` | `/api/v1/workspaces/:wid/forms/:did/definition` | The draft `FormDefinition` from the `form-<id>` Yorkie document, sanitized |
+| `PUT` | `/api/v1/workspaces/:wid/forms/:did/definition` | Replace the draft with a `FormDefinition` (`400` names a bad path) → the definition as saved |
+| `POST` | `/api/v1/workspaces/:wid/forms/:did/publish` | Snapshot the draft (needs a question); renames linked headers → `FormStatus` |
+| `POST` | `/api/v1/workspaces/:wid/forms/:did/link` | `{ sheetId? }`: add a "Form responses" tab to that sheet, or to a new "<title> (Responses)" sheet → `FormStatus` |
+| `GET` | `/api/v1/workspaces/:wid/forms/:did/responses` | `?offset&limit` (≤500) → `FormResponsesPage` read from the linked tab |
+| `GET` | `/api/v1/public/forms/:publicId` | Optional session. `PublicFormView`; `401 { code: 'sign-in-required' }` for a `members` form without a session, `404` for a non-member |
+| `POST` | `/api/v1/public/forms/:publicId/responses` | Optional session. `FormSubmitRequest` → `202 { accepted, seq }`; `413`, `422 { errors }`, `409 { code: 'closed' \| 'already-responded' }`, `429` (10/min per form per member or IP) |
+
+Accepted responses queue in the `FormSubmission` inbox. Every 3 s
+`FormMaterializerService` writes them to the linked tab, with one Yorkie
+write per sheet (`FORMS_MATERIALIZER_ENABLED`). See
+[`docs/design/rest-api.md`](../../docs/design/rest-api.md) §5.11 and
+[`docs/design/forms/forms.md`](../../docs/design/forms/forms.md).
 
 ## Auth Flow
 

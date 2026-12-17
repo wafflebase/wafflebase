@@ -189,6 +189,9 @@ import {
   replaceWorksheetCells,
   resolveWorksheetCellStyle,
   normalizeStoredCell,
+  appendWorksheetColumns,
+  appendWorksheetRows,
+  readWorksheetRowsByColumnIds,
 } from './model/workbook/worksheet-grid';
 import {
   resolveUndoSelection,
@@ -202,6 +205,7 @@ import {
   createWorksheetAxisId,
   createWorksheetCellKey,
   parseWorksheetCellKey,
+  type WorksheetGridShape,
 } from './model/workbook/worksheet-record';
 import {
   applyWorksheetShift,
@@ -423,6 +427,9 @@ export {
   replaceWorksheetCells,
   resolveWorksheetCellStyle,
   normalizeStoredCell,
+  appendWorksheetColumns,
+  appendWorksheetRows,
+  readWorksheetRowsByColumnIds,
   safeWorksheetRecordKeys,
   safeWorksheetRecordEntries,
   safeWorksheetRecordValues,
@@ -475,6 +482,7 @@ export {
 };
 
 export type {
+  WorksheetGridShape,
   NumberFormatPreset,
   NumberFormatPresetId,
   LayoutRect,

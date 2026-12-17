@@ -1,0 +1,763 @@
+import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import { usePresences } from "@yorkie-js/react";
+import { toast } from "sonner";
+import { IconChevronLeft, IconHistory } from "@tabler/icons-react";
+import type { FormQuestion } from "@wafflebase/core/forms";
+import { fetchMe } from "@/api/auth";
+import { fetchDocument } from "@/api/documents";
+import { fetchWorkspaces, type Workspace } from "@/api/workspaces";
+import {
+  fetchFormStatus,
+  fetchPublishedFormDefinition,
+  formRespondUrl,
+  linkFormSheet,
+  publishForm,
+} from "@/api/forms";
+import { userFacingError } from "@/api/http-error";
+import { useDocumentRename } from "@/hooks/use-document-rename";
+import { useWorkspaceNavItems } from "@/hooks/use-workspace-nav-items";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { usePanelsDocked } from "@/lib/breakpoints";
+import { setPageTitle } from "@/lib/page-title";
+import { lazyWithRetry } from "@/lib/lazy-with-retry";
+import { cn } from "@/lib/utils";
+import { Loader } from "@/components/loader";
+import { ChunkBoundary } from "@/components/chunk-boundary";
+import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { AppSidebar } from "@/components/app-sidebar";
+import { HeaderPanelToggle, SiteHeader } from "@/components/site-header";
+import { ShareDialog } from "@/components/share-dialog";
+import { UserPresence } from "@/components/user-presence";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { useRightPanels } from "@/components/use-right-panels";
+import { ChatPanelProvider } from "@/components/chat/chat-panel-provider";
+import { ChatPanelToggle, LazyChatPanel } from "@/components/chat/chat-panel-slot";
+import { LazyHistoryPanel as HistoryPanel } from "@/components/history/history-panel-lazy";
+import { CollabDocumentProvider } from "@/components/collab-document-provider";
+import { useDocumentListPath } from "@/app/files/use-documents-path";
+import {
+  workspaceDocumentsPath,
+  workspaceHomePath,
+} from "@/app/workspaces/workspace-paths";
+import {
+  formUserColor,
+  initialFormRoot,
+  normalizeFormRoot,
+  type FormPresence,
+} from "@/types/form-document";
+import { FormStore } from "./form-store";
+import { useFormDefinition, useFormDocSelector } from "./use-form-document";
+import { FORM_ROW_ID, FormOutline, type OutlinePeer } from "./form-outline";
+import { FormInspector } from "./form-inspector";
+import { FormPreview, type PreviewDevice } from "./form-preview";
+import { FormThemePanel } from "./form-theme-panel";
+import { FormSettingsTab } from "./form-settings-tab";
+import { FormHeaderActions } from "./form-header-actions";
+import { canonicalJson } from "./form-outline-model";
+import { formsMessages } from "./messages";
+
+// Lazy: the Responses tab (WP5) draws charts and pages through rows, none of
+// which the builder needs until the tab is opened.
+const FormResponsesTab = lazyWithRetry(() =>
+  import("./responses/form-responses-tab").then((module) => ({
+    default: module.FormResponsesTab,
+  })),
+);
+
+type FormTab = "questions" | "responses" | "settings";
+
+const OUTLINE_COLLAPSED_KEY = "wafflebase:forms:outline-collapsed";
+/** Below this the preview leaves the row and becomes the header's Preview. */
+const PREVIEW_DOCK_QUERY = "(min-width: 1280px)";
+
+function readCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(OUTLINE_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeCollapsed(value: boolean): void {
+  try {
+    window.localStorage.setItem(OUTLINE_COLLAPSED_KEY, value ? "1" : "0");
+  } catch {
+    // Private mode or blocked storage: the preference just does not stick.
+  }
+}
+
+function useMediaQuery(query: string): boolean {
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      if (typeof window === "undefined" || !window.matchMedia) return () => {};
+      const mql = window.matchMedia(query);
+      mql.addEventListener("change", onChange);
+      return () => mql.removeEventListener("change", onChange);
+    },
+    [query],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia(query).matches : false),
+    () => false,
+  );
+}
+
+/**
+ * The outline plus peers' selections. Its own component so presence events
+ * re-render only the outline, never the layout around it.
+ */
+function OutlineWithPeers(props: Omit<Parameters<typeof FormOutline>[0], "peers">) {
+  const presences = usePresences<FormPresence>();
+  const doc = useFormDocSelector((s) => s.doc);
+  const peers = useMemo(() => {
+    const others = new Set(doc?.getOthersPresences().map((p) => p.clientID) ?? []);
+    const map = new Map<string, OutlinePeer[]>();
+    for (const { clientID, presence } of presences) {
+      if (!others.has(clientID) || !presence?.selectedItemId) continue;
+      const list = map.get(presence.selectedItemId) ?? [];
+      list.push({
+        clientID,
+        name: presence.username || "",
+        color: presence.color || formUserColor(presence.username || clientID),
+      });
+      map.set(presence.selectedItemId, list);
+    }
+    return map;
+  }, [presences, doc]);
+  return <FormOutline {...props} peers={peers} />;
+}
+
+function FormLayout({ documentId }: { documentId: string }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const doc = useFormDocSelector((s) => s.doc);
+  const docLoading = useFormDocSelector((s) => s.loading);
+  const docError = useFormDocSelector((s) => s.error);
+  const definition = useFormDefinition(doc);
+  const store = useMemo(() => (doc ? new FormStore(doc) : null), [doc]);
+  const msg = formsMessages();
+
+  const isMobile = useIsMobile();
+  const docked = usePanelsDocked();
+  const previewDocked = useMediaQuery(PREVIEW_DOCK_QUERY);
+  const { historyOpen, setHistoryOpen, chatOpen, setChatOpen } = useRightPanels(isMobile);
+  const [historyResetToken, setHistoryResetToken] = useState(0);
+
+  const [tab, setTab] = useState<FormTab>("questions");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [focusToken, setFocusToken] = useState(0);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [device, setDevice] = useState<PreviewDevice>("phone");
+  const [themeOpen, setThemeOpen] = useState(false);
+  const [previewOverlay, setPreviewOverlay] = useState(false);
+  const [mobileInspector, setMobileInspector] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+
+  const { data: documentData, isError: isDocumentError } = useQuery({
+    queryKey: ["document", documentId],
+    queryFn: () => fetchDocument(documentId),
+    retry: false,
+  });
+  const { data: currentUser } = useQuery({
+    queryKey: ["me"],
+    queryFn: fetchMe,
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
+  const { data: workspaces = [] } = useQuery<Workspace[]>({
+    queryKey: ["workspaces"],
+    queryFn: fetchWorkspaces,
+  });
+
+  const workspaceId = documentData?.workspaceId;
+  const currentWorkspace = workspaces.find((w) => w.id === workspaceId);
+  const workspaceSlug = currentWorkspace?.slug;
+  const documentsPath = useDocumentListPath(documentData);
+  const fallbackSlug = workspaceSlug ?? workspaces[0]?.slug;
+  const items = useWorkspaceNavItems(workspaceSlug);
+
+  useEffect(() => {
+    setPageTitle(
+      documentData?.title ? formsMessages().pageTitle(documentData.title) : "Wafflebase",
+    );
+  }, [documentData?.title]);
+
+  useEffect(() => {
+    if (isDocumentError) {
+      toast.error(formsMessages().notFound);
+      navigate(fallbackSlug ? workspaceDocumentsPath(fallbackSlug) : "/documents", {
+        replace: true,
+      });
+    }
+  }, [isDocumentError, navigate, fallbackSlug]);
+
+  const statusKey = useMemo(() => ["form-status", workspaceId, documentId], [workspaceId, documentId]);
+  const { data: status } = useQuery({
+    queryKey: statusKey,
+    queryFn: () => fetchFormStatus(workspaceId!, documentId),
+    enabled: !!workspaceId,
+    retry: false,
+  });
+  const publication = status?.publication ?? null;
+
+  const { data: publishedDefinition } = useQuery({
+    queryKey: ["forms", "published", publication?.publicId, publication?.version],
+    queryFn: () => fetchPublishedFormDefinition(publication!.publicId),
+    enabled: !!publication,
+    retry: false,
+    staleTime: Infinity,
+  });
+
+  const draft = useMemo(() => {
+    if (!publication || !publishedDefinition || !definition) return false;
+    return canonicalJson(definition) !== canonicalJson(normalizeFormRoot(publishedDefinition));
+  }, [publication, publishedDefinition, definition]);
+
+  // A new form's respondents should see its document title, not "Untitled":
+  // seed the definition title once, only while it is still empty.
+  const seededTitle = useRef(false);
+  useEffect(() => {
+    if (seededTitle.current || !store || !definition || !documentData?.title) return;
+    seededTitle.current = true;
+    if (definition.title === "") store.setTitle(documentData.title);
+  }, [store, definition, documentData?.title]);
+
+  // Open on the first question, as Google does; a brand-new form also puts
+  // the caret in its title.
+  useEffect(() => {
+    if (selectedId !== null || !definition) return;
+    const first = definition.items[0];
+    setSelectedId(first ? first.id : FORM_ROW_ID);
+    const untouched =
+      definition.items.length === 1 && first?.kind === "question" && first.title === "";
+    if (untouched && !isMobile) setFocusToken((n) => n + 1);
+  }, [definition, selectedId, isMobile]);
+
+  // A peer may delete the selected item; fall back to the form row.
+  useEffect(() => {
+    if (!definition || !selectedId || selectedId === FORM_ROW_ID) return;
+    if (!definition.items.some((i) => i.id === selectedId)) setSelectedId(FORM_ROW_ID);
+  }, [definition, selectedId]);
+
+  useEffect(() => {
+    store?.setSelectedItem(selectedId && selectedId !== FORM_ROW_ID ? selectedId : null);
+  }, [store, selectedId]);
+
+  const handleRenameDocument = useDocumentRename(documentId);
+  const handleRename = useCallback(
+    async (title: string) => {
+      const previous = documentData?.title;
+      await handleRenameDocument(title);
+      // Keep the respondent-facing title in step while it still mirrors the
+      // document title; a deliberately different form title is left alone.
+      if (store && definition && (definition.title === "" || definition.title === previous)) {
+        store.setTitle(title);
+      }
+    },
+    [handleRenameDocument, documentData?.title, store, definition],
+  );
+
+  const handleHistoryRestored = useCallback(() => {
+    try {
+      doc?.clearHistory();
+    } catch {
+      // Best-effort: the document may already be detached.
+    }
+    setHistoryResetToken((t) => t + 1);
+  }, [doc]);
+
+  const publishMutation = useMutation({
+    mutationFn: () => publishForm(workspaceId!, documentId),
+    onSuccess: (next) => {
+      queryClient.setQueryData(statusKey, next);
+      void queryClient.invalidateQueries({ queryKey: ["forms", "published"] });
+      const publicId = next.publication?.publicId;
+      toast.success(msg.header.published, {
+        action: publicId
+          ? { label: msg.header.copyLink, onClick: () => void copyLink(publicId) }
+          : undefined,
+      });
+    },
+    onError: (err) => toast.error(userFacingError(err, msg.header.publishFailed)),
+  });
+
+  const linkMutation = useMutation({
+    mutationFn: (sheetId?: string) => linkFormSheet(workspaceId!, documentId, sheetId),
+    onSuccess: (next) => {
+      queryClient.setQueryData(statusKey, next);
+      toast.success(msg.settings.linked);
+    },
+    onError: (err) => toast.error(userFacingError(err, msg.settings.linkFailed)),
+  });
+
+  const copyLink = useCallback(
+    async (publicId: string) => {
+      try {
+        await navigator.clipboard.writeText(formRespondUrl(publicId));
+        toast.success(formsMessages().header.linkCopied);
+      } catch {
+        toast.error(formsMessages().header.copyFailed);
+      }
+    },
+    [],
+  );
+
+  const handlePreview = useCallback(() => {
+    // The published page shows the published version; with no publication
+    // or unpublished edits, the in-app preview shows the draft.
+    if (publication && !draft && !isMobile) {
+      window.open(formRespondUrl(publication.publicId), "_blank", "noopener,noreferrer");
+      return;
+    }
+    setPreviewOverlay(true);
+  }, [publication, draft, isMobile]);
+
+  const select = useCallback(
+    (id: string) => {
+      setSelectedId(id);
+      setThemeOpen(false);
+      if (isMobile) setMobileInspector(true);
+    },
+    [isMobile],
+  );
+
+  const selectAndFocus = useCallback(
+    (id: string) => {
+      select(id);
+      setFocusToken((n) => n + 1);
+    },
+    [select],
+  );
+
+  const handleAddAfter = useCallback(
+    (question: FormQuestion) => {
+      if (!store) return;
+      selectAndFocus(store.addQuestion(question.type, question.id));
+    },
+    [store, selectAndFocus],
+  );
+
+  const handleAddQuestion = useCallback(() => {
+    if (!store) return;
+    const after = selectedId && selectedId !== FORM_ROW_ID ? selectedId : null;
+    selectAndFocus(store.addQuestion("choice", after));
+  }, [store, selectedId, selectAndFocus]);
+
+  const handleAddSection = useCallback(() => {
+    if (!store) return;
+    const after = selectedId && selectedId !== FORM_ROW_ID ? selectedId : null;
+    selectAndFocus(store.addSection(after));
+  }, [store, selectedId, selectAndFocus]);
+
+  const handleDelete = useCallback(
+    (id: string) => {
+      if (!store || !definition) return;
+      const index = definition.items.findIndex((i) => i.id === id);
+      if (index === -1) return;
+      const neighbor = definition.items[index + 1] ?? definition.items[index - 1];
+      store.removeItem(id);
+      setSelectedId(neighbor ? neighbor.id : FORM_ROW_ID);
+      toast(msg.outline.deleted, {
+        action: {
+          label: msg.outline.undo,
+          onClick: () => {
+            store.undo();
+            setSelectedId(id);
+          },
+        },
+      });
+    },
+    [store, definition, msg],
+  );
+
+  const handleDuplicate = useCallback(
+    (id: string) => {
+      if (!store) return;
+      const copy = store.duplicateItem(id);
+      if (copy) selectAndFocus(copy);
+    },
+    [store, selectAndFocus],
+  );
+
+  const handleMove = useCallback(
+    (id: string, toIndex: number) => store?.moveItem(id, toIndex),
+    [store],
+  );
+
+  const handleCollapsedChange = useCallback((value: boolean) => {
+    setCollapsed(value);
+    writeCollapsed(value);
+  }, []);
+
+  // Builder shortcuts. Every field is bound to the Yorkie root, so undo is
+  // Yorkie's (the browser's own input undo would fight the CRDT).
+  useEffect(() => {
+    if (tab === "responses" || !store) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const mod = event.metaKey || event.ctrlKey;
+      if (!mod || event.altKey) return;
+      // Only the builder's own surface: the title rename, the chat composer
+      // and the sidebar keep their native shortcuts.
+      const target = event.target as Node | null;
+      if (target !== document.body && !mainRef.current?.contains(target)) return;
+      const key = event.key.toLowerCase();
+      if (key === "z" || key === "y") {
+        event.preventDefault();
+        if (key === "y" || event.shiftKey) store.redo();
+        else store.undo();
+        return;
+      }
+      if (key === "d" && tab === "questions" && !event.shiftKey) {
+        event.preventDefault();
+        if (selectedId && selectedId !== FORM_ROW_ID) {
+          handleDuplicate(selectedId);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [tab, store, selectedId, handleDuplicate]);
+
+  const ready = !!doc && !!definition && !!store && !docLoading;
+  const responseCount = status ? status.counts.applied + status.counts.pending : undefined;
+  const selectedQuestionId =
+    definition && selectedId && definition.items.some((i) => i.id === selectedId && i.kind === "question")
+      ? selectedId
+      : null;
+  const linkBanner =
+    status && !status.link ? (
+      <UnlinkedBanner
+        linking={linkMutation.isPending}
+        onLinkNew={() => linkMutation.mutate(undefined)}
+        onChoose={() => setTab("settings")}
+      />
+    ) : null;
+
+  let body: ReactNode;
+  if (docError) {
+    body = <p className="m-auto text-sm text-muted-foreground">{msg.loadFailed}</p>;
+  } else if (!ready) {
+    body = <Loader />;
+  } else if (tab === "responses") {
+    body = workspaceId ? (
+      <ChunkBoundary fallback={<Loader />}>
+        <FormResponsesTab workspaceId={workspaceId} documentId={documentId} definition={definition} />
+      </ChunkBoundary>
+    ) : (
+      <Loader />
+    );
+  } else if (tab === "settings") {
+    body = (
+      <FormSettingsTab
+        definition={definition}
+        store={store}
+        status={status}
+        workspaceId={workspaceId}
+        linking={linkMutation.isPending}
+        onLink={(sheetId) => linkMutation.mutate(sheetId)}
+        onCopyLink={() => publication && void copyLink(publication.publicId)}
+      />
+    );
+  } else if (isMobile) {
+    body = mobileInspector ? (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex h-12 shrink-0 items-center border-b px-2">
+          <Button variant="ghost" size="sm" onClick={() => setMobileInspector(false)}>
+            <IconChevronLeft aria-hidden />
+            {msg.inspector.back}
+          </Button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <FormInspector
+            definition={definition}
+            selectedId={selectedId}
+            store={store}
+            onAddAfter={handleAddAfter}
+            onDuplicate={handleDuplicate}
+            onDelete={(id) => {
+              handleDelete(id);
+              setMobileInspector(false);
+            }}
+            focusToken={focusToken}
+          />
+        </div>
+      </div>
+    ) : (
+      <OutlineWithPeers
+        definition={definition}
+        selectedId={selectedId}
+        onSelect={select}
+        onAddAfter={handleAddAfter}
+        onAddQuestion={handleAddQuestion}
+        onAddSection={handleAddSection}
+        onDelete={handleDelete}
+        onMove={handleMove}
+        collapsed={false}
+        onCollapsedChange={handleCollapsedChange}
+        fullWidth
+      />
+    );
+  } else {
+    body = (
+      <div className="flex min-h-0 flex-1">
+        <OutlineWithPeers
+          definition={definition}
+          selectedId={selectedId}
+          onSelect={select}
+          onAddAfter={handleAddAfter}
+          onAddQuestion={handleAddQuestion}
+          onAddSection={handleAddSection}
+          onDelete={handleDelete}
+          onMove={handleMove}
+          collapsed={collapsed}
+          onCollapsedChange={handleCollapsedChange}
+        />
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+          {themeOpen ? (
+            <FormThemePanel theme={definition.theme} store={store} workspaceId={workspaceId} />
+          ) : (
+            <FormInspector
+              definition={definition}
+              selectedId={selectedId}
+              store={store}
+              onAddAfter={handleAddAfter}
+              onDuplicate={handleDuplicate}
+              onDelete={handleDelete}
+              focusToken={focusToken}
+              banner={linkBanner}
+            />
+          )}
+        </div>
+        {previewDocked && docked && (
+          <FormPreview
+            definition={definition}
+            activeQuestionId={selectedQuestionId}
+            device={device}
+            onDeviceChange={setDevice}
+            workspaceName={currentWorkspace?.name}
+            themeOpen={themeOpen}
+            onThemeToggle={() => setThemeOpen((open) => !open)}
+            className="w-[420px] shrink-0 border-l"
+          />
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <ChatPanelProvider open={chatOpen} onOpenChange={setChatOpen} available>
+      <SidebarProvider>
+        <AppSidebar
+          variant="inset"
+          items={items}
+          workspaces={workspaces}
+          currentWorkspace={currentWorkspace}
+          onWorkspaceChange={(slug) => navigate(workspaceHomePath(slug))}
+        />
+        <SidebarInset>
+          <SiteHeader
+            title={documentData?.title ?? msg.loading}
+            backTo={documentsPath}
+            editable
+            syncStatus
+            onRename={handleRename}
+            actions={{
+              primary: (
+                <FormHeaderActions
+                  published={!!publication}
+                  draft={draft}
+                  publishing={publishMutation.isPending}
+                  canPublish={!!workspaceId && ready}
+                  onPublish={() => publishMutation.mutate()}
+                  onPreview={handlePreview}
+                  onCopyLink={() => publication && void copyLink(publication.publicId)}
+                />
+              ),
+              history: (
+                <HeaderPanelToggle
+                  icon={IconHistory}
+                  panel="history"
+                  pressed={historyOpen}
+                  onPressedChange={setHistoryOpen}
+                />
+              ),
+              chat: <ChatPanelToggle workspaceId={workspaceId} documentId={documentId} />,
+              share: <ShareDialog documentId={documentId} />,
+              presence: <UserPresence />,
+            }}
+          />
+          <FormTabs tab={tab} onTabChange={setTab} responseCount={responseCount} />
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+            <main
+              ref={mainRef}
+              key={historyResetToken}
+              className={cn("flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden", tab !== "questions" && "overflow-y-auto")}
+            >
+              {body}
+            </main>
+            {historyOpen && currentUser && (
+              <HistoryPanel
+                userId={currentUser.id}
+                onClose={() => setHistoryOpen(false)}
+                onRestored={handleHistoryRestored}
+                refreshKey={historyResetToken}
+              />
+            )}
+            {chatOpen && workspaceId && (
+              <LazyChatPanel workspaceId={workspaceId} documentId={documentId} />
+            )}
+          </div>
+          {ready && (
+            <Sheet open={previewOverlay} onOpenChange={setPreviewOverlay}>
+              <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-[460px]">
+                <SheetTitle className="sr-only">{msg.preview.label}</SheetTitle>
+                <FormPreview
+                  definition={definition}
+                  activeQuestionId={selectedQuestionId}
+                  device={isMobile ? "phone" : device}
+                  onDeviceChange={setDevice}
+                  workspaceName={currentWorkspace?.name}
+                  headerInset
+                  className="min-h-0 flex-1"
+                />
+              </SheetContent>
+            </Sheet>
+          )}
+        </SidebarInset>
+      </SidebarProvider>
+    </ChatPanelProvider>
+  );
+}
+
+function FormTabs({
+  tab,
+  onTabChange,
+  responseCount,
+}: {
+  tab: FormTab;
+  onTabChange: (tab: FormTab) => void;
+  responseCount?: number;
+}) {
+  const t = formsMessages().tabs;
+  const tabs: Array<[FormTab, string]> = [
+    ["questions", t.questions],
+    ["responses", t.responses],
+    ["settings", t.settings],
+  ];
+  return (
+    <div
+      role="tablist"
+      aria-label={t.label}
+      className="flex h-10 shrink-0 items-stretch justify-center gap-6 border-b"
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+        const index = tabs.findIndex(([id]) => id === tab);
+        const next = tabs[(index + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length][0];
+        onTabChange(next);
+        event.currentTarget.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
+      }}
+    >
+      {tabs.map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          data-tab={id}
+          aria-selected={tab === id}
+          tabIndex={tab === id ? 0 : -1}
+          onClick={() => onTabChange(id)}
+          className={cn(
+            "-mb-px flex items-center gap-1.5 border-b-2 px-1 text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50 pointer-coarse:min-h-11",
+            tab === id
+              ? "border-ring text-foreground"
+              : "border-transparent text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {label}
+          {id === "responses" && responseCount !== undefined && (
+            <span className="rounded-sm bg-muted px-1.5 text-2xs leading-4 text-muted-foreground tabular-nums">
+              {responseCount}
+            </span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function UnlinkedBanner({
+  linking,
+  onLinkNew,
+  onChoose,
+}: {
+  linking: boolean;
+  onLinkNew: () => void;
+  onChoose: () => void;
+}) {
+  const t = formsMessages().inspector;
+  return (
+    <div role="status" className="mb-8 flex flex-col gap-3 rounded-lg border bg-muted/50 p-4">
+      <div className="flex flex-col gap-1">
+        <span className="text-sm font-medium">{t.unlinkedTitle}</span>
+        <span className="text-xs text-muted-foreground">{t.unlinkedBody}</span>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" disabled={linking} onClick={onLinkNew}>
+          {linking ? formsMessages().settings.linking : t.linkNewSheet}
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onChoose}>
+          {t.chooseSheet}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The form builder route (`/q/:id`): a Yorkie `form-<id>` document provider
+ * around the builder layout.
+ */
+export function FormDetail() {
+  const { id } = useParams();
+  const { data: currentUser, isLoading, isError } = useQuery({
+    queryKey: ["me"],
+    queryFn: fetchMe,
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  if (isLoading) return <Loader />;
+  if (isError || !currentUser) return <Navigate to="/login" replace />;
+  if (!currentUser.username || !currentUser.email) return <Loader />;
+
+  return (
+    <CollabDocumentProvider
+      docKey={`form-${id}`}
+      initialRoot={initialFormRoot()}
+      initialPresence={{
+        username: currentUser.username,
+        email: currentUser.email,
+        photo: currentUser.photo || "",
+        color: formUserColor(currentUser.username),
+        selectedItemId: null,
+      }}
+      enableDevtools={import.meta.env.DEV}
+    >
+      <FormLayout documentId={id!} />
+    </CollabDocumentProvider>
+  );
+}
+
+export default FormDetail;

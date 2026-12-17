@@ -68,6 +68,7 @@ colors:
   type-pdf: "#C2484C"
   type-image: "oklch(0.56 0.15 355)"
   type-board: "oklch(0.62 0.12 95)"
+  type-form: "oklch(0.58 0.13 230)"
   type-file: "oklch(0.552 0.016 285.938)"
   type-sheet-dark: "#A0C078"
   type-doc-dark: "oklch(0.74 0.10 250)"
@@ -76,6 +77,7 @@ colors:
   type-pdf-dark: "#E27A7E"
   type-image-dark: "oklch(0.75 0.12 355)"
   type-board-dark: "#F4C95D"
+  type-form-dark: "oklch(0.76 0.11 230)"
   type-file-dark: "oklch(0.705 0.015 286.067)"
 typography:
   display:
@@ -319,7 +321,7 @@ brand layer swaps the zinc for warm-neutral ivory and ink.
 
 ### Data and identity
 - **Chart series** (`chart-1`…`chart-5`): syrup, denim, teal, rose, olive gold, each with a lifted dark-mode stop. No purple, none equal to a status token, every series ≥3:1 on `background`. The analytics trend chart and sheet charts consume them; slides charts keep their own palette (they follow the deck theme).
-- **Document types** (`type-sheet`, `type-doc`, `type-note`, `type-slides`, `type-pdf`, `type-image`, `type-board`, `type-file`): one identity hue per type for list icons and menus — leaf, denim, cocoa, teal, berry, rose, sticky-note gold, zinc. Nothing purple and nothing in syrup's orange band, each ≥3:1 on `background` in both modes.
+- **Document types** (`type-sheet`, `type-doc`, `type-note`, `type-slides`, `type-pdf`, `type-image`, `type-board`, `type-form`, `type-file`): one identity hue per type for list icons and menus — leaf, denim, cocoa, teal, berry, rose, sticky-note gold, sky, zinc. Nothing purple and nothing in syrup's orange band, each ≥3:1 on `background` in both modes.
 
 ### Links
 - **Link** (link / link-bright, the `link` token, `text-link`): hyperlink text in the docs and sheets link popovers and the sheets grid's linked cells. The one non-syrup hue in chrome, because a URL has to read as a URL: Google's own pair, 5.37:1 on white and 9.44:1 on the dark background. It underlines on hover rather than changing shade. A link-styled *button* (`variant="link"`) is an action, not a URL, and stays syrup.

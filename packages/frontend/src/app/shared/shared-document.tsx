@@ -61,7 +61,7 @@ import { ImageViewer } from "@/app/files/image-viewer";
 import { GenericFileView } from "@/app/files/generic-file-view";
 import { fileUrl } from "@/api/files";
 import { Button } from "@/components/ui/button";
-import { Download } from "lucide-react";
+import { ClipboardList, Download } from "lucide-react";
 import { DocsFormattingToolbar } from "@/app/docs/docs-formatting-toolbar";
 import { shareTokenImageUploader } from "@/app/docs/image-insert";
 import { docsFitLabel, useDocsZoomController } from "@/app/docs/docs-zoom";
@@ -908,16 +908,56 @@ function SharedBlobLayout({
 }
 
 /**
+ * A share link to a form. Respondents answer a form at its published `/r/`
+ * link, not through a share link, and the builder needs workspace access, so
+ * there is nothing to mount here: say where the form lives instead
+ * (docs/design/forms/forms.md).
+ */
+function SharedFormLayout({ resolved }: { resolved: ResolvedShareLink }) {
+  return (
+    <div className="flex h-app flex-col">
+      <div className="flex h-12 shrink-0 items-center border-b px-4">
+        <span className="font-medium">{resolved.title}</span>
+      </div>
+      <div className="flex flex-1 items-center justify-center p-8">
+        <div className="flex w-full max-w-sm flex-col items-center gap-4 rounded-lg border bg-background p-8 text-center">
+          <ClipboardList
+            className="h-12 w-12 text-type-form"
+            strokeWidth={1.5}
+            aria-hidden
+          />
+          <div className="min-w-0 w-full">
+            <p className="font-medium">{sharedMessages().formTitle}</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {sharedMessages().formBody}
+            </p>
+          </div>
+          <Button asChild variant="outline">
+            <Link to={`/q/${resolved.documentId}`}>
+              {sharedMessages().formOpenInEditor}
+            </Link>
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
  * How a shared document should be mounted.
  *
  * `pdf` has its own Yorkie-backed layout (comments + presence). `image` and
  * `file` are blobs with no CRDT at all, so they must mount NO Yorkie document
  * — before this existed they matched no branch and fell through to the
  * `sheet-<id>` fallback, rendering an empty spreadsheet over a real image.
+ * `form` mounts nothing either: a share link is not how a form is answered.
  */
-export function sharedBlobKind(type: string): "pdf" | "blob" | "crdt" {
+export function sharedBlobKind(
+  type: string,
+): "pdf" | "blob" | "form" | "crdt" {
   if (type === "pdf") return "pdf";
   if (type === "image" || type === "file") return "blob";
+  if (type === "form") return "form";
   return "crdt";
 }
 
@@ -1070,6 +1110,9 @@ function SharedDocumentBody({
   }
   if (kind === "blob") {
     return <SharedBlobLayout resolved={resolved} token={token} />;
+  }
+  if (kind === "form") {
+    return <SharedFormLayout resolved={resolved} />;
   }
 
   const presence = {

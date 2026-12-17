@@ -1,0 +1,828 @@
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  DndContext,
+  PointerSensor,
+  KeyboardSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import { CSS as DndCSS } from "@dnd-kit/utilities";
+import {
+  IconCopy,
+  IconGripVertical,
+  IconPlus,
+  IconSquare,
+  IconCircle,
+  IconTrash,
+  IconX,
+} from "@tabler/icons-react";
+import {
+  BRANCHING_QUESTION_TYPES,
+  OPTION_QUESTION_TYPES,
+  type FormDefinition,
+  type FormQuestion,
+  type FormQuestionType,
+  type FormSection,
+  type FormValidation,
+  type SectionTarget,
+} from "@wafflebase/core/forms";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { QuestionTypeGlyph } from "./form-glyphs";
+import { QUESTION_TYPE_ORDER, buildOutline, sectionNumbers } from "./form-outline-model";
+import type { FormStore } from "./form-store";
+import { FORM_ROW_ID } from "./form-outline";
+import { formsMessages } from "./messages";
+
+type FormInspectorProps = {
+  definition: FormDefinition;
+  selectedId: string | null;
+  store: FormStore;
+  onAddAfter: (question: FormQuestion) => void;
+  onDuplicate: (id: string) => void;
+  onDelete: (id: string) => void;
+  /** Bumped to move focus into the selected item's title. */
+  focusToken: number;
+  readOnly?: boolean;
+  /** Shown above the fields (the unlinked-sheet banner). */
+  banner?: ReactNode;
+};
+
+const LABEL = "mb-2 block text-xs font-medium text-muted-foreground";
+
+/** Encodes a section target as a Select value. */
+function targetValue(target: SectionTarget | undefined, known: ReadonlyMap<string, number>): string {
+  if (!target || target.kind === "next") return "next";
+  if (target.kind === "submit") return "submit";
+  return known.has(target.sectionId) ? `section:${target.sectionId}` : "missing";
+}
+
+function parseTarget(value: string): SectionTarget | null {
+  if (value === "submit") return { kind: "submit" };
+  if (value.startsWith("section:")) return { kind: "section", sectionId: value.slice(8) };
+  return null;
+}
+
+export function FormInspector(props: FormInspectorProps) {
+  const { definition, selectedId } = props;
+  const item =
+    selectedId && selectedId !== FORM_ROW_ID
+      ? definition.items.find((i) => i.id === selectedId)
+      : undefined;
+  const rootRef = useRef<HTMLDivElement>(null);
+  // A focus request is consumed once: selecting another row later must not
+  // pull focus out of the outline.
+  const consumed = useRef(props.focusToken);
+  useEffect(() => {
+    if (props.focusToken === consumed.current) return;
+    consumed.current = props.focusToken;
+    const title = rootRef.current?.querySelector<HTMLInputElement>("[data-inspector-title]");
+    title?.focus();
+    title?.select();
+  }, [props.focusToken, selectedId]);
+
+  return (
+    <div ref={rootRef} className="mx-auto flex w-full max-w-2xl flex-col px-6 py-8 md:px-12">
+      {props.banner}
+      {!item ? (
+        <FormHeaderFields {...props} />
+      ) : item.kind === "question" ? (
+        <QuestionFields key={item.id} {...props} question={item} />
+      ) : (
+        <SectionFields key={item.id} {...props} section={item} />
+      )}
+    </div>
+  );
+}
+
+function FormHeaderFields({ definition, store, readOnly }: FormInspectorProps) {
+  const t = formsMessages().inspector;
+  const titleId = useId();
+  const descId = useId();
+  return (
+    <>
+      <label htmlFor={titleId} className={LABEL}>
+        {t.formTitle}
+      </label>
+      <Input
+        id={titleId}
+        data-inspector-title
+        value={definition.title}
+        placeholder={formsMessages().outline.untitledForm}
+        readOnly={readOnly}
+        onChange={(e) => store.setTitle(e.target.value)}
+        className="h-10 text-base font-semibold md:pointer-fine:text-base"
+      />
+      <label htmlFor={descId} className={cn(LABEL, "mt-6")}>
+        {t.formDescription}
+      </label>
+      <Textarea
+        id={descId}
+        value={definition.description}
+        placeholder={t.formDescriptionPlaceholder}
+        readOnly={readOnly}
+        onChange={(e) => store.setDescription(e.target.value)}
+        className="min-h-24"
+      />
+    </>
+  );
+}
+
+function ItemActions({
+  id,
+  onDuplicate,
+  onDelete,
+  readOnly,
+}: {
+  id: string;
+  onDuplicate: (id: string) => void;
+  onDelete: (id: string) => void;
+  readOnly?: boolean;
+}) {
+  const t = formsMessages().inspector;
+  if (readOnly) return null;
+  return (
+    <div className="ml-auto flex items-center gap-1">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button variant="ghost" size="icon" className="size-8" aria-label={t.duplicate} onClick={() => onDuplicate(id)}>
+            <IconCopy size={16} aria-hidden />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{t.duplicate}</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button variant="ghost" size="icon" className="size-8" aria-label={t.delete} onClick={() => onDelete(id)}>
+            <IconTrash size={16} aria-hidden />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{t.delete}</TooltipContent>
+      </Tooltip>
+    </div>
+  );
+}
+
+function SwitchRow({
+  checked,
+  onCheckedChange,
+  label,
+  hint,
+  disabled,
+}: {
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  label: string;
+  hint?: string;
+  disabled?: boolean;
+}) {
+  const id = useId();
+  return (
+    <div className="flex min-h-10 items-center gap-3">
+      <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} disabled={disabled} />
+      <label htmlFor={id} className="text-sm">
+        {label}
+      </label>
+      {hint && <span className="ml-auto hidden text-right text-xs text-muted-foreground lg:block">{hint}</span>}
+    </div>
+  );
+}
+
+function QuestionFields({
+  definition,
+  question,
+  store,
+  onAddAfter,
+  onDuplicate,
+  onDelete,
+  readOnly,
+}: FormInspectorProps & { question: FormQuestion }) {
+  const t = formsMessages().inspector;
+  const types = formsMessages().types;
+  const titleId = useId();
+  const descId = useId();
+
+  const { crumb } = useMemo(() => {
+    const outline = buildOutline(definition);
+    const total = outline.reduce((n, s) => n + s.questions.length, 0);
+    for (const section of outline) {
+      const entry = section.questions.find((q) => q.question.id === question.id);
+      if (entry) {
+        const parts = [];
+        if (section.section) {
+          parts.push(
+            t.crumbSection(
+              section.number,
+              section.section.title.trim() || formsMessages().outline.untitledSection,
+            ),
+          );
+        }
+        parts.push(t.crumbQuestion(entry.number, total));
+        return { crumb: parts.join(" / ") };
+      }
+    }
+    return { crumb: "" };
+  }, [definition, question.id, t]);
+
+  const isText = question.type === "short" || question.type === "paragraph";
+
+  return (
+    <>
+      <div className="mb-6 flex items-center gap-2">
+        <span className="truncate text-xs text-muted-foreground">{crumb}</span>
+        <ItemActions id={question.id} onDuplicate={onDuplicate} onDelete={onDelete} readOnly={readOnly} />
+      </div>
+      <label htmlFor={titleId} className={LABEL}>
+        {t.question}
+      </label>
+      <Input
+        id={titleId}
+        data-inspector-title
+        value={question.title}
+        placeholder={t.questionPlaceholder}
+        readOnly={readOnly}
+        onChange={(e) => store.updateQuestion(question.id, { title: e.target.value })}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing && !readOnly) {
+            e.preventDefault();
+            onAddAfter(question);
+          }
+        }}
+        className="h-10 text-base font-semibold md:pointer-fine:text-base"
+      />
+      {question.description !== undefined && (
+        <Textarea
+          id={descId}
+          aria-label={t.descriptionPlaceholder}
+          value={question.description}
+          placeholder={t.descriptionPlaceholder}
+          readOnly={readOnly}
+          onChange={(e) => store.updateQuestion(question.id, { description: e.target.value })}
+          className="mt-3 min-h-16"
+        />
+      )}
+
+      <div className="mt-6 flex flex-wrap gap-4">
+        <div className="w-full sm:w-60">
+          <span className={LABEL}>{t.type}</span>
+          <Select
+            value={question.type}
+            disabled={readOnly}
+            onValueChange={(value) => store.setQuestionType(question.id, value as FormQuestionType)}
+          >
+            <SelectTrigger className="w-full" aria-label={t.type}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {QUESTION_TYPE_ORDER.map((type) => (
+                <SelectItem key={type} value={type}>
+                  <QuestionTypeGlyph type={type} className="text-muted-foreground" />
+                  {types[type]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      {OPTION_QUESTION_TYPES.has(question.type) && (
+        <OptionsTable definition={definition} question={question} store={store} readOnly={readOnly} />
+      )}
+      {question.type === "scale" && <ScaleFields question={question} store={store} readOnly={readOnly} />}
+      {question.type === "rating" && <RatingFields question={question} store={store} readOnly={readOnly} />}
+
+      <hr className="my-6" />
+      <SwitchRow
+        checked={question.required}
+        onCheckedChange={(required) => store.updateQuestion(question.id, { required })}
+        label={t.required}
+        hint={t.requiredHint}
+        disabled={readOnly}
+      />
+      <SwitchRow
+        checked={question.description !== undefined}
+        onCheckedChange={(on) => store.updateQuestion(question.id, { description: on ? "" : null })}
+        label={t.description}
+        disabled={readOnly}
+      />
+      {isText && <ValidationFields question={question} store={store} readOnly={readOnly} />}
+    </>
+  );
+}
+
+function SortableOption({
+  id,
+  disabled,
+  children,
+}: {
+  id: string;
+  disabled?: boolean;
+  children: (handle: ReactNode) => ReactNode;
+}) {
+  const { setNodeRef, transform, transition, attributes, listeners, isDragging } = useSortable({
+    id,
+    disabled,
+  });
+  const t = formsMessages().inspector;
+  const handle = (
+    <button
+      type="button"
+      className="grid size-6 shrink-0 cursor-grab place-items-center rounded-sm text-muted-foreground/60 outline-none hover:text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-default"
+      aria-label={t.dragOption}
+      disabled={disabled}
+      {...attributes}
+      {...listeners}
+    >
+      <IconGripVertical size={14} aria-hidden />
+    </button>
+  );
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: DndCSS.Translate.toString(transform), transition }}
+      className={cn(
+        "flex min-h-12 items-center gap-3 border-b bg-background py-1.5 pr-2 pl-2 last:border-b-0",
+        isDragging && "relative z-10 shadow-md",
+      )}
+    >
+      {children(handle)}
+    </div>
+  );
+}
+
+function OptionsTable({
+  definition,
+  question,
+  store,
+  readOnly,
+}: {
+  definition: FormDefinition;
+  question: FormQuestion;
+  store: FormStore;
+  readOnly?: boolean;
+}) {
+  const t = formsMessages().inspector;
+  const options = useMemo(() => question.options ?? [], [question.options]);
+  const [focusOptionId, setFocusOptionId] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const numbers = useMemo(() => sectionNumbers(definition), [definition]);
+  const sections = useMemo(
+    () => definition.items.filter((i): i is FormSection => i.kind === "section"),
+    [definition.items],
+  );
+  const branching = BRANCHING_QUESTION_TYPES.has(question.type) && sections.length > 0;
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  useEffect(() => {
+    if (!focusOptionId) return;
+    const input = listRef.current?.querySelector<HTMLInputElement>(
+      `[data-option-id="${CSS.escape(focusOptionId)}"]`,
+    );
+    if (input) {
+      input.focus();
+      setFocusOptionId(null);
+    }
+  }, [focusOptionId, options]);
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const to = options.findIndex((o) => o.id === over.id);
+    if (to !== -1) store.moveOption(question.id, String(active.id), to);
+  };
+
+  const Marker = question.type === "checkboxes" ? IconSquare : IconCircle;
+
+  return (
+    <div className="mt-6">
+      <span className={LABEL}>{t.options}</span>
+      <div ref={listRef} className="overflow-hidden rounded-lg border">
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          modifiers={[restrictToVerticalAxis]}
+          onDragEnd={handleDragEnd}
+        >
+          <SortableContext items={options.map((o) => o.id)} strategy={verticalListSortingStrategy}>
+            {options.map((option, index) => {
+              const label = option.label || t.optionPlaceholder(index + 1);
+              return (
+                <SortableOption key={option.id} id={option.id} disabled={readOnly}>
+                  {(handle) => (
+                    <>
+                      {handle}
+                      {question.type === "dropdown" ? (
+                        <span className="w-4 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
+                          {index + 1}.
+                        </span>
+                      ) : (
+                        <Marker size={16} className="shrink-0 text-muted-foreground" aria-hidden />
+                      )}
+                      <input
+                        data-option-id={option.id}
+                        value={option.label}
+                        aria-label={t.optionPlaceholder(index + 1)}
+                        placeholder={t.optionPlaceholder(index + 1)}
+                        readOnly={readOnly}
+                        onChange={(e) => store.setOptionLabel(question.id, option.id, e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !e.nativeEvent.isComposing && !readOnly) {
+                            e.preventDefault();
+                            setFocusOptionId(store.addOption(question.id, "", option.id));
+                          } else if (
+                            e.key === "Backspace" &&
+                            option.label === "" &&
+                            options.length > 1 &&
+                            !readOnly
+                          ) {
+                            e.preventDefault();
+                            const neighbor = options[index - 1] ?? options[index + 1];
+                            store.removeOption(question.id, option.id);
+                            if (neighbor) setFocusOptionId(neighbor.id);
+                          }
+                        }}
+                        className="h-9 min-w-0 flex-1 rounded-md bg-transparent px-2 text-base caret-primary outline-none placeholder:text-muted-foreground hover:bg-muted/60 focus-visible:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/50 md:pointer-fine:text-sm"
+                      />
+                      {branching && (
+                        <Select
+                          value={targetValue(option.goTo, numbers)}
+                          disabled={readOnly}
+                          onValueChange={(value) =>
+                            store.setOptionGoTo(question.id, option.id, parseTarget(value))
+                          }
+                        >
+                          <SelectTrigger size="sm" className="w-44 shrink-0 sm:w-56" aria-label={t.goToLabel(label)}>
+                            <span className="text-muted-foreground">{t.goTo}:</span>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <TargetItems sections={sections} numbers={numbers} dangling={targetValue(option.goTo, numbers) === "missing"} />
+                          </SelectContent>
+                        </Select>
+                      )}
+                      {!readOnly && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-8 shrink-0 text-muted-foreground"
+                          aria-label={t.removeOption(label)}
+                          disabled={options.length <= 1}
+                          onClick={() => store.removeOption(question.id, option.id)}
+                        >
+                          <IconX size={16} aria-hidden />
+                        </Button>
+                      )}
+                    </>
+                  )}
+                </SortableOption>
+              );
+            })}
+          </SortableContext>
+        </DndContext>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={() => setFocusOptionId(store.addOption(question.id))}
+            className="flex h-10 w-full items-center gap-2 px-3 text-sm font-medium text-primary outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
+          >
+            <IconPlus size={16} aria-hidden />
+            {t.addOption}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The "go to" choices: next section, each section by number, submit. */
+function TargetItems({
+  sections,
+  numbers,
+  dangling,
+}: {
+  sections: FormSection[];
+  numbers: ReadonlyMap<string, number>;
+  dangling: boolean;
+}) {
+  const t = formsMessages().inspector;
+  return (
+    <>
+      <SelectItem value="next">{t.next}</SelectItem>
+      <SelectSeparator />
+      {sections.map((section) => (
+        <SelectItem key={section.id} value={`section:${section.id}`}>
+          {t.sectionTarget(
+            numbers.get(section.id) ?? 0,
+            section.title.trim() || formsMessages().outline.untitledSection,
+          )}
+        </SelectItem>
+      ))}
+      <SelectSeparator />
+      <SelectItem value="submit">{t.submit}</SelectItem>
+      {dangling && (
+        <SelectItem value="missing" disabled>
+          {t.deletedSection}
+        </SelectItem>
+      )}
+    </>
+  );
+}
+
+function numberOrUndefined(value: string): number | undefined {
+  if (value.trim() === "") return undefined;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function ValidationFields({
+  question,
+  store,
+  readOnly,
+}: {
+  question: FormQuestion;
+  store: FormStore;
+  readOnly?: boolean;
+}) {
+  const t = formsMessages().inspector;
+  const rule = question.validation;
+  const kind = rule?.kind ?? "none";
+  const minId = useId();
+  const maxId = useId();
+  const patternId = useId();
+
+  const setKind = (next: string) => {
+    if (next === "none") store.setValidation(question.id, null);
+    else if (next === "regex") store.setValidation(question.id, { kind: "regex", pattern: "" });
+    else store.setValidation(question.id, { kind: next } as FormValidation);
+  };
+
+  const setBound = (key: "min" | "max", value: string) => {
+    if (!rule || (rule.kind !== "number" && rule.kind !== "length")) return;
+    store.setValidation(question.id, { ...rule, [key]: numberOrUndefined(value) });
+  };
+
+  return (
+    <div className="mt-2">
+      <div className="flex min-h-10 items-center gap-3">
+        <span className="w-8 shrink-0" aria-hidden />
+        <span className="text-sm">{t.validation}</span>
+        <Select value={kind} disabled={readOnly} onValueChange={setKind}>
+          <SelectTrigger size="sm" className="ml-auto w-40" aria-label={t.validation}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(t.validationKinds) as Array<keyof typeof t.validationKinds>).map((k) => (
+              <SelectItem key={k} value={k}>
+                {t.validationKinds[k]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {(rule?.kind === "number" || rule?.kind === "length") && (
+        <div className="mt-2 grid grid-cols-2 gap-4 pl-11">
+          <div>
+            <label htmlFor={minId} className={LABEL}>
+              {t.min}
+            </label>
+            <Input
+              id={minId}
+              type="number"
+              inputMode="numeric"
+              value={rule.min ?? ""}
+              readOnly={readOnly}
+              onChange={(e) => setBound("min", e.target.value)}
+            />
+          </div>
+          <div>
+            <label htmlFor={maxId} className={LABEL}>
+              {t.max}
+            </label>
+            <Input
+              id={maxId}
+              type="number"
+              inputMode="numeric"
+              value={rule.max ?? ""}
+              readOnly={readOnly}
+              onChange={(e) => setBound("max", e.target.value)}
+            />
+          </div>
+        </div>
+      )}
+      {rule?.kind === "regex" && (
+        <div className="mt-2 pl-11">
+          <label htmlFor={patternId} className={LABEL}>
+            {t.pattern}
+          </label>
+          <Input
+            id={patternId}
+            value={rule.pattern}
+            placeholder={t.patternPlaceholder}
+            readOnly={readOnly}
+            spellCheck={false}
+            className="font-mono"
+            onChange={(e) => store.setValidation(question.id, { kind: "regex", pattern: e.target.value })}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ScaleFields({
+  question,
+  store,
+  readOnly,
+}: {
+  question: FormQuestion;
+  store: FormStore;
+  readOnly?: boolean;
+}) {
+  const t = formsMessages().inspector;
+  const scale = question.scale ?? { min: 1, max: 5 };
+  const minLabelId = useId();
+  const maxLabelId = useId();
+  const set = (patch: Partial<typeof scale>) => store.setScale(question.id, { ...scale, ...patch });
+  return (
+    <div className="mt-6 grid grid-cols-2 gap-4">
+      <div>
+        <span className={LABEL}>{t.scaleFrom}</span>
+        <Select value={String(scale.min)} disabled={readOnly} onValueChange={(v) => set({ min: Number(v) })}>
+          <SelectTrigger className="w-full" aria-label={t.scaleFrom}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {[0, 1].map((n) => (
+              <SelectItem key={n} value={String(n)}>
+                {n}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div>
+        <span className={LABEL}>{t.scaleTo}</span>
+        <Select value={String(scale.max)} disabled={readOnly} onValueChange={(v) => set({ max: Number(v) })}>
+          <SelectTrigger className="w-full" aria-label={t.scaleTo}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {[2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+              <SelectItem key={n} value={String(n)}>
+                {n}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div>
+        <label htmlFor={minLabelId} className={LABEL}>
+          {t.scaleMinLabel}
+        </label>
+        <Input
+          id={minLabelId}
+          value={scale.minLabel ?? ""}
+          readOnly={readOnly}
+          onChange={(e) => set({ minLabel: e.target.value })}
+        />
+      </div>
+      <div>
+        <label htmlFor={maxLabelId} className={LABEL}>
+          {t.scaleMaxLabel}
+        </label>
+        <Input
+          id={maxLabelId}
+          value={scale.maxLabel ?? ""}
+          readOnly={readOnly}
+          onChange={(e) => set({ maxLabel: e.target.value })}
+        />
+      </div>
+    </div>
+  );
+}
+
+function RatingFields({
+  question,
+  store,
+  readOnly,
+}: {
+  question: FormQuestion;
+  store: FormStore;
+  readOnly?: boolean;
+}) {
+  const t = formsMessages().inspector;
+  const max = question.rating?.max ?? 5;
+  return (
+    <div className="mt-6 w-40">
+      <span className={LABEL}>{t.ratingMax}</span>
+      <Select value={String(max)} disabled={readOnly} onValueChange={(v) => store.setRatingMax(question.id, Number(v))}>
+        <SelectTrigger className="w-full" aria-label={t.ratingMax}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {[3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+            <SelectItem key={n} value={String(n)}>
+              {n}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+function SectionFields({
+  definition,
+  section,
+  store,
+  onDuplicate,
+  onDelete,
+  readOnly,
+}: FormInspectorProps & { section: FormSection }) {
+  const t = formsMessages().inspector;
+  const titleId = useId();
+  const numbers = useMemo(() => sectionNumbers(definition), [definition]);
+  const sections = useMemo(
+    () => definition.items.filter((i): i is FormSection => i.kind === "section"),
+    [definition.items],
+  );
+  const number = numbers.get(section.id) ?? 0;
+  const value = targetValue(section.next, numbers);
+
+  return (
+    <>
+      <div className="mb-6 flex items-center gap-2">
+        <span className="text-xs text-muted-foreground">{formsMessages().outline.section(number)}</span>
+        <ItemActions id={section.id} onDuplicate={onDuplicate} onDelete={onDelete} readOnly={readOnly} />
+      </div>
+      <label htmlFor={titleId} className={LABEL}>
+        {t.sectionTitle}
+      </label>
+      <Input
+        id={titleId}
+        data-inspector-title
+        value={section.title}
+        placeholder={t.sectionTitlePlaceholder}
+        readOnly={readOnly}
+        onChange={(e) => store.updateSection(section.id, { title: e.target.value })}
+        className="h-10 text-base font-semibold md:pointer-fine:text-base"
+      />
+      {section.description !== undefined && (
+        <Textarea
+          aria-label={t.descriptionPlaceholder}
+          value={section.description}
+          placeholder={t.descriptionPlaceholder}
+          readOnly={readOnly}
+          onChange={(e) => store.updateSection(section.id, { description: e.target.value })}
+          className="mt-3 min-h-16"
+        />
+      )}
+      <div className="mt-6 w-full sm:w-72">
+        <span className={LABEL}>{t.afterSection}</span>
+        <Select
+          value={value}
+          disabled={readOnly}
+          onValueChange={(v) => store.updateSection(section.id, { next: parseTarget(v) })}
+        >
+          <SelectTrigger className="w-full" aria-label={t.afterSection}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <TargetItems sections={sections} numbers={numbers} dangling={value === "missing"} />
+          </SelectContent>
+        </Select>
+      </div>
+      <hr className="my-6" />
+      <SwitchRow
+        checked={section.description !== undefined}
+        onCheckedChange={(on) => store.updateSection(section.id, { description: on ? "" : null })}
+        label={t.description}
+        disabled={readOnly}
+      />
+    </>
+  );
+}

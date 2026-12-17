@@ -33,6 +33,7 @@ const CRDT_TYPES: ReadonlySet<string> = new Set([
   'slides',
   'note',
   'board',
+  'form',
 ]);
 
 const DEFAULT_PAGE_SIZE = 50;

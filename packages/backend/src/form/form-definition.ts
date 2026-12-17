@@ -1,0 +1,326 @@
+import { BadRequestException } from '@nestjs/common';
+import type {
+  FormDefinition,
+  FormFontPairing,
+  FormItem,
+  FormOption,
+  FormQuestion,
+  FormQuestionType,
+  FormSection,
+  FormSettings,
+  FormTheme,
+  FormThemePresetId,
+  FormValidation,
+  SectionTarget,
+} from '@wafflebase/core/forms';
+import { OPTION_QUESTION_TYPES } from '@wafflebase/core/forms';
+
+/**
+ * Publish-time validation of a form definition read from the `form-<id>`
+ * Yorkie document.
+ *
+ * The root is collaboratively edited by any member's client, so nothing about
+ * its shape is guaranteed: a stale build, a buggy editor or a hand-crafted
+ * Yorkie write can leave anything there. The snapshot becomes the contract the
+ * submit path and the respondent page trust, so it is rebuilt here from known
+ * fields only (unknown keys dropped, optional fields defaulted) and anything
+ * that cannot be read as a form is a 400 naming the offending path.
+ */
+
+const QUESTION_TYPES: ReadonlySet<FormQuestionType> = new Set([
+  'short',
+  'paragraph',
+  'choice',
+  'checkboxes',
+  'dropdown',
+  'scale',
+  'rating',
+  'date',
+  'time',
+]);
+const PRESETS: ReadonlySet<FormThemePresetId> = new Set([
+  'maple',
+  'denim',
+  'leaf',
+  'berry',
+  'charcoal',
+  'plain',
+]);
+const FONTS: ReadonlySet<FormFontPairing> = new Set([
+  'sans',
+  'serif-title',
+  'serif',
+]);
+
+/** Items per form; far past any real form, well short of a runaway one. */
+export const MAX_FORM_ITEMS = 500;
+/** Options per question. */
+export const MAX_FORM_OPTIONS = 500;
+/** Longest id the builder could mint (it mints 8 characters). */
+const MAX_ID_LENGTH = 64;
+/** Longest title, description or message. */
+const MAX_TEXT_LENGTH = 10_000;
+/** Serialized snapshot ceiling. */
+export const MAX_DEFINITION_BYTES = 1024 * 1024;
+
+type Obj = Record<string, unknown>;
+
+function fail(path: string, what: string): never {
+  throw new BadRequestException(`Invalid form definition: ${path} ${what}`);
+}
+
+function isObj(value: unknown): value is Obj {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function text(value: unknown, path: string, fallback = ''): string {
+  if (value === undefined || value === null) return fallback;
+  if (typeof value !== 'string') fail(path, 'must be a string');
+  if (value.length > MAX_TEXT_LENGTH) fail(path, 'is too long');
+  return value;
+}
+
+function optionalText(value: unknown, path: string): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  return text(value, path);
+}
+
+function id(value: unknown, path: string): string {
+  if (typeof value !== 'string' || value === '') {
+    fail(path, 'must be a non-empty string');
+  }
+  if (value.length > MAX_ID_LENGTH) fail(path, 'is too long');
+  return value;
+}
+
+function bool(value: unknown, path: string, fallback: boolean): boolean {
+  if (value === undefined || value === null) return fallback;
+  if (typeof value !== 'boolean') fail(path, 'must be a boolean');
+  return value;
+}
+
+function int(value: unknown, path: string, min: number, max: number): number {
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value < min ||
+    value > max
+  ) {
+    fail(path, `must be an integer from ${min} to ${max}`);
+  }
+  return value;
+}
+
+function finite(value: unknown, path: string): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    fail(path, 'must be a number');
+  }
+  return value;
+}
+
+function array(value: unknown, path: string, max: number): unknown[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) fail(path, 'must be an array');
+  if (value.length > max) fail(path, `must have at most ${max} entries`);
+  return value;
+}
+
+function target(value: unknown, path: string): SectionTarget | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!isObj(value)) fail(path, 'must be an object');
+  switch (value.kind) {
+    case 'next':
+      return { kind: 'next' };
+    case 'submit':
+      return { kind: 'submit' };
+    case 'section':
+      return {
+        kind: 'section',
+        sectionId: id(value.sectionId, `${path}.sectionId`),
+      };
+    default:
+      fail(`${path}.kind`, 'must be next, section or submit');
+  }
+}
+
+function validation(value: unknown, path: string): FormValidation | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!isObj(value)) fail(path, 'must be an object');
+  switch (value.kind) {
+    case 'number':
+    case 'length': {
+      const out: { kind: 'number' | 'length'; min?: number; max?: number } = {
+        kind: value.kind,
+      };
+      const min = finite(value.min, `${path}.min`);
+      const max = finite(value.max, `${path}.max`);
+      if (min !== undefined) out.min = min;
+      if (max !== undefined) out.max = max;
+      return out as FormValidation;
+    }
+    case 'email':
+      return { kind: 'email' };
+    case 'url':
+      return { kind: 'url' };
+    case 'regex':
+      return { kind: 'regex', pattern: text(value.pattern, `${path}.pattern`) };
+    default:
+      fail(`${path}.kind`, 'is not a known validation');
+  }
+}
+
+function question(value: Obj, path: string, itemId: string): FormQuestion {
+  const type = value.type as FormQuestionType;
+  if (!QUESTION_TYPES.has(type)) fail(`${path}.type`, 'is not a question type');
+  const out: FormQuestion = {
+    id: itemId,
+    kind: 'question',
+    type,
+    title: text(value.title, `${path}.title`),
+    required: bool(value.required, `${path}.required`, false),
+  };
+  const description = optionalText(value.description, `${path}.description`);
+  if (description !== undefined) out.description = description;
+
+  if (OPTION_QUESTION_TYPES.has(type)) {
+    const seen = new Set<string>();
+    out.options = array(value.options, `${path}.options`, MAX_FORM_OPTIONS).map(
+      (raw, i): FormOption => {
+        const at = `${path}.options[${i}]`;
+        if (!isObj(raw)) fail(at, 'must be an object');
+        const optionId = id(raw.id, `${at}.id`);
+        if (seen.has(optionId)) fail(`${at}.id`, 'is a duplicate');
+        seen.add(optionId);
+        const option: FormOption = {
+          id: optionId,
+          label: text(raw.label, `${at}.label`),
+        };
+        const goTo = target(raw.goTo, `${at}.goTo`);
+        if (goTo) option.goTo = goTo;
+        return option;
+      },
+    );
+  }
+  if (type === 'scale') {
+    const scale = isObj(value.scale) ? value.scale : { min: 1, max: 5 };
+    out.scale = {
+      min: int(scale.min ?? 1, `${path}.scale.min`, 0, 1),
+      max: int(scale.max ?? 5, `${path}.scale.max`, 2, 10),
+    };
+    const minLabel = optionalText(scale.minLabel, `${path}.scale.minLabel`);
+    const maxLabel = optionalText(scale.maxLabel, `${path}.scale.maxLabel`);
+    if (minLabel !== undefined) out.scale.minLabel = minLabel;
+    if (maxLabel !== undefined) out.scale.maxLabel = maxLabel;
+  }
+  if (type === 'rating') {
+    const rating = isObj(value.rating) ? value.rating : { max: 5 };
+    out.rating = { max: int(rating.max ?? 5, `${path}.rating.max`, 3, 10) };
+  }
+  if (type === 'short' || type === 'paragraph') {
+    const rule = validation(value.validation, `${path}.validation`);
+    if (rule) out.validation = rule;
+  }
+  return out;
+}
+
+function section(value: Obj, path: string, itemId: string): FormSection {
+  const out: FormSection = {
+    id: itemId,
+    kind: 'section',
+    title: text(value.title, `${path}.title`),
+  };
+  const description = optionalText(value.description, `${path}.description`);
+  if (description !== undefined) out.description = description;
+  const next = target(value.next, `${path}.next`);
+  if (next) out.next = next;
+  return out;
+}
+
+function theme(value: unknown): FormTheme {
+  const raw = isObj(value) ? value : {};
+  const out: FormTheme = {
+    preset: PRESETS.has(raw.preset as FormThemePresetId)
+      ? (raw.preset as FormThemePresetId)
+      : 'maple',
+  };
+  // Theme fields degrade to the preset rather than failing a publish: the
+  // respondent page validates the accent against its own swatch list anyway.
+  if (typeof raw.headerImage === 'string' && raw.headerImage.length <= 2048) {
+    out.headerImage = raw.headerImage;
+  }
+  if (typeof raw.accent === 'string' && raw.accent.length <= 64) {
+    out.accent = raw.accent;
+  }
+  if (FONTS.has(raw.fonts as FormFontPairing)) {
+    out.fonts = raw.fonts as FormFontPairing;
+  }
+  if (raw.background === 'plain' || raw.background === 'tinted') {
+    out.background = raw.background;
+  }
+  return out;
+}
+
+function settings(value: unknown): FormSettings {
+  const raw = isObj(value) ? value : {};
+  if (
+    raw.audience !== undefined &&
+    raw.audience !== 'members' &&
+    raw.audience !== 'link'
+  ) {
+    fail('settings.audience', 'must be members or link');
+  }
+  return {
+    audience: raw.audience === 'link' ? 'link' : 'members',
+    oneResponsePerMember: bool(
+      raw.oneResponsePerMember,
+      'settings.oneResponsePerMember',
+      false,
+    ),
+    accepting: bool(raw.accepting, 'settings.accepting', true),
+    confirmationMessage: text(
+      raw.confirmationMessage,
+      'settings.confirmationMessage',
+    ),
+    closedMessage: text(raw.closedMessage, 'settings.closedMessage'),
+  };
+}
+
+/**
+ * Rebuilds `raw` as a `FormDefinition`, or throws a 400 naming the first
+ * offending path. `requireQuestion` is set for publish only: a form nobody
+ * can answer is not worth a public link, but a draft may be empty.
+ */
+export function parseFormDefinition(
+  raw: unknown,
+  { requireQuestion = false }: { requireQuestion?: boolean } = {},
+): FormDefinition {
+  if (!isObj(raw)) fail('root', 'must be an object');
+  const ids = new Set<string>();
+  const items = array(raw.items, 'items', MAX_FORM_ITEMS).map(
+    (value, i): FormItem => {
+      const path = `items[${i}]`;
+      if (!isObj(value)) fail(path, 'must be an object');
+      const itemId = id(value.id, `${path}.id`);
+      if (ids.has(itemId)) fail(`${path}.id`, 'is a duplicate');
+      ids.add(itemId);
+      if (value.kind === 'question') return question(value, path, itemId);
+      if (value.kind === 'section') return section(value, path, itemId);
+      fail(`${path}.kind`, 'must be question or section');
+    },
+  );
+  if (requireQuestion && !items.some((item) => item.kind === 'question')) {
+    throw new BadRequestException('A form needs at least one question');
+  }
+  const definition: FormDefinition = {
+    title: text(raw.title, 'title'),
+    description: text(raw.description, 'description'),
+    items,
+    theme: theme(raw.theme),
+    settings: settings(raw.settings),
+  };
+  if (JSON.stringify(definition).length > MAX_DEFINITION_BYTES) {
+    throw new BadRequestException('Form definition is too large');
+  }
+  return definition;
+}

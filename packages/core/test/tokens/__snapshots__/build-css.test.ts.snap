@@ -71,6 +71,7 @@ exports[`renderTokensCss > renders the whole stylesheet identically 1`] = `
   --type-pdf: #C2484C;
   --type-image: oklch(0.56 0.15 355);
   --type-board: oklch(0.62 0.12 95);
+  --type-form: oklch(0.58 0.13 230);
   --type-file: oklch(0.552 0.016 285.938);
 }
 
@@ -134,6 +135,7 @@ exports[`renderTokensCss > renders the whole stylesheet identically 1`] = `
   --type-pdf: #E27A7E;
   --type-image: oklch(0.75 0.12 355);
   --type-board: #F4C95D;
+  --type-form: oklch(0.76 0.11 230);
   --type-file: oklch(0.705 0.015 286.067);
 }
 

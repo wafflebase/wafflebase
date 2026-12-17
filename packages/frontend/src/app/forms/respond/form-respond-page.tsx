@@ -1,0 +1,315 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link, useParams } from "react-router-dom";
+import type { FormAnswers, FormTheme, PublicFormView } from "@wafflebase/core/forms";
+import {
+  fetchPublicForm,
+  isPublicFormError,
+  submitPublicForm,
+  type PublicFormErrorCode,
+} from "@/api/public-forms";
+import { Loader } from "@/components/loader";
+import { loginPathFor } from "@/app/login/login-path";
+import { setPageTitle } from "@/lib/page-title";
+import {
+  FORM_CARD,
+  FORM_GHOST_BUTTON,
+  FORM_PRIMARY_BUTTON,
+  FormFrame,
+} from "@/app/forms/renderer/form-frame";
+import { FormRenderer, type FormSubmitResult } from "@/app/forms/renderer/form-renderer";
+import { formRendererMessages } from "@/app/forms/renderer/messages";
+import { formRespondMessages } from "./messages";
+
+type LoadState =
+  | { kind: "loading" }
+  | { kind: "ready"; view: PublicFormView }
+  | { kind: "error"; code: PublicFormErrorCode | "network" };
+
+/** What the page shows once the form is loaded, besides the form itself. */
+type Blocked = "closed" | "already-responded" | null;
+
+const PLAIN_THEME: FormTheme = { preset: "plain" };
+
+function storageKey(view: PublicFormView): string {
+  return `wafflebase:form-answers:${view.publicId}:v${view.version}`;
+}
+
+/**
+ * In-progress answers survive a reload or a dropped connection, per
+ * publication version (a republished form may have different questions).
+ * Storage can be missing or refuse writes (private mode, quota), so every
+ * access is best-effort.
+ */
+function readSaved(view: PublicFormView): FormAnswers | undefined {
+  try {
+    const raw = window.sessionStorage.getItem(storageKey(view));
+    if (!raw) return undefined;
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as FormAnswers)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeSaved(view: PublicFormView, answers: FormAnswers): void {
+  try {
+    if (Object.keys(answers).length === 0) {
+      window.sessionStorage.removeItem(storageKey(view));
+    } else {
+      window.sessionStorage.setItem(storageKey(view), JSON.stringify(answers));
+    }
+  } catch {
+    // Best-effort: the form still works without persistence.
+  }
+}
+
+function clearSaved(view: PublicFormView): void {
+  try {
+    window.sessionStorage.removeItem(storageKey(view));
+  } catch {
+    // Ignore: nothing to clear when storage is unavailable.
+  }
+}
+
+function Footer({ workspaceName }: { workspaceName?: string }) {
+  const t = formRespondMessages();
+  return (
+    <footer className="mx-auto flex w-full max-w-[40rem] flex-col items-center gap-1 px-4 pt-4 pb-8 text-center text-sm text-(--form-sub)">
+      {workspaceName && <span className="font-medium">{workspaceName}</span>}
+      <Link
+        to="/"
+        className="text-xs underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--form-accent)"
+      >
+        {t.madeWith}
+      </Link>
+    </footer>
+  );
+}
+
+/** A themed page holding one message card instead of the form. */
+function NoticePage({
+  theme,
+  title,
+  workspaceName,
+  heading,
+  body,
+  action,
+}: {
+  theme: FormTheme | undefined;
+  title: string;
+  workspaceName?: string;
+  heading?: string;
+  body: string;
+  action?: ReactNode;
+}) {
+  return (
+    <FormFrame
+      theme={theme}
+      title={title}
+      workspaceName={workspaceName}
+      className="min-h-dvh"
+      footer={<Footer workspaceName={workspaceName} />}
+    >
+      <div className={FORM_CARD}>
+        {heading && (
+          <h2 className="mb-1 text-lg leading-snug font-semibold [font-family:var(--form-title-font)]">
+            {heading}
+          </h2>
+        )}
+        <p className="text-base leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]">
+          {body}
+        </p>
+        {action && <div className="mt-4 flex flex-wrap gap-2">{action}</div>}
+      </div>
+    </FormFrame>
+  );
+}
+
+/**
+ * The public respondent page, `/r/:publicId`: no app chrome, the author's
+ * theme, and the published version of the form only (never the Yorkie
+ * document). See docs/design/forms/forms.md, "Respondent page".
+ */
+export default function FormRespondPage() {
+  const { publicId = "" } = useParams<{ publicId: string }>();
+  const t = formRespondMessages();
+  const [state, setState] = useState<LoadState>({ kind: "loading" });
+  const [blocked, setBlocked] = useState<Blocked>(null);
+  const [attempt, setAttempt] = useState(0);
+  const honeypotRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setState({ kind: "loading" });
+    setBlocked(null);
+    fetchPublicForm(publicId).then(
+      (view) => {
+        if (!cancelled) setState({ kind: "ready", view });
+      },
+      (error: unknown) => {
+        if (cancelled) return;
+        setState({
+          kind: "error",
+          code: isPublicFormError(error) ? error.code : "network",
+        });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [publicId, attempt]);
+
+  const view = state.kind === "ready" ? state.view : null;
+  const formTitle = view?.definition.title.trim();
+  useEffect(() => {
+    setPageTitle(formTitle || formRendererMessages().untitledForm);
+  }, [formTitle]);
+
+  const initialAnswers = useMemo(() => (view ? readSaved(view) : undefined), [view]);
+
+  const handleSubmit = useCallback(
+    async (answers: FormAnswers): Promise<FormSubmitResult> => {
+      if (!view) return { ok: true };
+      try {
+        await submitPublicForm(publicId, {
+          answers,
+          version: view.version,
+          website: honeypotRef.current?.value ?? "",
+        });
+        clearSaved(view);
+        return { ok: true };
+      } catch (error) {
+        if (isPublicFormError(error)) {
+          if (error.code === "invalid") return { ok: false, errors: error.errors };
+          if (error.code === "closed" || error.code === "already-responded") {
+            setBlocked(error.code);
+            return { ok: true };
+          }
+        }
+        // Network failure or a 5xx: the renderer keeps the answers and
+        // offers to submit again.
+        throw error;
+      }
+    },
+    [publicId, view],
+  );
+
+  if (state.kind === "loading") {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-background">
+        <Loader />
+      </div>
+    );
+  }
+
+  if (state.kind === "error") {
+    const loginPath = loginPathFor({ pathname: `/r/${publicId}` });
+    switch (state.code) {
+      case "not-found":
+        return <NoticePage theme={PLAIN_THEME} title={t.notFoundTitle} body={t.notFoundBody} />;
+      case "sign-in-required":
+        return (
+          <NoticePage
+            theme={PLAIN_THEME}
+            title={t.signInTitle}
+            body={t.signInBody}
+            action={
+              <Link to={loginPath} className={FORM_PRIMARY_BUTTON}>
+                {t.signIn}
+              </Link>
+            }
+          />
+        );
+      case "forbidden":
+        return (
+          <NoticePage
+            theme={PLAIN_THEME}
+            title={t.forbiddenTitle}
+            body={t.forbiddenBody}
+            action={
+              <Link to={loginPath} className={FORM_GHOST_BUTTON}>
+                {t.switchAccount}
+              </Link>
+            }
+          />
+        );
+      default:
+        return (
+          <NoticePage
+            theme={PLAIN_THEME}
+            title={t.loadFailedTitle}
+            body={t.loadFailedBody}
+            action={
+              <button
+                type="button"
+                className={FORM_PRIMARY_BUTTON}
+                onClick={() => setAttempt((n) => n + 1)}
+              >
+                {t.retry}
+              </button>
+            }
+          />
+        );
+    }
+  }
+
+  const { definition, workspaceName } = state.view;
+  const title = definition.title.trim() || formRendererMessages().untitledForm;
+  const closed = blocked === "closed" || (!state.view.accepting && blocked === null);
+  const already =
+    blocked === "already-responded" || (state.view.alreadyResponded && blocked === null);
+
+  if (closed) {
+    return (
+      <NoticePage
+        theme={definition.theme}
+        title={title}
+        workspaceName={workspaceName}
+        body={definition.settings.closedMessage.trim() || t.closedDefault}
+      />
+    );
+  }
+  if (already) {
+    return (
+      <NoticePage
+        theme={definition.theme}
+        title={title}
+        workspaceName={workspaceName}
+        heading={t.alreadyTitle}
+        body={t.alreadyBody}
+      />
+    );
+  }
+
+  return (
+    <FormRenderer
+      definition={definition}
+      mode="live"
+      workspaceName={workspaceName}
+      initialAnswers={initialAnswers}
+      onAnswersChange={(answers) => writeSaved(state.view, answers)}
+      onSubmit={handleSubmit}
+      className="min-h-dvh"
+      footer={<Footer workspaceName={workspaceName} />}
+      extraFields={
+        // Honeypot: off-screen rather than `display: none` (some bots skip
+        // hidden inputs), out of the tab order and hidden from assistive tech.
+        <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
+          <label>
+            {t.honeypot}
+            <input
+              ref={honeypotRef}
+              type="text"
+              name="website"
+              tabIndex={-1}
+              autoComplete="off"
+              defaultValue=""
+            />
+          </label>
+        </div>
+      }
+    />
+  );
+}

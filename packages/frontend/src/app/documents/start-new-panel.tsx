@@ -77,7 +77,7 @@ export function StartNewPanel({
         <h2 className="text-xs font-medium text-muted-foreground">
           {t.heading}
         </h2>
-        <div className="grid grid-cols-5 gap-2 sm:flex sm:flex-wrap">
+        <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
           {CREATE_ITEMS.map(({ type, title, label }) => {
             const { Icon, color } = TYPE_META[type];
             return (

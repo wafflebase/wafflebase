@@ -1,7 +1,7 @@
 import type { DocumentType } from "@/types/documents";
 import { documentTypeMessages } from "./document-type.messages";
 
-type CreateType = "doc" | "sheet" | "slides" | "note" | "board";
+type CreateType = "doc" | "sheet" | "slides" | "note" | "board" | "form";
 
 function item(type: CreateType) {
   return {
@@ -25,4 +25,11 @@ export const CREATE_ITEMS: ReadonlyArray<{
   readonly type: DocumentType;
   readonly title: string;
   readonly label: string;
-}> = [item("doc"), item("sheet"), item("slides"), item("note"), item("board")];
+}> = [
+  item("doc"),
+  item("sheet"),
+  item("slides"),
+  item("note"),
+  item("board"),
+  item("form"),
+];

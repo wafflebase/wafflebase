@@ -1,0 +1,310 @@
+import { BadRequestException } from '@nestjs/common';
+import type { FormQuestion } from '@wafflebase/core/forms';
+import {
+  createSpreadsheetDocument,
+  createWorksheetCellKey,
+  type SpreadsheetDocument,
+} from '@wafflebase/sheets';
+import { FormService } from './form.service';
+import { formTabMeta } from './form-sheet';
+
+const WS = 'ws-1';
+const FORM = 'form-1';
+
+const NAME: FormQuestion = {
+  id: 'qname',
+  kind: 'question',
+  type: 'short',
+  title: 'Name',
+  required: true,
+};
+const DRAFT = {
+  title: 'Intake',
+  description: '',
+  items: [NAME],
+  theme: { preset: 'denim' },
+  settings: { audience: 'link', accepting: false },
+};
+
+describe('FormService', () => {
+  let documents: Record<
+    string,
+    { id: string; type: string; title: string; folderId: string | null }
+  >;
+  let roots: Record<string, unknown>;
+  let prisma: {
+    formPublication: { findUnique: jest.Mock; upsert: jest.Mock };
+    formLink: { findUnique: jest.Mock; upsert: jest.Mock };
+    formSubmission: { count: jest.Mock };
+  };
+  let documentService: {
+    getDocumentOrThrow: jest.Mock;
+    createDocument: jest.Mock;
+  };
+  let yorkie: { withDocument: jest.Mock };
+  let service: FormService;
+
+  beforeEach(() => {
+    documents = {
+      [FORM]: { id: FORM, type: 'form', title: 'Intake', folderId: 'folder-1' },
+      'sheet-x': {
+        id: 'sheet-x',
+        type: 'sheet',
+        title: 'Existing',
+        folderId: null,
+      },
+      'doc-x': { id: 'doc-x', type: 'doc', title: 'Doc', folderId: null },
+    };
+    roots = {
+      [FORM]: structuredClone(DRAFT),
+      'sheet-x': createSpreadsheetDocument(),
+    };
+    prisma = {
+      formPublication: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        upsert: jest.fn().mockResolvedValue({}),
+      },
+      formLink: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        upsert: jest.fn().mockResolvedValue({}),
+      },
+      formSubmission: { count: jest.fn().mockResolvedValue(0) },
+    };
+    documentService = {
+      getDocumentOrThrow: jest.fn(({ id }: { id: string }) =>
+        Promise.resolve(documents[id]),
+      ),
+      createDocument: jest.fn(() => {
+        const created = {
+          id: 'sheet-new',
+          type: 'sheet',
+          title: 'x',
+          folderId: 'folder-1',
+        };
+        documents[created.id] = created;
+        return Promise.resolve(created);
+      }),
+    };
+    yorkie = {
+      withDocument: jest.fn(
+        (
+          id: string,
+          cb: (doc: unknown) => unknown,
+          options?: { initialRoot?: unknown },
+        ) => {
+          roots[id] ??= options?.initialRoot ?? {};
+          const doc = {
+            getRoot: () => roots[id],
+            update: (fn: (r: unknown) => void) => fn(roots[id]),
+          };
+          return Promise.resolve(cb(doc));
+        },
+      ),
+    };
+    service = new FormService(
+      prisma as never,
+      documentService as never,
+      yorkie as never,
+      { get: () => 'https://app.example/' } as never,
+    );
+  });
+
+  it('refuses a document that is not a form', async () => {
+    await expect(service.publish(WS, 'doc-x')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(prisma.formPublication.upsert).not.toHaveBeenCalled();
+  });
+
+  it('publishes the validated draft from the form- Yorkie document', async () => {
+    await service.publish(WS, FORM);
+    expect(yorkie.withDocument).toHaveBeenCalledWith(
+      FORM,
+      expect.any(Function),
+      { syncMode: 'readonly', docKeyPrefix: 'form-' },
+    );
+    const [call] = prisma.formPublication.upsert.mock.calls[0] as [
+      {
+        where: unknown;
+        create: { definition: { theme: unknown; items: unknown } };
+        update: unknown;
+      },
+    ];
+    expect(call.where).toEqual({ formId: FORM });
+    expect(call.create).toMatchObject({
+      formId: FORM,
+      version: 1,
+      audience: 'link',
+      accepting: false,
+    });
+    expect(call.update).toMatchObject({ version: { increment: 1 } });
+    expect(call.create.definition.theme).toEqual({ preset: 'denim' });
+    expect(call.create.definition.items).toEqual([NAME]);
+  });
+
+  it('refuses to publish an unreadable draft', async () => {
+    roots[FORM] = { items: 'nope' };
+    await expect(service.publish(WS, FORM)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
+  it('links a new sheet in the form folder holding only the response tab', async () => {
+    await service.link(WS, FORM, 42, undefined);
+    expect(documentService.createDocument).toHaveBeenCalledWith(
+      {
+        title: 'Intake (Responses)',
+        type: 'sheet',
+        workspace: { connect: { id: WS } },
+        author: { connect: { id: 42 } },
+        folder: { connect: { id: 'folder-1' } },
+      },
+      { actorId: 42, source: { kind: 'blank' } },
+    );
+    const root = roots['sheet-new'] as SpreadsheetDocument;
+    expect(root.tabOrder).toHaveLength(1);
+    const tabId = root.tabOrder[0];
+    expect(root.tabs[tabId].name).toBe('Form responses');
+    expect(formTabMeta(root, tabId, FORM)!.meta.columns).toHaveProperty(
+      'qname',
+    );
+    expect(prisma.formLink.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: { formId: FORM, sheetId: 'sheet-new', tabId },
+      }),
+    );
+  });
+
+  it('links an existing sheet by adding a tab', async () => {
+    await service.link(WS, FORM, 42, 'sheet-x');
+    expect(documentService.createDocument).not.toHaveBeenCalled();
+    const root = roots['sheet-x'] as SpreadsheetDocument;
+    expect(root.tabOrder).toHaveLength(2);
+  });
+
+  it('refuses to link a non-sheet', async () => {
+    await expect(service.link(WS, FORM, 42, 'doc-x')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    await expect(service.link(WS, FORM, 42, 5)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
+  it('reports status with applied derived from lastSeq', async () => {
+    prisma.formPublication.findUnique.mockResolvedValue({
+      publicId: 'p',
+      version: 2,
+      publishedAt: new Date('2026-12-18T00:00:00Z'),
+      accepting: true,
+      audience: 'members',
+      lastSeq: 10,
+    });
+    prisma.formLink.findUnique.mockResolvedValue({
+      sheetId: 'sheet-x',
+      tabId: 't',
+      sheet: { title: 'Existing' },
+    });
+    prisma.formSubmission.count.mockResolvedValue(3);
+    await expect(service.status(FORM)).resolves.toEqual({
+      documentId: FORM,
+      publication: {
+        publicId: 'p',
+        version: 2,
+        publishedAt: '2026-12-18T00:00:00.000Z',
+        accepting: true,
+        audience: 'members',
+      },
+      link: { sheetId: 'sheet-x', tabId: 't', sheetTitle: 'Existing' },
+      respondUrl: 'https://app.example/r/p',
+      counts: { pending: 3, applied: 7 },
+    });
+  });
+
+  it('reads an empty page when the form has no link', async () => {
+    await expect(
+      service.responses(WS, FORM, undefined, undefined),
+    ).resolves.toEqual({ columns: [], rows: [], total: 0 });
+    await expect(
+      service.responses(WS, FORM, '0', '9999'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  describe('definition routes', () => {
+    it('GET returns the sanitized draft, defaulting a never-edited root', async () => {
+      await expect(service.getDefinition(WS, FORM)).resolves.toMatchObject({
+        title: 'Intake',
+        items: [NAME],
+        theme: { preset: 'denim' },
+        settings: { audience: 'link', accepting: false },
+      });
+      roots[FORM] = {};
+      await expect(service.getDefinition(WS, FORM)).resolves.toMatchObject({
+        title: '',
+        items: [],
+        settings: { audience: 'members' },
+      });
+      await expect(service.getDefinition(WS, 'doc-x')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+
+    it('PUT replaces the root in one update, dropping unknown keys', async () => {
+      roots[FORM] = { ...DRAFT, stray: 1 };
+      const body = {
+        title: 'New',
+        items: [{ ...NAME, title: 'Who', junk: true }],
+        settings: { audience: 'members' },
+      };
+      const saved = await service.putDefinition(WS, FORM, body);
+      expect(saved.items).toEqual([{ ...NAME, title: 'Who' }]);
+      expect(roots[FORM]).toEqual(saved);
+      expect(roots[FORM]).not.toHaveProperty('stray');
+      expect(yorkie.withDocument).toHaveBeenLastCalledWith(
+        FORM,
+        expect.any(Function),
+        { docKeyPrefix: 'form-' },
+      );
+    });
+
+    it('PUT accepts a form with no questions but publish refuses it', async () => {
+      await service.putDefinition(WS, FORM, { items: [] });
+      await expect(service.publish(WS, FORM)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+
+    it('PUT 400s a bad path without writing', async () => {
+      const before = roots[FORM];
+      const err = await service
+        .putDefinition(WS, FORM, { items: [{ ...NAME, type: 'grid' }] })
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(BadRequestException);
+      expect((err as BadRequestException).message).toContain('items[0].type');
+      expect(roots[FORM]).toBe(before);
+    });
+  });
+
+  it('publish renames the linked tab headers in one attach', async () => {
+    await service.link(WS, FORM, 42, 'sheet-x');
+    const linkArgs = prisma.formLink.upsert.mock.calls[0] as [
+      { create: { formId: string; sheetId: string; tabId: string } },
+    ];
+    prisma.formLink.findUnique.mockResolvedValue({
+      ...linkArgs[0].create,
+      sheet: { title: 'Existing' },
+    });
+    roots[FORM] = { ...DRAFT, items: [{ ...NAME, title: 'Full name' }] };
+    yorkie.withDocument.mockClear();
+    await service.publish(WS, FORM);
+    const sheetCalls = yorkie.withDocument.mock.calls.filter(
+      ([id]) => id === 'sheet-x',
+    );
+    expect(sheetCalls).toHaveLength(1);
+    const root = roots['sheet-x'] as SpreadsheetDocument;
+    const { meta, ws } = formTabMeta(root, linkArgs[0].create.tabId, FORM)!;
+    expect(
+      ws.cells[createWorksheetCellKey(meta.headerRowId, meta.columns.qname)]?.v,
+    ).toBe('Full name');
+  });
+});
