@@ -488,7 +488,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
             history: (
               <HeaderPanelToggle
                 icon={IconHistory}
-                label={msg.versionHistory}
+                panel="history"
                 pressed={rightPanel === "history"}
                 onPressedChange={() =>
                   setRightPanel((p) => (p === "history" ? null : "history"))

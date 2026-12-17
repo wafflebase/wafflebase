@@ -14,7 +14,7 @@ export function BoardCommentsToggle() {
   return (
     <HeaderPanelToggle
       icon={IconMessage}
-      label="comments"
+      panel="comments"
       pressed={collab.panelOpen}
       onPressedChange={(next) => {
         collab.setPanelOpen(next);

@@ -117,9 +117,6 @@ export const documentsMessages = defineMessages({
           ? "This tab is referenced by a pivot table. Deleting it will also remove:"
           : `This tab is referenced by ${n} pivot tables. Deleting it will also remove:`,
       deleteAll: "Delete all",
-      /** Header panel toggles: what the panel holds, lower case. */
-      commentsPanel: "comments",
-      historyPanel: "version history",
     },
   },
   ko: {
@@ -225,8 +222,6 @@ export const documentsMessages = defineMessages({
           ? "피벗 테이블이 이 탭을 참조합니다. 이 탭을 삭제하면 다음도 함께 삭제됩니다."
           : `피벗 테이블 ${n}개가 이 탭을 참조합니다. 이 탭을 삭제하면 다음도 함께 삭제됩니다.`,
       deleteAll: "모두 삭제",
-      commentsPanel: "댓글",
-      historyPanel: "버전 기록",
     },
   },
 });

@@ -108,17 +108,20 @@ const BADGE_PILL =
  *
  * Needs a `TooltipProvider` above it, as every editor layout has.
  */
+/** The side panels an editor header can toggle. */
+export type HeaderPanel = "comments" | "history" | "chat";
+
 export function HeaderPanelToggle({
   icon: Icon,
-  label,
+  panel,
   pressed,
   onPressedChange,
   badge = 0,
   notice = null,
 }: {
   icon: ComponentType<{ size?: number; className?: string }>;
-  /** What the panel holds, lower case: "comments", "version history". */
-  label: string;
+  /** Which panel this toggles; names its show/hide labels. */
+  panel: HeaderPanel;
   pressed: boolean;
   onPressedChange: (pressed: boolean) => void;
   /** How much in the panel needs the reader (chat's unread); 0 shows none. */
@@ -132,6 +135,7 @@ export function HeaderPanelToggle({
 }) {
   const placement = useHeaderPlacement();
   const t = shellMessages().header;
+  const labels = t.panels[panel];
   const count = badge > 0 ? (badge > 99 ? "99+" : String(badge)) : null;
   const dot = count ? null : notice || null;
   if (placement === "menu") {
@@ -143,7 +147,7 @@ export function HeaderPanelToggle({
         onCheckedChange={onPressedChange}
       >
         <Icon size={16} className="text-muted-foreground" />
-        {t.panelMenuLabel(label)}
+        {labels.menu}
         {count && (
           <>
             <span className="sr-only">{t.unreadSuffix(badge)}</span>
@@ -161,7 +165,7 @@ export function HeaderPanelToggle({
       </DropdownMenuCheckboxItem>
     );
   }
-  const name = pressed ? t.hidePanel(label) : t.showPanel(label);
+  const name = pressed ? labels.hide : labels.show;
   return (
     <Tooltip>
       <TooltipTrigger asChild>

@@ -4,12 +4,6 @@ import { defineMessages } from "@wafflebase/core/i18n";
  * Korean names for the header panel toggles. Callers pass the English panel
  * name ("comments"), which doubles as the key.
  */
-const KO_PANELS: Record<string, string> = {
-  comments: "댓글",
-  "version history": "버전 기록",
-  chat: "채팅",
-};
-
 /**
  * The app shell around every page: sidebar, account menu, site header,
  * presence, sign-in form, and the loading / offline / crash screens.
@@ -49,10 +43,15 @@ export const shellMessages = defineMessages({
       checkConnection: "Check your connection and try again.",
       moreActions: "More document actions",
       more: "More",
-      panelMenuLabel: (panel: string) =>
-        panel.charAt(0).toUpperCase() + panel.slice(1),
-      showPanel: (panel: string) => `Show ${panel}`,
-      hidePanel: (panel: string) => `Hide ${panel}`,
+      panels: {
+        comments: { menu: "Comments", show: "Show comments", hide: "Hide comments" },
+        history: {
+          menu: "Version history",
+          show: "Show version history",
+          hide: "Hide version history",
+        },
+        chat: { menu: "Chat", show: "Show chat", hide: "Hide chat" },
+      },
       withUnread: (name: string, n: number) => `${name} (${n} unread)`,
       unreadSuffix: (n: number) => `, ${n} unread`,
     },
@@ -163,9 +162,15 @@ export const shellMessages = defineMessages({
       checkConnection: "연결 상태를 확인하고 다시 시도하세요.",
       moreActions: "문서 작업 더보기",
       more: "더보기",
-      panelMenuLabel: (panel: string) => KO_PANELS[panel] ?? panel,
-      showPanel: (panel: string) => `${KO_PANELS[panel] ?? panel} 표시`,
-      hidePanel: (panel: string) => `${KO_PANELS[panel] ?? panel} 숨기기`,
+      panels: {
+        comments: { menu: "댓글", show: "댓글 표시", hide: "댓글 숨기기" },
+        history: {
+          menu: "버전 기록",
+          show: "버전 기록 표시",
+          hide: "버전 기록 숨기기",
+        },
+        chat: { menu: "채팅", show: "채팅 표시", hide: "채팅 숨기기" },
+      },
       withUnread: (name: string, n: number) => `${name} (읽지 않음 ${n}개)`,
       unreadSuffix: (n: number) => `, 읽지 않음 ${n}개`,
     },

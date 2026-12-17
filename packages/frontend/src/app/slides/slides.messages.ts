@@ -12,7 +12,6 @@ export const slidesMessages = defineMessages({
     fallbackTitle: "presentation",
     loading: "Loading…",
     documentNotFound: "Document not found",
-    versionHistory: "version history",
     insertImageFailed: "Couldn't insert the image. Try again.",
     importedDeckFailed:
       "Couldn't load the imported deck. Reload the page to try again.",
@@ -105,7 +104,6 @@ export const slidesMessages = defineMessages({
     fallbackTitle: "프레젠테이션",
     loading: "불러오는 중…",
     documentNotFound: "문서를 찾을 수 없습니다",
-    versionHistory: "버전 기록",
     insertImageFailed: "이미지를 삽입하지 못했습니다. 다시 시도하세요.",
     importedDeckFailed:
       "가져온 프레젠테이션을 불러오지 못했습니다. 페이지를 새로고침하여 다시 시도하세요.",

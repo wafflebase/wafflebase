@@ -5,7 +5,6 @@ import { ChunkBoundary } from "@/components/chunk-boundary";
 import { HeaderPanelToggle } from "@/components/site-header";
 import { lazyWithRetry } from "@/lib/lazy-with-retry";
 import { useChatPanel } from "./chat-panel-context";
-import { chatMessages } from "./messages";
 import { useChatBadge } from "./use-chat-badge";
 import { useChatToggleNotice } from "./use-discussion-signal";
 
@@ -51,7 +50,7 @@ export function ChatPanelToggle({
   return (
     <HeaderPanelToggle
       icon={IconMessages}
-      label={chatMessages().panel.toggle}
+      panel="chat"
       pressed={panel.isOpen}
       onPressedChange={(next) => (next ? panel.open() : panel.close())}
       badge={badge}

@@ -325,7 +325,7 @@ function NotesLayout({ documentId }: { documentId: string }) {
             history: (
               <HeaderPanelToggle
                 icon={IconHistory}
-                label="version history"
+                panel="history"
                 pressed={historyOpen}
                 onPressedChange={setHistoryOpen}
               />

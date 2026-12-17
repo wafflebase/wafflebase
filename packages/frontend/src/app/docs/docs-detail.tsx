@@ -232,7 +232,7 @@ function DocsLayout({ documentId }: { documentId: string }) {
               <EditingChrome previewing={previewing}>
                 <HeaderPanelToggle
                   icon={IconMessage}
-                  label="comments"
+                  panel="comments"
                   pressed={commentsPanelOpen}
                   onPressedChange={setCommentsPanelOpen}
                 />
@@ -241,7 +241,7 @@ function DocsLayout({ documentId }: { documentId: string }) {
             history: (
               <HeaderPanelToggle
                 icon={IconHistory}
-                label="version history"
+                panel="history"
                 pressed={historyOpen}
                 onPressedChange={setHistoryOpen}
               />

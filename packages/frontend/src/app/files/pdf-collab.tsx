@@ -274,7 +274,7 @@ export function PdfHeaderActions() {
   const comments = (
     <HeaderPanelToggle
       icon={IconMessage}
-      label="comments"
+      panel="comments"
       pressed={panelOpen}
       onPressedChange={setPanelOpen}
     />

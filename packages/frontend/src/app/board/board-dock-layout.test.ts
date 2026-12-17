@@ -62,7 +62,7 @@ describe("dockLayout", () => {
 
 describe("boardShapes", () => {
   it("is about a dozen shapes, each one the full picker also offers", () => {
-    const all = new Set(SHAPE_PICKER_CATEGORIES.flatMap((c) => c.kinds.map((k) => k.kind)));
+    const all = new Set<string>(SHAPE_PICKER_CATEGORIES.flatMap((c) => c.kinds.map((k) => k.kind)));
     expect(boardShapes()).toHaveLength(12);
     for (const { kind, label } of boardShapes()) {
       expect(all.has(kind)).toBe(true);

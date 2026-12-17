@@ -135,8 +135,6 @@ export const chatMessages = defineMessages({
     },
     panel: {
       chat: "Chat",
-      /** The header toggle's panel name, lower case ("Show chat"). */
-      toggle: "chat",
       chatWith: (label: string) => `Chat: ${label}`,
       backToConversation: "Back to conversation",
       thread: "Thread",
@@ -268,7 +266,6 @@ export const chatMessages = defineMessages({
     },
     panel: {
       chat: "채팅",
-      toggle: "채팅",
       chatWith: (label: string) => `채팅: ${label}`,
       backToConversation: "대화로 돌아가기",
       thread: "스레드",

@@ -168,14 +168,15 @@ export function MockSiteHeader({
 
 /** `HeaderPanelToggle`, as a plain pressed button named like the real one. */
 export function MockHeaderPanelToggle({
-  label,
+  panel,
   pressed,
   onPressedChange,
 }: {
-  label: string;
+  panel: 'comments' | 'history' | 'chat';
   pressed: boolean;
   onPressedChange: (pressed: boolean) => void;
 }) {
+  const label = panel === 'history' ? 'version history' : panel;
   return (
     <button aria-pressed={pressed} onClick={() => onPressedChange(!pressed)}>
       {`${pressed ? 'Hide' : 'Show'} ${label}`}
@@ -259,7 +260,7 @@ export function PanelPairToggle() {
   const [open, setOpen] = useContext(PanelPairContext)!;
   return (
     <MockHeaderPanelToggle
-      label="comments"
+      panel="comments"
       pressed={open}
       onPressedChange={setOpen}
     />
