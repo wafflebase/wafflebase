@@ -1,4 +1,5 @@
 import type { CategoryEntry } from "../slides/shape-picker-helpers";
+import { boardMessages } from "./messages";
 
 /**
  * The shapes the board's Shape picker opens on (FigJam / Miro offer about
@@ -10,17 +11,23 @@ import type { CategoryEntry } from "../slides/shape-picker-helpers";
  * `SHAPE_PICKER_CATEGORIES` (pinned by `board-shapes.test.ts`), so the
  * curated list can never offer a shape the full picker does not.
  */
-export const BOARD_SHAPES: readonly CategoryEntry[] = [
-  { kind: "rect", label: "Rectangle" },
-  { kind: "roundRect", label: "Rounded rectangle" },
-  { kind: "ellipse", label: "Ellipse" },
-  { kind: "diamond", label: "Diamond" },
-  { kind: "triangle", label: "Triangle" },
-  { kind: "parallelogram", label: "Parallelogram" },
-  { kind: "rightArrow", label: "Arrow" },
-  { kind: "leftRightArrow", label: "Double arrow" },
-  { kind: "star5", label: "Star" },
-  { kind: "wedgeRoundRectCallout", label: "Speech bubble" },
-  { kind: "can", label: "Cylinder" },
-  { kind: "hexagon", label: "Hexagon" },
-];
+const BOARD_SHAPE_KINDS = [
+  "rect",
+  "roundRect",
+  "ellipse",
+  "diamond",
+  "triangle",
+  "parallelogram",
+  "rightArrow",
+  "leftRightArrow",
+  "star5",
+  "wedgeRoundRectCallout",
+  "can",
+  "hexagon",
+] as const;
+
+/** The curated shapes, labelled in the UI language. */
+export function boardShapes(): CategoryEntry[] {
+  const labels = boardMessages().shapes;
+  return BOARD_SHAPE_KINDS.map((kind) => ({ kind, label: labels[kind] }));
+}

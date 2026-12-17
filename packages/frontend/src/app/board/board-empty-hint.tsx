@@ -1,8 +1,10 @@
+import { Fragment } from "react";
 import { Link } from "react-router-dom";
 import { formatCombo } from "@wafflebase/slides";
 import { semantic } from "@wafflebase/core/tokens";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { isCoarsePointer } from "@/hooks/use-coarse-pointer";
+import { boardMessages } from "./messages";
 
 /*
  * Colours are pinned to light-surface inks, not the theme-flipping classes:
@@ -67,28 +69,26 @@ export function BoardEmptyHint({ workspaceId }: { workspaceId?: string }) {
   const touch = isMobile && isCoarsePointer();
   const isMac =
     typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform);
+  const t = boardMessages().emptyHint;
   return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6">
       <p className="max-w-xs text-center text-sm leading-relaxed" style={{ color: HINT_INK }}>
-        {touch ? (
-          <>
-            Tap a tool in the bar below for a sticky note, text or shape, or
-            press and hold the board to add something.
-          </>
-        ) : (
-          <>
-            Press <Key>S</Key> for a sticky note or <Key>T</Key> for text, or
-            right-click to add something. <Key>{formatCombo("Mod+/", isMac)}</Key>{" "}
-            shows every shortcut.
-          </>
-        )}
+        {touch
+          ? t.touch
+          : t
+              .desktop(
+                <Key>S</Key>,
+                <Key>T</Key>,
+                <Key>{formatCombo("Mod+/", isMac)}</Key>,
+              )
+              .map((part, i) => <Fragment key={i}>{part}</Fragment>)}
         <br />
         <Link
           to={boardTemplatesHref(workspaceId)}
           className="focus-ring pointer-events-auto mt-2 inline-block rounded-sm font-medium underline decoration-2 underline-offset-4"
           style={{ color: INK, textDecorationColor: ACCENT }}
         >
-          Start from a template
+          {t.template}
         </Link>
       </p>
     </div>

@@ -1,6 +1,7 @@
 import type { Element, Frame, SlidesEditor } from "@wafflebase/slides";
 import { worldToScreen, type Viewport } from "@wafflebase/board";
 import type { StickyDirection } from "./sticky";
+import { boardMessages } from "./messages";
 
 /** Screen px from a sticky's edge to the centre of its "+" handle. */
 export const PLUS_HANDLE_OFFSET = 22;
@@ -10,12 +11,6 @@ const PLUS_HANDLE_SIZE = 22;
 
 export const PLUS_DIRECTIONS: readonly StickyDirection[] = ["right", "down", "left", "up"];
 
-const LABELS: Record<StickyDirection, string> = {
-  right: "Add sticky note to the right",
-  left: "Add sticky note to the left",
-  down: "Add sticky note below",
-  up: "Add sticky note above",
-};
 
 /**
  * Screen-space centres of the four "+" handles around `frame` (world)
@@ -86,8 +81,9 @@ export function createStickyPlusHandles(deps: StickyPlusHandlesDeps): {
     b.type = "button";
     b.tabIndex = -1;
     b.textContent = "+";
-    b.setAttribute("aria-label", LABELS[dir]);
-    b.title = LABELS[dir];
+    const label = boardMessages().plus[dir];
+    b.setAttribute("aria-label", label);
+    b.title = label;
     b.dataset.direction = dir;
     Object.assign(b.style, {
       position: "absolute",

@@ -7,6 +7,7 @@ import {
   stepSpring,
   type SpringState,
 } from "./board-cursor-spring";
+import { boardMessages } from "./messages";
 
 /**
  * The board's peer layer (peer cursors v2): a DOM layer over the canvas
@@ -171,7 +172,7 @@ export function createBoardPeerLayer(deps: BoardPeerLayerDeps): BoardPeerLayer {
   const bannerText = document.createElement("span");
   const bannerStop = document.createElement("button");
   bannerStop.type = "button";
-  bannerStop.textContent = "Stop";
+  bannerStop.textContent = boardMessages().peers.stop;
   bannerStop.style.cssText = [
     "font:inherit", "padding:0 8px", `border-radius:${OVERLAY_RADIUS.md}`, "border:0",
     "background:rgb(255 255 255 / 0.25)", "color:inherit", "cursor:pointer",
@@ -262,8 +263,9 @@ export function createBoardPeerLayer(deps: BoardPeerLayerDeps): BoardPeerLayer {
       entry.label = peer.label;
       entry.tag.textContent = peer.label;
       entry.edgeLabel.textContent = initials(peer.label);
-      entry.edge.setAttribute("aria-label", `Jump to ${peer.label}`);
-      entry.edge.title = `Jump to ${peer.label}`;
+      const jumpLabel = boardMessages().peers.jumpTo(peer.label);
+      entry.edge.setAttribute("aria-label", jumpLabel);
+      entry.edge.title = jumpLabel;
     }
     entry.arrow.style.display = peer.drawing ? "none" : "block";
     entry.pen.style.display = peer.drawing ? "block" : "none";
@@ -405,10 +407,11 @@ export function createBoardPeerLayer(deps: BoardPeerLayerDeps): BoardPeerLayer {
       banner.style.display = "flex";
       banner.style.background = next.color;
       banner.style.color = readableTextColor(next.color);
+      const peers = boardMessages().peers;
       bannerText.textContent = next.spotlight
-        ? `${next.label} is spotlighting — following. Esc to stop`
-        : `Following ${next.label} — Esc to stop`;
-      bannerStop.setAttribute("aria-label", `Stop following ${next.label}`);
+        ? peers.spotlighting(next.label)
+        : peers.following(next.label);
+      bannerStop.setAttribute("aria-label", peers.stopFollowing(next.label));
       layer.style.boxShadow = `inset 0 0 0 3px ${next.color}`;
       bannerStopHandler = next.onStop;
     },

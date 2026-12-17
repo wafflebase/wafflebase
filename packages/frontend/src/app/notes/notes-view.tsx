@@ -31,6 +31,7 @@ import {
   useWheelZoom,
   type ZoomController,
 } from "@/app/shared/zoom";
+import { notesMessages } from "./messages";
 
 export type { NoteEditorAPI } from "@wafflebase/notes";
 
@@ -307,7 +308,7 @@ export function NotesView({
   if (error) {
     return (
       <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
-        Couldn't load note.
+        {notesMessages().loadFailed}
       </div>
     );
   }

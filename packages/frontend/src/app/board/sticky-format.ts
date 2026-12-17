@@ -9,17 +9,16 @@ import { SYNTHETIC_SLIDE_ID, type StickyDataExtras } from "@wafflebase/board";
 /** A sticky size preset. */
 export interface StickySizePreset {
   id: "s" | "m" | "l" | "wide";
-  label: string;
   w: number;
   h: number;
 }
 
 /** Small / Medium (the default) / Large squares, and a Wide 2:1 note. */
 export const STICKY_SIZE_PRESETS: readonly StickySizePreset[] = [
-  { id: "s", label: "Small", w: 120, h: 120 },
-  { id: "m", label: "Medium", w: 180, h: 180 },
-  { id: "l", label: "Large", w: 260, h: 260 },
-  { id: "wide", label: "Wide", w: 360, h: 180 },
+  { id: "s", w: 120, h: 120 },
+  { id: "m", w: 180, h: 180 },
+  { id: "l", w: 260, h: 260 },
+  { id: "wide", w: 360, h: 180 },
 ];
 
 /** The preset `frame` matches (to a pixel), or `undefined`. */

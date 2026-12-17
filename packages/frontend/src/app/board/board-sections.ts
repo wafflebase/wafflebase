@@ -31,6 +31,7 @@ import type { YorkieBoardStore } from "./yorkie-board-store";
 import { palette } from "@wafflebase/core/tokens";
 import { BOARD_PLANE_BACKGROUND, BOARD_PLANE_INK } from "./board-plane";
 import { OVERLAY_RADIUS } from "./board-overlay-style";
+import { boardMessages } from "./messages";
 
 /**
  * Board sections, wired into the reused Slides editor (design:
@@ -286,7 +287,7 @@ export function createBoardSections(deps: BoardSectionsDeps): BoardSections {
     const input = document.createElement("input");
     input.type = "text";
     input.value = initialText ?? meta.title;
-    input.setAttribute("aria-label", "Section title");
+    input.setAttribute("aria-label", boardMessages().sections.titleInput);
     input.dataset.boardSectionTitle = id;
     Object.assign(input.style, {
       position: "absolute",
@@ -358,27 +359,30 @@ export function createBoardSections(deps: BoardSectionsDeps): BoardSections {
     rename(id);
   };
 
-  const sectionMenuItems = (section: Element, meta: SectionMeta): ContextMenuItem[] => [
-    { label: "Rename section", run: () => rename(section.id) },
-    {
-      label: meta.hidden ? "Reveal contents" : "Hide contents",
-      run: () => updateSectionMeta(store, section.id, { hidden: !meta.hidden }),
-    },
-    {
-      label: "Lock section",
-      run: () => {
-        updateSectionMeta(store, section.id, { locked: true });
-        deps.getEditor()?.setSelection([]);
+  const sectionMenuItems = (section: Element, meta: SectionMeta): ContextMenuItem[] => {
+    const t = boardMessages().sections;
+    return [
+      { label: t.rename, run: () => rename(section.id) },
+      {
+        label: meta.hidden ? t.reveal : t.hide,
+        run: () => updateSectionMeta(store, section.id, { hidden: !meta.hidden }),
       },
-    },
-    {
-      label: "Delete section and contents",
-      run: () => {
-        deleteSectionAndContents(store, section.id);
-        deps.getEditor()?.setSelection([]);
+      {
+        label: t.lock,
+        run: () => {
+          updateSectionMeta(store, section.id, { locked: true });
+          deps.getEditor()?.setSelection([]);
+        },
       },
-    },
-  ];
+      {
+        label: t.deleteWithContents,
+        run: () => {
+          deleteSectionAndContents(store, section.id);
+          deps.getEditor()?.setSelection([]);
+        },
+      },
+    ];
+  };
 
   const editorOptions: BoardSections["editorOptions"] = {
     getCompanionMoveIds: (movedIds, slide) => companionMoveIds(movedIds, slide.elements),
@@ -403,7 +407,7 @@ export function createBoardSections(deps: BoardSectionsDeps): BoardSections {
       if (!selectedIds.every((id) => elements.some((e) => e.id === id))) return [];
       return [
         { label: "---", run: () => undefined },
-        { label: "Create section around selection", run: wrapSelection },
+        { label: boardMessages().sections.createAroundSelection, run: wrapSelection },
       ];
     },
     paintAfterElements: (ctx, slide) =>
@@ -419,7 +423,9 @@ export function createBoardSections(deps: BoardSectionsDeps): BoardSections {
     return [
       { label: "---", run: () => undefined },
       ...locked.map((el) => ({
-        label: `Unlock “${sectionOf(el)!.title.trim() || "Untitled section"}”`,
+        label: boardMessages().sections.unlock(
+          sectionOf(el)!.title.trim() || boardMessages().sections.untitled,
+        ),
         run: () => updateSectionMeta(store, el.id, { locked: false }),
       })),
     ];
@@ -430,7 +436,7 @@ export function createBoardSections(deps: BoardSectionsDeps): BoardSections {
       ? []
       : [
           {
-            label: "Insert section",
+            label: boardMessages().sections.insert,
             run: () => {
               const id = createSection(store, defaultSectionFrame(at));
               deps.getEditor()?.setSelection([id]);

@@ -28,6 +28,7 @@ import {
   handleMenuPointerMove,
   menuItems,
 } from "@/components/menu-focus";
+import { docsMessages } from "./messages";
 
 interface DocsTableContextMenuProps {
   editor: EditorAPI | null;
@@ -73,6 +74,7 @@ export function DocsTableContextMenu({
   onInsertComment,
   onSendToChat,
 }: DocsTableContextMenuProps) {
+  const t = docsMessages().table;
   const [position, setPosition] = useState<MenuPosition | null>(null);
   // Where the user right-clicked; `position` is later clamped on screen.
   const [point, setPoint] = useState<MenuPosition | null>(null);
@@ -254,18 +256,18 @@ export function DocsTableContextMenu({
     >
       {/* Row */}
       <div role="group" aria-labelledby={rowLabelId}>
-        <div id={rowLabelId} className={label}>Row</div>
+        <div id={rowLabelId} className={label}>{t.row}</div>
         <button role="menuitem" tabIndex={-1} className={item} onClick={act(() => editor.insertTableRow(true))}>
           <IconRowInsertTop size={iconSize} className="text-muted-foreground" />
-          Insert above
+          {t.insertAbove}
         </button>
         <button role="menuitem" tabIndex={-1} className={item} onClick={act(() => editor.insertTableRow(false))}>
           <IconRowInsertBottom size={iconSize} className="text-muted-foreground" />
-          Insert below
+          {t.insertBelow}
         </button>
         <button role="menuitem" tabIndex={-1} className={item} onClick={act(() => editor.deleteTableRow())}>
           <IconRowRemove size={iconSize} className="text-muted-foreground" />
-          Delete row
+          {t.deleteRow}
         </button>
       </div>
 
@@ -273,18 +275,18 @@ export function DocsTableContextMenu({
 
       {/* Column */}
       <div role="group" aria-labelledby={columnLabelId}>
-        <div id={columnLabelId} className={label}>Column</div>
+        <div id={columnLabelId} className={label}>{t.column}</div>
         <button role="menuitem" tabIndex={-1} className={item} onClick={act(() => editor.insertTableColumn(true))}>
           <IconColumnInsertLeft size={iconSize} className="text-muted-foreground" />
-          Insert left
+          {t.insertLeft}
         </button>
         <button role="menuitem" tabIndex={-1} className={item} onClick={act(() => editor.insertTableColumn(false))}>
           <IconColumnInsertRight size={iconSize} className="text-muted-foreground" />
-          Insert right
+          {t.insertRight}
         </button>
         <button role="menuitem" tabIndex={-1} className={item} onClick={act(() => editor.deleteTableColumn())}>
           <IconColumnRemove size={iconSize} className="text-muted-foreground" />
-          Delete column
+          {t.deleteColumn}
         </button>
       </div>
 
@@ -294,7 +296,7 @@ export function DocsTableContextMenu({
       {mergeCtx.state === 'canUnmerge' ? (
         <button role="menuitem" tabIndex={-1} className={item} onClick={act(() => editor.splitTableCell())}>
           <IconArrowsSplit size={iconSize} className="text-muted-foreground" />
-          Unmerge cells
+          {t.unmergeCells}
         </button>
       ) : (
         <button
@@ -309,7 +311,7 @@ export function DocsTableContextMenu({
           }
         >
           <IconArrowsJoin size={iconSize} className="text-muted-foreground" />
-          Merge cells
+          {t.mergeCells}
         </button>
       )}
       <button
@@ -325,13 +327,13 @@ export function DocsTableContextMenu({
         }}
       >
         <IconPalette size={iconSize} className="text-muted-foreground" />
-        Cell background
+        {t.cellBackground}
       </button>
       {showColors && (
         <div
           ref={colorsMenuRef}
           role="menu"
-          aria-label="Cell background"
+          aria-label={t.cellBackground}
           tabIndex={-1}
           className="px-2 py-1.5 outline-none"
           onKeyDown={(e) =>
@@ -354,7 +356,7 @@ export function DocsTableContextMenu({
             )}
           >
             <IconDropletOff size={14} />
-            Reset
+            {t.reset}
           </button>
           <div className="grid grid-cols-5 gap-1 pointer-coarse:gap-2">
             {BG_COLORS.map((color) => (
@@ -367,7 +369,7 @@ export function DocsTableContextMenu({
                 onClick={act(() =>
                   editor.applyTableCellStyle({ backgroundColor: color }),
                 )}
-                aria-label={`Background ${color}`}
+                aria-label={t.background(color)}
               />
             ))}
           </div>
@@ -408,7 +410,7 @@ export function DocsTableContextMenu({
             }}
           >
             <IconMessages size={iconSize} className="text-muted-foreground" />
-            Send to chat
+            {docsMessages().contextMenu.sendToChat}
           </button>
         </>
       )}
@@ -425,7 +427,7 @@ export function DocsTableContextMenu({
         })}
       >
         <IconTableOff size={iconSize} className="text-muted-foreground" />
-        Delete table
+        {t.deleteTable}
       </button>
     </div>
   );

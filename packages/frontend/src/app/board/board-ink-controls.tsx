@@ -21,21 +21,15 @@ import {
   armInkPen,
   type InkPen,
   type InkTool,
-  type InkWidth,
 } from "./board-ink";
 import { BoardInkExtras } from "./board-drawing-controls";
 import { SplitToolChevron } from "./board-split-tool-button";
+import { boardToolsMessages } from "./tools.messages";
+import { boardColorLabel } from "@wafflebase/board";
 
-const PEN_LABEL: Record<InkPen, string> = {
-  marker: "Marker",
-  highlighter: "Highlighter",
-};
 
-const WIDTH_LABEL: Record<InkWidth, string> = {
-  thin: "Thin",
-  medium: "Medium",
-  thick: "Thick",
-};
+
+
 
 export interface BoardInkControlsProps {
   editor: SlidesEditor | null;
@@ -80,6 +74,8 @@ export function BoardInkControls({
     if (editor && ink) armInkPen(editor, ink, next);
   };
   const PenIcon = pen === "highlighter" ? IconHighlight : IconPencil;
+  const tt = boardToolsMessages();
+  const t = tt.ink;
 
   return (
     <>
@@ -92,22 +88,22 @@ export function BoardInkControls({
               onPressedChange={(pressed) =>
                 pressed ? arm(pen) : editor?.setInsertMode(null)
               }
-              aria-label={PEN_LABEL[pen]}
+              aria-label={t[pen]}
               disabled={off}
             >
               <PenIcon size={16} style={{ color: drawing ? style?.color : undefined }} />
             </Toggle>
           </TooltipTrigger>
           <TooltipContent>
-            {PEN_LABEL[pen]} ({INK_HINTS[pen]})
+            {tt.withHint(t[pen], INK_HINTS[pen])}
           </TooltipContent>
         </Tooltip>
         <Popover>
-          <SplitToolChevron menu="popover" label="Pen, colour and width" disabled={off} />
+          <SplitToolChevron menu="popover" label={t.penColorWidth} disabled={off} />
           <PopoverContent align="start" className="w-auto p-2">
             {state && style && (
               <div className="flex flex-col gap-2">
-                <div role="group" aria-label="Pen" className="flex gap-1">
+                <div role="group" aria-label={t.pen} className="flex gap-1">
                   {(["marker", "highlighter"] as const).map((p) => (
                     <Button
                       key={p}
@@ -118,20 +114,20 @@ export function BoardInkControls({
                       onClick={() => arm(p)}
                     >
                       {p === "marker" ? <IconPencil size={14} /> : <IconHighlight size={14} />}
-                      {PEN_LABEL[p]}
+                      {t[p]}
                       <span className="text-muted-foreground text-xs">{INK_HINTS[p]}</span>
                     </Button>
                   ))}
                 </div>
-                <div role="group" aria-label="Colour" className="grid grid-cols-8 gap-0.5">
+                <div role="group" aria-label={t.colour} className="grid grid-cols-8 gap-0.5">
                   {INK_COLORS.map((c) => {
                     const pressed = style.color.toUpperCase() === c.value.toUpperCase();
                     return (
                       <button
                         key={c.value}
                         type="button"
-                        aria-label={c.name}
-                        title={c.name}
+                        aria-label={boardColorLabel(c.name)}
+                        title={boardColorLabel(c.name)}
                         aria-pressed={pressed}
                         onClick={() => {
                           ink?.setStyle(pen, { color: c.value });
@@ -151,15 +147,15 @@ export function BoardInkControls({
                     );
                   })}
                 </div>
-                <div role="group" aria-label="Width" className="flex gap-1">
+                <div role="group" aria-label={t.width} className="flex gap-1">
                   {(["thin", "medium", "thick"] as const).map((w) => (
                     <Button
                       key={w}
                       size="sm"
                       variant={style.width === w ? "secondary" : "ghost"}
                       aria-pressed={style.width === w}
-                      aria-label={WIDTH_LABEL[w]}
-                      title={WIDTH_LABEL[w]}
+                      aria-label={t[w]}
+                      title={t[w]}
                       className="h-8 flex-1 px-2"
                       onClick={() => {
                         ink?.setStyle(pen, { width: w });
@@ -199,6 +195,7 @@ export function BoardEraserToggle({
   insertMode,
   disabled,
 }: Pick<BoardInkControlsProps, "editor" | "insertMode" | "disabled">) {
+  const t = boardToolsMessages();
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -208,13 +205,13 @@ export function BoardEraserToggle({
           onPressedChange={(pressed) =>
             editor?.setInsertMode(pressed ? "eraser" : null)
           }
-          aria-label="Eraser"
+          aria-label={t.ink.eraser}
           disabled={disabled || !editor}
         >
           <IconEraser size={16} />
         </Toggle>
       </TooltipTrigger>
-      <TooltipContent>Eraser ({INK_HINTS.eraser})</TooltipContent>
+      <TooltipContent>{t.withHint(t.ink.eraser, INK_HINTS.eraser)}</TooltipContent>
     </Tooltip>
   );
 }

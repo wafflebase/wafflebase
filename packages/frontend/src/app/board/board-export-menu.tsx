@@ -16,6 +16,7 @@ import { HEADER_CONTROL_SIZE, useHeaderPlacement } from "@/components/header-pla
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { BOARD_OVERLAY_ATTR } from "./fit-insets";
 import type { BoardExportFormat } from "./board-export";
+import { boardMessages } from "./messages";
 
 export interface BoardExportMenuProps {
   store: SlidesStore | null;
@@ -65,7 +66,8 @@ export function BoardExportMenu({ store, editor, title, inHeader }: BoardExportM
     if (!store) return;
     const ids = selectionOnly && editor ? exportableSelection(store, editor) : undefined;
     const label = format === "png" ? "PNG" : "PDF";
-    const toastId = toast.loading(`Exporting "${title}" as ${label}…`);
+    const t = boardMessages().export;
+    const toastId = toast.loading(t.exporting(title, label));
     try {
       const { exportBoard } = await import("./board-export");
       await exportBoard({
@@ -74,7 +76,7 @@ export function BoardExportMenu({ store, editor, title, inHeader }: BoardExportM
         title,
         ids,
       });
-      toast.success(`Exported "${title}" as ${label}`, { id: toastId });
+      toast.success(t.exported(title, label), { id: toastId });
     } catch (err) {
       if (isAuthExpiredError(err)) {
         toast.dismiss(toastId);
@@ -83,37 +85,38 @@ export function BoardExportMenu({ store, editor, title, inHeader }: BoardExportM
       console.error("Board export failed", err);
       toast.error(
         err instanceof Error && err.message === "Nothing to export."
-          ? "The board is empty — nothing to export."
-          : "Couldn't export the board. Try again.",
+          ? t.empty
+          : t.failed,
         { id: toastId },
       );
     }
   };
 
+  const m = boardMessages().export;
   // Inset in the header's More menu so the rows line up with its checked
   // panel rows, as the Docs and Slides export rows do.
   const items = (
     <>
       <DropdownMenuItem inset={inMenu} disabled={!store} onSelect={() => void run("png", false)}>
-        Download as PNG
+        {m.png}
       </DropdownMenuItem>
       <DropdownMenuItem
         inset={inMenu}
         disabled={!store || !hasSelection}
         onSelect={() => void run("png", true)}
       >
-        Download selection as PNG
+        {m.selectionPng}
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuItem inset={inMenu} disabled={!store} onSelect={() => void run("pdf", false)}>
-        Download as PDF
+        {m.pdf}
       </DropdownMenuItem>
       <DropdownMenuItem
         inset={inMenu}
         disabled={!store || !hasSelection}
         onSelect={() => void run("pdf", true)}
       >
-        Download selection as PDF
+        {m.selectionPdf}
       </DropdownMenuItem>
     </>
   );
@@ -126,7 +129,7 @@ export function BoardExportMenu({ store, editor, title, inHeader }: BoardExportM
         <DropdownMenuSeparator className="first:hidden [[role=separator]+&]:hidden" />
         <DropdownMenuGroup aria-labelledby={labelId}>
           <DropdownMenuLabel inset id={labelId}>
-            Export
+            {m.export}
           </DropdownMenuLabel>
           {items}
         </DropdownMenuGroup>
@@ -141,7 +144,7 @@ export function BoardExportMenu({ store, editor, title, inHeader }: BoardExportM
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              aria-label="Download"
+              aria-label={m.download}
               disabled={!store}
               className={
                 inHeader
@@ -162,7 +165,7 @@ export function BoardExportMenu({ store, editor, title, inHeader }: BoardExportM
             </button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent>Download</TooltipContent>
+        <TooltipContent>{m.download}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end">{items}</DropdownMenuContent>
     </DropdownMenu>

@@ -44,6 +44,7 @@ import {
   workspaceDocumentsPath,
   workspaceHomePath,
 } from "@/app/workspaces/workspace-paths";
+import { boardMessages } from "./messages";
 
 // Lazy: `revision-preview.tsx` statically imports all three of
 // @wafflebase/sheets, @wafflebase/slides and @wafflebase/notes (it mounts
@@ -136,7 +137,7 @@ function BoardLayout({ documentId }: { documentId: string }) {
   useEffect(() => {
     setPageTitle(
       documentData?.title
-        ? `${documentData.title} — Wafflebase`
+        ? boardMessages().pageTitle(documentData.title)
         : "Wafflebase",
     );
   }, [documentData?.title]);
@@ -156,7 +157,7 @@ function BoardLayout({ documentId }: { documentId: string }) {
 
   useEffect(() => {
     if (isDocumentError) {
-      toast.error("Document not found");
+      toast.error(boardMessages().notFound);
       navigate(
         fallbackSlug ? workspaceDocumentsPath(fallbackSlug) : "/documents",
         { replace: true },
@@ -207,7 +208,7 @@ function BoardLayout({ documentId }: { documentId: string }) {
             document, and `PreviewSurface` covers the canvas only — it never
             reaches the header. */}
         <SiteHeader
-          title={documentData?.title ?? "Loading…"}
+          title={documentData?.title ?? boardMessages().loading}
           backTo={documentsPath}
           editable={!previewing}
           syncStatus
@@ -235,7 +236,7 @@ function BoardLayout({ documentId }: { documentId: string }) {
                 inHeader
                 store={exportTarget?.store ?? null}
                 editor={exportTarget?.editor ?? null}
-                title={documentData?.title || "Board"}
+                title={documentData?.title || boardMessages().fallbackTitle}
               />
             ),
             share: <ShareDialog documentId={documentId} />,

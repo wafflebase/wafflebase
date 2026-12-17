@@ -8,6 +8,7 @@ import {
 import { createPortal } from "react-dom";
 import { type EditorAPI, normalizeLinkUrl, isSafeUrl } from "@wafflebase/docs";
 import { IconEdit, IconUnlink } from "@tabler/icons-react";
+import { docsMessages } from "./messages";
 
 interface LinkHoverInfo {
   href: string;
@@ -69,6 +70,7 @@ export function DocsLinkPopover({
   onEditRequestHandled,
   readOnly,
 }: DocsLinkPopoverProps) {
+  const t = docsMessages().link;
   const [linkInfo, setLinkInfo] = useState<LinkHoverInfo | undefined>();
   const [visible, setVisible] = useState(false);
   const [mode, setMode] = useState<Mode>("view");
@@ -198,7 +200,7 @@ export function DocsLinkPopover({
     // caret landed in *another* hyperlink, quietly rewrite that one
     // instead (#1038). Keep the typed URL and say so rather than close.
     if (editingHref !== null && editor.getLinkAtCursor() !== editingHref) {
-      setApplyError("The cursor left this link. Click it again to edit it.");
+      setApplyError(docsMessages().link.cursorLeft);
       return;
     }
     editor.insertLink(url);
@@ -284,16 +286,16 @@ export function DocsLinkPopover({
               <button
                 className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-muted"
                 onClick={handleEdit}
-                aria-label="Edit link"
-                title="Edit link"
+                aria-label={t.edit}
+                title={t.edit}
               >
                 <IconEdit size={14} />
               </button>
               <button
                 className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-muted"
                 onClick={handleRemove}
-                aria-label="Remove link"
-                title="Remove link"
+                aria-label={t.remove}
+                title={t.remove}
               >
                 <IconUnlink size={14} />
               </button>
@@ -306,9 +308,9 @@ export function DocsLinkPopover({
             <input
               ref={inputRef}
               type="url"
-              aria-label="Link URL"
+              aria-label={t.url}
               className="h-7 min-w-0 flex-1 rounded border bg-background px-2 text-base md:pointer-fine:text-xs text-foreground outline-none focus:ring-1 focus:ring-ring"
-              placeholder="Enter URL"
+              placeholder={t.placeholder}
               value={editUrl}
               onChange={(e) => {
                 setEditUrl(e.target.value);
@@ -321,7 +323,7 @@ export function DocsLinkPopover({
               onClick={handleApply}
               disabled={!editUrl.trim()}
             >
-              Apply
+              {t.apply}
             </button>
           </div>
           {applyError && (

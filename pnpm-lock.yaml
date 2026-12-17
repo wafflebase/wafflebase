@@ -806,6 +806,9 @@ importers:
       '@vscode/markdown-it-katex':
         specifier: ^1.1.1
         version: 1.1.2
+      '@wafflebase/core':
+        specifier: workspace:*
+        version: link:../core
       '@yorkie-js/sdk':
         specifier: 0.7.33
         version: 0.7.33

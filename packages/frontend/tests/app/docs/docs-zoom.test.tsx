@@ -3,8 +3,8 @@ import { renderHook } from "@testing-library/react";
 import type { DocZoom, EditorAPI } from "@wafflebase/docs";
 import { FIT_ZOOM, ZOOM_RANGES } from "@/app/shared/zoom";
 import {
-  DOCS_FIT_LABEL,
   createDocsZoomController,
+  docsFitLabel,
   docsGestureZoom,
   toEditorZoom,
   useDocsZoom,
@@ -34,7 +34,7 @@ describe("createDocsZoomController", () => {
   });
 
   it("names Fit for what it does to a page", () => {
-    expect(DOCS_FIT_LABEL).toBe("Fit width");
+    expect(docsFitLabel()).toBe("Fit width");
   });
 });
 

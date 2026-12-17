@@ -12,6 +12,7 @@ import {
   votesLeft,
   type TallyRow,
 } from "./voting";
+import { boardRitualsMessages } from "./messages";
 
 /** How many ranked rows the results card lists. */
 const RESULT_ROWS = 10;
@@ -43,7 +44,8 @@ export function BoardVotingPanel({
   onFocusElement: (elementId: string) => void;
 }) {
   const canAct = !readOnly && userKey !== null;
-  const prompt = voting.prompt || "Vote";
+  const t = boardRitualsMessages().voting;
+  const prompt = voting.prompt || t.vote;
   const { voters, done } = participation(voting);
 
   if (voting.status === "active") {
@@ -53,21 +55,21 @@ export function BoardVotingPanel({
       // Below the top row (timer chip top-left; Download and the find box
       // top-right), so a long prompt on a narrow board covers none of them.
       <section
-        aria-label="Voting"
+        aria-label={t.voting}
         className="absolute left-1/2 top-12 z-20 flex max-w-[calc(100%-2rem)] -translate-x-1/2 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-background px-3 py-2 text-sm shadow-md"
         onPointerDown={(e) => e.stopPropagation()}
       >
         <span className="font-medium">{prompt}</span>
         {canAct && !isDone && (
           <span className="tabular-nums text-muted-foreground">
-            {mine} of {voting.perPerson} votes left
+            {t.votesLeft(mine, voting.perPerson)}
           </span>
         )}
         {canAct && isDone && (
-          <span className="text-muted-foreground">You're done</span>
+          <span className="text-muted-foreground">{t.youreDone}</span>
         )}
         <span className="text-xs text-muted-foreground">
-          {voters} voting · {done} done
+          {t.participation(voters, done)}
         </span>
         {canAct && userKey && (
           <Button
@@ -76,7 +78,7 @@ export function BoardVotingPanel({
             className="h-7"
             onClick={() => writeDone(store, voting.id, userKey, !isDone)}
           >
-            {isDone ? "Change my votes" : "Done"}
+            {isDone ? t.changeVotes : t.done}
           </Button>
         )}
         {canAct && userKey && canEndVoting(voting, userKey) && (
@@ -85,12 +87,12 @@ export function BoardVotingPanel({
             className="h-7"
             onClick={() => writeEndVoting(store, voting.id)}
           >
-            End voting
+            {t.end}
           </Button>
         )}
         {!canAct && (
           <span className="text-xs text-muted-foreground">
-            Voting in progress, run by {voting.startedByName}
+            {t.runBy(voting.startedByName)}
           </span>
         )}
       </section>
@@ -100,21 +102,21 @@ export function BoardVotingPanel({
   return (
     // Below the top-right row (Download button, find box), not over it.
     <section
-      aria-label="Voting results"
+      aria-label={t.results}
       className="absolute right-3 top-12 z-20 flex max-h-[60%] w-72 max-w-[calc(100%-1.5rem)] flex-col rounded-lg border bg-background shadow-md"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <header className="flex items-start justify-between gap-2 border-b px-3 py-2">
         <div className="min-w-0">
-          <h2 className="truncate text-sm font-semibold">Results: {prompt}</h2>
+          <h2 className="truncate text-sm font-semibold">{t.resultsTitle(prompt)}</h2>
           <p className="text-xs text-muted-foreground">
-            {voters} {voters === 1 ? "person" : "people"} voted
+            {t.votersCount(voters)}
           </p>
         </div>
       </header>
       {tally.length === 0 ? (
         <p className="px-3 py-4 text-center text-sm text-muted-foreground">
-          No votes were cast.
+          {t.noVotes}
         </p>
       ) : (
         <ol className="overflow-y-auto py-1">
@@ -145,7 +147,7 @@ export function BoardVotingPanel({
             className="h-7 w-full"
             onClick={() => writeClearVoting(store, voting.id)}
           >
-            Clear results
+            {t.clear}
           </Button>
         </footer>
       )}

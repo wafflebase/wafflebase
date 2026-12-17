@@ -30,6 +30,8 @@ import {
   stickyShowsAuthor,
   stickySizePresetOf,
 } from "./sticky-format";
+import { boardToolsMessages } from "./tools.messages";
+import { boardColorLabel } from "@wafflebase/board";
 
 export interface StickyControlsProps {
   editor: SlidesEditor | null;
@@ -86,6 +88,7 @@ export function StickyControls({
   colorsOnly,
   variant = "inline",
 }: StickyControlsProps) {
+  const t = boardToolsMessages();
   const elements: readonly Element[] = store?.read().slides[0]?.elements ?? [];
   const selected = ids
     .map((id) => elements.find((e) => e.id === id))
@@ -110,7 +113,7 @@ export function StickyControls({
   };
 
   const inlineColors = (
-    <div role="group" aria-label="Sticky note color" className="flex items-center gap-0.5">
+    <div role="group" aria-label={t.stickyNoteColor} className="flex items-center gap-0.5">
       {STICKY_COLORS.map((c) => {
         const pressed = sharedFill === c.value.toUpperCase();
         return (
@@ -118,7 +121,7 @@ export function StickyControls({
             <TooltipTrigger asChild>
               <button
                 type="button"
-                aria-label={c.name}
+                aria-label={boardColorLabel(c.name)}
                 aria-pressed={pressed}
                 disabled={disabled}
                 onClick={() => apply(c.value)}
@@ -134,7 +137,7 @@ export function StickyControls({
                 />
               </button>
             </TooltipTrigger>
-            <TooltipContent>{c.name}</TooltipContent>
+            <TooltipContent>{boardColorLabel(c.name)}</TooltipContent>
           </Tooltip>
         );
       })}
@@ -146,7 +149,7 @@ export function StickyControls({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={`Sticky note color: ${current?.name ?? "Mixed"}`}
+          aria-label={t.stickyNoteColorCurrent(current ? boardColorLabel(current.name) : t.mixed)}
           disabled={disabled}
           className="focus-ring inline-flex h-8 cursor-pointer items-center gap-1 rounded-md px-1.5 hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
         >
@@ -166,8 +169,8 @@ export function StickyControls({
         {STICKY_COLORS.map((c) => (
           <DropdownMenuItem
             key={c.value}
-            aria-label={c.name}
-            title={c.name}
+            aria-label={boardColorLabel(c.name)}
+            title={boardColorLabel(c.name)}
             className={cn(
               "size-7 rounded border border-black/15 p-0 pointer-coarse:size-11",
               sharedFill === c.value.toUpperCase() &&
@@ -211,18 +214,18 @@ export function StickyControls({
                 // a second click lands on the next control over.
                 className={STICKY_SIZE_TRIGGER}
                 disabled={disabled}
-                aria-label={`Sticky size: ${
-                  STICKY_SIZE_PRESETS.find((p) => p.id === sizePreset)?.label ?? "Custom"
-                }`}
+                aria-label={t.sticky.sizeCurrent(
+                  sizePreset ? t.sticky.sizes[sizePreset] : t.sticky.custom,
+                )}
               >
                 <span className="truncate text-xs">
-                  {STICKY_SIZE_PRESETS.find((p) => p.id === sizePreset)?.label ?? "Size"}
+                  {sizePreset ? t.sticky.sizes[sizePreset] : t.sticky.sizeTrigger}
                 </span>
                 <IconChevronDown aria-hidden="true" className="size-3" />
               </Button>
             </DropdownMenuTrigger>
           </TooltipTrigger>
-          <TooltipContent>Sticky size</TooltipContent>
+          <TooltipContent>{t.sticky.size}</TooltipContent>
         </Tooltip>
         <DropdownMenuContent align="start">
           <DropdownMenuRadioGroup
@@ -234,18 +237,18 @@ export function StickyControls({
           >
             {STICKY_SIZE_PRESETS.map((p) => (
               <DropdownMenuRadioItem key={p.id} value={p.id}>
-                {p.label}
+                {t.sticky.sizes[p.id]}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      <div role="group" aria-label="Sticky text size" className="flex items-center">
+      <div role="group" aria-label={t.sticky.textSize} className="flex items-center">
         <Tooltip>
           <TooltipTrigger asChild>
             <button
               type="button"
-              aria-label="Decrease text size"
+              aria-label={t.sticky.decreaseText}
               disabled={disabled}
               onClick={() => stepFont(-1)}
               className={BUTTON}
@@ -253,11 +256,11 @@ export function StickyControls({
               <IconMinus aria-hidden="true" className="size-3.5" />
             </button>
           </TooltipTrigger>
-          <TooltipContent>Decrease text size</TooltipContent>
+          <TooltipContent>{t.sticky.decreaseText}</TooltipContent>
         </Tooltip>
         <span
           aria-live="polite"
-          aria-label="Text size"
+          aria-label={t.sticky.textSizeValue}
           className="w-7 text-center text-xs tabular-nums"
         >
           {fontSize ?? "–"}
@@ -266,7 +269,7 @@ export function StickyControls({
           <TooltipTrigger asChild>
             <button
               type="button"
-              aria-label="Increase text size"
+              aria-label={t.sticky.increaseText}
               disabled={disabled}
               onClick={() => stepFont(1)}
               className={BUTTON}
@@ -274,7 +277,7 @@ export function StickyControls({
               <IconPlus aria-hidden="true" className="size-3.5" />
             </button>
           </TooltipTrigger>
-          <TooltipContent>Increase text size</TooltipContent>
+          <TooltipContent>{t.sticky.increaseText}</TooltipContent>
         </Tooltip>
       </div>
       <Tooltip>
@@ -283,7 +286,7 @@ export function StickyControls({
           <span className="inline-flex">
             <button
               type="button"
-              aria-label="Show author"
+              aria-label={t.sticky.showAuthor}
               aria-pressed={authorShown && !anonymous}
               disabled={disabled || anonymous || authored.length === 0}
               onClick={() => store && applyStickyShowAuthor(store, ids, !authorShown)}
@@ -295,10 +298,10 @@ export function StickyControls({
         </TooltipTrigger>
         <TooltipContent>
           {anonymous
-            ? "Author names are hidden on this board"
+            ? t.sticky.authorsHidden
             : authored.length === 0
-              ? "No author recorded"
-              : "Show author"}
+              ? t.sticky.noAuthor
+              : t.sticky.showAuthor}
         </TooltipContent>
       </Tooltip>
     </div>

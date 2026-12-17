@@ -59,6 +59,7 @@ import {
   workspaceDocumentsPath,
   workspaceHomePath,
 } from "@/app/workspaces/workspace-paths";
+import { notesMessages } from "./messages";
 
 // Lazy: `revision-preview.tsx` statically imports all three of
 // @wafflebase/sheets, @wafflebase/slides and @wafflebase/notes (it mounts
@@ -214,7 +215,7 @@ function NotesLayout({ documentId }: { documentId: string }) {
   useEffect(() => {
     setPageTitle(
       documentData?.title
-        ? `${documentData.title} — Wafflebase`
+        ? notesMessages().pageTitle(documentData.title)
         : "Wafflebase",
     );
   }, [documentData?.title]);
@@ -234,7 +235,7 @@ function NotesLayout({ documentId }: { documentId: string }) {
 
   useEffect(() => {
     if (isDocumentError) {
-      toast.error("Document not found");
+      toast.error(notesMessages().notFound);
       navigate(
         fallbackSlug ? workspaceDocumentsPath(fallbackSlug) : "/documents",
         { replace: true },
@@ -265,7 +266,7 @@ function NotesLayout({ documentId }: { documentId: string }) {
   const handleUploadImage = useCallback(
     async (file: File): Promise<string | null> => {
       if (!workspaceId) {
-        toast.error("Still loading this note's workspace. Try again in a moment.");
+        toast.error(notesMessages().workspaceLoading);
         return null;
       }
       try {
@@ -278,8 +279,8 @@ function NotesLayout({ documentId }: { documentId: string }) {
         console.error("Note image upload failed", err);
         toast.error(
           err instanceof Error
-            ? `Image upload failed: ${err.message}`
-            : "Image upload failed",
+            ? notesMessages().imageUploadFailedWithDetail(err.message)
+            : notesMessages().imageUploadFailed,
         );
         return null;
       }
@@ -315,7 +316,7 @@ function NotesLayout({ documentId }: { documentId: string }) {
             document, and neither `PreviewSurface` nor `EditingChrome` reaches
             this half of the header. */}
         <SiteHeader
-          title={documentData?.title ?? "Loading…"}
+          title={documentData?.title ?? notesMessages().loading}
           backTo={documentsPath}
           editable={!previewing}
           syncStatus

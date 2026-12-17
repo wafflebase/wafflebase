@@ -27,6 +27,7 @@ import { useBoardVoting } from "./rituals/use-board-voting";
 import { StartVotingDialog } from "./rituals/start-voting-dialog";
 import { startVoting } from "./rituals/start-voting";
 import { canVote } from "./rituals/voting";
+import { boardToolsMessages } from "./tools.messages";
 
 /** A ghost icon Button at a sm Toggle's 32px, so the group lines up. */
 const ICON_BUTTON = "h-8 min-w-8 px-1.5 has-[>svg]:px-1.5";
@@ -110,7 +111,7 @@ export function BoardFacilitateControls({
   if (!isMobile) {
     return (
       <>
-        <div role="group" aria-label="Facilitate" className="flex items-center gap-0.5">
+        <div role="group" aria-label={boardToolsMessages().facilitate} className="flex items-center gap-0.5">
           {controls}
         </div>
         {dialog}
@@ -130,7 +131,7 @@ export function BoardFacilitateControls({
               <Button
                 size="sm"
                 variant="ghost"
-                aria-label="Facilitate"
+                aria-label={boardToolsMessages().facilitate}
                 // A folded tool that is live says so on the trigger, the
                 // only part of the group on screen (as the dock's More).
                 className={cn(ICON_BUTTON, live && "bg-selected text-selected-foreground")}
@@ -139,12 +140,12 @@ export function BoardFacilitateControls({
               </Button>
             </PopoverTrigger>
           </TooltipTrigger>
-          <TooltipContent>Facilitate</TooltipContent>
+          <TooltipContent>{boardToolsMessages().facilitate}</TooltipContent>
         </Tooltip>
         <PopoverContent
           align="end"
           data-canvas-toolbar=""
-          aria-label="Facilitate"
+          aria-label={boardToolsMessages().facilitate}
           className="flex w-auto items-center gap-0.5 p-1"
           // A tool picked here closes the fold so the canvas is free for
           // it; the Timer opens a popover of its own and keeps it open.
@@ -184,12 +185,9 @@ export function BoardVoteControl({
   onStart: () => void;
   onPickUp: () => void;
 }) {
-  const label = active ? "Voting in progress" : "Start voting";
-  const tip = !active
-    ? "Start voting…"
-    : canCast
-      ? "Voting in progress: click to pick up the vote tool"
-      : "Voting in progress";
+  const t = boardToolsMessages().voting;
+  const label = active ? t.active : t.start;
+  const tip = !active ? t.startTooltip : canCast ? t.pickUp : t.active;
   return (
     <Tooltip>
       <TooltipTrigger asChild>

@@ -5,6 +5,7 @@ import {
   sectionOf,
   type SectionMeta,
 } from "@wafflebase/board";
+import { boardMessages } from "./messages";
 
 /**
  * Painting a board section's chrome: the title pill and, for a hidden
@@ -30,11 +31,14 @@ const TITLE_FONT_FAMILY = "Inter, system-ui, sans-serif";
 
 /** What a pill says: the title plus the section's state. */
 export function titleLabel(meta: SectionMeta): string {
-  const title = meta.title.trim() || "Untitled section";
-  const state = [meta.locked ? "Locked" : "", meta.hidden ? "Hidden" : ""]
-    .filter(Boolean)
-    .join(", ");
-  return state ? `${title} · ${state}` : title;
+  const t = boardMessages().sections;
+  const title = meta.title.trim() || t.untitled;
+  const states = [meta.locked ? t.locked : "", meta.hidden ? t.hidden : ""].filter(
+    Boolean,
+  );
+  return states.length > 0
+    ? t.titleWithState(title, t.stateList(states))
+    : title;
 }
 
 /**
@@ -114,7 +118,7 @@ function paintCover(
   ctx.strokeStyle = color.stroke;
   ctx.lineWidth = 2 / zoom;
   ctx.strokeRect(x, y, w, h);
-  const notice = memberCount === 1 ? "1 hidden item" : `${memberCount} hidden items`;
+  const notice = boardMessages().sections.hiddenItems(memberCount);
   ctx.font = `500 ${13 / zoom}px ${TITLE_FONT_FAMILY}`;
   ctx.fillStyle = color.stroke;
   ctx.textAlign = "center";

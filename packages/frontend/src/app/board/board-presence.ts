@@ -20,6 +20,7 @@ import { BOARD_EMOTES, createEmotePicker } from "./board-emotes";
 import { isTextEntryTarget } from "./board-shortcuts";
 import { centerViewportOnWorld } from "./minimap-geometry";
 import { isLiveStroke } from "./board-live-ink";
+import { boardMessages } from "./messages";
 
 /**
  * The board's presence features, wired in one place so `BoardView` only
@@ -136,7 +137,7 @@ export function attachBoardPresence(deps: BoardPresenceDeps): BoardPresenceContr
       presence: (p.presence ?? {}) as Partial<BoardPresence>,
     }));
   const colorOf = (clientID: string) => getPeerCursorColor(deps.theme, clientID);
-  const labelOf = (p: Partial<BoardPresence>) => p.username || "Anonymous";
+  const labelOf = (p: Partial<BoardPresence>) => p.username || boardMessages().anonymous;
 
   // --- rendering ---------------------------------------------------------
   let follow: FollowController | null = null;

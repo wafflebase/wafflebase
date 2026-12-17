@@ -3,8 +3,8 @@ import {
   boardToolForKey,
   handleBoardToolKey,
   isTextEntryTarget,
-  BOARD_SHORTCUTS,
-  BOARD_SHORTCUT_CATEGORIES,
+  boardShortcuts,
+  boardShortcutCategories,
 } from "./board-shortcuts";
 
 const key = (k: string, mods: Partial<{ shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }> = {}) => ({
@@ -87,17 +87,17 @@ describe("isTextEntryTarget", () => {
   });
 });
 
-describe("BOARD_SHORTCUTS", () => {
+describe("boardShortcuts", () => {
   it("files every entry under a category the sheet renders", () => {
-    for (const entry of BOARD_SHORTCUTS) {
-      expect(BOARD_SHORTCUT_CATEGORIES).toContain(entry.category);
+    for (const entry of boardShortcuts()) {
+      expect(boardShortcutCategories()).toContain(entry.category);
     }
   });
 
   it("lists Mod+0 with Shift+1 as Zoom to fit, and no Mod+0 → 100% row", () => {
-    const fit = BOARD_SHORTCUTS.find((s) => s.description === "Zoom to fit");
+    const fit = boardShortcuts().find((s) => s.description === "Zoom to fit");
     expect(fit?.keys).toEqual(["Mod+0", "Shift+1"]);
-    expect(BOARD_SHORTCUTS.some((s) => s.description === "Zoom to 100%")).toBe(false);
+    expect(boardShortcuts().some((s) => s.description === "Zoom to 100%")).toBe(false);
   });
 });
 

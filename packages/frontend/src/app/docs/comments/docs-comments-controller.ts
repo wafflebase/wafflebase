@@ -21,6 +21,7 @@ import {
   YorkieCommentStore,
   copyDocsThread,
 } from "./yorkie-comment-store";
+import { docsCommentsMessages } from "./messages";
 
 export interface DocsCommentsState {
   open: ReadonlyArray<Thread<DocsRangeAnchor>>;
@@ -287,7 +288,7 @@ export function useDocsComments(opts: UseDocsCommentsOpts): UseDocsCommentsHandl
         // submit. The range can't be re-anchored, so retrying is futile —
         // dismiss the composer with a toast instead of leaving it stuck.
         if (err instanceof StaleCommentAnchorError) {
-          toast.error("That text was changed by a collaborator. Try selecting the text again.");
+          toast.error(docsCommentsMessages().staleAnchor);
           pendingRangeRef.current = null;
           setComposeOpen(false);
           return;

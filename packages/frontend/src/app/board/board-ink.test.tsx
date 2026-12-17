@@ -14,7 +14,7 @@ import {
   parseInkState,
 } from "./board-ink";
 import { BoardInkControls } from "./board-ink-controls";
-import { boardToolForKey, handleBoardToolKey, BOARD_SHORTCUTS } from "./board-shortcuts";
+import { boardToolForKey, handleBoardToolKey, boardShortcuts } from "./board-shortcuts";
 
 const key = (k: string, shiftKey = false) => ({
   key: k,
@@ -63,7 +63,7 @@ describe("ink tool keys", () => {
   });
 
   it("lists the ink keys on the shortcut sheet", () => {
-    const keys = BOARD_SHORTCUTS.flatMap((s) => s.keys);
+    const keys = boardShortcuts().flatMap((s) => s.keys);
     expect(keys).toEqual(expect.arrayContaining(["M", "Shift+M", "Shift+E"]));
   });
 });

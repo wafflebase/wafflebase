@@ -1,5 +1,6 @@
 import type { ContextMenuItem, Element } from "@wafflebase/slides";
 import { isStickyElement } from "./sticky";
+import { boardMessages } from "./messages";
 
 /**
  * What "this type" means on a board: stickies are their own kind (a sticky
@@ -66,24 +67,25 @@ export function selectSimilarMenuItems(
     elements.find((e) => ctx.selectedIds.includes(e.id));
   if (!target) return [];
   const sameColor = idsOfSameColor(elements, target);
+  const t = boardMessages().menu;
   const items: ContextMenuItem[] = [
     { label: "---", run: () => undefined },
     {
-      label: "Select all with same colour",
+      label: t.selectSameColor,
       disabled: sameColor.length === 0,
       run: () => select(sameColor),
     },
   ];
   const stickies = elements.filter((e) => isStickyElement(e)).map((e) => e.id);
   items.push({
-    label: "Select all stickies",
+    label: t.selectAllStickies,
     disabled: stickies.length === 0,
     run: () => select(stickies),
   });
   // On a sticky, "this type" IS the stickies entry above.
   if (!isStickyElement(target)) {
     items.push({
-      label: "Select all of this type",
+      label: t.selectSameType,
       run: () => select(idsOfSameType(elements, target)),
     });
   }

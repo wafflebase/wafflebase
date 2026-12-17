@@ -15,6 +15,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { docsToolbarMessages } from "./toolbar.messages";
 
 interface DocsFindBarProps {
   editor: EditorAPI | null;
@@ -187,8 +188,9 @@ export function DocsFindBar({
     }
   };
 
+  const t = docsToolbarMessages().find;
   const counterText =
-    matchCount > 0 ? `${activeIndex + 1} of ${matchCount}` : "No results";
+    matchCount > 0 ? t.counter(activeIndex + 1, matchCount) : t.noResults;
 
   const iconBtnClass =
     "focus-ring flex items-center justify-center w-6 h-6 rounded hover:bg-muted text-muted-foreground disabled:opacity-40";
@@ -221,8 +223,8 @@ export function DocsFindBar({
           ref={searchInputRef}
           type="text"
           className="min-w-0 flex-1 rounded border bg-background px-2 py-1 text-base md:pointer-fine:text-sm text-foreground outline-none focus:ring-1 focus:ring-ring"
-          placeholder="Find"
-          aria-label="Find"
+          placeholder={t.find}
+          aria-label={t.find}
           value={query}
           onChange={(e) => handleQueryChange(e.target.value)}
           onKeyDown={handleSearchKeyDown}
@@ -238,66 +240,66 @@ export function DocsFindBar({
             <Toggle
               size="sm"
               className={toggleClass}
-              aria-label="Match case"
+              aria-label={t.matchCase}
               pressed={caseSensitive}
               onPressedChange={setCaseSensitive}
             >
               <IconLetterCase size={14} />
             </Toggle>
           </TooltipTrigger>
-          <TooltipContent>Match case</TooltipContent>
+          <TooltipContent>{t.matchCase}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
             <Toggle
               size="sm"
               className={toggleClass}
-              aria-label="Use regex"
+              aria-label={t.useRegex}
               pressed={useRegex}
               onPressedChange={setUseRegex}
             >
               <IconRegex size={14} />
             </Toggle>
           </TooltipTrigger>
-          <TooltipContent>Use regex</TooltipContent>
+          <TooltipContent>{t.useRegex}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
             <button
               className={iconBtnClass}
-              aria-label="Previous match"
+              aria-label={t.previousMatch}
               disabled={matchCount === 0}
               onClick={handlePrevious}
             >
               <IconChevronUp size={14} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>Previous (Shift+Enter)</TooltipContent>
+          <TooltipContent>{t.previousTooltip}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
             <button
               className={iconBtnClass}
-              aria-label="Next match"
+              aria-label={t.nextMatch}
               disabled={matchCount === 0}
               onClick={handleNext}
             >
               <IconChevronDown size={14} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>Next (Enter)</TooltipContent>
+          <TooltipContent>{t.nextTooltip}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
             <button
               className={iconBtnClass}
-              aria-label="Close find bar"
+              aria-label={t.close}
               onClick={handleClose}
             >
               <IconX size={14} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>Close (Esc)</TooltipContent>
+          <TooltipContent>{t.closeTooltip}</TooltipContent>
         </Tooltip>
       </div>
 
@@ -307,8 +309,8 @@ export function DocsFindBar({
           <input
             type="text"
             className="min-w-0 flex-1 rounded border bg-background px-2 py-1 text-base md:pointer-fine:text-sm text-foreground outline-none focus:ring-1 focus:ring-ring"
-            placeholder="Replace"
-            aria-label="Replace with"
+            placeholder={t.replacePlaceholder}
+            aria-label={t.replaceWith}
             value={replacement}
             onChange={(e) => setReplacement(e.target.value)}
             onKeyDown={handleReplaceKeyDown}
@@ -318,14 +320,14 @@ export function DocsFindBar({
             disabled={matchCount === 0}
             onClick={handleReplace}
           >
-            Replace
+            {t.replace}
           </button>
           <button
             className="focus-ring rounded border px-2 py-0.5 text-xs hover:bg-muted disabled:opacity-40"
             disabled={matchCount === 0}
             onClick={handleReplaceAll}
           >
-            All
+            {t.replaceAll}
           </button>
         </div>
       )}

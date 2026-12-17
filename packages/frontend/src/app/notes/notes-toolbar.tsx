@@ -66,16 +66,19 @@ import {
   IconIndentDecrease,
   IconDotsVertical,
 } from "@tabler/icons-react";
+import { notesMessages } from "./messages";
 
-const KEYMAPS: { key: NoteKeymap; label: string }[] = [
-  { key: "default", label: "Default" },
-  { key: "vim", label: "Vim" },
-];
+const KEYMAPS: readonly NoteKeymap[] = ["default", "vim"];
 
-const MODES: { mode: NoteViewMode; label: string; Icon: typeof IconEye }[] = [
-  { mode: "edit", label: "Editor", Icon: IconPencil },
-  { mode: "both", label: "Split", Icon: IconLayoutColumns },
-  { mode: "view", label: "Preview", Icon: IconEye },
+/** A keymap's menu label; Vim is a product name and stays as is. */
+function keymapLabel(key: NoteKeymap): string {
+  return key === "vim" ? "Vim" : notesMessages().toolbar.keymapDefault;
+}
+
+const MODES: { mode: NoteViewMode; Icon: typeof IconEye }[] = [
+  { mode: "edit", Icon: IconPencil },
+  { mode: "both", Icon: IconLayoutColumns },
+  { mode: "view", Icon: IconEye },
 ];
 
 const EMPTY_FORMATS: NoteInlineFormats = {
@@ -129,31 +132,24 @@ const SHORTCUTS = {
  * docs style picker's list minus those two, with the same Mod+Alt+<n> keys.
  * Each item previews its level by weight and size, as that picker does.
  */
-const HEADINGS: { level: NoteHeadingLevel; label: string; className: string }[] =
-  [
-    { level: 0, label: "Normal text", className: "text-sm" },
-    { level: 1, label: "Heading 1", className: "text-lg font-semibold" },
-    { level: 2, label: "Heading 2", className: "text-base font-semibold" },
-    { level: 3, label: "Heading 3", className: "text-sm font-semibold" },
-    { level: 4, label: "Heading 4", className: "text-sm font-medium" },
-    {
-      level: 5,
-      label: "Heading 5",
-      className: "text-xs font-medium text-muted-foreground",
-    },
-    {
-      level: 6,
-      label: "Heading 6",
-      className: "text-xs font-medium italic text-muted-foreground",
-    },
-  ];
+const HEADINGS: { level: NoteHeadingLevel; className: string }[] = [
+  { level: 0, className: "text-sm" },
+  { level: 1, className: "text-lg font-semibold" },
+  { level: 2, className: "text-base font-semibold" },
+  { level: 3, className: "text-sm font-semibold" },
+  { level: 4, className: "text-sm font-medium" },
+  { level: 5, className: "text-xs font-medium text-muted-foreground" },
+  { level: 6, className: "text-xs font-medium italic text-muted-foreground" },
+];
 
 /**
  * Tooltip text for a control: its name, plus its shortcut when the editor
  * actually has one bound (see `NotesToolbar`'s `shortcutsBound`).
  */
 function tooltipText(label: string, shortcut?: Shortcut): string {
-  return shortcut ? `${label} (${shortcutLabel(shortcut)})` : label;
+  return shortcut
+    ? notesMessages().toolbar.withShortcut(label, shortcutLabel(shortcut))
+    : label;
 }
 
 function TooltipToggle({
@@ -216,17 +212,18 @@ function TooltipButton({
 function TableDropdown({ editor }: { editor: NoteEditorAPI }) {
   const [open, setOpen] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
+  const t = notesMessages().toolbar;
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <Tooltip>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild>
-            <ToolbarButton aria-label="Insert table">
+            <ToolbarButton aria-label={t.insertTable}>
               <IconTable size={16} />
             </ToolbarButton>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent>Insert table</TooltipContent>
+        <TooltipContent>{t.insertTable}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent
         ref={contentRef}
@@ -270,12 +267,13 @@ function HeadingMenu({
   showShortcuts: boolean;
   compact: boolean;
 }) {
-  const current = HEADINGS.find((h) => h.level === level) ?? HEADINGS[0];
+  const t = notesMessages().toolbar;
+  const currentLabel = t.headings[level] ?? t.headings[0];
   const triggerLabel = compact
     ? level === 0
-      ? "Text"
+      ? t.compactNormal
       : `H${level}`
-    : current.label;
+    : currentLabel;
   return (
     <DropdownMenu>
       <Tooltip>
@@ -283,7 +281,7 @@ function HeadingMenu({
           <DropdownMenuTrigger asChild>
             <ToolbarButton
               variant="menu"
-              aria-label={`Text style: ${current.label}`}
+              aria-label={t.textStyleCurrent(currentLabel)}
               className={cn(
                 "justify-between text-xs",
                 compact ? "min-w-11" : "min-w-[6.5rem]",
@@ -294,7 +292,7 @@ function HeadingMenu({
             </ToolbarButton>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent>Text style</TooltipContent>
+        <TooltipContent>{t.textStyle}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent
         align="start"
@@ -311,7 +309,7 @@ function HeadingMenu({
             onCheckedChange={() => editor.setHeading(h.level)}
             className="justify-between gap-4"
           >
-            <span className={h.className}>{h.label}</span>
+            <span className={h.className}>{t.headings[h.level]}</span>
             {showShortcuts && (
               <span className="text-xs text-muted-foreground">
                 {shortcutLabel({ key: String(h.level), alt: true })}
@@ -376,10 +374,11 @@ function MobileOverflowMenu({
   formats: NoteInlineFormats;
   onPickImage: () => void;
 }) {
+  const t = notesMessages().toolbar;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <ToolbarButton aria-label="More formatting options">
+        <ToolbarButton aria-label={t.moreFormatting}>
           <IconDotsVertical size={16} />
         </ToolbarButton>
       </DropdownMenuTrigger>
@@ -404,17 +403,17 @@ function MobileOverflowMenu({
           className="gap-2"
         >
           <IconStrikethrough size={16} />
-          Strikethrough
+          {t.strikethrough}
         </DropdownMenuCheckboxItem>
         <DropdownMenuSeparator />
-        <DropdownMenuLabel inset>Lists</DropdownMenuLabel>
+        <DropdownMenuLabel inset>{t.lists}</DropdownMenuLabel>
         <DropdownMenuCheckboxItem
           checked={formats.list === "bullet"}
           onCheckedChange={() => editor.toggleBulletList()}
           className="gap-2"
         >
           <IconList size={16} />
-          Bullet list
+          {t.bulletList}
         </DropdownMenuCheckboxItem>
         <DropdownMenuCheckboxItem
           checked={formats.list === "ordered"}
@@ -422,7 +421,7 @@ function MobileOverflowMenu({
           className="gap-2"
         >
           <IconListNumbers size={16} />
-          Numbered list
+          {t.numberedList}
         </DropdownMenuCheckboxItem>
         <DropdownMenuCheckboxItem
           checked={formats.list === "task"}
@@ -430,7 +429,7 @@ function MobileOverflowMenu({
           className="gap-2"
         >
           <IconListCheck size={16} />
-          Checkbox
+          {t.checkbox}
         </DropdownMenuCheckboxItem>
         <DropdownMenuItem
           inset
@@ -439,7 +438,7 @@ function MobileOverflowMenu({
           className="gap-2"
         >
           <IconIndentIncrease size={16} />
-          Indent
+          {t.indent}
         </DropdownMenuItem>
         <DropdownMenuItem
           inset
@@ -448,18 +447,18 @@ function MobileOverflowMenu({
           className="gap-2"
         >
           <IconIndentDecrease size={16} />
-          Outdent
+          {t.outdent}
         </DropdownMenuItem>
 
         <DropdownMenuSeparator />
-        <DropdownMenuLabel inset>Insert</DropdownMenuLabel>
+        <DropdownMenuLabel inset>{t.insert}</DropdownMenuLabel>
         <DropdownMenuCheckboxItem
           checked={formats.link}
           onCheckedChange={() => editor.toggleLink()}
           className="gap-2"
         >
           <IconLink size={16} />
-          Link
+          {t.link}
         </DropdownMenuCheckboxItem>
         <DropdownMenuItem
           inset
@@ -467,7 +466,7 @@ function MobileOverflowMenu({
           className="gap-2"
         >
           <IconBlockquote size={16} />
-          Quote
+          {t.quote}
         </DropdownMenuItem>
         <DropdownMenuItem
           inset
@@ -475,7 +474,7 @@ function MobileOverflowMenu({
           className="gap-2"
         >
           <IconCode size={16} />
-          Code block
+          {t.codeBlock}
         </DropdownMenuItem>
         <DropdownMenuItem
           inset
@@ -483,7 +482,7 @@ function MobileOverflowMenu({
           className="gap-2"
         >
           <IconFold size={16} />
-          Foldout
+          {t.foldout}
         </DropdownMenuItem>
         <DropdownMenuItem
           inset
@@ -491,12 +490,12 @@ function MobileOverflowMenu({
           className="gap-2"
         >
           <IconTable size={16} />
-          Table (3×3)
+          {t.table3x3}
         </DropdownMenuItem>
         {editor.canInsertImage() && (
           <DropdownMenuItem inset onClick={onPickImage} className="gap-2">
             <IconPhoto size={16} />
-            Image
+            {t.image}
           </DropdownMenuItem>
         )}
       </DropdownMenuContent>
@@ -563,6 +562,7 @@ export function NotesToolbar({
    */
   zoomController?: ZoomController;
 }) {
+  const t = notesMessages().toolbar;
   const [formats, setFormats] = useState<NoteInlineFormats>(EMPTY_FORMATS);
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
   const isMobile = useIsMobile();
@@ -645,20 +645,20 @@ export function NotesToolbar({
     // off screen. The outer strip keeps the coarse-pointer sizing for both.
     <Toolbar
       role="toolbar"
-      aria-label="Note toolbar"
+      aria-label={t.label}
       className="overflow-hidden"
     >
       {canFormat && editor && (
         <Toolbar className="min-w-0 flex-1 border-b-0 bg-transparent p-0 pointer-coarse:py-0">
           <TooltipButton
-            label="Undo"
+            label={t.undo}
             disabled={!history.canUndo}
             onClick={() => editor.undo()}
           >
             <IconArrowBackUp size={16} />
           </TooltipButton>
           <TooltipButton
-            label="Redo"
+            label={t.redo}
             disabled={!history.canRedo}
             onClick={() => editor.redo()}
           >
@@ -673,7 +673,7 @@ export function NotesToolbar({
           />
           {!isMobile && <ToolbarSeparator />}
           <TooltipToggle
-            label="Bold"
+            label={t.bold}
             pressed={formats.bold}
             onToggle={() => editor.toggleBold()}
             shortcut={sc(SHORTCUTS.bold)}
@@ -681,7 +681,7 @@ export function NotesToolbar({
             <IconBold size={16} />
           </TooltipToggle>
           <TooltipToggle
-            label="Italic"
+            label={t.italic}
             pressed={formats.italic}
             onToggle={() => editor.toggleItalic()}
             shortcut={sc(SHORTCUTS.italic)}
@@ -690,7 +690,7 @@ export function NotesToolbar({
           </TooltipToggle>
           {!isMobile && (
             <TooltipToggle
-              label="Strikethrough"
+              label={t.strikethrough}
               pressed={formats.strikethrough}
               onToggle={() => editor.toggleStrikethrough()}
               shortcut={sc(SHORTCUTS.strikethrough)}
@@ -716,7 +716,7 @@ export function NotesToolbar({
               disable when the block cannot nest further in that direction.
               All five apply to every line the selection covers. */}
               <TooltipToggle
-                label="Bullet list"
+                label={t.bulletList}
                 pressed={formats.list === "bullet"}
                 onToggle={() => editor.toggleBulletList()}
                 shortcut={sc(SHORTCUTS.bullet)}
@@ -724,7 +724,7 @@ export function NotesToolbar({
                 <IconList size={16} />
               </TooltipToggle>
               <TooltipToggle
-                label="Numbered list"
+                label={t.numberedList}
                 pressed={formats.list === "ordered"}
                 onToggle={() => editor.toggleOrderedList()}
                 shortcut={sc(SHORTCUTS.ordered)}
@@ -732,7 +732,7 @@ export function NotesToolbar({
                 <IconListNumbers size={16} />
               </TooltipToggle>
               <TooltipToggle
-                label="Checkbox"
+                label={t.checkbox}
                 pressed={formats.list === "task"}
                 onToggle={() => editor.toggleTaskList()}
                 shortcut={sc(SHORTCUTS.task)}
@@ -740,14 +740,14 @@ export function NotesToolbar({
                 <IconListCheck size={16} />
               </TooltipToggle>
               <TooltipButton
-                label="Indent"
+                label={t.indent}
                 disabled={!formats.canIndent}
                 onClick={() => editor.indentList()}
               >
                 <IconIndentIncrease size={16} />
               </TooltipButton>
               <TooltipButton
-                label="Outdent"
+                label={t.outdent}
                 disabled={!formats.canOutdent}
                 onClick={() => editor.outdentList()}
               >
@@ -755,25 +755,25 @@ export function NotesToolbar({
               </TooltipButton>
               <ToolbarSeparator />
               <TooltipToggle
-                label="Link"
+                label={t.link}
                 pressed={formats.link}
                 onToggle={() => editor.toggleLink()}
                 shortcut={sc(SHORTCUTS.link)}
               >
                 <IconLink size={16} />
               </TooltipToggle>
-              <TooltipButton label="Quote" onClick={() => editor.toggleQuote()}>
+              <TooltipButton label={t.quote} onClick={() => editor.toggleQuote()}>
                 <IconBlockquote size={16} />
               </TooltipButton>
               <TooltipButton
-                label="Code block"
+                label={t.codeBlock}
                 onClick={() => editor.insertCodeBlock()}
               >
                 <IconCode size={16} />
               </TooltipButton>
               {/* Foldout is a plain insert, not a toggle: foldouts nest. */}
               <TooltipButton
-                label="Foldout"
+                label={t.foldout}
                 onClick={() => editor.insertFoldout()}
               >
                 <IconFold size={16} />
@@ -781,7 +781,7 @@ export function NotesToolbar({
               <TableDropdown editor={editor} />
               {editor.canInsertImage() && (
                 <TooltipButton
-                  label="Insert image"
+                  label={t.insertImage}
                   onClick={() => imageInputRef.current?.click()}
                 >
                   <IconPhoto size={16} />
@@ -812,7 +812,7 @@ export function NotesToolbar({
           // `edit`), which leaves two modes — so one toggle: pressed reads the
           // rendered note, released edits the source.
           <TooltipToggle
-            label="Preview"
+            label={t.modes.view}
             pressed={mode === "view"}
             onToggle={() => onModeChange(mode === "view" ? "edit" : "view")}
           >
@@ -821,13 +821,13 @@ export function NotesToolbar({
         ) : (
           <div
             role="group"
-            aria-label="View mode"
+            aria-label={t.viewMode}
             className="flex items-center gap-0.5"
           >
-            {modes.map(({ mode: m, label, Icon }) => (
+            {modes.map(({ mode: m, Icon }) => (
               <TooltipToggle
                 key={m}
-                label={label}
+                label={t.modes[m]}
                 pressed={mode === m}
                 // A mode is always selected, so pressing the active one is not
                 // a request to turn it off — and must not be reported either:
@@ -847,20 +847,20 @@ export function NotesToolbar({
           <Tooltip>
             <TooltipTrigger asChild>
               <DropdownMenuTrigger asChild>
-                <ToolbarButton aria-label="Editor settings">
+                <ToolbarButton aria-label={t.editorSettings}>
                   <IconAdjustmentsHorizontal size={16} />
                 </ToolbarButton>
               </DropdownMenuTrigger>
             </TooltipTrigger>
-            <TooltipContent>Editor settings</TooltipContent>
+            <TooltipContent>{t.editorSettings}</TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="end" className="w-52">
             {!readOnly && (
               <>
                 <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
-                  Keyboard
+                  {t.keyboard}
                 </DropdownMenuLabel>
-                {KEYMAPS.map(({ key, label }) => (
+                {KEYMAPS.map((key) => (
                   <DropdownMenuCheckboxItem
                     key={key}
                     checked={keymap === key}
@@ -868,7 +868,7 @@ export function NotesToolbar({
                       if (key !== keymap) onKeymapChange(key);
                     }}
                   >
-                    {label}
+                    {keymapLabel(key)}
                   </DropdownMenuCheckboxItem>
                 ))}
                 <DropdownMenuSeparator />
@@ -886,10 +886,10 @@ export function NotesToolbar({
               checked={showAuthors}
               onCheckedChange={(next) => onShowAuthorsChange(next)}
               className="gap-2"
-              title="Show who last edited each line. Names are self-reported: everyone editing this note records their display name on the text they write, and it is visible to everyone who can read the note."
+              title={t.showAuthorsHint}
             >
               <IconUserCode size={16} />
-              Show authors
+              {t.showAuthors}
             </DropdownMenuCheckboxItem>
             {/*
               The preview's presence layer. Unlike "Show authors" this is on
@@ -902,10 +902,10 @@ export function NotesToolbar({
               checked={cursorsOn}
               onCheckedChange={(next) => handleShowCursorsChange(next)}
               className="gap-2"
-              title="Show where each participant's cursor is in the rendered preview."
+              title={t.showCursorsHint}
             >
               <IconUsers size={16} />
-              Show cursors
+              {t.showCursors}
             </DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>

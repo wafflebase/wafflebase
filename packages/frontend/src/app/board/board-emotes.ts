@@ -5,6 +5,7 @@
  * closes the picker: one `E`, one reaction. Esc, `E` again, or a click
  * elsewhere closes it without sending.
  */
+import { boardMessages } from "./messages";
 
 export const BOARD_EMOTES = ["👍", "❤️", "😂", "🎉", "🤔", "👀"] as const;
 
@@ -26,7 +27,7 @@ export interface EmotePicker {
 export function createEmotePicker(deps: EmotePickerDeps): EmotePicker {
   const root = document.createElement("div");
   root.setAttribute("role", "toolbar");
-  root.setAttribute("aria-label", "Emotes");
+  root.setAttribute("aria-label", boardMessages().emotes);
   root.dataset.boardEmotePicker = "";
   root.style.cssText = [
     "position:absolute", "left:0", "top:0", "z-index:6", "display:none",
@@ -45,7 +46,7 @@ export function createEmotePicker(deps: EmotePickerDeps): EmotePicker {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = emoji;
-    b.setAttribute("aria-label", `Send ${emoji}`);
+    b.setAttribute("aria-label", boardMessages().sendEmote(emoji));
     b.title = `${emoji} (${i + 1})`;
     b.style.cssText = [
       "width:32px", "height:32px", "border:0", "border-radius:50%",

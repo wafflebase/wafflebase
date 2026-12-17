@@ -41,6 +41,7 @@ import {
   workspaceDocumentsPath,
   workspaceHomePath,
 } from "@/app/workspaces/workspace-paths";
+import { docsMessages } from "./messages";
 
 // Lazy for the same reason as the other four editors: `revision-preview.tsx`
 // statically imports every engine it might have to mount (sheets, slides,
@@ -159,7 +160,7 @@ function DocsLayout({ documentId }: { documentId: string }) {
   useEffect(() => {
     setPageTitle(
       documentData?.title
-        ? `${documentData.title} — Wafflebase`
+        ? docsMessages().pageTitle(documentData.title)
         : "Wafflebase",
     );
   }, [documentData?.title]);
@@ -180,7 +181,7 @@ function DocsLayout({ documentId }: { documentId: string }) {
 
   useEffect(() => {
     if (isDocumentError) {
-      toast.error("Document not found");
+      toast.error(docsMessages().notFound);
       navigate(
         fallbackSlug ? workspaceDocumentsPath(fallbackSlug) : "/documents",
         { replace: true },
@@ -218,7 +219,7 @@ function DocsLayout({ documentId }: { documentId: string }) {
             committing the title input is a `PATCH /documents/:id` on the LIVE
             document, and nothing covers or removes this half of the header. */}
         <SiteHeader
-          title={documentData?.title ?? "Loading…"}
+          title={documentData?.title ?? docsMessages().loading}
           backTo={documentsPath}
           editable={!previewing}
           syncStatus

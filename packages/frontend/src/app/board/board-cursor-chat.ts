@@ -9,6 +9,7 @@
  * so a forgotten bubble never sticks to a cursor.
  */
 
+import { boardMessages } from "./messages";
 import { BUBBLE_RADIUS, OVERLAY_SHADOW } from "./board-overlay-style";
 
 export const CHAT_FADE_MS = 4000;
@@ -55,8 +56,8 @@ export function createCursorChat(deps: CursorChatDeps): CursorChat {
   const input = document.createElement("input");
   input.type = "text";
   input.maxLength = CHAT_MAX_LENGTH;
-  input.placeholder = "Say something";
-  input.setAttribute("aria-label", "Cursor chat");
+  input.placeholder = boardMessages().cursorChat.placeholder;
+  input.setAttribute("aria-label", boardMessages().cursorChat.label);
   // 16px on a coarse pointer: iOS zooms the page into any focused input
   // set smaller. Inline styles cannot carry the media query, so ask once.
   const coarse =

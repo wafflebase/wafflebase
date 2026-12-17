@@ -9,6 +9,7 @@ import {
 import { DRAWING_HINTS, type ToggleTool } from "./board-drawing-extras";
 import { useToggleOn } from "./use-toggle-on";
 import type { InkTool } from "./board-ink";
+import { boardToolsMessages } from "./tools.messages";
 
 /** The lasso-select toggle, beside Select: an empty-canvas drag draws a loop. */
 export function BoardLassoToggle({
@@ -19,6 +20,7 @@ export function BoardLassoToggle({
   disabled?: boolean;
 }) {
   const on = useToggleOn(tool);
+  const t = boardToolsMessages();
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -26,13 +28,13 @@ export function BoardLassoToggle({
           size="sm"
           pressed={on}
           onPressedChange={(pressed) => tool?.set(pressed)}
-          aria-label="Lasso select"
+          aria-label={t.lasso}
           disabled={disabled || !tool}
         >
           <IconLasso size={16} />
         </Toggle>
       </TooltipTrigger>
-      <TooltipContent>Lasso select (or {DRAWING_HINTS.lasso})</TooltipContent>
+      <TooltipContent>{t.lassoTooltip(DRAWING_HINTS.lasso)}</TooltipContent>
     </Tooltip>
   );
 }
@@ -50,6 +52,7 @@ export function BoardLaserToggle({
   disabled?: boolean;
 }) {
   const on = useToggleOn(tool);
+  const t = boardToolsMessages();
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -57,13 +60,13 @@ export function BoardLaserToggle({
           size="sm"
           pressed={on}
           onPressedChange={(pressed) => tool?.set(pressed)}
-          aria-label="Laser pointer"
+          aria-label={t.laser}
           disabled={disabled || !tool}
         >
           <IconPointerBolt size={16} />
         </Toggle>
       </TooltipTrigger>
-      <TooltipContent>Laser pointer ({DRAWING_HINTS.laser})</TooltipContent>
+      <TooltipContent>{t.withHint(t.laser, DRAWING_HINTS.laser)}</TooltipContent>
     </Tooltip>
   );
 }
@@ -79,6 +82,7 @@ export function BoardInkExtras({
   ink: InkTool | null;
   smartShapes: boolean;
 }) {
+  const t = boardToolsMessages();
   return (
     <div className="flex flex-col gap-1 border-t pt-2">
       <Button
@@ -88,12 +92,12 @@ export function BoardInkExtras({
         aria-checked={smartShapes}
         className="h-8 justify-start gap-2 px-2"
         disabled={!ink}
-        title="Turn a drawn box, circle, line or arrow into a clean shape"
+        title={t.smartShapesHint}
         onClick={() => ink?.setSmartShapes(!smartShapes)}
       >
         <IconWand size={14} />
-        Smart shapes
-        <span className="text-muted-foreground ml-auto text-xs">{smartShapes ? "On" : "Off"}</span>
+        {t.smartShapes}
+        <span className="text-muted-foreground ml-auto text-xs">{smartShapes ? t.on : t.off}</span>
       </Button>
     </div>
   );

@@ -35,18 +35,15 @@ import { type BoardGridKind } from "./board-grid";
 import { isSectionElement } from "@wafflebase/board";
 import { type BoardSections } from "./board-sections";
 import { SectionControls, SectionsListMenu } from "./board-section-toolbar";
-import { BOARD_LINE_NONE_LABEL } from "./board-vocabulary";
+import { boardLineNoneLabel } from "./board-vocabulary";
 import { TIDY_UP_SHORTCUT, tidyUpSelection } from "./board-tidy";
+import { boardToolsMessages } from "./tools.messages";
 
 // Re-exported so a host that lazy-loads the toolbar (the hunt harness) gets
 // the dock from the same chunk.
 export { BoardToolDock } from "./board-tool-dock";
 
-const GRID_OPTIONS: readonly { value: BoardGridKind; label: string }[] = [
-  { value: "none", label: "None" },
-  { value: "dot", label: "Dot grid" },
-  { value: "line", label: "Line grid" },
-];
+const GRID_OPTIONS: readonly BoardGridKind[] = ["none", "dot", "line"];
 
 export interface BoardToolbarProps {
   editor: SlidesEditor | null;
@@ -238,9 +235,9 @@ export function BoardToolbar({
     />
   );
 
-  const gridLabel =
-    (GRID_OPTIONS.find((option) => option.value === gridKind)?.label ?? "None") +
-    (gridSnap ? ", snap on" : "");
+  const t = boardToolsMessages().grid;
+  const kindLabel = t[gridKind] ?? t.none;
+  const gridLabel = gridSnap ? t.withSnap(kindLabel) : kindLabel;
 
   return (
     <Toolbar ref={toolbarRef} data-canvas-toolbar="">
@@ -272,7 +269,7 @@ export function BoardToolbar({
                   // Miro), so the current one has to be spoken somewhere —
                   // otherwise a screen-reader user cannot tell whether the
                   // grid is on without opening the menu.
-                  aria-label={`Grid: ${gridLabel}`}
+                  aria-label={t.label(gridLabel)}
                 >
                   {/* Dimmed only when the grid does NOTHING. `None` + snap
                       on is a supported combination, and a dimmed icon there
@@ -288,7 +285,7 @@ export function BoardToolbar({
                 </Button>
               </DropdownMenuTrigger>
             </TooltipTrigger>
-            <TooltipContent>Grid: {gridLabel}</TooltipContent>
+            <TooltipContent>{t.label(gridLabel)}</TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="start" collisionPadding={8}>
             <DropdownMenuRadioGroup
@@ -296,8 +293,8 @@ export function BoardToolbar({
               onValueChange={(value) => onGridKindChange?.(value as BoardGridKind)}
             >
               {GRID_OPTIONS.map((option) => (
-                <DropdownMenuRadioItem key={option.value} value={option.value}>
-                  {option.label}
+                <DropdownMenuRadioItem key={option} value={option}>
+                  {t[option]}
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
@@ -309,7 +306,7 @@ export function BoardToolbar({
               checked={gridSnap}
               onCheckedChange={(checked) => onGridSnapChange(checked === true)}
             >
-              Snap to grid
+              {t.snap}
             </DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -356,7 +353,7 @@ export function BoardToolbar({
               store={store}
               theme={theme}
               ids={state.ids}
-              lineNoneLabel={BOARD_LINE_NONE_LABEL}
+              lineNoneLabel={boardLineNoneLabel()}
             />
           )}
           {state.selectionType === "image" && (

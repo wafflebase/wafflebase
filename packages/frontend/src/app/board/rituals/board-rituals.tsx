@@ -49,6 +49,7 @@ import {
 import { yorkiePlain } from "./yorkie-plain";
 import { hiddenSectionContentIds } from "./hidden-content";
 import { BoardVotingPanel } from "./board-voting-panel";
+import { boardRitualsMessages } from "./messages";
 
 /** The canvas-menu entries the rituals add, read by `BoardView`'s editor hooks. */
 export interface RitualMenus {
@@ -234,13 +235,18 @@ export function BoardRituals({
 
     menuRef.current = {
       canvasItems: (at) =>
-        canAct ? [{ label: "---", run: () => undefined }, { label: "Comment", run: () => startComment(pointAnchor(at)) }] : [],
+        canAct
+          ? [
+              { label: "---", run: () => undefined },
+              { label: boardRitualsMessages().comment, run: () => startComment(pointAnchor(at)) },
+            ]
+          : [],
       elementItems: (at) => {
         if (!canAct) return [];
         const id = editor.getSelection().find((s) => framesRef.current.has(s)) ?? null;
         return [
           { label: "---", run: () => undefined },
-          { label: "Comment", run: () => startComment(anchorAt(at, id)) },
+          { label: boardRitualsMessages().comment, run: () => startComment(anchorAt(at, id)) },
         ];
       },
     };
@@ -305,9 +311,9 @@ export function BoardRituals({
         if (ballot) {
           writeBallot(store, v.id, user.key, ballot);
         } else if (v.onlyStickies && !isStickyElement(el)) {
-          toast.info("Only sticky notes take votes in this session.");
+          toast.info(boardRitualsMessages().voting.onlyStickies);
         } else if (votesLeft(v, user.key) === 0) {
-          toast.info("You've used all your votes. Click one of your dots to take it back.");
+          toast.info(boardRitualsMessages().voting.noneLeft);
         }
         return;
       }
@@ -426,7 +432,7 @@ export function BoardRituals({
           onPointerDown={(e) => e.stopPropagation()}
         >
           <CommentComposer
-            submitLabel="Comment"
+            submitLabel={boardRitualsMessages().comment}
             autoFocus
             members={collab.members}
             onCancel={() => collab.setPending(null)}
@@ -459,13 +465,14 @@ export function BoardRituals({
 
 function elementLabelFor(store: YorkieBoardStore, id: string): string {
   const el = store.read().slides[0]?.elements.find((e) => e.id === id);
-  if (!el) return "Deleted object";
+  if (!el) return boardRitualsMessages().element.deleted;
   return elementTextOrKind(el);
 }
 
 function elementTextOrKind(el: Element): string {
   const text = elementPlainText(el);
   if (text) return text.length > 60 ? `${text.slice(0, 57)}…` : text;
-  if (isStickyElement(el)) return "Empty sticky";
-  return el.type === "shape" ? "Shape" : el.type === "image" ? "Image" : "Object";
+  const t = boardRitualsMessages().element;
+  if (isStickyElement(el)) return t.emptySticky;
+  return el.type === "shape" ? t.shape : el.type === "image" ? t.image : t.object;
 }

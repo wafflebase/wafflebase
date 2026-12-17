@@ -7,7 +7,7 @@ import { SHAPE_PICKER_CATEGORIES } from "../slides/shape-picker-helpers";
 import { BoardToolDock } from "./board-tool-dock";
 import { createHandTool } from "./board-hand";
 import { createDrawingTools } from "./board-drawing-extras";
-import { BOARD_SHAPES } from "./board-shapes";
+import { boardShapes } from "./board-shapes";
 import { BOARD_OVERLAY_ATTR } from "./fit-insets";
 
 /** An idle editor whose insert mode can be driven from the test. */
@@ -189,7 +189,7 @@ describe("BoardToolDock pickers", () => {
     const editor = fakeEditor();
     renderDock(editor);
     await userEvent.click(screen.getByRole("button", { name: "Shape" }));
-    for (const { label } of BOARD_SHAPES) {
+    for (const { label } of boardShapes()) {
       expect(screen.getByRole("button", { name: label })).toBeTruthy();
     }
     // A full-catalogue-only shape is not offered until "More shapes…".
@@ -197,7 +197,7 @@ describe("BoardToolDock pickers", () => {
     await userEvent.click(screen.getByRole("button", { name: "More shapes…" }));
     expect(screen.getByRole("button", { name: "Heptagon" })).toBeTruthy();
     const total = SHAPE_PICKER_CATEGORIES.reduce((n, c) => n + c.kinds.length, 0);
-    expect(total).toBeGreaterThan(BOARD_SHAPES.length);
+    expect(total).toBeGreaterThan(boardShapes().length);
 
     await userEvent.click(screen.getByRole("button", { name: "Heptagon" }));
     expect(editor.setInsertMode).toHaveBeenCalledWith("heptagon");
