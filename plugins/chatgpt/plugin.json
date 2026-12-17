@@ -85,7 +85,7 @@
             }
           ]
         },
-        "demo_recording_url": "",
+        "demo_recording_url": "https://github.com/wafflebase/wafflebase/releases/download/v0.6.27/wafflebase-chatgpt-demo.gif",
         "commerce": false,
         "commerce_description": ""
       },
