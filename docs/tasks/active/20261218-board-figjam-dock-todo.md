@@ -24,7 +24,7 @@ Target:
 | Shape | 12 board shapes, More shapes… │ Line, Arrow, Connector, Curved | Shape▾, Line▾ |
 | Text, Section | — | |
 | Stamp | stamp kinds | Stamp▾ |
-| + | Insert image, Comment (and Section/Stamp when compact) | Image, Comment |
+| + | Insert image, Comment (and Lasso/Hand/Text/Section/Stamp when compact) | Image, Comment |
 
 The top bar is unchanged.
 
@@ -45,7 +45,10 @@ The top bar is unchanged.
 
 ## Review
 
-- Dock: 13 tools + 4 chevrons → 7 buttons + `+` (6 + `+` when compact).
+- Dock: 13 tools + 4 chevrons → 7 buttons + `+`; compact (phone) is
+  `[Select][Draw][Sticky][Shape][+]` with no separators, because at 44px
+  touch targets only ~285px is left of the minimap toggle (main overflowed
+  there too: Marker and More were cut off).
 - Trays are derived from the armed insert mode / ritual mode, so keys (M,
   R, L, Shift+E…) raise the right tray too; only the sticky tray is
   click-opened (a sticky drops at once) and closes on an outside press,

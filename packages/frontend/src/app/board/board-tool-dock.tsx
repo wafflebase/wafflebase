@@ -200,9 +200,10 @@ function onStripKeyDown(e: KeyboardEvent<HTMLDivElement>) {
  * - Stamp: tray of stamp kinds.
  * - `+`: Insert image and Comment.
  *
- * When it does not fit (a phone, a narrowed canvas) Section and Stamp
- * join `+` too, so a phone shows
- * `[Select▾][Draw][Sticky][Shape][Text][+]`.
+ * When it does not fit (a phone, a narrowed canvas) it keeps only the
+ * create tools a finger reaches for, at 44px each in the ~285px left of
+ * the minimap toggle: `[Select][Draw][Sticky][Shape][+]`, no separators.
+ * Lasso, Hand, Text, Section and Stamp join `+`.
  *
  * Marked `data-board-overlay` so a fit keeps content out from under it,
  * and `data-canvas-toolbar` so a click hands the keyboard back to the
@@ -331,26 +332,32 @@ export function BoardToolDock({
 
   // FigJam's Move tool: the button is whichever pointer tool is on, and
   // the chevron switches between them.
-  const select = (
+  const selectButton = (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Toggle
+          size="sm"
+          // onClick rather than onPressedChange so a second click while
+          // already live is a no-op instead of toggling off.
+          pressed={pointerLive}
+          onClick={() => armPointer(pointer)}
+          aria-label={pointerName[pointer]}
+          disabled={off}
+        >
+          <PointerIcon size={16} />
+        </Toggle>
+      </TooltipTrigger>
+      <TooltipContent>
+        {t.withHint(pointerName[pointer], pointerHint[pointer])}
+      </TooltipContent>
+    </Tooltip>
+  );
+
+  const select = layout.compact ? (
+    selectButton
+  ) : (
     <SplitTool>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Toggle
-            size="sm"
-            // onClick rather than onPressedChange so a second click while
-            // already live is a no-op instead of toggling off.
-            pressed={pointerLive}
-            onClick={() => armPointer(pointer)}
-            aria-label={pointerName[pointer]}
-            disabled={off}
-          >
-            <PointerIcon size={16} />
-          </Toggle>
-        </TooltipTrigger>
-        <TooltipContent>
-          {t.withHint(pointerName[pointer], pointerHint[pointer])}
-        </TooltipContent>
-      </Tooltip>
+      {selectButton}
       <DropdownMenu>
         <SplitToolChevron label={t.selectTools} disabled={off} />
         <DropdownMenuContent align="start" side="top" data-canvas-toolbar="">
@@ -378,6 +385,28 @@ export function BoardToolDock({
       </DropdownMenu>
     </SplitTool>
   );
+
+  // Folded under `+` when the dock is compact; the dock's Select button
+  // still shows whichever pointer tool is on.
+  const pointerToggle = (p: "lasso" | "hand") => {
+    const Icon = p === "hand" ? IconHandStop : IconLasso;
+    return (
+      <Tooltip key={p}>
+        <TooltipTrigger asChild>
+          <Toggle
+            size="sm"
+            pressed={pointer === p}
+            onPressedChange={(on) => armPointer(on ? p : "select")}
+            aria-label={pointerName[p]}
+            disabled={off || (p === "hand" ? !hand : !drawingTools)}
+          >
+            <Icon size={16} />
+          </Toggle>
+        </TooltipTrigger>
+        <TooltipContent>{t.withHint(pointerName[p], pointerHint[p])}</TooltipContent>
+      </Tooltip>
+    );
+  };
 
   const draw = <BoardDrawTool editor={editor} ink={ink} insertMode={insertMode} disabled={disabled} />;
 
@@ -464,7 +493,7 @@ export function BoardToolDock({
   // it on screen.
   const moreLive =
     ritualMode === "comment" ||
-    (layout.compact && (sectionArmed || ritualMode === "stamp"));
+    (layout.compact && (insertMode === "text" || sectionArmed || ritualMode === "stamp"));
 
   const more = (
     <Popover open={moreOpen} onOpenChange={setMoreOpen}>
@@ -502,6 +531,10 @@ export function BoardToolDock({
       >
         {layout.compact && (
           <>
+            {pointerToggle("lasso")}
+            {pointerToggle("hand")}
+            <ToolbarSeparator className="mx-1" />
+            {text}
             {section}
             {stampTool}
             <ToolbarSeparator className="mx-1" />
@@ -571,14 +604,18 @@ export function BoardToolDock({
         className="max-w-full rounded-lg border bg-background px-1 shadow-md"
       >
         {select}
-        <ToolbarSeparator className="mx-1" />
+        {!layout.compact && <ToolbarSeparator className="mx-1" />}
         {draw}
         {sticky}
         {shape}
-        {text}
-        {!layout.compact && section}
-        {!layout.compact && stampTool}
-        <ToolbarSeparator className="mx-1" />
+        {!layout.compact && (
+          <>
+            {text}
+            {section}
+            {stampTool}
+            <ToolbarSeparator className="mx-1" />
+          </>
+        )}
         {more}
         <input
           ref={fileInputRef}

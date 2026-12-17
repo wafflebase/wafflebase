@@ -336,19 +336,31 @@ describe("BoardToolDock stamp and more", () => {
 });
 
 describe("BoardToolDock on a narrow board", () => {
-  it("folds Section and Stamp under +", async () => {
+  it("keeps four create tools on the dock and folds the rest under +", async () => {
     const stampTool = <button type="button" aria-label="Stamp" />;
-    renderDock(fakeEditor(), { hostWidth: 375, stampTool });
-    for (const name of ["Select", "Draw", "Sticky note", "Shape", "Text box", "More tools"]) {
-      expect(button(name)).toBeTruthy();
-    }
-    for (const name of ["Section", "Stamp"]) {
-      expect(screen.queryByRole("button", { name })).toBeNull();
-    }
+    const { hand } = renderDock(fakeEditor(), { hostWidth: 375, stampTool });
+    const dock = screen.getByRole("toolbar", { name: "Board tools" });
+    const names = Array.from(dock.querySelectorAll("button")).map((b) =>
+      b.getAttribute("aria-label"),
+    );
+    // 44px each on a finger, in the ~285px left of the minimap toggle.
+    expect(names).toEqual(["Select", "Draw", "Sticky note", "Shape", "More tools"]);
+    expect(dock.querySelectorAll('[data-slot="separator"]')).toHaveLength(0);
     await userEvent.click(button("More tools"));
-    for (const name of ["Section", "Stamp", "Insert image"]) {
+    for (const name of ["Lasso select", "Hand", "Text box", "Section", "Stamp", "Insert image"]) {
       expect(button(name)).toBeTruthy();
     }
+    await userEvent.click(button("Hand"));
+    expect(hand.get()).toBe(true);
+    // The dock's Select button becomes the live pointer tool.
+    expect(pressed("Hand")).toBe("true");
+  });
+
+  it("marks + live while the folded Text tool is armed", () => {
+    const editor = fakeEditor();
+    renderDock(editor, { hostWidth: 375 });
+    act(() => editor.setInsertMode("text"));
+    expect(button("More tools").className).toContain("bg-selected");
   });
 
   it("marks + live while the folded stamp is armed", () => {

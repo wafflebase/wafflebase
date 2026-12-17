@@ -27,3 +27,7 @@
   `20261218-board-figjam-dock-rebuttals.json`. design-fit and blast-radius
   did not run (HTTP 429 usage limit).
 - Round 3: clean — all six lenses passed, rebuttal adjudicated. Loop stopped.
+- Phone-width checks must emulate a coarse pointer: the shared Toolbar
+  floors buttons at 44px there, so a dock that fits at 32px (jsdom, a
+  desktop window narrowed) overflows on a real phone. The Before→After
+  capture at 393px is what caught it.
