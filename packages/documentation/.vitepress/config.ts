@@ -11,6 +11,15 @@ const mode =
 const env = loadEnv(mode, path.resolve(docsRoot, ".."), "VITE_");
 const gaId = env.VITE_GA_ID;
 
+// Public origin of the docs site. Link-preview crawlers (Facebook, Slack, X)
+// need absolute URLs for og:url and og:image.
+const siteOrigin = "https://wafflebase.io";
+const siteTitle = "Wafflebase Docs";
+const siteDescription =
+  "How to use and self-host Wafflebase: spreadsheets, documents, presentations, notes, and boards";
+// Served from the frontend's public dir at the site root, not under /docs/.
+const ogImage = `${siteOrigin}/og-image.png`;
+
 const head: HeadConfig[] = [
   // `head` hrefs are not rewritten with `base`, unlike `themeConfig.logo`.
   ["link", { rel: "icon", type: "image/svg+xml", href: "/docs/logo.svg" }],
@@ -26,6 +35,15 @@ const head: HeadConfig[] = [
       href: "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap",
     },
   ],
+  // Site-wide link-preview tags. Per-page title, description, and URL come
+  // from `transformHead` below.
+  ["meta", { property: "og:type", content: "website" }],
+  ["meta", { property: "og:site_name", content: siteTitle }],
+  ["meta", { property: "og:image", content: ogImage }],
+  ["meta", { property: "og:image:width", content: "1200" }],
+  ["meta", { property: "og:image:height", content: "630" }],
+  ["meta", { name: "twitter:card", content: "summary_large_image" }],
+  ["meta", { name: "twitter:image", content: ogImage }],
 ];
 
 if (gaId) {
@@ -49,9 +67,8 @@ if (gaId) {
 }
 
 export default defineConfig({
-  title: "Wafflebase Docs",
-  description:
-    "How to use and self-host Wafflebase: spreadsheets, documents, presentations, notes, and boards",
+  title: siteTitle,
+  description: siteDescription,
   base: "/docs/",
 
   // This package's README and STYLE.md are notes for contributors, not site
@@ -60,6 +77,37 @@ export default defineConfig({
   srcExclude: ["README.md", "STYLE.md"],
 
   head,
+
+  // Per-page link-preview tags. VitePress escapes attribute values when it
+  // renders `head`, so titles and descriptions are passed through raw.
+  transformHead({ page, pageData, siteConfig }) {
+    const title = pageData.frontmatter.title || pageData.title || siteTitle;
+    const description =
+      pageData.frontmatter.description ||
+      pageData.description ||
+      siteDescription;
+    const tags: HeadConfig[] = [
+      ["meta", { property: "og:title", content: title }],
+      ["meta", { property: "og:description", content: description }],
+      ["meta", { name: "twitter:title", content: title }],
+      ["meta", { name: "twitter:description", content: description }],
+    ];
+    if (page !== "404.md") {
+      // Mirror VitePress's own link form: `a/index.md` -> `a/`, and
+      // `a/b.md` -> `a/b.html` (or `a/b` once cleanUrls is on).
+      const pagePath = page
+        .replace(/(^|\/)index\.md$/, "$1")
+        .replace(/\.md$/, siteConfig.cleanUrls ? "" : ".html");
+      tags.push([
+        "meta",
+        {
+          property: "og:url",
+          content: `${siteOrigin}${siteConfig.site.base}${pagePath}`,
+        },
+      ]);
+    }
+    return tags;
+  },
 
   vite: {
     server: {

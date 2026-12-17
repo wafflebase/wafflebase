@@ -686,6 +686,21 @@ listings survive and come back on restore; the blob is kept until the
 permanent delete. There is **no automatic purge** yet. Design:
 [`docs/design/document-trash.md`](../../docs/design/document-trash.md).
 
+### Share link previews (`/s/:token`)
+
+The URL the Share dialog copies, so pasting it into Slack, Facebook, X or
+KakaoTalk unfurls into a card. No auth; global throttle bucket.
+
+| Method | Route | Description |
+|--------|-------|-------------|
+| `GET` | `/s/:token` | A browser `User-Agent` gets `302` to `FRONTEND_URL/shared/:token` with no lookup. A preview crawler, or any UA not starting with `Mozilla/`, gets a `200` HTML page with Open Graph / Twitter tags: the document title, type and `/s/:token/image` for a live link; a generic Wafflebase card of the same shape for an unknown, revoked, expired or trashed one. `Cache-Control: no-store`, `Vary: User-Agent` |
+| `GET` | `/s/:token/image` | The document's `lg` thumbnail while the link is live (`Cache-Control: private, max-age=300`); otherwise `302` to `FRONTEND_URL/og-image.png` |
+
+`og:url` and `og:image` use `PUBLIC_API_URL` / `WAFFLEBASE_API_ORIGIN` /
+`GITHUB_CALLBACK_URL` when one is set, else the request's own origin. No new
+env var. Design:
+[`docs/design/share-link-previews.md`](../../docs/design/share-link-previews.md).
+
 ### Folders (`/workspaces/:workspaceId/folders`)
 
 All folder endpoints require JWT authentication. Folders are workspace-scoped and

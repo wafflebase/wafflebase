@@ -3,16 +3,43 @@ import { assertOk, HttpError } from "./http-error";
 import { seg } from "./url";
 
 /**
- * The URL a share token resolves to. One definition, so the Copy button and
- * the QR code cannot hand out different links.
+ * The URL a share token resolves to. One definition, so the Copy button, the
+ * native share sheet and the QR code cannot hand out different links.
+ *
+ * It is the backend's `/s/:token` (docs/design/share-link-previews.md): a
+ * static frontend host cannot vary its HTML per token, so link-preview
+ * crawlers would see no title or thumbnail on `/shared/:token`. The backend
+ * serves them a card and redirects people on to `/shared/:token`, which keeps
+ * working for every link already handed out.
+ *
+ * A relative backend URL (`/api`, a same-origin proxy) resolves against this
+ * page. An empty one means the API is served at the root of this origin
+ * behind a proxy that forwards only its own prefixes, so whether `/s/` reaches
+ * the backend is unknowable from here: keep the SPA link. So does a router
+ * basename: the backend redirects to `FRONTEND_URL/shared/:token`, and
+ * `FRONTEND_URL` is an origin, so a sub-path deployment would land on a 404.
  */
 export function shareLinkUrl(
   token: string,
   basename: string = import.meta.env.VITE_FRONTEND_BASENAME ?? "",
+  backendUrl: string = import.meta.env.VITE_BACKEND_API_URL ?? "",
 ): string {
+  const encoded = encodeURIComponent(token);
+  const prefix = basename.replace(/\/$/, "");
+  const backend = backendUrl.trim();
+  if (backend && !prefix) {
+    const url = new URL(backend, window.location.origin);
+    // A backend at the root of this very origin shares its paths with the
+    // SPA, whose `/s/:id` is the sheet editor: `/s/<token>` would open a sheet.
+    const atSpaRoot =
+      url.origin === window.location.origin && url.pathname.replace(/\/+$/, "") === "";
+    if (!atSpaRoot) {
+      return `${url.href.replace(/\/+$/, "")}/s/${encoded}`;
+    }
+  }
   // The router is mounted under the basename (`App.tsx`), so a link without
   // it 404s on a sub-path deployment — and a printed QR cannot be re-copied.
-  return `${window.location.origin}${basename.replace(/\/$/, "")}/shared/${token}`;
+  return `${window.location.origin}${prefix}/shared/${encoded}`;
 }
 
 export type ShareLink = {

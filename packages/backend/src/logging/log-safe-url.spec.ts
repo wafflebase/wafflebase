@@ -113,6 +113,19 @@ describe('logSafeUrl', () => {
     );
   });
 
+  // The share-link preview route (docs/design/share-link-previews.md) is the
+  // URL the Share dialog copies, so its path segment is the same credential.
+  it('redacts a share token on the preview routes', () => {
+    expect(logSafeUrl('/s/s3cret-token')).toBe('/s/<redacted>');
+    expect(logSafeUrl('/S/s3cret-token/')).toBe('/S/<redacted>');
+    expect(logSafeUrl('/s/s3cret-token/image?v=123')).toBe(
+      '/s/<redacted>/image?v=123',
+    );
+    // Other shapes under `/s` are not this route.
+    expect(logSafeUrl('/s')).toBe('/s');
+    expect(logSafeUrl('/s/a/other')).toBe('/s/a/other');
+  });
+
   // Only that shape. `DELETE /workspaces/:id/invites/:inviteId` carries a row
   // id, not a credential, and over-matching would blind the log to which
   // invite was revoked.

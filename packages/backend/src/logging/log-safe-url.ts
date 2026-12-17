@@ -61,8 +61,8 @@ const REDACTED = '<redacted>';
  * parameter, and which segment it is (0-based).
  *
  * `SENSITIVE_PARAMS` only ever reaches the query string, so it misses the
- * routes that put the same kind of credential in the path. There are exactly
- * two, and both hand out access to whoever holds the segment:
+ * routes that put the same kind of credential in the path. Each of them hands
+ * out access to whoever holds the segment:
  *
  * - `GET /share-links/:token/resolve` is how an anonymous visitor turns a
  *   share token into a document, and that token *is* the whole of their
@@ -74,8 +74,10 @@ const REDACTED = '<redacted>';
  *   mutation it is logged at `info` on *success* (see `customLogLevel` in
  *   `app.module.ts`), so an ordinary accept — not just a failure — would
  *   write a still-live invite into the log for anyone who reads it.
+ * - `GET /s/:token` and `GET /s/:token/image` are the share-link preview
+ *   routes: the same share token, as the URL people paste into chat.
  *
- * Only these two shapes: `DELETE /workspaces/:id/invites/:inviteId` and
+ * Only these shapes: `DELETE /workspaces/:id/invites/:inviteId` and
  * `DELETE /share-links/:id` carry a row id rather than a credential, and
  * blanking those would blind the log to which invite or link was revoked.
  *
@@ -91,6 +93,10 @@ const SECRET_PATH_SEGMENTS: ReadonlyArray<{
 }> = [
   { shape: ['share-links', '*', 'resolve'], index: 1 },
   { shape: ['invites', '*', 'accept'], index: 1 },
+  // Share link previews (docs/design/share-link-previews.md): the token the
+  // Share dialog hands out, and its card image.
+  { shape: ['s', '*'], index: 1 },
+  { shape: ['s', '*', 'image'], index: 1 },
 ];
 
 /** The path with any credential segment replaced; unchanged if there is none. */

@@ -15,6 +15,7 @@ import react from "@vitejs/plugin-react";
 import { loadEnv, type Plugin, type Connect } from "vite";
 import { defineConfig } from "vitest/config";
 import { serviceWorker } from "./service-worker/plugin";
+import { socialCard } from "./social-card/plugin";
 
 /** The pinned `emojibase-data` version; see `emojibaseAssets`. */
 const emojibaseVersion = (
@@ -418,6 +419,7 @@ function manualChunks(id: string): string | undefined {
 export default defineConfig({
   plugins: [
     gaSnippet(),
+    socialCard(),
     antlr4tsAssertShim(),
     pdfjsAssets(),
     emojibaseAssets(),

@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as Sentry from '@sentry/nestjs';
+import type { Event } from '@sentry/nestjs';
+// Dependency-free on purpose: anything this file imports loads before the SDK
+// patches `http`/`express`, so it must not pull either in.
+import { logSafeUrl } from './logging/log-safe-url';
 
 /**
  * Sentry initialization, isolated in its own module so `main.ts` can import it
@@ -73,6 +77,110 @@ function nonEmpty(value: string | undefined): string | undefined {
   return value ? value : undefined;
 }
 
+/**
+ * A URL, or a `METHOD /path` span or transaction name, with its credentials
+ * redacted by the same rules as the access log (`logSafeUrl`), so a share or
+ * invite token in the path and a `?token=` in the query come out the same in
+ * both places. Sentry hands over absolute URLs, which `logSafeUrl` would read
+ * as a path whose first segment is `https:`, so the origin is set aside first.
+ * Anything else passes through untouched.
+ */
+function sentrySafeUrl(value: string): string {
+  const absolute = /^([a-z][a-z\d+.-]*:\/\/[^/?#]*)(.*)$/i.exec(value);
+  if (absolute) return absolute[1] + String(logSafeUrl(absolute[2] || '/'));
+  const named = /^([A-Z]+ )(\/.*)$/.exec(value);
+  if (named) return named[1] + keepRouteTemplate(named[2]);
+  if (value.startsWith('/')) return String(logSafeUrl(value));
+  return value;
+}
+
+/**
+ * A matched route's transaction is named by its template (`GET /s/:token`),
+ * which has the credential's shape but holds none. Keep it when every segment
+ * the redaction would blank is a `:param`, so traces still group by route.
+ */
+function keepRouteTemplate(path: string): string {
+  const redacted = String(logSafeUrl(path));
+  const before = path.split('/');
+  const after = redacted.split('/');
+  if (before.length !== after.length) return redacted;
+  const onlyTemplates = before.every(
+    (segment, i) => segment === after[i] || /^:\w+$/.test(segment),
+  );
+  return onlyTemplates ? path : redacted;
+}
+
+/** A bare query string (with or without its `?`), redacted the same way. */
+function sentrySafeQuery(query: string): string {
+  return String(logSafeUrl(`/?${query.replace(/^\?/, '')}`)).slice(2);
+}
+
+/** Span attributes the HTTP instrumentation fills with a raw URL or path. */
+const URL_ATTRIBUTES = [
+  'url',
+  'http.url',
+  'http.target',
+  'url.full',
+  'url.path',
+  'url.query',
+];
+
+function scrubAttributes(data: Record<string, unknown> | undefined): void {
+  if (!data) return;
+  for (const key of URL_ATTRIBUTES) {
+    const value = data[key];
+    if (typeof value !== 'string') continue;
+    data[key] =
+      key === 'url.query' ? sentrySafeQuery(value) : sentrySafeUrl(value);
+  }
+}
+
+/**
+ * Strip capability tokens from everything in an event that carries a request
+ * URL, before it leaves the process.
+ *
+ * `sendDefaultPii: false` does not touch URLs, and several routes put the
+ * whole of someone's access in one: `GET /s/:token` and `/s/:token/image`
+ * (the share link people paste into chat), `GET /share-links/:token/resolve`,
+ * `POST /invites/:token/accept`, `?token=` on file downloads. A 5xx on any of
+ * them would otherwise park a live credential in Sentry for everyone with
+ * project access. Errors and transactions both carry the URL — the request
+ * context, the transaction name when no route matched, span descriptions and
+ * attributes, HTTP breadcrumbs — and transactions are sampled
+ * (`tracesSampleRate`), so both hooks run this.
+ *
+ * Exported for its own tests, for the same reason `logSafeUrl` is.
+ */
+export function scrubEvent<T extends Event>(event: T): T {
+  const request = event.request;
+  if (request) {
+    if (typeof request.url === 'string') {
+      request.url = sentrySafeUrl(request.url);
+    }
+    if (typeof request.query_string === 'string') {
+      request.query_string = sentrySafeQuery(request.query_string);
+    } else if (request.query_string !== undefined) {
+      // The object and pair-list shapes come from integrations this backend
+      // does not use; drop them rather than keep a second redaction path.
+      delete request.query_string;
+    }
+  }
+  if (typeof event.transaction === 'string') {
+    event.transaction = sentrySafeUrl(event.transaction);
+  }
+  scrubAttributes(event.contexts?.trace?.data);
+  for (const span of event.spans ?? []) {
+    if (typeof span.description === 'string') {
+      span.description = sentrySafeUrl(span.description);
+    }
+    scrubAttributes(span.data);
+  }
+  for (const crumb of event.breadcrumbs ?? []) {
+    scrubAttributes(crumb.data);
+  }
+  return event;
+}
+
 if (dsn) {
   Sentry.init({
     dsn,
@@ -82,9 +190,12 @@ if (dsn) {
     release: nonEmpty(process.env.SENTRY_RELEASE) ?? packageVersion(),
     tracesSampleRate: tracesSampleRate(),
     // Left at the default. Request bodies here carry document content
-    // (BACKEND_JSON_BODY_LIMIT is 25MB because they carry inlined images) and
-    // URLs carry share tokens, so turning this on needs a scrubbing policy
-    // first.
+    // (BACKEND_JSON_BODY_LIMIT is 25MB because they carry inlined images), so
+    // turning this on needs a body-scrubbing policy first. It never covered
+    // URLs either way: share and invite tokens in them are stripped by
+    // `scrubEvent` below.
     sendDefaultPii: false,
+    beforeSend: scrubEvent,
+    beforeSendTransaction: scrubEvent,
   });
 }

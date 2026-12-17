@@ -6,13 +6,15 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 743
+Total archived tasks: 748
 
-## 2026/12 (43 tasks)
+## 2026/12 (47 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| og link previews (2026-12-17) | [20261217-og-link-previews-todo.md](./2026/12/20261217-og-link-previews-todo.md) | [20261217-og-link-previews-lessons.md](./2026/12/20261217-og-link-previews-lessons.md) |
 | login provider order (2026-12-16) | [20261216-login-provider-order-todo.md](./2026/12/20261216-login-provider-order-todo.md) | [20261216-login-provider-order-lessons.md](./2026/12/20261216-login-provider-order-lessons.md) |
+| review login (2026-12-16) | [20261216-review-login-todo.md](./2026/12/20261216-review-login-todo.md) | [20261216-review-login-lessons.md](./2026/12/20261216-review-login-lessons.md) |
 | comment change events (2026-12-14) | [20261214-comment-change-events-todo.md](./2026/12/20261214-comment-change-events-todo.md) | [20261214-comment-change-events-lessons.md](./2026/12/20261214-comment-change-events-lessons.md) |
 | mention change events (2026-12-14) | [20261214-mention-change-events-todo.md](./2026/12/20261214-mention-change-events-todo.md) | [20261214-mention-change-events-lessons.md](./2026/12/20261214-mention-change-events-lessons.md) |
 | release v0.6.26 (2026-12-14) | [20261214-release-v0.6.26-todo.md](./2026/12/20261214-release-v0.6.26-todo.md) | [20261214-release-v0.6.26-lessons.md](./2026/12/20261214-release-v0.6.26-lessons.md) |
@@ -20,6 +22,7 @@ Total archived tasks: 743
 | appstore screenshot pipeline (2026-12-13) | [20261213-appstore-screenshot-pipeline-todo.md](./2026/12/20261213-appstore-screenshot-pipeline-todo.md) | [20261213-appstore-screenshot-pipeline-lessons.md](./2026/12/20261213-appstore-screenshot-pipeline-lessons.md) |
 | document list previews (2026-12-13) | [20261213-document-list-previews-todo.md](./2026/12/20261213-document-list-previews-todo.md) | [20261213-document-list-previews-lessons.md](./2026/12/20261213-document-list-previews-lessons.md) |
 | release v0.6.25 (2026-12-13) | [20261213-release-v0.6.25-todo.md](./2026/12/20261213-release-v0.6.25-todo.md) | [20261213-release-v0.6.25-lessons.md](./2026/12/20261213-release-v0.6.25-lessons.md) |
+| chat custom emoji (2026-12-12) | [20261212-chat-custom-emoji-todo.md](./2026/12/20261212-chat-custom-emoji-todo.md) | [20261212-chat-custom-emoji-lessons.md](./2026/12/20261212-chat-custom-emoji-lessons.md) |
 | document list usability (2026-12-12) | [20261212-document-list-usability-todo.md](./2026/12/20261212-document-list-usability-todo.md) | [20261212-document-list-usability-lessons.md](./2026/12/20261212-document-list-usability-lessons.md) |
 | release v0.6.24 (2026-12-12) | [20261212-release-v0.6.24-todo.md](./2026/12/20261212-release-v0.6.24-todo.md) | [20261212-release-v0.6.24-lessons.md](./2026/12/20261212-release-v0.6.24-lessons.md) |
 | yorkie editors burst (2026-12-12) | [20261212-yorkie-editors-burst-todo.md](./2026/12/20261212-yorkie-editors-burst-todo.md) | [20261212-yorkie-editors-burst-lessons.md](./2026/12/20261212-yorkie-editors-burst-lessons.md) |
@@ -39,6 +42,7 @@ Total archived tasks: 743
 | mobile detail back button (2026-12-05) | [20261205-mobile-detail-back-button-todo.md](./2026/12/20261205-mobile-detail-back-button-todo.md) | [20261205-mobile-detail-back-button-lessons.md](./2026/12/20261205-mobile-detail-back-button-lessons.md) |
 | release v0.6.23 (2026-12-05) | [20261205-release-v0.6.23-todo.md](./2026/12/20261205-release-v0.6.23-todo.md) | [20261205-release-v0.6.23-lessons.md](./2026/12/20261205-release-v0.6.23-lessons.md) |
 | branded loader (2026-12-04) | [20261204-branded-loader-todo.md](./2026/12/20261204-branded-loader-todo.md) | [20261204-branded-loader-lessons.md](./2026/12/20261204-branded-loader-lessons.md) |
+| chat user docs (2026-12-04) | [20261204-chat-user-docs-todo.md](./2026/12/20261204-chat-user-docs-todo.md) | [20261204-chat-user-docs-lessons.md](./2026/12/20261204-chat-user-docs-lessons.md) |
 | release v0.6.22 (2026-12-04) | [20261204-release-v0.6.22-todo.md](./2026/12/20261204-release-v0.6.22-todo.md) | [20261204-release-v0.6.22-lessons.md](./2026/12/20261204-release-v0.6.22-lessons.md) |
 | ui audit polish (2026-12-04) | [20261204-ui-audit-polish-todo.md](./2026/12/20261204-ui-audit-polish-todo.md) | [20261204-ui-audit-polish-lessons.md](./2026/12/20261204-ui-audit-polish-lessons.md) |
 | ui release checks (2026-12-04) | [20261204-ui-release-checks-todo.md](./2026/12/20261204-ui-release-checks-todo.md) | [20261204-ui-release-checks-lessons.md](./2026/12/20261204-ui-release-checks-lessons.md) |
@@ -56,7 +60,7 @@ Total archived tasks: 743
 | chat gap designs (2026-12-02) | [20261202-chat-gap-designs-todo.md](./2026/12/20261202-chat-gap-designs-todo.md) | [20261202-chat-gap-designs-lessons.md](./2026/12/20261202-chat-gap-designs-lessons.md) |
 | chat markdown (2026-12-02) | [20261202-chat-markdown-todo.md](./2026/12/20261202-chat-markdown-todo.md) | [20261202-chat-markdown-lessons.md](./2026/12/20261202-chat-markdown-lessons.md) |
 
-## 2026/11 (69 tasks)
+## 2026/11 (70 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
@@ -123,6 +127,7 @@ Total archived tasks: 743
 | remove eval subsystem (2026-11-13) | [20261113-remove-eval-subsystem-todo.md](./2026/11/20261113-remove-eval-subsystem-todo.md) | [20261113-remove-eval-subsystem-lessons.md](./2026/11/20261113-remove-eval-subsystem-lessons.md) |
 | sheets auto fit reload (2026-11-11) | [20261111-sheets-auto-fit-reload-todo.md](./2026/11/20261111-sheets-auto-fit-reload-todo.md) | [20261111-sheets-auto-fit-reload-lessons.md](./2026/11/20261111-sheets-auto-fit-reload-lessons.md) |
 | sheets link card close (2026-11-11) | [20261111-sheets-link-card-close-todo.md](./2026/11/20261111-sheets-link-card-close-todo.md) | [20261111-sheets-link-card-close-lessons.md](./2026/11/20261111-sheets-link-card-close-lessons.md) |
+| slides lint density (2026-11-10) | [20261110-slides-lint-density-todo.md](./2026/11/20261110-slides-lint-density-todo.md) | [20261110-slides-lint-density-lessons.md](./2026/11/20261110-slides-lint-density-lessons.md) |
 | slides visual builders (2026-11-10) | [20261110-slides-visual-builders-todo.md](./2026/11/20261110-slides-visual-builders-todo.md) | [20261110-slides-visual-builders-lessons.md](./2026/11/20261110-slides-visual-builders-lessons.md) |
 | sheet presence jumps (2026-11-09) | [20261109-sheet-presence-jumps-todo.md](./2026/11/20261109-sheet-presence-jumps-todo.md) | [20261109-sheet-presence-jumps-lessons.md](./2026/11/20261109-sheet-presence-jumps-lessons.md) |
 | codepair workspace claims (2026-11-08) | [20261108-codepair-workspace-claims-todo.md](./2026/11/20261108-codepair-workspace-claims-todo.md) | [20261108-codepair-workspace-claims-lessons.md](./2026/11/20261108-codepair-workspace-claims-lessons.md) |

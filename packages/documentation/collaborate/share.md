@@ -26,6 +26,10 @@ A share link works for every document type: sheets, docs, presentations, notes, 
 
 The link is copied to your clipboard and appears under **Active links**. Paste it into an email or chat to share it.
 
+In Slack, KakaoTalk, Facebook, X and most other chat apps, the link shows a preview card with the document's title, its type, and a thumbnail of the document. A document without a thumbnail shows the Wafflebase image instead. The link starts with your Wafflebase server's address, for example `https://api.wafflebase.io/s/…`, and opens the document at `/shared/…` when clicked. Links copied before this change keep working but show no preview.
+
+A revoked or expired link shows a plain Wafflebase card, without the title or thumbnail. An app that already showed a preview may keep its cached card until it refreshes the link.
+
 If you can't create editor links, **Editor** is grayed out and the dialog says *Only the document owner or a workspace owner can create editor links.*
 
 ::: warning Anyone with the link can open the document

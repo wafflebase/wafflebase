@@ -207,6 +207,7 @@ Supply these when you run `pnpm frontend build`. See [Build the frontend](/devel
 | `VITE_BACKEND_API_URL` | Yes | `http://localhost:3000` | Public origin of the backend |
 | `VITE_YORKIE_RPC_ADDR` | Yes | `http://localhost:8080` | Address browsers reach Yorkie at |
 | `VITE_YORKIE_PUBLIC_KEY` | If your Yorkie project has one | empty | Yorkie project public key. Not a secret |
+| `VITE_FRONTEND_URL` | No | none | Public URL the frontend is served at, e.g. `https://office.example.com`. Link previews on Slack, Facebook, X and similar apps need it for an absolute `og:url` and the `<url>/og-image.png` preview image. Unset, previews show only the title and description |
 | `VITE_FRONTEND_BASENAME` | No | `/` | Router base path. Serving from a subpath needs more than this variable |
 | `VITE_SERVICE_WORKER` | No | on | `off` turns off the offline app shell the [desktop app](/start/desktop#use-the-app-offline) uses to start without a connection, and removes one an earlier build installed |
 | `VITE_GA_ID` | No | none | Google Analytics measurement ID. Leave unset unless the property is yours |
