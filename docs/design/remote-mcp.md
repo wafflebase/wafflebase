@@ -251,6 +251,10 @@ to `POST /auth/review/login`.
   envelope; 2025-11-25 clients get the SDK's stateless `initialize` fallback.
   `GET`/`DELETE /mcp` answer 405. A write tool on a read-only grant answers
   HTTP 403 `insufficient_scope` through the SDK's scope challenge.
+  The 401 challenge asks for `scope="read write"`: hosts like ChatGPT
+  request exactly that scope, and with `read` alone the consent screen had
+  no read-and-write option, leaving writes to a step-up flow not every host
+  runs. The consent screen still defaults to read-only.
 - **Loopback base URL:** `http://127.0.0.1:${PORT}`, overridable with
   `MCP_V1_BASE_URL`.
 - **Public URL:** `PUBLIC_API_URL`, falling back to `WAFFLEBASE_API_ORIGIN`,

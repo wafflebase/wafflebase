@@ -110,7 +110,11 @@ export function wwwAuthenticate(invalidToken = false): string {
   const params = [
     ...(invalidToken ? ['error="invalid_token"'] : []),
     `resource_metadata="${protectedResourceMetadataUrl()}"`,
-    'scope="read"',
+    // Ask for both scopes so the consent screen can offer read-and-write;
+    // it still defaults to read-only. Clients such as ChatGPT request exactly
+    // this scope, so `read` alone would leave write tools to a step-up
+    // re-authorization not every host performs.
+    'scope="read write"',
   ];
   return `Bearer ${params.join(', ')}`;
 }

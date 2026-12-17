@@ -61,7 +61,7 @@ describe('McpAuthGuard', () => {
       UnauthorizedException,
     );
     expect(headers['WWW-Authenticate']).toBe(
-      `Bearer resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp", scope="read"`,
+      `Bearer resource_metadata="${BASE}/.well-known/oauth-protected-resource/mcp", scope="read write"`,
     );
   });
 
@@ -92,7 +92,7 @@ describe('McpAuthGuard', () => {
     );
     expect(headers['WWW-Authenticate']).toBe(wwwAuthenticate(true));
     expect(headers['WWW-Authenticate']).toContain('error="invalid_token"');
-    expect(headers['WWW-Authenticate']).toContain('scope="read"');
+    expect(headers['WWW-Authenticate']).toContain('scope="read write"');
   });
 
   it('rejects a token that is neither wfo_ nor wfb_ without verifying it', async () => {
