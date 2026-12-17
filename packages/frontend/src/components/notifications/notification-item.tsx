@@ -3,6 +3,7 @@ import { avatarInitials } from "@/components/avatar-size";
 import type { Notification } from "@/api/notifications";
 import { formatRelativeTime } from "@/app/documents/document-list-utils";
 import { notificationHref, notificationSentence } from "@wafflebase/core/notification";
+import { notificationsMessages } from "./messages";
 
 interface Props {
   notification: Notification;
@@ -17,6 +18,7 @@ export function NotificationItem({ notification, onSelect }: Props) {
   const unread = !notification.readAt;
   const actor = notification.actor;
   const navigable = notificationHref(notification) !== null;
+  const t = notificationsMessages();
 
   return (
     <button
@@ -51,7 +53,7 @@ export function NotificationItem({ notification, onSelect }: Props) {
 
       {unread && (
         <span
-          aria-label="Unread"
+          aria-label={t.unread}
           className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
         />
       )}

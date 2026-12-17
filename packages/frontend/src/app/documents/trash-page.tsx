@@ -42,14 +42,8 @@ import {
 import { DateCell } from "./date-cell";
 import { TYPE_META } from "./document-type-meta";
 import { ListEmptyState } from "./list-empty-state";
+import { documentsMessages } from "./messages";
 
-/** Why a row's actions are disabled, shown on hover and focus. */
-const CANNOT_MANAGE =
-  "Only the document's owner or a workspace owner can restore or delete it";
-
-/** What "Delete forever" destroys, named so the confirm is not a formality. */
-const LOSS =
-  "It can no longer be opened, restored or reached through its share links. This can't be undone.";
 
 /**
  * A row action that explains itself when the viewer may not use it. A
@@ -71,7 +65,8 @@ function GatedAction({
           {children}
         </span>
       </TooltipTrigger>
-      <TooltipContent>{CANNOT_MANAGE}</TooltipContent>
+      {/* Why a row's actions are disabled, shown on hover and focus. */}
+      <TooltipContent>{documentsMessages().trash.cannotManage}</TooltipContent>
     </Tooltip>
   );
 }
@@ -114,9 +109,12 @@ export default function TrashPage() {
 
   const restoreMutation = useMutation({
     mutationFn: (doc: TrashedDocument) => restoreDocument(String(doc.id)),
-    onSuccess: (_res, doc) => toast.success(`Restored “${doc.title}”`),
+    onSuccess: (_res, doc) =>
+      toast.success(documentsMessages().trash.restoredOne(doc.title)),
     onError: (err) =>
-      toast.error(userFacingError(err, "Couldn't restore the document. Try again.")),
+      toast.error(
+        userFacingError(err, documentsMessages().trash.restoreFailed),
+      ),
     onSettled: invalidateLists,
   });
 
@@ -126,13 +124,11 @@ export default function TrashPage() {
       else await deleteDocumentsForever(ids);
     },
     onSuccess: (_res, ids) =>
-      toast.success(
-        ids.length === 1
-          ? "Document deleted forever"
-          : `${ids.length} documents deleted forever`,
-      ),
+      toast.success(documentsMessages().trash.deletedForever(ids.length)),
     onError: (err) =>
-      toast.error(userFacingError(err, "Couldn't delete forever. Try again.")),
+      toast.error(
+        userFacingError(err, documentsMessages().trash.deleteForeverFailed),
+      ),
     onSettled: () => {
       setConfirming(null);
       invalidateLists();
@@ -141,6 +137,7 @@ export default function TrashPage() {
 
   const manageable = trash.filter((d) => d.canManage);
   const busy = restoreMutation.isPending || deleteForeverMutation.isPending;
+  const t = documentsMessages().trash;
 
   if (isLoading) {
     return (
@@ -159,11 +156,11 @@ export default function TrashPage() {
     if (isAuthExpiredError(error)) return null;
     return (
       <LoadErrorState
-        title="Couldn't load the Trash."
+        title={t.loadFailed}
         error={error}
         onRetry={() => void refetch()}
         isRetrying={isFetching}
-        noAccessMessage="This workspace doesn't exist, or you no longer have access to it."
+        noAccessMessage={documentsMessages().noAccess}
       />
     );
   }
@@ -172,7 +169,7 @@ export default function TrashPage() {
     <div className="p-4 lg:p-6">
       <div className="flex flex-wrap items-center gap-2 py-4">
         <p className="text-sm text-muted-foreground">
-          Documents here can be restored to where they were, or deleted forever.
+          {t.intro}
         </p>
         {manageable.length > 0 && (
           <Button
@@ -182,7 +179,7 @@ export default function TrashPage() {
             onClick={() => setConfirming({ kind: "all" })}
           >
             <IconTrashX className="h-4 w-4" />
-            Empty trash
+            {t.empty}
           </Button>
         )}
       </div>
@@ -193,8 +190,8 @@ export default function TrashPage() {
         <div className="rounded-md border">
           <ListEmptyState
             icon={IconTrash}
-            title="Trash is empty"
-            hint="Documents you move to the Trash wait here until you restore them or delete them forever."
+            title={t.emptyTitle}
+            hint={t.emptyHint}
             className="min-h-48"
           />
         </div>
@@ -203,12 +200,12 @@ export default function TrashPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-full">Title</TableHead>
+                <TableHead className="w-full">{t.title}</TableHead>
                 <TableHead className="hidden w-32 text-right sm:table-cell">
-                  Deleted
+                  {t.deleted}
                 </TableHead>
                 <TableHead>
-                  <span className="sr-only">Actions</span>
+                  <span className="sr-only">{t.actions}</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -239,11 +236,11 @@ export default function TrashPage() {
                             size="sm"
                             className="pointer-coarse:min-w-11"
                             disabled={!allowed || busy}
-                            aria-label={`Restore ${doc.title}`}
+                            aria-label={t.restoreLabel(doc.title)}
                             onClick={() => restoreMutation.mutate(doc)}
                           >
                             <IconRestore className="h-4 w-4" />
-                            <span className="hidden sm:inline">Restore</span>
+                            <span className="hidden sm:inline">{t.restore}</span>
                           </Button>
                         </GatedAction>
                         <GatedAction allowed={allowed}>
@@ -252,12 +249,12 @@ export default function TrashPage() {
                             size="sm"
                             className="text-destructive pointer-coarse:min-w-11"
                             disabled={!allowed || busy}
-                            aria-label={`Delete ${doc.title} forever`}
+                            aria-label={t.deleteForeverLabel(doc.title)}
                             onClick={() => setConfirming({ kind: "one", doc })}
                           >
                             <IconTrashX className="h-4 w-4" />
                             <span className="hidden sm:inline">
-                              Delete forever
+                              {t.deleteForever}
                             </span>
                           </Button>
                         </GatedAction>
@@ -282,22 +279,22 @@ export default function TrashPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>
               {confirming?.kind === "one"
-                ? `Delete “${confirming.doc.title}” forever?`
-                : "Empty trash?"}
+                ? t.confirmOne(confirming.doc.title)
+                : t.confirmAll}
             </AlertDialogTitle>
             <AlertDialogDescription>
+              {/* What "Delete forever" destroys, named so the confirm is not
+                  a formality. */}
               {confirming?.kind === "one"
-                ? LOSS
-                : `This deletes ${manageable.length === 1 ? "1 document" : `${manageable.length} documents`} forever: they can no longer be opened, restored or reached through their share links. This can't be undone.${
-                    manageable.length < trash.length
-                      ? " Documents you can't manage stay in the Trash."
-                      : ""
-                  }`}
+                ? t.loss
+                : manageable.length < trash.length
+                  ? t.confirmAllDescriptionPartial(manageable.length)
+                  : t.confirmAllDescription(manageable.length)}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleteForeverMutation.isPending}>
-              Cancel
+              {documentsMessages().cancel}
             </AlertDialogCancel>
             <AlertDialogAction
               className={buttonVariants({ variant: "destructive" })}
@@ -314,7 +311,7 @@ export default function TrashPage() {
                 );
               }}
             >
-              {confirming?.kind === "one" ? "Delete forever" : "Empty trash"}
+              {confirming?.kind === "one" ? t.deleteForever : t.empty}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

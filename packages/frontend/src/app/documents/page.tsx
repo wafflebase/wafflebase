@@ -5,6 +5,7 @@ import { Document } from "@/types/documents";
 import { DocumentList } from "@/app/documents/document-list";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadErrorState } from "@/components/load-error-state";
+import { documentListMessages } from "./document-list.messages";
 
 /** Stable while loading, so the list never sees a fresh `[]` per render. */
 const NO_DOCUMENTS: Document[] = [];
@@ -34,7 +35,7 @@ export default function Page() {
         className="p-4 lg:p-6 space-y-4"
         role="status"
         aria-busy="true"
-        aria-label="Loading documents"
+        aria-label={documentListMessages().loading}
       >
         <div className="flex items-center justify-between">
           <Skeleton className="h-9 w-64" />
@@ -58,7 +59,7 @@ export default function Page() {
     }
     return (
       <LoadErrorState
-        title="Couldn't load documents."
+        title={documentListMessages().loadFailed}
         error={error}
         onRetry={() => void documentsQuery.refetch()}
         isRetrying={documentsQuery.isFetching}

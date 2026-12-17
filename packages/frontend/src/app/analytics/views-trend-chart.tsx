@@ -9,14 +9,11 @@ import {
 } from "@/components/ui/chart";
 import type { MetricSeriesPoint } from "@/api/analytics";
 import { densifyDaily, densifyDailyWith } from "./series";
+import { analyticsMessages } from "./messages";
 
 /** One day of `viewsByDayBySource`. */
 export type SourcePoint = { date: string; members: number; shareLinks: number };
 
-const sourceConfig = {
-  members: { label: "Members", color: "var(--chart-1)" },
-  shareLinks: { label: "Share links", color: "var(--chart-2)" },
-} satisfies ChartConfig;
 
 /** Show MM-DD; the full YYYY-MM-DD is in the tooltip label. */
 const shortDate = (d: string) => String(d).slice(5);
@@ -36,19 +33,22 @@ function EmptyChart({ text }: { text: string }) {
  */
 export function ViewsTrendChart({
   data,
-  label = "Views",
-  emptyText = "No views in this range yet.",
+  label,
+  emptyText,
 }: {
   data: MetricSeriesPoint[];
   label?: string;
   emptyText?: string;
 }) {
-  if (data.length === 0) return <EmptyChart text={emptyText} />;
+  const t = analyticsMessages();
+  if (data.length === 0) {
+    return <EmptyChart text={emptyText ?? t.noViewsInRange} />;
+  }
 
   // Fill zero days so quiet gaps render as troughs, not a smooth slope.
   const series = densifyDaily(data);
   const config = {
-    value: { label, color: "var(--chart-1)" },
+    value: { label: label ?? t.chart.views, color: "var(--chart-1)" },
   } satisfies ChartConfig;
 
   return (
@@ -86,9 +86,14 @@ export function ViewsTrendChart({
  * visitors through a share link, stacked so the top edge is the total.
  */
 export function SourceTrendChart({ data }: { data: SourcePoint[] }) {
+  const t = analyticsMessages();
   if (data.length === 0) {
-    return <EmptyChart text="No views in this range yet." />;
+    return <EmptyChart text={t.noViewsInRange} />;
   }
+  const sourceConfig = {
+    members: { label: t.chart.members, color: "var(--chart-1)" },
+    shareLinks: { label: t.chart.shareLinks, color: "var(--chart-2)" },
+  } satisfies ChartConfig;
   const series = densifyDailyWith(data, (date) => ({
     date,
     members: 0,

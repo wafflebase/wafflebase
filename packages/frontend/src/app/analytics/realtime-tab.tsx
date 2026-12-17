@@ -29,6 +29,7 @@ import {
   Section,
 } from "./insight-parts";
 import { Stat } from "./stat";
+import { analyticsMessages } from "./messages";
 
 /** How often the tab re-reads while it is on screen. */
 const REALTIME_POLL_MS = 20_000;
@@ -58,6 +59,8 @@ export function RealtimeTab({ workspaceId }: { workspaceId: string }) {
     () => new Map(members.map((m) => [m.userId, m])),
     [members],
   );
+  const m = analyticsMessages();
+  const t = m.realtime;
 
   // A failed poll keeps the last snapshot on screen (with a note below);
   // only a first load that fails replaces the tab.
@@ -65,11 +68,11 @@ export function RealtimeTab({ workspaceId }: { workspaceId: string }) {
     if (isAuthExpiredError(error)) return null;
     return (
       <LoadErrorState
-        title="Couldn't load who's online."
+        title={t.loadFailed}
         error={error}
         onRetry={() => void refetch()}
         isRetrying={isFetching}
-        noAccessMessage="This workspace doesn't exist, or you no longer have access to it."
+        noAccessMessage={m.noAccess}
       />
     );
   }
@@ -79,32 +82,30 @@ export function RealtimeTab({ workspaceId }: { workspaceId: string }) {
 
   const stackUsers = (userIds: number[]): AvatarStackUser[] =>
     userIds.map((id) => {
-      const m = people.get(String(id));
+      const member = people.get(String(id));
       return {
         key: String(id),
-        username: m?.username ?? "Someone",
-        photo: m?.photo,
+        username: member?.username ?? t.someone,
+        photo: member?.photo,
       };
     });
 
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <Stat label="Online now" value={data.othersOnline} />
-        <Stat label="In a document" value={inDocument} />
+        <Stat label={t.onlineNow} value={data.othersOnline} />
+        <Stat label={t.inDocument} value={inDocument} />
         {/* Also counts people on another workspace's document and people
             hiding which document they are in. */}
-        <Stat label="Elsewhere or hidden" value={data.othersElsewhere} />
+        <Stat label={t.elsewhere} value={data.othersElsewhere} />
         {data.shareViewersNow !== null && (
-          <Stat label="Share link viewers" value={data.shareViewersNow} />
+          <Stat label={t.shareViewers} value={data.shareViewersNow} />
         )}
       </div>
 
-      <Section title="In documents now">
+      <Section title={t.inDocumentsNow}>
         {data.documents.length === 0 ? (
-          <EmptyNote>
-            No one has a document in this workspace open right now.
-          </EmptyNote>
+          <EmptyNote>{t.noneOpen}</EmptyNote>
         ) : (
           <ul className="divide-y rounded-md border">
             {data.documents.map((doc) => (
@@ -119,9 +120,9 @@ export function RealtimeTab({ workspaceId }: { workspaceId: string }) {
         )}
       </Section>
 
-      <Section title="Edited in the last 30 minutes">
+      <Section title={t.recentlyEdited}>
         {data.recentlyEdited.length === 0 ? (
-          <EmptyNote>Nothing was edited in the last 30 minutes.</EmptyNote>
+          <EmptyNote>{t.noneEdited}</EmptyNote>
         ) : (
           <>
             <ul className="divide-y rounded-md border">
@@ -139,23 +140,20 @@ export function RealtimeTab({ workspaceId }: { workspaceId: string }) {
               ))}
             </ul>
             {data.recentlyEdited.length >= RECENTLY_EDITED_LIMIT && (
-              <ListNote>
-                Showing the {RECENTLY_EDITED_LIMIT} most recent.
-              </ListNote>
+              <ListNote>{t.showingRecent(RECENTLY_EDITED_LIMIT)}</ListNote>
             )}
           </>
         )}
       </Section>
 
       <div className="space-y-1 text-xs text-muted-foreground">
-        <p>Updates every 20 seconds. You are not counted.</p>
+        <p>{t.pollNote}</p>
         {error && (
           <RefreshFailedNote
             onRetry={() => void refetch()}
             isRetrying={isFetching}
           >
-            Couldn't refresh. Showing data from{" "}
-            {formatRelativeTime(data.generatedAt)}.
+            {m.refreshFailedSince(formatRelativeTime(data.generatedAt))}
           </RefreshFailedNote>
         )}
       </div>

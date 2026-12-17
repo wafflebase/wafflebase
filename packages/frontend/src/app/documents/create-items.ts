@@ -1,4 +1,20 @@
 import type { DocumentType } from "@/types/documents";
+import { documentTypeMessages } from "./document-type.messages";
+
+type CreateType = "doc" | "sheet" | "slides" | "note" | "board";
+
+function item(type: CreateType) {
+  return {
+    type,
+    /** The new document's title, in the creator's language (persisted). */
+    get title() {
+      return documentTypeMessages().defaultTitles[type];
+    },
+    get label() {
+      return documentTypeMessages().create[type];
+    },
+  };
+}
 
 /**
  * The blank-document entries, in the order the menus present them. Shared by
@@ -6,13 +22,7 @@ import type { DocumentType } from "@/types/documents";
  * row (docs/design/onboarding.md section 3), so a new type is one edit.
  */
 export const CREATE_ITEMS: ReadonlyArray<{
-  type: DocumentType;
-  title: string;
-  label: string;
-}> = [
-  { type: "doc", title: "New Document", label: "New document" },
-  { type: "sheet", title: "New Sheet", label: "New sheet" },
-  { type: "slides", title: "New Presentation", label: "New presentation" },
-  { type: "note", title: "New Note", label: "New note" },
-  { type: "board", title: "Untitled board", label: "New board" },
-];
+  readonly type: DocumentType;
+  readonly title: string;
+  readonly label: string;
+}> = [item("doc"), item("sheet"), item("slides"), item("note"), item("board")];

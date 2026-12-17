@@ -24,12 +24,14 @@ import {
 } from "./upload-queue";
 import * as downloads from "./download-queue";
 import type { DownloadItem } from "./download-queue";
+import { transfersMessages } from "./transfers.messages";
 
 function StatusCell({ item }: { item: UploadItem }) {
+  const t = transfersMessages().panel;
   if (item.status === "done")
     return item.docPath ? (
       <Link to={item.docPath} className="text-xs text-primary hover:underline">
-        Open
+        {t.open}
       </Link>
     ) : (
       <CheckCircle2 className="h-4 w-4 text-primary" />
@@ -45,14 +47,14 @@ function StatusCell({ item }: { item: UploadItem }) {
         className="h-6 w-6"
         onClick={() => retry(item.id)}
         title={item.reason}
-        aria-label={`Retry uploading ${item.fileName}`}
+        aria-label={t.retryUpload(item.fileName)}
       >
         <RotateCw className="h-3.5 w-3.5 text-destructive" />
       </Button>
     ) : (
       <AlertCircle
         className="h-4 w-4 text-destructive"
-        aria-label={`${item.fileName} failed`}
+        aria-label={t.failedItem(item.fileName)}
       />
     );
   // `detail` wins when the driver supplied wording: an import's early stages
@@ -71,16 +73,18 @@ function StatusCell({ item }: { item: UploadItem }) {
 
 /** Where a confirmed save landed: the iOS app saves into its Files folder. */
 function savedLabel(item: DownloadItem): string {
-  if (!item.confirmed) return "Saved";
-  return isIosShell() ? "Saved to Files" : "Saved to Downloads";
+  const t = transfersMessages().panel;
+  if (!item.confirmed) return t.saved;
+  return isIosShell() ? t.savedToFiles : t.savedToDownloads;
 }
 
 function DownloadStatusCell({ item }: { item: DownloadItem }) {
+  const t = transfersMessages().panel;
   if (item.status === "done")
     return (
       <span
         className="flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground"
-        title={item.zipName ? `Saved in ${item.zipName}` : undefined}
+        title={item.zipName ? t.savedIn(item.zipName) : undefined}
       >
         <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-primary" />
         {savedLabel(item)}
@@ -94,7 +98,7 @@ function DownloadStatusCell({ item }: { item: DownloadItem }) {
         className="h-6 w-6"
         onClick={() => void downloads.retry(item.id)}
         title={item.reason}
-        aria-label={`Retry downloading ${item.fileName}`}
+        aria-label={t.retryDownload(item.fileName)}
       >
         <RotateCw className="h-3.5 w-3.5 text-destructive" />
       </Button>
@@ -111,22 +115,23 @@ function DownloadStatusCell({ item }: { item: DownloadItem }) {
 function DownloadProgress({ item }: { item: DownloadItem }) {
   const known = item.total > 0;
   const pct = known ? Math.min(100, (item.loaded / item.total) * 100) : 100;
+  const t = transfersMessages().panel;
   const caption =
     item.status === "pending"
-      ? "Waiting…"
+      ? t.waiting
       : item.status === "saving"
         ? item.bundled
-          ? "Downloaded, waiting for the rest"
-          : "Saving…"
+          ? t.waitingForRest
+          : t.saving
         : known
-          ? `${formatFileSize(item.loaded)} of ${formatFileSize(item.total)}`
+          ? t.progress(formatFileSize(item.loaded), formatFileSize(item.total))
           : formatFileSize(item.loaded);
   return (
     <div className="mt-1">
       <div
         className="h-1 overflow-hidden rounded-full bg-muted"
         role="progressbar"
-        aria-label={`Downloading ${item.fileName}`}
+        aria-label={t.downloadingFile(item.fileName)}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={known ? Math.round(pct) : undefined}
@@ -156,7 +161,7 @@ function DownloadRow({ item }: { item: DownloadItem }) {
             size="icon"
             className="h-6 w-6"
             onClick={() => downloads.dismissItem(item.id)}
-            aria-label={`Remove ${item.fileName} from download list`}
+            aria-label={transfersMessages().panel.removeDownload(item.fileName)}
           >
             <X className="h-3.5 w-3.5 text-muted-foreground" />
           </Button>
@@ -182,18 +187,18 @@ function panelTitle(
   const uploading = uploads.filter(
     (i) => i.status === "pending" || i.status === "parsing" || i.status === "uploading",
   ).length;
-  if (uploading > 0)
-    return `Uploading ${uploading} item${uploading > 1 ? "s" : ""}…`;
+  const t = transfersMessages().panel;
+  if (uploading > 0) return t.uploading(uploading);
   // The files in flight, not an ordinal: in a zipped batch the fetched ones
   // wait in "Saving…" for the rest, and "1 of 3" read as one file done.
   const active = downloadItems.filter(
     (i) => i.status === "pending" || i.status === "downloading" || i.status === "saving",
   );
   if (active.some((i) => i.status !== "saving"))
-    return `Downloading ${active.length} file${active.length > 1 ? "s" : ""}…`;
-  if (active.length > 0) return "Saving…";
-  if (downloadItems.length === 0) return "Uploads";
-  return uploads.length === 0 ? "Downloads" : "Uploads and downloads";
+    return t.downloading(active.length);
+  if (active.length > 0) return t.saving;
+  if (downloadItems.length === 0) return t.uploads;
+  return uploads.length === 0 ? t.downloads : t.both;
 }
 
 export function UploadPanel() {
@@ -201,6 +206,7 @@ export function UploadPanel() {
   const downloadItems = useDownloadQueue();
   const [collapsed, setCollapsed] = useState(false);
   if (items.length === 0 && downloadItems.length === 0) return null;
+  const t = transfersMessages().panel;
 
   return (
     // Fixed to the viewport, so it steps in by the safe area itself (the
@@ -217,7 +223,7 @@ export function UploadPanel() {
             size="icon"
             className="h-6 w-6"
             onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? "Expand transfers panel" : "Collapse transfers panel"}
+            aria-label={collapsed ? t.expand : t.collapse}
           >
             {collapsed ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
           </Button>
@@ -229,7 +235,7 @@ export function UploadPanel() {
               clearFinished();
               downloads.clearFinished();
             }}
-            aria-label="Clear finished items"
+            aria-label={t.clearFinished}
           >
             <X className="h-4 w-4" />
           </Button>
@@ -250,7 +256,7 @@ export function UploadPanel() {
                     size="icon"
                     className="h-6 w-6"
                     onClick={() => dismissItem(item.id)}
-                    aria-label={`Remove ${item.fileName} from upload list`}
+                    aria-label={t.removeUpload(item.fileName)}
                   >
                     <X className="h-3.5 w-3.5 text-muted-foreground" />
                   </Button>
@@ -263,8 +269,9 @@ export function UploadPanel() {
                 // place, say what the user has to do instead — otherwise the
                 // absence of a retry control just reads as a missing feature.
                 <p className="mt-0.5 text-xs text-destructive">
-                  {item.reason}
-                  {!isRetryable(item) && ". Start the import again to retry."}
+                  {isRetryable(item)
+                    ? item.reason
+                    : t.notRetryable(item.reason)}
                 </p>
               )}
               {item.warning && (

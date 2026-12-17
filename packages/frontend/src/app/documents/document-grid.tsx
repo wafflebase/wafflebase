@@ -39,6 +39,7 @@ import {
   type GridDensity,
 } from "./use-documents-view";
 import { ROW_FOCUS_ATTR } from "./use-focus-recovery";
+import { documentListMessages } from "./document-list.messages";
 
 /** The pointer and drag handlers a row carries, shared with the table rows. */
 export type RowInteractions = Pick<
@@ -86,7 +87,7 @@ function CardCheckbox({
       checked={row.getIsSelected()}
       onCheckedChange={(v) => row.toggleSelected(!!v)}
       onClick={(e) => actions.selectClick(row.id, e)}
-      aria-label={`Select ${rowTitle(row.original)}`}
+      aria-label={documentListMessages().select(rowTitle(row.original))}
     />
   );
 }
@@ -227,7 +228,10 @@ export function DocumentGrid({
   return (
     <div className="@container flex flex-col gap-4" style={style}>
       {folderRows.length > 0 && (
-        <ul aria-label="Folders" className={gridClass("grid-cols-2")}>
+        <ul
+          aria-label={documentListMessages().grid.folders}
+          className={gridClass("grid-cols-2")}
+        >
           {folderRows.map((row) => {
             const r = row.original;
             if (r.kind !== "folder") return null;
@@ -248,7 +252,7 @@ export function DocumentGrid({
       )}
       {docRows.length > 0 && (
         <ul
-          aria-label="Documents"
+          aria-label={documentListMessages().grid.documents}
           className={gridClass(PHONE_COLUMNS[density])}
         >
           {docRows.map((row) => {
@@ -273,18 +277,14 @@ export function DocumentGrid({
 }
 
 /** The sorts a grid offers, by table column id; a grid has no header row. */
-const GRID_SORTS: ReadonlyArray<{ id: string; label: string }> = [
-  { id: "updatedAt", label: "Modified" },
-  { id: "createdAt", label: "Created" },
-  { id: "title", label: "Title" },
-  { id: "owner", label: "Owner" },
+const GRID_SORTS: ReadonlyArray<string> = [
+  "updatedAt",
+  "createdAt",
+  "title",
+  "owner",
 ];
 
-const DENSITIES: ReadonlyArray<{ id: GridDensity; label: string }> = [
-  { id: "s", label: "Small" },
-  { id: "m", label: "Medium" },
-  { id: "l", label: "Large" },
-];
+const DENSITIES: ReadonlyArray<GridDensity> = ["s", "m", "l"];
 
 /**
  * The toolbar's List/Grid switch, and in grid mode the options the table's
@@ -308,6 +308,7 @@ export function ViewControls({
   sort: { id: string; desc: boolean } | null;
   onSortChange: (sort: { id: string; desc: boolean }) => void;
 }) {
+  const t = documentListMessages().grid;
   return (
     <div className="flex items-center gap-1">
       <div className="flex items-center rounded-md border p-0.5">
@@ -316,7 +317,7 @@ export function ViewControls({
           variant={view === "list" ? "secondary" : "ghost"}
           size="icon"
           className="size-8"
-          aria-label="List view"
+          aria-label={t.listView}
           aria-pressed={view === "list"}
           onClick={() => onViewChange("list")}
         >
@@ -327,7 +328,7 @@ export function ViewControls({
           variant={view === "grid" ? "secondary" : "ghost"}
           size="icon"
           className="size-8"
-          aria-label="Grid view"
+          aria-label={t.gridView}
           aria-pressed={view === "grid"}
           onClick={() => onViewChange("grid")}
         >
@@ -341,14 +342,14 @@ export function ViewControls({
               type="button"
               variant="ghost"
               size="icon"
-              aria-label="View options"
+              aria-label={t.viewOptions}
             >
               <SlidersHorizontal className="h-4 w-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-48">
             <DropdownMenuLabel className="text-xs text-muted-foreground">
-              Sort by
+              {t.sortBy}
             </DropdownMenuLabel>
             <DropdownMenuRadioGroup
               value={sort?.id ?? ""}
@@ -361,9 +362,9 @@ export function ViewControls({
                 })
               }
             >
-              {GRID_SORTS.map(({ id, label }) => (
+              {GRID_SORTS.map((id) => (
                 <DropdownMenuRadioItem key={id} value={id}>
-                  {label}
+                  {t.sorts[id]}
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
@@ -375,23 +376,25 @@ export function ViewControls({
                 }
               >
                 <DropdownMenuSeparator />
-                <DropdownMenuRadioItem value="asc">Ascending</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="asc">
+                  {t.ascending}
+                </DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="desc">
-                  Descending
+                  {t.descending}
                 </DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>
             )}
             <DropdownMenuSeparator />
             <DropdownMenuLabel className="text-xs text-muted-foreground">
-              Card size
+              {t.cardSize}
             </DropdownMenuLabel>
             <DropdownMenuRadioGroup
               value={density}
               onValueChange={(d) => onDensityChange(d as GridDensity)}
             >
-              {DENSITIES.map(({ id, label }) => (
+              {DENSITIES.map((id) => (
                 <DropdownMenuRadioItem key={id} value={id}>
-                  {label}
+                  {t.densities[id]}
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>

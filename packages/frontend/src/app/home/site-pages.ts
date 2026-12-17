@@ -1,3 +1,5 @@
+import { sitePagesMessages } from "./site-pages.messages";
+
 /**
  * The privacy, terms and support pages: static files in `public/`
  * (`privacy.html` and so on), not app routes. A plain GET must answer 200
@@ -5,11 +7,18 @@
  * SPA route with 404.html. Link them with plain anchors, not router
  * `Link`s, so the browser asks the server.
  */
-export const SITE_PAGES = [
-  { label: "Privacy", href: "/privacy" },
-  { label: "Terms", href: "/terms" },
-  { label: "Support", href: "/support" },
-] as const;
+function page(id: "privacy" | "terms" | "support") {
+  return {
+    id,
+    href: `/${id}`,
+    /** Localized when read, so the module-level list stays locale-safe. */
+    get label() {
+      return sitePagesMessages()[id];
+    },
+  } as const;
+}
+
+export const SITE_PAGES = [page("privacy"), page("terms"), page("support")];
 
 /**
  * The documentation site, absolute on purpose: `/docs` is a separate

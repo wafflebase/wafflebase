@@ -4,6 +4,7 @@ import { AppWindow, ExternalLink } from "lucide-react";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { isDesktopAppShell } from "@/lib/desktop-shell";
 import { isIosShell } from "@/lib/ios-shell";
+import { documentListMessages } from "./document-list.messages";
 
 /**
  * Opens a document beside the list rather than in place of it: a new tab in
@@ -25,7 +26,9 @@ export function OpenInNewWindowItem({ path }: { path: string }) {
       }}
     >
       <Icon className="mr-2 h-4 w-4" />
-      {desktop ? "Open in new window" : "Open in new tab"}
+      {desktop
+        ? documentListMessages().actions.openInNewWindow
+        : documentListMessages().actions.openInNewTab}
     </DropdownMenuItem>
   );
 }

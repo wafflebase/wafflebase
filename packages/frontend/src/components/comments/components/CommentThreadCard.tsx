@@ -38,6 +38,7 @@ import type {
 import { AuthorAvatar } from "./AuthorAvatar";
 import { CommentBody } from "./CommentBody";
 import { CommentComposer, type MentionMember } from "./CommentComposer";
+import { commentsMessages } from "../messages";
 
 type Props<A extends CommentAnchor> = {
   thread: Thread<A>;
@@ -128,6 +129,7 @@ function ThreadCardView<A extends CommentAnchor>({
   const [reporting, setReporting] = useState<Comment | null>(null);
   const [resolving, setResolving] = useState(false);
   const [rootComment, ...replyComments] = thread.comments;
+  const t = commentsMessages();
 
   const handleResolveToggle = async () => {
     if (resolving) return;
@@ -135,11 +137,7 @@ function ThreadCardView<A extends CommentAnchor>({
     try {
       await onResolveToggle();
     } catch {
-      toast.error(
-        thread.resolved
-          ? "Couldn't reopen this thread. Try again."
-          : "Couldn't resolve this thread. Try again.",
-      );
+      toast.error(thread.resolved ? t.reopenFailed : t.resolveFailed);
     } finally {
       setResolving(false);
     }
@@ -149,7 +147,7 @@ function ThreadCardView<A extends CommentAnchor>({
     try {
       await onDelete(commentId);
     } catch {
-      toast.error("Couldn't delete this comment. Try again.");
+      toast.error(t.deleteFailed);
     }
   };
 
@@ -178,7 +176,7 @@ function ThreadCardView<A extends CommentAnchor>({
             {c.author.username}
           </strong>
           <time>{formatRelativeTime(c.createdAt)}</time>
-          {c.editedAt && c.editedAt > c.createdAt && <span>(edited)</span>}
+          {c.editedAt && c.editedAt > c.createdAt && <span>{t.edited}</span>}
 
           <div className="ml-auto flex items-center gap-0.5">
             {isRoot && !readOnly && currentUserId !== undefined && (
@@ -191,8 +189,8 @@ function ThreadCardView<A extends CommentAnchor>({
                 onClick={() => {
                   void handleResolveToggle();
                 }}
-                aria-label={thread.resolved ? "Reopen thread" : "Resolve thread"}
-                title={thread.resolved ? "Reopen" : "Resolve"}
+                aria-label={thread.resolved ? t.reopenThread : t.resolveThread}
+                title={thread.resolved ? t.reopen : t.resolve}
               >
                 <Check className="h-3.5 w-3.5" />
               </Button>
@@ -211,7 +209,7 @@ function ThreadCardView<A extends CommentAnchor>({
                       variant="ghost"
                       size="sm"
                       className="h-6 w-6 p-0 pointer-coarse:h-11 pointer-coarse:w-11"
-                      aria-label="More actions"
+                      aria-label={t.moreActions}
                     >
                       <MoreHorizontal className="h-3.5 w-3.5" />
                     </Button>
@@ -222,7 +220,7 @@ function ThreadCardView<A extends CommentAnchor>({
                         <DropdownMenuItem
                           onClick={() => setEditingCommentId(c.id)}
                         >
-                          Edit
+                          {t.edit}
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
@@ -231,7 +229,7 @@ function ThreadCardView<A extends CommentAnchor>({
                             void handleDelete(c.id);
                           }}
                         >
-                          Delete
+                          {t.delete}
                         </DropdownMenuItem>
                       </>
                     ) : (
@@ -240,7 +238,7 @@ function ThreadCardView<A extends CommentAnchor>({
                         // does not land behind the dialog.
                         onSelect={() => setTimeout(() => setReporting(c))}
                       >
-                        Report
+                        {t.report}
                       </DropdownMenuItem>
                     )}
                   </DropdownMenuContent>
@@ -253,7 +251,7 @@ function ThreadCardView<A extends CommentAnchor>({
         {isEditing ? (
           <CommentComposer
             initialBody={c.body}
-            submitLabel="Save"
+            submitLabel={t.save}
             autoFocus
             compact
             members={members}
@@ -271,7 +269,7 @@ function ThreadCardView<A extends CommentAnchor>({
   };
 
   return (
-    <article className="flex flex-col gap-2" aria-label="Comment thread">
+    <article className="flex flex-col gap-2" aria-label={t.thread}>
       {rootComment && renderComment(rootComment, true)}
 
       {replyComments.length > 0 && (
@@ -283,7 +281,7 @@ function ThreadCardView<A extends CommentAnchor>({
       {!readOnly && currentUserId !== undefined && (
         <div className="ml-4 border-l pl-4">
           <CommentComposer
-            submitLabel="Reply"
+            submitLabel={t.reply}
             onSubmit={onReply}
             compact
             autoFocus={autoFocusReply}
@@ -317,12 +315,11 @@ function ModeratedCommentBody({
 }) {
   const { collapsed, reveal } = useReveal(reason);
   if (!collapsed) return <CommentBody body={body} />;
+  const t = commentsMessages();
   return (
     <p className="flex flex-wrap items-baseline gap-x-1.5 text-sm text-muted-foreground">
       <span className="italic">
-        {collapsed === "reported"
-          ? "You reported this comment"
-          : "Comment from a blocked user"}
+        {collapsed === "reported" ? t.reportedByYou : t.fromBlockedUser}
       </span>
       <span aria-hidden>·</span>
       <button
@@ -330,7 +327,7 @@ function ModeratedCommentBody({
         onClick={reveal}
         className="rounded-sm font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
       >
-        Show
+        {t.show}
       </button>
     </p>
   );

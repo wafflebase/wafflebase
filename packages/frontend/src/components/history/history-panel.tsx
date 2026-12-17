@@ -23,6 +23,8 @@ import { usePreviewLoadingId } from "./preview-loading";
 import { restoreErrorMessage, useRestoreInProgress } from "./restore-lock";
 import { useRevisionHistory } from "./use-revision-history";
 import type { TimelineEntry } from "./group-revisions";
+import { intlLocale } from "@/lib/i18n/format";
+import { historyMessages } from "./messages";
 
 type Props = {
   userId: number;
@@ -61,7 +63,7 @@ type Props = {
 function formatDayHeading(dayKey: string): string {
   const [year, month, day] = dayKey.split("-").map(Number);
   const date = new Date(year, month - 1, day);
-  return date.toLocaleDateString(undefined, {
+  return date.toLocaleDateString(intlLocale(), {
     weekday: "long",
     year: "numeric",
     month: "long",
@@ -70,7 +72,7 @@ function formatDayHeading(dayKey: string): string {
 }
 
 function formatTime(date: Date): string {
-  return date.toLocaleTimeString(undefined, {
+  return date.toLocaleTimeString(intlLocale(), {
     hour: "numeric",
     minute: "2-digit",
   });
@@ -100,6 +102,7 @@ export function HistoryPanel({
     nameCurrentVersion,
     restore,
   } = useRevisionHistory({ enabled: true, userId, onRestored });
+  const t = historyMessages();
 
   const [label, setLabel] = useState("");
   const [isNaming, setIsNaming] = useState(false);
@@ -160,10 +163,7 @@ export function HistoryPanel({
       // The rejection is a Yorkie RPC error ("[permission_denied] …"), which
       // is developer text — `userFacingError` yields the sentence below.
       setNameError(
-        userFacingError(
-          err,
-          "Couldn't name this version. Check your connection and try again.",
-        ),
+        userFacingError(err, historyMessages().nameFailed),
       );
     } finally {
       setIsNaming(false);
@@ -179,10 +179,7 @@ export function HistoryPanel({
       // failed, and the hook deliberately leaves the timeline alone so this
       // cannot be mistaken for "the history is gone".
       setLoadMoreError(
-        userFacingError(
-          err,
-          "Couldn't load older versions. Check your connection and try again.",
-        ),
+        userFacingError(err, historyMessages().loadOlderFailed),
       );
     }
   };
@@ -212,17 +209,17 @@ export function HistoryPanel({
     // `SIDE_PANEL_CLASS`.
     <aside
       className={SIDE_PANEL_CLASS}
-      aria-label="Version history"
+      aria-label={t.title}
     >
       <header className="flex items-center justify-between border-b px-4 py-3">
-        <span className="text-sm font-semibold">Version history</span>
+        <span className="text-sm font-semibold">{t.title}</span>
         <Button
           type="button"
           variant="ghost"
           size="sm"
           className="h-6 w-6 p-0"
           onClick={onClose}
-          aria-label="Close version history panel"
+          aria-label={t.close}
         >
           <IconX size={16} aria-hidden="true" />
         </Button>
@@ -237,12 +234,12 @@ export function HistoryPanel({
         <Input
           value={label}
           onChange={(e) => setLabel(e.target.value)}
-          placeholder="Name current version"
-          aria-label="Name current version"
+          placeholder={t.nameCurrent}
+          aria-label={t.nameCurrent}
           disabled={isNaming}
         />
         <Button type="submit" size="sm" disabled={isNaming || !label.trim()}>
-          Save
+          {t.save}
         </Button>
       </form>
 
@@ -268,7 +265,7 @@ export function HistoryPanel({
         {error && (
           <div className="flex flex-col items-center gap-2 px-4 py-6 text-center">
             <p role="alert" className="text-sm text-destructive">
-              Couldn't load version history.
+              {t.loadFailed}
             </p>
             <Button
               type="button"
@@ -278,7 +275,7 @@ export function HistoryPanel({
                 void refresh();
               }}
             >
-              Try again
+              {t.tryAgain}
             </Button>
           </div>
         )}
@@ -287,7 +284,7 @@ export function HistoryPanel({
 
         {!error && !isLoading && days.length === 0 && (
           <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-            No versions yet.
+            {t.empty}
           </p>
         )}
 
@@ -326,7 +323,7 @@ export function HistoryPanel({
                 void handleLoadMore();
               }}
             >
-              {isLoadingMore ? "Loading…" : "Load older versions"}
+              {isLoadingMore ? t.loading : t.loadOlder}
             </Button>
             {loadMoreError && (
               <p role="alert" className="text-xs text-destructive">
@@ -345,22 +342,18 @@ export function HistoryPanel({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Restore this version?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The current version is kept, so you can always come back. But
-              comments in the document are part of the restored version — any
-              comment added after this version was created will be removed.
-            </AlertDialogDescription>
+            <AlertDialogTitle>{t.confirmTitle}</AlertDialogTitle>
+            <AlertDialogDescription>{t.confirmDescription}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t.cancel}</AlertDialogCancel>
             <AlertDialogAction
               disabled={isRestoring}
               onClick={() => {
                 void confirmRestore();
               }}
             >
-              Restore this version
+              {t.restoreThis}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -391,10 +384,10 @@ function HistoryEntryRow({
   onRestoreRequested: () => void;
 }) {
   const isAutomatic = entry.meta.kind === "automatic";
-  const previewUnavailableReason = "not available for this document type yet";
+  const t = historyMessages();
   let previewTitle: string | undefined;
-  if (!onPreview) previewTitle = previewUnavailableReason;
-  else if (isPreviewLoading) previewTitle = "Loading version…";
+  if (!onPreview) previewTitle = t.previewUnavailable;
+  else if (isPreviewLoading) previewTitle = t.loadingVersion;
 
   return (
     <li
@@ -403,14 +396,14 @@ function HistoryEntryRow({
     >
       <div className="flex items-center gap-2">
         <span className="text-xs font-medium">
-          {isAutomatic ? "Automatic" : entry.label}
+          {isAutomatic ? t.automatic : entry.label}
         </span>
         <time className="text-xs text-muted-foreground">
           {formatTime(entry.createdAt)}
         </time>
       </div>
       {!isAutomatic && entry.meta.by === userId && (
-        <span className="text-2xs text-muted-foreground">By you</span>
+        <span className="text-2xs text-muted-foreground">{t.byYou}</span>
       )}
       <div className="flex gap-2">
         <Button
@@ -420,7 +413,7 @@ function HistoryEntryRow({
           className="h-7 text-xs"
           disabled={!onPreview || isPreviewLoading}
           title={previewTitle}
-          aria-label={onPreview ? undefined : `Preview: ${previewUnavailableReason}`}
+          aria-label={onPreview ? undefined : t.previewUnavailableLabel}
           onClick={onPreview ? () => onPreview(entry.id) : undefined}
         >
           {isPreviewLoading && (
@@ -430,7 +423,7 @@ function HistoryEntryRow({
             // `h-3 w-3`.
             <Loader2 aria-hidden="true" className="size-3 animate-spin" />
           )}
-          Preview
+          {t.preview}
         </Button>
         <Button
           type="button"
@@ -438,10 +431,10 @@ function HistoryEntryRow({
           size="sm"
           className="h-7 text-xs"
           disabled={isRestoring}
-          title={isRestoring ? "A restore is already in progress" : undefined}
+          title={isRestoring ? t.restoreInProgress : undefined}
           onClick={onRestoreRequested}
         >
-          Restore
+          {t.restore}
         </Button>
       </div>
     </li>

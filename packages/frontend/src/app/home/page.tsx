@@ -16,6 +16,7 @@ import { Footer } from "./footer";
 import { useBrandFonts } from "@/lib/brand-fonts";
 import { useBrandGround } from "./brand-ground";
 import { setPageTitle } from "@/lib/page-title";
+import { homeMessages } from "./messages";
 
 export default function HomePage({
   workspacePath,
@@ -27,7 +28,7 @@ export default function HomePage({
   useBrandGround();
 
   useEffect(() => {
-    setPageTitle("Wafflebase — the open-source office suite you can own");
+    setPageTitle(homeMessages().pageTitle);
   }, []);
 
   // Arriving from `/templates` at `/#features`: the browser resolved the hash

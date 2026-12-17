@@ -1,5 +1,6 @@
 import type { Folder } from "@/types/documents";
 import { folderPath } from "./folder-path";
+import { documentListMessages } from "./document-list.messages";
 
 /**
  * Breadcrumb trail from the workspace root down to the current folder.
@@ -18,8 +19,9 @@ export function FolderBreadcrumb({
   onNavigate: (id: string | null) => void;
   onDropDocs?: (targetFolderId: string | null, dataTransfer: DataTransfer) => void;
 }) {
+  const t = documentListMessages();
   const full: Array<{ id: string | null; name: string }> = [
-    { id: null, name: "Home" },
+    { id: null, name: t.home },
     ...folderPath(folders, folderId).map((f) => ({ id: f.id, name: f.name })),
   ];
   // Past Home / parent / current, the ancestors between collapse into one
@@ -38,7 +40,7 @@ export function FolderBreadcrumb({
   const segment =
     "focus-ring block min-w-0 truncate rounded-xs hover:text-foreground pointer-coarse:-my-3 pointer-coarse:leading-11";
   return (
-    <nav aria-label="Folder breadcrumb">
+    <nav aria-label={t.breadcrumb}>
       <ol className="flex min-w-0 items-center gap-1 text-sm text-muted-foreground">
         {trail.map((f, i) => {
           // By id, not position: while the current folder can't be resolved

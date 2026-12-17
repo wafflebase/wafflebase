@@ -178,6 +178,7 @@ import { TYPE_META, TYPE_OPTIONS } from "./document-type-meta";
 import { ListEmptyState } from "./list-empty-state";
 import { StartNewPanel } from "./start-new-panel";
 import { NewFromTemplateDialog } from "@/app/templates/new-from-template-dialog";
+import { documentListMessages } from "./document-list.messages";
 
 /**
  * The `folders` default, hoisted so its IDENTITY is stable across renders.
@@ -250,9 +251,10 @@ class FolderDeleteError extends Error {
  * when there is one, since "Moved to Trash" alone does not say which.
  */
 function trashedMessage(titles: string[]): string {
+  const t = documentListMessages().toast;
   return titles.length === 1
-    ? `Moved “${titles[0]}” to Trash`
-    : `Moved ${titles.length} documents to Trash`;
+    ? t.trashedOne(titles[0])
+    : t.trashedMany(titles.length);
 }
 
 
@@ -317,7 +319,7 @@ const PAGE_SIZE = 50;
  */
 function dateColumn(
   id: string,
-  label: string,
+  label: () => string,
   accessor: (row: ListRow) => string,
 ): ColumnDef<ListRow> {
   return {
@@ -325,7 +327,7 @@ function dateColumn(
     accessorFn: accessor,
     header: ({ column }) => (
       <SortableHeader column={column} align="right">
-        {label}
+        {label()}
       </SortableHeader>
     ),
     sortingFn: (a, b, colId) =>
@@ -378,7 +380,7 @@ const COLUMNS: Array<ColumnDef<ListRow>> = [
         }
         onCheckedChange={(v) => table.toggleAllPageRowsSelected(!!v)}
         onClick={(e) => e.stopPropagation()}
-        aria-label="Select all on this page"
+        aria-label={documentListMessages().selectAllOnPage}
       />
     ),
     cell: ({ row, table }) => (
@@ -391,7 +393,7 @@ const COLUMNS: Array<ColumnDef<ListRow>> = [
         checked={row.getIsSelected()}
         onCheckedChange={(v) => row.toggleSelected(!!v)}
         onClick={(e) => rowActions(table).selectClick(row.id, e)}
-        aria-label={`Select ${rowTitle(row.original)}`}
+        aria-label={documentListMessages().select(rowTitle(row.original))}
       />
     ),
   },
@@ -404,7 +406,9 @@ const COLUMNS: Array<ColumnDef<ListRow>> = [
     id: "title",
     accessorFn: (row) => rowTitle(row),
     header: ({ column }) => (
-      <SortableHeader column={column}>Title</SortableHeader>
+      <SortableHeader column={column}>
+        {documentListMessages().columns.title}
+      </SortableHeader>
     ),
     filterFn: (row, _columnId, filterValue) =>
       matchesSearch(
@@ -500,7 +504,9 @@ const COLUMNS: Array<ColumnDef<ListRow>> = [
     accessorFn: (row) =>
       row.kind === "doc" ? (row.item.author?.username ?? "") : "",
     header: ({ column }) => (
-      <SortableHeader column={column}>Owner</SortableHeader>
+      <SortableHeader column={column}>
+        {documentListMessages().columns.owner}
+      </SortableHeader>
     ),
     cell: ({ row }) => {
       const r = row.original;
@@ -542,8 +548,16 @@ const COLUMNS: Array<ColumnDef<ListRow>> = [
       );
     },
   },
-  dateColumn("updatedAt", "Modified", (row) => rowModified(row)),
-  dateColumn("createdAt", "Created", (row) => rowCreated(row)),
+  dateColumn(
+    "updatedAt",
+    () => documentListMessages().columns.modified,
+    (row) => rowModified(row),
+  ),
+  dateColumn(
+    "createdAt",
+    () => documentListMessages().columns.created,
+    (row) => rowCreated(row),
+  ),
   {
     id: "actions",
     enableHiding: false,
@@ -582,12 +596,13 @@ function EmptyStateNewMenu({
   onImport: (accept: string) => void;
   onImportMiro: () => void;
 }) {
+  const t = documentListMessages().actions;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button size="sm" variant="outline">
           <Plus className="w-4 h-4 mr-1" />
-          New
+          {t.new}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent>
@@ -597,7 +612,7 @@ function EmptyStateNewMenu({
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onNewFromTemplate}>
               <LayoutTemplate className="mr-2 h-4 w-4 text-muted-foreground" />
-              New from template
+              {t.newFromTemplate}
             </DropdownMenuItem>
           </>
         )}
@@ -633,7 +648,7 @@ function EmptyStateImportButton({
       onClick={() => onImport("")}
     >
       <FileUp className="mr-1 h-4 w-4 text-muted-foreground" />
-      Upload files…
+      {documentListMessages().actions.uploadFiles}
     </Button>
   );
 }
@@ -692,7 +707,7 @@ function ImportMenuItems({
     <>
       <DropdownMenuItem onClick={() => onImport("")}>
         <FileUp className="mr-2 h-4 w-4 text-muted-foreground" />
-        Upload files…
+        {documentListMessages().actions.uploadFiles}
       </DropdownMenuItem>
       {/*
         Workspace-scoped, like "New folder" above: the import needs a workspace
@@ -703,7 +718,7 @@ function ImportMenuItems({
       {workspaceId && (
         <DropdownMenuItem onClick={onImportMiro}>
           <Frame className="mr-2 h-4 w-4 text-type-board" />
-          Import from Miro…
+          {documentListMessages().actions.importMiro}
         </DropdownMenuItem>
       )}
     </>
@@ -829,7 +844,9 @@ export function DocumentList({
         : await createDocument(data),
     onSuccess: (doc) => navigate(getDocumentPath(doc)),
     onError: (err) =>
-      toast.error(userFacingError(err, "Couldn't create the document. Try again.")),
+      toast.error(
+        userFacingError(err, documentListMessages().toast.createFailed),
+      ),
   });
 
   // Route a picked batch through the upload queue instead of the old
@@ -878,16 +895,23 @@ export function DocumentList({
       if (item.status === "done") {
         scheduleListRefresh(item.workspaceId);
         if (item.warning) {
-          toast.warning(`Imported "${item.fileName}". ${item.warning}`);
+          toast.warning(
+            documentListMessages().toast.imported(item.fileName, item.warning),
+          );
         }
       } else if (item.status === "error") {
         // "Upload" is wrong for a row that never had a file: an externally
         // driven import (Miro) fails at an import, not at an upload.
-        const verb = item.kind === "board" ? "import" : "upload";
+        const t = documentListMessages().toast;
+        const isImport = item.kind === "board";
         toast.error(
-          `Couldn't ${verb} ${item.fileName}${
-            item.reason ? `. ${item.reason}` : ""
-          }`,
+          item.reason
+            ? isImport
+              ? t.importFailedReason(item.fileName, item.reason)
+              : t.uploadFailedReason(item.fileName, item.reason)
+            : isImport
+              ? t.importFailed(item.fileName)
+              : t.uploadFailed(item.fileName),
         );
       }
     },
@@ -933,12 +957,10 @@ export function DocumentList({
   const restoreDocumentsMutation = useMutation({
     mutationFn: (ids: string[]) => restoreDocuments(ids),
     onSuccess: (_res, ids) =>
-      toast.success(
-        ids.length === 1 ? "Document restored" : `${ids.length} documents restored`,
-      ),
+      toast.success(documentListMessages().toast.restored(ids.length)),
     onError: (err) =>
       toast.error(
-        userFacingError(err, "Couldn't restore. Open Trash to try again."),
+        userFacingError(err, documentListMessages().toast.restoreFailed),
       ),
     // Settled, not success: a parallel restore that fails part-way has still
     // brought some documents back.
@@ -950,14 +972,16 @@ export function DocumentList({
   // slow down the common case (the Google Drive model).
   const announceTrashed = (docIds: string[]) => {
     const titles = docIds.map(
-      (id) => docs.find((d) => String(d.id) === id)?.title ?? "Untitled",
+      (id) =>
+        docs.find((d) => String(d.id) === id)?.title ??
+        documentListMessages().untitled,
     );
     toast.success(trashedMessage(titles), {
       // Longer than the 4s default: the toast is the only way back short of
       // opening the Trash, so it has to stay long enough to be read and used.
       duration: 10_000,
       action: {
-        label: "Undo",
+        label: documentListMessages().actions.undo,
         onClick: () => restoreDocumentsMutation.mutate(docIds),
       },
     });
@@ -972,7 +996,9 @@ export function DocumentList({
       announceTrashed(ids);
     },
     onError: (err) =>
-      toast.error(userFacingError(err, "Couldn't move to Trash. Try again.")),
+      toast.error(
+        userFacingError(err, documentListMessages().toast.trashFailed),
+      ),
   });
 
   // A selection that includes a folder goes through the confirm dialog, since
@@ -1007,9 +1033,7 @@ export function DocumentList({
         announceTrashed(vars.docIds);
       } else {
         toast.success(
-          vars.folderIds.length > 1
-            ? `${vars.folderIds.length} folders deleted`
-            : "Folder deleted",
+          documentListMessages().toast.foldersDeleted(vars.folderIds.length),
         );
       }
     },
@@ -1017,11 +1041,14 @@ export function DocumentList({
       if (err instanceof FolderDeleteError) {
         if (err.trashedDocIds.length) announceTrashed(err.trashedDocIds);
         toast.error(
-          userFacingError(err.cause, "Couldn't delete the folder. Try again."),
+          userFacingError(
+            err.cause,
+            documentListMessages().toast.folderDeleteFailed,
+          ),
         );
       } else {
         toast.error(
-          userFacingError(err, "Couldn't delete the selected items. Try again."),
+          userFacingError(err, documentListMessages().toast.deleteFailed),
         );
       }
     },
@@ -1051,7 +1078,9 @@ export function DocumentList({
       setRenamingDoc(null);
     },
     onError: (err) =>
-      toast.error(userFacingError(err, "Couldn't rename the document. Try again.")),
+      toast.error(
+        userFacingError(err, documentListMessages().toast.renameFailed),
+      ),
   });
 
   // Duplicate documents. Each copy is an independent server-side operation
@@ -1063,11 +1092,7 @@ export function DocumentList({
   const copyDocumentsMutation = useMutation({
     mutationFn: async ({ ids }: { ids: string[] }) => await copyDocuments(ids),
     onSuccess: (_res, vars) => {
-      toast.success(
-        vars.ids.length > 1
-          ? `${vars.ids.length} copies created`
-          : "Copy created",
-      );
+      toast.success(documentListMessages().toast.copiesCreated(vars.ids.length));
     },
     // A bulk copy that fails part-way has already created the copies before
     // the failure; say so rather than reporting a flat failure for work that
@@ -1075,10 +1100,10 @@ export function DocumentList({
     onError: (err) =>
       toast.error(
         err instanceof BulkCopyError && err.copied.length > 0
-          ? `Copied ${err.copied.length}, then couldn't copy the rest`
+          ? documentListMessages().toast.copyPartial(err.copied.length)
           : userFacingError(
               err instanceof BulkCopyError ? err.cause : err,
-              "Couldn't copy the document. Try again.",
+              documentListMessages().toast.copyFailed,
             ),
       ),
     // Refetch on settled, not just on success: a bulk copy that fails partway
@@ -1119,17 +1144,16 @@ export function DocumentList({
       const moved =
         vars.docIds.length +
         (vars.workspaceId === listWorkspaceId ? vars.folderIds.length : 0);
+      const t = documentListMessages().toast;
       toast.success(
         moved > 1
-          ? `${moved} items moved`
+          ? t.itemsMoved(moved)
           : vars.docIds.length === 1
-            ? "Document moved"
-            : "Folder moved",
+            ? t.documentMoved
+            : t.folderMoved,
       );
       if (vars.folderIds.length && vars.workspaceId !== listWorkspaceId) {
-        toast.warning(
-          "Folders can't move to another workspace. Only the documents moved.",
-        );
+        toast.warning(t.foldersStayed);
       }
       setMoving(null);
       setTargetWorkspaceId("");
@@ -1141,7 +1165,7 @@ export function DocumentList({
     },
     onError: (err) =>
       toast.error(
-        userFacingError(err, "Couldn't move the selected items. Try again."),
+        userFacingError(err, documentListMessages().toast.moveFailed),
       ),
   });
 
@@ -1158,15 +1182,13 @@ export function DocumentList({
     }) => await moveDocuments(ids, { folderId: targetFid }),
     onSuccess: (_res, vars) => {
       invalidateLists();
-      toast.success(
-        vars.ids.length > 1
-          ? `${vars.ids.length} documents moved`
-          : "Document moved",
-      );
+      toast.success(documentListMessages().toast.documentsMoved(vars.ids.length));
       deselect(vars.ids.map((id) => DOC_KEY_PREFIX + id));
     },
     onError: (err) =>
-      toast.error(userFacingError(err, "Couldn't move the documents. Try again.")),
+      toast.error(
+        userFacingError(err, documentListMessages().toast.moveDocsFailed),
+      ),
   });
 
   const createFolderMutation = useMutation({
@@ -1180,7 +1202,9 @@ export function DocumentList({
       setNewFolderName("");
     },
     onError: (err) =>
-      toast.error(userFacingError(err, "Couldn't create the folder. Try again.")),
+      toast.error(
+        userFacingError(err, documentListMessages().toast.createFolderFailed),
+      ),
   });
 
   const renameFolderMutation = useMutation({
@@ -1193,7 +1217,9 @@ export function DocumentList({
       setRenamingFolder(null);
     },
     onError: (err) =>
-      toast.error(userFacingError(err, "Couldn't rename the folder. Try again.")),
+      toast.error(
+        userFacingError(err, documentListMessages().toast.renameFolderFailed),
+      ),
   });
 
   // Default to most-recently-modified first (Google-Drive-style). Folders are
@@ -1512,15 +1538,16 @@ export function DocumentList({
     : null;
   const searchScopedToFolder =
     search.active && searchScopeFolderId !== null && currentFolderName !== null;
+  const t = documentListMessages();
   const searchStatus = !search.active
     ? ""
     : search.pending
       ? ""
       : search.error
-        ? "Search failed"
+        ? t.search.failed
         : search.hasMore
-          ? `First ${search.documents.length} documents — type more to narrow`
-          : `${rows.length} ${rows.length === 1 ? "result" : "results"}`;
+          ? t.search.firstN(search.documents.length)
+          : t.search.results(rows.length);
 
   const selectedKeys = Object.keys(rowSelection);
   const selectedDocIds = selectedKeys
@@ -1532,7 +1559,7 @@ export function DocumentList({
   const selectedCount = selectedKeys.length;
   const rowTitleForKey = (key: string) => {
     const row = rows.find((r) => rowKey(r) === key);
-    return row ? rowTitle(row) : "1 item";
+    return row ? rowTitle(row) : t.itemCount(1);
   };
 
   // Resolve the selection against the FULL data set, not the filtered rows: a
@@ -1590,7 +1617,7 @@ export function DocumentList({
     const ids = decodeDocDrag(dt);
     if (!ids || ids.length === 0 || !workspaceId) return;
     if (!allManageable(ids, manageableSource)) {
-      toast.error("You can only move documents you own");
+      toast.error(t.onlyMoveOwn);
       return;
     }
     // Skip docs already in the destination — a no-op move would still bump
@@ -1716,7 +1743,7 @@ export function DocumentList({
       // On a selected row the key means the selection, like the bulk bar.
       if (rowSelection[id] && selectedCount > 0) {
         if (!selectedCanManage) {
-          toast.error("You can only delete documents you own");
+          toast.error(t.onlyDeleteOwn);
           return;
         }
         requestDelete({
@@ -1725,7 +1752,7 @@ export function DocumentList({
           title:
             selectedCount === 1
               ? rowTitleForKey(selectedKeys[0])
-              : `${selectedCount} items`,
+              : t.itemCount(selectedCount),
         });
         return;
       }
@@ -1736,7 +1763,7 @@ export function DocumentList({
       }
       // The row menu hides Move to Trash on documents you can't manage.
       if (!r.item.canManage) {
-        toast.error("You can only delete documents you own");
+        toast.error(t.onlyDeleteOwn);
         return;
       }
       requestDelete({
@@ -1814,9 +1841,9 @@ export function DocumentList({
   // change is announced too (a region inserted with its text often is not).
   const liveStatus =
     selectedCount > 0
-      ? `${selectedCount} selected`
+      ? t.selected(selectedCount)
       : search.active && search.pending
-        ? "Searching…"
+        ? t.search.searching
         : searchStatus;
 
   return (
@@ -1865,7 +1892,7 @@ export function DocumentList({
                 variant="ghost"
                 size="icon"
                 className="-ml-2"
-                aria-label="Clear selection"
+                aria-label={t.clearSelection}
                 onClick={() => {
                   setRowSelection({});
                   lastSelectedId.current = null;
@@ -1874,7 +1901,7 @@ export function DocumentList({
                 <X className="h-4 w-4" />
               </Button>
               <span className="text-sm font-medium tabular-nums">
-                {selectedCount} selected
+                {t.selected(selectedCount)}
               </span>
               {canSelectAllMatched && (
                 <Button
@@ -1883,7 +1910,7 @@ export function DocumentList({
                   className="px-1"
                   onClick={() => table.toggleAllRowsSelected(true)}
                 >
-                  Select all {matchedCount}
+                  {t.selectAll(matchedCount)}
                 </Button>
               )}
             </div>
@@ -1891,7 +1918,9 @@ export function DocumentList({
               {downloadableSelected.length > 0 && (
                 <Button variant="outline" onClick={handleBulkDownload}>
                   <Download className="h-4 w-4" />
-                  <span className="sr-only sm:not-sr-only">Download</span>
+                  <span className="sr-only sm:not-sr-only">
+                    {t.actions.download}
+                  </span>
                 </Button>
               )}
               {/* Documents only — copying a folder tree is a different
@@ -1905,31 +1934,25 @@ export function DocumentList({
                   }
                 >
                   <Copy className="h-4 w-4" />
-                  <span className="sr-only sm:not-sr-only">Make a copy</span>
+                  <span className="sr-only sm:not-sr-only">
+                    {t.actions.makeCopy}
+                  </span>
                 </Button>
               )}
               <Button
                 variant="outline"
                 disabled={!selectedCanManage}
-                title={
-                  selectedCanManage
-                    ? undefined
-                    : "You can only move documents you own"
-                }
+                title={selectedCanManage ? undefined : t.onlyMoveOwn}
                 onClick={openBulkMove}
               >
                 <FolderOutput className="h-4 w-4" />
-                <span className="sr-only sm:not-sr-only">Move to…</span>
+                <span className="sr-only sm:not-sr-only">{t.actions.moveTo}</span>
               </Button>
               <Button
                 variant="outline"
                 className="text-destructive"
                 disabled={!selectedCanManage || trashDocumentsMutation.isPending}
-                title={
-                  selectedCanManage
-                    ? undefined
-                    : "You can only delete documents you own"
-                }
+                title={selectedCanManage ? undefined : t.onlyDeleteOwn}
                 onClick={() =>
                   requestDelete({
                     docIds: selectedDocIds,
@@ -1937,13 +1960,15 @@ export function DocumentList({
                     title:
                       selectedCount === 1
                         ? rowTitleForKey(selectedKeys[0])
-                        : `${selectedCount} items`,
+                        : t.itemCount(selectedCount),
                   })
                 }
               >
                 <Trash2 className="h-4 w-4" />
                 <span className="sr-only sm:not-sr-only">
-                  {selectedFolderIds.length > 0 ? "Delete" : "Move to Trash"}
+                  {selectedFolderIds.length > 0
+                    ? t.actions.delete
+                    : t.actions.moveToTrash}
                 </span>
               </Button>
             </div>
@@ -1953,7 +1978,9 @@ export function DocumentList({
         <DocumentSearchBox
           value={titleQuery}
           onChange={setTitleQuery}
-          placeholder={searchState ? "Search documents" : "Search by title"}
+          placeholder={
+            searchState ? t.search.placeholderAll : t.search.placeholderTitle
+          }
         />
         {/* Wraps on a phone: Type, Remove samples, the view switch and New
             together outgrow a 393px row. */}
@@ -1979,7 +2006,7 @@ export function DocumentList({
               className="flex items-center gap-2"
             >
               <ListFilter className="h-4 w-4" />
-              Type
+              {t.filter.type}
               {typeFilters.size > 0 && (
                 // Neutral, not `bg-primary`: the New button beside it is the
                 // view's one syrup control (DESIGN.md, One Accent Rule).
@@ -1990,7 +2017,7 @@ export function DocumentList({
                   className="bg-background px-1.5 tabular-nums"
                 >
                   {typeFilters.size}
-                  <span className="sr-only"> filters active</span>
+                  <span className="sr-only">{t.filter.filtersActive}</span>
                 </Badge>
               )}
             </Button>
@@ -2002,7 +2029,7 @@ export function DocumentList({
               inset
               className="text-xs text-muted-foreground"
             >
-              Filter by type
+              {t.filter.filterByType}
             </DropdownMenuLabel>
             {TYPE_OPTIONS.map((type) => {
               const { label, Icon, color } = TYPE_META[type];
@@ -2029,7 +2056,7 @@ export function DocumentList({
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setTypeFilters(new Set())}>
-                  Clear filters
+                  {t.filter.clearFilters}
                 </DropdownMenuItem>
               </>
             )}
@@ -2050,7 +2077,7 @@ export function DocumentList({
           <DropdownMenuTrigger asChild>
             <Button className="ml-auto flex items-center gap-2">
               <Plus className="w-4 h-4" />
-              New
+              {t.actions.new}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
@@ -2065,11 +2092,11 @@ export function DocumentList({
                     to offer (docs/design/template-gallery.md). */}
                 <DropdownMenuItem onClick={() => setTemplatePickerOpen(true)}>
                   <LayoutTemplate className="mr-2 h-4 w-4 text-muted-foreground" />
-                  New from template
+                  {t.actions.newFromTemplate}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setCreatingFolder(true)}>
                   <FolderIcon className="mr-2 h-4 w-4 text-muted-foreground" />
-                  New folder
+                  {t.actions.newFolder}
                 </DropdownMenuItem>
               </>
             )}
@@ -2214,69 +2241,71 @@ export function DocumentList({
                 >
                   {search.active && search.pending ? (
                     <p className="text-center text-sm text-muted-foreground">
-                      Searching…
+                      {t.search.searching}
                     </p>
                   ) : search.active && search.error ? (
                     <ListEmptyState
                       icon={SearchX}
-                      title="Couldn't search documents"
-                      hint="Check your connection and try again."
+                      title={t.empty.searchFailed}
+                      hint={t.empty.searchFailedHint}
                       action={
                         <Button size="sm" variant="outline" onClick={search.retry}>
-                          Try again
+                          {t.empty.tryAgain}
                         </Button>
                       }
                     />
                   ) : searchScopedToFolder ? (
                     <ListEmptyState
                       icon={SearchX}
-                      title={`No results in “${currentFolderName}”`}
-                      hint="It may be in another folder."
+                      title={t.empty.noResultsInFolder(currentFolderName ?? "")}
+                      hint={t.empty.noResultsInFolderHint}
                       action={
                         <Button
                           size="sm"
                           variant="outline"
                           onClick={() => searchState?.onScopeChange("all")}
                         >
-                          Search everywhere
+                          {t.empty.searchEverywhere}
                         </Button>
                       }
                     />
                   ) : search.active ? (
                     <ListEmptyState
                       icon={SearchX}
-                      title={`No documents match “${search.shownQuery}”`}
+                      title={t.empty.noMatch(search.shownQuery)}
                       hint={
                         typeFilters.size > 0
-                          ? "Try clearing the type filter."
-                          : "Check the spelling, or search for part of the title."
+                          ? t.empty.clearTypeHint
+                          : t.empty.spellingHint
                       }
                       action={
                         <Button size="sm" variant="outline" onClick={clearFilters}>
-                          {typeFilters.size > 0 ? "Clear filters" : "Clear search"}
+                          {typeFilters.size > 0
+                            ? t.filter.clearFilters
+                            : t.empty.clearSearch}
                         </Button>
                       }
                     />
                   ) : isFiltered ? (
                     <ListEmptyState
                       icon={SearchX}
-                      title="No documents match your filters"
-                      hint="Try another title, or clear the type filter."
+                      title={t.empty.noFilterMatch}
+                      hint={t.empty.noFilterMatchHint}
                       action={
                         <Button
                           size="sm"
                           variant="outline"
                           onClick={clearFilters}
                         >
-                          Clear filters
+                          {t.filter.clearFilters}
                         </Button>
                       }
                     />
                   ) : folderId ? (
                     <ListEmptyState
                       icon={FileText}
-                      title="This folder is empty"
-                      hint="Create a document here, or move one in with Move to…"
+                      title={t.empty.folderEmpty}
+                      hint={t.empty.folderEmptyHint}
                       action={
                         <EmptyStateNewMenu
                           workspaceId={workspaceId}
@@ -2315,11 +2344,11 @@ export function DocumentList({
       )}
       {pageCount > 1 && (
       <nav
-        aria-label="Pages"
+        aria-label={t.pages}
         className="flex items-center justify-end gap-2 py-4"
       >
         <p className="mr-auto text-sm text-muted-foreground tabular-nums">
-          {pageStart + 1}–{pageEnd} of {matchedCount}
+          {t.pageRange(pageStart + 1, pageEnd, matchedCount)}
         </p>
         <Button
           variant="outline"
@@ -2327,7 +2356,7 @@ export function DocumentList({
           onClick={() => goToPage(() => table.previousPage())}
           disabled={!table.getCanPreviousPage()}
         >
-          Previous
+          {t.previous}
         </Button>
         <Button
           variant="outline"
@@ -2335,7 +2364,7 @@ export function DocumentList({
           onClick={() => goToPage(() => table.nextPage())}
           disabled={!table.getCanNextPage()}
         >
-          Next
+          {t.next}
         </Button>
       </nav>
       )}
@@ -2362,11 +2391,11 @@ export function DocumentList({
             }}
           >
             <DialogHeader>
-              <DialogTitle>Rename document</DialogTitle>
+              <DialogTitle>{t.dialogs.renameDocument}</DialogTitle>
             </DialogHeader>
             <div className="grid gap-4 py-2">
               <div className="grid gap-2">
-                <Label htmlFor="rename-title">Title</Label>
+                <Label htmlFor="rename-title">{t.dialogs.title}</Label>
                 <Input
                   id="rename-title"
                   name="title"
@@ -2384,10 +2413,10 @@ export function DocumentList({
                 variant="outline"
                 onClick={() => setRenamingDoc(null)}
               >
-                Cancel
+                {t.dialogs.cancel}
               </Button>
               <Button type="submit" disabled={renameDocumentMutation.isPending}>
-                Rename
+                {t.dialogs.rename}
               </Button>
             </DialogFooter>
           </form>
@@ -2408,21 +2437,21 @@ export function DocumentList({
           {/* pr-6 keeps a long title out from under the close button. */}
           <DialogHeader className="pr-6">
             <DialogTitle className="[overflow-wrap:anywhere]">
-              Move &ldquo;{moving?.title}&rdquo;
+              {t.dialogs.moveTitle(moving?.title ?? "")}
             </DialogTitle>
             <DialogDescription>
-              Choose the workspace and folder to move it to.
+              {t.dialogs.moveDescription}
               {moving && moving.folderIds.length > 0 && (
                 <>
                   {" "}
-                  Folders only move within their current workspace.
+                  {t.dialogs.moveFoldersNote}
                 </>
               )}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2">
             <div className="grid gap-2">
-              <Label htmlFor="move-workspace">Workspace</Label>
+              <Label htmlFor="move-workspace">{t.dialogs.workspace}</Label>
               <Select
                 value={targetWorkspaceId}
                 onValueChange={(v) => {
@@ -2431,7 +2460,7 @@ export function DocumentList({
                 }}
               >
                 <SelectTrigger id="move-workspace">
-                  <SelectValue placeholder="Select a workspace" />
+                  <SelectValue placeholder={t.dialogs.selectWorkspace} />
                 </SelectTrigger>
                 <SelectContent>
                   {workspaces.map((w) => (
@@ -2443,7 +2472,7 @@ export function DocumentList({
               </Select>
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="move-folder">Folder</Label>
+              <Label htmlFor="move-folder">{t.dialogs.folder}</Label>
               <Select
                 value={targetFolderId ?? "__root__"}
                 onValueChange={(v) =>
@@ -2451,10 +2480,10 @@ export function DocumentList({
                 }
               >
                 <SelectTrigger id="move-folder">
-                  <SelectValue placeholder="Home" />
+                  <SelectValue placeholder={t.home} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="__root__">Home</SelectItem>
+                  <SelectItem value="__root__">{t.home}</SelectItem>
                   {moveTargetFolders.map((f) => {
                     const depth = folderPath(moveTargetFolders, f.id).length - 1;
                     return (
@@ -2477,7 +2506,7 @@ export function DocumentList({
                 setTargetFolderId(null);
               }}
             >
-              Cancel
+              {t.dialogs.cancel}
             </Button>
             <Button
               disabled={!targetWorkspaceId || moveItemsMutation.isPending}
@@ -2492,7 +2521,7 @@ export function DocumentList({
                 }
               }}
             >
-              Move
+              {t.dialogs.move}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -2509,20 +2538,21 @@ export function DocumentList({
             <DialogTitle className="[overflow-wrap:anywhere]">
               {deleting &&
               deleting.docIds.length + deleting.folderIds.length > 1
-                ? `Delete ${
-                    deleting.docIds.length + deleting.folderIds.length
-                  } items?`
-                : `Delete “${deleting?.title}”?`}
+                ? t.dialogs.deleteMany(
+                    deleting.docIds.length + deleting.folderIds.length,
+                  )
+                : t.dialogs.deleteOne(deleting?.title ?? "")}
             </DialogTitle>
             {/* Only a selection with a folder reaches this dialog: documents
                 alone go straight to the Trash with an undo toast. */}
             <DialogDescription>
-              {deleting && deleting.folderIds.length > 1
-                ? "The folders are deleted. Documents inside them, and inside their subfolders, move back to the workspace root."
-                : "The folder is deleted. Documents inside it, and inside its subfolders, move back to the workspace root."}
               {deleting && deleting.docIds.length > 0
-                ? " The selected documents move to Trash, where you can restore them."
-                : ""}
+                ? deleting.folderIds.length > 1
+                  ? t.dialogs.foldersDeletedWithDocs
+                  : t.dialogs.folderDeletedWithDocs
+                : deleting && deleting.folderIds.length > 1
+                  ? t.dialogs.foldersDeleted
+                  : t.dialogs.folderDeleted}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -2531,7 +2561,7 @@ export function DocumentList({
               variant="outline"
               onClick={() => setDeleting(null)}
             >
-              Cancel
+              {t.dialogs.cancel}
             </Button>
             <Button
               variant="destructive"
@@ -2545,7 +2575,7 @@ export function DocumentList({
                 }
               }}
             >
-              Delete
+              {t.dialogs.delete}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -2575,15 +2605,15 @@ export function DocumentList({
             }}
           >
           <DialogHeader>
-            <DialogTitle>New folder</DialogTitle>
+            <DialogTitle>{t.dialogs.newFolder}</DialogTitle>
           </DialogHeader>
           <div className="grid gap-2 py-2">
-            <Label htmlFor="new-folder-name">Name</Label>
+            <Label htmlFor="new-folder-name">{t.dialogs.name}</Label>
             <Input
               id="new-folder-name"
               value={newFolderName}
               onChange={(e) => setNewFolderName(e.target.value)}
-              placeholder="Untitled folder"
+              placeholder={t.dialogs.untitledFolder}
               autoFocus
             />
           </div>
@@ -2596,13 +2626,13 @@ export function DocumentList({
                 setNewFolderName("");
               }}
             >
-              Cancel
+              {t.dialogs.cancel}
             </Button>
             <Button
               type="submit"
               disabled={!newFolderName.trim() || createFolderMutation.isPending}
             >
-              Create
+              {t.dialogs.create}
             </Button>
           </DialogFooter>
           </form>
@@ -2627,10 +2657,10 @@ export function DocumentList({
             }}
           >
           <DialogHeader>
-            <DialogTitle>Rename folder</DialogTitle>
+            <DialogTitle>{t.dialogs.renameFolder}</DialogTitle>
           </DialogHeader>
           <div className="grid gap-2 py-2">
-            <Label htmlFor="rename-folder-name">Name</Label>
+            <Label htmlFor="rename-folder-name">{t.dialogs.name}</Label>
             <Input
               id="rename-folder-name"
               value={renamingFolder?.name ?? ""}
@@ -2649,7 +2679,7 @@ export function DocumentList({
               variant="outline"
               onClick={() => setRenamingFolder(null)}
             >
-              Cancel
+              {t.dialogs.cancel}
             </Button>
             <Button
               type="submit"
@@ -2657,7 +2687,7 @@ export function DocumentList({
                 !renamingFolder?.name.trim() || renameFolderMutation.isPending
               }
             >
-              Rename
+              {t.dialogs.rename}
             </Button>
           </DialogFooter>
           </form>
@@ -2696,7 +2726,7 @@ export function DocumentList({
       {dragging && (
         <div className="pointer-events-none fixed inset-0 z-40 m-2 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-primary/5">
           <span className="text-lg font-medium text-primary">
-            Drop files to upload
+            {t.dropToUpload}
           </span>
         </div>
       )}

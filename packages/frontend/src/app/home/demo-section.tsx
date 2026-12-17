@@ -5,6 +5,7 @@ import { useTheme } from "@/components/theme-provider";
 import { cn } from "@/lib/utils";
 import { SectionHead } from "./primitives/section-head";
 import { WbButton } from "./primitives/wb-button";
+import { homeMessages } from "./messages";
 
 const DEMO_SHEET_TOKEN =
   import.meta.env.VITE_DEMO_SHARED_TOKEN ??
@@ -143,6 +144,7 @@ function LiveDemo({ canCopy }: { canCopy: boolean }) {
     setTab(next);
     document.getElementById(`demo-tab-${next}`)?.focus();
   };
+  const t = homeMessages().demo;
 
   return (
     <section
@@ -151,8 +153,8 @@ function LiveDemo({ canCopy }: { canCopy: boolean }) {
     >
       <div className="max-w-[1200px] mx-auto">
         <SectionHead
-          title="Try it live"
-          sub="Edit cells, type formulas, see updates instantly. All three panes are real Wafflebase documents running in your browser."
+          title={t.title}
+          sub={t.sub}
         />
 
         <div
@@ -165,7 +167,7 @@ function LiveDemo({ canCopy }: { canCopy: boolean }) {
           {/* Tab bar */}
           <div
             role="tablist"
-            aria-label="Live demo surface"
+            aria-label={t.tablist}
             className="flex items-center gap-1 px-2 pt-2 border-b border-[color:var(--wb-rule)]"
             style={{
               background:
@@ -177,8 +179,8 @@ function LiveDemo({ canCopy }: { canCopy: boolean }) {
               onClick={() => setTab("sheet")}
               onKeyDown={(e) => handleTabKey(e, "sheet")}
               icon={<SheetIcon />}
-              label="Spreadsheet"
-              shortLabel="Sheet"
+              label={t.tabs.sheet.label}
+              shortLabel={t.tabs.sheet.shortLabel}
               tabId="demo-tab-sheet"
               panelId="demo-panel-sheet"
             />
@@ -187,8 +189,8 @@ function LiveDemo({ canCopy }: { canCopy: boolean }) {
               onClick={() => setTab("doc")}
               onKeyDown={(e) => handleTabKey(e, "doc")}
               icon={<DocIcon />}
-              label="Word processor"
-              shortLabel="Doc"
+              label={t.tabs.doc.label}
+              shortLabel={t.tabs.doc.shortLabel}
               tabId="demo-tab-doc"
               panelId="demo-panel-doc"
             />
@@ -197,8 +199,8 @@ function LiveDemo({ canCopy }: { canCopy: boolean }) {
               onClick={() => setTab("slides")}
               onKeyDown={(e) => handleTabKey(e, "slides")}
               icon={<SlidesIcon />}
-              label="Presentation"
-              shortLabel="Slides"
+              label={t.tabs.slides.label}
+              shortLabel={t.tabs.slides.shortLabel}
               tabId="demo-tab-slides"
               panelId="demo-panel-slides"
             />
@@ -212,7 +214,7 @@ function LiveDemo({ canCopy }: { canCopy: boolean }) {
               visible={tab === "sheet"}
               iframeRef={sheetIframeRef}
               src={sheetUrl}
-              title="Wafflebase live demo spreadsheet"
+              title={t.frames.sheet}
               state={sheetState}
               panelId="demo-panel-sheet"
               tabId="demo-tab-sheet"
@@ -224,7 +226,7 @@ function LiveDemo({ canCopy }: { canCopy: boolean }) {
                 visible={tab === "doc"}
                 iframeRef={docIframeRef}
                 src={docUrl}
-                title="Wafflebase live demo document"
+                title={t.frames.doc}
                 state={docState}
                 panelId="demo-panel-doc"
                 tabId="demo-tab-doc"
@@ -237,7 +239,7 @@ function LiveDemo({ canCopy }: { canCopy: boolean }) {
                 visible={tab === "slides"}
                 iframeRef={slidesIframeRef}
                 src={slidesUrl}
-                title="Wafflebase live demo presentation"
+                title={t.frames.slides}
                 state={slidesState}
                 panelId="demo-panel-slides"
                 tabId="demo-tab-slides"
@@ -256,11 +258,7 @@ function LiveDemo({ canCopy }: { canCopy: boolean }) {
             }}
           >
             <span className="truncate pr-3">
-              {tab === "sheet"
-                ? "Tip: double-click a cell to edit. Totals recompute on the same engine."
-                : tab === "doc"
-                  ? "Tip: edit any paragraph or heading. Changes sync in real time."
-                  : "Tip: arrow keys navigate. ⌘/Ctrl+Enter presents."}
+              {t.tips[tab]}
             </span>
             <span className="shrink-0">{`wafflebase@${__APP_VERSION__}`}</span>
           </div>
@@ -275,11 +273,11 @@ function LiveDemo({ canCopy }: { canCopy: boolean }) {
               <Link
                 to={`/demo/copy?token=${encodeURIComponent(TAB_TOKEN[tab])}`}
               >
-                Copy to my workspace
+                {t.copy}
               </Link>
             </WbButton>
             <span className="font-body text-[13.5px] text-[color:var(--wb-sub)]">
-              Sign in and get your own editable copy.
+              {t.copyHint}
             </span>
           </div>
         )}
@@ -335,12 +333,14 @@ function DemoFrame({
       {state === "loading" && (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-[color:var(--wb-paper)] gap-3">
           <div className="size-6 border-2 border-[color:var(--wb-rule)] border-t-[color:var(--wb-syrup)] rounded-full animate-spin" />
-          <div className="text-[color:var(--wb-sub)] text-sm">Loading demo…</div>
+          <div className="text-[color:var(--wb-sub)] text-sm">
+            {homeMessages().demo.loading}
+          </div>
         </div>
       )}
       {state === "error" ? (
         <div className="absolute inset-0 flex items-center justify-center bg-[color:var(--wb-paper)] text-[color:var(--wb-sub)] text-sm">
-          Demo unavailable. Try refreshing the page.
+          {homeMessages().demo.unavailable}
         </div>
       ) : (
         <iframe

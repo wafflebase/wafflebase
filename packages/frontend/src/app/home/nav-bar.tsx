@@ -6,6 +6,7 @@ import { scrollToHashTarget } from "./hash-scroll";
 import { WaffleLogo } from "@/components/waffle-logo";
 import { ThemeToggle } from "./primitives/theme-toggle";
 import { WbButton } from "./primitives/wb-button";
+import { homeMessages } from "./messages";
 
 const SCROLL_BORDER_THRESHOLD = 8;
 
@@ -38,6 +39,7 @@ export function NavBar({
     window.addEventListener("scroll", handler, { passive: true });
     return () => window.removeEventListener("scroll", handler);
   }, []);
+  const t = homeMessages().nav;
 
   return (
     <nav
@@ -73,7 +75,7 @@ export function NavBar({
             onClick={() => scrollToHashTarget("features")}
             className="no-underline hover:text-[color:var(--wb-ink)] transition-colors"
           >
-            Features
+            {t.features}
           </Link>
           {/* `Link`, not `<a href>`: this is an in-SPA route, so it must go
               through the router's basename. The `/docs` link beside it is an
@@ -82,13 +84,13 @@ export function NavBar({
             to="/templates"
             className="no-underline hover:text-[color:var(--wb-ink)] transition-colors"
           >
-            Templates
+            {t.templates}
           </Link>
           <a
             href="/docs"
             className="no-underline hover:text-[color:var(--wb-ink)] transition-colors"
           >
-            Documentation
+            {t.documentation}
           </a>
           <a
             href="https://github.com/wafflebase/wafflebase"
@@ -104,7 +106,7 @@ export function NavBar({
           <ThemeToggle className="hidden md:inline-flex" />
           <WbButton asChild variant="primary" className="hidden md:inline-flex">
             <Link to={workspacePath ?? signInTo}>
-              {workspacePath ? "Go to workspace" : "Sign in"}
+              {workspacePath ? t.goToWorkspace : t.signIn}
             </Link>
           </WbButton>
           {/* Mobile hamburger */}
@@ -113,7 +115,7 @@ export function NavBar({
             onClick={() => setOpen(!open)}
             // 44px on a touch screen, the floor every phone control keeps.
             className="md:hidden -mr-1.5 pointer-coarse:-mr-2 inline-flex size-9 pointer-coarse:size-11 items-center justify-center rounded-full text-[color:var(--wb-ink)] cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--wb-syrup)]/40"
-            aria-label="Toggle menu"
+            aria-label={t.toggleMenu}
             aria-expanded={open}
             aria-controls="mobile-menu"
           >
@@ -136,21 +138,21 @@ export function NavBar({
             }}
             className={MOBILE_LINK}
           >
-            Features
+            {t.features}
           </Link>
           <Link
             to="/templates"
             onClick={() => setOpen(false)}
             className={MOBILE_LINK}
           >
-            Templates
+            {t.templates}
           </Link>
           <a
             href="/docs"
             onClick={() => setOpen(false)}
             className={MOBILE_LINK}
           >
-            Documentation
+            {t.documentation}
           </a>
           <a
             href="https://github.com/wafflebase/wafflebase"
@@ -172,7 +174,7 @@ export function NavBar({
                 to={workspacePath ?? signInTo}
                 onClick={() => setOpen(false)}
               >
-                {workspacePath ? "Go to workspace" : "Sign in"}
+                {workspacePath ? t.goToWorkspace : t.signIn}
               </Link>
             </WbButton>
           </div>

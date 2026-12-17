@@ -4,6 +4,7 @@ import { setPageTitle } from "@/lib/page-title";
 import { MarketingPage } from "./marketing-page";
 import { BrandNotice } from "./primitives/brand-notice";
 import { WbButton } from "./primitives/wb-button";
+import { homeMessages } from "./messages";
 
 /**
  * The `*` route: any URL no route claims, signed in or not.
@@ -17,21 +18,21 @@ import { WbButton } from "./primitives/wb-button";
  */
 export default function NotFoundPage() {
   useEffect(() => {
-    setPageTitle("Page not found — Wafflebase");
+    setPageTitle(homeMessages().notFound.pageTitle);
   }, []);
+  const t = homeMessages().notFound;
 
   return (
     <MarketingPage>
       <BrandNotice
-        title="Page not found"
+        title={t.title}
         actions={
           <WbButton asChild variant="primary">
-            <Link to="/">Go to Wafflebase</Link>
+            <Link to="/">{t.home}</Link>
           </WbButton>
         }
       >
-        This link does not lead anywhere. It may be mistyped, or the page has
-        moved.
+        {t.body}
       </BrandNotice>
     </MarketingPage>
   );

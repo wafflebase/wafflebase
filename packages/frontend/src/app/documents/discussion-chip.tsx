@@ -11,6 +11,7 @@ import {
 import { UnreadDot } from "@/components/unread-dot";
 import { formatRelativeTime } from "@/lib/utils";
 import type { Document } from "@/types/documents";
+import { documentListMessages } from "./document-list.messages";
 
 /**
  * A documents-list row's "being discussed" hint
@@ -30,7 +31,10 @@ export function DiscussionChip({
   if (!signal) return null;
   const dm = signal.kind === "dm";
   const when = formatRelativeTime(Date.parse(signal.sharedAt));
-  const description = `${dm ? "Shared with" : "Shared in"} ${signal.name} · ${when}`;
+  const t = documentListMessages();
+  const description = dm
+    ? t.sharedWith(signal.name, when)
+    : t.sharedIn(signal.name, when);
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -44,7 +48,7 @@ export function DiscussionChip({
             to={buildDocumentPath(doc, { chat: signal.channelId })}
             // The row is the drag source, as for the title link.
             draggable={false}
-            aria-label={signal.unread ? `${description}, new messages` : description}
+            aria-label={signal.unread ? t.newMessages(description) : description}
           >
             <span className="truncate">
               {dm ? signal.label : `# ${signal.label}`}

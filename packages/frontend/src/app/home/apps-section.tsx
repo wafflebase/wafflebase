@@ -6,6 +6,7 @@ import { deviceShots } from "@/assets/home/shots";
 import { SectionHead } from "./primitives/section-head";
 import { Shot } from "./primitives/shot";
 import { WbButton } from "./primitives/wb-button";
+import { homeMessages } from "./messages";
 import {
   APP_STORE_URL,
   currentDesktopPlatform,
@@ -19,8 +20,6 @@ import {
 const MAC_FILE = "Wafflebase_universal.dmg";
 
 /** The one visitor told something the rows below do not already say. */
-const ANDROID_NOTE =
-  "There is no app for this phone yet. Wafflebase works in its browser.";
 
 const ROW = "flex flex-wrap text-left items-center gap-x-6 gap-y-3 py-5";
 const ROW_TITLE = "text-[17px] font-semibold text-[color:var(--wb-ink)]";
@@ -44,10 +43,11 @@ export function AppsSection() {
   const [platform] = useState<DesktopPlatform>(currentDesktopPlatform);
   if (!offerDesktopDownload()) return null;
 
+  const t = homeMessages().apps;
   const onPhone = platform === "ios" || platform === "android";
   const iosGuide = (
     <GuideLink href={IOS_GUIDE_PATH} lead={platform === "ios"}>
-      iPhone and iPad guide →
+      {t.iosGuide}
     </GuideLink>
   );
 
@@ -65,13 +65,13 @@ export function AppsSection() {
             align="left"
             className="mb-8 md:mb-8 text-center md:text-left [&>p]:mx-auto md:[&>p]:mx-0"
             titleId="apps-title"
-            title="On your Mac, iPhone and iPad"
-            sub="The apps open wafflebase.io, or your team's own server."
+            title={t.title}
+            sub={t.sub}
           />
 
           {platform === "android" && (
             <p className="m-0 mb-4 text-center md:text-left text-[14px] leading-[1.55] text-[color:var(--wb-sub)] text-pretty">
-              {ANDROID_NOTE}
+              {t.androidNote}
             </p>
           )}
 
@@ -79,11 +79,11 @@ export function AppsSection() {
             <li data-platform="ios" className={ROW}>
               <div className="min-w-0 flex-1 basis-[220px]">
                 <div className="flex flex-wrap items-baseline gap-x-2.5">
-                  <span className={ROW_TITLE}>iPhone and iPad</span>
-                  <span className={ROW_SUB}>iOS 16.4 or later</span>
+                  <span className={ROW_TITLE}>{t.ios}</span>
+                  <span className={ROW_SUB}>{t.iosRequirement}</span>
                 </div>
                 <div className="mt-1 text-[13px] text-[color:var(--wb-sub)]">
-                  Sign in with GitHub or Apple
+                  {t.iosSignIn}
                 </div>
               </div>
               {/* Apple's badge, unmodified, at its 40px on-screen minimum;
@@ -96,7 +96,7 @@ export function AppsSection() {
               >
                 <img
                   src={appStoreBadge}
-                  alt="Download on the App Store"
+                  alt={t.appStore}
                   width={120}
                   height={40}
                   className="block h-10 w-auto"
@@ -108,19 +108,19 @@ export function AppsSection() {
               <div className="min-w-0 flex-1 basis-[220px]">
                 <div className="flex flex-wrap items-baseline gap-x-2.5">
                   <span className={ROW_TITLE}>macOS</span>
-                  <span className={ROW_SUB}>Apple silicon and Intel</span>
+                  <span className={ROW_SUB}>{t.macRequirement}</span>
                 </div>
                 <div className="font-code mt-1 text-[12.5px] text-[color:var(--wb-sub)] break-all">
                   {MAC_FILE}
                 </div>
               </div>
               {onPhone ? (
-                <span className={ROW_SUB}>Download it on a Mac</span>
+                <span className={ROW_SUB}>{t.downloadOnMac}</span>
               ) : (
                 <WbButton asChild variant={platform === "mac" ? "primary" : "ghost"}>
                   <a href={MAC_DOWNLOAD_URL}>
                     <Download className="size-4" aria-hidden="true" />
-                    Download for macOS
+                    {t.downloadMac}
                   </a>
                 </WbButton>
               )}
@@ -128,9 +128,9 @@ export function AppsSection() {
 
             <li data-platform="coming" className={ROW}>
               <div className="min-w-0 flex-1 basis-[220px]">
-                <span className={ROW_TITLE}>Windows and Linux</span>
+                <span className={ROW_TITLE}>{t.windowsLinux}</span>
               </div>
-              <span className={ROW_SUB}>Coming later</span>
+              <span className={ROW_SUB}>{t.comingLater}</span>
             </li>
           </ul>
 
@@ -141,7 +141,7 @@ export function AppsSection() {
           <div className="mt-5 flex flex-wrap justify-center md:justify-start gap-x-6 gap-y-2">
             {platform === "ios" && iosGuide}
             <GuideLink href={DESKTOP_GUIDE_PATH} lead={!onPhone}>
-              Mac install notes →
+              {t.macGuide}
             </GuideLink>
             {platform !== "ios" && iosGuide}
           </div>
@@ -190,6 +190,7 @@ const PANEL_SHADOW =
  * page sideways on a phone.
  */
 function Devices() {
+  const t = homeMessages().apps;
   return (
     <div className="relative mx-auto w-full max-w-[600px] pr-[14%] pb-[12%]">
       <div
@@ -198,7 +199,7 @@ function Devices() {
       >
         <Shot
           shot={deviceShots.ipad}
-          alt="Wafflebase on an iPad in landscape, with the desktop layout"
+          alt={t.ipadAlt}
           sizes="(min-width: 768px) 480px, 86vw"
           className="rounded-[12px]"
         />
@@ -209,7 +210,7 @@ function Devices() {
       >
         <Shot
           shot={deviceShots.iphone}
-          alt="Wafflebase chat on an iPhone, in the phone layout"
+          alt={t.iphoneAlt}
           sizes="(min-width: 768px) 180px, 30vw"
           className="rounded-[18px]"
         />

@@ -22,15 +22,8 @@ import { CREATE_ITEMS } from "./create-items";
 import { getDocumentPath } from "./document-list-utils";
 import { TYPE_META, typeMeta } from "./document-type-meta";
 import { FEATURED_LIMIT, fetchFeaturedTemplates } from "./featured-templates";
+import { documentsMessages } from "./messages";
 
-/** The one-word names the blank row uses; the menus keep "New document" etc. */
-const SHORT_LABEL: Partial<Record<DocumentType, string>> = {
-  doc: "Doc",
-  sheet: "Sheet",
-  slides: "Slides",
-  note: "Notes",
-  board: "Board",
-};
 
 /**
  * "Start a new…" — the documents list's first-run starting points
@@ -61,9 +54,10 @@ export function StartNewPanel({
   onBrowseTemplates?: () => void;
 }) {
   const compact = variant === "compact";
+  const t = documentsMessages().startNew;
   return (
     <section
-      aria-label="Start a new document"
+      aria-label={t.region}
       className={cn(
         "flex flex-col text-left whitespace-normal",
         compact ? "mb-4 gap-4" : "gap-6 px-2 py-6",
@@ -71,19 +65,17 @@ export function StartNewPanel({
     >
       {!compact && (
         <div className="flex flex-col gap-1">
-          <p className="text-sm font-medium">Nothing here yet</p>
+          <p className="text-sm font-medium">{t.nothingYet}</p>
           <p className="text-sm text-balance text-muted-foreground">
             {/* Templates need a workspace to copy into: the workspace-less
                 /documents route offers none, so it must not mention them. */}
-            {workspaceId
-              ? "Start from a blank document or a template, or import a file."
-              : "Start from a blank document, or import a file."}
+            {workspaceId ? t.hintWithTemplates : t.hint}
           </p>
         </div>
       )}
       <div className="flex flex-col gap-2">
         <h2 className="text-xs font-medium text-muted-foreground">
-          Start a new…
+          {t.heading}
         </h2>
         <div className="grid grid-cols-5 gap-2 sm:flex sm:flex-wrap">
           {CREATE_ITEMS.map(({ type, title, label }) => {
@@ -97,7 +89,8 @@ export function StartNewPanel({
                 className="flex min-w-0 flex-col items-center gap-1.5 rounded-md border bg-background px-1 py-3 text-xs outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 sm:w-24"
               >
                 <Icon className={cn("size-6 stroke-[1.5]", color)} />
-                <span className="truncate">{SHORT_LABEL[type] ?? label}</span>
+                {/* The one-word names; the menus keep "New document" etc. */}
+                <span className="truncate">{t.shortLabels[type] ?? label}</span>
               </button>
             );
           })}
@@ -158,7 +151,7 @@ function FeaturedTemplates({
     setCreatingId(card.id);
     createFromTemplate(card.id, workspaceId, folderId)
       .then((doc) => {
-        toast.success("Document created from template");
+        toast.success(documentsMessages().startNew.createdFromTemplate);
         // The checklist's "Try a template" item reads this.
         void queryClient.invalidateQueries({ queryKey: ONBOARDING_QUERY_KEY });
         navigate(
@@ -168,10 +161,7 @@ function FeaturedTemplates({
       .catch((error) => {
         if (isAuthExpiredError(error)) return;
         toast.error(
-          userFacingError(
-            error,
-            "Couldn't create a document from this template. Check your connection and try again.",
-          ),
+          userFacingError(error, documentsMessages().startNew.templateFailed),
         );
       })
       .finally(() => {
@@ -183,12 +173,13 @@ function FeaturedTemplates({
   const loading = onboarding.isPending || featured.isPending;
   const items = featured.data ?? [];
   if (!loading && (featured.isError || items.length === 0)) return null;
+  const t = documentsMessages().startNew;
 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-xs font-medium text-muted-foreground">
-          Featured templates
+          {t.featured}
         </h2>
         {onBrowseTemplates && (
           <Button
@@ -197,7 +188,7 @@ function FeaturedTemplates({
             className="h-auto p-0 text-xs"
             onClick={onBrowseTemplates}
           >
-            See all templates
+            {t.seeAll}
           </Button>
         )}
       </div>
@@ -245,7 +236,7 @@ function FeaturedCard({
   return (
     <button
       type="button"
-      aria-label={`Use template ${card.title}`}
+      aria-label={documentsMessages().startNew.useTemplate(card.title)}
       aria-busy={busy || undefined}
       disabled={disabled}
       onClick={() => onSelect(card)}
@@ -269,7 +260,7 @@ function FeaturedCard({
       <div className="flex min-w-0 items-center gap-1.5 px-2 py-1.5">
         <Icon className={cn("size-3.5 shrink-0", color)} aria-hidden="true" />
         <span className="truncate text-xs font-medium">
-          {busy ? "Creating…" : card.title}
+          {busy ? documentsMessages().startNew.creating : card.title}
         </span>
       </div>
     </button>

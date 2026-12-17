@@ -7,6 +7,7 @@ import type { Folder } from "@/types/documents";
 import { locationLabel, titleMatchParts } from "./document-list-utils";
 import { folderPath } from "./folder-path";
 import type { SearchScope } from "./use-document-search";
+import { documentListMessages } from "./document-list.messages";
 
 /**
  * The pieces search mode adds to the documents list
@@ -71,7 +72,7 @@ export function DocumentSearchBox({
       <Input
         type="search"
         placeholder={placeholder}
-        aria-label="Search documents by title"
+        aria-label={documentListMessages().search.label}
         // The list's `/` shortcut (use-list-keyboard.ts) focuses this box.
         aria-keyshortcuts="/"
         // The search endpoint takes at most 200 characters.
@@ -88,7 +89,7 @@ export function DocumentSearchBox({
           variant="ghost"
           size="icon"
           className="absolute right-0.5 top-1/2 size-8 -translate-y-1/2 text-muted-foreground"
-          aria-label="Clear search"
+          aria-label={documentListMessages().search.clear}
           onClick={() => update("")}
         >
           <X className="h-4 w-4" />
@@ -115,15 +116,16 @@ export function SearchScopeBar({
   onScopeChange: (scope: SearchScope) => void;
   status: string;
 }) {
+  const t = documentListMessages().search;
   return (
     <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2 pb-3 text-sm">
       {folderName !== null && (
         <div
           role="group"
-          aria-label="Search in"
+          aria-label={t.searchIn}
           className="flex min-w-0 items-center gap-2"
         >
-          <span className="text-muted-foreground">Search in</span>
+          <span className="text-muted-foreground">{t.searchIn}</span>
           <Button
             type="button"
             size="sm"
@@ -131,7 +133,7 @@ export function SearchScopeBar({
             aria-pressed={scope === "all"}
             onClick={() => onScopeChange("all")}
           >
-            Everywhere
+            {t.everywhere}
           </Button>
           <Button
             type="button"
@@ -141,7 +143,7 @@ export function SearchScopeBar({
             className="min-w-0 max-w-48"
             onClick={() => onScopeChange("folder")}
           >
-            <span className="truncate">In “{folderName}”</span>
+            <span className="truncate">{t.inFolder(folderName)}</span>
           </Button>
         </div>
       )}
@@ -194,8 +196,9 @@ export function ResultLocation({
   folderId: string | null;
   onOpen: (folderId: string | null) => void;
 }) {
+  const t = documentListMessages();
   const names = [
-    "Home",
+    t.home,
     ...folderPath([...folders], folderId).map((f) => f.name),
   ];
   const path = names.join(" / ");
@@ -205,7 +208,7 @@ export function ResultLocation({
       className="focus-ring min-w-0 max-w-full truncate rounded-xs text-left text-xs text-muted-foreground hover:text-foreground hover:underline"
       // The full path, for the collapsed label of a deep one.
       aria-label={path}
-      title={`Open ${path}`}
+      title={t.search.openPath(path)}
       onClick={(e) => {
         e.stopPropagation();
         onOpen(folderId);

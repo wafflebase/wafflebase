@@ -18,6 +18,7 @@ import {
   type MentionRef,
 } from "../mentions.ts";
 import { AuthorAvatar } from "./AuthorAvatar";
+import { commentsMessages } from "../messages";
 
 /** Seed the mention map from an existing tokenized body (edit entry). */
 function seedMentions(body: string): MentionRef[] {
@@ -278,15 +279,17 @@ export function CommentComposer({
           disabled={disabled}
           rows={compact ? 1 : 3}
           placeholder={
-            disabled ? "Sign in to leave a comment." : "Add a comment..."
+            disabled
+              ? commentsMessages().composer.signInPlaceholder
+              : commentsMessages().composer.placeholder
           }
-          aria-label="Comment body"
+          aria-label={commentsMessages().composer.body}
           className={textareaClass}
         />
         {dropdownOpen && (
           <ul
             role="listbox"
-            aria-label="Mention suggestions"
+            aria-label={commentsMessages().composer.mentionSuggestions}
             className="absolute left-0 top-full z-50 mt-1 max-h-48 w-56 overflow-auto rounded-md border bg-popover p-1 shadow-md"
           >
             {filteredMembers.map((m, i) => (
@@ -324,7 +327,7 @@ export function CommentComposer({
               disabled={disabled}
               className={compact ? "h-7 text-xs" : ""}
             >
-              Cancel
+              {commentsMessages().cancel}
             </Button>
           )}
           <Button

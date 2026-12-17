@@ -25,10 +25,23 @@ import {
   Section,
 } from "./insight-parts";
 import { Stat } from "./stat";
+import { analyticsMessages } from "./messages";
 
 /** "viewer" → "Viewer links". */
 function roleLabel(role: string): string {
-  return `${role.charAt(0).toUpperCase()}${role.slice(1)} links`;
+  const t = analyticsMessages().sharing;
+  return (
+    t.roleLinks[role] ??
+    t.otherRoleLinks(`${role.charAt(0).toUpperCase()}${role.slice(1)}`)
+  );
+}
+
+/** "viewer" → "Viewer". */
+function roleName(role: string): string {
+  return (
+    analyticsMessages().sharing.roles[role] ??
+    `${role.charAt(0).toUpperCase()}${role.slice(1)}`
+  );
 }
 
 /**
@@ -41,16 +54,18 @@ export function SharingTab({ workspaceId }: { workspaceId: string }) {
     queryFn: () => getWorkspaceSharing(workspaceId),
     retry: false,
   });
+  const m = analyticsMessages();
+  const t = m.sharing;
 
   if (error && !data) {
     if (isAuthExpiredError(error)) return null;
     return (
       <LoadErrorState
-        title="Couldn't load share links."
+        title={t.loadFailed}
         error={error}
         onRetry={() => void refetch()}
         isRetrying={isFetching}
-        noAccessMessage="This workspace doesn't exist, or you no longer have access to it."
+        noAccessMessage={m.noAccess}
       />
     );
   }
@@ -66,30 +81,32 @@ export function SharingTab({ workspaceId }: { workspaceId: string }) {
       )}
 
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-        <Stat label="Share links" value={data.totalLinks} />
-        <Stat label="Never expiring" value={data.neverExpiring} />
-        <Stat label="Expire within 7 days" value={data.expiringSoon} />
+        <Stat label={t.shareLinks} value={data.totalLinks} />
+        <Stat label={t.neverExpiring} value={data.neverExpiring} />
+        <Stat label={t.expiringSoon} value={data.expiringSoon} />
         {data.byRole.map((r) => (
           <Stat key={r.role} label={roleLabel(r.role)} value={r.count} />
         ))}
       </div>
 
-      <Section title="Links">
+      <Section title={t.links}>
         {data.links.length === 0 ? (
-          <EmptyNote>No share links yet.</EmptyNote>
+          <EmptyNote>{t.noLinks}</EmptyNote>
         ) : (
           <>
           <div className="rounded-md border">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-full">Document</TableHead>
-                  <TableHead>Role</TableHead>
+                  <TableHead className="w-full">{m.columns.document}</TableHead>
+                  <TableHead>{m.columns.role}</TableHead>
                   <TableHead className="hidden sm:table-cell">
-                    Created by
+                    {m.columns.createdBy}
                   </TableHead>
-                  <TableHead className="hidden sm:table-cell">Created</TableHead>
-                  <TableHead>Expires</TableHead>
+                  <TableHead className="hidden sm:table-cell">
+                    {m.columns.created}
+                  </TableHead>
+                  <TableHead>{m.columns.expires}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -98,7 +115,7 @@ export function SharingTab({ workspaceId }: { workspaceId: string }) {
                     <TableCell className="max-w-0">
                       <DocumentLink doc={link.document} />
                     </TableCell>
-                    <TableCell className="capitalize">{link.role}</TableCell>
+                    <TableCell>{roleName(link.role)}</TableCell>
                     <TableCell className="hidden sm:table-cell">
                       {link.creator ?? "—"}
                     </TableCell>
@@ -115,7 +132,7 @@ export function SharingTab({ workspaceId }: { workspaceId: string }) {
                           : undefined
                       }
                     >
-                      {link.expiresAt ? formatExactDate(link.expiresAt) : "Never"}
+                      {link.expiresAt ? formatExactDate(link.expiresAt) : t.never}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -124,8 +141,10 @@ export function SharingTab({ workspaceId }: { workspaceId: string }) {
           </div>
           {data.totalLinks > data.links.length && (
             <ListNote>
-              Showing the {formatCount(data.links.length)} most recent of{" "}
-              {formatCount(data.totalLinks)} links.
+              {t.showingRecent(
+                formatCount(data.links.length),
+                formatCount(data.totalLinks),
+              )}
             </ListNote>
           )}
           </>

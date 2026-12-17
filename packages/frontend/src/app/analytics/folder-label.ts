@@ -1,8 +1,6 @@
 import type { Folder } from "@/types/documents";
 import { locationLabel } from "@/app/documents/document-list-utils";
-
-/** The workspace root, as the documents list's breadcrumb names it. */
-const ROOT_FOLDER_LABEL = "Home";
+import { analyticsMessages } from "./messages";
 
 /**
  * Where a document sits, as the documents search shows it ("Home / A / B").
@@ -13,7 +11,9 @@ export function folderLabel(
   folders: readonly Folder[] | undefined,
   folderId: string | null,
 ): string {
-  if (!folderId) return ROOT_FOLDER_LABEL;
+  // The workspace root, as the documents list's breadcrumb names it.
+  const rootLabel = analyticsMessages().home;
+  if (!folderId) return rootLabel;
   // The walk `folder-path.ts` does, repeated here on purpose: importing it
   // would give that module a second lazy importer, and Rollup would hoist
   // it into a chunk of its own (the build sits at its chunk-count cap).
@@ -29,5 +29,5 @@ export function folderLabel(
     names.unshift(folder.name);
     cursor = folder.parentId;
   }
-  return locationLabel([ROOT_FOLDER_LABEL, ...names]);
+  return locationLabel([rootLabel, ...names]);
 }

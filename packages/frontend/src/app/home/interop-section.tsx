@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import type { ComponentType } from "react";
 import { SectionHead } from "./primitives/section-head";
+import { homeSectionsMessages } from "./sections.messages";
 
 type Format = {
   Icon: ComponentType<{ className?: string }>;
@@ -16,9 +17,9 @@ type Format = {
 };
 
 const IMPORTS: Format[] = [
-  { Icon: FileSpreadsheet, format: "XLSX", target: "Sheets" },
-  { Icon: FileText, format: "DOCX", target: "Docs" },
-  { Icon: Presentation, format: "PPTX", target: "Slides" },
+  { Icon: FileSpreadsheet, format: "XLSX", target: "sheets" },
+  { Icon: FileText, format: "DOCX", target: "docs" },
+  { Icon: Presentation, format: "PPTX", target: "slides" },
 ];
 
 const EXPORTS: Format[] = [
@@ -31,25 +32,26 @@ const CARD_SHADOW =
   "0 1px 0 rgba(42,30,18,0.04), 0 12px 28px -16px rgba(42,30,18,0.18)";
 
 export function InteropSection() {
+  const t = homeSectionsMessages().interop;
   return (
     <section className="bg-[color:var(--wb-bg)] py-16 md:py-20 px-6 md:px-8">
       <div className="max-w-[1200px] mx-auto">
         <SectionHead
-          title="Bring Office files in, take them back out"
-          sub="XLSX imports keep their styles, and Sheets also reads CSV, JSON and Parquet. Docs and Slides export back to DOCX and PPTX, or to PDF."
+          title={t.title}
+          sub={t.sub}
         />
 
         <div className="max-w-[760px] mx-auto grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-6">
           <InteropCard
             Glyph={FileInput}
-            title="Import"
-            caption="Open existing files directly"
+            title={t.import}
+            caption={t.importCaption}
             formats={IMPORTS}
           />
           <InteropCard
             Glyph={FileOutput}
-            title="Export"
-            caption="Download in standard formats"
+            title={t.export}
+            caption={t.exportCaption}
             formats={EXPORTS}
           />
         </div>
@@ -106,7 +108,7 @@ function InteropCard({ Glyph, title, caption, formats }: InteropCardProps) {
                   →
                 </span>
                 <span className="font-body text-[13px] text-[color:var(--wb-sub)]">
-                  {target}
+                  {homeSectionsMessages().interop.targets[target]}
                 </span>
               </>
             ) : null}

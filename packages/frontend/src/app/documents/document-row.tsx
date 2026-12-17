@@ -19,6 +19,7 @@ import type { Document, Folder } from "@/types/documents";
 import type { RowActions } from "./document-row-model";
 import { getDocumentPath, isBlobBacked } from "./document-list-utils";
 import { OpenInNewWindowItem } from "./open-in-new-window-item";
+import { documentListMessages } from "./document-list.messages";
 
 const stop = (e: MouseEvent<HTMLElement>) => e.stopPropagation();
 
@@ -30,6 +31,7 @@ export function FolderRowMenu({
   folder: Folder;
   actions: RowActions;
 }) {
+  const t = documentListMessages().actions;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -37,7 +39,7 @@ export function FolderRowMenu({
           variant="ghost"
           size="icon"
           className="size-8"
-          aria-label={`Actions for ${folder.name}`}
+          aria-label={t.actionsFor(folder.name)}
         >
           <MoreHorizontal />
         </Button>
@@ -50,7 +52,7 @@ export function FolderRowMenu({
           }}
         >
           <Pencil className="mr-2 h-4 w-4" />
-          Rename
+          {t.rename}
         </DropdownMenuItem>
         <DropdownMenuItem
           onClick={(e: MouseEvent<HTMLElement>) => {
@@ -59,7 +61,7 @@ export function FolderRowMenu({
           }}
         >
           <FolderOutput className="mr-2 h-4 w-4" />
-          Move to…
+          {t.moveTo}
         </DropdownMenuItem>
         <DropdownMenuItem
           className="text-destructive focus:text-destructive"
@@ -69,7 +71,7 @@ export function FolderRowMenu({
           }}
         >
           <Trash2 className="mr-2 h-4 w-4" />
-          Delete
+          {t.delete}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -84,6 +86,7 @@ export function DocRowMenu({
   doc: Document;
   actions: RowActions;
 }) {
+  const t = documentListMessages().actions;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -93,7 +96,7 @@ export function DocRowMenu({
           variant="ghost"
           size="icon"
           className="size-8"
-          aria-label={`Actions for ${doc.title}`}
+          aria-label={t.actionsFor(doc.title)}
         >
           <MoreHorizontal />
         </Button>
@@ -106,7 +109,7 @@ export function DocRowMenu({
           }}
         >
           <Eye className="mr-2 h-4 w-4" />
-          Quick look
+          {t.quickLook}
         </DropdownMenuItem>
         <OpenInNewWindowItem path={getDocumentPath(doc)} />
         {isBlobBacked(doc.type) && (
@@ -117,7 +120,7 @@ export function DocRowMenu({
             }}
           >
             <Download className="mr-2 h-4 w-4" />
-            Download
+            {t.download}
           </DropdownMenuItem>
         )}
         <DropdownMenuItem
@@ -127,7 +130,7 @@ export function DocRowMenu({
           }}
         >
           <Pencil className="mr-2 h-4 w-4" />
-          Rename
+          {t.rename}
         </DropdownMenuItem>
         <DropdownMenuItem
           // Same pending guard as the bulk button: copying is not
@@ -140,7 +143,7 @@ export function DocRowMenu({
           }}
         >
           <Copy className="mr-2 h-4 w-4" />
-          Make a copy
+          {t.makeCopy}
         </DropdownMenuItem>
         {doc.canManage && (
           <DropdownMenuItem
@@ -150,7 +153,7 @@ export function DocRowMenu({
             }}
           >
             <FolderOutput className="mr-2 h-4 w-4" />
-            Move to…
+            {t.moveTo}
           </DropdownMenuItem>
         )}
         {doc.canManage && (
@@ -162,7 +165,7 @@ export function DocRowMenu({
             }}
           >
             <Trash2 className="mr-2 h-4 w-4" />
-            Move to Trash
+            {t.moveToTrash}
           </DropdownMenuItem>
         )}
       </DropdownMenuContent>

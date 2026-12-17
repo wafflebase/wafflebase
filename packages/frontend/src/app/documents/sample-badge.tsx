@@ -1,4 +1,5 @@
 import { Badge } from "@/components/ui/badge";
+import { documentListMessages } from "./document-list.messages";
 
 /**
  * The muted "Sample" pill after a seeded document's title in the documents
@@ -6,13 +7,14 @@ import { Badge } from "@/components/ui/badge";
  * safe to remove.
  */
 export function SampleBadge() {
+  const t = documentListMessages();
   return (
     <Badge
       variant="outline"
-      aria-label="Sample document"
+      aria-label={t.sampleDocument}
       className="font-normal text-muted-foreground"
     >
-      Sample
+      {t.sample}
     </Badge>
   );
 }

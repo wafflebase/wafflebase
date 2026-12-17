@@ -1,6 +1,7 @@
 import type { LakehouseSource } from '@/types/lakehouse';
 import type { TabMeta } from '@/types/worksheet';
 import { getUniqueTabName } from './tab-name';
+import { documentsMessages } from './messages';
 
 /**
  * Resolves the table URI a tab points at, mirroring the backend's tablePath:
@@ -22,7 +23,11 @@ export function createLakehouseTabMeta(
 ): TabMeta {
   return {
     id: tabId,
-    name: getUniqueTabName(tabs, source.name, 'Lakehouse'),
+    name: getUniqueTabName(
+      tabs,
+      source.name,
+      documentsMessages().detail.lakehouse,
+    ),
     type: 'lakehouse',
     lakehouseSourceId: source.id,
     lakehouseRef: { metadataUri: lakehouseMetadataUri(source) },

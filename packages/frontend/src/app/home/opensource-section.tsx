@@ -2,12 +2,15 @@ import { Star } from "lucide-react";
 import { RepoMap } from "./primitives/repo-map";
 import { SectionHead } from "./primitives/section-head";
 import { WbButton } from "./primitives/wb-button";
+import { homeSectionsMessages } from "./sections.messages";
 
 const GITHUB_URL = "https://github.com/wafflebase/wafflebase";
 
-const BADGES = ["Apache-2.0", "TypeScript", "Self-hosted"];
+/** Apache-2.0 and TypeScript are names; only the last is translated. */
+const BADGES = ["Apache-2.0", "TypeScript", "self-hosted"] as const;
 
 export function OpenSourceSection() {
+  const t = homeSectionsMessages().openSource;
   return (
     <section className="bg-[color:var(--wb-bg)] py-16 md:py-24 px-6 md:px-8">
       <div className="max-w-[1200px] mx-auto">
@@ -22,8 +25,8 @@ export function OpenSourceSection() {
             <SectionHead
               align="left"
               className="mb-7"
-              title="The whole suite is open source"
-              sub="Every editor, the backend, the apps and the CLI live in one public repository. Issues, pull requests and forks are open to anyone."
+              title={t.title}
+              sub={t.sub}
             />
             <div className="flex flex-wrap gap-2.5 mb-7">
               {BADGES.map((b) => (
@@ -31,7 +34,7 @@ export function OpenSourceSection() {
                   key={b}
                   className="font-code text-[12px] tracking-[0.04em] px-3 py-1.5 rounded-full text-[color:var(--wb-ink)] bg-[color:var(--wb-wash)] border border-[color:var(--wb-rule)]"
                 >
-                  {b}
+                  {b === "self-hosted" ? t.selfHosted : b}
                 </span>
               ))}
             </div>
@@ -44,7 +47,7 @@ export function OpenSourceSection() {
                 className="w-full max-w-[320px] sm:w-auto"
               >
                 <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer">
-                  <Star className="size-4" /> Star on GitHub
+                  <Star className="size-4" /> {t.star}
                 </a>
               </WbButton>
               <WbButton
@@ -58,7 +61,7 @@ export function OpenSourceSection() {
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  Contribute →
+                  {t.contribute}
                 </a>
               </WbButton>
             </div>

@@ -9,6 +9,7 @@ import type { CommentAnchor, Thread } from "@/types/comments";
 
 import { mentionBodyToPlainText } from "../mentions.ts";
 import { AuthorAvatar } from "./AuthorAvatar";
+import { commentsMessages } from "../messages";
 
 type Props<A extends CommentAnchor> = {
   /** All live (non-orphan) threads, both open and resolved. */
@@ -54,23 +55,24 @@ export function CommentSidePanel<A extends CommentAnchor>({
   const resolved = threads.filter((t) => t.resolved);
   const orphans = renderOrphan ? orphanedThreads : [];
   const visible = tab === "open" ? open : resolved;
+  const m = commentsMessages();
 
   return (
     // A docked column on desktop, a bottom sheet on a phone; see
     // `SIDE_PANEL_CLASS`.
     <aside
       className={SIDE_PANEL_CLASS}
-      aria-label="Comments"
+      aria-label={m.panel.title}
     >
       <header className="flex items-center justify-between border-b px-4 py-3">
-        <span className="text-sm font-semibold">Comments</span>
+        <span className="text-sm font-semibold">{m.panel.title}</span>
         <Button
           type="button"
           variant="ghost"
           size="sm"
           className="h-6 w-6 p-0"
           onClick={onClose}
-          aria-label="Close comments panel"
+          aria-label={m.panel.close}
         >
           <IconX size={16} aria-hidden="true" />
         </Button>
@@ -80,12 +82,12 @@ export function CommentSidePanel<A extends CommentAnchor>({
         <TabButton
           active={tab === "open"}
           onClick={() => setTab("open")}
-          label={`Open (${open.length + orphans.length})`}
+          label={m.panel.open(open.length + orphans.length)}
         />
         <TabButton
           active={tab === "resolved"}
           onClick={() => setTab("resolved")}
-          label={`Resolved (${resolved.length})`}
+          label={m.panel.resolved(resolved.length)}
         />
       </div>
 
@@ -100,7 +102,7 @@ export function CommentSidePanel<A extends CommentAnchor>({
                   type="button"
                   className="focus-ring flex w-full flex-col gap-1 px-4 py-3 text-left transition-colors hover:bg-muted/50"
                   onClick={() => onJumpTo(t)}
-                  aria-label={`Jump to comment by ${root.author.username}`}
+                  aria-label={m.panel.jumpTo(root.author.username)}
                 >
                   <div className="flex items-center gap-2">
                     <AuthorAvatar author={root.author} />
@@ -121,7 +123,7 @@ export function CommentSidePanel<A extends CommentAnchor>({
                   )}
                   {t.comments.length > 1 && (
                     <span className="text-xs text-muted-foreground">
-                      {t.comments.length} comments
+                      {m.commentCount(t.comments.length)}
                     </span>
                   )}
                 </button>
@@ -130,15 +132,15 @@ export function CommentSidePanel<A extends CommentAnchor>({
           })}
           {visible.length === 0 && tab === "resolved" && (
             <li className="px-4 py-6 text-center text-sm text-muted-foreground">
-              No resolved comments.
+              {m.panel.noResolved}
             </li>
           )}
         </ul>
 
         {tab === "open" && orphans.length > 0 && renderOrphan && (
-          <section aria-label="Orphaned comments" className="border-t">
+          <section aria-label={m.panel.orphanedSection} className="border-t">
             <h3 className="px-4 pt-3 text-xs font-medium text-muted-foreground">
-              Orphaned
+              {m.orphaned}
             </h3>
             <ul>
               {orphans.map((t) => (
@@ -150,7 +152,7 @@ export function CommentSidePanel<A extends CommentAnchor>({
 
         {tab === "open" && open.length === 0 && orphans.length === 0 && (
           <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-            No open comments.
+            {m.panel.noOpen}
           </p>
         )}
       </div>

@@ -26,6 +26,7 @@ import {
 import { rangeForPreset, type RangePreset } from "./presets";
 import { Stat } from "./stat";
 import { ViewsTrendChart } from "./views-trend-chart";
+import { analyticsMessages } from "./messages";
 
 /**
  * The Content tab: what the workspace holds, what is being created and
@@ -49,16 +50,18 @@ export function ContentTab({
     // the new one arrives.
     placeholderData: keepPreviousData,
   });
+  const m = analyticsMessages();
+  const t = m.content;
 
   if (error && !data) {
     if (isAuthExpiredError(error)) return null;
     return (
       <LoadErrorState
-        title="Couldn't load content analytics."
+        title={t.loadFailed}
         error={error}
         onRetry={() => void refetch()}
         isRetrying={isFetching}
-        noAccessMessage="This workspace doesn't exist, or you no longer have access to it."
+        noAccessMessage={m.noAccess}
       />
     );
   }
@@ -67,7 +70,7 @@ export function ContentTab({
   return (
     <div className="space-y-6">
       <RangeHeader
-        title="Documents"
+        title={t.documents}
         preset={preset}
         onPresetChange={onPresetChange}
       />
@@ -81,31 +84,33 @@ export function ContentTab({
 
       <RangeData pending={isPlaceholderData}>
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-          <Stat label="All documents" value={data.totalDocuments} />
-          <Stat label="Created in range" value={data.createdInRange} />
-          <Stat label="Edited in range" value={data.editedInRange} />
-          <Stat label="Storage used" value={formatBytes(data.storageBytes)} />
+          <Stat label={t.allDocuments} value={data.totalDocuments} />
+          <Stat label={t.createdInRange} value={data.createdInRange} />
+          <Stat label={t.editedInRange} value={data.editedInRange} />
+          <Stat label={t.storageUsed} value={formatBytes(data.storageBytes)} />
         </div>
 
-        <Section title="Created per day">
+        <Section title={t.createdPerDay}>
           <ViewsTrendChart
             data={data.createdByDay}
-            label="Created"
-            emptyText="No documents created in this range."
+            label={t.created}
+            emptyText={t.noneCreated}
           />
         </Section>
 
         <div className="grid gap-6 md:grid-cols-2">
-          <Section title="By type">
+          <Section title={t.byType}>
             {data.byType.length === 0 ? (
-              <EmptyNote>No documents yet.</EmptyNote>
+              <EmptyNote>{t.noDocuments}</EmptyNote>
             ) : (
               <div className="rounded-md border">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Type</TableHead>
-                      <TableHead className="text-right">Documents</TableHead>
+                      <TableHead>{m.columns.type}</TableHead>
+                      <TableHead className="text-right">
+                        {m.columns.documents}
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -131,11 +136,9 @@ export function ContentTab({
             )}
           </Section>
 
-          <Section title="Most discussed in chat">
+          <Section title={t.mostDiscussed}>
             {data.mostDiscussed.length === 0 ? (
-              <EmptyNote>
-                No documents were mentioned in chat in this range.
-              </EmptyNote>
+              <EmptyNote>{t.noneDiscussed}</EmptyNote>
             ) : (
               <ul className="divide-y rounded-md border">
                 {data.mostDiscussed.map((doc) => (
@@ -145,9 +148,7 @@ export function ContentTab({
                   >
                     <DocumentLink doc={doc} />
                     <span className="shrink-0 text-sm text-muted-foreground">
-                      {doc.mentions === 1
-                        ? "1 mention"
-                        : `${doc.mentions} mentions`}
+                      {t.mentions(doc.mentions)}
                     </span>
                   </li>
                 ))}
@@ -157,13 +158,11 @@ export function ContentTab({
         </div>
 
         <Section
-          title="Longest without an edit"
-          description={`Not edited in the last 90 days, oldest first. Up to ${STALE_LIMIT} shown.`}
+          title={t.stale}
+          description={t.staleHint(STALE_LIMIT)}
         >
           {data.stale.length === 0 ? (
-            <EmptyNote>
-              Every document was edited in the last 90 days.
-            </EmptyNote>
+            <EmptyNote>{t.noneStale}</EmptyNote>
           ) : (
             <ul className="divide-y rounded-md border">
               {data.stale.map((doc) => (

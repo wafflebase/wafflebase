@@ -1,10 +1,17 @@
 /** Shared formatting helpers for the analytics dashboards. */
 
-const COUNT_FORMAT = new Intl.NumberFormat();
+import { intlLocale } from "@/lib/i18n/format";
+import { analyticsMessages } from "./messages";
+
+let countFormat: { tag: string; format: Intl.NumberFormat } | null = null;
 
 /** A count with the viewer's locale's group separators: `12,345`. */
 export function formatCount(n: number): string {
-  return COUNT_FORMAT.format(n);
+  const tag = intlLocale();
+  if (countFormat?.tag !== tag) {
+    countFormat = { tag, format: new Intl.NumberFormat(tag) };
+  }
+  return countFormat.format.format(n);
 }
 
 /**
@@ -15,8 +22,9 @@ export function formatDwell(seconds: number): string {
   const total = Number.isFinite(seconds) ? Math.max(0, Math.round(seconds)) : 0;
   const mins = Math.floor(total / 60);
   const secs = total % 60;
-  if (mins === 0) return `${secs}s`;
-  return `${mins}m ${String(secs).padStart(2, "0")}s`;
+  const t = analyticsMessages().duration;
+  if (mins === 0) return t.seconds(secs);
+  return t.minutes(mins, String(secs).padStart(2, "0"));
 }
 
 /**

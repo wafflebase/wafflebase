@@ -28,6 +28,7 @@ import {
 import { rangeForPreset, type RangePreset } from "./presets";
 import { Stat } from "./stat";
 import { SourceTrendChart } from "./views-trend-chart";
+import { analyticsMessages } from "./messages";
 
 /**
  * The Overview tab: how much the workspace is read, by members in the
@@ -55,26 +56,24 @@ export function OverviewTab({
     // the new one arrives.
     placeholderData: keepPreviousData,
   });
+  const t = analyticsMessages();
 
   if (error && !data) {
     if (isAuthExpiredError(error)) return null;
     return (
       <LoadErrorState
-        title="Couldn't load view analytics."
+        title={t.overview.loadFailed}
         error={error}
         onRetry={() => void refetch()}
         isRetrying={isFetching}
-        noAccessMessage="This workspace doesn't exist, or you no longer have access to it."
+        noAccessMessage={t.noAccess}
       />
     );
   }
   if (!data) return <Loader />;
   if (!data.enabled) {
     return (
-      <p className="text-muted-foreground">
-        View counts aren't set up on this server. Realtime, Content and Sharing
-        still work — your server admin can turn view counts on.
-      </p>
+      <p className="text-muted-foreground">{t.overview.disabled}</p>
     );
   }
 
@@ -83,7 +82,7 @@ export function OverviewTab({
       {/* The range picker heads what it filters, rather than floating on
           its own above the chart. */}
       <RangeHeader
-        title="Views"
+        title={t.overview.views}
         preset={preset}
         onPresetChange={onPresetChange}
       />
@@ -99,14 +98,14 @@ export function OverviewTab({
         <SourceTrendChart data={data.viewsByDayBySource ?? []} />
 
         <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-          <Stat label="Total views" value={data.totalViews} />
-          <Stat label="Unique visitors" value={data.uniqueVisitors} />
+          <Stat label={t.stats.totalViews} value={data.totalViews} />
+          <Stat label={t.stats.uniqueVisitors} value={data.uniqueVisitors} />
           <Stat
-            label="Member views"
+            label={t.stats.memberViews}
             value={data.bySource?.members?.views ?? 0}
           />
           <Stat
-            label="Share link views"
+            label={t.stats.shareLinkViews}
             value={data.bySource?.shareLinks?.views ?? 0}
           />
         </div>
@@ -129,18 +128,19 @@ function MostViewed({
   data: WorkspaceAnalytics;
   workspaceParam: string;
 }) {
+  const t = analyticsMessages();
   return (
-    <Section title="Most viewed documents">
+    <Section title={t.overview.mostViewed}>
       {data.byDocument.length === 0 ? (
-        <EmptyNote>No views yet.</EmptyNote>
+        <EmptyNote>{t.noViews}</EmptyNote>
       ) : (
         <div className="rounded-md border">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Document</TableHead>
-                <TableHead className="text-right">Views</TableHead>
-                <TableHead className="text-right">Unique</TableHead>
+                <TableHead>{t.columns.document}</TableHead>
+                <TableHead className="text-right">{t.columns.views}</TableHead>
+                <TableHead className="text-right">{t.columns.unique}</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
@@ -148,8 +148,8 @@ function MostViewed({
               {data.byDocument.map((r) => (
                 <TableRow key={r.documentId}>
                   <TableCell className="w-full max-w-0">
-                    <div className="truncate" title={r.title || "Untitled"}>
-                      {r.title || "Untitled"}
+                    <div className="truncate" title={r.title || t.untitled}>
+                      {r.title || t.untitled}
                     </div>
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
@@ -166,9 +166,9 @@ function MostViewed({
                       <Link
                         className="text-primary hover:underline"
                         to={`/w/${workspaceParam}/analytics/${r.documentId}`}
-                        aria-label={`View analytics for ${r.title || "Untitled"}`}
+                        aria-label={t.overview.detailsFor(r.title || t.untitled)}
                       >
-                        Details
+                        {t.overview.details}
                       </Link>
                     )}
                   </TableCell>
@@ -183,17 +183,18 @@ function MostViewed({
 }
 
 function ByDocType({ rows }: { rows: WorkspaceAnalytics["byDocType"] }) {
+  const t = analyticsMessages();
   return (
-    <Section title="By type">
+    <Section title={t.overview.byType}>
       {rows.length === 0 ? (
-        <EmptyNote>No views yet.</EmptyNote>
+        <EmptyNote>{t.noViews}</EmptyNote>
       ) : (
         <div className="rounded-md border">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Type</TableHead>
-                <TableHead className="text-right">Views</TableHead>
+                <TableHead>{t.columns.type}</TableHead>
+                <TableHead className="text-right">{t.columns.views}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -230,29 +231,28 @@ function Audience({
   const signedIn = audience?.signedIn ?? 0;
   const anonymous = audience?.anonymous ?? 0;
   const browsers = audience?.byBrowser ?? [];
+  const t = analyticsMessages().overview;
   return (
-    <Section title="Audience">
+    <Section title={t.audience}>
       <div className="space-y-4 rounded-lg border p-4 text-sm">
-        <p className="text-muted-foreground">
-          Share link views, by who opened them
-        </p>
+        <p className="text-muted-foreground">{t.audienceHint}</p>
         <dl className="grid grid-cols-2 gap-4">
           <div>
-            <dt className="text-muted-foreground">Signed in</dt>
+            <dt className="text-muted-foreground">{t.signedIn}</dt>
             <dd className="text-2xl font-semibold">{signedIn}</dd>
           </div>
           <div>
-            <dt className="text-muted-foreground">Anonymous</dt>
+            <dt className="text-muted-foreground">{t.anonymous}</dt>
             <dd className="text-2xl font-semibold">{anonymous}</dd>
           </div>
         </dl>
         {browsers.length > 0 && (
           <div className="space-y-1">
-            <p className="text-muted-foreground">By browser</p>
+            <p className="text-muted-foreground">{t.byBrowser}</p>
             <ul className="divide-y">
               {browsers.map((b) => (
                 <li key={b.key} className="flex justify-between gap-3 py-1.5">
-                  <span className="truncate">{b.key || "Other"}</span>
+                  <span className="truncate">{b.key || t.otherBrowser}</span>
                   <span className="tabular-nums">{b.views}</span>
                 </li>
               ))}

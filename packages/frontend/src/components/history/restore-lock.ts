@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { userFacingError } from '@/api/http-error';
+import { historyMessages } from './messages';
 
 /**
  * A single in-flight restore, shared by every version-history surface on the
@@ -48,11 +49,9 @@ export class RestoreInProgressError extends Error {
 
 /** The sentence both restore entry points show when `restore` rejects. */
 export function restoreErrorMessage(err: unknown): string {
-  if (err instanceof RestoreInProgressError) return err.message;
-  return userFacingError(
-    err,
-    "Couldn't restore this version. Check your connection and try again.",
-  );
+  const t = historyMessages();
+  if (err instanceof RestoreInProgressError) return t.restoreInProgressSentence;
+  return userFacingError(err, t.restoreFailed);
 }
 
 const listeners = new Set<() => void>();

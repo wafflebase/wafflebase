@@ -1,6 +1,7 @@
 import { Check, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { SectionHead } from "./primitives/section-head";
+import { homeSectionsMessages } from "./sections.messages";
 
 function CheckMark() {
   return <Check className="size-4 text-[color:var(--wb-leaf)]" />;
@@ -12,46 +13,49 @@ function CrossMark() {
   );
 }
 
-const rows: { label: string; wafflebase: ReactNode; others: ReactNode }[] = [
+type RowId = keyof ReturnType<typeof homeSectionsMessages>["why"]["rows"];
+
+const rows: { id: RowId; wafflebase: ReactNode; others: ReactNode }[] = [
   {
-    label: "Spreadsheets, documents and presentations",
+    id: "suite",
     wafflebase: <CheckMark />,
     others: <CheckMark />,
   },
   {
-    label: "Real-time co-editing and comments",
+    id: "coediting",
     wafflebase: <CheckMark />,
     others: <CheckMark />,
   },
   {
-    label: "Chat built into the documents",
+    id: "chat",
     wafflebase: <CheckMark />,
     others: <CheckMark />,
   },
   {
-    label: "Runs on servers you control",
+    id: "selfHosted",
     wafflebase: <CheckMark />,
     others: <CrossMark />,
   },
   {
-    label: "Apps for Mac, iPhone and iPad that open your own server",
+    id: "apps",
     wafflebase: <CheckMark />,
     others: <CrossMark />,
   },
   {
-    label: "Source code you can read and change",
+    id: "source",
     wafflebase: <CheckMark />,
     others: <CrossMark />,
   },
 ];
 
 export function WhySection() {
+  const t = homeSectionsMessages().why;
   return (
     <section className="bg-[color:var(--wb-bg)] py-16 md:py-20 px-6 md:px-8">
       <div className="max-w-[1200px] mx-auto">
         <SectionHead
-          title="How it compares with Google Workspace"
-          sub="Both edit spreadsheets, documents and presentations together in real time, with chat beside them. Only Wafflebase runs on your own servers."
+          title={t.title}
+          sub={t.sub}
         />
 
         <div
@@ -82,7 +86,7 @@ export function WhySection() {
             <tbody>
               {rows.map((row, i) => (
                 <tr
-                  key={row.label}
+                  key={row.id}
                   className="text-[14px]"
                   style={
                     i % 2 === 0
@@ -97,7 +101,7 @@ export function WhySection() {
                     scope="row"
                     className="px-3 sm:px-5 py-3 text-left font-normal text-[color:var(--wb-ink)] border-t border-[color:var(--wb-rule)]"
                   >
-                    {row.label}
+                    {t.rows[row.id]}
                   </th>
                   <td className="px-3 sm:px-5 py-3 border-t border-[color:var(--wb-rule)]">
                     <div className="flex items-center justify-center">

@@ -95,6 +95,7 @@ import {
   PreviewSurface,
 } from "@/components/history/preview-surface";
 import { setPageTitle } from "@/lib/page-title";
+import { documentsMessages } from "./messages";
 import {
   workspaceDocumentsPath,
   workspaceHomePath,
@@ -287,8 +288,8 @@ function DocumentLayout({ documentId }: { documentId: string }) {
       console.error("Failed to apply pending XLSX import", error);
       toast.error(
         error instanceof Error
-          ? `Couldn't load the imported workbook: ${error.message}`
-          : "Couldn't load the imported workbook",
+          ? documentsMessages().detail.importFailedWith(error.message)
+          : documentsMessages().detail.importFailed,
       );
     } finally {
       clearPendingImport(documentId);
@@ -311,7 +312,7 @@ function DocumentLayout({ documentId }: { documentId: string }) {
 
   useEffect(() => {
     if (isDocumentError) {
-      toast.error("Document not found");
+      toast.error(documentsMessages().detail.notFound);
       navigate(
         fallbackSlug ? workspaceDocumentsPath(fallbackSlug) : "/documents",
         { replace: true },
@@ -487,10 +488,11 @@ function DocumentLayout({ documentId }: { documentId: string }) {
     (sourceTabId: string, sourceRange: string) => {
       if (!doc) return;
       const tabId = generateTabId();
+      // Persisted in the creator's language.
       const tabName = getUniqueTabName(
         doc.getRoot().tabs,
-        "Pivot Table 1",
-        "Pivot Table",
+        documentsMessages().detail.pivotTableFirst,
+        documentsMessages().detail.pivotTable,
       );
 
       doc.update((r: SpreadsheetDocument) => {
@@ -527,7 +529,7 @@ function DocumentLayout({ documentId }: { documentId: string }) {
       const tabName = getUniqueTabName(
         root.tabs,
         ds.name,
-        "Data source",
+        documentsMessages().detail.dataSource,
       );
 
       doc.update((r) => {
@@ -586,7 +588,7 @@ function DocumentLayout({ documentId }: { documentId: string }) {
       if (!normalizedName) return false;
 
       if (isTabNameTaken(root.tabs, normalizedName, tabId)) {
-        toast.error(`Tab name "${normalizedName}" already exists.`);
+        toast.error(documentsMessages().detail.tabNameTaken(normalizedName));
         return false;
       }
 
@@ -622,7 +624,7 @@ function DocumentLayout({ documentId }: { documentId: string }) {
 
       if (dependentPivotIds.length > 0) {
         toast.info(
-          `Deleted ${dependentPivotIds.length} dependent pivot table(s).`,
+          documentsMessages().detail.deletedPivots(dependentPivotIds.length),
         );
       }
 
@@ -660,9 +662,7 @@ function DocumentLayout({ documentId }: { documentId: string }) {
           (t) => !allToDelete.has(String(t)),
         );
         if (remaining.length === 0) {
-          toast.error(
-            "Cannot delete: all remaining tabs depend on this sheet.",
-          );
+          toast.error(documentsMessages().detail.cannotDelete);
           return;
         }
 
@@ -724,7 +724,7 @@ function DocumentLayout({ documentId }: { documentId: string }) {
             ? toJS.call(worksheet)
             : structuredClone(worksheet);
       } catch {
-        toast.error("Could not duplicate this sheet.");
+        toast.error(documentsMessages().detail.duplicateFailed);
         return;
       }
       let newTabId: string | undefined;
@@ -826,7 +826,7 @@ function DocumentLayout({ documentId }: { documentId: string }) {
             and the missing `onRename` neutralizes an input that was already
             open when the preview opened. */}
         <SiteHeader
-          title={documentData?.title ?? "Loading…"}
+          title={documentData?.title ?? documentsMessages().detail.loading}
           backTo={documentsPath}
           editable={!previewing}
           syncStatus
@@ -842,7 +842,7 @@ function DocumentLayout({ documentId }: { documentId: string }) {
               <EditingChrome previewing={previewing}>
                 <HeaderPanelToggle
                   icon={IconMessage}
-                  label="comments"
+                  label={documentsMessages().detail.commentsPanel}
                   pressed={commentsPanelOpen}
                   onPressedChange={setCommentsPanelOpen}
                 />
@@ -851,7 +851,7 @@ function DocumentLayout({ documentId }: { documentId: string }) {
             history: (
               <HeaderPanelToggle
                 icon={IconHistory}
-                label="version history"
+                label={documentsMessages().detail.historyPanel}
                 pressed={historyOpen}
                 onPressedChange={setHistoryOpen}
               />
@@ -1016,13 +1016,11 @@ function DocumentLayout({ documentId }: { documentId: string }) {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete tab</DialogTitle>
+            <DialogTitle>{documentsMessages().detail.deleteTab}</DialogTitle>
             <DialogDescription>
-              This tab is referenced by{" "}
-              {pendingDelete?.dependentNames.length === 1
-                ? "a pivot table"
-                : `${pendingDelete?.dependentNames.length} pivot tables`}
-              . Deleting it will also remove:
+              {documentsMessages().detail.referencedBy(
+                pendingDelete?.dependentNames.length ?? 0,
+              )}
             </DialogDescription>
           </DialogHeader>
           <ul className="list-disc pl-5 text-sm text-muted-foreground">
@@ -1032,10 +1030,10 @@ function DocumentLayout({ documentId }: { documentId: string }) {
           </ul>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPendingDelete(null)}>
-              Cancel
+              {documentsMessages().cancel}
             </Button>
             <Button variant="destructive" onClick={confirmPendingDelete}>
-              Delete all
+              {documentsMessages().detail.deleteAll}
             </Button>
           </DialogFooter>
         </DialogContent>
