@@ -90,6 +90,13 @@ backend script, with a hashed `client_secret`.
 loopback / link-local addresses, 5 s timeout, 64 KB cap, cache 1 h, and the
 document's `client_id` must equal its URL exactly.
 
+**CIMD clients run as public clients.** A document is accepted when its
+`token_endpoint_auth_methods_supported` includes `none`, or, without that
+field, when `token_endpoint_auth_method` is absent or `none`. The plural
+field wins (MCP SEP-3149): ChatGPT's document prefers `private_key_jwt` in
+the singular field but lists `none` too, and we do not advertise
+`private_key_jwt`, so the intersection is the PKCE public flow.
+
 **Consent is never automatic.** Every authorize shows the consent page, even
 for a logged-in user. The page shows the client name, the redirect host, a
 loopback-only warning, a workspace picker and a read-only / read-write
