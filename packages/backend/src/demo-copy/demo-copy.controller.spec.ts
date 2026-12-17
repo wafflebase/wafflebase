@@ -74,6 +74,7 @@ describe('DemoCopyController', () => {
       title: 'Quarterly plan',
       thumbnailVersion: '2026-12-13T00:00:00.000Z',
       thumbnailHash: 'hash',
+      shareCardKey: null,
     });
     expect(workspaceService.assertMember).toHaveBeenCalledWith('my-slug', USER);
     expect(shareLinkService.findByToken).toHaveBeenCalledWith('demo-sheet');

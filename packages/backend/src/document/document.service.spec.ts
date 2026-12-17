@@ -504,3 +504,54 @@ describe('DocumentService.setThumbnail', () => {
     });
   });
 });
+
+describe('DocumentService.setShareCard', () => {
+  const NEW = { blobId: 'new-card', key: 'k1' };
+
+  function makeService(locked: Array<Record<string, string | null>>) {
+    const update = jest.fn((args: { data: object }) =>
+      Promise.resolve({ id: 'd1', ...args.data }),
+    );
+    const queryRaw = jest.fn().mockResolvedValue(locked);
+    const tx = { $queryRaw: queryRaw, document: { update } };
+    const prisma = {
+      $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+    };
+    return {
+      service: new DocumentService(prisma as unknown as PrismaService),
+      update,
+      queryRaw,
+    };
+  }
+
+  it('locks the live row, writes the card, and returns the old blob', async () => {
+    const { service, update, queryRaw } = makeService([
+      { shareCardId: 'old-card' },
+    ]);
+    const result = await service.setShareCard('d1', NEW);
+    const [strings] = queryRaw.mock.calls[0] as [string[]];
+    const sql = strings.join('?');
+    expect(sql).toContain('FOR UPDATE');
+    expect(sql).toContain('"deletedAt" IS NULL');
+    expect(result?.previous).toEqual(['old-card']);
+    const data = (update.mock.calls[0][0] as { data: Record<string, unknown> })
+      .data;
+    expect(data).toMatchObject({ shareCardId: 'new-card', shareCardKey: 'k1' });
+    expect(data.shareCardAt).toBeInstanceOf(Date);
+    // A card is not an edit: the list order must not change.
+    expect(data).not.toHaveProperty('updatedAt');
+  });
+
+  it('returns null without writing for a missing or trashed document', async () => {
+    const { service, update } = makeService([]);
+    await expect(service.setShareCard('d1', NEW)).resolves.toBeNull();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('reports nothing to delete for a first card', async () => {
+    const { service } = makeService([{ shareCardId: null }]);
+    await expect(service.setShareCard('d1', NEW)).resolves.toMatchObject({
+      previous: [],
+    });
+  });
+});

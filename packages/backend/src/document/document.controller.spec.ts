@@ -1047,6 +1047,10 @@ describe('DocumentController thumbnails', () => {
   const OLD_LG = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbb2.webp';
   const AT = new Date('2026-12-13T00:00:00Z');
   const HASH = 'YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==';
+  const CARD_ID = 'cccccccc-cccc-cccc-cccc-ccccccccccc1.jpg';
+  const OLD_CARD = 'dddddddd-dddd-dddd-dddd-ddddddddddd1.jpg';
+  const KEY = 'sheet_Q3-plan_v2';
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]);
   const WEBP = Buffer.concat([
     Buffer.from('RIFF'),
     Buffer.alloc(4),
@@ -1060,9 +1064,11 @@ describe('DocumentController thumbnails', () => {
   let documentService: {
     document: jest.Mock;
     setThumbnail: jest.Mock;
+    setShareCard: jest.Mock;
     listDocumentsWithAuthor: jest.Mock;
     trashedDocument: jest.Mock;
     purgeTrashedDocument: jest.Mock;
+    purgeTrashedDocuments: jest.Mock;
   };
   let fileService: { upload: jest.Mock; delete: jest.Mock };
   let workspaceService: {
@@ -1082,9 +1088,14 @@ describe('DocumentController thumbnails', () => {
         doc: { id: 'doc-1', thumbnailAt: AT },
         previous: [OLD_SM, OLD_LG],
       }),
+      setShareCard: jest.fn().mockResolvedValue({
+        doc: { id: 'doc-1', shareCardAt: AT },
+        previous: [OLD_CARD],
+      }),
       listDocumentsWithAuthor: jest.fn(),
       trashedDocument: jest.fn(),
       purgeTrashedDocument: jest.fn().mockResolvedValue(true),
+      purgeTrashedDocuments: jest.fn(),
     };
     let next = 0;
     fileService = {
@@ -1229,6 +1240,212 @@ describe('DocumentController thumbnails', () => {
     });
   });
 
+  describe('putShareCard', () => {
+    function jpeg(bytes = JPEG) {
+      return { buffer: bytes, mimetype: 'image/jpeg', size: bytes.length };
+    }
+
+    beforeEach(() => {
+      fileService.upload.mockReset().mockResolvedValue({
+        id: CARD_ID,
+        size: 1,
+        mimeType: 'image/jpeg',
+      });
+    });
+
+    it('stores the card, then deletes the one it replaced', async () => {
+      const result = await controller.putShareCard(
+        reqAs(MEMBER),
+        'doc-1',
+        { card: [jpeg()] },
+        KEY,
+      );
+      expect(result).toEqual({ shareCardKey: KEY });
+      expect(fileService.upload).toHaveBeenCalledWith(
+        JPEG,
+        'image/jpeg',
+        'share-card.jpg',
+      );
+      expect(documentService.setShareCard).toHaveBeenCalledWith('doc-1', {
+        blobId: CARD_ID,
+        key: KEY,
+      });
+      expect(fileService.delete.mock.calls).toEqual([[OLD_CARD]]);
+    });
+
+    it('accepts a PNG card', async () => {
+      const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0]);
+      await controller.putShareCard(
+        reqAs(MEMBER),
+        'doc-1',
+        { card: [{ buffer: png, mimetype: 'image/png', size: png.length }] },
+        KEY,
+      );
+      expect(fileService.upload).toHaveBeenCalledWith(
+        png,
+        'image/png',
+        'share-card.png',
+      );
+    });
+
+    it('is gated on workspace membership', async () => {
+      workspaceService.assertMember.mockRejectedValue(new ForbiddenException());
+      await expect(
+        controller.putShareCard(reqAs(999), 'doc-1', { card: [jpeg()] }, KEY),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(fileService.upload).not.toHaveBeenCalled();
+    });
+
+    it('404s for a missing or trashed document', async () => {
+      documentService.document.mockResolvedValue(null);
+      await expect(
+        controller.putShareCard(
+          reqAs(MEMBER),
+          'doc-1',
+          { card: [jpeg()] },
+          KEY,
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(fileService.upload).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a missing card', {}, KEY],
+      ['a WebP card', { card: [webp()] }, KEY],
+      [
+        'bytes that do not match the type',
+        {
+          card: [
+            {
+              buffer: Buffer.from('<html><script>'),
+              mimetype: 'image/jpeg',
+              size: 14,
+            },
+          ],
+        },
+        KEY,
+      ],
+      [
+        'a card over 400 KB',
+        { card: [jpeg(Buffer.concat([JPEG, Buffer.alloc(400 * 1024)]))] },
+        KEY,
+      ],
+      ['a missing key', { card: [jpeg()] }, undefined],
+      ['an empty key', { card: [jpeg()] }, ''],
+      ['a key over 64 chars', { card: [jpeg()] }, 'a'.repeat(65)],
+      ['a key with other characters', { card: [jpeg()] }, 'a b/c'],
+    ])('rejects %s', async (_label, files, key) => {
+      await expect(
+        controller.putShareCard(reqAs(MEMBER), 'doc-1', files as never, key),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(fileService.upload).not.toHaveBeenCalled();
+    });
+
+    it('accepts a 64-char key and a card of exactly 400 KB', async () => {
+      const max = jpeg(Buffer.concat([JPEG, Buffer.alloc(400 * 1024 - 6)]));
+      await expect(
+        controller.putShareCard(
+          reqAs(MEMBER),
+          'doc-1',
+          { card: [max] },
+          'a'.repeat(64),
+        ),
+      ).resolves.toEqual({ shareCardKey: 'a'.repeat(64) });
+    });
+
+    it('discards the new blob when the document was trashed mid-upload', async () => {
+      documentService.setShareCard.mockResolvedValue(null);
+      await expect(
+        controller.putShareCard(
+          reqAs(MEMBER),
+          'doc-1',
+          { card: [jpeg()] },
+          KEY,
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(fileService.delete.mock.calls).toEqual([[CARD_ID]]);
+    });
+
+    it('discards the new blob when the row write fails', async () => {
+      documentService.setShareCard.mockRejectedValue(new Error('db down'));
+      await expect(
+        controller.putShareCard(
+          reqAs(MEMBER),
+          'doc-1',
+          { card: [jpeg()] },
+          KEY,
+        ),
+      ).rejects.toThrow('db down');
+      expect(fileService.delete.mock.calls).toEqual([[CARD_ID]]);
+    });
+
+    it('deletes nothing when the upload itself fails', async () => {
+      fileService.upload.mockRejectedValue(new Error('s3 down'));
+      await expect(
+        controller.putShareCard(
+          reqAs(MEMBER),
+          'doc-1',
+          { card: [jpeg()] },
+          KEY,
+        ),
+      ).rejects.toThrow('s3 down');
+      expect(documentService.setShareCard).not.toHaveBeenCalled();
+      expect(fileService.delete).not.toHaveBeenCalled();
+    });
+  });
+
+  it('lists shareCardKey, never the share card blob id', async () => {
+    documentService.listDocumentsWithAuthor.mockResolvedValue([
+      {
+        id: 'with',
+        type: 'sheet',
+        workspaceId: WS,
+        authorID: AUTHOR,
+        updatedAt: new Date(0),
+        shareCardId: CARD_ID,
+        shareCardKey: KEY,
+        shareCardAt: AT,
+      },
+      {
+        id: 'without',
+        type: 'sheet',
+        workspaceId: WS,
+        authorID: AUTHOR,
+        updatedAt: new Date(0),
+        shareCardId: null,
+        shareCardKey: null,
+        shareCardAt: null,
+      },
+    ]);
+    const rows = await controller.findByWorkspace(WS, reqAs(AUTHOR));
+    expect(rows[0]).toMatchObject({ shareCardKey: KEY });
+    expect(rows[1]).toMatchObject({ shareCardKey: null });
+    for (const row of rows) {
+      expect(row).not.toHaveProperty('shareCardId');
+      expect(row).not.toHaveProperty('shareCardAt');
+    }
+  });
+
+  it('deletes the share card blob with a bulk permanent delete', async () => {
+    workspaceService.assertMember.mockResolvedValue({ role: 'owner' });
+    documentService.trashedDocument.mockResolvedValue({
+      id: 'doc-1',
+      workspaceId: WS,
+      authorID: AUTHOR,
+      fileId: null,
+      thumbnailSmId: null,
+      thumbnailLgId: null,
+      shareCardId: CARD_ID,
+      deletedAt: TRASHED_AT,
+    });
+    documentService.purgeTrashedDocuments.mockResolvedValue(['doc-1']);
+    await controller.deleteDocuments(reqAs(OWNER), {
+      ids: ['doc-1'],
+      permanent: true,
+    });
+    expect(fileService.delete.mock.calls).toEqual([[CARD_ID]]);
+  });
+
   it('lists thumbnailVersion and thumbnailHash, never the blob ids', async () => {
     documentService.listDocumentsWithAuthor.mockResolvedValue([
       {
@@ -1285,7 +1502,7 @@ describe('DocumentController thumbnails', () => {
     expect(calls.map((c) => c.take)).toEqual([6, 24, 1]);
   });
 
-  it('deletes the thumbnail blobs with a permanent delete', async () => {
+  it('deletes the thumbnail and share card blobs with a permanent delete', async () => {
     workspaceService.assertMember.mockResolvedValue({ role: 'owner' });
     documentService.trashedDocument.mockResolvedValue({
       id: 'doc-1',
@@ -1294,6 +1511,7 @@ describe('DocumentController thumbnails', () => {
       fileId: BLOB_ID,
       thumbnailSmId: SM_ID,
       thumbnailLgId: LG_ID,
+      shareCardId: CARD_ID,
       deletedAt: TRASHED_AT,
     });
     await controller.deleteDocument(reqAs(OWNER), 'doc-1', 'true');
@@ -1301,6 +1519,7 @@ describe('DocumentController thumbnails', () => {
       [BLOB_ID],
       [SM_ID],
       [LG_ID],
+      [CARD_ID],
     ]);
   });
 });

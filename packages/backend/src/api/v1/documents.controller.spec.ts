@@ -266,6 +266,7 @@ describe('ApiV1DocumentsController.list editors', () => {
     ...d,
     thumbnailVersion: null,
     thumbnailHash: null,
+    shareCardKey: null,
   }));
 
   beforeEach(() => {
@@ -414,6 +415,7 @@ describe('ApiV1DocumentsController.list search and type filter', () => {
         title: 'Roadmap',
         thumbnailVersion: null,
         thumbnailHash: null,
+        shareCardKey: null,
       },
     ]);
   });

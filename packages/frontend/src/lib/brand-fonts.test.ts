@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   BRAND_FONTS_HREF,
+  brandFontsReady,
   isBrandPath,
   loadBrandFonts,
   loadBrandFontsForPath,
@@ -62,5 +63,30 @@ describe("brand fonts", () => {
 
     loadBrandFontsForPath("/login");
     expect(fontLinks().filter((l) => l.rel === "stylesheet")).toHaveLength(1);
+  });
+
+  it("resolves brandFontsReady once the stylesheet loads", async () => {
+    let settled = false;
+    const ready = brandFontsReady(document, 60_000).then(() => {
+      settled = true;
+    });
+    const sheet = fontLinks().find((l) => l.rel === "stylesheet")!;
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    sheet.dispatchEvent(new Event("load"));
+    await ready;
+    expect(settled).toBe(true);
+  });
+
+  it("resolves brandFontsReady on a timeout when the stylesheet hangs", async () => {
+    vi.useFakeTimers();
+    try {
+      const ready = brandFontsReady(document, 1000);
+      vi.advanceTimersByTime(1000);
+      await expect(ready).resolves.toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

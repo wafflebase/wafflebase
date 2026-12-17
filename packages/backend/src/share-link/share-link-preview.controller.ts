@@ -11,10 +11,8 @@ import type { Request, Response } from 'express';
 import { ShareLinkService } from './share-link.service';
 import { FileService } from '../file/file.service';
 import { frontendUrl } from '../oauth/oauth-config';
-import {
-  thumbnailBlobId,
-  thumbnailContentType,
-} from '../document/document-thumbnail';
+import { thumbnailContentType } from '../document/document-thumbnail';
+import { shareCardBlobId } from '../document/document-share-card';
 import {
   PREVIEW_PAGE_CSP,
   documentCard,
@@ -65,7 +63,7 @@ export class ShareLinkPreviewController {
     }
 
     // With no configured API origin the card points at the SPA link and uses
-    // the fallback picture: the thumbnail route needs an absolute API URL.
+    // the fallback picture: the image route needs an absolute API URL.
     const apiBase = previewApiBase();
     const url = apiBase ? `${apiBase}/s/${encoded}` : openUrl;
     const fallbackImage = `${frontendUrl()}/og-image.png`;
@@ -76,8 +74,8 @@ export class ShareLinkPreviewController {
           title: link.document.title,
           type: link.document.type,
           imageUrl:
-            apiBase && hasCardImage(link.document)
-              ? `${url}/image?v=${link.document.thumbnailAt?.getTime() ?? 0}`
+            apiBase && hasShareCard(link.document)
+              ? `${url}/image?v=${link.document.shareCardAt?.getTime() ?? 0}`
               : fallbackImage,
           url,
           openUrl,
@@ -90,7 +88,7 @@ export class ShareLinkPreviewController {
   }
 
   /**
-   * The card image: the document's `lg` thumbnail while the link is live,
+   * The card image: the document's share card while the link is live,
    * else a redirect to the site's fallback image — never an error, so a card
    * a crawler cached before a revocation degrades to the generic picture
    * rather than to a broken one.
@@ -104,8 +102,8 @@ export class ShareLinkPreviewController {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
 
     const link = await this.findLiveLink(token);
-    const blobId = link ? thumbnailBlobId(link.document, 'lg') : null;
-    const contentType = blobId ? thumbnailContentType(blobId) : null;
+    const blobId = link ? shareCardBlobId(link.document) : null;
+    const contentType = blobId ? shareCardContentType(blobId) : null;
     if (blobId && contentType) {
       const body = await this.fileService
         .getObject(blobId)
@@ -146,7 +144,16 @@ export class ShareLinkPreviewController {
   }
 }
 
-function hasCardImage(doc: LiveLink['document']): boolean {
-  const blobId = thumbnailBlobId(doc, 'lg');
-  return Boolean(blobId && thumbnailContentType(blobId));
+/**
+ * The type a stored card is served as, from the extension of the blob id the
+ * upload minted after checking its magic bytes — PNG or JPEG, else null.
+ */
+function shareCardContentType(blobId: string): string | null {
+  const type = thumbnailContentType(blobId);
+  return type === 'image/png' || type === 'image/jpeg' ? type : null;
+}
+
+function hasShareCard(doc: LiveLink['document']): boolean {
+  const blobId = shareCardBlobId(doc);
+  return Boolean(blobId && doc.shareCardAt && shareCardContentType(blobId));
 }

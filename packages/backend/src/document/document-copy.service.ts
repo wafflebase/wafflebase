@@ -316,6 +316,8 @@ export class DocumentCopyService {
    * (docs/design/document-thumbnails.md), so the new card is not blank until
    * someone opens it. Best-effort: the copy itself already succeeded, so a
    * failure only logs, discards what it stored, and returns `created` as is.
+   * The share card is deliberately not copied: it shows the title, which the
+   * copy changes, so the copy's Share dialog draws its own.
    */
   private async copyThumbnail(
     source: DocumentModel,

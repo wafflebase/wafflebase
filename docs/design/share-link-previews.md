@@ -46,8 +46,8 @@ makes the Share dialog hand out that route's URL.
   nothing to show a crawler.
 - Server-side rendering of the SPA, or a CDN/edge function in front of
   GitHub Pages. Either would tie previews to one hosting product.
-- Rendering a preview image on the server. Thumbnails stay
-  client-generated; a document with none gets the fallback image.
+- Rendering a preview image on the server. Thumbnails and share cards
+  stay client-generated; a document with no card gets the fallback image.
 - Making old `/shared/:token` links unfurl. The static host cannot do it;
   only newly copied links get cards.
 
@@ -200,6 +200,58 @@ URLs, so `scrubEvent` in `instrument.ts` (both `beforeSend` and
 `beforeSendTransaction`) runs `logSafeUrl` over the request URL and query
 string, unparameterized transaction names, span URL attributes and
 breadcrumb URLs.
+
+### Share cards
+
+The first version used the document's `lg` thumbnail as `og:image`. Two
+problems: most `lg` renditions are WebP, which some unfurlers do not render,
+and a bare screenshot does not say it is a Wafflebase link. A document with
+no thumbnail got the site's generic picture, which names no document.
+
+A **share card** is a third stored picture per document: a 1200×630
+branded image with the logo, the document type and its title, and the `lg`
+thumbnail framed on the right ("layout A"). Without a thumbnail the right
+side shows the type's icon instead ("layout D"). Fixed text on the card is
+English; the title is drawn as the user wrote it.
+
+It follows [document-thumbnails.md](document-thumbnails.md): the browser
+draws it and the backend only validates and stores bytes.
+
+- **Drawing** (`frontend/src/lib/share-card.ts`):
+  `renderShareCard({ title, type, thumbnail? })` draws onto a canvas and
+  returns a JPEG `Blob` under `SHARE_CARD_MAX_BYTES`. Latin text uses the
+  brand faces (Fraunces for the wordmark, Inter for the title, JetBrains
+  Mono for the type chip), loaded with `document.fonts.load` first. Hangul
+  and other scripts fall back to the system UI font. The title wraps to at
+  most three lines, stepping the size down before it ellipsizes.
+- **Key**: `shareCardKey(title, type, thumbnailVersion)` hashes what the
+  card shows. The client sends it with the upload and the document payload
+  returns it, so the client redraws only when the key differs.
+- **When**: the Share dialog, once the document has a live share link
+  (on open, and right after a link is created). A share card matters only
+  for a shared document, and the dialog is where the title and thumbnail
+  are already at hand. Failures are silent: the card is an enhancement, and
+  the preview falls back to the generic image.
+- **Storing** (`PUT /documents/:id/share-card`): multipart `card` (PNG or
+  JPEG, magic bytes checked like thumbnails, at most 400 KB) plus a `key`
+  text field (1–64 chars of `A-Za-z0-9_-`). Gated and throttled like `PUT
+  .../thumbnail`: any workspace member. Stores the blob, points
+  `Document.shareCardId` / `shareCardKey` / `shareCardAt` at it under a
+  row lock, deletes the blob it replaced, and does not advance
+  `updatedAt`. Returns `{ shareCardKey }`; the document payload carries
+  `shareCardKey` (null = no card), never the blob id. Permanent delete,
+  workspace deletion and account deletion remove it with the thumbnails.
+  A copy does not get it (the copy's title differs), though it does get
+  the thumbnails.
+- **Serving**: `/s/:token/image` streams the share card while the link is
+  live and redirects to `<FRONTEND_URL>/og-image.png` otherwise. The page's
+  `og:image` carries `?v=<shareCardAt>`, so an unfurler that cached an
+  older card fetches the new one. The `lg` thumbnail is no longer served
+  to crawlers.
+
+The generic `og-image.png` (homepage, docs site, dead links and documents
+with no card) is redrawn in the same layout so every card looks like one
+family.
 
 ### Alternatives considered
 

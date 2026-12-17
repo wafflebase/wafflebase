@@ -218,6 +218,14 @@ model Document {
   thumbnailLgId String?
   thumbnailHash String?
   thumbnailAt   DateTime?
+  /// Share card (docs/design/share-link-previews.md): the blob id of a
+  /// 1200×630 branded PNG/JPEG a crawler gets as `og:image`, the client's
+  /// key for what the card shows (title, type, thumbnail version), and when
+  /// it was last written. All three are set together; null = no card.
+  /// Writing them never advances `updatedAt`.
+  shareCardId  String?
+  shareCardKey String?
+  shareCardAt  DateTime?
 
   @@index([workspaceId, folderId])
   @@index([workspaceId, deletedAt])

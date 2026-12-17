@@ -1,30 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-  <!-- Source of public/og-image.png, the link-preview card for the homepage.
+  <!-- Source of public/og-image.png, the generic link-preview card used by
+       the homepage, the docs site, dead share links and shared documents
+       that have no card of their own yet. It follows the per-document share
+       card layout (ivory ruled page, wordmark top-left, type chip, title,
+       footer, an app window bleeding off the right edge); here the chip
+       names the product and the window holds a sheet, a doc and a slide so
+       the card reads as the whole suite.
        Rasterize with `pnpm frontend build:og-image` (scripts/build-og-image.mjs),
        which supplies Fraunces, Inter and JetBrains Mono from Google Fonts —
        the same faces src/lib/brand-fonts.ts loads for the homepage.
        Colors are the Butter & Maple light tokens from DESIGN.md. -->
   <defs>
-    <!-- The hero's word-ruler motif (src/app/home/ruler-backdrop.tsx). -->
-    <pattern id="ruler" x="0" y="0" width="48" height="120" patternUnits="userSpaceOnUse">
-      <g stroke="#B8651A" stroke-width="1">
-        <line x1="0.5" y1="0" x2="0.5" y2="8" stroke-opacity="0.45" />
-        <line x1="12.5" y1="0" x2="12.5" y2="4" stroke-opacity="0.3" />
-        <line x1="24.5" y1="0" x2="24.5" y2="6" stroke-opacity="0.35" />
-        <line x1="36.5" y1="0" x2="36.5" y2="4" stroke-opacity="0.3" />
-        <line x1="0" y1="40.5" x2="48" y2="40.5" stroke-opacity="0.16" />
-        <line x1="0" y1="64.5" x2="48" y2="64.5" stroke-opacity="0.16" />
-        <line x1="0" y1="88.5" x2="48" y2="88.5" stroke-opacity="0.16" />
-      </g>
+    <!-- Faint ruling, as on the share cards. -->
+    <pattern id="ruling" x="0" y="0" width="24" height="24" patternUnits="userSpaceOnUse">
+      <rect width="24" height="1" fill="#B8651A" fill-opacity="0.07" />
     </pattern>
-    <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fff" />
-      <stop offset="0.35" stop-color="#fff" />
-      <stop offset="1" stop-color="#000" />
-    </linearGradient>
-    <mask id="fade-mask">
-      <rect width="1200" height="630" fill="url(#fade)" />
-    </mask>
+    <filter id="window-shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="24" stdDeviation="22" flood-color="#3C280A" flood-opacity="0.2" />
+    </filter>
+    <filter id="card-shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#3C280A" flood-opacity="0.18" />
+    </filter>
+    <clipPath id="window-clip">
+      <rect x="680" y="80" width="560" height="470" rx="18" />
+    </clipPath>
     <!-- The "Facet" mark, same geometry as public/icon.svg. -->
     <g id="mark">
       <rect x="13.2" y="3.3" width="5.6" height="5.6" rx="1" transform="rotate(45 16 6.1)" />
@@ -39,37 +38,143 @@
     </g>
   </defs>
   <style>
-    .wordmark { font-family: "Fraunces", serif; font-weight: 600; font-size: 44px; letter-spacing: -0.5px; fill: #1C1B19; }
-    .h1 { font-family: "Fraunces", serif; font-size: 100px; letter-spacing: -2.5px; font-feature-settings: "ss01" on, "ss02" on; }
+    .wordmark { font-family: "Fraunces", serif; font-weight: 600; font-size: 36px; letter-spacing: -0.5px; fill: #1C1B19; }
+    .chip { font-family: "JetBrains Mono", monospace; font-weight: 500; font-size: 18px; letter-spacing: 1.5px; fill: #8A4A12; }
+    .h1 { font-family: "Fraunces", serif; font-size: 74px; letter-spacing: -1.8px; font-feature-settings: "ss01" on, "ss02" on; }
     .h1-ink { font-weight: 600; fill: #1C1B19; }
     .h1-own { font-weight: 500; font-style: italic; fill: #8A4A12; }
-    .sub { font-family: "Inter", sans-serif; font-weight: 400; font-size: 30px; fill: #5F5B55; }
-    .tag { font-family: "JetBrains Mono", monospace; font-weight: 500; font-size: 20px; letter-spacing: 1.5px; fill: #9E5614; }
+    .foot { font-family: "Inter", sans-serif; font-weight: 400; font-size: 23px; fill: #5F5B55; }
+    .url { font-family: "JetBrains Mono", monospace; font-weight: 500; font-size: 14px; fill: #8C877F; }
+    .cell { font-family: "Inter", sans-serif; font-weight: 400; font-size: 11px; fill: #3A3833; }
+    .slide-title { font-family: "Fraunces", serif; font-weight: 600; font-size: 26px; letter-spacing: -0.4px; fill: #F5F4F1; }
+    .head { font-family: "Inter", sans-serif; font-weight: 400; font-size: 10px; fill: #8C877F; }
   </style>
 
   <rect width="1200" height="630" fill="#FAF9F6" />
-  <g mask="url(#fade-mask)" opacity="0.55">
-    <rect width="1200" height="630" fill="url(#ruler)" />
-    <line x1="64.5" y1="0" x2="64.5" y2="630" stroke="#C2484C" stroke-opacity="0.18" stroke-dasharray="2 4" />
-  </g>
-
-  <!-- Large mark on the right, butter-washed so it reads as illustration. -->
-  <g transform="translate(860 150) scale(9.5)" fill="#F4C95D">
-    <use href="#mark" />
-  </g>
+  <rect width="1200" height="630" fill="url(#ruling)" />
+  <line x1="64.5" y1="0" x2="64.5" y2="630" stroke="#C2484C" stroke-opacity="0.25" stroke-dasharray="3 3" />
 
   <!-- Wordmark: mark + "Wafflebase". -->
-  <g transform="translate(96 74) scale(1.75)" fill="#B8651A">
+  <g transform="translate(88 72) scale(1.375)" fill="#B8651A">
     <use href="#mark" />
   </g>
-  <text class="wordmark" x="162" y="117">Wafflebase</text>
+  <text class="wordmark" x="146" y="106">Wafflebase</text>
 
-  <!-- Headline, as on the homepage hero. -->
-  <text class="h1 h1-ink" x="92" y="300">The office suite</text>
-  <text class="h1 h1-own" x="92" y="404">you can own</text>
+  <!-- Chip, in the brand's syrup where share cards use the type's color. -->
+  <rect x="88" y="232" width="368" height="40" rx="20" fill="#F4C95D" fill-opacity="0.3" />
+  <g transform="translate(102 241)" fill="none" stroke="#8A4A12" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M11 2 L20 6.5 L11 11 L2 6.5 Z" />
+    <path d="M2 11 L11 15.5 L20 11" />
+    <path d="M2 15.5 L11 20 L20 15.5" />
+  </g>
+  <text class="chip" x="134" y="258">OPEN SOURCE · SELF-HOSTED</text>
 
-  <text class="sub" x="96" y="478">Sheets, Docs, Slides, Notes and Boards,</text>
-  <text class="sub" x="96" y="518">edited together in real time.</text>
+  <!-- Title, in the homepage hero's voice. -->
+  <text class="h1 h1-ink" x="85" y="354">The office suite</text>
+  <text class="h1 h1-own" x="85" y="438">you can own</text>
 
-  <text class="tag" x="96" y="574">OPEN SOURCE · SELF-HOSTED · APACHE-2.0</text>
+  <text class="foot" x="88" y="528">Sheets, Docs, Slides, Notes and Boards,</text>
+  <text class="foot" x="88" y="558">edited together in real time.</text>
+
+  <!-- App window bleeding off the right edge. -->
+  <g filter="url(#window-shadow)">
+    <rect x="680" y="80" width="560" height="470" rx="18" fill="#F1EEE8" stroke="#E7E3DB" />
+  </g>
+  <g clip-path="url(#window-clip)">
+    <rect x="680" y="80" width="560" height="44" fill="#FFFFFF" />
+    <line x1="680" y1="124.5" x2="1200" y2="124.5" stroke="#E7E3DB" />
+    <circle cx="704" cy="102" r="6" fill="#E2DED6" />
+    <circle cx="724" cy="102" r="6" fill="#E2DED6" />
+    <circle cx="744" cy="102" r="6" fill="#E2DED6" />
+    <text class="url" x="772" y="107">wafflebase.io</text>
+
+    <!-- Doc page, at the back on the right. -->
+    <g transform="rotate(6 1080 300)" filter="url(#card-shadow)">
+      <rect x="968" y="150" width="224" height="300" rx="6" fill="#FFFFFF" stroke="#E7E3DB" />
+      <rect x="992" y="176" width="120" height="12" rx="4" fill="#1C1B19" fill-opacity="0.85" />
+      <g fill="#D9D4CB">
+        <rect x="992" y="206" width="176" height="7" rx="3.5" />
+        <rect x="992" y="222" width="160" height="7" rx="3.5" />
+        <rect x="992" y="238" width="170" height="7" rx="3.5" />
+        <rect x="992" y="254" width="120" height="7" rx="3.5" />
+      </g>
+      <rect x="988" y="274" width="132" height="15" rx="3" fill="#F4C95D" fill-opacity="0.45" />
+      <rect x="992" y="278" width="124" height="7" rx="3.5" fill="#B8651A" fill-opacity="0.55" />
+      <g fill="#D9D4CB">
+        <rect x="992" y="298" width="172" height="7" rx="3.5" />
+        <rect x="992" y="314" width="150" height="7" rx="3.5" />
+        <rect x="992" y="330" width="166" height="7" rx="3.5" />
+        <rect x="992" y="346" width="96" height="7" rx="3.5" />
+        <rect x="992" y="370" width="176" height="7" rx="3.5" />
+        <rect x="992" y="386" width="140" height="7" rx="3.5" />
+      </g>
+    </g>
+
+    <!-- Spreadsheet with a butter/syrup bar chart, in the middle. -->
+    <g transform="rotate(-3 877 262)" filter="url(#card-shadow)">
+      <rect x="712" y="150" width="330" height="224" rx="6" fill="#FFFFFF" stroke="#E7E3DB" />
+      <path d="M718 150 H1036 a6 6 0 0 1 6 6 V172 H712 V156 a6 6 0 0 1 6 -6 Z" fill="#F4F2EE" />
+      <rect x="712" y="150" width="26" height="224" fill="#F4F2EE" />
+      <g stroke="#E7E3DB" stroke-width="1">
+        <line x1="712" y1="172.5" x2="1042" y2="172.5" />
+        <line x1="712" y1="194.5" x2="1042" y2="194.5" />
+        <line x1="712" y1="216.5" x2="1042" y2="216.5" />
+        <line x1="712" y1="238.5" x2="1042" y2="238.5" />
+        <line x1="712" y1="260.5" x2="1042" y2="260.5" />
+        <line x1="738.5" y1="150" x2="738.5" y2="260" />
+        <line x1="818.5" y1="150" x2="818.5" y2="260" />
+        <line x1="874.5" y1="150" x2="874.5" y2="260" />
+        <line x1="930.5" y1="150" x2="930.5" y2="260" />
+        <line x1="986.5" y1="150" x2="986.5" y2="260" />
+      </g>
+      <rect x="738" y="239" width="304" height="21" fill="#FDF3DC" />
+      <g class="head" text-anchor="middle">
+        <text x="778" y="165">A</text><text x="846" y="165">B</text><text x="902" y="165">C</text><text x="958" y="165">D</text><text x="1014" y="165">E</text>
+        <text x="725" y="187">1</text><text x="725" y="209">2</text><text x="725" y="231">3</text><text x="725" y="253">4</text>
+      </g>
+      <text class="cell" x="746" y="188">Seoul</text>
+      <text class="cell" x="746" y="210">Busan</text>
+      <text class="cell" x="746" y="232">Daegu</text>
+      <text class="cell" x="746" y="254">Total</text>
+      <g text-anchor="end">
+        <text class="cell" x="868" y="188">1,240</text>
+        <text class="cell" x="924" y="188">1,410</text>
+        <text class="cell" x="980" y="188">1,385</text>
+        <text class="cell" x="1036" y="188">1,602</text>
+        <text class="cell" x="868" y="210">620</text>
+        <text class="cell" x="924" y="210">688</text>
+        <text class="cell" x="980" y="210">702</text>
+        <text class="cell" x="1036" y="210">745</text>
+        <text class="cell" x="868" y="232">410</text>
+        <text class="cell" x="924" y="232">395</text>
+        <text class="cell" x="980" y="232">452</text>
+        <text class="cell" x="1036" y="232">498</text>
+        <text class="cell" x="868" y="254">2,270</text>
+        <text class="cell" x="924" y="254">2,493</text>
+        <text class="cell" x="980" y="254">2,539</text>
+        <text class="cell" x="1036" y="254">2,845</text>
+      </g>
+      <rect x="987" y="239" width="55" height="21" fill="none" stroke="#B8651A" stroke-width="2" />
+      <g fill="#F4C95D">
+        <rect x="776" y="318" width="38" height="44" rx="4" />
+        <rect x="836" y="306" width="38" height="56" rx="4" />
+        <rect x="896" y="300" width="38" height="62" rx="4" />
+      </g>
+      <rect x="956" y="280" width="38" height="82" rx="4" fill="#B8651A" />
+      <line x1="760" y1="362.5" x2="1020" y2="362.5" stroke="#E7E3DB" />
+    </g>
+
+    <!-- Dark slide, in front. -->
+    <g transform="rotate(2 948 452) translate(-20 0)" filter="url(#card-shadow)">
+      <rect x="818" y="368" width="300" height="169" rx="6" fill="#1F1F1D" />
+      <rect x="842" y="394" width="28" height="4" rx="2" fill="#F4C95D" />
+      <text class="slide-title" x="842" y="436">Q4 Roadmap</text>
+      <g fill="#A8A49C" fill-opacity="0.55">
+        <rect x="842" y="456" width="150" height="6" rx="3" />
+        <rect x="842" y="470" width="118" height="6" rx="3" />
+      </g>
+      <circle cx="1062" cy="486" r="28" fill="#B8651A" />
+      <path d="M1062 486 L1062 458 A28 28 0 0 1 1088.6 494.7 Z" fill="#F4C95D" />
+    </g>
+  </g>
 </svg>

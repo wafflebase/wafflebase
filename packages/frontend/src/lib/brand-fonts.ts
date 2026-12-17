@@ -82,6 +82,33 @@ export function loadBrandFonts(doc: Document = document): void {
 }
 
 /**
+ * {@link loadBrandFonts}, resolved once its stylesheet has parsed (or failed,
+ * or `timeoutMs` passed). For canvas drawing (the share card,
+ * `share-card.ts`): `document.fonts.load()` asked before the `@font-face`
+ * rules arrive answers about the faces connected so far, which is none, and
+ * the canvas would paint the fallback. Never rejects.
+ */
+export function brandFontsReady(
+  doc: Document = document,
+  timeoutMs = 4000,
+): Promise<void> {
+  loadBrandFonts(doc);
+  const link = doc.getElementById(STYLESHEET_ID) as HTMLLinkElement | null;
+  if (!link || link.sheet) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      link.removeEventListener("load", done);
+      link.removeEventListener("error", done);
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    link.addEventListener("load", done);
+    link.addEventListener("error", done);
+  });
+}
+
+/**
  * Called from `main.tsx` before the app renders, so a cold load of a brand
  * route starts the font fetch in parallel with the route's own chunk rather
  * than after it.

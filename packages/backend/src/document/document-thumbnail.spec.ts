@@ -83,6 +83,13 @@ describe('thumbnailHash', () => {
 
 describe('withThumbnail', () => {
   const at = new Date('2026-12-13T00:00:00Z');
+  const NO_CARD = { shareCardId: null, shareCardKey: null, shareCardAt: null };
+  const NO_PREVIEW = {
+    thumbnailSmId: null,
+    thumbnailLgId: null,
+    thumbnailHash: null,
+    thumbnailAt: null,
+  };
 
   it('replaces the internal columns with version and hash', () => {
     expect(
@@ -92,11 +99,13 @@ describe('withThumbnail', () => {
         thumbnailLgId: `${BLOB}.webp`,
         thumbnailHash: 'abcd',
         thumbnailAt: at,
+        ...NO_CARD,
       }),
     ).toEqual({
       id: 'd1',
       thumbnailVersion: at.toISOString(),
       thumbnailHash: 'abcd',
+      shareCardKey: null,
     });
   });
 
@@ -108,7 +117,42 @@ describe('withThumbnail', () => {
         thumbnailLgId: `${BLOB}.webp`,
         thumbnailHash: 'abcd',
         thumbnailAt: at,
+        ...NO_CARD,
       }),
-    ).toEqual({ id: 'd1', thumbnailVersion: null, thumbnailHash: null });
+    ).toEqual({
+      id: 'd1',
+      thumbnailVersion: null,
+      thumbnailHash: null,
+      shareCardKey: null,
+    });
+  });
+
+  it('exposes the share card key, never its blob id', () => {
+    expect(
+      withThumbnail({
+        id: 'd1',
+        ...NO_PREVIEW,
+        shareCardId: `${BLOB}.jpg`,
+        shareCardKey: 'k1',
+        shareCardAt: at,
+      }),
+    ).toEqual({
+      id: 'd1',
+      thumbnailVersion: null,
+      thumbnailHash: null,
+      shareCardKey: 'k1',
+    });
+  });
+
+  it('reports no key when the card blob is missing', () => {
+    expect(
+      withThumbnail({
+        id: 'd1',
+        ...NO_PREVIEW,
+        shareCardId: null,
+        shareCardKey: 'k1',
+        shareCardAt: at,
+      }).shareCardKey,
+    ).toBeNull();
   });
 });
