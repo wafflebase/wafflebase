@@ -1,6 +1,7 @@
 import type { Slide, SlidesDocument } from '../../model/presentation';
 import { SLIDE_WIDTH, deckSlideHeight } from '../../model/presentation';
 import { SlideRenderer } from '../canvas/slide-renderer';
+import { slidesPresentMessages } from './messages';
 import { AnimationPlayer, buildParagraphCounts, compileTimeline, sampleTransition } from '../../anim';
 import { flattenElements } from '../../model/group';
 
@@ -54,8 +55,6 @@ interface PresenterState {
 
 /** End-screen font size as a fraction of the host canvas height. */
 const END_SCREEN_FONT_RATIO = 0.04;
-/** User-visible end-screen copy. Single source for any future i18n pass. */
-const END_SCREEN_TEXT = 'End of slideshow — click or press Esc to exit';
 /** Milliseconds of mousemove inactivity before the cursor is hidden. */
 const CURSOR_HIDE_DELAY_MS = 3_000;
 
@@ -274,7 +273,7 @@ export function startPresenter(options: PresenterOptions): Presenter {
     ctx.font = `${Math.round(hostHeight * END_SCREEN_FONT_RATIO)}px system-ui`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(END_SCREEN_TEXT, hostWidth / 2, hostHeight / 2);
+    ctx.fillText(slidesPresentMessages().endScreen, hostWidth / 2, hostHeight / 2);
     ctx.restore();
     lastPaintKind = 'end';
   }

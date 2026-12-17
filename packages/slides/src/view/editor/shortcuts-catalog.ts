@@ -19,6 +19,8 @@
  * an array of strings.
  */
 
+import { slidesShortcutMessages } from './shortcuts.messages';
+
 export type ShortcutCategory =
   | 'Selection'
   | 'Slide'
@@ -34,68 +36,95 @@ export type ShortcutCategory =
 export interface ShortcutEntry {
   category: ShortcutCategory;
   keys: ReadonlyArray<string>;
-  description: string;
+  /** In the UI language, resolved each time it is read. */
+  readonly description: string;
+}
+
+type ShortcutId = keyof ReturnType<typeof slidesShortcutMessages>['descriptions'];
+
+/**
+ * One catalog row. `description` is a getter so the catalog can stay a
+ * module constant while its text follows the UI language: hosts read it
+ * at render time, after the locale is set.
+ */
+function entry(
+  category: ShortcutCategory,
+  keys: ReadonlyArray<string>,
+  id: ShortcutId,
+): ShortcutEntry {
+  return {
+    category,
+    keys,
+    get description() {
+      return slidesShortcutMessages().descriptions[id];
+    },
+  };
+}
+
+/** A category's heading in the UI language. */
+export function shortcutCategoryLabel(category: ShortcutCategory): string {
+  return slidesShortcutMessages().categories[category];
 }
 
 export const SHORTCUTS: ReadonlyArray<ShortcutEntry> = [
   // Selection ------------------------------------------------------------
-  { category: 'Selection', keys: ['Mod+A'],            description: 'Select all elements on the current slide' },
-  { category: 'Selection', keys: ['Esc'],              description: 'Exit text edit; pop drill-in level; clear selection' },
-  { category: 'Selection', keys: ['Tab', 'Shift+Tab'], description: 'Cycle next / previous element' },
-  { category: 'Selection', keys: ['F2', 'Enter'],      description: 'Enter text edit on the selected text element' },
-  { category: 'Selection', keys: ['Delete', 'Backspace'], description: 'Delete selected elements' },
-  { category: 'Selection', keys: ['Mod+Alt+G'],       description: 'Group selected elements' },
-  { category: 'Selection', keys: ['Mod+Shift+Alt+G'], description: 'Ungroup selected group' },
+  entry('Selection', ['Mod+A'], 'selectAll'),
+  entry('Selection', ['Esc'], 'escape'),
+  entry('Selection', ['Tab', 'Shift+Tab'], 'cycleElements'),
+  entry('Selection', ['F2', 'Enter'], 'editText'),
+  entry('Selection', ['Delete', 'Backspace'], 'deleteElements'),
+  entry('Selection', ['Mod+Alt+G'], 'group'),
+  entry('Selection', ['Mod+Shift+Alt+G'], 'ungroup'),
 
   // Nudge ----------------------------------------------------------------
-  { category: 'Nudge', keys: ['Arrow ←/→/↑/↓'],         description: 'Move selection 1 px' },
-  { category: 'Nudge', keys: ['Shift + Arrow'],          description: 'Move selection 10 px' },
+  entry('Nudge', ['Arrow ←/→/↑/↓'], 'nudge'),
+  entry('Nudge', ['Shift + Arrow'], 'nudgeLarge'),
 
   // Slide ----------------------------------------------------------------
-  { category: 'Slide', keys: ['Mod+M'],           description: 'Add a new slide after the current' },
-  { category: 'Slide', keys: ['Mod+Shift+D'],     description: 'Duplicate the current slide' },
-  { category: 'Slide', keys: ['Mod+D'],           description: 'Duplicate selected elements (or current slide if none)' },
-  { category: 'Slide', keys: ['Page Up', 'Page Down'], description: 'Go to previous / next slide' },
-  { category: 'Slide', keys: ['Arrow ↑', 'Arrow ↓'],   description: 'Go to previous / next slide (thumbnail panel focused)' },
+  entry('Slide', ['Mod+M'], 'newSlide'),
+  entry('Slide', ['Mod+Shift+D'], 'duplicateSlide'),
+  entry('Slide', ['Mod+D'], 'duplicate'),
+  entry('Slide', ['Page Up', 'Page Down'], 'prevNextSlide'),
+  entry('Slide', ['Arrow ↑', 'Arrow ↓'], 'prevNextSlideThumbnails'),
 
   // Clipboard ------------------------------------------------------------
-  { category: 'Clipboard', keys: ['Mod+C'],       description: 'Copy selected elements' },
-  { category: 'Clipboard', keys: ['Mod+X'],       description: 'Cut selected elements' },
-  { category: 'Clipboard', keys: ['Mod+V'],       description: 'Paste' },
-  { category: 'Clipboard', keys: ['Mod+Shift+V'], description: 'Paste (when editing text: plain text)' },
+  entry('Clipboard', ['Mod+C'], 'copy'),
+  entry('Clipboard', ['Mod+X'], 'cut'),
+  entry('Clipboard', ['Mod+V'], 'paste'),
+  entry('Clipboard', ['Mod+Shift+V'], 'pastePlain'),
 
   // Z-order --------------------------------------------------------------
-  { category: 'Z-order', keys: ['Mod+↑', 'Mod+↓'],             description: 'Bring forward / send backward' },
-  { category: 'Z-order', keys: ['Mod+Shift+↑', 'Mod+Shift+↓'], description: 'Bring to front / send to back' },
+  entry('Z-order', ['Mod+↑', 'Mod+↓'], 'forwardBackward'),
+  entry('Z-order', ['Mod+Shift+↑', 'Mod+Shift+↓'], 'frontBack'),
 
   // Format (text-box edit mode) ------------------------------------------
-  { category: 'Format', keys: ['Mod+B'],       description: 'Bold (when editing text)' },
-  { category: 'Format', keys: ['Mod+I'],       description: 'Italic (when editing text)' },
-  { category: 'Format', keys: ['Mod+U'],       description: 'Underline (when editing text)' },
-  { category: 'Format', keys: ['Mod+K'],       description: 'Insert link (when editing text)' },
-  { category: 'Format', keys: ['Mod+\\'],      description: 'Clear formatting (when editing text)' },
-  { category: 'Format', keys: ['Mod+Shift+L', 'Mod+Shift+E', 'Mod+Shift+R'], description: 'Align left / center / right (when editing text)' },
+  entry('Format', ['Mod+B'], 'bold'),
+  entry('Format', ['Mod+I'], 'italic'),
+  entry('Format', ['Mod+U'], 'underline'),
+  entry('Format', ['Mod+K'], 'link'),
+  entry('Format', ['Mod+\\'], 'clearFormatting'),
+  entry('Format', ['Mod+Shift+L', 'Mod+Shift+E', 'Mod+Shift+R'], 'align'),
 
   // Present --------------------------------------------------------------
-  { category: 'Present', keys: ['Mod+Enter'],       description: 'Start presentation from the current slide' },
-  { category: 'Present', keys: ['Mod+Shift+Enter'], description: 'Start presentation from the first slide' },
+  entry('Present', ['Mod+Enter'], 'presentCurrent'),
+  entry('Present', ['Mod+Shift+Enter'], 'presentFirst'),
 
   // View -----------------------------------------------------------------
   // Bound by the frontend zoom kit (`useZoomShortcuts`), not keyboard.ts.
-  { category: 'View', keys: ['Mod+='], description: 'Zoom in' },
-  { category: 'View', keys: ['Mod+-'], description: 'Zoom out' },
-  { category: 'View', keys: ['Mod+0'], description: 'Zoom to fit' },
+  entry('View', ['Mod+='], 'zoomIn'),
+  entry('View', ['Mod+-'], 'zoomOut'),
+  entry('View', ['Mod+0'], 'zoomFit'),
 
   // History --------------------------------------------------------------
-  { category: 'Help', keys: ['Mod+Z'],          description: 'Undo' },
-  { category: 'Help', keys: ['Mod+Shift+Z'],    description: 'Redo' },
-  { category: 'Help', keys: ['Mod+/'],          description: 'Show keyboard shortcuts' },
+  entry('Help', ['Mod+Z'], 'undo'),
+  entry('Help', ['Mod+Shift+Z'], 'redo'),
+  entry('Help', ['Mod+/'], 'showShortcuts'),
 
   // Drag modifiers --------------------------------------------------------
-  { category: 'Drag', keys: ['Shift'], description: 'While drawing a shape: force 1:1 (square / circle / regular polygon)' },
-  { category: 'Drag', keys: ['Shift'], description: 'While drawing a line / connector: snap endpoint angle to 15°' },
-  { category: 'Drag', keys: ['Shift'], description: 'While dragging a line endpoint: snap to 15° relative to the opposite end' },
-  { category: 'Drag', keys: ['Shift'], description: 'While moving selected elements: lock to the dominant axis (H or V)' },
+  entry('Drag', ['Shift'], 'drawSquare'),
+  entry('Drag', ['Shift'], 'drawLineSnap'),
+  entry('Drag', ['Shift'], 'dragEndpointSnap'),
+  entry('Drag', ['Shift'], 'moveAxisLock'),
 ];
 
 /**

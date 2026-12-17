@@ -1,3 +1,4 @@
+import { slidesEditorMessages } from './messages';
 import { SELECTION_COLOR } from './chrome-colors';
 import type { Block } from '@wafflebase/docs';
 import type { SlidesStore } from '../../store/store';
@@ -39,7 +40,7 @@ export function mountNotesPanel(
   ensureNotesPanelStyles();
   const ta = document.createElement('textarea');
   ta.className = 'wfb-slides-notes-ta';
-  ta.placeholder = 'Speaker notes…';
+  ta.placeholder = slidesEditorMessages().speakerNotesPlaceholder;
   ta.readOnly = readOnly;
   // Fill the host's drag-resized height instead of carrying its own
   // intrinsic size. The slides editor shell owns the notes resizer

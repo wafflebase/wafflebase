@@ -30,7 +30,7 @@ import type {
   TableCell,
 } from '../model/element';
 import { generateId, isBlocksEmpty } from '../model/element';
-import { BUILT_IN_LAYOUTS, applyLayoutToSlide, getLayout, scaleLayoutsByFactor, slotRefsForLayout } from '../model/layout';
+import { applyLayoutToSlide, createBuiltInLayouts, getLayout, scaleLayoutsByFactor, slotRefsForLayout } from '../model/layout';
 import {
   deckSlideHeight,
   MAX_DECK_SLIDE_HEIGHT,
@@ -40,6 +40,7 @@ import { scaleElementHeight } from '../model/slide-size';
 import { DEFAULT_MASTER } from '../model/master';
 import type { Master } from '../model/master';
 import { framesApproxEqual } from '../model/frame';
+import { defaultPresentationTitle } from '../model/messages';
 import { migrateDocument, migrateMeta } from '../model/migrate';
 import { seedPlaceholderBlocks } from '../model/placeholder-blocks';
 import type { Theme } from '../model/theme';
@@ -122,13 +123,13 @@ function findMergeAnchor(
 function emptyDocument(): SlidesDocument {
   return {
     meta: {
-      title: 'Untitled presentation',
+      title: defaultPresentationTitle(),
       themeId: 'default-light',
       masterId: 'default',
     },
     themes: [clone(defaultLight)],
     masters: [clone(DEFAULT_MASTER)],
-    layouts: clone(BUILT_IN_LAYOUTS),
+    layouts: createBuiltInLayouts(),
     slides: [],
     guides: [],
   };

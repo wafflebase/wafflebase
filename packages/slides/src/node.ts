@@ -179,6 +179,7 @@ export {
 } from './view/canvas/routing';
 
 export { migrateDocument, migrateMeta } from './model/migrate';
+export { defaultPresentationTitle } from './model/messages';
 export { defaultLight } from './themes/default-light';
 export { defaultDark } from './themes/default-dark';
 // The full built-in theme registry, so Node consumers (e.g. the backend
@@ -189,6 +190,7 @@ export { BUILT_IN_THEMES, getBuiltInTheme } from './themes';
 export {
   BUILT_IN_LAYOUTS,
   applyLayoutToSlide,
+  createBuiltInLayouts,
   getLayout,
   slotRefsForLayout,
 } from './model/layout';

@@ -3,6 +3,7 @@
 import type { ImageElement } from '../../model/element';
 import { containRect, coverCrop } from '../../model/image-fit';
 import { getOrLoadImage, isImageFailed } from './image-cache';
+import { slidesCanvasMessages } from './messages';
 import type { FrameSize } from './shape-renderer';
 
 /**
@@ -202,12 +203,13 @@ function drawImageFailurePlaceholder(
   ctx.font = '14px system-ui, sans-serif';
   const cx = w / 2;
   const cy = h / 2;
+  const unavailable = slidesCanvasMessages().imageUnavailable;
   if (alt) {
-    ctx.fillText('Image unavailable', cx, cy - 10);
+    ctx.fillText(unavailable, cx, cy - 10);
     ctx.font = '12px system-ui, sans-serif';
     ctx.fillText(alt, cx, cy + 10);
   } else {
-    ctx.fillText('Image unavailable', cx, cy);
+    ctx.fillText(unavailable, cx, cy);
   }
   ctx.restore();
 }

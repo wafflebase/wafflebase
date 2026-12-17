@@ -6,6 +6,7 @@ import type { SlidesEditor } from './editor';
 import { renderThumbnail, ThumbnailScheduler } from '../canvas/thumbnail';
 import { showContextMenu, type ContextMenuItem } from './context-menu';
 import { showLayoutPicker } from './layout-picker';
+import { slidesEditorMessages } from './messages';
 import { FILMSTRIP_ATTR } from './interactions/keyboard';
 
 // Debounce window for asset-load triggered repaints. Tight enough that
@@ -129,9 +130,7 @@ function slideTitleText(slide: Slide): string {
 
 /** "Slide n of N", plus ": <title>" when the slide has one. */
 function slideOptionLabel(slide: Slide, position: number, total: number): string {
-  const title = slideTitleText(slide);
-  const base = `Slide ${position} of ${total}`;
-  return title ? `${base}: ${title}` : base;
+  return slidesEditorMessages().slideOption(position, total, slideTitleText(slide));
 }
 
 const CURRENT_FRAME_COLOR = `var(--primary, ${SELECTION_COLOR})`;
@@ -385,9 +384,10 @@ export function mountThumbnailPanel(
     event: MouseEvent,
   ): ContextMenuItem[] => {
     const isMulti = targetIds.length > 1;
+    const t = slidesEditorMessages();
     return [
       {
-        label: 'New slide',
+        label: t.newSlide,
         run: () => {
           const doc = store.read();
           const anchorIndex = doc.slides.findIndex((s) => s.id === anchorSlideId);
@@ -401,7 +401,7 @@ export function mountThumbnailPanel(
         },
       },
       {
-        label: isMulti ? `Duplicate ${targetIds.length} slides` : 'Duplicate slide',
+        label: t.duplicateSlides(targetIds.length),
         run: () => {
           const newIds: string[] = [];
           store.batch(() => {
@@ -419,7 +419,7 @@ export function mountThumbnailPanel(
         },
       },
       {
-        label: isMulti ? `Delete ${targetIds.length} slides` : 'Delete slide',
+        label: t.deleteSlides(targetIds.length),
         // Block deleting the entire deck — the editor's `render()` bails
         // out when no current slide exists, leaving a blank canvas.
         // Matches Google Slides which keeps at least one slide.
@@ -452,7 +452,7 @@ export function mountThumbnailPanel(
       },
       { label: '---', run: () => undefined },
       {
-        label: 'Change layout…',
+        label: t.changeLayout,
         // Layout change only makes sense for one slide at a time —
         // mass-applying a Title layout to a 30-slide deck is almost
         // never what the user wants. Google Slides also limits this
@@ -795,7 +795,7 @@ export function mountThumbnailPanel(
   // FILMSTRIP_ATTR keeps the editor's shortcuts live while focus parks
   // here — the keyboard rules otherwise skip any listbox target.
   container.setAttribute('role', 'listbox');
-  container.setAttribute('aria-label', 'Slides');
+  container.setAttribute('aria-label', slidesEditorMessages().slidesPanel);
   container.setAttribute(FILMSTRIP_ATTR, '');
   if (readOnly) container.removeAttribute('aria-multiselectable');
   else container.setAttribute('aria-multiselectable', 'true');

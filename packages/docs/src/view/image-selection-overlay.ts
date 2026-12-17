@@ -2,6 +2,7 @@ import type { DocumentLayout, LayoutBlock } from './layout.js';
 import type { PaginatedLayout } from './pagination.js';
 import { getPageXOffset, getPageYOffset } from './pagination.js';
 import { Theme, lineContentBottom } from './theme.js';
+import { docsViewMessages } from './messages.js';
 
 /**
  * Axis-aligned rectangle in document-layout coordinates (i.e. the same
@@ -165,7 +166,8 @@ export function formatResizeHud(
   const isCorner =
     handle === 'nw' || handle === 'ne' || handle === 'sw' || handle === 'se';
   if (!isCorner) return `${w} × ${h}`;
-  return `${w} × ${h}  ·  ${aspectLocked ? 'ratio' : 'free'}`;
+  const t = docsViewMessages();
+  return `${w} × ${h}  ·  ${aspectLocked ? t.resizeLocked : t.resizeFree}`;
 }
 
 /**

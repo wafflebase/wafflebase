@@ -212,6 +212,7 @@ export type { CommentMarker, HighlightRect } from './view/comment-markers.js';
 export {
   SHORTCUTS,
   formatCombo,
+  shortcutCategoryLabel,
   type ShortcutEntry,
   type ShortcutCategory,
 } from './view/shortcuts-catalog.js';

@@ -146,6 +146,7 @@ import {
 } from './adjustment-tooltip';
 import { runKeyRules, type KeyRule } from './keymap';
 import { showLayoutPicker } from './layout-picker';
+import { slidesEditorMessages } from './messages';
 import {
   OVERLAY_PERSISTENT_ATTR,
   renderOverlay,
@@ -3511,6 +3512,7 @@ class SlidesEditorImpl implements SlidesEditor {
     // through the drill-in state machine. We DO NOT set it here — calling
     // `selection.set([leafId])` would bypass drill-in rules and leave the
     // overlay drawing handles at group-local coords for grouped children.
+    const t = slidesEditorMessages();
     const slide = this.options.store.read().slides.find((s) => s.id === slideId);
     const selectedIds = [...this.selection.get()];
     // Table-specific entries take priority over the generic shape /
@@ -3519,12 +3521,12 @@ class SlidesEditorImpl implements SlidesEditor {
     // spread it unconditionally.
     const tableItems = this.tableContextItems(slideId);
     const groupItem: ContextMenuItem = {
-      label: 'Group',
+      label: t.group,
       disabled: !slide || !canGroup(selectedIds, slide),
       run: () => this.group(),
     };
     const ungroupItem: ContextMenuItem = {
-      label: 'Ungroup',
+      label: t.ungroup,
       disabled: !slide || !canUngroup(selectedIds, slide),
       run: () => this.ungroup(),
     };
@@ -3553,9 +3555,9 @@ class SlidesEditorImpl implements SlidesEditor {
         };
         textAlignItems.push(
           { label: '---', run: () => undefined },
-          { label: 'Align text top',    selected: current === 'top',    run: () => writeAnchor('top') },
-          { label: 'Align text middle', selected: current === 'middle', run: () => writeAnchor('middle') },
-          { label: 'Align text bottom', selected: current === 'bottom', run: () => writeAnchor('bottom') },
+          { label: t.alignTextTop,    selected: current === 'top',    run: () => writeAnchor('top') },
+          { label: t.alignTextMiddle, selected: current === 'middle', run: () => writeAnchor('middle') },
+          { label: t.alignTextBottom, selected: current === 'bottom', run: () => writeAnchor('bottom') },
         );
       } else if (el?.type === 'connector') {
         const current = el.routing;
@@ -3567,20 +3569,20 @@ class SlidesEditorImpl implements SlidesEditor {
         };
         connectorItems.push(
           { label: '---', run: () => undefined },
-          { label: 'Straight', selected: current === 'straight', run: () => writeRouting('straight') },
-          { label: 'Elbow',    selected: current === 'elbow',    run: () => writeRouting('elbow') },
-          { label: 'Curved',   selected: current === 'curved',   run: () => writeRouting('curved') },
+          { label: t.routingStraight, selected: current === 'straight', run: () => writeRouting('straight') },
+          { label: t.routingElbow,    selected: current === 'elbow',    run: () => writeRouting('elbow') },
+          { label: t.routingCurved,   selected: current === 'curved',   run: () => writeRouting('curved') },
         );
       }
     }
 
     return [
-      { label: 'Copy',  run: () => this.dispatchKey('c', { meta: true }) },
-      { label: 'Cut',   run: () => this.dispatchKey('x', { meta: true }) },
-      { label: 'Paste', run: () => this.dispatchKey('v', { meta: true }) },
+      { label: t.copy,  run: () => this.dispatchKey('c', { meta: true }) },
+      { label: t.cut,   run: () => this.dispatchKey('x', { meta: true }) },
+      { label: t.paste, run: () => this.dispatchKey('v', { meta: true }) },
       { label: '---', run: () => undefined },
-      { label: 'Duplicate', run: () => this.dispatchKey('d', { meta: true }) },
-      { label: 'Delete',    run: () => this.deleteSelected() },
+      { label: t.duplicate, run: () => this.dispatchKey('d', { meta: true }) },
+      { label: t.delete,    run: () => this.deleteSelected() },
       { label: '---', run: () => undefined },
       groupItem,
       ungroupItem,
@@ -3588,10 +3590,10 @@ class SlidesEditorImpl implements SlidesEditor {
       ...connectorItems,
       ...tableItems,
       { label: '---', run: () => undefined },
-      { label: 'Bring forward',  run: () => this.dispatchKey('ArrowUp',   { meta: true }) },
-      { label: 'Send backward',  run: () => this.dispatchKey('ArrowDown', { meta: true }) },
-      { label: 'Bring to front', run: () => this.dispatchKey('ArrowUp',   { meta: true, shift: true }) },
-      { label: 'Send to back',   run: () => this.dispatchKey('ArrowDown', { meta: true, shift: true }) },
+      { label: t.bringForward,  run: () => this.dispatchKey('ArrowUp',   { meta: true }) },
+      { label: t.sendBackward,  run: () => this.dispatchKey('ArrowDown', { meta: true }) },
+      { label: t.bringToFront, run: () => this.dispatchKey('ArrowUp',   { meta: true, shift: true }) },
+      { label: t.sendToBack,   run: () => this.dispatchKey('ArrowDown', { meta: true, shift: true }) },
       ...(hit && this.options.hostElementMenuItems
         ? this.options.hostElementMenuItems({ ...hit, selectedIds })
         : []),
@@ -3623,6 +3625,7 @@ class SlidesEditorImpl implements SlidesEditor {
     if (!table || table.type !== 'table') return [];
     const sel = this.cellSelection;
     if (sel === null || sel.tableId !== id) return [];
+    const t = slidesEditorMessages();
 
     const rmin = Math.min(sel.r0, sel.r1);
     const rmax = Math.max(sel.r0, sel.r1);
@@ -3673,7 +3676,7 @@ class SlidesEditorImpl implements SlidesEditor {
 
     const items: ContextMenuItem[] = [{ label: '---', run: () => undefined }];
     items.push({
-      label: rowCount > 1 ? `Insert ${rowCount} rows above` : 'Insert row above',
+      label: t.insertRowsAbove(rowCount),
       disabled: crossesAt('row', rmin),
       run: () => {
         store.batch(() => {
@@ -3685,7 +3688,7 @@ class SlidesEditorImpl implements SlidesEditor {
       },
     });
     items.push({
-      label: rowCount > 1 ? `Insert ${rowCount} rows below` : 'Insert row below',
+      label: t.insertRowsBelow(rowCount),
       disabled: crossesAt('row', rmax + 1),
       run: () => {
         store.batch(() => {
@@ -3697,7 +3700,7 @@ class SlidesEditorImpl implements SlidesEditor {
       },
     });
     items.push({
-      label: colCount > 1 ? `Insert ${colCount} columns left` : 'Insert column left',
+      label: t.insertColumnsLeft(colCount),
       disabled: crossesAt('col', cmin),
       run: () => {
         store.batch(() => {
@@ -3709,7 +3712,7 @@ class SlidesEditorImpl implements SlidesEditor {
       },
     });
     items.push({
-      label: colCount > 1 ? `Insert ${colCount} columns right` : 'Insert column right',
+      label: t.insertColumnsRight(colCount),
       disabled: crossesAt('col', cmax + 1),
       run: () => {
         store.batch(() => {
@@ -3722,7 +3725,7 @@ class SlidesEditorImpl implements SlidesEditor {
     });
     items.push({ label: '---', run: () => undefined });
     items.push({
-      label: rowCount > 1 ? `Delete ${rowCount} rows` : 'Delete row',
+      label: t.deleteRows(rowCount),
       // Cannot remove the only row; the store throws "last row". The
       // menu greys out instead of letting the user discover that
       // mid-undo-stack. Also guard mid-merge bisects (anchor's row
@@ -3748,7 +3751,7 @@ class SlidesEditorImpl implements SlidesEditor {
       },
     });
     items.push({
-      label: colCount > 1 ? `Delete ${colCount} columns` : 'Delete column',
+      label: t.deleteColumns(colCount),
       disabled:
         colCount >= table.data.columnWidths.length ||
         crossesAt('col', cmin) ||
@@ -3766,7 +3769,7 @@ class SlidesEditorImpl implements SlidesEditor {
     });
     if (canMerge) {
       items.push({
-        label: 'Merge cells',
+        label: t.mergeCells,
         run: () => {
           store.batch(() => {
             try {
@@ -3787,7 +3790,7 @@ class SlidesEditorImpl implements SlidesEditor {
     }
     if (isAnchor) {
       items.push({
-        label: 'Unmerge cells',
+        label: t.unmergeCells,
         run: () => {
           store.batch(() => {
             store.unmergeTableCells(slideId, id, { row: rmin, col: cmin });
@@ -3823,13 +3826,13 @@ class SlidesEditorImpl implements SlidesEditor {
     // palettes can layer on top in a follow-up TableControls toolbar.
     items.push({ label: '---', run: () => undefined });
     const FILL_PALETTE: ReadonlyArray<{ label: string; color: string | undefined }> = [
-      { label: 'Fill: none',       color: undefined },
-      { label: 'Fill: white',      color: '#FFFFFF' },
-      { label: 'Fill: light gray', color: '#E5E7EB' },
-      { label: 'Fill: yellow',     color: '#FEF3C7' },
-      { label: 'Fill: blue',       color: '#DBEAFE' },
-      { label: 'Fill: green',      color: '#D1FAE5' },
-      { label: 'Fill: red',        color: '#FEE2E2' },
+      { label: t.fillNone,      color: undefined },
+      { label: t.fillWhite,     color: '#FFFFFF' },
+      { label: t.fillLightGray, color: '#E5E7EB' },
+      { label: t.fillYellow,    color: '#FEF3C7' },
+      { label: t.fillBlue,      color: '#DBEAFE' },
+      { label: t.fillGreen,     color: '#D1FAE5' },
+      { label: t.fillRed,       color: '#FEE2E2' },
     ];
     const sampleCellFill = (() => {
       // The "selected" radio prefix uses the top-left cell's current
@@ -3853,17 +3856,17 @@ class SlidesEditorImpl implements SlidesEditor {
     const sampleVAlign =
       table.data.rows[rmin]?.cells[cmin]?.style.verticalAlign ?? 'top';
     items.push({
-      label: 'Align cell top',
+      label: t.alignCellTop,
       selected: sampleVAlign === 'top',
       run: () => applyStyleToRange({ verticalAlign: 'top' }),
     });
     items.push({
-      label: 'Align cell middle',
+      label: t.alignCellMiddle,
       selected: sampleVAlign === 'middle',
       run: () => applyStyleToRange({ verticalAlign: 'middle' }),
     });
     items.push({
-      label: 'Align cell bottom',
+      label: t.alignCellBottom,
       selected: sampleVAlign === 'bottom',
       run: () => applyStyleToRange({ verticalAlign: 'bottom' }),
     });
@@ -3912,9 +3915,9 @@ class SlidesEditorImpl implements SlidesEditor {
       });
       this.requestRender();
     };
-    items.push({ label: 'Cell border: all', run: () => applyBorderPattern('all') });
-    items.push({ label: 'Cell border: outer', run: () => applyBorderPattern('outer') });
-    items.push({ label: 'Cell border: clear', run: () => applyBorderPattern('clear') });
+    items.push({ label: t.cellBorderAll, run: () => applyBorderPattern('all') });
+    items.push({ label: t.cellBorderOuter, run: () => applyBorderPattern('outer') });
+    items.push({ label: t.cellBorderClear, run: () => applyBorderPattern('clear') });
 
     // Distribute columns / rows evenly — common when one drag-resize
     // throws off the proportions. Operates across the WHOLE table
@@ -3924,7 +3927,7 @@ class SlidesEditorImpl implements SlidesEditor {
     // width / height stays constant.
     items.push({ label: '---', run: () => undefined });
     items.push({
-      label: 'Distribute columns evenly',
+      label: t.distributeColumns,
       disabled: table.data.columnWidths.length < 2,
       run: () => {
         const total = table.data.columnWidths.reduce((a, b) => a + b, 0);
@@ -3937,7 +3940,7 @@ class SlidesEditorImpl implements SlidesEditor {
       },
     });
     items.push({
-      label: 'Distribute rows evenly',
+      label: t.distributeRows,
       disabled: table.data.rows.length < 2,
       run: () => {
         const total = table.data.rows.reduce((a, r) => a + r.height, 0);
@@ -3956,7 +3959,7 @@ class SlidesEditorImpl implements SlidesEditor {
     // doesn't have to Esc + Backspace to drop the table.
     items.push({ label: '---', run: () => undefined });
     items.push({
-      label: 'Delete table',
+      label: t.deleteTable,
       run: () => {
         this.setCellSelection(null);
         store.batch(() => {
@@ -3976,17 +3979,18 @@ class SlidesEditorImpl implements SlidesEditor {
     axis: 'x' | 'y',
   ): ContextMenuItem[] {
     const store = this.options.store;
+    const t = slidesEditorMessages();
     return [
       {
-        label: 'Delete guide',
+        label: t.deleteGuide,
         run: () => {
           store.batch(() => store.removeGuide(guideId));
         },
       },
       {
         label: axis === 'x'
-          ? 'Delete all vertical guides'
-          : 'Delete all horizontal guides',
+          ? t.deleteAllVerticalGuides
+          : t.deleteAllHorizontalGuides,
         run: () => {
           const ids = store
             .read()
@@ -3999,7 +4003,7 @@ class SlidesEditorImpl implements SlidesEditor {
         },
       },
       {
-        label: 'Delete all guides',
+        label: t.deleteAllGuides,
         run: () => {
           const ids = store.read().guides.map((g) => g.id);
           if (ids.length === 0) return;
@@ -4012,15 +4016,16 @@ class SlidesEditorImpl implements SlidesEditor {
   }
 
   private canvasContextItems(x: number, y: number): ContextMenuItem[] {
+    const t = slidesEditorMessages();
     const items: ContextMenuItem[] = [
-      { label: 'Paste', run: () => this.dispatchKey('v', { meta: true }) },
-      { label: 'Select all', run: () => this.dispatchKey('a', { meta: true }) },
+      { label: t.paste, run: () => this.dispatchKey('v', { meta: true }) },
+      { label: t.selectAll, run: () => this.dispatchKey('a', { meta: true }) },
     ];
     // Framing the scene is host-owned (see `onFitToContent`), so the
     // entry only appears when a host supplies the hook.
     if (this.options.onFitToContent) {
       const fit = this.options.onFitToContent;
-      items.push({ label: 'Fit to content', run: () => fit() });
+      items.push({ label: t.fitToContent, run: () => fit() });
     }
     // Host-owned entries (the board's "Snap to grid") go before the
     // slide-scoped block below, so the separator that block opens with
@@ -4036,7 +4041,7 @@ class SlidesEditorImpl implements SlidesEditor {
       items.push(
         { label: '---',   run: () => undefined },
         {
-          label: 'Change layout…',
+          label: t.changeLayout,
           run: () => {
             const slide = this.currentSlide();
             if (!slide) return;
@@ -4059,9 +4064,9 @@ class SlidesEditorImpl implements SlidesEditor {
     items.push(
       { label: '---',   run: () => undefined },
       ...(this.options.hostInsertMenuItems?.({ x, y }) ?? []),
-      { label: 'Insert rectangle', run: () => this.insertAt('rect', x, y) },
-      { label: 'Insert ellipse',   run: () => this.insertAt('ellipse', x, y) },
-      { label: 'Insert text',      run: () => this.insertAt('text', x, y) },
+      { label: t.insertRectangle, run: () => this.insertAt('rect', x, y) },
+      { label: t.insertEllipse,   run: () => this.insertAt('ellipse', x, y) },
+      { label: t.insertText,      run: () => this.insertAt('text', x, y) },
     );
     return items;
   }

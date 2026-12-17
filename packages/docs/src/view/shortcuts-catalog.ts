@@ -19,6 +19,8 @@
  * A combo is a `+`-joined string; alternative combos are an array.
  */
 
+import { docsViewMessages } from './messages.js';
+
 export type ShortcutCategory =
   | 'Editing'
   | 'Navigation'
@@ -33,71 +35,102 @@ export type ShortcutCategory =
 export interface ShortcutEntry {
   category: ShortcutCategory;
   keys: ReadonlyArray<string>;
-  description: string;
+  /** In the UI language, resolved each time it is read. */
+  readonly description: string;
+}
+
+type ShortcutId = keyof ReturnType<typeof docsViewMessages>['shortcuts'];
+
+/**
+ * One catalog row. `description` is a getter so the catalog can stay a
+ * module constant while its text follows the UI language: hosts read it
+ * at render time, after the locale is set.
+ */
+function entry(
+  category: ShortcutCategory,
+  keys: ReadonlyArray<string>,
+  id: ShortcutId,
+): ShortcutEntry {
+  return {
+    category,
+    keys,
+    get description() {
+      return docsViewMessages().shortcuts[id];
+    },
+  };
+}
+
+/** A category's heading in the UI language. */
+export function shortcutCategoryLabel(category: ShortcutCategory): string {
+  return docsViewMessages().shortcutCategories[category];
 }
 
 export const SHORTCUTS: ReadonlyArray<ShortcutEntry> = [
   // Editing -------------------------------------------------------------
-  { category: 'Editing', keys: ['Mod+A'],               description: 'Select all' },
-  { category: 'Editing', keys: ['Mod+C'],               description: 'Copy' },
-  { category: 'Editing', keys: ['Mod+X'],               description: 'Cut' },
-  { category: 'Editing', keys: ['Mod+V'],               description: 'Paste' },
-  { category: 'Editing', keys: ['Mod+Shift+V'],         description: 'Paste without formatting' },
-  { category: 'Editing', keys: ['Mod+Shift+C'],         description: 'Copy formatting (format painter)' },
-  { category: 'Editing', keys: ['Mod+Alt+V'],           description: 'Paste formatting (apply format painter)' },
-  { category: 'Editing', keys: ['WordMod+Backspace'],   description: 'Delete previous word' },
-  { category: 'Editing', keys: ['WordMod+Delete'],      description: 'Delete next word' },
+  entry('Editing', ['Mod+A'], 'selectAll'),
+  entry('Editing', ['Mod+C'], 'copy'),
+  entry('Editing', ['Mod+X'], 'cut'),
+  entry('Editing', ['Mod+V'], 'paste'),
+  entry('Editing', ['Mod+Shift+V'], 'pastePlain'),
+  entry('Editing', ['Mod+Shift+C'], 'copyFormat'),
+  entry('Editing', ['Mod+Alt+V'], 'pasteFormat'),
+  entry('Editing', ['WordMod+Backspace'], 'deleteWordBack'),
+  entry('Editing', ['WordMod+Delete'], 'deleteWordForward'),
 
   // Navigation ----------------------------------------------------------
-  { category: 'Navigation', keys: ['Arrow ←/→'],         description: 'Move caret by character' },
-  { category: 'Navigation', keys: ['WordMod+Arrow ←/→'], description: 'Move caret by word' },
-  { category: 'Navigation', keys: ['Arrow ↑/↓'],         description: 'Move caret by line' },
-  { category: 'Navigation', keys: ['Home', 'End'],       description: 'Go to start / end of line' },
-  { category: 'Navigation', keys: ['Mod+Home', 'Mod+End'], description: 'Go to start / end of document' },
-  { category: 'Navigation', keys: ['Tab', 'Shift+Tab'],  description: 'Indent / outdent list item' },
+  entry('Navigation', ['Arrow ←/→'], 'moveChar'),
+  entry('Navigation', ['WordMod+Arrow ←/→'], 'moveWord'),
+  entry('Navigation', ['Arrow ↑/↓'], 'moveLine'),
+  entry('Navigation', ['Home', 'End'], 'lineStartEnd'),
+  entry('Navigation', ['Mod+Home', 'Mod+End'], 'docStartEnd'),
+  entry('Navigation', ['Tab', 'Shift+Tab'], 'indentListItem'),
 
   // Format (inline) -----------------------------------------------------
-  { category: 'Format', keys: ['Mod+B'],                description: 'Bold' },
-  { category: 'Format', keys: ['Mod+I'],                description: 'Italic' },
-  { category: 'Format', keys: ['Mod+U'],                description: 'Underline' },
-  { category: 'Format', keys: ['Mod+Shift+X'],          description: 'Strikethrough' },
-  { category: 'Format', keys: ['Mod+.'],                description: 'Superscript' },
-  { category: 'Format', keys: ['Mod+,'],                description: 'Subscript' },
-  { category: 'Format', keys: ['Mod+K'],                description: 'Insert link' },
-  { category: 'Format', keys: ['Mod+\\'],               description: 'Clear formatting' },
+  entry('Format', ['Mod+B'], 'bold'),
+  entry('Format', ['Mod+I'], 'italic'),
+  entry('Format', ['Mod+U'], 'underline'),
+  entry('Format', ['Mod+Shift+X'], 'strikethrough'),
+  entry('Format', ['Mod+.'], 'superscript'),
+  entry('Format', ['Mod+,'], 'subscript'),
+  entry('Format', ['Mod+K'], 'link'),
+  entry('Format', ['Mod+\\'], 'clearFormatting'),
 
   // Paragraph -----------------------------------------------------------
-  { category: 'Paragraph', keys: ['Mod+Shift+L'],       description: 'Align left' },
-  { category: 'Paragraph', keys: ['Mod+Shift+E'],       description: 'Align center' },
-  { category: 'Paragraph', keys: ['Mod+Shift+R'],       description: 'Align right' },
-  { category: 'Paragraph', keys: ['Mod+Shift+J'],       description: 'Justify' },
-  { category: 'Paragraph', keys: ['Mod+Shift+7'],       description: 'Ordered (numbered) list' },
-  { category: 'Paragraph', keys: ['Mod+Shift+8'],       description: 'Unordered (bulleted) list' },
-  { category: 'Paragraph', keys: ['Mod+]', 'Mod+['],    description: 'Increase / decrease indent' },
-  { category: 'Paragraph', keys: ['Mod+Alt+0'],         description: 'Reset block to paragraph' },
-  { category: 'Paragraph', keys: ['Mod+Alt+1', 'Mod+Alt+2', 'Mod+Alt+3', 'Mod+Alt+4', 'Mod+Alt+5', 'Mod+Alt+6'], description: 'Apply heading 1 – 6' },
-  { category: 'Paragraph', keys: ['Mod+Enter'],         description: 'Insert page break' },
+  entry('Paragraph', ['Mod+Shift+L'], 'alignLeft'),
+  entry('Paragraph', ['Mod+Shift+E'], 'alignCenter'),
+  entry('Paragraph', ['Mod+Shift+R'], 'alignRight'),
+  entry('Paragraph', ['Mod+Shift+J'], 'justify'),
+  entry('Paragraph', ['Mod+Shift+7'], 'orderedList'),
+  entry('Paragraph', ['Mod+Shift+8'], 'unorderedList'),
+  entry('Paragraph', ['Mod+]', 'Mod+['], 'indent'),
+  entry('Paragraph', ['Mod+Alt+0'], 'paragraph'),
+  entry(
+    'Paragraph',
+    ['Mod+Alt+1', 'Mod+Alt+2', 'Mod+Alt+3', 'Mod+Alt+4', 'Mod+Alt+5', 'Mod+Alt+6'],
+    'heading',
+  ),
+  entry('Paragraph', ['Mod+Enter'], 'pageBreak'),
 
   // Find ---------------------------------------------------------------
-  { category: 'Find', keys: ['Mod+F'],                  description: 'Find' },
-  { category: 'Find', keys: ['Mod+H'],                  description: 'Find and replace' },
+  entry('Find', ['Mod+F'], 'find'),
+  entry('Find', ['Mod+H'], 'findReplace'),
 
   // Comments -----------------------------------------------------------
-  { category: 'Comments', keys: ['Mod+Alt+M'],          description: 'Insert comment on selection' },
-  { category: 'Comments', keys: ['Mod+Alt+Shift+M'],    description: 'Toggle comments side panel' },
+  entry('Comments', ['Mod+Alt+M'], 'comment'),
+  entry('Comments', ['Mod+Alt+Shift+M'], 'commentsPanel'),
 
   // History ------------------------------------------------------------
-  { category: 'History', keys: ['Mod+Z'],               description: 'Undo' },
-  { category: 'History', keys: ['Mod+Shift+Z', 'Mod+Y'], description: 'Redo' },
+  entry('History', ['Mod+Z'], 'undo'),
+  entry('History', ['Mod+Shift+Z', 'Mod+Y'], 'redo'),
 
   // View ---------------------------------------------------------------
   // Bound by the frontend zoom kit (`useZoomShortcuts`), not text-editor.ts.
-  { category: 'View', keys: ['Mod+='],                  description: 'Zoom in' },
-  { category: 'View', keys: ['Mod+-'],                  description: 'Zoom out' },
-  { category: 'View', keys: ['Mod+0'],                  description: 'Reset zoom (100%; Fit width on a phone)' },
+  entry('View', ['Mod+='], 'zoomIn'),
+  entry('View', ['Mod+-'], 'zoomOut'),
+  entry('View', ['Mod+0'], 'zoomReset'),
 
   // Help ---------------------------------------------------------------
-  { category: 'Help', keys: ['Mod+/'],                  description: 'Show keyboard shortcuts' },
+  entry('Help', ['Mod+/'], 'showShortcuts'),
 ];
 
 /**

@@ -1,5 +1,7 @@
+import { getLocale, type Locale } from '@wafflebase/core/i18n';
 import { DEFAULT_BLOCK_STYLE, type Block } from '@wafflebase/docs';
 import { clone } from './clone';
+import { slidesModelMessages } from './messages';
 import { generateId, isElementEmpty } from './element';
 import type { Element, PlaceholderRef, PlaceholderType } from './element';
 import type { Master } from './master';
@@ -195,6 +197,21 @@ export const BUILT_IN_LAYOUTS: Layout[] = [
 /** Look up a built-in layout by id, defaulting to 'blank'. */
 export function getLayout(layoutId: string): Layout {
   return BUILT_IN_LAYOUTS.find((l) => l.id === layoutId) ?? BUILT_IN_LAYOUTS[0];
+}
+
+/**
+ * A fresh copy of the built-in layouts, named in `locale` (the UI locale by
+ * default), for seeding a new deck's `layouts`. The names are document
+ * content once written: they stay in the creator's language and are never
+ * retranslated. {@link BUILT_IN_LAYOUTS} keeps the English names as the
+ * stable reference set.
+ */
+export function createBuiltInLayouts(locale: Locale = getLocale()): Layout[] {
+  const names = slidesModelMessages.in(locale).layoutNames;
+  return BUILT_IN_LAYOUTS.map((l) => ({
+    ...clone(l),
+    name: names[l.id] ?? l.name,
+  }));
 }
 
 /**

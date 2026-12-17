@@ -1,5 +1,7 @@
+import { slidesEditorMessages } from './messages';
 import { SELECTION_COLOR } from './chrome-colors';
 import { BUILT_IN_LAYOUTS } from '../../model/layout';
+import { slidesModelMessages } from '../../model/messages';
 import { renderLayoutPreview } from '../canvas/layout-preview';
 import type { SlidesStore } from '../../store/store';
 
@@ -48,7 +50,7 @@ export function showLayoutPicker(
   const popover = document.createElement('div');
   popover.className = 'wfb-slides-layout-picker';
   popover.setAttribute('role', 'listbox');
-  popover.setAttribute('aria-label', 'Choose a layout');
+  popover.setAttribute('aria-label', slidesEditorMessages().chooseLayout);
   popover.style.position = 'fixed';
   popover.style.left = `${opts.anchor.x}px`;
   popover.style.top = `${opts.anchor.y}px`;
@@ -72,12 +74,16 @@ export function showLayoutPicker(
   const master =
     doc.masters.find((m) => m.id === doc.meta.masterId) ?? doc.masters[0];
 
+  // The picker lists the shared built-ins, not the deck's own copies, so
+  // their names are UI here: show them in the UI language.
+  const layoutNames = slidesModelMessages().layoutNames;
   for (const layout of BUILT_IN_LAYOUTS) {
+    const name = layoutNames[layout.id] ?? layout.name;
     const cell = document.createElement('div');
     cell.dataset.layoutId = layout.id;
     cell.tabIndex = 0;
     cell.setAttribute('role', 'option');
-    cell.setAttribute('aria-label', layout.name);
+    cell.setAttribute('aria-label', name);
     cell.setAttribute(
       'aria-selected',
       String(layout.id === opts.selectedLayoutId),
@@ -98,7 +104,7 @@ export function showLayoutPicker(
     });
     cell.appendChild(canvas);
     const label = document.createElement('div');
-    label.textContent = layout.name;
+    label.textContent = name;
     label.style.fontSize = '12px';
     label.style.color = 'var(--popover-foreground, #ddd)';
     label.style.marginTop = '4px';
