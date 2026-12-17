@@ -71,6 +71,7 @@ import type {
   UndoSelection,
 } from "@wafflebase/sheets";
 import { cellAnchorToSref, duplicateTab } from "@wafflebase/sheets";
+import { getLocale } from "@wafflebase/core/i18n";
 import {
   isJumpableSheetTab,
   type UndoJumpTarget,
@@ -513,6 +514,9 @@ function DocumentLayout({ documentId }: { documentId: string }) {
             valueFields: [],
             filterFields: [],
             showTotals: { rows: true, columns: true },
+            // Pins "Grand Total" and the other headers to the creator's
+            // language, whoever recalculates the pivot later.
+            locale: getLocale(),
           },
         });
       });

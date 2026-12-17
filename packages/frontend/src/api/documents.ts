@@ -1,3 +1,4 @@
+import { documentsApiMessages } from "./documents.messages";
 import type { Document, DocumentType } from "@/types/documents";
 import { fetchWithAuth } from "./auth";
 import { assertOk } from "./http-error";
@@ -22,7 +23,7 @@ export async function createDocument(payload: {
     }
   );
 
-  await assertOk(response, "Couldn't create the document");
+  await assertOk(response, documentsApiMessages().createDocumentFailed);
 
   return response.json();
 }
@@ -34,7 +35,7 @@ export async function fetchDocuments(): Promise<Array<Document>> {
   const response = await fetchWithAuth(
     `${import.meta.env.VITE_BACKEND_API_URL}/documents`
   );
-  await assertOk(response, "Couldn't load documents");
+  await assertOk(response, documentsApiMessages().loadDocumentsFailed);
   return await response.json();
 }
 
@@ -45,10 +46,10 @@ export async function fetchDocument(id: string): Promise<Document> {
   const response = await fetchWithAuth(
     `${import.meta.env.VITE_BACKEND_API_URL}/documents/${seg(id)}`
   );
-  await assertOk(response, "Couldn't load the document");
+  await assertOk(response, documentsApiMessages().loadDocumentFailed);
   const document = await response.json();
   if (!document) {
-    throw new Error("Document not found");
+    throw new Error(documentsApiMessages().documentNotFound);
   }
   return document;
 }
@@ -69,7 +70,7 @@ export async function renameDocument(
     }
   );
 
-  await assertOk(response, "Couldn't rename the document");
+  await assertOk(response, documentsApiMessages().renameDocumentFailed);
 
   return response.json();
 }
@@ -92,7 +93,7 @@ export async function moveDocument(
     }
   );
 
-  await assertOk(response, "Couldn't move the document");
+  await assertOk(response, documentsApiMessages().moveDocumentFailed);
 
   return response.json();
 }
@@ -112,7 +113,7 @@ export async function copyDocument(id: string): Promise<Document> {
     }
   );
 
-  await assertOk(response, "Couldn't copy the document");
+  await assertOk(response, documentsApiMessages().copyDocumentFailed);
 
   return response.json();
 }
@@ -129,7 +130,7 @@ export class BulkCopyError extends Error {
     readonly copied: Document[],
     readonly cause: unknown
   ) {
-    super(cause instanceof Error ? cause.message : "Couldn't copy documents");
+    super(cause instanceof Error ? cause.message : documentsApiMessages().copyDocumentsFailed);
     this.name = "BulkCopyError";
   }
 }
@@ -159,7 +160,7 @@ export async function deleteDocument(id: string): Promise<void> {
       method: "DELETE",
     }
   );
-  await assertOk(response, "Couldn't move the document to the Trash");
+  await assertOk(response, documentsApiMessages().trashDocumentFailed);
 }
 
 /**
@@ -174,7 +175,7 @@ export async function deleteDocumentForever(id: string): Promise<void> {
       method: "DELETE",
     }
   );
-  await assertOk(response, "Couldn't delete the document forever");
+  await assertOk(response, documentsApiMessages().deleteDocumentForeverFailed);
 }
 
 /**
@@ -198,7 +199,7 @@ export async function restoreDocument(id: string): Promise<Document> {
       method: "POST",
     }
   );
-  await assertOk(response, "Couldn't restore the document");
+  await assertOk(response, documentsApiMessages().restoreDocumentFailed);
   return response.json();
 }
 
@@ -225,7 +226,7 @@ export async function removeSampleDocuments(
       method: "DELETE",
     }
   );
-  await assertOk(response, "Couldn't remove the sample documents");
+  await assertOk(response, documentsApiMessages().removeSamplesFailed);
   return response.json();
 }
 
@@ -242,7 +243,7 @@ export async function fetchTrash(
   const response = await fetchWithAuth(
     `${import.meta.env.VITE_BACKEND_API_URL}/workspaces/${seg(workspaceId)}/trash`
   );
-  await assertOk(response, "Couldn't load the Trash");
+  await assertOk(response, documentsApiMessages().loadTrashFailed);
   return response.json();
 }
 
@@ -263,7 +264,7 @@ export async function moveDocuments(
       body: JSON.stringify({ ids, ...target }),
     }
   );
-  await assertOk(response, "Couldn't move documents");
+  await assertOk(response, documentsApiMessages().moveDocumentsFailed);
   return response.json();
 }
 
@@ -282,7 +283,7 @@ export async function deleteDocuments(
       body: JSON.stringify({ ids }),
     }
   );
-  await assertOk(response, "Couldn't delete documents");
+  await assertOk(response, documentsApiMessages().deleteDocumentsFailed);
   return response.json();
 }
 
@@ -301,6 +302,6 @@ export async function deleteDocumentsForever(
       body: JSON.stringify({ ids, permanent: true }),
     }
   );
-  await assertOk(response, "Couldn't delete documents forever");
+  await assertOk(response, documentsApiMessages().deleteDocumentsForeverFailed);
   return response.json();
 }

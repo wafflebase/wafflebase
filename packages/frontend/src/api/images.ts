@@ -1,3 +1,4 @@
+import { documentsApiMessages } from "./documents.messages";
 import { fetchWithAuth } from "@/api/auth";
 import { seg } from "@/api/url";
 
@@ -119,7 +120,7 @@ async function post(
     ? await fetchWithAuth(url, init)
     : await fetch(url, { ...init, credentials: "include" });
   if (!res.ok) {
-    throw new Error(`Upload failed: ${await failureText(res)}`);
+    throw new Error(documentsApiMessages().uploadFailed(await failureText(res)));
   }
   return (await res.json()) as { id: string; url: string };
 }

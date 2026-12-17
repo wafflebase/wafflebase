@@ -1,3 +1,4 @@
+import { accountApiMessages } from "./account.messages";
 import { User } from "@/types/users";
 import { toast } from "sonner";
 import { createSingleFlightRunner } from "./single-flight";
@@ -160,11 +161,11 @@ export async function logout(options: LogoutOptions = {}): Promise<void> {
   }
 
   if (res && !res.ok && !suppressFailure) {
-    throw new Error("Couldn't sign out");
+    throw new Error(accountApiMessages().signOutFailed);
   }
 
   if (showSuccessToast && res?.ok) {
-    toast.success("Signed out");
+    toast.success(accountApiMessages().signedOut);
   }
 
   if (redirect) {
@@ -178,7 +179,7 @@ export async function logout(options: LogoutOptions = {}): Promise<void> {
  * session check goes through `fetchMe` or `fetchMeOptional`, so this covers
  * both a fresh sign-in and a cold load.
  */
-function withAccountLocale(user: User & { locale?: unknown }): User {
+function withAccountLocale(user: User): User {
   adoptAccountLocale(user?.locale);
   return user;
 }

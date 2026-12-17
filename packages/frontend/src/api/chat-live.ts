@@ -1,3 +1,4 @@
+import { chatApiMessages } from "./chat.messages";
 import { fetchWithAuth } from "./auth";
 import { HttpError, assertOk, parseRetryAfterMs } from "./http-error";
 import { seg } from "./url";
@@ -112,7 +113,7 @@ export async function putPresence(
     res = await fetchWithAuth(url, json("PUT", { connectionId, state }));
   }
   if (res.status === 404) return false;
-  await assertOk(res, "Couldn't report presence");
+  await assertOk(res, chatApiMessages().reportPresenceFailed);
   return true;
 }
 
@@ -122,7 +123,7 @@ export async function fetchPresence(
 ): Promise<{ userId: number; state: PresenceState }[] | null> {
   const res = await fetchWithAuth(`${chatBase(workspaceId)}/presence`);
   if (res.status === 404) return null;
-  await assertOk(res, "Couldn't load who is around");
+  await assertOk(res, chatApiMessages().loadWhoIsAroundFailed);
   const body: { users: { userId: number; state: PresenceState }[] } =
     await res.json();
   return body.users;
@@ -132,7 +133,7 @@ export async function fetchPresence(
 export async function fetchAway(): Promise<boolean | null> {
   const res = await fetchWithAuth(`${api()}/chat/presence/away`);
   if (res.status === 404) return null;
-  await assertOk(res, "Couldn't load your status");
+  await assertOk(res, chatApiMessages().loadStatusFailed);
   const body: { away: boolean } = await res.json();
   return body.away;
 }
@@ -142,7 +143,7 @@ export async function setAway(away: boolean): Promise<boolean> {
     `${api()}/chat/presence/away`,
     json("PUT", { away }),
   );
-  await assertOk(res, "Couldn't change your status");
+  await assertOk(res, chatApiMessages().changeStatusFailed);
   const body: { away: boolean } = await res.json();
   return body.away;
 }
@@ -156,7 +157,7 @@ export async function fetchLocation(
     `${chatBase(workspaceId)}/presence/${userId}/location`,
   );
   if (res.status === 404) return null;
-  await assertOk(res, "Couldn't load where they are");
+  await assertOk(res, chatApiMessages().loadWhereTheyAreFailed);
   const body: { location: PresenceLocation | null } = await res.json();
   return body.location;
 }
@@ -165,7 +166,7 @@ export async function fetchLocation(
 export async function fetchShowDocument(): Promise<boolean | null> {
   const res = await fetchWithAuth(`${api()}/chat/presence/show-document`);
   if (res.status === 404) return null;
-  await assertOk(res, "Couldn't load your sharing setting");
+  await assertOk(res, chatApiMessages().loadSharingSettingFailed);
   const body: { show: boolean } = await res.json();
   return body.show;
 }
@@ -175,7 +176,7 @@ export async function setShowDocument(show: boolean): Promise<boolean> {
     `${api()}/chat/presence/show-document`,
     json("PUT", { show }),
   );
-  await assertOk(res, "Couldn't change your sharing setting");
+  await assertOk(res, chatApiMessages().changeSharingSettingFailed);
   const body: { show: boolean } = await res.json();
   return body.show;
 }

@@ -1,3 +1,4 @@
+import { chatApiMessages } from "./chat.messages";
 import type { ChatDocumentAnchor } from "@wafflebase/core/document-link";
 import { fetchWithAuth } from "./auth";
 import { throwIfBroadcastLimited } from "./chat-live";
@@ -220,7 +221,7 @@ export async function fetchChannels(
   workspaceId: string,
 ): Promise<ChannelSummary[]> {
   const res = await fetchWithAuth(`${chatBase(workspaceId)}/channels`);
-  await assertOk(res, "Couldn't load channels");
+  await assertOk(res, chatApiMessages().loadChannelsFailed);
   return res.json();
 }
 
@@ -232,7 +233,7 @@ export async function createChannel(
     `${chatBase(workspaceId)}/channels`,
     json("POST", input),
   );
-  await assertOk(res, "Couldn't create the channel");
+  await assertOk(res, chatApiMessages().createChannelFailed);
   return res.json();
 }
 
@@ -248,7 +249,7 @@ export async function openDm(
     `${chatBase(workspaceId)}/channels`,
     json("POST", { kind: "dm", userIds }),
   );
-  await assertOk(res, "Couldn't open the conversation");
+  await assertOk(res, chatApiMessages().openConversationFailed);
   return res.json();
 }
 
@@ -260,7 +261,7 @@ export async function joinChannel(
     `${channelBase(workspaceId, channelId)}/members`,
     json("POST", {}),
   );
-  await assertOk(res, "Couldn't join the channel");
+  await assertOk(res, chatApiMessages().joinChannelFailed);
 }
 
 /** Who is in a public or private channel. A DM's members are on its summary. */
@@ -271,7 +272,7 @@ export async function fetchChannelMembers(
   const res = await fetchWithAuth(
     `${channelBase(workspaceId, channelId)}/members`,
   );
-  await assertOk(res, "Couldn't load the channel's members");
+  await assertOk(res, chatApiMessages().loadMembersFailed);
   return res.json();
 }
 
@@ -284,7 +285,7 @@ export async function inviteToChannel(
     `${channelBase(workspaceId, channelId)}/members`,
     json("POST", { userIds }),
   );
-  await assertOk(res, "Couldn't add people to the channel");
+  await assertOk(res, chatApiMessages().addPeopleFailed);
 }
 
 export async function leaveChannel(
@@ -295,7 +296,7 @@ export async function leaveChannel(
     `${channelBase(workspaceId, channelId)}/members/me`,
     { method: "DELETE" },
   );
-  await assertOk(res, "Couldn't leave the channel");
+  await assertOk(res, chatApiMessages().leaveChannelFailed);
 }
 
 /**
@@ -311,7 +312,7 @@ export async function removeChannelMember(
     `${channelBase(workspaceId, channelId)}/members/${userId}`,
     { method: "DELETE" },
   );
-  await assertOk(res, "Couldn't remove them from the channel");
+  await assertOk(res, chatApiMessages().removeMemberFailed);
 }
 
 export async function updateChannel(
@@ -323,7 +324,7 @@ export async function updateChannel(
     channelBase(workspaceId, channelId),
     json("PATCH", patch),
   );
-  await assertOk(res, "Couldn't update the channel");
+  await assertOk(res, chatApiMessages().updateChannelFailed);
 }
 
 /**
@@ -345,7 +346,7 @@ export async function fetchMessages(
   }
   if (opts.thread) url.searchParams.set("thread", opts.thread);
   const res = await fetchWithAuth(url.toString());
-  await assertOk(res, "Couldn't load messages");
+  await assertOk(res, chatApiMessages().loadMessagesFailed);
   return res.json();
 }
 
@@ -393,7 +394,7 @@ export async function fetchContext(
   if (opts.limit !== undefined) url.searchParams.set("limit", String(opts.limit));
   const res = await fetchWithAuth(url.toString());
   if (res.status === 404) return null;
-  await assertOk(res, "Couldn't load messages");
+  await assertOk(res, chatApiMessages().loadMessagesFailed);
   return res.json();
 }
 
@@ -472,10 +473,10 @@ export async function postMessage(
     res = await fetchWithAuth(url, json("POST", rest));
   }
   await throwIfBroadcastLimited(res);
-  await assertOk(res, "Couldn't send the message", {
+  await assertOk(res, chatApiMessages().sendMessageFailed, {
     statusMessages: {
-      409: "This channel is archived, so it no longer takes messages.",
-      429: "You're sending messages too quickly. Wait a moment and try again.",
+      409: chatApiMessages().channelArchived,
+      429: chatApiMessages().sendingTooQuickly,
     },
   });
   return res.json();
@@ -490,7 +491,7 @@ export async function editMessage(
     `${chatBase(workspaceId)}/messages/${seg(messageId)}`,
     json("PATCH", { body }),
   );
-  await assertOk(res, "Couldn't edit the message");
+  await assertOk(res, chatApiMessages().editMessageFailed);
   return res.json();
 }
 
@@ -502,7 +503,7 @@ export async function deleteMessage(
     `${chatBase(workspaceId)}/messages/${seg(messageId)}`,
     { method: "DELETE" },
   );
-  await assertOk(res, "Couldn't delete the message");
+  await assertOk(res, chatApiMessages().deleteMessageFailed);
 }
 
 /** Advance the caller's read position. The server never moves it backwards. */
@@ -515,7 +516,7 @@ export async function markRead(
     `${channelBase(workspaceId, channelId)}/read`,
     json("POST", { seq }),
   );
-  await assertOk(res, "Couldn't mark the channel read");
+  await assertOk(res, chatApiMessages().markReadFailed);
 }
 
 /**
@@ -532,7 +533,7 @@ export async function markUnread(
     `${channelBase(workspaceId, channelId)}/unread`,
     json("POST", { seq }),
   );
-  await assertOk(res, "Couldn't mark the message unread");
+  await assertOk(res, chatApiMessages().markUnreadFailed);
   return res.json();
 }
 
@@ -549,7 +550,7 @@ export async function fetchMessage(
     `${chatBase(workspaceId)}/messages/${seg(messageId)}`,
   );
   if (res.status === 404) return null;
-  await assertOk(res, "Couldn't load the message");
+  await assertOk(res, chatApiMessages().loadMessageFailed);
   return res.json();
 }
 
@@ -570,7 +571,7 @@ export async function fetchDocumentSharedIn(
   const res = await fetchWithAuth(
     `${chatBase(workspaceId)}/documents/${seg(documentId)}/channels`,
   );
-  await assertOk(res, "Couldn't load where this document was shared");
+  await assertOk(res, chatApiMessages().loadSharedInFailed);
   const body: { channels: ChatSharedIn[] } = await res.json();
   return body.channels;
 }
@@ -596,7 +597,7 @@ export async function fetchDocumentsDiscussed(
   // A backend from before the signal has no such route. The chip is a
   // hint, so it reads as nothing discussed rather than as an error.
   if (res.status === 404) return [];
-  await assertOk(res, "Couldn't load the documents being discussed");
+  await assertOk(res, chatApiMessages().loadDiscussedDocumentsFailed);
   const body: { documents: ChatDiscussedDocument[] } = await res.json();
   return body.documents;
 }
@@ -617,7 +618,7 @@ export async function fetchChannelFiles(
   // A backend from before Files has no such route. The list is a convenience,
   // so it reads as empty rather than as an error on every open.
   if (res.status === 404) return { files: [], cursor: null };
-  await assertOk(res, "Couldn't load the channel's files");
+  await assertOk(res, chatApiMessages().loadChannelFilesFailed);
   return res.json();
 }
 
@@ -656,6 +657,6 @@ export async function searchMessages(
   if (opts.limit !== undefined) url.searchParams.set("limit", String(opts.limit));
   if (opts.before) url.searchParams.set("before", opts.before);
   const res = await fetchWithAuth(url.toString());
-  await assertOk(res, "Couldn't search messages");
+  await assertOk(res, chatApiMessages().searchMessagesFailed);
   return res.json();
 }

@@ -1,3 +1,4 @@
+import { workspacesApiMessages } from "./workspaces.messages";
 import { fetchWithAuth } from '@/api/auth';
 import { assertOk } from '@/api/http-error';
 import type {
@@ -25,7 +26,7 @@ export async function fetchWorkspaceLakehouseSources(
     `${API_BASE}/workspaces/${encodeURIComponent(workspaceId)}/lakehouse-sources`,
     { signal },
   );
-  await assertOk(res, "Couldn't load lakehouse connections");
+  await assertOk(res, workspacesApiMessages().loadLakehouseConnectionsFailed);
   return res.json();
 }
 
@@ -41,7 +42,7 @@ export async function createWorkspaceLakehouseSource(
       body: JSON.stringify(payload),
     },
   );
-  await assertOk(res, "Couldn't create the lakehouse connection");
+  await assertOk(res, workspacesApiMessages().createLakehouseConnectionFailed);
   return res.json();
 }
 
@@ -50,7 +51,7 @@ export async function fetchLakehouseSource(
   signal?: AbortSignal,
 ): Promise<LakehouseSource> {
   const res = await fetchWithAuth(sourceUrl(id), { signal });
-  await assertOk(res, "Couldn't load the lakehouse connection");
+  await assertOk(res, workspacesApiMessages().loadLakehouseConnectionFailed);
   return res.json();
 }
 
@@ -63,13 +64,13 @@ export async function updateLakehouseSource(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
-  await assertOk(res, "Couldn't update the lakehouse connection");
+  await assertOk(res, workspacesApiMessages().updateLakehouseConnectionFailed);
   return res.json();
 }
 
 export async function deleteLakehouseSource(id: string): Promise<void> {
   const res = await fetchWithAuth(sourceUrl(id), { method: 'DELETE' });
-  await assertOk(res, "Couldn't delete the lakehouse connection");
+  await assertOk(res, workspacesApiMessages().deleteLakehouseConnectionFailed);
 }
 
 export async function testWorkspaceLakehouseSource(
@@ -86,7 +87,7 @@ export async function testWorkspaceLakehouseSource(
       signal,
     },
   );
-  await assertOk(res, "Couldn't test the lakehouse connection");
+  await assertOk(res, workspacesApiMessages().testLakehouseConnectionFailed);
   return res.json();
 }
 
@@ -105,7 +106,7 @@ export async function testLakehouseSource(
       : {}),
     signal,
   });
-  await assertOk(res, "Couldn't test the lakehouse connection");
+  await assertOk(res, workspacesApiMessages().testLakehouseConnectionFailed);
   return res.json();
 }
 
@@ -114,7 +115,7 @@ export async function fetchLakehouseHistory(
   signal?: AbortSignal,
 ): Promise<LakehouseHistoryEntry[]> {
   const res = await fetchWithAuth(`${sourceUrl(id)}/history`, { signal });
-  await assertOk(res, "Couldn't load the commit history");
+  await assertOk(res, workspacesApiMessages().loadCommitHistoryFailed);
   return res.json();
 }
 
@@ -129,6 +130,6 @@ export async function readLakehouseSource(
     body: JSON.stringify(asOf ? { asOf } : {}),
     signal,
   });
-  await assertOk(res, "Couldn't read the lakehouse table");
+  await assertOk(res, workspacesApiMessages().readLakehouseTableFailed);
   return res.json();
 }

@@ -1,3 +1,4 @@
+import { chatApiMessages } from "./chat.messages";
 import { fetchWithAuth } from "./auth";
 import { assertOk } from "./http-error";
 import { seg } from "./url";
@@ -39,7 +40,7 @@ export async function fetchCustomEmoji(
 ): Promise<CustomEmojiDto[]> {
   const res = await fetchWithAuth(emojiBase(workspaceId));
   if (res.status === 404) return [];
-  await assertOk(res, "Couldn't load custom emoji");
+  await assertOk(res, chatApiMessages().loadCustomEmojiFailed);
   const body: { emoji: CustomEmojiDto[] } = await res.json();
   return body.emoji;
 }
@@ -58,10 +59,10 @@ export async function uploadCustomEmoji(
     method: "POST",
     body: form,
   });
-  await assertOk(res, "Couldn't upload the emoji", {
+  await assertOk(res, chatApiMessages().uploadEmojiFailed, {
     statusMessages: {
-      413: "That image is too large. Emoji must be 256 KB or smaller.",
-      429: "You're uploading too quickly. Wait a moment and try again.",
+      413: chatApiMessages().emojiTooLarge,
+      429: chatApiMessages().uploadingTooQuickly,
     },
   });
   return res.json();
@@ -75,9 +76,9 @@ export async function deleteCustomEmoji(
   const res = await fetchWithAuth(`${emojiBase(workspaceId)}/${seg(id)}`, {
     method: "DELETE",
   });
-  await assertOk(res, "Couldn't delete the emoji", {
+  await assertOk(res, chatApiMessages().deleteEmojiFailed, {
     statusMessages: {
-      403: "Only the person who added this emoji or the workspace owner can delete it.",
+      403: chatApiMessages().deleteEmojiForbidden,
     },
   });
 }

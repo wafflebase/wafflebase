@@ -1,3 +1,4 @@
+import { documentsApiMessages } from "./documents.messages";
 import { fetchWithAuth } from "@/api/auth";
 import { assertOk } from "@/api/http-error";
 import { seg } from "@/api/url";
@@ -54,8 +55,6 @@ type MiroImportEvent =
   | ({ type: "result" } & MiroImportResult)
   | { type: "error"; message: string };
 
-const FALLBACK_ERROR = "Couldn't import the Miro board";
-
 /**
  * Ask the backend to read a Miro board on the user's behalf, and wait until
  * the response has committed to a status.
@@ -100,7 +99,7 @@ export async function openMiroImportStream(
       body: JSON.stringify(payload),
     },
   );
-  await assertOk(res, FALLBACK_ERROR);
+  await assertOk(res, documentsApiMessages().importMiroFailed);
   return res;
 }
 
@@ -150,7 +149,7 @@ export async function readMiroImportStream(
         notes: event.notes ?? [],
       };
     } else if (event.type === "error") {
-      throw new MiroImportStreamError(event.message || FALLBACK_ERROR);
+      throw new MiroImportStreamError(event.message || documentsApiMessages().importMiroFailed);
     }
   };
 
@@ -161,7 +160,7 @@ export async function readMiroImportStream(
     // proxy timeout, a killed worker. Silently resolving with an empty board
     // would import an empty document and call it a success.
     throw new MiroImportStreamError(
-      "The Miro import ended before it finished. Try again",
+      documentsApiMessages().miroImportCutShort,
     );
   }
   return state.result;

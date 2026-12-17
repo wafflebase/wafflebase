@@ -1,3 +1,4 @@
+import { accountApiMessages } from "./account.messages";
 import { fetchWithAuth } from "./auth";
 import { assertOk } from "./http-error";
 
@@ -27,6 +28,6 @@ export async function fetchOnboardingState(): Promise<OnboardingState> {
   const response = await fetchWithAuth(
     `${import.meta.env.VITE_BACKEND_API_URL}/users/me/onboarding`,
   );
-  await assertOk(response, "Couldn't load onboarding");
+  await assertOk(response, accountApiMessages().loadOnboardingFailed);
   return response.json();
 }

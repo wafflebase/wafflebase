@@ -1,0 +1,106 @@
+import { defineMessages } from "@wafflebase/core/i18n";
+
+/**
+ * What a failed chat requests tells the user. These become `HttpError`
+ * messages (the `assertOk` fallbacks and status overrides), so they reach
+ * toasts and error states through `userFacingError` and `error.message`.
+ * Called when the request fails, never at module scope.
+ */
+export const chatApiMessages = defineMessages({
+  en: {
+    // chat-emoji.ts
+    loadCustomEmojiFailed: "Couldn't load custom emoji",
+    uploadEmojiFailed: "Couldn't upload the emoji",
+    emojiTooLarge: "That image is too large. Emoji must be 256 KB or smaller.",
+    uploadingTooQuickly: "You're uploading too quickly. Wait a moment and try again.",
+    deleteEmojiFailed: "Couldn't delete the emoji",
+    deleteEmojiForbidden: "Only the person who added this emoji or the workspace owner can delete it.",
+    // chat-live.ts
+    reportPresenceFailed: "Couldn't report presence",
+    loadWhoIsAroundFailed: "Couldn't load who is around",
+    loadStatusFailed: "Couldn't load your status",
+    changeStatusFailed: "Couldn't change your status",
+    loadWhereTheyAreFailed: "Couldn't load where they are",
+    loadSharingSettingFailed: "Couldn't load your sharing setting",
+    changeSharingSettingFailed: "Couldn't change your sharing setting",
+    // chat-reactions.ts
+    reactingTooQuickly: "You're reacting too quickly. Wait a moment and try again.",
+    addReactionFailed: "Couldn't add the reaction",
+    emojiUnavailable: "That emoji isn't available yet.",
+    removeReactionFailed: "Couldn't remove the reaction",
+    loadReactionsFailed: "Couldn't load the reactions",
+    loadWhoReactedFailed: "Couldn't load who reacted",
+    loadRecentEmojiFailed: "Couldn't load recent emoji",
+    // chat.ts
+    loadChannelsFailed: "Couldn't load channels",
+    createChannelFailed: "Couldn't create the channel",
+    openConversationFailed: "Couldn't open the conversation",
+    joinChannelFailed: "Couldn't join the channel",
+    loadMembersFailed: "Couldn't load the channel's members",
+    addPeopleFailed: "Couldn't add people to the channel",
+    leaveChannelFailed: "Couldn't leave the channel",
+    removeMemberFailed: "Couldn't remove them from the channel",
+    updateChannelFailed: "Couldn't update the channel",
+    loadMessagesFailed: "Couldn't load messages",
+    sendMessageFailed: "Couldn't send the message",
+    channelArchived: "This channel is archived, so it no longer takes messages.",
+    sendingTooQuickly: "You're sending messages too quickly. Wait a moment and try again.",
+    editMessageFailed: "Couldn't edit the message",
+    deleteMessageFailed: "Couldn't delete the message",
+    markReadFailed: "Couldn't mark the channel read",
+    markUnreadFailed: "Couldn't mark the message unread",
+    loadMessageFailed: "Couldn't load the message",
+    loadSharedInFailed: "Couldn't load where this document was shared",
+    loadDiscussedDocumentsFailed: "Couldn't load the documents being discussed",
+    loadChannelFilesFailed: "Couldn't load the channel's files",
+    searchMessagesFailed: "Couldn't search messages",
+  },
+  ko: {
+    // chat-emoji.ts
+    loadCustomEmojiFailed: "커스텀 이모지를 불러오지 못했습니다",
+    uploadEmojiFailed: "이모지를 업로드하지 못했습니다",
+    emojiTooLarge: "이미지가 너무 큽니다. 이모지는 256KB 이하여야 합니다.",
+    uploadingTooQuickly: "업로드가 너무 빠릅니다. 잠시 후 다시 시도하세요.",
+    deleteEmojiFailed: "이모지를 삭제하지 못했습니다",
+    deleteEmojiForbidden: "이 이모지를 추가한 사람이나 워크스페이스 소유자만 삭제할 수 있습니다.",
+    // chat-live.ts
+    reportPresenceFailed: "접속 상태를 알리지 못했습니다",
+    loadWhoIsAroundFailed: "접속 중인 사람을 불러오지 못했습니다",
+    loadStatusFailed: "내 상태를 불러오지 못했습니다",
+    changeStatusFailed: "내 상태를 변경하지 못했습니다",
+    loadWhereTheyAreFailed: "상대방의 위치를 불러오지 못했습니다",
+    loadSharingSettingFailed: "위치 공유 설정을 불러오지 못했습니다",
+    changeSharingSettingFailed: "위치 공유 설정을 변경하지 못했습니다",
+    // chat-reactions.ts
+    reactingTooQuickly: "반응을 너무 빠르게 남기고 있습니다. 잠시 후 다시 시도하세요.",
+    addReactionFailed: "반응을 추가하지 못했습니다",
+    emojiUnavailable: "아직 사용할 수 없는 이모지입니다.",
+    removeReactionFailed: "반응을 삭제하지 못했습니다",
+    loadReactionsFailed: "반응을 불러오지 못했습니다",
+    loadWhoReactedFailed: "반응한 사람을 불러오지 못했습니다",
+    loadRecentEmojiFailed: "최근 사용한 이모지를 불러오지 못했습니다",
+    // chat.ts
+    loadChannelsFailed: "채널을 불러오지 못했습니다",
+    createChannelFailed: "채널을 만들지 못했습니다",
+    openConversationFailed: "대화를 열지 못했습니다",
+    joinChannelFailed: "채널에 참여하지 못했습니다",
+    loadMembersFailed: "채널 멤버를 불러오지 못했습니다",
+    addPeopleFailed: "채널에 사람을 추가하지 못했습니다",
+    leaveChannelFailed: "채널에서 나가지 못했습니다",
+    removeMemberFailed: "채널에서 내보내지 못했습니다",
+    updateChannelFailed: "채널을 업데이트하지 못했습니다",
+    loadMessagesFailed: "메시지를 불러오지 못했습니다",
+    sendMessageFailed: "메시지를 보내지 못했습니다",
+    channelArchived: "보관된 채널이라 더 이상 메시지를 보낼 수 없습니다.",
+    sendingTooQuickly: "메시지를 너무 빠르게 보내고 있습니다. 잠시 후 다시 시도하세요.",
+    editMessageFailed: "메시지를 수정하지 못했습니다",
+    deleteMessageFailed: "메시지를 삭제하지 못했습니다",
+    markReadFailed: "채널을 읽음으로 표시하지 못했습니다",
+    markUnreadFailed: "메시지를 읽지 않음으로 표시하지 못했습니다",
+    loadMessageFailed: "해당 메시지를 불러오지 못했습니다",
+    loadSharedInFailed: "이 문서가 공유된 곳을 불러오지 못했습니다",
+    loadDiscussedDocumentsFailed: "대화 중인 문서를 불러오지 못했습니다",
+    loadChannelFilesFailed: "채널 파일을 불러오지 못했습니다",
+    searchMessagesFailed: "메시지를 검색하지 못했습니다",
+  },
+});

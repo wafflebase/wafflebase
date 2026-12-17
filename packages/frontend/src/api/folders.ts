@@ -1,3 +1,4 @@
+import { documentsApiMessages } from "./documents.messages";
 import type { Folder } from "@/types/documents";
 import { fetchWithAuth } from "./auth";
 import { assertOk } from "./http-error";
@@ -10,7 +11,7 @@ export async function fetchFolders(workspaceId: string): Promise<Folder[]> {
   const response = await fetchWithAuth(
     `${import.meta.env.VITE_BACKEND_API_URL}/workspaces/${seg(workspaceId)}/folders`
   );
-  await assertOk(response, "Couldn't load folders");
+  await assertOk(response, documentsApiMessages().loadFoldersFailed);
   return response.json();
 }
 
@@ -30,7 +31,7 @@ export async function createFolder(
     }
   );
 
-  await assertOk(response, "Couldn't create the folder");
+  await assertOk(response, documentsApiMessages().createFolderFailed);
 
   return response.json();
 }
@@ -48,7 +49,7 @@ export async function renameFolder(id: string, name: string): Promise<Folder> {
     }
   );
 
-  await assertOk(response, "Couldn't rename the folder");
+  await assertOk(response, documentsApiMessages().renameFolderFailed);
 
   return response.json();
 }
@@ -70,7 +71,7 @@ export async function moveFolder(
     }
   );
 
-  await assertOk(response, "Couldn't move the folder");
+  await assertOk(response, documentsApiMessages().moveFolderFailed);
 
   return response.json();
 }
@@ -86,5 +87,5 @@ export async function deleteFolder(id: string): Promise<void> {
     }
   );
 
-  await assertOk(response, "Couldn't delete the folder");
+  await assertOk(response, documentsApiMessages().deleteFolderFailed);
 }

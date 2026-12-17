@@ -1,3 +1,4 @@
+import { documentsApiMessages } from "./documents.messages";
 import type { DocumentType } from "@/types/documents";
 import { fetchWithAuth } from "./auth";
 import { assertOk } from "./http-error";
@@ -99,13 +100,13 @@ export async function fetchNotifications(
     url.searchParams.set("beforeId", cursor.beforeId);
   }
   const response = await fetchWithAuth(url.toString());
-  await assertOk(response, "Couldn't load notifications");
+  await assertOk(response, documentsApiMessages().loadNotificationsFailed);
   return response.json();
 }
 
 export async function fetchUnreadCount(): Promise<number> {
   const response = await fetchWithAuth(`${base()}/unread-count`);
-  await assertOk(response, "Couldn't load the unread count");
+  await assertOk(response, documentsApiMessages().loadUnreadCountFailed);
   const body: { count: number } = await response.json();
   return body.count;
 }
@@ -117,7 +118,7 @@ export async function markNotificationsRead(ids?: string[]): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(ids ? { ids } : {}),
   });
-  await assertOk(response, "Couldn't mark notifications as read");
+  await assertOk(response, documentsApiMessages().markNotificationsReadFailed);
 }
 
 /**
@@ -132,5 +133,5 @@ export async function reportCommentNotification(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
-  await assertOk(response, "Couldn't report comment notification");
+  await assertOk(response, documentsApiMessages().reportCommentNotificationFailed);
 }

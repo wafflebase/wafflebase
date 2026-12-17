@@ -1,3 +1,4 @@
+import { documentsApiMessages } from "./documents.messages";
 import { fetchWithAuth } from "./auth";
 import { assertOk } from "./http-error";
 import type { Document } from "@/types/documents";
@@ -19,6 +20,6 @@ export async function copyDemoDocument(
       body: JSON.stringify({ token, workspaceId }),
     },
   );
-  await assertOk(response, "Couldn't copy the demo");
+  await assertOk(response, documentsApiMessages().copyDemoFailed);
   return response.json();
 }

@@ -1,3 +1,4 @@
+import { workspacesApiMessages } from "./workspaces.messages";
 import { fetchWithAuth } from "./auth";
 import { assertOk } from "./http-error";
 import { seg } from "./url";
@@ -26,7 +27,7 @@ export async function createDataSource(payload: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  await assertOk(res, "Couldn't create the data source");
+  await assertOk(res, workspacesApiMessages().createDataSourceFailed);
   return res.json();
 }
 
@@ -35,7 +36,7 @@ export async function createDataSource(payload: {
  */
 export async function fetchDataSource(id: string): Promise<DataSource> {
   const res = await fetchWithAuth(`${BASE}/${seg(id)}`);
-  await assertOk(res, "Couldn't load the data source");
+  await assertOk(res, workspacesApiMessages().loadDataSourceFailed);
   return res.json();
 }
 
@@ -59,7 +60,7 @@ export async function updateDataSource(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  await assertOk(res, "Couldn't update the data source");
+  await assertOk(res, workspacesApiMessages().updateDataSourceFailed);
   return res.json();
 }
 
@@ -70,7 +71,7 @@ export async function deleteDataSource(id: string): Promise<void> {
   const res = await fetchWithAuth(`${BASE}/${seg(id)}`, {
     method: "DELETE",
   });
-  await assertOk(res, "Couldn't delete the data source");
+  await assertOk(res, workspacesApiMessages().deleteDataSourceFailed);
 }
 
 /**
@@ -82,7 +83,7 @@ export async function testDataSourceConnection(
   const res = await fetchWithAuth(`${BASE}/${seg(id)}/test`, {
     method: "POST",
   });
-  await assertOk(res, "Couldn't test the connection");
+  await assertOk(res, workspacesApiMessages().testConnectionFailed);
   return res.json();
 }
 
@@ -98,6 +99,6 @@ export async function executeDataSourceQuery(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ query }),
   });
-  await assertOk(res, "Query execution failed");
+  await assertOk(res, workspacesApiMessages().queryFailed);
   return res.json();
 }

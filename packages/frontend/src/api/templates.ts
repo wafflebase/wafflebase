@@ -1,3 +1,4 @@
+import { documentsApiMessages } from "./documents.messages";
 import { fetchWithAuth } from "./auth";
 import { assertOk } from "./http-error";
 import { seg } from "./url";
@@ -88,7 +89,7 @@ export async function browseTemplates(
   const response = await fetchWithAuth(
     `${import.meta.env.VITE_BACKEND_API_URL}/templates?${params.toString()}`
   );
-  await assertOk(response, "Couldn't load templates");
+  await assertOk(response, documentsApiMessages().loadTemplatesFailed);
   return response.json();
 }
 
@@ -121,7 +122,7 @@ export async function publishTemplate(
       body: JSON.stringify(input),
     }
   );
-  await assertOk(response, "Couldn't publish the template");
+  await assertOk(response, documentsApiMessages().publishTemplateFailed);
   return response.json();
 }
 
@@ -132,7 +133,7 @@ export async function getDocumentTemplate(
   const response = await fetchWithAuth(
     `${import.meta.env.VITE_BACKEND_API_URL}/documents/${seg(documentId)}/template`
   );
-  await assertOk(response, "Couldn't load the template");
+  await assertOk(response, documentsApiMessages().loadTemplateFailed);
   // An unpublished document answers `200` with an empty body — Nest
   // serializes a handler's `null` as nothing at all — so `response.json()`
   // would throw "Unexpected end of JSON input" on every Share dialog open.
@@ -152,7 +153,7 @@ export async function updateTemplate(
       body: JSON.stringify(input),
     }
   );
-  await assertOk(response, "Couldn't update the template");
+  await assertOk(response, documentsApiMessages().updateTemplateFailed);
   return response.json();
 }
 
@@ -162,7 +163,7 @@ export async function unpublishTemplate(id: string): Promise<void> {
     `${import.meta.env.VITE_BACKEND_API_URL}/templates/${seg(id)}`,
     { method: "DELETE" }
   );
-  await assertOk(response, "Couldn't unpublish the template");
+  await assertOk(response, documentsApiMessages().unpublishTemplateFailed);
 }
 
 /**
@@ -175,7 +176,7 @@ export async function getTemplate(id: string): Promise<TemplateListing> {
   const response = await fetchWithAuth(
     `${import.meta.env.VITE_BACKEND_API_URL}/templates/${seg(id)}`
   );
-  await assertOk(response, "Template not found");
+  await assertOk(response, documentsApiMessages().templateNotFound);
   return response.json();
 }
 
@@ -215,7 +216,7 @@ export async function reportTemplate(
       body: JSON.stringify({ reason, ...(note ? { note } : {}) }),
     }
   );
-  await assertOk(response, "Couldn't report this template");
+  await assertOk(response, documentsApiMessages().reportTemplateFailed);
 }
 
 /** Open reports, for the review queue. */
@@ -223,7 +224,7 @@ export async function listTemplateReports(): Promise<TemplateReport[]> {
   const response = await fetchWithAuth(
     `${import.meta.env.VITE_BACKEND_API_URL}/admin/templates/reports`
   );
-  await assertOk(response, "Couldn't load reports");
+  await assertOk(response, documentsApiMessages().loadReportsFailed);
   return response.json();
 }
 
@@ -240,7 +241,7 @@ export async function resolveTemplateReport(
       body: JSON.stringify({ outcome }),
     }
   );
-  await assertOk(response, "Couldn't close this report");
+  await assertOk(response, documentsApiMessages().closeReportFailed);
 }
 
 /**
@@ -259,7 +260,7 @@ export async function submitTemplateForReview(
       body: JSON.stringify({ acceptLicense: true }),
     }
   );
-  await assertOk(response, "Couldn't submit this template for review");
+  await assertOk(response, documentsApiMessages().submitForReviewFailed);
   return response.json();
 }
 
@@ -272,7 +273,7 @@ export async function listTemplatesForReview(): Promise<TemplateListing[]> {
   const response = await fetchWithAuth(
     `${import.meta.env.VITE_BACKEND_API_URL}/admin/templates/review`
   );
-  await assertOk(response, "Couldn't load the review queue");
+  await assertOk(response, documentsApiMessages().loadReviewQueueFailed);
   return response.json();
 }
 
@@ -299,7 +300,7 @@ export async function reviewTemplate(
       }),
     }
   );
-  await assertOk(response, "Couldn't record this decision");
+  await assertOk(response, documentsApiMessages().recordDecisionFailed);
   return response.json();
 }
 
@@ -317,6 +318,6 @@ export async function createFromTemplate(
       body: JSON.stringify({ workspaceId, ...(folderId ? { folderId } : {}) }),
     }
   );
-  await assertOk(response, "Couldn't create a document from this template");
+  await assertOk(response, documentsApiMessages().createFromTemplateFailed);
   return response.json();
 }
