@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <!-- Source of public/og-image.png, the link-preview card for the homepage.
+       Rasterize with `pnpm frontend build:og-image` (scripts/build-og-image.mjs),
+       which supplies Fraunces, Inter and JetBrains Mono from Google Fonts —
+       the same faces src/lib/brand-fonts.ts loads for the homepage.
+       Colors are the Butter & Maple light tokens from DESIGN.md. -->
+  <defs>
+    <!-- The hero's word-ruler motif (src/app/home/ruler-backdrop.tsx). -->
+    <pattern id="ruler" x="0" y="0" width="48" height="120" patternUnits="userSpaceOnUse">
+      <g stroke="#B8651A" stroke-width="1">
+        <line x1="0.5" y1="0" x2="0.5" y2="8" stroke-opacity="0.45" />
+        <line x1="12.5" y1="0" x2="12.5" y2="4" stroke-opacity="0.3" />
+        <line x1="24.5" y1="0" x2="24.5" y2="6" stroke-opacity="0.35" />
+        <line x1="36.5" y1="0" x2="36.5" y2="4" stroke-opacity="0.3" />
+        <line x1="0" y1="40.5" x2="48" y2="40.5" stroke-opacity="0.16" />
+        <line x1="0" y1="64.5" x2="48" y2="64.5" stroke-opacity="0.16" />
+        <line x1="0" y1="88.5" x2="48" y2="88.5" stroke-opacity="0.16" />
+      </g>
+    </pattern>
+    <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" />
+      <stop offset="0.35" stop-color="#fff" />
+      <stop offset="1" stop-color="#000" />
+    </linearGradient>
+    <mask id="fade-mask">
+      <rect width="1200" height="630" fill="url(#fade)" />
+    </mask>
+    <!-- The "Facet" mark, same geometry as public/icon.svg. -->
+    <g id="mark">
+      <rect x="13.2" y="3.3" width="5.6" height="5.6" rx="1" transform="rotate(45 16 6.1)" />
+      <rect x="8.25" y="8.25" width="5.6" height="5.6" rx="1" transform="rotate(45 11.05 11.05)" />
+      <rect x="3.3" y="13.2" width="5.6" height="5.6" rx="1" transform="rotate(45 6.1 16)" />
+      <rect x="18.15" y="8.25" width="5.6" height="5.6" rx="1" transform="rotate(45 20.95 11.05)" />
+      <rect x="13.2" y="13.2" width="5.6" height="5.6" rx="1" transform="rotate(45 16 16)" />
+      <rect x="8.25" y="18.15" width="5.6" height="5.6" rx="1" transform="rotate(45 11.05 20.95)" />
+      <rect x="23.1" y="13.2" width="5.6" height="5.6" rx="1" transform="rotate(45 25.9 16)" />
+      <rect x="18.15" y="18.15" width="5.6" height="5.6" rx="1" transform="rotate(45 20.95 20.95)" />
+      <rect x="13.2" y="23.1" width="5.6" height="5.6" rx="1" transform="rotate(45 16 25.9)" />
+    </g>
+  </defs>
+  <style>
+    .wordmark { font-family: "Fraunces", serif; font-weight: 600; font-size: 44px; letter-spacing: -0.5px; fill: #1C1B19; }
+    .h1 { font-family: "Fraunces", serif; font-size: 100px; letter-spacing: -2.5px; font-feature-settings: "ss01" on, "ss02" on; }
+    .h1-ink { font-weight: 600; fill: #1C1B19; }
+    .h1-own { font-weight: 500; font-style: italic; fill: #8A4A12; }
+    .sub { font-family: "Inter", sans-serif; font-weight: 400; font-size: 30px; fill: #5F5B55; }
+    .tag { font-family: "JetBrains Mono", monospace; font-weight: 500; font-size: 20px; letter-spacing: 1.5px; fill: #9E5614; }
+  </style>
+
+  <rect width="1200" height="630" fill="#FAF9F6" />
+  <g mask="url(#fade-mask)" opacity="0.55">
+    <rect width="1200" height="630" fill="url(#ruler)" />
+    <line x1="64.5" y1="0" x2="64.5" y2="630" stroke="#C2484C" stroke-opacity="0.18" stroke-dasharray="2 4" />
+  </g>
+
+  <!-- Large mark on the right, butter-washed so it reads as illustration. -->
+  <g transform="translate(860 150) scale(9.5)" fill="#F4C95D">
+    <use href="#mark" />
+  </g>
+
+  <!-- Wordmark: mark + "Wafflebase". -->
+  <g transform="translate(96 74) scale(1.75)" fill="#B8651A">
+    <use href="#mark" />
+  </g>
+  <text class="wordmark" x="162" y="117">Wafflebase</text>
+
+  <!-- Headline, as on the homepage hero. -->
+  <text class="h1 h1-ink" x="92" y="300">The office suite</text>
+  <text class="h1 h1-own" x="92" y="404">you can own</text>
+
+  <text class="sub" x="96" y="478">Sheets, Docs, Slides, Notes and Boards,</text>
+  <text class="sub" x="96" y="518">edited together in real time.</text>
+
+  <text class="tag" x="96" y="574">OPEN SOURCE · SELF-HOSTED · APACHE-2.0</text>
+</svg>

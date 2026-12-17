@@ -177,6 +177,11 @@ jobs:
           # than upstream configuration; set the variable only when the site is
           # served from a subpath.
           VITE_FRONTEND_BASENAME: ${{ vars.VITE_FRONTEND_BASENAME || '/' }}
+          # Absolute origin for the link-preview tags (`socialCard()` in
+          # packages/frontend/vite.config.ts). It defaults to the Deploy
+          # step's `cname`, since that is the host this job publishes to;
+          # change both together.
+          VITE_FRONTEND_URL: ${{ vars.VITE_FRONTEND_URL || 'https://wafflebase.io' }}
           VITE_BACKEND_API_URL: ${{ vars.VITE_BACKEND_API_URL }}
           VITE_YORKIE_RPC_ADDR: ${{ vars.VITE_YORKIE_RPC_ADDR }}
           VITE_YORKIE_PUBLIC_KEY: ${{ vars.VITE_YORKIE_PUBLIC_KEY }}
@@ -248,6 +253,7 @@ jobs:
           fi
           echo "Building with:"
           echo "  VITE_FRONTEND_BASENAME=$VITE_FRONTEND_BASENAME"
+          echo "  VITE_FRONTEND_URL=$VITE_FRONTEND_URL"
           echo "  VITE_BACKEND_API_URL=$VITE_BACKEND_API_URL"
           echo "  VITE_YORKIE_RPC_ADDR=$VITE_YORKIE_RPC_ADDR"
           echo "  VITE_YORKIE_PUBLIC_KEY=$VITE_YORKIE_PUBLIC_KEY"

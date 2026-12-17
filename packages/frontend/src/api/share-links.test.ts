@@ -139,40 +139,78 @@ describe("shareLinkUrl", () => {
     vi.unstubAllEnvs();
   });
 
-  it("is the share route on this origin", () => {
-    expect(shareLinkUrl("abc", "")).toBe(`${window.location.origin}/shared/abc`);
+  // docs/design/share-link-previews.md: the backend's `/s/:token` is what
+  // link-preview crawlers can read; it sends people on to `/shared/:token`.
+  describe("with a backend URL", () => {
+    it("is the backend's preview route", () => {
+      expect(shareLinkUrl("abc", "", "https://api.example.com")).toBe(
+        "https://api.example.com/s/abc",
+      );
+    });
+
+    it("keeps a path prefix and drops a trailing slash", () => {
+      expect(shareLinkUrl("abc", "", "https://example.com/api/")).toBe(
+        "https://example.com/api/s/abc",
+      );
+    });
+
+    it("resolves a relative backend URL against this origin", () => {
+      expect(shareLinkUrl("abc", "/app", "/api")).toBe(
+        `${window.location.origin}/api/s/abc`,
+      );
+    });
+
+    it("encodes the token", () => {
+      expect(shareLinkUrl("a/b?c", "", "https://api.example.com")).toBe(
+        "https://api.example.com/s/a%2Fb%3Fc",
+      );
+    });
+
+    // Every production call site omits the optional arguments, so the
+    // default is the path that actually ships.
+    it("defaults to VITE_BACKEND_API_URL", () => {
+      vi.stubEnv("VITE_BACKEND_API_URL", "https://api.example.com");
+      expect(shareLinkUrl("abc")).toBe("https://api.example.com/s/abc");
+    });
   });
 
-  it("keeps the router basename, with or without a trailing slash", () => {
-    // Copy and the QR code both hand this out; without the basename a
-    // sub-path deployment links to a 404.
-    for (const base of ["/app", "/app/"]) {
-      expect(shareLinkUrl("abc", base)).toBe(
+  // With no backend URL the API sits at the root of this origin behind a
+  // proxy that may not forward `/s/`, so the SPA route is the safe link.
+  describe("without a backend URL", () => {
+    it("is the share route on this origin", () => {
+      expect(shareLinkUrl("abc", "", "")).toBe(
+        `${window.location.origin}/shared/abc`,
+      );
+    });
+
+    it("keeps the router basename, with or without a trailing slash", () => {
+      // Copy and the QR code both hand this out; without the basename a
+      // sub-path deployment links to a 404.
+      for (const base of ["/app", "/app/"]) {
+        expect(shareLinkUrl("abc", base, "")).toBe(
+          `${window.location.origin}/app/shared/abc`,
+        );
+      }
+    });
+
+    it("defaults to the same env var the router is mounted under", () => {
+      // `App.tsx` mounts `<Router basename={import.meta.env
+      // .VITE_FRONTEND_BASENAME}>`; reading a different key here would hand
+      // out links to a route this deployment does not serve.
+      vi.stubEnv("VITE_BACKEND_API_URL", "");
+      vi.stubEnv("VITE_FRONTEND_BASENAME", "/app/");
+      expect(shareLinkUrl("abc")).toBe(
         `${window.location.origin}/app/shared/abc`,
       );
-    }
-  });
+    });
 
-  // Every production call site — the Copy button, the native share sheet and
-  // the QR popover — omits the second argument, so the default is the path
-  // that actually ships. Passing a basename in every test left the env read
-  // itself unexercised: a wrong key, or the env var renamed on one side only,
-  // would still have gone green.
-  it("defaults to the same env var the router is mounted under", () => {
-    // `App.tsx` mounts `<Router basename={import.meta.env
-    // .VITE_FRONTEND_BASENAME}>`; reading a different key here would hand out
-    // links to a route this deployment does not serve.
-    vi.stubEnv("VITE_FRONTEND_BASENAME", "/app/");
-    expect(shareLinkUrl("abc")).toBe(
-      `${window.location.origin}/app/shared/abc`,
-    );
-  });
-
-  it("defaults to no basename on a root-mounted deployment", () => {
-    // The `?? ""` fallback. Without it the unset env var would interpolate as
-    // the literal "undefined" and every link handed out would 404.
-    vi.stubEnv("VITE_FRONTEND_BASENAME", undefined);
-    expect(shareLinkUrl("abc")).toBe(`${window.location.origin}/shared/abc`);
-    expect(shareLinkUrl("abc")).not.toContain("undefined");
+    it("defaults to no basename on a root-mounted deployment", () => {
+      // The `?? ""` fallbacks. Without them an unset env var would
+      // interpolate as the literal "undefined" and every link would 404.
+      vi.stubEnv("VITE_BACKEND_API_URL", undefined);
+      vi.stubEnv("VITE_FRONTEND_BASENAME", undefined);
+      expect(shareLinkUrl("abc")).toBe(`${window.location.origin}/shared/abc`);
+      expect(shareLinkUrl("abc")).not.toContain("undefined");
+    });
   });
 });
