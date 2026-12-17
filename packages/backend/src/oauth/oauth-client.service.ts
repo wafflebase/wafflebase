@@ -93,10 +93,17 @@ export function validateClientMetadataDocument(
       'client metadata document must not carry a client secret',
     );
   }
-  if (
-    d.token_endpoint_auth_method !== undefined &&
-    d.token_endpoint_auth_method !== 'none'
-  ) {
+  // Per MCP SEP-3149 the plural field lists every method the client can use
+  // and the singular one is only a legacy preference, so a client listing
+  // `none` can run the public flow here even if it prefers private_key_jwt
+  // (ChatGPT's document does exactly that).
+  const supported = d.token_endpoint_auth_methods_supported;
+  const publicClient =
+    supported !== undefined
+      ? Array.isArray(supported) && supported.includes('none')
+      : d.token_endpoint_auth_method === undefined ||
+        d.token_endpoint_auth_method === 'none';
+  if (!publicClient) {
     throw new InvalidClientError(
       'only public clients (token_endpoint_auth_method "none") are supported',
     );

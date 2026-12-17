@@ -86,9 +86,28 @@ describe('validateClientMetadataDocument', () => {
     }
   });
 
+  it('accepts a document whose supported methods include none', () => {
+    // ChatGPT's CIMD (SEP-3149): the plural field lists what the client can
+    // use, the singular one is only a legacy preference.
+    const doc = {
+      ...valid,
+      token_endpoint_auth_method: 'private_key_jwt',
+      token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
+    };
+    expect(validateClientMetadataDocument(CIMD_URL, doc).redirectUris).toEqual(
+      valid.redirect_uris,
+    );
+  });
+
   it('refuses confidential documents and bad redirect URIs', () => {
     const bad = [
       { ...valid, token_endpoint_auth_method: 'private_key_jwt' },
+      {
+        ...valid,
+        token_endpoint_auth_method: 'none',
+        token_endpoint_auth_methods_supported: ['private_key_jwt'],
+      },
+      { ...valid, token_endpoint_auth_methods_supported: 'none' },
       { ...valid, client_secret: 'x' },
       { ...valid, redirect_uris: [] },
       { ...valid, redirect_uris: ['http://client.example/cb'] },
