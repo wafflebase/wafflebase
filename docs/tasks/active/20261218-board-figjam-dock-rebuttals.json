@@ -1,0 +1,15 @@
+[
+  {
+    "findingKey": "test-adequacy::packages/frontend/src/app/board/sticky.ts::new-recolorselectedstickies-has-no-test-the",
+    "lens": "test-adequacy",
+    "file": "packages/frontend/src/app/board/sticky.ts",
+    "summary": "New `recolorSelectedStickies` has no test; the only test that exercises the path mocks it away",
+    "claim": "Already fixed after round 1: the helper has its own unit tests. Round 2's verifier errored on this finding, so it was re-raised unverified.",
+    "evidence": [
+      "packages/frontend/src/app/board/sticky.test.ts: describe('recolorSelectedStickies') — 'recolours every selected sticky in one batch' (one batch, both ids, srgb fill on SYNTHETIC_SLIDE_ID)",
+      "same describe: 'writes nothing when the selection is empty or holds a non-sticky' (empty, mixed sticky+rect, missing id → false, no batch)",
+      "same describe: 'does nothing before the editor and store exist' (null editor/store → false)",
+      "commit 50afa9a30 'Test sticky recolor and keep Sticky out of focus release'"
+    ]
+  }
+]

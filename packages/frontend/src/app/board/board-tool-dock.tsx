@@ -305,6 +305,8 @@ export function BoardToolDock({
     (insertMode === null && !sectionArmed && ritualMode === "none" && !laserOn &&
       tray !== "sticky");
   const armPointer = (next: PointerTool) => {
+    // Picked inside the dock, so the outside-press rule does not close it.
+    setStickyTrayOpen(false);
     drawingTools?.laser.set(false);
     drawingTools?.lasso.set(false);
     hand?.set(false);

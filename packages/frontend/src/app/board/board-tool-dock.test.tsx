@@ -302,6 +302,15 @@ describe("BoardToolDock sticky tray", () => {
     act(() => editor.setInsertMode("text"));
     expect(tray("Sticky note color")).toBeNull();
   });
+
+  it("closes when Select is picked, and Select reads as live again", async () => {
+    renderDock();
+    await userEvent.click(button("Sticky note"));
+    expect(pressed("Select")).toBe("false");
+    await userEvent.click(button("Select"));
+    expect(tray("Sticky note color")).toBeNull();
+    expect(pressed("Select")).toBe("true");
+  });
 });
 
 describe("BoardToolDock stamp and more", () => {

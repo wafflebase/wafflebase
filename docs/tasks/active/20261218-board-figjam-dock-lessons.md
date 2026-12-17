@@ -20,3 +20,9 @@
   set `aria-expanded` while its tray was up, which focus release reads as
   an open popup and so kept focus off the canvas (issue #882). Fixed and
   pinned in the dock test. Shape icon kept as `IconShape` to match Slides.
+- Round 2: correctness blocked — picking Select while the sticky tray was up
+  left the tray open (the press is inside the dock) and nothing live.
+  Fixed: `armPointer` closes it; test added. test-adequacy re-raised the
+  round-1 finding unverified (verifier errored): disputed in
+  `20261218-board-figjam-dock-rebuttals.json`. design-fit and blast-radius
+  did not run (HTTP 429 usage limit).
