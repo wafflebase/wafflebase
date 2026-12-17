@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { setRecordViews } from "@/api/analytics";
 import { isAuthExpiredError } from "@/api/auth";
 import { userFacingError } from "@/api/http-error";
+import { shellMessages } from "@/components/shell.messages";
 import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu";
 import { RECORD_VIEWS_KEY, useRecordViews } from "@/hooks/use-record-views";
 
@@ -46,10 +47,13 @@ export function RecordViewsMenuItem() {
       }
       // The session ended: the sign-in redirect says so, not a toast.
       if (isAuthExpiredError(err)) return;
-      toast.error(userFacingError(err, "Couldn't change your setting."));
+      toast.error(
+        userFacingError(err, shellMessages().account.recordViewsFailed),
+      );
     },
   });
   if (record === undefined || record === null) return null;
+  const t = shellMessages();
   return (
     <DropdownMenuCheckboxItem
       // The pending value, so turning it on shows at once even though the
@@ -64,9 +68,9 @@ export function RecordViewsMenuItem() {
       className="cursor-pointer items-start"
     >
       <span className="grid gap-0.5">
-        <span>Record my document views</span>
+        <span>{t.account.recordViews}</span>
         <span className="text-xs text-muted-foreground">
-          Adds your opens to workspace view counts. Your name is never shown.
+          {t.account.recordViewsHint}
         </span>
       </span>
     </DropdownMenuCheckboxItem>

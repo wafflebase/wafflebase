@@ -22,6 +22,7 @@ import { useNotesZoom } from "@/app/notes/notes-zoom";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePanelsDocked } from "@/lib/breakpoints";
 import { setPageTitle } from "@/lib/page-title";
+import { sharedMessages } from "@/app/shared/messages";
 
 // The notes toolbar pulls the shared toolbar/dropdown primitives and ~20
 // tabler icons. Lazy-load it for the same reason `shared-document.tsx` does
@@ -103,8 +104,8 @@ export function SharedNotesLayout({
         console.error("Note image upload failed", err);
         toast.error(
           err instanceof Error
-            ? `Image upload failed: ${err.message}`
-            : "Image upload failed",
+            ? sharedMessages().imageUploadFailedWith(err.message)
+            : sharedMessages().imageUploadFailed,
         );
         return null;
       }

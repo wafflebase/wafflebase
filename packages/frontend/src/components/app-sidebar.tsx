@@ -35,6 +35,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { NavItem } from "@/types/nav-items";
+import { shellMessages } from "@/components/shell.messages";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchMe } from "@/api/auth";
 import type { Workspace } from "@/api/workspaces";
@@ -105,6 +106,8 @@ export function AppSidebar({
     return null;
   }
 
+  const t = shellMessages();
+
   return (
     <Sidebar collapsible="offcanvas" {...props}>
       <SidebarHeader>
@@ -123,7 +126,7 @@ export function AppSidebar({
                 <DropdownMenuTrigger asChild>
                   <SidebarMenuButton className="w-full justify-between">
                     <span className="truncate text-sm font-medium">
-                      {currentWorkspace?.name || "Select workspace"}
+                      {currentWorkspace?.name || t.sidebar.selectWorkspace}
                     </span>
                     <ChevronsUpDown className="ml-auto h-4 w-4 shrink-0 opacity-50" />
                   </SidebarMenuButton>
@@ -143,7 +146,10 @@ export function AppSidebar({
                       }}
                     >
                       {ws.id === currentWorkspace?.id ? (
-                        <Check aria-label="Current workspace" className="size-4" />
+                        <Check
+                          aria-label={t.sidebar.currentWorkspace}
+                          className="size-4"
+                        />
                       ) : (
                         <span aria-hidden className="size-4 shrink-0" />
                       )}
@@ -152,7 +158,7 @@ export function AppSidebar({
                   ))}
                   <DropdownMenuItem onClick={() => setDialogOpen(true)}>
                     <PlusIcon className="size-4" />
-                    New workspace
+                    {t.sidebar.newWorkspace}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -183,7 +189,7 @@ export function AppSidebar({
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent aria-describedby={undefined}>
           <DialogHeader>
-            <DialogTitle>Create workspace</DialogTitle>
+            <DialogTitle>{t.sidebar.createWorkspace}</DialogTitle>
           </DialogHeader>
           <form
             onSubmit={(e) => {
@@ -192,8 +198,8 @@ export function AppSidebar({
             }}
           >
             <Input
-              aria-label="Workspace name"
-              placeholder="Workspace name"
+              aria-label={t.sidebar.workspaceName}
+              placeholder={t.sidebar.workspaceName}
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               autoFocus
@@ -204,13 +210,13 @@ export function AppSidebar({
                 variant="outline"
                 onClick={() => setDialogOpen(false)}
               >
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button
                 type="submit"
                 disabled={!newName.trim() || createWorkspaceMutation.isPending}
               >
-                Create
+                {t.common.create}
               </Button>
             </DialogFooter>
           </form>

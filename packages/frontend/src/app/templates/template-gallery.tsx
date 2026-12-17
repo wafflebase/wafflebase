@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { LayoutTemplate } from "lucide-react";
-import { categoryLabel } from "@wafflebase/core/templates";
 import {
   browseTemplates,
   type TemplateBrowsePage,
@@ -25,12 +24,11 @@ import {
 import { WbButton } from "@/app/home/primitives/wb-button";
 import { cn } from "@/lib/utils";
 import { useBrandFonts } from "@/lib/brand-fonts";
+import { templateCategoryLabel, templatesMessages } from "./messages";
 
 /** `Select` has no empty-string value, so "no facet" needs a sentinel. */
 const ANY = "__any__";
 
-const DEFAULT_EMPTY_HINT =
-  "Publish a document as a template from its Share dialog.";
 
 /**
  * Which visual language the grid speaks.
@@ -124,6 +122,7 @@ export function TemplateGallery({
   });
 
   const items = query.data?.pages.flatMap((p) => p.items) ?? [];
+  const t = templatesMessages().gallery;
 
   // The shadcn `Input`/`Select` primitives stay under both skins — rewriting
   // Radix's Select internals for the sake of a border would be out of all
@@ -155,9 +154,9 @@ export function TemplateGallery({
           <Input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search templates"
+            placeholder={t.search}
             className={cn("flex-1 sm:w-56 sm:flex-none", field)}
-            aria-label="Search templates"
+            aria-label={t.search}
           />
           {marketing ? (
             <WbButton
@@ -165,12 +164,12 @@ export function TemplateGallery({
               variant="ghost"
               className="h-10 py-0 pointer-coarse:h-11"
             >
-              Search
+              {t.searchButton}
             </WbButton>
           ) : (
             // Default size, not `sm`: it matches the 36px input beside it.
             <Button type="submit" variant="outline">
-              Search
+              {t.searchButton}
             </Button>
           )}
         </form>
@@ -179,15 +178,15 @@ export function TemplateGallery({
           <Select value={type} onValueChange={setType}>
             <SelectTrigger
               className={cn("w-full sm:w-36", field)}
-              aria-label="Document type"
+              aria-label={t.documentType}
             >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={ANY}>All types</SelectItem>
-              {TYPE_OPTIONS.map((t) => (
-                <SelectItem key={t} value={t}>
-                  {typeMeta(t).label}
+              <SelectItem value={ANY}>{t.allTypes}</SelectItem>
+              {TYPE_OPTIONS.map((option) => (
+                <SelectItem key={option} value={option}>
+                  {typeMeta(option).label}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -196,12 +195,12 @@ export function TemplateGallery({
           <Select value={category} onValueChange={setCategory}>
             <SelectTrigger
               className={cn("w-full sm:w-44", field)}
-              aria-label="Category"
+              aria-label={t.category}
             >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={ANY}>All categories</SelectItem>
+              <SelectItem value={ANY}>{t.allCategories}</SelectItem>
               <TemplateCategoryItems />
             </SelectContent>
           </Select>
@@ -212,13 +211,13 @@ export function TemplateGallery({
           >
             <SelectTrigger
               className={cn("col-span-2 w-full sm:w-36", field)}
-              aria-label="Sort"
+              aria-label={t.sort}
             >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="popular">Most used</SelectItem>
-              <SelectItem value="recent">Newest</SelectItem>
+              <SelectItem value="popular">{t.mostUsed}</SelectItem>
+              <SelectItem value="recent">{t.newest}</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -247,14 +246,14 @@ export function TemplateGallery({
       ) : query.isError ? (
         isAuthExpiredError(query.error) ? null : (
           <div className="flex flex-col items-start gap-2">
-            <p className="text-destructive text-sm">Couldn't load templates.</p>
+            <p className="text-destructive text-sm">{t.loadFailed}</p>
             {marketing ? (
               <WbButton
                 variant="ghost"
                 onClick={() => void query.refetch()}
                 disabled={query.isFetching}
               >
-                Try again
+                {t.tryAgain}
               </WbButton>
             ) : (
               <Button
@@ -263,7 +262,7 @@ export function TemplateGallery({
                 onClick={() => void query.refetch()}
                 disabled={query.isFetching}
               >
-                Try again
+                {t.tryAgain}
               </Button>
             )}
           </div>
@@ -275,18 +274,18 @@ export function TemplateGallery({
           <div className="rounded-2xl border border-[color:var(--wb-rule)] bg-[color:var(--wb-paper)] px-6 py-10 text-center">
             <LayoutTemplate className="mx-auto mb-2 size-10 stroke-1 text-[color:var(--wb-sub)]" />
             <p className="font-display text-[19px] font-medium text-[color:var(--wb-ink)]">
-              No templates yet
+              {t.empty}
             </p>
             <p className="mx-auto mt-1 max-w-sm text-sm text-balance text-[color:var(--wb-sub)]">
-              {emptyHint ?? DEFAULT_EMPTY_HINT}
+              {emptyHint ?? t.emptyHint}
             </p>
           </div>
         ) : (
           <div className="rounded-md border">
             <ListEmptyState
               icon={LayoutTemplate}
-              title="No templates yet"
-              hint={emptyHint ?? DEFAULT_EMPTY_HINT}
+              title={t.empty}
+              hint={emptyHint ?? t.emptyHint}
               className="min-h-48"
             />
           </div>
@@ -326,7 +325,7 @@ export function TemplateGallery({
                   onClick={() => void query.fetchNextPage()}
                   disabled={query.isFetchingNextPage}
                 >
-                  {query.isFetchingNextPage ? "Loading…" : "Load more"}
+                  {query.isFetchingNextPage ? t.loading : t.loadMore}
                 </WbButton>
               ) : (
                 <Button
@@ -334,7 +333,7 @@ export function TemplateGallery({
                   onClick={() => void query.fetchNextPage()}
                   disabled={query.isFetchingNextPage}
                 >
-                  {query.isFetchingNextPage ? "Loading…" : "Load more"}
+                  {query.isFetchingNextPage ? t.loading : t.loadMore}
                 </Button>
               )}
             </div>
@@ -382,7 +381,7 @@ function MarketingGalleryCard({
       type="button"
       // Named, because a grid of 24 cards otherwise gives a screen-reader user
       // 24 buttons all called "View".
-      aria-label={`${selectLabel} ${card.title}`}
+      aria-label={templatesMessages().gallery.cardAction(selectLabel, card.title)}
       onClick={() => onSelect(card)}
       className="group relative flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-[color:var(--wb-rule)] bg-[color:var(--wb-paper)] text-left outline-none transition-all duration-150 hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-[color:var(--wb-syrup)]/40 focus-visible:ring-offset-2 focus-visible:ring-offset-[color:var(--wb-bg)]"
       style={{ boxShadow: PAPER_SHADOW }}
@@ -423,9 +422,11 @@ function MarketingGalleryCard({
         </h3>
         <p className="m-0 truncate text-[12px] text-[color:var(--wb-sub)]">
           {label}
-          {card.author ? ` · ${card.author.username}` : ""}
+          {card.author
+            ? templatesMessages().gallery.byAuthor(card.author.username)
+            : ""}
           {card.useCount > 0
-            ? ` · used ${card.useCount} ${card.useCount === 1 ? "time" : "times"}`
+            ? templatesMessages().gallery.usedCount(card.useCount)
             : ""}
         </p>
 
@@ -441,7 +442,7 @@ function MarketingGalleryCard({
               <span
                 className="rounded-full bg-[color:var(--wb-wash)] px-2.5 py-1 font-code text-[11.5px] uppercase tracking-[0.1em] text-[color:var(--wb-syrup-deep)]"
               >
-                {categoryLabel(card.category)}
+                {templateCategoryLabel(card.category)}
               </span>
             )}
             {card.tags.slice(0, 3).map((tag) => (
@@ -505,9 +506,11 @@ function TemplateGalleryCard({
           <p className="truncate font-medium">{card.title}</p>
           <p className="text-muted-foreground truncate text-xs">
             {label}
-            {card.author ? ` · ${card.author.username}` : ""}
+            {card.author
+              ? templatesMessages().gallery.byAuthor(card.author.username)
+              : ""}
             {card.useCount > 0
-              ? ` · used ${card.useCount} ${card.useCount === 1 ? "time" : "times"}`
+              ? templatesMessages().gallery.usedCount(card.useCount)
               : ""}
           </p>
         </div>
@@ -523,7 +526,7 @@ function TemplateGalleryCard({
         <div className="mt-3 flex flex-wrap gap-1">
           {card.category && (
             <span className="bg-muted rounded px-2 py-0.5 text-xs">
-              {categoryLabel(card.category)}
+              {templateCategoryLabel(card.category)}
             </span>
           )}
           {card.tags.slice(0, 3).map((tag) => (
@@ -543,7 +546,7 @@ function TemplateGalleryCard({
           variant="outline"
           // Named, because a grid of 24 cards otherwise gives a screen-reader
           // user 24 buttons all called "Use".
-          aria-label={`${selectLabel} ${card.title}`}
+          aria-label={templatesMessages().gallery.cardAction(selectLabel, card.title)}
           onClick={() => onSelect(card)}
         >
           {selectLabel}

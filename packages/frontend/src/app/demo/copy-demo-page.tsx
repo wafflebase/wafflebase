@@ -11,9 +11,8 @@ import { MarketingPage } from "@/app/home/marketing-page";
 import { BrandNotice } from "@/app/home/primitives/brand-notice";
 import { WbButton } from "@/app/home/primitives/wb-button";
 import { getDocumentPath } from "@/app/documents/document-list-utils";
+import { copyDemoMessages } from "./messages";
 
-const COPY_FAILED =
-  "Wafflebase couldn't copy the demo. Check your connection and try again.";
 
 /**
  * Copies a homepage demo document into the visitor's workspace — the end of
@@ -48,23 +47,24 @@ export function CopyDemoPage() {
       setCopying(true);
       copyDemoDocument(token, workspace.id)
         .then((doc) => {
-          toast.success(`Copied to ${workspace.name}`);
+          toast.success(copyDemoMessages().copiedTo(workspace.name));
           navigate(getDocumentPath(doc), { replace: true });
         })
         .catch((err) => {
           setCopying(false);
           // `fetchWithAuth` has already sent an expired session to sign in.
           if (isAuthExpiredError(err)) return;
-          setError(userFacingError(err, COPY_FAILED));
+          setError(userFacingError(err, copyDemoMessages().copyFailed));
         });
     },
     [token, navigate],
   );
 
   const list = workspaces.data;
+  const t = copyDemoMessages();
 
   if (!token) {
-    return <CopyError message="This link doesn't name a demo to copy." />;
+    return <CopyError message={t.noToken} />;
   }
   if (error) return <CopyError message={error} />;
   if (workspaces.isError) {
@@ -72,14 +72,14 @@ export function CopyDemoPage() {
       <CopyError
         message={userFacingError(
           workspaces.error,
-          "Wafflebase couldn't load your workspaces. Check your connection and try again.",
+          t.workspacesFailed,
         )}
       />
     );
   }
   if (list && list.length === 0) {
     return (
-      <CopyError message="You don't have a workspace to copy the demo into yet." />
+      <CopyError message={t.noWorkspace} />
     );
   }
   if (copying || !list) return <Loader />;
@@ -88,7 +88,7 @@ export function CopyDemoPage() {
   return (
     <MarketingPage>
       <BrandNotice
-        title={only ? "Copy this demo?" : "Copy to which workspace?"}
+        title={only ? t.copyThis : t.copyWhere}
         actions={
           <ul className="m-0 flex w-full list-none flex-col gap-2 p-0">
             {list.map((workspace) => (
@@ -99,7 +99,7 @@ export function CopyDemoPage() {
                   onClick={() => copyInto(workspace)}
                 >
                   <span className="truncate">
-                    {only ? `Copy to ${workspace.name}` : workspace.name}
+                    {only ? t.copyTo(workspace.name) : workspace.name}
                   </span>
                 </WbButton>
               </li>
@@ -107,21 +107,21 @@ export function CopyDemoPage() {
           </ul>
         }
       >
-        You get your own editable copy of the demo as it is right now. Anyone
-        can edit the demo, so check it over before you share it.
+        {t.body}
       </BrandNotice>
     </MarketingPage>
   );
 }
 
 function CopyError({ message }: { message: string }) {
+  const t = copyDemoMessages();
   return (
     <MarketingPage>
       <BrandNotice
-        title="Couldn't copy the demo"
+        title={t.errorTitle}
         actions={
           <WbButton asChild variant="primary">
-            <Link to="/">Go to Wafflebase</Link>
+            <Link to="/">{t.goHome}</Link>
           </WbButton>
         }
       >

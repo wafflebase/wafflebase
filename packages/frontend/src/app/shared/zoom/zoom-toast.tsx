@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import type { ZoomController, ZoomSource } from "./zoom-controller";
 import { zoomReadout } from "./zoom-labels";
+import { sharedMessages } from "../messages";
 
 /** How long the readout stays after the last zoom change. */
 export const ZOOM_TOAST_MS = 1000;
@@ -99,7 +100,9 @@ export function ZoomToast({ controller, fitLabel = "Fit", className }: ZoomToast
       )}
     >
       {/* Spoken "Zoom 125%": a bare percentage reads as data in a sheet. */}
-      {text && <span className="sr-only">Zoom </span>}
+      {text && (
+        <span className="sr-only">{sharedMessages().zoom.readoutPrefix}</span>
+      )}
       {text}
     </div>
   );

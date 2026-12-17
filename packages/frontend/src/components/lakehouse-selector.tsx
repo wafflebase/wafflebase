@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
+import { datasourceMessages } from '@/components/datasource.messages';
 import { cn } from '@/lib/utils';
 import type { LakehouseSource } from '@/types/lakehouse';
 
@@ -74,7 +75,7 @@ export function LakehouseSelector({
           setLoadError(
             error instanceof Error
               ? error.message
-              : "Couldn't load lakehouse connections",
+              : datasourceMessages().lakehouse.loadFailed,
           );
         })
         .finally(() => {
@@ -111,6 +112,7 @@ export function LakehouseSelector({
     if (source) chooseSource(source);
   };
 
+  const t = datasourceMessages();
   return (
     <>
       <Dialog
@@ -124,16 +126,16 @@ export function LakehouseSelector({
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Select lakehouse</DialogTitle>
+            <DialogTitle>{t.lakehouse.selectTitle}</DialogTitle>
             <DialogDescription>
-              Choose an Iceberg or Delta connection for this read-only tab.
+              {t.lakehouse.selectDescription}
             </DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-4 py-2">
             {loading ? (
               <div className="py-6 text-center text-sm text-muted-foreground">
-                Loading…
+                {t.loading}
               </div>
             ) : loadError ? (
               <div
@@ -144,11 +146,13 @@ export function LakehouseSelector({
               </div>
             ) : sources.length === 0 ? (
               <div className="py-6 text-center text-sm text-muted-foreground">
-                No lakehouse connections yet. Create one to get started.
+                {t.lakehouse.empty}
               </div>
             ) : (
               <div className="grid gap-2">
-                <Label id="lakehouse-connections-label">Connections</Label>
+                <Label id="lakehouse-connections-label">
+                  {t.connections}
+                </Label>
                 <div
                   role="group"
                   aria-labelledby="lakehouse-connections-label"
@@ -198,14 +202,14 @@ export function LakehouseSelector({
               onClick={() => setShowCreate(true)}
             >
               <IconPlus className="size-4" />
-              New connection
+              {t.newConnection}
             </Button>
             <Button
               type="button"
               disabled={!selectedId || loading}
               onClick={handleSelect}
             >
-              Select
+              {t.select}
             </Button>
           </div>
         </DialogContent>

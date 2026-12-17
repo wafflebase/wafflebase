@@ -6,6 +6,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBlocks, useSetBlocked } from "@/components/moderation/use-moderation";
+import { settingsMessages } from "./messages";
 
 /**
  * "Blocked users" in account settings (docs/design/report-and-block.md): who
@@ -20,36 +21,39 @@ export function BlockedUsersSection() {
     setBlocked.mutate(
       { userId, blocked: false },
       {
-        onSuccess: () => toast.success(`Unblocked ${username}`),
+        onSuccess: () =>
+          toast.success(settingsMessages().blocked.unblocked(username)),
         onError: (err) =>
-          toast.error(userFacingError(err, "Couldn't unblock them. Try again.")),
+          toast.error(
+            userFacingError(err, settingsMessages().blocked.unblockFailed),
+          ),
       },
     );
 
+  const s = settingsMessages();
+  const t = s.blocked;
   return (
     <section className="space-y-2">
-      <h2 className="text-lg font-semibold">Blocked users</h2>
+      <h2 className="text-lg font-semibold">{t.title}</h2>
       <div className="rounded-md border p-4">
         <p className="text-xs text-muted-foreground">
-          People you block can't send you direct messages, and their messages
-          and comments are hidden for you. Block someone from the menu on one
-          of their chat messages.
+          {t.description}
         </p>
         {blocks.isPending ? (
           <Skeleton className="mt-3 h-10 w-full" />
         ) : blocks.isError ? (
           <div className="mt-3 flex items-center gap-3 text-sm">
             <span className="text-muted-foreground">
-              Couldn't load your blocked users.
+              {t.loadFailed}
             </span>
             <Button size="sm" variant="outline" onClick={() => blocks.refetch()}>
-              Retry
+              {s.retry}
             </Button>
           </div>
         ) : blocks.data.length === 0 ? (
-          <p className="mt-3 text-sm">You haven't blocked anyone.</p>
+          <p className="mt-3 text-sm">{t.empty}</p>
         ) : (
-          <ul className="mt-3 divide-y" aria-label="Blocked users">
+          <ul className="mt-3 divide-y" aria-label={t.title}>
             {blocks.data.map(({ user }) => (
               <li
                 key={user.id}
@@ -76,7 +80,7 @@ export function BlockedUsersSection() {
                   }
                   onClick={() => unblock(user.id, user.username)}
                 >
-                  Unblock
+                  {t.unblock}
                 </Button>
               </li>
             ))}

@@ -1,4 +1,5 @@
 import { SyncStatusChip } from "@/components/sync-status/sync-status-chip";
+import { sharedMessages } from "@/app/shared/messages";
 
 /**
  * The status marker in a share-link layout's top bar.
@@ -19,7 +20,7 @@ export function SharedHeaderStatus({ readOnly }: { readOnly: boolean }) {
   if (readOnly) {
     return (
       <span className="shrink-0 rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-        View only
+        {sharedMessages().viewOnly}
       </span>
     );
   }

@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
+import { libMessages } from "@/lib/messages"
 
 /**
  * Combines class names with Tailwind-aware conflict resolution.
@@ -23,11 +24,12 @@ export function formatRelativeTime(
   const diffHour = Math.floor(diffMin / 60);
   const diffDay = Math.floor(diffHour / 24);
 
-  if (diffSec < 60) return "just now";
-  if (diffMin < 60) return `${diffMin}m ago`;
-  if (diffHour < 24) return `${diffHour}h ago`;
-  if (diffDay === 1) return "yesterday";
-  if (diffDay < 7) return `${diffDay}d ago`;
+  const t = libMessages();
+  if (diffSec < 60) return t.justNow;
+  if (diffMin < 60) return t.minutesAgo(diffMin);
+  if (diffHour < 24) return t.hoursAgo(diffHour);
+  if (diffDay === 1) return t.yesterday;
+  if (diffDay < 7) return t.daysAgo(diffDay);
   const date = new Date(timestamp);
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }

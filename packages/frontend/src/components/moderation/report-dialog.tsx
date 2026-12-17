@@ -4,10 +4,10 @@ import { toast } from "sonner";
 import { userFacingError } from "@/api/http-error";
 import {
   REPORT_NOTE_MAX,
-  REPORT_REASON_LABELS,
   REPORT_REASONS,
   type ReportReason,
 } from "@/api/moderation";
+import { moderationMessages } from "@/components/moderation/messages";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -20,9 +20,6 @@ import {
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
-
-export const REPORT_SENT =
-  "Thanks. Moderators will review this within 24 hours.";
 
 interface ReportDialogProps {
   open: boolean;
@@ -60,16 +57,18 @@ export function ReportDialog({
     try {
       const trimmed = note.trim();
       await onSubmit({ reason, ...(trimmed ? { note: trimmed } : {}) });
-      toast.success(REPORT_SENT);
+      toast.success(moderationMessages().report.sent);
       reset();
       onOpenChange(false);
     } catch (err) {
-      toast.error(userFacingError(err, "Couldn't send the report. Try again."));
+      toast.error(userFacingError(err, moderationMessages().report.failed));
     } finally {
       setSending(false);
     }
   };
 
+  const m = moderationMessages();
+  const t = m.report;
   return (
     <Dialog
       open={open}
@@ -80,9 +79,9 @@ export function ReportDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{`Report ${noun}`}</DialogTitle>
+          <DialogTitle>{t.title(noun)}</DialogTitle>
           <DialogDescription>
-            {`Moderators will see this ${noun} and your reason. The author won't know who reported it. It will be hidden for you.`}
+            {t.description(noun)}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -93,7 +92,7 @@ export function ReportDialog({
           }}
         >
           <RadioGroup
-            aria-label="Reason"
+            aria-label={t.reason}
             value={reason}
             onValueChange={(value) => setReason(value as ReportReason)}
             className="gap-1"
@@ -107,13 +106,13 @@ export function ReportDialog({
                   className="min-h-9 cursor-pointer rounded-md px-2 font-normal hover:bg-muted pointer-coarse:min-h-11"
                 >
                   <RadioGroupItem id={id} value={value} />
-                  {REPORT_REASON_LABELS[value]}
+                  {m.reasons[value]}
                 </Label>
               );
             })}
           </RadioGroup>
           <div className="flex flex-col gap-2">
-            <Label htmlFor={noteId}>Anything else? (optional)</Label>
+            <Label htmlFor={noteId}>{t.note}</Label>
             <Textarea
               id={noteId}
               value={note}
@@ -128,10 +127,10 @@ export function ReportDialog({
               variant="outline"
               onClick={() => onOpenChange(false)}
             >
-              Cancel
+              {t.cancel}
             </Button>
             <Button type="submit" disabled={!reason || sending}>
-              {sending ? "Reporting…" : "Report"}
+              {sending ? t.reporting : t.submit}
             </Button>
           </DialogFooter>
         </form>

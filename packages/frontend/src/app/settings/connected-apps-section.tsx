@@ -3,13 +3,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import {
-  accessLabel,
   fetchOAuthGrants,
   revokeOAuthGrant,
   uriHost,
   type OAuthGrant,
 } from "@/api/oauth";
 import { HttpError, userFacingError } from "@/api/http-error";
+import { intlLocale } from "@/lib/i18n/format";
+import { settingsMessages } from "./messages";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -23,7 +24,14 @@ import {
 
 const GRANTS_KEY = ["oauth", "grants"] as const;
 
-const formatDate = (iso: string) => new Date(iso).toLocaleDateString();
+const formatDate = (iso: string) =>
+  new Date(iso).toLocaleDateString(intlLocale());
+
+/** "Read only" or "Read & write", for a grant's scopes. */
+function accessLabel(scopes: readonly string[]): string {
+  const t = settingsMessages().connectedApps;
+  return scopes.includes("write") ? t.readWrite : t.readOnly;
+}
 
 /**
  * "Connected apps" in account settings (docs/design/remote-mcp.md): the
@@ -40,7 +48,7 @@ export function ConnectedAppsSection() {
     mutationFn: (grant: OAuthGrant) => revokeOAuthGrant(grant.id),
     onSuccess: (_, grant) => {
       setToRevoke(null);
-      toast.success(`Disconnected ${grant.clientName}`);
+      toast.success(settingsMessages().connectedApps.disconnected(grant.clientName));
       void queryClient.invalidateQueries({ queryKey: GRANTS_KEY });
     },
     onError: (err, grant) => {
@@ -48,43 +56,42 @@ export function ConnectedAppsSection() {
       // workspace membership): the outcome the user asked for.
       if (err instanceof HttpError && err.status === 404) {
         setToRevoke(null);
-        toast.success(`Disconnected ${grant.clientName}`);
+        toast.success(settingsMessages().connectedApps.disconnected(grant.clientName));
         void queryClient.invalidateQueries({ queryKey: GRANTS_KEY });
         return;
       }
       toast.error(
-        userFacingError(err, "Couldn't disconnect the app. Try again."),
+        userFacingError(err, settingsMessages().connectedApps.disconnectFailed),
       );
     },
   });
 
+  const s = settingsMessages();
+  const t = s.connectedApps;
   return (
     <section className="space-y-2">
-      <h2 className="text-lg font-semibold">Connected apps</h2>
+      <h2 className="text-lg font-semibold">{t.title}</h2>
       <div className="rounded-md border p-4">
         <p className="text-xs text-muted-foreground">
-          Apps and AI assistants you've allowed to use your Wafflebase. Each
-          one can reach only the workspace you picked, at the access level you
-          chose.
+          {t.description}
         </p>
         {grants.isPending ? (
           <Skeleton className="mt-3 h-12 w-full" />
         ) : grants.isError ? (
           <div className="mt-3 flex items-center gap-3 text-sm">
             <span className="text-muted-foreground">
-              Couldn't load your connected apps.
+              {t.loadFailed}
             </span>
             <Button size="sm" variant="outline" onClick={() => grants.refetch()}>
-              Retry
+              {s.retry}
             </Button>
           </div>
         ) : grants.data.length === 0 ? (
           <p className="mt-3 text-sm">
-            No apps connected yet. When you connect an assistant such as Muse,
-            Claude or ChatGPT to Wafflebase, it shows up here.
+            {t.empty}
           </p>
         ) : (
-          <ul className="mt-3 divide-y" aria-label="Connected apps">
+          <ul className="mt-3 divide-y" aria-label={t.title}>
             {grants.data.map((grant) => {
               const host = uriHost(grant.clientUri);
               return (
@@ -106,20 +113,20 @@ export function ConnectedAppsSection() {
                       {grant.workspaceName} · {accessLabel(grant.scopes)}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      Connected {formatDate(grant.createdAt)} ·{" "}
+                      {t.connected(formatDate(grant.createdAt))} ·{" "}
                       {grant.lastUsedAt
-                        ? `Last used ${formatDate(grant.lastUsedAt)}`
-                        : "Never used"}
+                        ? t.lastUsed(formatDate(grant.lastUsedAt))
+                        : t.neverUsed}
                     </p>
                   </div>
                   <Button
                     size="sm"
                     variant="outline"
                     className="shrink-0"
-                    aria-label={`Disconnect ${grant.clientName} from ${grant.workspaceName}`}
+                    aria-label={t.disconnectLabel(grant.clientName, grant.workspaceName)}
                     onClick={() => setToRevoke(grant)}
                   >
-                    Disconnect
+                    {t.disconnect}
                   </Button>
                 </li>
               );
@@ -136,11 +143,12 @@ export function ConnectedAppsSection() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Disconnect {toRevoke?.clientName ?? ""}?</DialogTitle>
+            <DialogTitle>{t.confirmTitle(toRevoke?.clientName ?? "")}</DialogTitle>
             <DialogDescription>
-              {toRevoke?.clientName ?? "The app"} loses access to{" "}
-              {toRevoke?.workspaceName ?? "the workspace"} right away. To use
-              it again, connect it again from the app.
+              {t.confirmBody(
+                toRevoke?.clientName ?? null,
+                toRevoke?.workspaceName ?? null,
+              )}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -150,7 +158,7 @@ export function ConnectedAppsSection() {
               onClick={() => setToRevoke(null)}
               disabled={revoke.isPending}
             >
-              Cancel
+              {s.cancel}
             </Button>
             <Button
               type="button"
@@ -158,7 +166,7 @@ export function ConnectedAppsSection() {
               disabled={revoke.isPending}
               onClick={() => toRevoke && revoke.mutate(toRevoke)}
             >
-              {revoke.isPending ? "Disconnecting…" : "Disconnect"}
+              {revoke.isPending ? t.disconnecting : t.disconnect}
             </Button>
           </DialogFooter>
         </DialogContent>

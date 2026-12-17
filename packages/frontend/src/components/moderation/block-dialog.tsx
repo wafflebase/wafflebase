@@ -7,6 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { moderationMessages } from "@/components/moderation/messages";
 
 interface BlockDialogProps {
   /** Who is about to be blocked; null keeps the dialog closed. */
@@ -26,18 +27,19 @@ export function BlockDialog({
   onConfirm,
   onCancel,
 }: BlockDialogProps) {
+  const t = moderationMessages().block;
   return (
     <Dialog open={name !== null} onOpenChange={(next) => !next && onCancel()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{`Block ${name ?? ""}?`}</DialogTitle>
+          <DialogTitle>{t.title(name ?? "")}</DialogTitle>
           <DialogDescription>
-            {`${name ?? "They"} won't be able to send you direct messages, and their messages and comments will be hidden for you. You can unblock them in Settings.`}
+            {t.description(name)}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onCancel}>
-            Cancel
+            {t.cancel}
           </Button>
           <Button
             type="button"
@@ -45,7 +47,7 @@ export function BlockDialog({
             disabled={pending}
             onClick={onConfirm}
           >
-            Block
+            {t.confirm}
           </Button>
         </DialogFooter>
       </DialogContent>

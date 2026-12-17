@@ -5,6 +5,7 @@ import { isAppShell } from '@/lib/desktop-shell';
 import { WbButton } from '@/app/home/primitives/wb-button';
 import { Input } from '@/components/ui/input';
 import { isInviteReturn } from '@/app/login/login-path';
+import { shellMessages } from '@/components/shell.messages';
 
 /**
  * What `?error=` on the login page means.
@@ -27,65 +28,36 @@ import { isInviteReturn } from '@/app/login/login-path';
  * the same refusal have both been in the callback's vocabulary; a build that
  * only knew one would answer the other with the generic message.
  */
-const LOGIN_ERRORS = new Map<string, string>([
-  [
-    'oauth_state',
-    'That sign-in link expired or was started in another tab. Sign in again.',
-  ],
-  [
-    'login_state',
-    'That sign-in link expired or was started in another tab. Sign in again.',
-  ],
+const LOGIN_ERRORS = new Map<string, LoginErrorKey>([
+  ['oauth_state', 'state'],
+  ['login_state', 'state'],
   // The provider handed back a profile the callback cannot sign in with. It
   // is reported here rather than as a backend 401 for the same reason as the
   // state refusals: the person has something to do about it, and can only do
   // it from a page they can read.
-  [
-    'unverified_email',
-    'That account has no verified email address. Verify your address with the provider, then sign in again.',
-  ],
-  [
-    'no_email',
-    'That account did not share an email address, which Wafflebase signs you in by. Try the other provider.',
-  ],
-  [
-    'email_conflict',
-    'An account already exists for that email address under the other sign-in provider. Sign in with that provider once, and this one will work too.',
-  ],
+  ['unverified_email', 'unverifiedEmail'],
+  ['no_email', 'noEmail'],
+  ['email_conflict', 'emailConflict'],
   // The account is a workspace bot's: it works only through the API keys a
   // host is paired with, never through a sign-in.
-  [
-    'bot_account',
-    'That account belongs to a workspace bot, which cannot sign in. Sign in with your own account.',
-  ],
+  ['bot_account', 'botAccount'],
   // The desktop app's handoff could not redeem its one-time code: it expired,
   // was already used, or came from another sign-in.
-  [
-    'desktop_session',
-    'The desktop app could not finish signing you in. Sign in again.',
-  ],
+  ['desktop_session', 'desktopSession'],
   // The person cancelled at the provider (Sign in with Apple's Cancel).
-  ['oauth_denied', 'Sign-in was cancelled. Sign in again when you are ready.'],
+  ['oauth_denied', 'oauthDenied'],
   // Apple's answer could not be verified or redeemed; nothing was signed in.
-  ['apple_failed', 'Apple could not confirm that sign-in. Sign in again.'],
+  ['apple_failed', 'appleFailed'],
   // The reviewer email + password form. One message for every cause — a
   // wrong password, an unknown address, an address that is a real account —
   // so the page tells nobody which addresses exist.
-  [
-    'review_login_failed',
-    'That review account email or password is incorrect.',
-  ],
+  ['review_login_failed', 'reviewLoginFailed'],
 ]);
 
-/** "GitHub", "Apple or GitHub", "Google, Apple or GitHub". */
-function providerList(names: string[]): string {
-  if (names.length <= 1) return names.join('');
-  return `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
-}
-
-/** Shown for a code this build does not recognise, so none is silent. */
-const GENERIC_LOGIN_ERROR =
-  'That sign-in could not be completed. Sign in again.';
+type LoginErrorKey = Exclude<
+  keyof ReturnType<typeof shellMessages>['login']['errors'],
+  'generic'
+>;
 
 /**
  * Renders the LoginForm component.
@@ -137,9 +109,9 @@ export function LoginForm({
 }) {
   // `error` is raw query-string input, so the lookup must not walk the
   // prototype chain — see `LOGIN_ERRORS`.
-  const message = error
-    ? (LOGIN_ERRORS.get(error) ?? GENERIC_LOGIN_ERROR)
-    : null;
+  const t = shellMessages().login;
+  const errorKey = error ? LOGIN_ERRORS.get(error) : undefined;
+  const message = error ? t.errors[errorKey ?? 'generic'] : null;
 
   // Every button carries the same `?returnTo=`: it is the backend that stores
   // and re-validates it, so no provider needs its own handling.
@@ -157,7 +129,7 @@ export function LoginForm({
   // A lone GitHub button (the self-hosted default) is the page's one
   // action, so it keeps the primary fill.
   const onlyGitHub = !showGoogle && !appleEnabled;
-  const providers = providerList([
+  const providers = t.providerList([
     ...(showGoogle ? ['Google'] : []),
     ...(appleEnabled ? ['Apple'] : []),
     'GitHub',
@@ -177,12 +149,12 @@ export function LoginForm({
           className="font-display font-semibold text-[28px] tracking-[-0.02em] text-[color:var(--wb-ink)] m-0"
           style={{ fontFeatureSettings: "'ss01' on, 'ss02' on" }}
         >
-          {invited ? "You've been invited" : 'Sign in to Wafflebase'}
+          {invited ? t.invited : t.title}
         </h1>
         <p className="text-balance text-[14.5px] leading-[1.55] text-[color:var(--wb-sub)] m-0">
           {invited
-            ? `Sign in with your ${providers} account to join the workspace.`
-            : `Use your ${providers} account. Signing in for the first time creates your workspace.`}
+            ? t.invitedBody(providers)
+            : t.body(providers)}
         </p>
       </div>
       {message && (
@@ -226,7 +198,7 @@ export function LoginForm({
                   fill="#EA4335"
                 />
               </svg>
-              Continue with Google
+              {t.continueWithGoogle}
             </Link>
           </WbButton>
         )}
@@ -247,7 +219,7 @@ export function LoginForm({
                   fill="currentColor"
                 />
               </svg>
-              Continue with Apple
+              {t.continueWithApple}
             </Link>
           </WbButton>
         )}
@@ -269,7 +241,7 @@ export function LoginForm({
                 fill="currentColor"
               />
             </svg>
-            Continue with GitHub
+            {t.continueWithGitHub}
           </Link>
         </WbButton>
       </div>
@@ -286,7 +258,7 @@ export function LoginForm({
             onClick={() => setReviewShown(true)}
             className="self-center -my-3 px-2 py-2 text-[13px] text-[color:var(--wb-sub)] underline-offset-4 hover:underline hover:text-[color:var(--wb-ink)] rounded-md cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--wb-syrup)]/40 transition-colors"
           >
-            Sign in with a review account
+            {t.reviewToggle}
           </button>
         ))}
     </div>
@@ -307,20 +279,21 @@ export function LoginForm({
 function ReviewLoginForm({ returnTo }: { returnTo?: string | null }) {
   const id = useId();
   const labelClass = 'text-[13px] font-medium text-[color:var(--wb-ink)]';
+  const t = shellMessages().login;
   return (
     <form
       method="post"
       action={`${import.meta.env.VITE_BACKEND_API_URL}/auth/review/login`}
-      aria-label="Sign in with a review account"
+      aria-label={t.reviewToggle}
       className="flex flex-col gap-3 border-t border-[color:var(--wb-rule)] pt-6"
     >
       {returnTo && <input type="hidden" name="returnTo" value={returnTo} />}
       <p className="text-[12.5px] leading-[1.5] text-[color:var(--wb-sub)] m-0">
-        For app-directory reviewers. Accounts expire automatically.
+        {t.reviewHint}
       </p>
       <div className="flex flex-col gap-1.5">
         <label htmlFor={`${id}-email`} className={labelClass}>
-          Review account email
+          {t.reviewEmail}
         </label>
         <Input
           id={`${id}-email`}
@@ -334,7 +307,7 @@ function ReviewLoginForm({ returnTo }: { returnTo?: string | null }) {
       </div>
       <div className="flex flex-col gap-1.5">
         <label htmlFor={`${id}-password`} className={labelClass}>
-          Password
+          {t.password}
         </label>
         <Input
           id={`${id}-password`}
@@ -345,7 +318,7 @@ function ReviewLoginForm({ returnTo }: { returnTo?: string | null }) {
         />
       </div>
       <WbButton type="submit" variant="ghost" size="lg" className="w-full mt-1">
-        Sign in
+        {t.signIn}
       </WbButton>
     </form>
   );

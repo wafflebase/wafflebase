@@ -29,6 +29,7 @@ import {
   FONT_SIZE_MAX,
   clampFontSize,
 } from "./font-catalog";
+import { textFormattingMessages } from "./messages";
 
 interface FontSizePickerProps {
   /** Current size, or undefined for mixed/unset. */
@@ -122,6 +123,7 @@ export function FontSizePicker({
     }
   };
 
+  const t = textFormattingMessages();
   return (
     <DropdownMenu>
       {/*
@@ -150,7 +152,7 @@ export function FontSizePicker({
       >
         <button
           type="button"
-          aria-label="Decrease font size"
+          aria-label={t.decreaseFontSize}
           disabled={disabled}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => step(-1)}
@@ -160,7 +162,7 @@ export function FontSizePicker({
         </button>
         <DropdownMenuTrigger asChild>
           <input
-            aria-label="Font size"
+            aria-label={t.fontSize}
             type="number"
             min={FONT_SIZE_MIN}
             max={FONT_SIZE_MAX}
@@ -190,7 +192,7 @@ export function FontSizePicker({
         </DropdownMenuTrigger>
         <button
           type="button"
-          aria-label="Increase font size"
+          aria-label={t.increaseFontSize}
           disabled={disabled}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => step(1)}

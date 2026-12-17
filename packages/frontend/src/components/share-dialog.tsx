@@ -16,6 +16,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Label } from "@/components/ui/label";
+import { shareMessages } from "@/components/share.messages";
 import {
   Select,
   SelectContent,
@@ -49,26 +50,21 @@ const DEFAULT_PERMISSIONS: ShareLinkPermissions = {
  */
 const LINK_ACTION_CLASS = "size-7";
 
-const EXPIRATION_OPTIONS = [
-  { value: "none", label: "No limit" },
-  { value: "1h", label: "1 hour" },
-  { value: "8h", label: "8 hours" },
-  { value: "24h", label: "24 hours" },
-  { value: "7d", label: "7 days" },
-];
+const EXPIRATION_OPTIONS = ["none", "1h", "8h", "24h", "7d"] as const;
 
 function formatExpiration(expiresAt: string | null): string {
-  if (!expiresAt) return "No expiration";
+  const t = shareMessages();
+  if (!expiresAt) return t.noExpiration;
   const expires = new Date(expiresAt);
   const now = new Date();
-  if (expires < now) return "Expired";
+  if (expires < now) return t.expired;
   const diffMs = expires.getTime() - now.getTime();
   const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
   const diffDays = Math.floor(diffHours / 24);
-  if (diffDays > 0) return `Expires in ${diffDays}d`;
-  if (diffHours > 0) return `Expires in ${diffHours}h`;
+  if (diffDays > 0) return t.expiresInDays(diffDays);
+  if (diffHours > 0) return t.expiresInHours(diffHours);
   const diffMinutes = Math.floor(diffMs / (1000 * 60));
-  return `Expires in ${diffMinutes}m`;
+  return t.expiresInMinutes(diffMinutes);
 }
 
 /** Whether a share link still opens the document. */
@@ -138,7 +134,7 @@ export function ShareDialog({ documentId }: { documentId: string }) {
         toast.error(
           userFacingError(
             error,
-            "Couldn't load share links. Close and reopen Share to try again.",
+            shareMessages().loadFailed,
           ),
         );
       })
@@ -166,7 +162,7 @@ export function ShareDialog({ documentId }: { documentId: string }) {
       await navigator.clipboard.writeText(url);
       toast.success(ok);
     } catch {
-      toast.error("Couldn't copy the link. Use the copy button to try again.");
+      toast.error(shareMessages().copyFailed);
     }
   };
 
@@ -188,7 +184,7 @@ export function ShareDialog({ documentId }: { documentId: string }) {
         toast.error(
           userFacingError(
             error,
-            "Couldn't create the share link. Check your connection and try again.",
+            shareMessages().createFailed,
           ),
         );
       }
@@ -196,29 +192,30 @@ export function ShareDialog({ documentId }: { documentId: string }) {
     } finally {
       setLoading(false);
     }
-    await copyToClipboard(url, "Link created and copied to clipboard");
+    await copyToClipboard(url, shareMessages().linkCreated);
   };
 
   const handleCopy = async (token: string) => {
-    await copyToClipboard(shareLinkUrl(token), "Link copied to clipboard");
+    await copyToClipboard(shareLinkUrl(token), shareMessages().linkCopied);
   };
 
   const handleDelete = async (id: string) => {
     try {
       await deleteShareLink(id);
       setLinks((prev) => prev.filter((l) => l.id !== id));
-      toast.success("Share link revoked");
+      toast.success(shareMessages().linkRevoked);
     } catch (error) {
       if (isAuthExpiredError(error)) return;
       toast.error(
         userFacingError(
           error,
-          "Couldn't revoke the share link. Check your connection and try again.",
+          shareMessages().revokeFailed,
         ),
       );
     }
   };
 
+  const t = shareMessages();
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       {/* Labelled from md up in every editor (one trigger, so every
@@ -227,7 +224,7 @@ export function ShareDialog({ documentId }: { documentId: string }) {
           screen-reader-only and the 32px icon button stays, which keeps
           the mobile headers' fit.
           `aria-label` stays too: the template seed script clicks
-          `[aria-label="Share"]`.
+          `[aria-label={t.share}]`.
           It wears the header's one bordered treatment (a 1px rule,
           transparent, the zinc wash on hover) like More, Export and
           Slideshow beside it, not the outline button's fill and lift. */}
@@ -238,57 +235,56 @@ export function ShareDialog({ documentId }: { documentId: string }) {
               variant="outline"
               size="sm"
               className="h-8 min-w-8 cursor-pointer bg-transparent shadow-none hover:bg-muted dark:border-border dark:bg-transparent dark:hover:bg-muted pointer-coarse:min-w-11 has-[>svg]:px-2 md:has-[>svg]:px-2.5"
-              aria-label="Share"
+              aria-label={t.share}
             >
               <IconShare className="h-4 w-4" aria-hidden="true" />
-              <span className="sr-only md:not-sr-only">Share</span>
+              <span className="sr-only md:not-sr-only">{t.share}</span>
             </Button>
           </DialogTrigger>
         </TooltipTrigger>
-        <TooltipContent>Share</TooltipContent>
+        <TooltipContent>{t.share}</TooltipContent>
       </Tooltip>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Share document</DialogTitle>
+          <DialogTitle>{t.title}</DialogTitle>
           <DialogDescription>
-            Anyone with the link can open this document without signing in.
+            {t.description}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-2">
           <div className="grid grid-cols-2 gap-2">
             <div className="grid gap-2">
-              <Label htmlFor="share-role">Permission</Label>
+              <Label htmlFor="share-role">{t.permission}</Label>
               <Select value={role} onValueChange={setRole}>
                 <SelectTrigger id="share-role" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="viewer">Viewer</SelectItem>
+                  <SelectItem value="viewer">{t.roles.viewer}</SelectItem>
                   <SelectItem
                     value="editor"
                     disabled={!loaded || !permissions.canCreateEditorLink}
                   >
-                    Editor
+                    {t.roles.editor}
                   </SelectItem>
                 </SelectContent>
               </Select>
               {loaded && !permissions.canCreateEditorLink && (
                 <p className="text-muted-foreground text-xs">
-                  Only the document owner or a workspace owner can create editor
-                  links.
+                  {t.editorOwnerOnly}
                 </p>
               )}
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="share-expiration">Expiration</Label>
+              <Label htmlFor="share-expiration">{t.expiration}</Label>
               <Select value={expiration} onValueChange={setExpiration}>
                 <SelectTrigger id="share-expiration" className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {EXPIRATION_OPTIONS.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
+                  {EXPIRATION_OPTIONS.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {t.expirationOptions[value]}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -300,14 +296,14 @@ export function ShareDialog({ documentId }: { documentId: string }) {
               that section's action. */}
           <div className="flex justify-end">
             <Button onClick={handleCreate} disabled={loading || !loaded}>
-              {loading ? "Creating..." : "Create link"}
+              {loading ? t.creating : t.createLink}
             </Button>
           </div>
           {links.length > 0 && (
             <>
               <Separator />
               <div className="grid gap-2">
-                <Label>Active links</Label>
+                <Label>{t.activeLinks}</Label>
                 <div className="space-y-2 max-h-48 overflow-y-auto">
                   {links.map((link) => (
                     <div
@@ -316,7 +312,7 @@ export function ShareDialog({ documentId }: { documentId: string }) {
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="capitalize font-medium">
-                          {link.role}
+                          {t.roles[link.role] ?? link.role}
                         </span>
                         <span className="text-muted-foreground text-xs">
                           {formatExpiration(link.expiresAt)}
@@ -327,7 +323,7 @@ export function ShareDialog({ documentId }: { documentId: string }) {
                           variant="ghost"
                           size="icon"
                           className={LINK_ACTION_CLASS}
-                          aria-label="Copy link"
+                          aria-label={t.copyLink}
                           onClick={() => handleCopy(link.token)}
                         >
                           <IconCopy className="h-3.5 w-3.5" />
@@ -342,7 +338,7 @@ export function ShareDialog({ documentId }: { documentId: string }) {
                             variant="ghost"
                             size="icon"
                             className={`${LINK_ACTION_CLASS} text-destructive`}
-                            aria-label="Revoke link"
+                            aria-label={t.revokeLink}
                             onClick={() => handleDelete(link.id)}
                           >
                             <IconTrash className="h-3.5 w-3.5" />

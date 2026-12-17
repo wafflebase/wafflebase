@@ -12,14 +12,10 @@ import { cn } from "@/lib/utils";
 
 import { PAGE_CHIP_CLASS, SIDEBAR_CHIP_CLASS } from "./chip-class";
 import { useOnboardingMutation } from "./use-onboarding";
+import { onboardingMessages } from "./messages";
 
 /** Team first: team framing is what the prompt leads with. */
-const USE_CASES: Array<{ value: OnboardingUseCase; label: string }> = [
-  { value: "team", label: "Team project" },
-  { value: "class", label: "Class" },
-  { value: "personal", label: "Personal notes" },
-  { value: "other", label: "Other" },
-];
+const USE_CASES: OnboardingUseCase[] = ["team", "class", "personal", "other"];
 
 /**
  * The one first-run question (docs/design/onboarding.md §4). Presentational:
@@ -38,13 +34,14 @@ export function UseCasePrompt({
 }) {
   const headingId = useId();
   const sidebar = surface === "sidebar";
+  const t = onboardingMessages();
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
       <h2 id={headingId} className="text-sm font-medium">
-        What will you use Wafflebase for?
+        {t.useCaseQuestion}
       </h2>
       <div className="flex flex-wrap gap-1.5">
-        {USE_CASES.map(({ value, label }) => (
+        {USE_CASES.map((value) => (
           <Button
             key={value}
             type="button"
@@ -54,7 +51,7 @@ export function UseCasePrompt({
             disabled={pending}
             onClick={() => onAnswer(value)}
           >
-            {label}
+            {t.useCases[value]}
           </Button>
         ))}
       </div>
@@ -71,7 +68,7 @@ export function UseCasePrompt({
         disabled={pending}
         onClick={onSkip}
       >
-        Skip
+        {t.skip}
       </Button>
     </section>
   );
@@ -137,7 +134,7 @@ function AnsweredNote({ ref }: { ref: Ref<HTMLParagraphElement> }) {
       role="status"
       className="text-sm text-muted-foreground outline-none md:hidden"
     >
-      Thanks. You'll find a "Get started" list in the menu.
+      {onboardingMessages().answered}
     </p>
   );
 }

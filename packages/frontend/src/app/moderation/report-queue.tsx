@@ -6,7 +6,6 @@ import { isAuthExpiredError } from "@/api/auth";
 import { HttpError, userFacingError } from "@/api/http-error";
 import {
   listContentReports,
-  REPORT_REASON_LABELS,
   resolveContentReport,
   type ContentReportView,
 } from "@/api/moderation";
@@ -14,16 +13,12 @@ import { Loader } from "@/components/loader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatRelativeTime } from "@/lib/utils";
+import { moderationMessages } from "@/components/moderation/messages";
+import { reportQueueMessages } from "./messages";
 
 const QUEUE_KEY = ["moderation", "reports", "open"] as const;
 
 type Decision = "remove" | "actioned" | "reviewed";
-
-const DONE: Record<Decision, string> = {
-  remove: "Message removed",
-  actioned: "Report marked actioned",
-  reviewed: "Report dismissed",
-};
 
 /**
  * `/admin/reports` — the moderators' queue of reported chat messages and
@@ -59,7 +54,7 @@ export function ReportQueue() {
         ...(decision === "remove" ? { removeContent: true } : {}),
       }),
     onSuccess: (_result, { decision }) => {
-      toast.success(DONE[decision]);
+      toast.success(reportQueueMessages().done[decision]);
       void queryClient.invalidateQueries({ queryKey: QUEUE_KEY });
     },
     onError: (error: unknown) => {
@@ -67,7 +62,7 @@ export function ReportQueue() {
       toast.error(
         userFacingError(
           error,
-          "Couldn't record this decision. Check your connection and try again.",
+          reportQueueMessages().decisionFailed,
         ),
       );
     },
@@ -75,23 +70,24 @@ export function ReportQueue() {
 
   if (queue.isLoading) return <Loader />;
 
+  const t = reportQueueMessages();
+
   if (queue.isError) {
     const forbidden =
       queue.error instanceof HttpError && queue.error.status === 403;
     return (
       <div className="mx-auto flex max-w-md flex-col items-center gap-3 px-6 py-24 text-center">
         <h1 className="text-xl font-semibold">
-          {forbidden ? "Not a moderator" : "Couldn't load the reports"}
+          {forbidden ? t.notModerator : t.loadFailed}
         </h1>
         {forbidden && (
           <p className="text-sm text-muted-foreground">
-            Reviewing reported content is limited to the accounts named in
-            this deployment's moderator allowlist.
+            {t.allowlistOnly}
           </p>
         )}
         {!forbidden && (
           <Button size="sm" variant="secondary" onClick={() => queue.refetch()}>
-            Try again
+            {t.tryAgain}
           </Button>
         )}
       </div>
@@ -102,14 +98,14 @@ export function ReportQueue() {
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
-      <h1 className="text-2xl font-semibold">Reported content</h1>
+      <h1 className="text-2xl font-semibold">{t.title}</h1>
       <p className="mt-1 text-sm text-muted-foreground">
-        Open reports, oldest first. Act on each within 24 hours.
+        {t.subtitle}
       </p>
 
       {items.length === 0 ? (
         <p className="mt-10 text-sm text-muted-foreground">
-          No open reports.
+          {t.empty}
         </p>
       ) : (
         <ul className="mt-8 flex flex-col gap-4">
@@ -119,9 +115,11 @@ export function ReportQueue() {
               <li key={r.id} className="flex flex-col gap-3 rounded-lg border p-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                   <p className="font-medium">
-                    {REPORT_REASON_LABELS[r.reason] ?? r.reason}
+                    {moderationMessages().reasons[r.reason] ?? r.reason}
                     <span className="font-normal text-muted-foreground">
-                      {` · ${message ? "Chat message" : "Comment"} in ${r.workspace.name}`}
+                      {message
+                        ? t.chatMessageIn(r.workspace.name)
+                        : t.commentIn(r.workspace.name)}
                     </span>
                   </p>
                   <time
@@ -137,15 +135,15 @@ export function ReportQueue() {
                     {r.snapshot}
                   </blockquote>
                   <figcaption className="text-xs text-muted-foreground">
-                    {`By ${r.targetAuthor?.username ?? "a deleted user"}`}
+                    {t.by(r.targetAuthor?.username ?? t.deletedUser)}
                     {message
-                      ? ` · channel ${r.channelId ?? "?"}`
-                      : ` · document ${r.documentId ?? "?"} · text as the reporter sent it`}
+                      ? t.inChannel(r.channelId ?? "?")
+                      : t.inDocument(r.documentId ?? "?")}
                   </figcaption>
                 </figure>
 
                 <p className="text-sm text-muted-foreground">
-                  {`Reported by ${r.reporter?.username ?? "a deleted user"}`}
+                  {t.reportedBy(r.reporter?.username ?? t.deletedUser)}
                   {r.note ? `: “${r.note}”` : ""}
                 </p>
 
@@ -154,8 +152,8 @@ export function ReportQueue() {
                   onChange={(e) =>
                     setNotes((prev) => ({ ...prev, [r.id]: e.target.value }))
                   }
-                  placeholder="Resolution note (kept with the report)"
-                  aria-label="Resolution note"
+                  placeholder={t.resolutionPlaceholder}
+                  aria-label={t.resolutionLabel}
                 />
 
                 <div className="flex flex-wrap gap-2">
@@ -168,7 +166,7 @@ export function ReportQueue() {
                         resolve.mutate({ report: r, decision: "remove" })
                       }
                     >
-                      Remove message
+                      {t.removeMessage}
                     </Button>
                   )}
                   <Button
@@ -179,7 +177,7 @@ export function ReportQueue() {
                       resolve.mutate({ report: r, decision: "actioned" })
                     }
                   >
-                    Mark actioned
+                    {t.markActioned}
                   </Button>
                   <Button
                     size="sm"
@@ -189,7 +187,7 @@ export function ReportQueue() {
                       resolve.mutate({ report: r, decision: "reviewed" })
                     }
                   >
-                    Dismiss
+                    {t.dismiss}
                   </Button>
                 </div>
               </li>

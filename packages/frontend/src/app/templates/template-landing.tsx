@@ -28,6 +28,7 @@ import { MarketingPage } from "@/app/home/marketing-page";
 import { WbButton } from "@/app/home/primitives/wb-button";
 import { SharedDocumentByToken } from "@/app/shared/shared-document";
 import type { DocumentType } from "@/types/documents";
+import { templatesMessages } from "./messages";
 
 /**
  * Come back to this template after signing in. The path is a *request*: the
@@ -42,13 +43,6 @@ function signInPath(id: string | undefined) {
 }
 
 /** Reader-facing names for the closed reason list. */
-const REPORT_LABELS: Record<ReportReason, string> = {
-  copyright: "Copyright violation",
-  inappropriate: "Inappropriate content",
-  broken: "Broken or unusable",
-  spam: "Spam",
-  other: "Something else",
-};
 
 /**
  * `/t/:id` — the template landing page (docs/design/template-gallery.md).
@@ -102,13 +96,13 @@ export function TemplateLanding() {
       return;
     }
     if (!workspaceId) {
-      toast.error("Choose a workspace first");
+      toast.error(templatesMessages().landing.chooseWorkspace);
       return;
     }
     setCreating(true);
     try {
       const doc = await createFromTemplate(id, workspaceId);
-      toast.success("Document created from template");
+      toast.success(templatesMessages().landing.created);
       navigate(getDocumentPath({ id: doc.id, type: doc.type as DocumentType }));
     } catch (error) {
       // `fetchWithAuth` redirects to login and throws when the session has
@@ -117,7 +111,7 @@ export function TemplateLanding() {
       toast.error(
         error instanceof Error
           ? error.message
-          : "Couldn't create a document from this template",
+          : templatesMessages().landing.createFailed,
       );
     } finally {
       setCreating(false);
@@ -127,6 +121,7 @@ export function TemplateLanding() {
   // The chrome comes first even while loading and on the failure path: this is
   // the page a stranger is handed, and a bare centered sentence with no way
   // back to anything is the worst possible landing.
+  const m = templatesMessages().landing;
   if (listing.isLoading) {
     return (
       <MarketingPage signInTo={signInPath(id)}>
@@ -140,13 +135,13 @@ export function TemplateLanding() {
       <MarketingPage signInTo={signInPath(id)}>
         <div className="mx-auto flex max-w-md flex-col items-center gap-3 px-6 py-24 text-center">
           <h1 className="m-0 font-display text-[28px] font-semibold tracking-[-0.01em] text-[color:var(--wb-ink)]">
-            Template not found
+            {m.notFound}
           </h1>
           <p className="m-0 text-[15px] text-[color:var(--wb-sub)]">
-            This template link is invalid, or it has been unpublished.
+            {m.notFoundBody}
           </p>
           <WbButton asChild variant="ghost" className="mt-2">
-            <Link to="/templates">Browse the gallery</Link>
+            <Link to="/templates">{m.browseGallery}</Link>
           </WbButton>
         </div>
       </MarketingPage>
@@ -168,7 +163,7 @@ export function TemplateLanding() {
             size="sm"
             onClick={() => setPreviewing(false)}
           >
-            Close preview
+            {m.closePreview}
           </Button>
         </div>
         <SharedDocumentByToken token={t.previewToken} />
@@ -222,10 +217,10 @@ export function TemplateLanding() {
               {t.title}
             </h1>
             <p className="mt-3 mb-0 text-[13px] text-[color:var(--wb-sub)]">
-              {t.author ? `Shared by ${t.author.username} · ` : ""}
+              {t.author ? m.sharedBy(t.author.username) : ""}
               {label}
               {t.useCount > 0 &&
-                ` · used ${t.useCount} ${t.useCount === 1 ? "time" : "times"}`}
+                templatesMessages().gallery.usedCount(t.useCount)}
             </p>
 
             {t.description && (
@@ -241,14 +236,14 @@ export function TemplateLanding() {
                     htmlFor="template-workspace"
                     className="text-[color:var(--wb-ink)]"
                   >
-                    Workspace
+                    {m.workspace}
                   </Label>
                   <Select value={workspaceId} onValueChange={setWorkspaceId}>
                     <SelectTrigger
                       id="template-workspace"
                       className={`w-56 ${field}`}
                     >
-                      <SelectValue placeholder="Choose a workspace" />
+                      <SelectValue placeholder={m.workspacePlaceholder} />
                     </SelectTrigger>
                     <SelectContent>
                       {(workspaces.data ?? []).map((ws) => (
@@ -261,11 +256,7 @@ export function TemplateLanding() {
                 </div>
               )}
               <WbButton size="lg" onClick={handleUse} disabled={creating}>
-                {creating
-                  ? "Creating..."
-                  : signedIn
-                    ? "Use this template"
-                    : "Sign in to use this template"}
+                {creating ? m.creating : signedIn ? m.use : m.signInToUse}
               </WbButton>
               {t.previewToken && (
                 <WbButton
@@ -273,15 +264,15 @@ export function TemplateLanding() {
                   size="lg"
                   onClick={() => setPreviewing(true)}
                 >
-                  Preview
+                  {m.preview}
                 </WbButton>
               )}
             </div>
 
             <p className="mt-4 mb-0 text-[13px] text-[color:var(--wb-sub)]">
               {signedIn
-                ? "You get your own copy to edit. The original is never changed."
-                : "Sign in and we'll bring you back here. The original is never changed."}
+                ? m.copyNote
+                : m.signInNote}
             </p>
 
             {/* Reporting needs an account, so the affordance only appears for
@@ -293,14 +284,14 @@ export function TemplateLanding() {
                 <Select value={reportReason} onValueChange={setReportReason}>
                   <SelectTrigger
                     className={`w-52 ${field}`}
-                    aria-label="Reason for reporting"
+                    aria-label={m.reportReason}
                   >
-                    <SelectValue placeholder="Report this template" />
+                    <SelectValue placeholder={m.reportPlaceholder} />
                   </SelectTrigger>
                   <SelectContent>
                     {REPORT_REASONS.map((reason) => (
                       <SelectItem key={reason} value={reason}>
-                        {REPORT_LABELS[reason]}
+                        {m.reportReasons[reason]}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -316,20 +307,20 @@ export function TemplateLanding() {
                       try {
                         await reportTemplate(id, reportReason as ReportReason);
                         setReportReason("");
-                        toast.success("Reported. A reviewer will take a look.");
+                        toast.success(m.reported);
                       } catch (error) {
                         if (isAuthExpiredError(error)) return;
                         toast.error(
                           error instanceof Error
                             ? error.message
-                            : "Couldn't report this template",
+                            : m.reportFailed,
                         );
                       } finally {
                         setReporting(false);
                       }
                     }}
                   >
-                    {reporting ? "Reporting..." : "Send report"}
+                    {reporting ? m.reporting : m.sendReport}
                   </Button>
                 )}
               </div>

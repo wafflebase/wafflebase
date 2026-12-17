@@ -3,6 +3,7 @@ import { MarketingPage } from "@/app/home/marketing-page";
 import { SectionHead } from "@/app/home/primitives/section-head";
 import { RulerBackdrop } from "@/app/home/primitives/ruler-backdrop";
 import { TemplateGallery } from "@/app/templates/template-gallery";
+import { templatesMessages } from "./messages";
 
 /**
  * `/templates` — the public template gallery
@@ -26,6 +27,7 @@ import { TemplateGallery } from "@/app/templates/template-gallery";
 export function PublicTemplates() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  const t = templatesMessages().public;
 
   return (
     // The nav's signed-out CTA carries `returnTo` so a visitor who signs in
@@ -39,17 +41,17 @@ export function PublicTemplates() {
         <RulerBackdrop />
         <div className="relative z-10 mx-auto max-w-[1200px]">
           <SectionHead
-            title="Start from something someone already built."
-            sub="Documents people have published for anyone to start from. Using one gives you your own copy; the original never changes."
+            title={t.title}
+            sub={t.sub}
           />
 
           <TemplateGallery
             scope="public"
             skin="marketing"
-            selectLabel="View"
+            selectLabel={t.view}
             initialType={params.get("type")}
             onSelect={(card) => navigate(`/t/${card.id}`)}
-            emptyHint="No templates have been published to the public gallery yet."
+            emptyHint={t.empty}
           />
         </div>
       </section>

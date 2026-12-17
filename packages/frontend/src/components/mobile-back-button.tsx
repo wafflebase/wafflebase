@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { HEADER_CONTROL_SIZE } from "@/components/header-placement";
 import { GuardRegistryContext } from "@/components/navigation-guard/use-navigation-guard";
 import { routerIndex } from "@/lib/desktop-history";
+import { shellMessages } from "@/components/shell.messages";
 
 /**
  * A phone's way out of a document, in place of the sidebar trigger
@@ -42,7 +43,7 @@ export function MobileBackButton({
       variant="ghost"
       size="icon"
       className={`-ml-2 shrink-0 ${HEADER_CONTROL_SIZE}`}
-      aria-label="Back"
+      aria-label={shellMessages().common.back}
       disabled={!retraces() && !fallback}
       onClick={() => {
         if (retraces()) traverse(-1);

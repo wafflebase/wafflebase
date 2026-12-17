@@ -1,5 +1,6 @@
 import type { OnboardingChecklist } from "@/api/onboarding-state";
 import { workspaceDocumentsPath } from "@/app/workspaces/workspace-paths";
+import { onboardingMessages } from "./messages";
 
 export type ChecklistItem = {
   key: keyof OnboardingChecklist;
@@ -16,29 +17,30 @@ export function checklistItems(
   workspaceSlug: string,
   isOwner: boolean,
 ): ChecklistItem[] {
+  const t = onboardingMessages().items;
   return [
     {
       key: "createdDocument",
-      label: "Create a document",
+      label: t.createdDocument,
       href: workspaceDocumentsPath(workspaceSlug),
     },
     ...(isOwner
       ? [
           {
             key: "invitedTeammate" as const,
-            label: "Invite a teammate",
+            label: t.invitedTeammate,
             href: `/w/${workspaceSlug}/settings#members`,
           },
         ]
       : []),
     {
       key: "sentMessage",
-      label: "Send a message",
+      label: t.sentMessage,
       href: `/w/${workspaceSlug}/chat`,
     },
     {
       key: "usedTemplate",
-      label: "Try a template",
+      label: t.usedTemplate,
       href: `/w/${workspaceSlug}/templates`,
     },
   ];

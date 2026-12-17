@@ -11,6 +11,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { IconQrcode, IconDownload, IconCopy } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
+import { shareMessages } from "@/components/share.messages";
 import {
   Popover,
   PopoverContent,
@@ -37,7 +38,7 @@ import {
  */
 export function QrCode({
   value,
-  label = "QR code",
+  label,
   className,
 }: {
   value: string;
@@ -51,7 +52,7 @@ export function QrCode({
       viewBox={`0 0 ${matrix.size} ${matrix.size}`}
       shapeRendering="crispEdges"
       role="img"
-      aria-label={label}
+      aria-label={label ?? shareMessages().qr.label}
       className={className}
     >
       <rect width={matrix.size} height={matrix.size} fill="#fff" />
@@ -67,7 +68,7 @@ export function QrCode({
 export function QrCodePopover({
   url,
   fileName = "qr-code",
-  triggerLabel = "Show QR code",
+  triggerLabel,
   triggerClassName,
 }: {
   url: string;
@@ -77,15 +78,17 @@ export function QrCodePopover({
   triggerClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const t = shareMessages().qr;
+  const trigger = triggerLabel ?? t.show;
 
   const handleDownloadPng = async () => {
     const blob = await qrCodePngBlob(url).catch(() => null);
     if (!blob) {
-      toast.error("Couldn't render the QR image. Download the SVG instead.");
+      toast.error(t.renderFailed);
       return;
     }
     saveBlob(blob, `${fileName}.png`);
-    toast.success("QR code downloaded");
+    toast.success(t.downloaded);
   };
 
   const handleDownloadSvg = () => {
@@ -93,7 +96,7 @@ export function QrCodePopover({
       new Blob([qrCodeSvgDocument(url)], { type: "image/svg+xml" }),
       `${fileName}.svg`,
     );
-    toast.success("QR code downloaded");
+    toast.success(t.downloaded);
   };
 
   const handleCopyImage = async () => {
@@ -112,11 +115,11 @@ export function QrCodePopover({
       await navigator.clipboard.write([
         new ClipboardItem({ "image/png": png }),
       ]);
-      toast.success("QR code copied to clipboard");
+      toast.success(t.copied);
     } catch {
       // Image clipboard writes are unsupported in some browsers and denied in
       // others; the downloads stay as the way out.
-      toast.error("Couldn't copy the QR image. Download it instead.");
+      toast.error(t.copyFailed);
     }
   };
 
@@ -129,13 +132,13 @@ export function QrCodePopover({
               variant="ghost"
               size="icon"
               className={triggerClassName}
-              aria-label={triggerLabel}
+              aria-label={trigger}
             >
               <IconQrcode className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
           </PopoverTrigger>
         </TooltipTrigger>
-        <TooltipContent>{triggerLabel}</TooltipContent>
+        <TooltipContent>{trigger}</TooltipContent>
       </Tooltip>
       <PopoverContent align="end" className="w-64">
         <div className="grid gap-3">
@@ -147,7 +150,7 @@ export function QrCodePopover({
           <div className="rounded-md bg-white p-2">
             <QrCode
               value={url}
-              label="QR code for this link"
+              label={t.forLink}
               className="w-full"
             />
           </div>
@@ -162,7 +165,7 @@ export function QrCodePopover({
               onClick={handleDownloadPng}
             >
               <IconDownload className="h-3.5 w-3.5" aria-hidden="true" />
-              Download PNG
+              {t.downloadPng}
             </Button>
             <Button
               variant="outline"
@@ -171,7 +174,7 @@ export function QrCodePopover({
               onClick={handleDownloadSvg}
             >
               <IconDownload className="h-3.5 w-3.5" aria-hidden="true" />
-              Download SVG
+              {t.downloadSvg}
             </Button>
             <Button
               variant="outline"
@@ -180,7 +183,7 @@ export function QrCodePopover({
               onClick={handleCopyImage}
             >
               <IconCopy className="h-3.5 w-3.5" aria-hidden="true" />
-              Copy image
+              {t.copyImage}
             </Button>
           </div>
         </div>

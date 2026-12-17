@@ -21,6 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { navigationGuardMessages } from "./messages";
 import {
   GuardRegistryContext,
   type GuardRegistry,
@@ -254,7 +255,7 @@ export function NavigationGuardProvider({
                   dismissing this dialog — Escape, the close button, a click
                   outside — also does. */}
               <Button variant="outline" onClick={stay}>
-                Stay
+                {navigationGuardMessages().stay}
               </Button>
               <Button variant="destructive" onClick={leave}>
                 {prompt?.confirmLabel}

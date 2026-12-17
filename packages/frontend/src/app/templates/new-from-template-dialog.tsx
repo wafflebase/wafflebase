@@ -15,6 +15,7 @@ import { isAuthExpiredError } from "@/api/auth";
 import { userFacingError } from "@/api/http-error";
 import { getDocumentPath } from "@/app/documents/document-list-utils";
 import type { DocumentType } from "@/types/documents";
+import { templatesMessages } from "./messages";
 
 /**
  * "New from template" — the picker behind the documents list's create menu
@@ -49,7 +50,7 @@ export function NewFromTemplateDialog({
       .then((doc) => {
         onOpenChange(false);
         onCreated?.();
-        toast.success("Document created from template");
+        toast.success(templatesMessages().newFrom.created);
         navigate(
           getDocumentPath({ id: doc.id, type: doc.type as DocumentType }),
         );
@@ -59,27 +60,27 @@ export function NewFromTemplateDialog({
         toast.error(
           userFacingError(
             error,
-            "Couldn't create a document from this template. Check your connection and try again.",
+            templatesMessages().newFrom.createFailed,
           ),
         );
       })
       .finally(() => setCreating(false));
   };
 
+  const t = templatesMessages().newFrom;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[85dvh] sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>New document from a template</DialogTitle>
+          <DialogTitle>{t.title}</DialogTitle>
           <DialogDescription>
-            Start a document from a template. You get your own copy, here in
-            this workspace.
+            {t.description}
           </DialogDescription>
         </DialogHeader>
         <Tabs defaultValue="workspace">
           <TabsList>
-            <TabsTrigger value="workspace">This workspace</TabsTrigger>
-            <TabsTrigger value="public">Public gallery</TabsTrigger>
+            <TabsTrigger value="workspace">{t.thisWorkspace}</TabsTrigger>
+            <TabsTrigger value="public">{t.publicGallery}</TabsTrigger>
           </TabsList>
           {/* Both panes create into the *same* destination — the workspace and
               folder being viewed — so the tab changes where the template comes
@@ -88,16 +89,16 @@ export function NewFromTemplateDialog({
             <TemplateGallery
               scope="workspace"
               workspaceId={workspaceId}
-              selectLabel={creating ? "Creating..." : "Use"}
-              emptyHint="Publish a document as a template from its Share dialog to see it here."
+              selectLabel={creating ? t.creating : t.use}
+              emptyHint={t.workspaceEmpty}
               onSelect={useTemplate}
             />
           </TabsContent>
           <TabsContent value="public" className="mt-4">
             <TemplateGallery
               scope="public"
-              selectLabel={creating ? "Creating..." : "Use"}
-              emptyHint="No templates have been published to the public gallery yet."
+              selectLabel={creating ? t.creating : t.use}
+              emptyHint={t.publicEmpty}
               onSelect={useTemplate}
             />
           </TabsContent>

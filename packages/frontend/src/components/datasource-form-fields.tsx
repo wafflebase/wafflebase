@@ -1,5 +1,6 @@
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { datasourceMessages } from "@/components/datasource.messages";
 import { Switch } from "@/components/ui/switch";
 
 interface DataSourceFormFieldsProps {
@@ -39,20 +40,21 @@ export function DataSourceFormFields({
   onPasswordChange,
   onSslEnabledChange,
 }: DataSourceFormFieldsProps) {
+  const t = datasourceMessages().sql;
   return (
     <div className="grid gap-4 py-2">
       <div className="grid gap-2">
-        <Label htmlFor={`${idPrefix}-name`}>Name</Label>
+        <Label htmlFor={`${idPrefix}-name`}>{t.name}</Label>
         <Input
           id={`${idPrefix}-name`}
-          placeholder="My Database"
+          placeholder={t.namePlaceholder}
           value={name}
           onChange={(e) => onNameChange(e.target.value)}
         />
       </div>
       <div className="grid grid-cols-3 gap-2">
         <div className="col-span-2 grid gap-2">
-          <Label htmlFor={`${idPrefix}-host`}>Host</Label>
+          <Label htmlFor={`${idPrefix}-host`}>{t.host}</Label>
           <Input
             id={`${idPrefix}-host`}
             placeholder="localhost"
@@ -61,7 +63,7 @@ export function DataSourceFormFields({
           />
         </div>
         <div className="grid gap-2">
-          <Label htmlFor={`${idPrefix}-port`}>Port</Label>
+          <Label htmlFor={`${idPrefix}-port`}>{t.port}</Label>
           <Input
             id={`${idPrefix}-port`}
             type="number"
@@ -71,7 +73,7 @@ export function DataSourceFormFields({
         </div>
       </div>
       <div className="grid gap-2">
-        <Label htmlFor={`${idPrefix}-database`}>Database</Label>
+        <Label htmlFor={`${idPrefix}-database`}>{t.database}</Label>
         <Input
           id={`${idPrefix}-database`}
           placeholder="mydb"
@@ -81,7 +83,7 @@ export function DataSourceFormFields({
       </div>
       <div className="grid grid-cols-2 gap-2">
         <div className="grid gap-2">
-          <Label htmlFor={`${idPrefix}-username`}>Username</Label>
+          <Label htmlFor={`${idPrefix}-username`}>{t.username}</Label>
           <Input
             id={`${idPrefix}-username`}
             placeholder="postgres"
@@ -90,7 +92,7 @@ export function DataSourceFormFields({
           />
         </div>
         <div className="grid gap-2">
-          <Label htmlFor={`${idPrefix}-password`}>Password</Label>
+          <Label htmlFor={`${idPrefix}-password`}>{t.password}</Label>
           <Input
             id={`${idPrefix}-password`}
             type="password"
@@ -107,7 +109,7 @@ export function DataSourceFormFields({
           checked={sslEnabled}
           onCheckedChange={onSslEnabledChange}
         />
-        <Label htmlFor={`${idPrefix}-ssl`}>Enable SSL</Label>
+        <Label htmlFor={`${idPrefix}-ssl`}>{t.enableSsl}</Label>
       </div>
     </div>
   );

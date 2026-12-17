@@ -1,4 +1,5 @@
 import { matchPath } from "react-router-dom";
+import { routeTitleMessages } from "@/app/route-titles.messages";
 
 // Declarative route → title mapping. First match wins. `pageOwnsTab` marks a
 // page that writes the browser tab's title itself (Chat puts the channel
@@ -7,31 +8,34 @@ import { matchPath } from "react-router-dom";
 // mount — but still shows `title` in the header. `mobileOwnsHeader` marks a
 // page whose own header replaces the site header on a phone (an open
 // channel's, with its Back button), so the two do not stack.
+//
+// `title` is a message key, so the table stays a module constant and the
+// text is looked up in the UI language when a route is matched.
 const ROUTE_TITLES: Array<{
   path: string;
-  title: string;
+  title: keyof ReturnType<typeof routeTitleMessages>;
   pageOwnsTab?: boolean;
   mobileOwnsHeader?: boolean;
 }> = [
-  { path: "/w/:workspaceId/chat", title: "Chat", pageOwnsTab: true },
+  { path: "/w/:workspaceId/chat", title: "chat", pageOwnsTab: true },
   {
     path: "/w/:workspaceId/chat/:channelId",
-    title: "Chat",
+    title: "chat",
     pageOwnsTab: true,
     mobileOwnsHeader: true,
   },
-  { path: "/w/:workspaceId/analytics", title: "Analytics" },
-  { path: "/w/:workspaceId/analytics/:id", title: "Document analytics" },
-  { path: "/w/:workspaceId/templates", title: "Templates" },
-  { path: "/w/:workspaceId/settings", title: "Settings" },
-  { path: "/w/:workspaceId/settings/webhooks/:webhookId", title: "Webhook" },
-  { path: "/w/:workspaceId/trash", title: "Trash" },
-  { path: "/w/:workspaceId/documents", title: "Documents" },
+  { path: "/w/:workspaceId/analytics", title: "analytics" },
+  { path: "/w/:workspaceId/analytics/:id", title: "documentAnalytics" },
+  { path: "/w/:workspaceId/templates", title: "templates" },
+  { path: "/w/:workspaceId/settings", title: "settings" },
+  { path: "/w/:workspaceId/settings/webhooks/:webhookId", title: "webhook" },
+  { path: "/w/:workspaceId/trash", title: "trash" },
+  { path: "/w/:workspaceId/documents", title: "documents" },
   // The home redirects at once; a fallback title for the instant before.
-  { path: "/w/:workspaceId", title: "Documents" },
-  { path: "/settings", title: "Settings" },
-  { path: "/documents", title: "Documents" },
-  { path: "/", title: "Documents" },
+  { path: "/w/:workspaceId", title: "documents" },
+  { path: "/settings", title: "settings" },
+  { path: "/documents", title: "documents" },
+  { path: "/", title: "documents" },
 ];
 
 /**
@@ -46,7 +50,7 @@ export function routeTitle(pathname: string): {
 } {
   const route = ROUTE_TITLES.find((r) => matchPath(r.path, pathname));
   return {
-    title: route?.title ?? "",
+    title: route ? routeTitleMessages()[route.title] : "",
     pageOwnsTab: !!route?.pageOwnsTab,
     mobileOwnsHeader: !!route?.mobileOwnsHeader,
   };

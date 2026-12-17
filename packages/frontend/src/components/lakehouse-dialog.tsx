@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { datasourceMessages } from '@/components/datasource.messages';
 import {
   Select,
   SelectContent,
@@ -291,8 +292,8 @@ export function LakehouseDialog({
       if (operationSequenceRef.current !== operation) return;
       toast.success(
         source
-          ? 'Lakehouse connection updated'
-          : 'Lakehouse connection created',
+          ? datasourceMessages().lakehouse.updated
+          : datasourceMessages().lakehouse.created,
       );
       onCreated(saved);
       reset();
@@ -303,7 +304,7 @@ export function LakehouseDialog({
       toast.error(
         userFacingError(
           error,
-          "Couldn't save the lakehouse connection. Check your network and try again.",
+          datasourceMessages().lakehouse.saveFailed,
         ),
       );
     } finally {
@@ -324,11 +325,11 @@ export function LakehouseDialog({
         : await testWorkspaceLakehouseSource(workspaceId, createPayload(form));
       if (operationSequenceRef.current !== operation) return;
       if (result.success) {
-        toast.success('Connected');
+        toast.success(datasourceMessages().lakehouse.connected);
       } else {
         toast.error(
           result.error ||
-            "Couldn't connect to the lakehouse. Check the connection details and try again.",
+            datasourceMessages().lakehouse.connectFailed,
         );
       }
     } catch (error) {
@@ -337,7 +338,7 @@ export function LakehouseDialog({
       toast.error(
         userFacingError(
           error,
-          "Couldn't run the connection test. Check your network and try again.",
+          datasourceMessages().testFailed,
         ),
       );
     } finally {
@@ -347,6 +348,8 @@ export function LakehouseDialog({
     }
   };
 
+  const t = datasourceMessages();
+  const l = t.lakehouse;
   return (
     <Dialog
       open={open}
@@ -363,10 +366,10 @@ export function LakehouseDialog({
       <DialogContent className="max-h-[90dvh] sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>
-            {source ? 'Edit lakehouse connection' : 'New lakehouse connection'}
+            {source ? l.editTitle : l.newTitle}
           </DialogTitle>
           <DialogDescription>
-            Connect directly to an Iceberg metadata file or Delta table root.
+            {l.description}
           </DialogDescription>
         </DialogHeader>
 
@@ -378,18 +381,18 @@ export function LakehouseDialog({
           }}
         >
           <div className="grid gap-2">
-            <Label htmlFor="lakehouse-name">Name</Label>
+            <Label htmlFor="lakehouse-name">{l.name}</Label>
             <Input
               id="lakehouse-name"
               value={form.name}
-              placeholder="Analytics Lakehouse"
+              placeholder={l.namePlaceholder}
               onChange={(event) => setField('name', event.target.value)}
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-2">
-              <Label htmlFor="lakehouse-format">Table format</Label>
+              <Label htmlFor="lakehouse-format">{l.tableFormat}</Label>
               <Select
                 value={form.format}
                 onValueChange={(value) =>
@@ -407,7 +410,7 @@ export function LakehouseDialog({
             </div>
 
             <div className="grid gap-2">
-              <Label htmlFor="lakehouse-storage">Storage</Label>
+              <Label htmlFor="lakehouse-storage">{l.storage}</Label>
               <Select
                 value={form.storage}
                 onValueChange={(value) => setStorage(value as LakehouseStorage)}
@@ -417,10 +420,10 @@ export function LakehouseDialog({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="local">
-                    Local filesystem (server-configured)
+                    {l.localStorage}
                   </SelectItem>
                   <SelectItem value="s3">Amazon S3</SelectItem>
-                  <SelectItem value="s3-compatible">S3-compatible</SelectItem>
+                  <SelectItem value="s3-compatible">{l.s3Compatible}</SelectItem>
                   <SelectItem value="gcs">Google Cloud Storage</SelectItem>
                   <SelectItem value="azure">Azure Blob / ADLS</SelectItem>
                 </SelectContent>
@@ -435,7 +438,7 @@ export function LakehouseDialog({
               >
                 <div className="grid gap-2">
                   <Label htmlFor="lakehouse-bucket">
-                    {form.storage === 'azure' ? 'Container' : 'Bucket'}
+                    {form.storage === 'azure' ? l.container : l.bucket}
                   </Label>
                   <Input
                     id="lakehouse-bucket"
@@ -458,7 +461,7 @@ export function LakehouseDialog({
                 </div>
                 {usesRegion ? (
                   <div className="grid gap-2">
-                    <Label htmlFor="lakehouse-region">Region</Label>
+                    <Label htmlFor="lakehouse-region">{l.region}</Label>
                     <Input
                       id="lakehouse-region"
                       value={form.region}
@@ -473,9 +476,7 @@ export function LakehouseDialog({
               {form.storage === 's3-compatible' || form.storage === 'azure' ? (
                 <div className="grid gap-2">
                   <Label htmlFor="lakehouse-endpoint">
-                    {form.storage === 'azure'
-                      ? 'Custom endpoint (optional)'
-                      : 'Endpoint'}
+                    {form.storage === 'azure' ? l.customEndpoint : l.endpoint}
                   </Label>
                   <Input
                     id="lakehouse-endpoint"
@@ -507,15 +508,13 @@ export function LakehouseDialog({
             </>
           ) : (
             <p className="text-xs text-muted-foreground">
-              Local paths must be enabled and scoped by the Wafflebase server.
+              {l.localHint}
             </p>
           )}
 
           <div className="grid gap-2">
             <Label htmlFor="lakehouse-base-path">
-              {form.format === 'iceberg'
-                ? 'Iceberg metadata file (.metadata.json)'
-                : 'Delta table root'}
+              {form.format === 'iceberg' ? l.icebergPath : l.deltaPath}
             </Label>
             <Input
               id="lakehouse-base-path"
@@ -550,7 +549,7 @@ export function LakehouseDialog({
             <>
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-2">
-                  <Label htmlFor="lakehouse-access-key">Access key</Label>
+                  <Label htmlFor="lakehouse-access-key">{l.accessKey}</Label>
                   <Input
                     id="lakehouse-access-key"
                     autoComplete="off"
@@ -563,7 +562,7 @@ export function LakehouseDialog({
                     }
                     placeholder={
                       canMergeStoredCredentials
-                        ? 'Leave blank to keep existing'
+                        ? l.keepExisting
                         : ''
                     }
                     onChange={(event) =>
@@ -572,7 +571,7 @@ export function LakehouseDialog({
                   />
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="lakehouse-secret-key">Secret key</Label>
+                  <Label htmlFor="lakehouse-secret-key">{l.secretKey}</Label>
                   <Input
                     id="lakehouse-secret-key"
                     type="password"
@@ -586,7 +585,7 @@ export function LakehouseDialog({
                     }
                     placeholder={
                       canMergeStoredCredentials
-                        ? 'Leave blank to keep existing'
+                        ? l.keepExisting
                         : ''
                     }
                     onChange={(event) =>
@@ -598,7 +597,7 @@ export function LakehouseDialog({
               {form.storage === 's3' || form.storage === 's3-compatible' ? (
                 <div className="grid gap-2">
                   <Label htmlFor="lakehouse-session-token">
-                    Session token (optional)
+                    {l.sessionToken}
                   </Label>
                   <Input
                     id="lakehouse-session-token"
@@ -607,7 +606,7 @@ export function LakehouseDialog({
                     value={form.sessionToken}
                     placeholder={
                       canMergeStoredCredentials
-                        ? 'Leave blank to keep existing'
+                        ? l.keepExisting
                         : ''
                     }
                     onChange={(event) =>
@@ -623,7 +622,7 @@ export function LakehouseDialog({
             <div className="grid gap-3 rounded-md border p-3">
               <div className="grid grid-cols-2 gap-3">
                 <div className="grid gap-2">
-                  <Label htmlFor="lakehouse-account-name">Account name</Label>
+                  <Label htmlFor="lakehouse-account-name">{l.accountName}</Label>
                   <Input
                     id="lakehouse-account-name"
                     value={form.accountName}
@@ -635,7 +634,7 @@ export function LakehouseDialog({
                     }
                     placeholder={
                       canMergeStoredCredentials
-                        ? 'Leave blank to keep existing'
+                        ? l.keepExisting
                         : ''
                     }
                     onChange={(event) =>
@@ -644,7 +643,7 @@ export function LakehouseDialog({
                   />
                 </div>
                 <div className="grid gap-2">
-                  <Label htmlFor="lakehouse-account-key">Account key</Label>
+                  <Label htmlFor="lakehouse-account-key">{l.accountKey}</Label>
                   <Input
                     id="lakehouse-account-key"
                     type="password"
@@ -658,7 +657,7 @@ export function LakehouseDialog({
                     }
                     placeholder={
                       canMergeStoredCredentials
-                        ? 'Leave blank to keep existing'
+                        ? l.keepExisting
                         : ''
                     }
                     onChange={(event) =>
@@ -669,7 +668,7 @@ export function LakehouseDialog({
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="lakehouse-connection-string">
-                  Connection string (optional)
+                  {l.connectionString}
                 </Label>
                 <Input
                   id="lakehouse-connection-string"
@@ -682,7 +681,7 @@ export function LakehouseDialog({
                   }
                   placeholder={
                     canMergeStoredCredentials
-                      ? 'Leave blank to keep existing'
+                      ? l.keepExisting
                       : ''
                   }
                   onChange={(event) =>
@@ -692,7 +691,7 @@ export function LakehouseDialog({
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="lakehouse-sas-token">
-                  SAS token (optional)
+                  {l.sasToken}
                 </Label>
                 <Input
                   id="lakehouse-sas-token"
@@ -705,7 +704,7 @@ export function LakehouseDialog({
                   }
                   placeholder={
                     canMergeStoredCredentials
-                      ? 'Leave blank to keep existing'
+                      ? l.keepExisting
                       : ''
                   }
                   onChange={(event) => setField('sasToken', event.target.value)}
@@ -731,10 +730,10 @@ export function LakehouseDialog({
               disabled={!canSubmit || testing || saving}
               onClick={() => void handleTest()}
             >
-              {testing ? 'Testing…' : 'Test connection'}
+              {testing ? t.testing : t.testConnection}
             </Button>
             <Button type="submit" disabled={!canSubmit || testing || saving}>
-              {saving ? 'Saving...' : source ? 'Save changes' : 'Save'}
+              {saving ? t.saving : source ? t.saveChanges : t.save}
             </Button>
           </div>
         </form>

@@ -25,6 +25,7 @@ import { isAuthExpiredError } from "@/api/auth";
 import { resolveCategory } from "@wafflebase/core/templates";
 import { TemplateCategoryItems } from "@/components/template-category-items";
 import { userFacingError } from "@/api/http-error";
+import { shareMessages } from "@/components/share.messages";
 import { imageUrl, postSharedImage } from "@/api/images";
 import { captureThumbnail, hasThumbnailSource } from "@/lib/thumbnail-capture";
 
@@ -152,7 +153,7 @@ export function TemplateShareSection({
         toast.error(
           userFacingError(
             error,
-            "Couldn't load the template settings. Close and reopen Share to try again.",
+            shareMessages().template.loadFailed,
           ),
         );
       })
@@ -179,7 +180,7 @@ export function TemplateShareSection({
       await navigator.clipboard.writeText(url);
       toast.success(ok);
     } catch {
-      toast.error("Couldn't copy the link. Copy it from the address bar.");
+      toast.error(shareMessages().template.copyFailed);
     }
   };
 
@@ -205,14 +206,14 @@ export function TemplateShareSection({
       await attachThumbnail(published, setListing);
       await copyToClipboard(
         `${window.location.origin}/t/${published.id}`,
-        "Template link created and copied to clipboard",
+        shareMessages().template.created,
       );
     } catch (error) {
       if (isAuthExpiredError(error)) return;
       toast.error(
         userFacingError(
           error,
-          "Couldn't publish the template. Check your connection and try again.",
+          shareMessages().template.publishFailed,
         ),
       );
     } finally {
@@ -222,7 +223,7 @@ export function TemplateShareSection({
 
   const handleCopy = async () => {
     if (!templateUrl) return;
-    await copyToClipboard(templateUrl, "Template link copied to clipboard");
+    await copyToClipboard(templateUrl, shareMessages().template.copied);
   };
 
   const handleSubmitForReview = async () => {
@@ -230,7 +231,7 @@ export function TemplateShareSection({
     setBusy(true);
     try {
       setListing(await submitTemplateForReview(listing.id));
-      toast.success("Submitted to the public gallery for review");
+      toast.success(shareMessages().template.submitted);
     } catch (error) {
       if (isAuthExpiredError(error)) return;
       // Every refusal here is something the publisher can act on — the tier is
@@ -241,7 +242,7 @@ export function TemplateShareSection({
       toast.error(
         userFacingError(
           error,
-          "Couldn't submit this template for review. Check your connection and try again.",
+          shareMessages().template.submitFailed,
         ),
       );
     } finally {
@@ -255,13 +256,13 @@ export function TemplateShareSection({
     try {
       await unpublishTemplate(listing.id);
       setListing(null);
-      toast.success("Template unpublished");
+      toast.success(shareMessages().template.unpublished);
     } catch (error) {
       if (isAuthExpiredError(error)) return;
       toast.error(
         userFacingError(
           error,
-          "Couldn't unpublish the template. Check your connection and try again.",
+          shareMessages().template.unpublishFailed,
         ),
       );
     } finally {
@@ -272,20 +273,20 @@ export function TemplateShareSection({
   // Nothing to say to someone who can neither publish nor see a listing.
   if (loaded && !listing && ready && !canManage) return null;
 
+  const t = shareMessages().template;
+
   return (
     <>
       <Separator />
       <div className="grid gap-2">
-        <Label>Template</Label>
+        <Label>{t.label}</Label>
         {listing ? (
           <>
             <div className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
               <div className="flex min-w-0 items-center gap-2">
                 <span className="truncate font-medium">{listing.title}</span>
                 <span className="text-muted-foreground text-xs">
-                  {listing.useCount === 1
-                    ? "used once"
-                    : `used ${listing.useCount} times`}
+                  {t.usedCount(listing.useCount)}
                 </span>
               </div>
               <div className="flex shrink-0 items-center gap-1">
@@ -293,7 +294,7 @@ export function TemplateShareSection({
                   variant="ghost"
                   size="icon"
                   className="h-7 w-7"
-                  aria-label="Copy template link"
+                  aria-label={t.copyLink}
                   onClick={handleCopy}
                 >
                   <IconCopy className="h-3.5 w-3.5" />
@@ -308,7 +309,7 @@ export function TemplateShareSection({
                     variant="ghost"
                     size="icon"
                     className="text-destructive h-7 w-7"
-                    aria-label="Unpublish template"
+                    aria-label={t.unpublish}
                     disabled={busy}
                     onClick={handleUnpublish}
                   >
@@ -325,10 +326,10 @@ export function TemplateShareSection({
               <div className="bg-muted/50 rounded-md border px-3 py-2 text-xs">
                 <p className="font-medium">
                   {listing.status === "pending"
-                    ? "Submitted to the public gallery, awaiting review"
+                    ? t.pending
                     : listing.status === "rejected"
-                      ? "Not accepted into the public gallery"
-                      : "Removed from the gallery by a reviewer"}
+                      ? t.rejected
+                      : t.removed}
                 </p>
                 {listing.review.note && (
                   <p className="text-muted-foreground mt-1">
@@ -350,11 +351,9 @@ export function TemplateShareSection({
               (listing.status === "listed" ||
                 listing.status === "rejected") && (
                 <div className="rounded-md border p-3">
-                  <p className="text-xs font-medium">Public gallery</p>
+                  <p className="text-xs font-medium">{t.publicGallery}</p>
                   <p className="text-muted-foreground mt-1 text-xs">
-                    Submitting asks a reviewer to list this template publicly.
-                    Your username and profile picture appear on the card, and
-                    you grant anyone permission to copy and modify the content.
+                    {t.publicGalleryBody}
                   </p>
                   <Button
                     variant="outline"
@@ -364,8 +363,8 @@ export function TemplateShareSection({
                     onClick={handleSubmitForReview}
                   >
                     {listing.status === "rejected"
-                      ? "Submit again"
-                      : "Submit for review"}
+                      ? t.submitAgain
+                      : t.submitForReview}
                   </Button>
                 </div>
               )}
@@ -383,21 +382,21 @@ export function TemplateShareSection({
             )}
             <p className="text-muted-foreground text-xs">
               {listing.visibility === "workspace"
-                ? "Listed in this workspace's Templates tab, and usable by anyone with this link. Your document is never changed."
-                : "Anyone with this link can preview the document and start their own copy. Your document is never changed."}
+                ? t.workspaceNote
+                : t.unlistedNote}
             </p>
           </>
         ) : (
           <>
             <div className="grid gap-1.5">
               <Label htmlFor="template-publish-description" className="text-xs">
-                Description
+                {t.description}
               </Label>
               <Input
                 id="template-publish-description"
                 value={publishDescription}
                 onChange={(e) => setPublishDescription(e.target.value)}
-                placeholder="What is this template for?"
+                placeholder={t.descriptionPlaceholder}
                 disabled={!canManage}
               />
             </div>
@@ -411,15 +410,15 @@ export function TemplateShareSection({
               >
                 <SelectTrigger
                   className="min-w-0 flex-1 basis-48"
-                  aria-label="Template visibility"
+                  aria-label={t.visibility}
                 >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="workspace">
-                    Listed in this workspace
+                    {t.listedInWorkspace}
                   </SelectItem>
-                  <SelectItem value="unlisted">Anyone with the link</SelectItem>
+                  <SelectItem value="unlisted">{t.anyoneWithLink}</SelectItem>
                 </SelectContent>
               </Select>
               <Button
@@ -427,15 +426,15 @@ export function TemplateShareSection({
                 disabled={busy || !loaded || !ready || !canManage}
                 onClick={handlePublish}
               >
-                {busy ? "Publishing..." : "Publish as template"}
+                {busy ? t.publishing : t.publish}
               </Button>
             </div>
             <p className="text-muted-foreground text-xs">
               {ready && !canManage
-                ? "Only the document owner or a workspace owner can publish a template."
+                ? t.ownerOnly
                 : publishVisibility === "workspace"
-                  ? "Appears in this workspace's Templates tab, and anyone with the link can use it too."
-                  : "Only people you send the link to can find it."}
+                  ? t.workspaceHint
+                  : t.unlistedHint}
             </p>
           </>
         )}
@@ -490,18 +489,18 @@ function TemplateMetaEditor({
       const thumbnailId = await captureThumbnailId(documentId);
       if (!thumbnailId) {
         toast.error(
-          "Couldn't capture a preview of this document. Wait for it to finish loading and try again.",
+          shareMessages().template.captureFailed,
         );
         return;
       }
       onSaved(await updateTemplate(listing.id, { thumbnailId }));
-      toast.success("Template preview updated");
+      toast.success(shareMessages().template.previewUpdated);
     } catch (error) {
       if (isAuthExpiredError(error)) return;
       toast.error(
         userFacingError(
           error,
-          "Couldn't update the preview. Check your connection and try again.",
+          shareMessages().template.previewFailed,
         ),
       );
     } finally {
@@ -546,13 +545,13 @@ function TemplateMetaEditor({
           : {}),
       });
       onSaved(saved);
-      toast.success("Template updated");
+      toast.success(shareMessages().template.updated);
     } catch (error) {
       if (isAuthExpiredError(error)) return;
       toast.error(
         userFacingError(
           error,
-          "Couldn't save the template. Check your connection and try again.",
+          shareMessages().template.saveFailed,
         ),
       );
     } finally {
@@ -560,6 +559,7 @@ function TemplateMetaEditor({
     }
   };
 
+  const t = shareMessages().template;
   return (
     <div className="grid gap-2">
       <div className="flex items-center gap-2">
@@ -575,7 +575,7 @@ function TemplateMetaEditor({
             />
           ) : (
             <div className="text-muted-foreground flex h-full w-full items-center justify-center text-2xs">
-              No preview
+              {t.noPreview}
             </div>
           )}
         </div>
@@ -587,25 +587,25 @@ function TemplateMetaEditor({
             onClick={handleCaptureThumbnail}
           >
             <IconCamera className="mr-1 h-3.5 w-3.5" />
-            {capturing ? "Capturing..." : "Update preview"}
+            {capturing ? t.capturing : t.updatePreview}
           </Button>
         )}
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="template-description" className="text-xs">
-          Description
+          {t.description}
         </Label>
         <Input
           id="template-description"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          placeholder="What is this template for?"
+          placeholder={t.descriptionPlaceholder}
         />
       </div>
       <div className="grid grid-cols-2 gap-2">
         <div className="grid gap-1.5">
           <Label htmlFor="template-visibility" className="text-xs">
-            Visibility
+            {t.visibilityLabel}
           </Label>
           <Select
             value={visibility}
@@ -615,21 +615,21 @@ function TemplateMetaEditor({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="unlisted">Anyone with the link</SelectItem>
-              <SelectItem value="workspace">This workspace</SelectItem>
+              <SelectItem value="unlisted">{t.anyoneWithLink}</SelectItem>
+              <SelectItem value="workspace">{t.thisWorkspace}</SelectItem>
             </SelectContent>
           </Select>
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="template-category" className="text-xs">
-            Category
+            {t.category}
           </Label>
           <Select value={category} onValueChange={setCategory}>
             <SelectTrigger id="template-category" className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={NO_CATEGORY}>None</SelectItem>
+              <SelectItem value={NO_CATEGORY}>{t.none}</SelectItem>
               <TemplateCategoryItems />
             </SelectContent>
           </Select>
@@ -637,19 +637,19 @@ function TemplateMetaEditor({
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="template-tags" className="text-xs">
-          Tags
+          {t.tags}
         </Label>
         <Input
           id="template-tags"
           value={tags}
           onChange={(e) => setTags(e.target.value)}
-          placeholder="budget, quarterly"
+          placeholder={t.tagsPlaceholder}
         />
       </div>
       {dirty && (
         <div className="flex justify-end">
           <Button size="sm" disabled={saving} onClick={handleSave}>
-            {saving ? "Saving..." : "Save"}
+            {saving ? t.saving : t.save}
           </Button>
         </div>
       )}

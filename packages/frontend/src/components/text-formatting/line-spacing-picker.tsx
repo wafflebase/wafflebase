@@ -27,6 +27,7 @@ import {
   LINE_SPACING_MIN,
   LINE_SPACING_MAX,
 } from "./font-catalog";
+import { textFormattingMessages } from "./messages";
 
 interface LineSpacingPickerProps {
   /** Current line-height multiplier. */
@@ -65,6 +66,7 @@ export function LineSpacingPicker({
     setCustomMode(false);
   };
 
+  const t = textFormattingMessages();
   return (
     <DropdownMenu
       open={open}
@@ -78,7 +80,7 @@ export function LineSpacingPicker({
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              aria-label="Line spacing"
+              aria-label={t.lineSpacing}
               disabled={disabled}
               className="focus-ring inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md hover:bg-muted disabled:opacity-50"
             >
@@ -86,7 +88,7 @@ export function LineSpacingPicker({
             </button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent>Line spacing</TooltipContent>
+        <TooltipContent>{t.lineSpacing}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent
         className="w-[140px]"
@@ -109,7 +111,7 @@ export function LineSpacingPicker({
             <input
               autoFocus
               type="number"
-              aria-label="Custom line spacing"
+              aria-label={t.customLineSpacing}
               step={0.05}
               min={LINE_SPACING_MIN}
               max={LINE_SPACING_MAX}
@@ -141,7 +143,7 @@ export function LineSpacingPicker({
                 setDraft(String(value));
               }}
             >
-              Custom…
+              {t.custom}
             </DropdownMenuItem>
           </>
         )}

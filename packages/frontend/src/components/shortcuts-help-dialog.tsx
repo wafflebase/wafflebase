@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import { isMac } from "@/components/text-formatting/platform";
+import { shellMessages } from "@/components/shell.messages";
 import {
   Dialog,
   DialogContent,
@@ -37,7 +38,7 @@ interface ShortcutsHelpDialogProps {
 export function ShortcutsHelpDialog({
   open,
   onOpenChange,
-  title = "Keyboard shortcuts",
+  title,
   shortcuts,
   categoryOrder,
   formatCombo,
@@ -51,7 +52,7 @@ export function ShortcutsHelpDialog({
         className="max-h-[80dvh]"
       >
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle>{title ?? shellMessages().shortcuts.title}</DialogTitle>
         </DialogHeader>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6 mt-2">
           {categoryOrder.map((category) => {

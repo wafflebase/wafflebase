@@ -14,6 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { FIT_ZOOM, type ZoomController } from "./zoom-controller";
 import { formatZoomPercent } from "./zoom-ladder";
 import { zoomShortcutHint, zoomTooltip } from "./zoom-labels";
+import { sharedMessages } from "../messages";
 
 /** A rung is "the current value" within float noise from a write-back. */
 const EPS = 1e-6;
@@ -47,7 +48,11 @@ export interface ZoomControlProps {
  * The accessible name carries the level (`Zoom, 150%`), so a screen
  * reader hears it without opening the menu.
  */
-export function ZoomControl({ controller, fitLabel = "Fit" }: ZoomControlProps) {
+export function ZoomControl({
+  controller,
+  fitLabel = sharedMessages().zoom.fit,
+}: ZoomControlProps) {
+  const t = sharedMessages().zoom;
   // The controller is the state; this only re-renders when it changes.
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   useEffect(() => controller?.subscribe(rerender), [controller]);
@@ -57,8 +62,10 @@ export function ZoomControl({ controller, fitLabel = "Fit" }: ZoomControlProps) 
   const atFit = value === FIT_ZOOM;
   const label = atFit ? fitLabel : formatZoomPercent(value);
   const accessibleName = atFit
-    ? `Zoom, ${fitLabel}${fitScale !== null ? ` (${formatZoomPercent(fitScale)})` : ""}`
-    : `Zoom, ${label}`;
+    ? t.accessibleName(
+        `${fitLabel}${fitScale !== null ? ` (${formatZoomPercent(fitScale)})` : ""}`,
+      )
+    : t.accessibleName(label);
   const presets = controller?.presets ?? [];
   const checked = atFit
     ? FIT_VALUE
@@ -89,14 +96,14 @@ export function ZoomControl({ controller, fitLabel = "Fit" }: ZoomControlProps) 
           disabled={!range || effective >= range.max - EPS}
           onSelect={() => controller?.zoomIn("menu")}
         >
-          Zoom in
+          {t.zoomIn}
           <DropdownMenuShortcut className="pointer-coarse:hidden">{zoomShortcutHint("in")}</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuItem
           disabled={!range || effective <= range.min + EPS}
           onSelect={() => controller?.zoomOut("menu")}
         >
-          Zoom out
+          {t.zoomOut}
           <DropdownMenuShortcut className="pointer-coarse:hidden">{zoomShortcutHint("out")}</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuSeparator />

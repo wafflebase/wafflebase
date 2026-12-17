@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/react";
 import { Component, Suspense, type ReactNode } from "react";
 import { toast } from "sonner";
 import { isChunkLoadError } from "@/lib/chunk-load-error";
+import { shellMessages } from "@/components/shell.messages";
 
 /**
  * `Suspense`, plus a boundary that keeps a failed panel chunk from taking the
@@ -73,9 +74,10 @@ export class ChunkBoundary extends Component<Props, State> {
       tags: { chunk_load_failed: "true", chunk_recovery: "contained" },
     });
 
-    const what = this.props.label ?? "Part of this page";
-    toast.error(`${what} couldn't be loaded.`, {
-      description: "Reload the page to try again.",
+    const t = shellMessages();
+    const { label } = this.props;
+    toast.error(label ? t.chunk.namedFailed(label) : t.chunk.partFailed, {
+      description: t.chunk.reloadHint,
       // Not a `location.reload()` we call ourselves: this document may hold
       // edits that are not on the server yet, and going through the browser's
       // own reload keeps whatever unload prompt it honors in play.

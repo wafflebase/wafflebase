@@ -34,6 +34,7 @@ import {
 import { MoreFontsDialog } from "./more-fonts-dialog";
 import { getRecentFonts, addRecentFont } from "./font-recents";
 import { loadFullFontCatalog } from "./font-catalog-full-loader";
+import { textFormattingMessages } from "./messages";
 
 const GROUP_ORDER: readonly FontGroup[] = [
   "Korean",
@@ -202,6 +203,7 @@ export function FontFamilyPicker({
 
   const label = value ?? "—";
 
+  const t = textFormattingMessages();
   return (
     <>
       <DropdownMenu
@@ -216,7 +218,7 @@ export function FontFamilyPicker({
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                aria-label="Font"
+                aria-label={t.font}
                 disabled={disabled}
                 className="focus-ring inline-flex h-7 min-w-[112px] cursor-pointer items-center justify-between rounded-md px-2 text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                 data-text-edit-keepalive
@@ -228,7 +230,7 @@ export function FontFamilyPicker({
               </button>
             </DropdownMenuTrigger>
           </TooltipTrigger>
-          <TooltipContent>Font</TooltipContent>
+          <TooltipContent>{t.font}</TooltipContent>
         </Tooltip>
         <DropdownMenuContent
           ref={setListEl}
@@ -255,7 +257,7 @@ export function FontFamilyPicker({
           {recents.length > 0 && (
             <div>
               <DropdownMenuLabel className="text-xs text-muted-foreground">
-                Recent
+                {t.recent}
               </DropdownMenuLabel>
               {recents.map((family) => {
                 const entry =
@@ -323,7 +325,7 @@ export function FontFamilyPicker({
               pendingMoreRef.current = true;
             }}
           >
-            More fonts…
+            {t.moreFonts}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

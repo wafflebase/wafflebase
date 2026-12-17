@@ -47,6 +47,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { shellMessages } from "@/components/shell.messages";
 
 /** Per-viewer convenience: whether the Offline disclosure is expanded. */
 const OFFLINE_OPEN_KEY = "wafflebase:sidebar-online-offline-open";
@@ -216,6 +217,7 @@ function OnlineSection({
   };
 
   const onlineCount = shown.active.length + shown.away.length;
+  const t = shellMessages();
 
   const rowsOf = (state: OnlineState) => {
     const list = shown[state];
@@ -240,8 +242,8 @@ function OnlineSection({
               onClick={() => expand(state)}
             >
               <span>
-                +{list.length - ONLINE_GROUP_LIMIT} more{" "}
-                <span className="sr-only">{state}</span>
+                {t.online.more(list.length - ONLINE_GROUP_LIMIT)}{" "}
+                <span className="sr-only">{t.online.states[state]}</span>
               </span>
             </SidebarMenuButton>
           </SidebarMenuItem>
@@ -264,18 +266,20 @@ function OnlineSection({
     >
       <Tooltip>
         <TooltipTrigger asChild>
-          <SidebarGroupLabel id={labelId}>Online · {onlineCount}</SidebarGroupLabel>
+          <SidebarGroupLabel id={labelId}>
+            {t.online.online(onlineCount)}
+          </SidebarGroupLabel>
         </TooltipTrigger>
-        <TooltipContent side="right">People with Wafflebase open</TooltipContent>
+        <TooltipContent side="right">{t.online.hint}</TooltipContent>
       </Tooltip>
       {/* The tooltip only opens on hover: assistive tech gets it here. */}
       <span id={descId} className="sr-only">
-        People with Wafflebase open
+        {t.online.hint}
       </span>
       <SidebarGroupContent>
         {others.length === 0 ? (
           <p className="px-2 py-1.5 text-xs text-sidebar-foreground/70">
-            Only you so far
+            {t.online.onlyYou}
             {isOwner && (
               <>
                 {" · "}
@@ -283,7 +287,7 @@ function OnlineSection({
                   to={inviteHref}
                   className="font-medium text-sidebar-foreground underline-offset-2 hover:underline"
                 >
-                  Invite
+                  {t.online.invite}
                 </Link>
               </>
             )}
@@ -292,7 +296,7 @@ function OnlineSection({
           <SidebarMenu>
             {onlineCount === 0 && (
               <li className="px-2 py-1.5 text-xs text-sidebar-foreground/70">
-                No one else is online
+                {t.online.noOneElse}
               </li>
             )}
             {rowsOf("active")}
@@ -311,7 +315,7 @@ function OnlineSection({
                       offlineOpen && "rotate-90",
                     )}
                   />
-                  <span>Offline · {shown.offline.length}</span>
+                  <span>{t.online.offline(shown.offline.length)}</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
@@ -376,7 +380,9 @@ const OnlineRow = memo(function OnlineRow({
         <SidebarMenuButton
           data-online-user={member.userId}
           aria-label={
-            word ? `${member.username}, ${word.toLowerCase()}` : member.username
+            word
+              ? shellMessages().online.rowLabel(member.username, word)
+              : member.username
           }
           className={cn(offline && "text-sidebar-foreground/70")}
         >

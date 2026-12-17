@@ -6,6 +6,7 @@ import {
 import { ToolbarButton } from "@/components/ui/toolbar";
 import { IconLink } from "@tabler/icons-react";
 import { modKey } from "./platform";
+import { textFormattingMessages } from "./messages";
 
 interface InsertLinkButtonProps {
   onClick: () => void;
@@ -13,11 +14,12 @@ interface InsertLinkButtonProps {
 }
 
 export function InsertLinkButton({ onClick, disabled }: InsertLinkButtonProps) {
+  const t = textFormattingMessages();
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <ToolbarButton
-          aria-label="Insert link"
+          aria-label={t.insertLink}
           disabled={disabled}
           onMouseDown={(e) => e.preventDefault()}
           onClick={onClick}
@@ -25,7 +27,7 @@ export function InsertLinkButton({ onClick, disabled }: InsertLinkButtonProps) {
           <IconLink size={16} />
         </ToolbarButton>
       </TooltipTrigger>
-      <TooltipContent>Insert link ({modKey}+K)</TooltipContent>
+      <TooltipContent>{t.withShortcut(t.insertLink, `${modKey}+K`)}</TooltipContent>
     </Tooltip>
   );
 }

@@ -22,6 +22,7 @@ import {
 } from "@/components/chat/chat-panel-slot";
 import { useDocumentsPath } from "./use-documents-path";
 import { setPageTitle } from "@/lib/page-title";
+import { filesMessages } from "@/app/files/messages";
 import { workspaceHomePath } from "@/app/workspaces/workspace-paths";
 
 /**
@@ -98,7 +99,7 @@ export function FileShell({
     // before then would land on the cross-workspace list rather than the one
     // this document belongs to. The effect re-runs when it settles.
     if (isDocumentError && documentsPath) {
-      toast.error("Document not found");
+      toast.error(filesMessages().notFound);
       navigate(documentsPath, { replace: true });
     }
   }, [isDocumentError, navigate, documentsPath]);
@@ -118,7 +119,7 @@ export function FileShell({
         queryClient.invalidateQueries({ queryKey: ["documents"] });
       } catch (error) {
         if (isAuthExpiredError(error)) return;
-        toast.error("Couldn't rename the document");
+        toast.error(filesMessages().renameFailed);
       }
     },
     [documentId, queryClient],
@@ -136,7 +137,7 @@ export function FileShell({
       />
       <SidebarInset>
         <SiteHeader
-          title={documentData?.title ?? "Loading…"}
+          title={documentData?.title ?? filesMessages().loading}
           editable
           onRename={handleRenameDocument}
           leading={headerLeading}

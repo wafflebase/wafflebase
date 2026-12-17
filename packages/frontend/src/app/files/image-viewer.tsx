@@ -15,6 +15,7 @@ import { Loader } from "@/components/loader";
 import { fetchWithAuth } from "@/api/auth";
 import { fetchDocument, fetchDocuments } from "@/api/documents";
 import { fileUrl } from "@/api/files";
+import { filesMessages } from "@/app/files/messages";
 import {
   FIT_ZOOM,
   ZOOM_RANGES,
@@ -345,7 +346,9 @@ export function ImageViewer({
         className="absolute inset-0 flex items-center-safe justify-center-safe overflow-auto"
       >
         {error ? (
-          <p className="text-sm text-muted-foreground">Couldn't load image.</p>
+          <p className="text-sm text-muted-foreground">
+            {filesMessages().image.loadFailed}
+          </p>
         ) : src ? (
           <img
             ref={imgRef}
@@ -373,7 +376,7 @@ export function ImageViewer({
         <Button
           variant="secondary"
           size="icon"
-          aria-label="Previous image"
+          aria-label={filesMessages().image.previous}
           className="absolute left-4 top-1/2 -translate-y-1/2"
           onClick={() => go(prevId)}
         >
@@ -384,7 +387,7 @@ export function ImageViewer({
         <Button
           variant="secondary"
           size="icon"
-          aria-label="Next image"
+          aria-label={filesMessages().image.next}
           className="absolute right-4 top-1/2 -translate-y-1/2"
           onClick={() => go(nextId)}
         >
@@ -396,7 +399,7 @@ export function ImageViewer({
         <Button
           variant="ghost"
           size="icon"
-          aria-label="Zoom out"
+          aria-label={filesMessages().image.zoomOut}
           disabled={scale <= zoom.range.min + EPS}
           onClick={() => zoom.zoomOut("menu")}
         >
@@ -410,10 +413,14 @@ export function ImageViewer({
           data-testid="image-zoom-level"
           aria-label={
             atFit
-              ? `${zoomReadout(zoom)}. Show actual size`
-              : `${zoomReadout(zoom)}. Fit to window`
+              ? filesMessages().image.showActualSize(zoomReadout(zoom))
+              : filesMessages().image.fitToWindowLabel(zoomReadout(zoom))
           }
-          title={atFit ? "Actual size (100%)" : "Fit to window"}
+          title={
+            atFit
+              ? filesMessages().image.actualSize
+              : filesMessages().image.fitToWindow
+          }
           className="min-w-16 px-2 text-xs tabular-nums"
           onClick={() => zoom.set(atFit ? 1 : FIT_ZOOM, "menu")}
         >
@@ -422,7 +429,7 @@ export function ImageViewer({
         <Button
           variant="ghost"
           size="icon"
-          aria-label="Zoom in"
+          aria-label={filesMessages().image.zoomIn}
           disabled={scale >= zoom.range.max - EPS}
           onClick={() => zoom.zoomIn("menu")}
         >

@@ -45,6 +45,7 @@ import {
 import { BG_COLORS, TEXT_COLORS } from "@/components/formatting-colors";
 import { ColorPickerGrid } from "@/components/color-picker-grid";
 import { ColorSwatchButton } from "@/components/color-swatch-button";
+import { toolbarMessages } from "@/components/toolbar.messages";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { ZoomControl } from "@/app/shared/zoom/zoom-control";
 import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
@@ -226,7 +227,8 @@ export function FormattingToolbar({
   const activePreset = activeNumberFormatPreset(style, presets);
   const localCurrency = presetById.get("currency")?.style.cu;
   const CurrencyIcon = currencyIcon(localCurrency);
-  const currencyLabel = `Format as currency (${localCurrency})`;
+  const t = toolbarMessages();
+  const currencyLabel = t.formatAsCurrency(localCurrency ?? "");
 
   const refreshStyle = useCallback(async () => {
     if (!spreadsheet) return;
@@ -379,21 +381,21 @@ export function FormattingToolbar({
       {/* Undo / Redo */}
       <Tooltip>
         <TooltipTrigger asChild>
-          <ToolbarButton onClick={handleUndo} aria-label="Undo">
+          <ToolbarButton onClick={handleUndo} aria-label={t.undo}>
             <IconArrowBackUp size={16} />
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>Undo ({modKey}+Z)</TooltipContent>
+        <TooltipContent>{t.undoTip(modKey)}</TooltipContent>
       </Tooltip>
 
       <Tooltip>
         <TooltipTrigger asChild>
-          <ToolbarButton onClick={handleRedo} aria-label="Redo">
+          <ToolbarButton onClick={handleRedo} aria-label={t.redo}>
             <IconArrowForwardUp size={16} />
           </ToolbarButton>
         </TooltipTrigger>
         <TooltipContent>
-          Redo ({modKey}+{isMac ? "⇧Z" : "Y"})
+          {t.redoTip(`${modKey}+${isMac ? "⇧Z" : "Y"}`)}
         </TooltipContent>
       </Tooltip>
 
@@ -402,13 +404,13 @@ export function FormattingToolbar({
           <ToolbarButton
             className={paintFormatActive ? "bg-muted" : ""}
             onClick={handleTogglePaintFormat}
-            aria-label={paintFormatActive ? "Cancel paint format" : "Paint format"}
+            aria-label={paintFormatActive ? t.cancelPaintFormat : t.paintFormat}
           >
             <IconPaint size={16} />
           </ToolbarButton>
         </TooltipTrigger>
         <TooltipContent>
-          {paintFormatActive ? "Cancel paint format" : "Paint format"}
+          {paintFormatActive ? t.cancelPaintFormat : t.paintFormat}
         </TooltipContent>
       </Tooltip>
 
@@ -445,12 +447,12 @@ export function FormattingToolbar({
             <TooltipTrigger asChild>
               <ToolbarButton
                 onClick={() => handleNumberFormat("percent")}
-                aria-label="Format as percent"
+                aria-label={t.formatAsPercent}
               >
                 <IconPercentage size={16} />
               </ToolbarButton>
             </TooltipTrigger>
-            <TooltipContent>Format as percent</TooltipContent>
+            <TooltipContent>{t.formatAsPercent}</TooltipContent>
           </Tooltip>
 
           {/* Decrease decimals */}
@@ -458,7 +460,7 @@ export function FormattingToolbar({
             <TooltipTrigger asChild>
               <ToolbarButton
                 onClick={handleDecreaseDecimals}
-                aria-label="Decrease decimal places"
+                aria-label={t.decreaseDecimalPlaces}
               >
                 <IconDecimal size={16} />
                 <span className="absolute mt-3.5 ml-3 text-2xs font-bold leading-none">
@@ -466,7 +468,7 @@ export function FormattingToolbar({
                 </span>
               </ToolbarButton>
             </TooltipTrigger>
-            <TooltipContent>Decrease decimal places</TooltipContent>
+            <TooltipContent>{t.decreaseDecimalPlaces}</TooltipContent>
           </Tooltip>
 
           {/* Increase decimals */}
@@ -474,7 +476,7 @@ export function FormattingToolbar({
             <TooltipTrigger asChild>
               <ToolbarButton
                 onClick={handleIncreaseDecimals}
-                aria-label="Increase decimal places"
+                aria-label={t.increaseDecimalPlaces}
               >
                 <IconDecimal size={16} />
                 <span className="absolute mt-3.5 ml-3 text-2xs font-bold leading-none">
@@ -482,7 +484,7 @@ export function FormattingToolbar({
                 </span>
               </ToolbarButton>
             </TooltipTrigger>
-            <TooltipContent>Increase decimal places</TooltipContent>
+            <TooltipContent>{t.increaseDecimalPlaces}</TooltipContent>
           </Tooltip>
 
           {/* More Format Dropdown */}
@@ -490,13 +492,13 @@ export function FormattingToolbar({
             <Tooltip>
               <TooltipTrigger asChild>
                 <DropdownMenuTrigger asChild>
-                  <ToolbarButton variant="menu" aria-label="More formats">
+                  <ToolbarButton variant="menu" aria-label={t.moreFormats}>
                     <IconNumber123 size={16} />
                     <IconChevronDown size={12} className="ml-0.5 opacity-50" />
                   </ToolbarButton>
                 </DropdownMenuTrigger>
               </TooltipTrigger>
-              <TooltipContent>More formats</TooltipContent>
+              <TooltipContent>{t.moreFormats}</TooltipContent>
             </Tooltip>
             <DropdownMenuContent className="min-w-64">
               {FORMAT_GROUPS.map((group, index) => {
@@ -541,12 +543,12 @@ export function FormattingToolbar({
             pressed={style?.b || false}
             onPressedChange={() => handleToggle("b")}
             className="h-7 w-7 cursor-pointer"
-            aria-label="Bold"
+            aria-label={t.bold}
           >
             <IconBold size={16} />
           </Toggle>
         </TooltipTrigger>
-        <TooltipContent>Bold ({modKey}+B)</TooltipContent>
+        <TooltipContent>{t.withShortcut(t.bold, `${modKey}+B`)}</TooltipContent>
       </Tooltip>
 
       <Tooltip>
@@ -556,12 +558,12 @@ export function FormattingToolbar({
             pressed={style?.i || false}
             onPressedChange={() => handleToggle("i")}
             className="h-7 w-7 cursor-pointer"
-            aria-label="Italic"
+            aria-label={t.italic}
           >
             <IconItalic size={16} />
           </Toggle>
         </TooltipTrigger>
-        <TooltipContent>Italic ({modKey}+I)</TooltipContent>
+        <TooltipContent>{t.withShortcut(t.italic, `${modKey}+I`)}</TooltipContent>
       </Tooltip>
 
       {!isMobile && (
@@ -572,12 +574,14 @@ export function FormattingToolbar({
               pressed={style?.u || false}
               onPressedChange={() => handleToggle("u")}
               className="h-7 w-7 cursor-pointer"
-              aria-label="Underline"
+              aria-label={t.underline}
             >
               <IconUnderline size={16} />
             </Toggle>
           </TooltipTrigger>
-          <TooltipContent>Underline ({modKey}+U)</TooltipContent>
+          <TooltipContent>
+            {t.withShortcut(t.underline, `${modKey}+U`)}
+          </TooltipContent>
         </Tooltip>
       )}
 
@@ -589,12 +593,14 @@ export function FormattingToolbar({
               pressed={style?.st || false}
               onPressedChange={() => handleToggle("st")}
               className="h-7 w-7 cursor-pointer"
-              aria-label="Strikethrough"
+              aria-label={t.strikethrough}
             >
               <IconStrikethrough size={16} />
             </Toggle>
           </TooltipTrigger>
-          <TooltipContent>Strikethrough ({modKey}+Shift+S)</TooltipContent>
+          <TooltipContent>
+            {t.withShortcut(t.strikethrough, `${modKey}+Shift+S`)}
+          </TooltipContent>
         </Tooltip>
       )}
 
@@ -606,16 +612,16 @@ export function FormattingToolbar({
               <ColorSwatchButton
                 icon={<IconTypography size={14} />}
                 color={style?.tc || "var(--foreground)"}
-                label="Text color"
+                label={t.textColor}
               />
             </PopoverTrigger>
           </TooltipTrigger>
-          <TooltipContent>Text color</TooltipContent>
+          <TooltipContent>{t.textColor}</TooltipContent>
         </Tooltip>
         <PopoverContent align="start" className="w-auto p-2">
           <ColorPickerGrid
             colors={TEXT_COLORS}
-            colorKind="text color"
+            colorKind={t.textColorKind}
             onSelect={handleTextColor}
             onReset={handleResetTextColor}
           />
@@ -632,19 +638,19 @@ export function FormattingToolbar({
               <ColorSwatchButton
                 icon={<IconDropletHalf2Filled size={14} />}
                 color={style?.bg || "var(--background)"}
-                label="Fill color"
+                label={t.fillColor}
               />
             </PopoverTrigger>
           </TooltipTrigger>
-          <TooltipContent>Fill color</TooltipContent>
+          <TooltipContent>{t.fillColor}</TooltipContent>
         </Tooltip>
         <PopoverContent align="start" className="w-auto p-2">
           <ColorPickerGrid
             colors={BG_COLORS}
-            colorKind="fill color"
+            colorKind={t.fillColorKind}
             onSelect={handleBgColor}
             onReset={handleResetBgColor}
-            noneLabel="None"
+            noneLabel={t.none}
           />
         </PopoverContent>
       </Popover>
@@ -655,48 +661,48 @@ export function FormattingToolbar({
           <Tooltip>
             <TooltipTrigger asChild>
               <DropdownMenuTrigger asChild>
-                <ToolbarButton variant="menu" aria-label="Cell borders">
+                <ToolbarButton variant="menu" aria-label={t.cellBorders}>
                   <IconBorderAll size={14} />
                   <IconChevronDown size={12} className="ml-0.5 opacity-50" />
                 </ToolbarButton>
               </DropdownMenuTrigger>
             </TooltipTrigger>
-            <TooltipContent>Cell borders</TooltipContent>
+            <TooltipContent>{t.cellBorders}</TooltipContent>
           </Tooltip>
           <DropdownMenuContent>
             <DropdownMenuItem onClick={() => handleBorders("all")}>
               <IconBorderAll size={14} className="mr-2" />
-              All borders
+              {t.borders.all}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleBorders("outer")}>
               <IconBorderOuter size={14} className="mr-2" />
-              Outer border
+              {t.borders.outer}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleBorders("inner")}>
               <IconBorderInner size={14} className="mr-2" />
-              Inner borders
+              {t.borders.inner}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => handleBorders("top")}>
               <IconBorderTop size={14} className="mr-2" />
-              Top border
+              {t.borders.top}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleBorders("bottom")}>
               <IconBorderBottom size={14} className="mr-2" />
-              Bottom border
+              {t.borders.bottom}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleBorders("left")}>
               <IconBorderLeft size={14} className="mr-2" />
-              Left border
+              {t.borders.left}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleBorders("right")}>
               <IconBorderRight size={14} className="mr-2" />
-              Right border
+              {t.borders.right}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => handleBorders("clear")}>
               <IconBorderNone size={14} className="mr-2" />
-              Clear borders
+              {t.borders.clear}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -708,15 +714,15 @@ export function FormattingToolbar({
             className={selectionMerged ? "bg-muted" : ""}
             onClick={handleToggleMerge}
             disabled={isPivotTab || (!selectionMerged && !canMerge)}
-            aria-label={selectionMerged ? "Unmerge cells" : "Merge cells"}
+            aria-label={selectionMerged ? t.unmergeCells : t.mergeCells}
           >
             <IconTableAlias size={16} />
           </ToolbarButton>
         </TooltipTrigger>
         <TooltipContent>
           {selectionMerged
-            ? "Unmerge cells"
-            : `Merge cells (${modKey}+Shift+M)`}
+            ? t.unmergeCells
+            : t.withShortcut(t.mergeCells, `${modKey}+Shift+M`)}
         </TooltipContent>
       </Tooltip>
 
@@ -729,13 +735,13 @@ export function FormattingToolbar({
             <Tooltip>
               <TooltipTrigger asChild>
                 <DropdownMenuTrigger asChild>
-                  <ToolbarButton variant="menu" aria-label="Horizontal align">
+                  <ToolbarButton variant="menu" aria-label={t.horizontalAlign}>
                     <CurrentAlignIcon size={16} />
                     <IconChevronDown size={12} className="ml-0.5 opacity-50" />
                   </ToolbarButton>
                 </DropdownMenuTrigger>
               </TooltipTrigger>
-              <TooltipContent>Horizontal align</TooltipContent>
+              <TooltipContent>{t.horizontalAlign}</TooltipContent>
             </Tooltip>
             <DropdownMenuContent>
               <DropdownMenuCheckboxItem
@@ -743,21 +749,21 @@ export function FormattingToolbar({
                 onClick={() => handleAlign("left")}
               >
                 <IconAlignLeft size={16} className="mr-2" />
-                Left
+                {t.align.left}
               </DropdownMenuCheckboxItem>
               <DropdownMenuCheckboxItem
                 checked={currentAlign === "center"}
                 onClick={() => handleAlign("center")}
               >
                 <IconAlignCenter size={16} className="mr-2" />
-                Center
+                {t.align.center}
               </DropdownMenuCheckboxItem>
               <DropdownMenuCheckboxItem
                 checked={currentAlign === "right"}
                 onClick={() => handleAlign("right")}
               >
                 <IconAlignRight size={16} className="mr-2" />
-                Right
+                {t.align.right}
               </DropdownMenuCheckboxItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -767,13 +773,13 @@ export function FormattingToolbar({
             <Tooltip>
               <TooltipTrigger asChild>
                 <DropdownMenuTrigger asChild>
-                  <ToolbarButton variant="menu" aria-label="Vertical align">
+                  <ToolbarButton variant="menu" aria-label={t.verticalAlign}>
                     <CurrentVAlignIcon size={16} />
                     <IconChevronDown size={12} className="ml-0.5 opacity-50" />
                   </ToolbarButton>
                 </DropdownMenuTrigger>
               </TooltipTrigger>
-              <TooltipContent>Vertical align</TooltipContent>
+              <TooltipContent>{t.verticalAlign}</TooltipContent>
             </Tooltip>
             <DropdownMenuContent>
               <DropdownMenuCheckboxItem
@@ -781,21 +787,21 @@ export function FormattingToolbar({
                 onClick={() => handleVerticalAlign("top")}
               >
                 <IconAlignBoxTopCenter size={16} className="mr-2" />
-                Top
+                {t.align.top}
               </DropdownMenuCheckboxItem>
               <DropdownMenuCheckboxItem
                 checked={currentVAlign === "middle"}
                 onClick={() => handleVerticalAlign("middle")}
               >
                 <IconAlignBoxCenterMiddle size={16} className="mr-2" />
-                Middle
+                {t.align.middle}
               </DropdownMenuCheckboxItem>
               <DropdownMenuCheckboxItem
                 checked={currentVAlign === "bottom"}
                 onClick={() => handleVerticalAlign("bottom")}
               >
                 <IconAlignBoxBottomCenter size={16} className="mr-2" />
-                Bottom
+                {t.align.bottom}
               </DropdownMenuCheckboxItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -806,12 +812,12 @@ export function FormattingToolbar({
             <TooltipTrigger asChild>
               <ToolbarButton
                 onClick={handleToggleFunctionBrowser}
-                aria-label="Functions"
+                aria-label={t.functions}
               >
                 <IconMathFunction size={16} className="mr-2" />
               </ToolbarButton>
             </TooltipTrigger>
-            <TooltipContent>Functions</TooltipContent>
+            <TooltipContent>{t.functions}</TooltipContent>
           </Tooltip>
 
           <Tooltip>
@@ -821,13 +827,13 @@ export function FormattingToolbar({
                 onClick={() => {
                   void handleToggleFilter();
                 }}
-                aria-label={hasFilter ? "Clear filter" : "Create filter"}
+                aria-label={hasFilter ? t.clearFilter : t.createFilter}
               >
                 <IconFilter size={16} />
               </ToolbarButton>
             </TooltipTrigger>
             <TooltipContent>
-              {hasFilter ? "Clear filter" : "Create filter from selection"}
+              {hasFilter ? t.clearFilter : t.createFilterFromSelection}
             </TooltipContent>
           </Tooltip>
 
@@ -835,24 +841,24 @@ export function FormattingToolbar({
             <TooltipTrigger asChild>
               <ToolbarButton
                 onClick={handleInsertChart}
-                aria-label="Insert chart"
+                aria-label={t.insertChart}
               >
                 <IconChartBar size={16} />
               </ToolbarButton>
             </TooltipTrigger>
-            <TooltipContent>Insert chart</TooltipContent>
+            <TooltipContent>{t.insertChart}</TooltipContent>
           </Tooltip>
 
           <Tooltip>
             <TooltipTrigger asChild>
               <ToolbarButton
                 onClick={() => imageInputRef.current?.click()}
-                aria-label="Insert image"
+                aria-label={t.insertImage}
               >
                 <IconPhoto size={16} />
               </ToolbarButton>
             </TooltipTrigger>
-            <TooltipContent>Insert image</TooltipContent>
+            <TooltipContent>{t.insertImage}</TooltipContent>
           </Tooltip>
 
           <Tooltip>
@@ -861,24 +867,24 @@ export function FormattingToolbar({
                 className={dataValidationActive ? "bg-muted" : ""}
                 onClick={onOpenDataValidation}
                 aria-pressed={dataValidationActive}
-                aria-label="Data validation"
+                aria-label={t.dataValidation}
               >
                 <IconListCheck size={16} />
               </ToolbarButton>
             </TooltipTrigger>
-            <TooltipContent>Data validation</TooltipContent>
+            <TooltipContent>{t.dataValidation}</TooltipContent>
           </Tooltip>
 
           <Tooltip>
             <TooltipTrigger asChild>
               <ToolbarButton
                 onClick={handleOpenConditionalFormat}
-                aria-label="Conditional formatting"
+                aria-label={t.conditionalFormatting}
               >
                 <IconPalette size={16} />
               </ToolbarButton>
             </TooltipTrigger>
-            <TooltipContent>Conditional formatting</TooltipContent>
+            <TooltipContent>{t.conditionalFormatting}</TooltipContent>
           </Tooltip>
         </>
       )}
@@ -910,40 +916,40 @@ export function FormattingToolbar({
       <div className="flex shrink-0 items-center px-1 pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_button]:min-w-11">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <ToolbarButton aria-label="More formatting options">
+            <ToolbarButton aria-label={t.moreFormattingOptions}>
               <IconDotsVertical size={16} />
             </ToolbarButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" collisionPadding={8}>
-            <DropdownMenuLabel>Format</DropdownMenuLabel>
+            <DropdownMenuLabel>{t.format}</DropdownMenuLabel>
             <DropdownMenuItem onClick={() => handleNumberFormat("currency")}>
               <CurrencyIcon size={16} className="mr-2" />
               {currencyLabel}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleNumberFormat("percent")}>
               <IconPercentage size={16} className="mr-2" />
-              Percent
+              {t.percent}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={handleDecreaseDecimals}>
               <IconDecimal size={16} className="mr-2" />
-              Decrease decimals
+              {t.decreaseDecimals}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={handleIncreaseDecimals}>
               <IconDecimal size={16} className="mr-2" />
-              Increase decimals
+              {t.increaseDecimals}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => handleNumberFormat("plain")}>
               <IconAbc size={16} className="mr-2" />
-              Plain text
+              {t.plainText}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleNumberFormat("number")}>
               <IconHash size={16} className="mr-2" />
-              Number ({presetById.get("number")?.preview})
+              {t.numberPreview(presetById.get("number")?.preview ?? "")}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleNumberFormat("date")}>
               <IconCalendar size={16} className="mr-2" />
-              Date ({presetById.get("date")?.preview})
+              {t.datePreview(presetById.get("date")?.preview ?? "")}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
@@ -952,100 +958,100 @@ export function FormattingToolbar({
               }}
             >
               <IconFilter size={16} className="mr-2" />
-              {hasFilter ? "Clear filter" : "Create filter"}
+              {hasFilter ? t.clearFilter : t.createFilter}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuLabel>Align</DropdownMenuLabel>
+            <DropdownMenuLabel>{t.alignLabel}</DropdownMenuLabel>
             <DropdownMenuItem onClick={() => handleAlign("left")}>
               <IconAlignLeft size={16} className="mr-2" />
-              Left
+              {t.align.left}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleAlign("center")}>
               <IconAlignCenter size={16} className="mr-2" />
-              Center
+              {t.align.center}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleAlign("right")}>
               <IconAlignRight size={16} className="mr-2" />
-              Right
+              {t.align.right}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleVerticalAlign("top")}>
               <IconAlignBoxTopCenter size={16} className="mr-2" />
-              Top
+              {t.align.top}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleVerticalAlign("middle")}>
               <IconAlignBoxCenterMiddle size={16} className="mr-2" />
-              Middle
+              {t.align.middle}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleVerticalAlign("bottom")}>
               <IconAlignBoxBottomCenter size={16} className="mr-2" />
-              Bottom
+              {t.align.bottom}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuLabel>Borders</DropdownMenuLabel>
+            <DropdownMenuLabel>{t.bordersLabel}</DropdownMenuLabel>
             <DropdownMenuItem onClick={() => handleBorders("all")}>
               <IconBorderAll size={14} className="mr-2" />
-              All borders
+              {t.borders.all}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleBorders("outer")}>
               <IconBorderOuter size={14} className="mr-2" />
-              Outer border
+              {t.borders.outer}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleBorders("inner")}>
               <IconBorderInner size={14} className="mr-2" />
-              Inner borders
+              {t.borders.inner}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleBorders("top")}>
               <IconBorderTop size={14} className="mr-2" />
-              Top border
+              {t.borders.top}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleBorders("bottom")}>
               <IconBorderBottom size={14} className="mr-2" />
-              Bottom border
+              {t.borders.bottom}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleBorders("left")}>
               <IconBorderLeft size={14} className="mr-2" />
-              Left border
+              {t.borders.left}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleBorders("right")}>
               <IconBorderRight size={14} className="mr-2" />
-              Right border
+              {t.borders.right}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleBorders("clear")}>
               <IconBorderNone size={14} className="mr-2" />
-              Clear borders
+              {t.borders.clear}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => handleToggle("u")}>
               <IconUnderline size={16} className="mr-2" />
-              Underline
+              {t.underline}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => handleToggle("st")}>
               <IconStrikethrough size={16} className="mr-2" />
-              Strikethrough
+              {t.strikethrough}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={handleToggleFunctionBrowser}>
               <IconMathFunction size={16} className="mr-2" />
-              Functions
+              {t.functions}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={handleInsertChart}>
               <IconChartBar size={16} className="mr-2" />
-              Insert chart
+              {t.insertChart}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => imageInputRef.current?.click()}>
               <IconPhoto size={16} className="mr-2" />
-              Insert image
+              {t.insertImage}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={onOpenDataValidation}>
               <IconListCheck size={16} className="mr-2" />
-              Data validation
+              {t.dataValidation}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={handleTogglePaintFormat}>
               <IconPaint size={16} className="mr-2" />
-              {paintFormatActive ? "Cancel paint format" : "Paint format"}
+              {paintFormatActive ? t.cancelPaintFormat : t.paintFormat}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={handleOpenConditionalFormat}>
               <IconPalette size={16} className="mr-2" />
-              Conditional formatting
+              {t.conditionalFormatting}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

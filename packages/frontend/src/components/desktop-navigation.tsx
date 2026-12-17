@@ -16,6 +16,7 @@ import {
 import { HEADER_CONTROL_SIZE } from "@/components/header-placement";
 import { GuardRegistryContext } from "@/components/navigation-guard/use-navigation-guard";
 import { isDesktopAppShell } from "@/lib/desktop-shell";
+import { shellMessages } from "@/components/shell.messages";
 import {
   NOWHERE,
   getHistoryAvailability,
@@ -107,17 +108,18 @@ export function DesktopHistoryButtons() {
   );
   // Through the navigation guard, so an editor with unsent edits asks first.
   const { traverse } = useContext(GuardRegistryContext);
+  const t = shellMessages();
   return (
     <div className="flex shrink-0 items-center">
       <HistoryButton
-        label="Back"
+        label={t.common.back}
         disabled={!canGoBack}
         onClick={() => traverse(-1)}
       >
         <IconArrowLeft size={16} />
       </HistoryButton>
       <HistoryButton
-        label="Forward"
+        label={t.common.forward}
         disabled={!canGoForward}
         onClick={() => traverse(1)}
       >

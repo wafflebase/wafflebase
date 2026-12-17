@@ -7,6 +7,7 @@ import {
   fetchOnboardingState,
 } from "@/api/onboarding-state";
 import { userFacingError } from "@/api/http-error";
+import { onboardingMessages } from "./messages";
 
 /**
  * The signed-in user's onboarding state (docs/design/onboarding.md §4).
@@ -38,7 +39,7 @@ export function useOnboardingMutation() {
       queryClient.setQueryData(ONBOARDING_QUERY_KEY, state);
     },
     onError: (error) => {
-      toast.error(userFacingError(error, "Couldn't save your choice"));
+      toast.error(userFacingError(error, onboardingMessages().saveFailed));
     },
   });
 }
