@@ -1,4 +1,13 @@
 import { defineMessages } from "@wafflebase/core/i18n";
+import type { JumpHint } from "@/components/jump-hint";
+
+/** Picks the wording for each kind of jump target; a string is a cell. */
+function byHint<T>(
+  hint: JumpHint,
+  words: { view: T; cursor: T; cell: (ref: string) => T },
+): T {
+  return typeof hint === "string" ? words.cell(hint) : words[hint.kind];
+}
 
 /**
  * Korean names for the header panel toggles. Callers pass the English panel
@@ -62,9 +71,30 @@ export const shellMessages = defineMessages({
       collaboratorsMany: (lead: string, others: number) =>
         `Collaborators: ${lead} and ${others === 1 ? "1 other" : `${others} others`}`,
       you: (name: string) => `${name} (you)`,
-      jumpTo: (name: string, hint: string) => `${name}, jump to ${hint}`,
-      clickToJump: (hint: string) => `Click to jump to ${hint}`,
-      jump: (hint: string) => `Jump: ${hint}`,
+      jumpTo: (name: string, hint: JumpHint) =>
+        byHint(hint, {
+          view: `${name}, jump to their view`,
+          cursor: `${name}, jump to their cursor`,
+          cell: (ref) => `${name}, jump to ${ref}`,
+        }),
+      clickToJump: (hint: JumpHint) =>
+        byHint(hint, {
+          view: "Click to jump to their view",
+          cursor: "Click to jump to their cursor",
+          cell: (ref) => `Click to jump to ${ref}`,
+        }),
+      jump: (hint: JumpHint) =>
+        byHint(hint, {
+          view: "Jump to their view",
+          cursor: "Jump to their cursor",
+          cell: (ref) => `Jump to ${ref}`,
+        }),
+      hint: (hint: JumpHint) =>
+        byHint(hint, {
+          view: "Their view",
+          cursor: "Their cursor",
+          cell: (ref) => ref,
+        }),
       showMore: (n: number) => `Show ${n} more users`,
       moreUsers: "More users",
     },
@@ -181,9 +211,30 @@ export const shellMessages = defineMessages({
       collaboratorsMany: (lead: string, others: number) =>
         `공동 작업자: ${lead} 외 ${others}명`,
       you: (name: string) => `${name} (나)`,
-      jumpTo: (name: string, hint: string) => `${name}, ${hint}(으)로 이동`,
-      clickToJump: (hint: string) => `클릭하여 ${hint}(으)로 이동`,
-      jump: (hint: string) => `이동: ${hint}`,
+      jumpTo: (name: string, hint: JumpHint) =>
+        byHint(hint, {
+          view: `${name} 님의 화면으로 이동`,
+          cursor: `${name} 님의 커서로 이동`,
+          cell: (ref) => `${name} 님이 있는 ${ref} 셀로 이동`,
+        }),
+      clickToJump: (hint: JumpHint) =>
+        byHint(hint, {
+          view: "클릭하여 이 사용자의 화면으로 이동",
+          cursor: "클릭하여 이 사용자의 커서로 이동",
+          cell: (ref) => `클릭하여 ${ref} 셀로 이동`,
+        }),
+      jump: (hint: JumpHint) =>
+        byHint(hint, {
+          view: "화면으로 이동",
+          cursor: "커서로 이동",
+          cell: (ref) => `${ref} 셀로 이동`,
+        }),
+      hint: (hint: JumpHint) =>
+        byHint(hint, {
+          view: "상대의 화면",
+          cursor: "상대의 커서",
+          cell: (ref) => `${ref} 셀`,
+        }),
       showMore: (n: number) => `사용자 ${n}명 더 보기`,
       moreUsers: "다른 사용자",
     },

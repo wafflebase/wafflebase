@@ -108,9 +108,7 @@ function DocsLayout({ documentId }: { documentId: string }) {
         ?.getOthersPresences()
         .find((p) => p.clientID === clientID);
       if (!peer?.presence?.activeCursorPos) return undefined;
-      const username = peer.presence.username;
-      if (typeof username !== "string" || !username) return "cursor";
-      return username;
+      return { kind: "cursor" } as const;
     },
     [doc],
   );

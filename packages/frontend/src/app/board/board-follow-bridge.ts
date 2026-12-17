@@ -1,3 +1,5 @@
+import type { JumpHint } from "@/components/jump-hint";
+
 /**
  * Connects the header's avatar stack (`UserPresence`, rendered by the
  * page layout) to the board's presence controller (created inside
@@ -7,7 +9,7 @@
  */
 export interface BoardFollowTarget {
   selectPeer(clientID: string): void;
-  jumpHint(clientID: string): string | undefined;
+  jumpHint(clientID: string): JumpHint | undefined;
 }
 
 export interface BoardFollowBridge extends BoardFollowTarget {

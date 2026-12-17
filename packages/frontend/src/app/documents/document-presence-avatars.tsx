@@ -61,7 +61,9 @@ export function DocumentPresenceAvatars({
             <TooltipTrigger asChild>
               <span className="inline-flex">{avatar}</span>
             </TooltipTrigger>
-            <TooltipContent>Editing now: {user.username}</TooltipContent>
+            <TooltipContent>
+              {documentListMessages().editingNow(user.username)}
+            </TooltipContent>
           </Tooltip>
         )}
       />

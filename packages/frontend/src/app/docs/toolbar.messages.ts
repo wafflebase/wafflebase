@@ -64,6 +64,13 @@ export const docsToolbarMessages = defineMessages({
       description: "Applies to the whole document. Margins are in inches.",
       paperSize: "Paper size",
       custom: (name: string) => `Custom (${name})`,
+      customUnnamed: "Custom",
+      /**
+       * Preset paper names by the identifier stored in the document
+       * (`PaperSize.name`). A4 is the same in both languages, so it is left
+       * out and shown as stored.
+       */
+      paperNames: { Letter: "Letter", Legal: "Legal" },
       orientation: "Orientation",
       portrait: "Portrait",
       landscape: "Landscape",
@@ -155,6 +162,8 @@ export const docsToolbarMessages = defineMessages({
       description: "문서 전체에 적용됩니다. 여백 단위는 인치입니다.",
       paperSize: "용지 크기",
       custom: (name: string) => `사용자 지정 (${name})`,
+      customUnnamed: "사용자 지정",
+      paperNames: { Letter: "레터", Legal: "리걸" },
       orientation: "방향",
       portrait: "세로",
       landscape: "가로",

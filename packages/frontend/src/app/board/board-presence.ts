@@ -1,6 +1,7 @@
 import { screenToWorld, type Viewport } from "@wafflebase/board";
 import { getPeerCursorColor } from "@wafflebase/sheets";
 import type { BoardPresence } from "@/types/board-document";
+import type { JumpHint } from "@/components/jump-hint";
 import {
   createCursorPublisher,
   createThrottledPublisher,
@@ -73,7 +74,7 @@ export interface BoardPresenceController {
   /** Header avatar click: follow the peer's view, or jump to their cursor. */
   selectPeer(clientID: string): void;
   /** What a header avatar click would do, or undefined if nothing. */
-  jumpHint(clientID: string): string | undefined;
+  jumpHint(clientID: string): JumpHint | undefined;
   isSpotlighting(): boolean;
   setSpotlight(on: boolean): void;
   subscribe(listener: () => void): () => void;
@@ -400,8 +401,8 @@ export function attachBoardPresence(deps: BoardPresenceDeps): BoardPresenceContr
     jumpHint(clientID) {
       const peer = readPeers().find((p) => p.clientID === clientID);
       if (!peer) return undefined;
-      if (isValidPeerViewport(peer.presence.viewport)) return "their view";
-      return peer.presence.cursor ? "their cursor" : undefined;
+      if (isValidPeerViewport(peer.presence.viewport)) return { kind: "view" };
+      return peer.presence.cursor ? { kind: "cursor" } : undefined;
     },
     isSpotlighting: () => spotlightToken !== null,
     setSpotlight(on) {

@@ -72,7 +72,7 @@ export function BoardCommentsPanel() {
           className="text-xs font-medium text-muted-foreground hover:text-foreground"
           onClick={() => setActiveThreadId(null)}
         >
-          &larr; Back
+          &larr; {boardRitualsMessages().back}
         </button>
         <span className="text-xs text-muted-foreground">
           {boardAnchorLabel(active.anchor, liveIds)}

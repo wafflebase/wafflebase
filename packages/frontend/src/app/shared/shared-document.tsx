@@ -64,7 +64,7 @@ import { Button } from "@/components/ui/button";
 import { Download } from "lucide-react";
 import { DocsFormattingToolbar } from "@/app/docs/docs-formatting-toolbar";
 import { shareTokenImageUploader } from "@/app/docs/image-insert";
-import { DOCS_FIT_LABEL, useDocsZoomController } from "@/app/docs/docs-zoom";
+import { docsFitLabel, useDocsZoomController } from "@/app/docs/docs-zoom";
 import { ZoomControl } from "@/app/shared/zoom";
 import { setImageUrlResolver as setDocsImageUrlResolver } from "@wafflebase/docs";
 import type { SlidesEditor, Theme } from "@wafflebase/slides";
@@ -414,7 +414,7 @@ function SharedDocsLayout({
         </div>
         <div className="flex items-center gap-2">
           {/* A viewer has no formatting toolbar to carry the dropdown. */}
-          {readOnly && <ZoomControl controller={zoom} fitLabel={DOCS_FIT_LABEL} />}
+          {readOnly && <ZoomControl controller={zoom} fitLabel={docsFitLabel()} />}
           <button
             type="button"
             className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-sm hover:bg-muted ${

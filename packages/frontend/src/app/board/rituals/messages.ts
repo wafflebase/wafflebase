@@ -12,6 +12,7 @@ export const boardRitualsMessages = defineMessages({
       }`,
     threadDetail: "Comment thread detail",
     closePanel: "Close comments panel",
+    back: "Back",
     anchor: {
       board: "On the board",
       object: "On an object",
@@ -83,6 +84,7 @@ export const boardRitualsMessages = defineMessages({
       `댓글 스레드, 댓글 ${count}개${orphan ? ", 개체 삭제됨" : ""}`,
     threadDetail: "댓글 스레드 상세",
     closePanel: "댓글 패널 닫기",
+    back: "뒤로",
     anchor: {
       board: "보드에 작성",
       object: "개체에 작성",

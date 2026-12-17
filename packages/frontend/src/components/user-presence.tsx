@@ -20,6 +20,7 @@ import { getPeerCursorColor } from "@wafflebase/sheets";
 import { useTheme } from "@/components/theme-provider";
 import { AvatarStack, AvatarStackUser } from "@/components/avatar-stack";
 import { shellMessages } from "@/components/shell.messages";
+import type { JumpHint } from "@/components/jump-hint";
 import {
   AVATAR_SIZE_CLASS,
   avatarInitials,
@@ -43,11 +44,11 @@ interface UserPresenceProps {
    */
   onSelectPeer?: (clientID: string) => void;
   /**
-   * Returns a hint string describing where the click will jump to,
-   * or undefined if the peer is not jumpable. Used both to gate the
-   * click affordance and to populate the tooltip text.
+   * Returns where the click will jump to (see `JumpHint`), or undefined if
+   * the peer is not jumpable. Used both to gate the click affordance and to
+   * word the tooltip and accessible name as whole sentences.
    */
-  getJumpHint?: (clientID: string) => string | undefined;
+  getJumpHint?: (clientID: string) => JumpHint | undefined;
 }
 
 type PresenceUser = AvatarStackUser & {
@@ -226,7 +227,9 @@ export function UserPresence({
                         <p className="truncate">{displayName(user)}</p>
                         {hint && (
                           <p className="truncate text-xs text-muted-foreground">
-                            {canJump ? t.presence.jump(hint) : hint}
+                            {canJump
+                              ? t.presence.jump(hint)
+                              : t.presence.hint(hint)}
                           </p>
                         )}
                       </div>

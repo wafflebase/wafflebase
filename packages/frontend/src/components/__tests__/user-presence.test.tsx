@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_LOCALE, setLocale } from "@wafflebase/core/i18n";
 
 /**
  * Pins the labelling rule: a presence with no username is not drawn, rather
@@ -225,6 +226,57 @@ describe("UserPresence accessible names", () => {
     );
 
     expect(screen.getByRole("button", { name: "alice, jump to B2" })).toBeTruthy();
+  });
+
+  it("words a named jump target as a whole sentence", () => {
+    const pair = [
+      { clientID: "me", presence: { username: "hackerwins" } },
+      { clientID: "p1", presence: { username: "alice" } },
+    ];
+    const { unmount } = setup(pair, ["p1"], {
+      onSelectPeer: vi.fn(),
+      getJumpHint: () => ({ kind: "view" }),
+    });
+    expect(
+      screen.getByRole("button", { name: "alice, jump to their view" }),
+    ).toBeTruthy();
+    unmount();
+
+    setup(pair, ["p1"], {
+      onSelectPeer: vi.fn(),
+      getJumpHint: () => ({ kind: "cursor" }),
+    });
+    expect(
+      screen.getByRole("button", { name: "alice, jump to their cursor" }),
+    ).toBeTruthy();
+  });
+
+  describe("in Korean", () => {
+    afterEach(() => setLocale(DEFAULT_LOCALE));
+
+    it("builds the Korean sentence around the target, not an English hint", () => {
+      setLocale("ko");
+      const pair = [
+        { clientID: "me", presence: { username: "hackerwins" } },
+        { clientID: "p1", presence: { username: "alice" } },
+      ];
+      const { unmount } = setup(pair, ["p1"], {
+        onSelectPeer: vi.fn(),
+        getJumpHint: () => ({ kind: "view" }),
+      });
+      expect(
+        screen.getByRole("button", { name: "alice 님의 화면으로 이동" }),
+      ).toBeTruthy();
+      unmount();
+
+      setup(pair, ["p1"], {
+        onSelectPeer: vi.fn(),
+        getJumpHint: () => "B2",
+      });
+      expect(
+        screen.getByRole("button", { name: "alice 님이 있는 B2 셀로 이동" }),
+      ).toBeTruthy();
+    });
   });
 
   it("names the stack as a whole: peers first, then how many others", () => {

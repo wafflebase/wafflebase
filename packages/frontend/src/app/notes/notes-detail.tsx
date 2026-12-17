@@ -168,13 +168,9 @@ function NotesLayout({ documentId }: { documentId: string }) {
   const getJumpHint = useCallback(
     (clientID: string) => {
       if (!editor?.canFollowPeer(clientID)) return undefined;
-      const peer = doc
-        ?.getOthersPresences()
-        .find((p) => p.clientID === clientID);
-      const username = peer?.presence?.username;
-      return typeof username === "string" && username ? username : "cursor";
+      return { kind: "cursor" } as const;
     },
-    [editor, doc],
+    [editor],
   );
 
   const handleViewModeChange = useCallback(

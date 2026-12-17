@@ -38,6 +38,17 @@ export const historyMessages = defineMessages({
     safetyLabel: "Before restore",
     preview_: {
       region: "Version preview",
+      /** A preview surface that failed to mount, by what it draws. */
+      mountFailed: {
+        grid: "Couldn't show this version's grid. Reload the page to try again.",
+        canvas:
+          "Couldn't show this version's canvas. Reload the page to try again.",
+        slide:
+          "Couldn't show this version's slide. Reload the page to try again.",
+        text: "Couldn't show this version's text. Reload the page to try again.",
+        document:
+          "Couldn't show this version's document. Reload the page to try again.",
+      },
       viewing: (title: string, time: string) => `Viewing ${title} from ${time}`,
       notLoaded: "This version could not be loaded",
       previousSlide: "Previous slide",
@@ -88,6 +99,16 @@ export const historyMessages = defineMessages({
     safetyLabel: "복원 전",
     preview_: {
       region: "버전 미리보기",
+      mountFailed: {
+        grid: "이 버전의 시트를 표시하지 못했습니다. 페이지를 새로고침한 후 다시 시도하세요.",
+        canvas:
+          "이 버전의 캔버스를 표시하지 못했습니다. 페이지를 새로고침한 후 다시 시도하세요.",
+        slide:
+          "이 버전의 슬라이드를 표시하지 못했습니다. 페이지를 새로고침한 후 다시 시도하세요.",
+        text: "이 버전의 텍스트를 표시하지 못했습니다. 페이지를 새로고침한 후 다시 시도하세요.",
+        document:
+          "이 버전의 문서를 표시하지 못했습니다. 페이지를 새로고침한 후 다시 시도하세요.",
+      },
       viewing: (title: string, time: string) => `${time}의 ${title} 보는 중`,
       notLoaded: "이 버전을 불러오지 못했습니다",
       previousSlide: "이전 슬라이드",

@@ -111,13 +111,17 @@ function parseByType(type: RevisionPreviewType, snapshot: string): ParsedContent
  * paging to another revision after one failure would find no container to
  * mount into and stay stuck on the error for a document that reads fine.
  */
-function MountErrorOverlay({ what }: { what: string }) {
+function MountErrorOverlay({
+  what,
+}: {
+  what: keyof ReturnType<typeof historyMessages>["preview_"]["mountFailed"];
+}) {
   return (
     <div
       role="alert"
       className="absolute inset-0 z-10 flex items-center justify-center bg-background p-6 text-center text-sm text-destructive"
     >
-      Couldn't show this version's {what}. Reload the page to try again.
+      {historyMessages().preview_.mountFailed[what]}
     </div>
   );
 }

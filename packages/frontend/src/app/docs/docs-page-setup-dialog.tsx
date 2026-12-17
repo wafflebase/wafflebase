@@ -27,6 +27,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { docsToolbarMessages } from "./toolbar.messages";
+import { customPaperLabel, paperSizeLabel } from "./paper-size-label";
 
 /**
  * `PageSetup` stores lengths as CSS pixels at 96 dpi (see
@@ -232,7 +233,7 @@ export function DocsPageSetupDialog({
                 <SelectContent>
                   {PAPER_OPTIONS.map((p) => (
                     <SelectItem key={p.name} value={p.name}>
-                      {p.name}
+                      {paperSizeLabel(p.name, m)}
                     </SelectItem>
                   ))}
                   {/* Reachable only implicitly — an imported document can
@@ -241,7 +242,7 @@ export function DocsPageSetupDialog({
                       no-op; pick a real preset to leave custom behind. */}
                   {selectValue === CUSTOM && (
                     <SelectItem value={CUSTOM}>
-                      {m.custom(paperSize.name)}
+                      {customPaperLabel(paperSize.name, m)}
                     </SelectItem>
                   )}
                 </SelectContent>

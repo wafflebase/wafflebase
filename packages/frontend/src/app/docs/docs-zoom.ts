@@ -27,12 +27,6 @@ export function docsFitLabel(): string {
 }
 
 /**
- * @deprecated English only. Call {@link docsFitLabel} at render time; kept
- * until the shared-link and harness hosts move over.
- */
-export const DOCS_FIT_LABEL = "Fit width";
-
-/**
  * Whether this viewport is a phone, read synchronously. `useIsMobile`
  * reports `false` on its first render, and the opening view is decided
  * once, at mount (the same reason `usePersistedZoom` reads it this way).
