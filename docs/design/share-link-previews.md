@@ -244,10 +244,15 @@ draws it and the backend only validates and stores bytes.
   A copy does not get it (the copy's title differs), though it does get
   the thumbnails.
 - **Serving**: `/s/:token/image` streams the share card while the link is
-  live and redirects to `<FRONTEND_URL>/og-image.png` otherwise. The page's
+  live, else the `lg` thumbnail (so a document shared before cards existed
+  keeps its picture until a member opens the Share dialog), and redirects
+  to `<FRONTEND_URL>/og-image.png` when there is neither or the link is
+  dead. The page's
   `og:image` carries `?v=<shareCardAt>`, so an unfurler that cached an
-  older card fetches the new one. The `lg` thumbnail is no longer served
-  to crawlers.
+  older card fetches the new one (`c<shareCardAt>` or `t<thumbnailAt>`).
+- **Fonts**: drawing loads the brand faces from Google Fonts, the one
+  in-app exception besides the template gallery (`brand-fonts.ts`). It
+  happens only when a Share dialog redraws a stale card.
 
 The generic `og-image.png` (homepage, docs site, dead links and documents
 with no card) is redrawn in the same layout so every card looks like one

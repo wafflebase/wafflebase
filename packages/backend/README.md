@@ -698,10 +698,11 @@ KakaoTalk unfurls into a card. No auth; global throttle bucket.
 | Method | Route | Description |
 |--------|-------|-------------|
 | `GET` | `/s/:token` | A browser `User-Agent` gets `302` to `FRONTEND_URL/shared/:token` with no lookup. A preview crawler, or any UA not starting with `Mozilla/`, gets a `200` HTML page with Open Graph / Twitter tags: the document title, type and `/s/:token/image` for a live link; a generic Wafflebase card of the same shape for an unknown, revoked, expired or trashed one. `Cache-Control: no-store`, `Vary: User-Agent` |
-| `GET` | `/s/:token/image` | The document's share card (PNG or JPEG) while the link is live (`Cache-Control: private, max-age=300`); otherwise, or when the document has no card, `302` to `FRONTEND_URL/og-image.png` |
+| `GET` | `/s/:token/image` | While the link is live, the document's share card (PNG or JPEG), else its `lg` thumbnail (`Cache-Control: private, max-age=300`); `302` to `FRONTEND_URL/og-image.png` when the link is dead or the document has neither |
 
-`og:image` is `/s/:token/image?v=<shareCardAt>` when the document has a share
-card, else `FRONTEND_URL/og-image.png`. `og:url` and `og:image` use
+`og:image` is `/s/:token/image?v=c<shareCardAt>` when the document has a share
+card, `?v=t<thumbnailAt>` when it has only a thumbnail, else
+`FRONTEND_URL/og-image.png`. `og:url` and `og:image` use
 `PUBLIC_API_URL` / `WAFFLEBASE_API_ORIGIN` / `GITHUB_CALLBACK_URL` when one is
 set; with none, `og:url` is the SPA link and `og:image` the fallback (never the
 request's `Host`). No new env var. Design:

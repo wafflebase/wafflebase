@@ -12,7 +12,10 @@ import { useEffect } from "react";
  *
  * Inside the app, the template gallery is a brand surface too (the
  * workspace Templates tab and the new-from-template dialog), so
- * `TemplateGallery` calls `useBrandFonts()` itself. The other brand-face use
+ * `TemplateGallery` calls `useBrandFonts()` itself. So is the share card
+(`share-card.ts`): it draws brand text onto a canvas, so `brandFontsReady()`
+loads the faces, but only when a member's Share dialog redraws a stale card,
+never on an ordinary app route. The other brand-face use
  * in the app shell is the sidebar wordmark (`font-display`), deliberately not
  * worth a font request on app routes: it renders in the stack's serif
  * fallback (`ui-serif, Georgia`) unless a brand surface already loaded the
