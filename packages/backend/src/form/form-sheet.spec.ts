@@ -204,6 +204,24 @@ describe('response tab', () => {
     expect(grid(ws)[1].slice(1)).toEqual(['A', 'Blue']);
   });
 
+  it('recreates a deleted response column instead of writing into nothing', () => {
+    const { tabId } = createResponseTab(root, FORM, [NAME, COLOR]);
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    // A user deletes the Name and Timestamp columns.
+    const nameCol = meta.columns.qname;
+    ws.colOrder = ws.colOrder.filter(
+      (c) => c !== nameCol && c !== meta.timestampColId,
+    );
+    applySubmissions(meta, ws, definition([NAME, COLOR]), [
+      { seq: 1, answers: { qname: 'Ann', qcolor: ['r'] }, submittedAt: new Date('2026-12-18T09:30:05Z') },
+    ]);
+    expect(meta.columns.qname).not.toBe(nameCol);
+    expect(grid(ws)).toEqual([
+      ['Colors', 'Timestamp', 'Name'],
+      ['Red', '2026-12-18 09:30:05', 'Ann'],
+    ]);
+  });
+
   it('reads responses by column id, in sheet order, below the header', () => {
     const { tabId } = createResponseTab(root, FORM, [NAME, COLOR]);
     const { meta, ws } = formTabMeta(root, tabId, FORM)!;

@@ -17,6 +17,8 @@ import { matchColumns, summarizeResponses, type QuestionSummary } from "./summar
 
 /** Responses the summary reads in one request. */
 export const SUMMARY_LIMIT = 1000;
+/** The `key` the backend gives the Timestamp column in `FormResponsesPage`. */
+const TIMESTAMP_KEY = "timestamp";
 
 type FormResponsesTabProps = {
   workspaceId: string;
@@ -235,9 +237,12 @@ function IndividualView({
   const questions = formQuestions(definition);
   const matched = matchColumns(questions, columns);
   const matchedIndexes = new Set(matched.values());
+  // Columns come back in sheet order, so the Timestamp is wherever the user
+  // left it (or recreated at the right after a delete), not always first.
+  const timestampIndex = columns.findIndex((c) => c.key === TIMESTAMP_KEY);
   const others = columns
     .map((column, i) => ({ column, i }))
-    .filter(({ i }) => i !== 0 && !matchedIndexes.has(i));
+    .filter(({ i }) => i !== timestampIndex && !matchedIndexes.has(i));
 
   const cell = (i: number | undefined) => (i === undefined ? "" : (row?.[i] ?? "").trim());
 
@@ -274,7 +279,9 @@ function IndividualView({
         <dl className="flex flex-col divide-y rounded-xl border">
           <div className="px-4 py-3">
             <dt className="text-xs font-medium text-muted-foreground">{t.submitted}</dt>
-            <dd className="mt-0.5 text-sm tabular-nums">{cell(0)}</dd>
+            <dd className="mt-0.5 text-sm tabular-nums">
+              {cell(timestampIndex === -1 ? undefined : timestampIndex)}
+            </dd>
           </div>
           {questions.map((question) => {
             const value = cell(matched.get(question.id));

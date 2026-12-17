@@ -703,7 +703,9 @@ publications, the response link and the submission inbox live in Postgres
   "<title> (Responses)" in the form's folder. Columns are bound by axis id in
   the tab meta `tabs[tid].form`.
 - **Submit** checks, in order: size (64 KB, `413`), audience, rate limit
-  (10/min per form per member or IP, `429`), honeypot `website` (fake `202`,
+  (per form: 10/min per member, 60/min per IP for anonymous respondents,
+  since one IP is often a whole office behind NAT; `429`), honeypot
+  `website` (fake `202`,
   nothing stored), closed (`409 { code: 'closed' }`), answers against the
   published version (`422 { errors }`), and one response per member
   (`409 { code: 'already-responded' }`). `seq` is allocated under the

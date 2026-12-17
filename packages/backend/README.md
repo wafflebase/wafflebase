@@ -1616,9 +1616,9 @@ membership would cost more than 2,000,000 checks, is a `400`. See
 | `PUT` | `/api/v1/workspaces/:wid/forms/:did/definition` | Replace the draft with a `FormDefinition` (`400` names a bad path) → the definition as saved |
 | `POST` | `/api/v1/workspaces/:wid/forms/:did/publish` | Snapshot the draft (needs a question); renames linked headers → `FormStatus` |
 | `POST` | `/api/v1/workspaces/:wid/forms/:did/link` | `{ sheetId? }`: add a "Form responses" tab to that sheet, or to a new "<title> (Responses)" sheet → `FormStatus` |
-| `GET` | `/api/v1/workspaces/:wid/forms/:did/responses` | `?offset&limit` (≤500) → `FormResponsesPage` read from the linked tab |
+| `GET` | `/api/v1/workspaces/:wid/forms/:did/responses` | `?offset&limit` (≤1000) → `FormResponsesPage` read from the linked tab |
 | `GET` | `/api/v1/public/forms/:publicId` | Optional session. `PublicFormView`; `401 { code: 'sign-in-required' }` for a `members` form without a session, `404` for a non-member |
-| `POST` | `/api/v1/public/forms/:publicId/responses` | Optional session. `FormSubmitRequest` → `202 { accepted, seq }`; `413`, `422 { errors }`, `409 { code: 'closed' \| 'already-responded' }`, `429` (10/min per form per member or IP) |
+| `POST` | `/api/v1/public/forms/:publicId/responses` | Optional session. `FormSubmitRequest` → `202 { accepted, seq }`; `413`, `422 { errors }`, `409 { code: 'closed' \| 'already-responded' }`, `429` (per form: 10/min per member, 60/min per IP for anonymous respondents) |
 
 Accepted responses queue in the `FormSubmission` inbox. Every 3 s
 `FormMaterializerService` writes them to the linked tab, with one Yorkie

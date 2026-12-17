@@ -162,18 +162,38 @@ export function syncHeaderTitles(
 }
 
 /**
- * Binds a fresh column, at the right, to every question that has none yet.
- * Called only under the materializer's per-sheet lock: two writers adding a
- * column for the same question would leave one of them orphaned.
+ * Binds a fresh column, at the right, to every question that has none yet
+ * and to every question (and the Timestamp) whose bound column a user
+ * deleted: writing to a deleted column's id would key cells no column shows,
+ * so those answers would silently vanish. A rebound Timestamp gets its
+ * header here; question headers come from `syncHeaderTitles`. Called only
+ * under the materializer's per-sheet lock: two writers adding a column for
+ * the same question would leave one of them orphaned.
  */
 function bindMissingColumns(
   meta: FormTabMeta,
   ws: Worksheet,
   definition: FormDefinition,
 ): void {
-  const missing = formQuestions(definition).filter((q) => !meta.columns[q.id]);
-  if (missing.length === 0) return;
-  const colIds = appendWorksheetColumns(ws, missing.length);
+  const live = new Set(ws.colOrder ?? []);
+  const missing = formQuestions(definition).filter((q) => {
+    const colId = meta.columns[q.id];
+    return !colId || !live.has(colId);
+  });
+  const timestampGone = !live.has(meta.timestampColId);
+  const count = missing.length + (timestampGone ? 1 : 0);
+  if (count === 0) return;
+  const colIds = appendWorksheetColumns(ws, count);
+  if (timestampGone) {
+    meta.timestampColId = colIds.shift()!;
+    const rowId = liveHeaderRow(meta, ws);
+    if (rowId) {
+      ws.cells[createWorksheetCellKey(rowId, meta.timestampColId)] = {
+        v: TIMESTAMP_HEADER,
+        s: HEADER_STYLE,
+      };
+    }
+  }
   missing.forEach((q, i) => {
     meta.columns[q.id] = colIds[i];
   });

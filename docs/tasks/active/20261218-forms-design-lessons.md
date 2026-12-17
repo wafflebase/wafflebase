@@ -23,3 +23,4 @@
 - A hand-signed test JWT must carry the same claims as a real session
   (`email`): editors gate on `/auth/me` fields and otherwise spin on
   "Loading…" with no error.
+- Self-review round 1: docs (README limits stale), correctness (individual view assumed Timestamp at column 0), design-fit (a deleted response column was never recreated, so answers vanished) — all fixed; test-adequacy, blast-radius and security lenses failed on infra and rerun in round 2.
