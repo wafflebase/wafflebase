@@ -34,7 +34,6 @@ import {
   type Stroke,
   type TextElement,
   type Theme,
-  BUILT_IN_LAYOUTS,
   CURVE_BEND_MAX,
   CURVE_BEND_MIN,
   IDENTITY_GROUP_TRANSFORM,
@@ -50,7 +49,9 @@ import {
   composeAncestorTransform,
   buildElementWorldLookup,
   computeConnectorFrame,
+  createBuiltInLayouts,
   deckSlideHeight,
+  defaultPresentationTitle,
   MAX_DECK_SLIDE_HEIGHT,
   defaultLight,
   flattenElements,
@@ -74,7 +75,6 @@ import type { Block } from '@wafflebase/docs';
 import { bandBlockNumerics } from '@wafflebase/docs';
 import type { AutofitMode } from '@wafflebase/slides';
 import type { SlidesPresence } from '@/types/users';
-import { slidesMessages } from './slides.messages';
 import type {
   YorkieElement,
   YorkieGroupElement,
@@ -409,14 +409,14 @@ export function ensureSlidesRoot(
     doc.update((r) => {
       if (r.meta == null) {
         r.meta = {
-          title: slidesMessages().untitledPresentation,
+          title: defaultPresentationTitle(),
           themeId: defaultLight.id,
           masterId: 'default',
         };
       }
       if (r.slides == null) r.slides = [];
       if (r.layouts == null) {
-        r.layouts = clone(BUILT_IN_LAYOUTS) as YorkieLayout[];
+        r.layouts = createBuiltInLayouts() as YorkieLayout[];
       }
     });
   }

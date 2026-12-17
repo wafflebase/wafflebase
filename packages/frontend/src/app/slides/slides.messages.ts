@@ -6,8 +6,6 @@ import { defineMessages } from "@wafflebase/core/i18n";
  */
 export const slidesMessages = defineMessages({
   en: {
-    /** Written into a new deck's meta; content, never retranslated. */
-    untitledPresentation: "Untitled presentation",
     /** Export filename and header fallback while the title is empty. */
     fallbackTitle: "presentation",
     loading: "Loading…",
@@ -68,6 +66,35 @@ export const slidesMessages = defineMessages({
       themes: "Themes",
       customize: "Customize",
       inThisPresentation: "In this presentation",
+      /**
+       * Built-in theme names by id. Decks store a built-in's English name;
+       * an unrenamed built-in shows this name in the UI language instead.
+       * The Wafflebase brand theme is absent: its name is the same in both.
+       */
+      builtInNames: {
+        "default-light": "Simple Light",
+        "default-dark": "Simple Dark",
+        streamline: "Streamline",
+        swiss: "Swiss",
+        paradigm: "Paradigm",
+        material: "Material",
+        shift: "Shift",
+        momentum: "Momentum",
+        focus: "Focus",
+        luxe: "Luxe",
+        "modern-writer": "Modern Writer",
+        coral: "Coral",
+        spearmint: "Spearmint",
+        pop: "Pop",
+        tropic: "Tropic",
+        marina: "Marina",
+        geometric: "Geometric",
+        plum: "Plum",
+        slate: "Slate",
+        forest: "Forest",
+        spotlight: "Spotlight",
+        "beach-day": "Beach Day",
+      },
       apply: (name: string) => `Apply ${name} theme`,
       editing: "Editing",
       reset: "Reset to original",
@@ -100,7 +127,6 @@ export const slidesMessages = defineMessages({
     },
   },
   ko: {
-    untitledPresentation: "제목 없는 프레젠테이션",
     fallbackTitle: "프레젠테이션",
     loading: "불러오는 중…",
     documentNotFound: "문서를 찾을 수 없습니다",
@@ -160,6 +186,30 @@ export const slidesMessages = defineMessages({
       themes: "테마",
       customize: "맞춤설정",
       inThisPresentation: "이 프레젠테이션의 테마",
+      builtInNames: {
+        "default-light": "심플 라이트",
+        "default-dark": "심플 다크",
+        streamline: "스트림라인",
+        swiss: "스위스",
+        paradigm: "패러다임",
+        material: "머티리얼",
+        shift: "시프트",
+        momentum: "모멘텀",
+        focus: "포커스",
+        luxe: "럭스",
+        "modern-writer": "모던 라이터",
+        coral: "코랄",
+        spearmint: "스피어민트",
+        pop: "팝",
+        tropic: "트로픽",
+        marina: "마리나",
+        geometric: "지오메트릭",
+        plum: "플럼",
+        slate: "슬레이트",
+        forest: "포레스트",
+        spotlight: "스포트라이트",
+        "beach-day": "비치 데이",
+      },
       apply: (name: string) => `${name} 테마 적용`,
       editing: "편집 중:",
       reset: "원래대로 재설정",

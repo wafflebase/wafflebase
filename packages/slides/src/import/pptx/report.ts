@@ -1,6 +1,34 @@
+import { getLocale, type Locale } from '@wafflebase/core/i18n';
+import { pptxImportMessages, type ImportNoticeKind } from './messages';
+
+export type { ImportNoticeKind } from './messages';
+
+/** One non-zero `ImportReport` counter, as {@link ImportReport.notices} lists it. */
+export interface ImportNotice {
+  kind: ImportNoticeKind;
+  count: number;
+}
+
+/** Counters reported to the user, in the order the summary lists them. */
+const NOTICE_KINDS: readonly ImportNoticeKind[] = [
+  'groupsFlattened',
+  'textBoxesPreScaled',
+  'unknownShapes',
+  'unknownLayoutTypes',
+  'skippedImages',
+  'transitionsApproximated',
+  'importedCharts',
+  'unsupportedCharts',
+  'animationPresetsUnmapped',
+  'animationTargetsMissing',
+  'animationTriggersDropped',
+  'animationMediaDropped',
+];
+
 /**
- * Counts surfaced to the user after a best-effort import. The toast on
- * the deck list reads from `summary()`; the CLI prints the same line.
+ * Counts surfaced to the user after a best-effort import. The upload panel
+ * checks `hasNotices()` and shows `summary()` in the UI language; the CLI
+ * prints the raw counters.
  *
  * Fields are mutable — parsers bump counters as they encounter lossy
  * paths. Anything fully supported is *not* counted (a clean import
@@ -40,29 +68,29 @@ export class ImportReport {
   /** <p:audio>/<p:video> media time-nodes — dropped entirely. */
   animationMediaDropped = 0;
 
-  summary(): string {
-    const parts: string[] = [];
-    if (this.groupsFlattened) parts.push(`${this.groupsFlattened} group(s) expanded`);
-    if (this.textBoxesPreScaled) parts.push(`${this.textBoxesPreScaled} text box(es) pre-scaled`);
-    if (this.unknownShapes) parts.push(`${this.unknownShapes} unknown shape(s) → rect`);
-    if (this.unknownLayoutTypes) parts.push(`${this.unknownLayoutTypes} unknown layout type(s)`);
-    if (this.skippedImages) parts.push(`${this.skippedImages} image(s) skipped`);
-    if (this.transitionsApproximated)
-      parts.push(`${this.transitionsApproximated} transition(s) approximated`);
-    if (this.importedCharts) parts.push(`${this.importedCharts} chart(s) imported`);
-    if (this.unsupportedCharts)
-      parts.push(
-      `${this.unsupportedCharts} unsupported chart/graphic(s) → placeholder`,
-    );
-    if (this.animationPresetsUnmapped)
-      parts.push(`${this.animationPresetsUnmapped} animation preset(s) unmapped`);
-    if (this.animationTargetsMissing)
-      parts.push(`${this.animationTargetsMissing} animation target(s) missing`);
-    if (this.animationTriggersDropped)
-      parts.push(`${this.animationTriggersDropped} animation trigger(s) dropped`);
-    if (this.animationMediaDropped)
-      parts.push(`${this.animationMediaDropped} animation media node(s) dropped`);
-    if (parts.length === 0) return 'Imported with no fallbacks.';
-    return `Imported with ${parts.join(', ')}.`;
+  /**
+   * The non-zero counters worth telling the user about, in display order:
+   * lossy fallbacks plus natively imported charts. Empty after a clean
+   * import. Callers branch on this rather than on the summary's wording,
+   * which follows the UI language.
+   */
+  notices(): ImportNotice[] {
+    return NOTICE_KINDS.filter((kind) => this[kind] > 0).map((kind) => ({
+      kind,
+      count: this[kind],
+    }));
+  }
+
+  /** True when {@link notices} has anything to report. */
+  hasNotices(): boolean {
+    return NOTICE_KINDS.some((kind) => this[kind] > 0);
+  }
+
+  /** One sentence describing {@link notices}, in `locale` (the UI one by default). */
+  summary(locale: Locale = getLocale()): string {
+    const t = pptxImportMessages.in(locale);
+    const notices = this.notices();
+    if (notices.length === 0) return t.clean;
+    return t.summary(notices.map(({ kind, count }) => t.notices[kind](count)));
   }
 }

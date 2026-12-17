@@ -7,6 +7,8 @@ import {
   setLocale,
   type MessagesGetter,
 } from '@wafflebase/core/i18n';
+import { pptxImportMessages } from '../src/import/pptx/messages';
+import { ImportReport } from '../src/import/pptx/report';
 import { defaultPresentationTitle, slidesModelMessages } from '../src/model/messages';
 import { createBuiltInLayouts, BUILT_IN_LAYOUTS } from '../src/model/layout';
 import { placeholderHintFor } from '../src/model/placeholder-hints';
@@ -34,6 +36,7 @@ const TABLES: Record<string, MessagesGetter<unknown>> = {
   slidesEditorMessages,
   slidesShortcutMessages,
   slidesPresentMessages,
+  pptxImportMessages,
 };
 
 describe('slides message tables', () => {
@@ -86,6 +89,26 @@ describe('Korean UI', () => {
     expect(defaultPresentationTitle('en')).toBe('Untitled presentation');
     expect(createBuiltInLayouts('en')[1].name).toBe('Title slide');
     expect(BUILT_IN_LAYOUTS[1].name).toBe('Title slide');
+  });
+
+  it('summarizes a PPTX import in Korean from the structured notices', () => {
+    const report = new ImportReport();
+    expect(report.hasNotices()).toBe(false);
+    expect(report.notices()).toEqual([]);
+    setLocale('ko');
+    expect(report.summary()).toBe('대체 처리 없이 가져왔습니다.');
+
+    report.skippedImages = 2;
+    report.groupsFlattened = 1;
+    expect(report.hasNotices()).toBe(true);
+    expect(report.notices()).toEqual([
+      { kind: 'groupsFlattened', count: 1 },
+      { kind: 'skippedImages', count: 2 },
+    ]);
+    expect(report.summary()).toBe('가져오기 완료: 그룹 1개 펼침, 이미지 2개 건너뜀.');
+    expect(report.summary('en')).toBe(
+      'Imported with 1 group(s) expanded, 2 image(s) skipped.',
+    );
   });
 
   it('shows the thumbnail context menu in Korean', () => {

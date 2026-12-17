@@ -472,10 +472,11 @@ async function runItem(item: UploadItem): Promise<void> {
           patchItem(item.id, { status: "uploading" });
           await d.applyContent(created.id, { type: "slides", document });
           // Surface lossy-conversion fallbacks the same way the old flow did.
-          const summary = report.summary();
-          const warning =
-            summary && summary !== "Imported with no fallbacks." ? summary : undefined;
-          finish(item.id, created, warning);
+          finish(
+            item.id,
+            created,
+            report.hasNotices() ? report.summary() : undefined,
+          );
         } else if (
           item.kind === "pdf" ||
           item.kind === "image" ||

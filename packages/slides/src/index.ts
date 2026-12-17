@@ -12,6 +12,7 @@ export type {
   UploadImage,
 } from './import/pptx';
 export { ImportReport } from './import/pptx/report';
+export type { ImportNotice, ImportNoticeKind } from './import/pptx/report';
 
 // Model
 export type {

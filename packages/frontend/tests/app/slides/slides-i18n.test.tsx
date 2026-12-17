@@ -5,13 +5,20 @@ import {
   findUntranslated,
   setLocale,
 } from "@wafflebase/core/i18n";
-import type { ImageElement } from "@wafflebase/slides";
+import {
+  BUILT_IN_THEMES,
+  defaultLight,
+  getBuiltInTheme,
+  type ImageElement,
+} from "@wafflebase/slides";
 import { RecolorSection } from "@/app/slides/format-panel/recolor-section";
 import { TransitionSection } from "@/app/slides/motion-panel/transition-section";
 import { shapePickerCategories } from "@/app/slides/shape-picker-helpers";
 import { linePickerEntries } from "@/app/slides/line-picker-helpers";
 import { mapPresenceToPeerView } from "@/app/slides/peer-view";
 import { slidesMessages } from "@/app/slides/slides.messages";
+import { ThemeThumbnail } from "@/app/slides/theme-thumbnail";
+import { themeDisplayName } from "@/app/slides/theme-panel-helpers";
 import { shapesMessages } from "@/app/slides/shapes.messages";
 import { pickersMessages } from "@/app/slides/pickers.messages";
 import { toolbarMessages } from "@/app/slides/toolbar/messages";
@@ -79,9 +86,25 @@ describe("slides UI in Korean", () => {
     expect(linePickerEntries().map((e) => e.label)).toContain("자유 곡선");
   });
 
-  it("writes the new deck's default title in the creator's language", () => {
+  it("names built-in themes in the UI language, keeping custom names", () => {
     setLocale("ko");
-    expect(slidesMessages().untitledPresentation).toBe("제목 없는 프레젠테이션");
+    render(
+      <ThemeThumbnail theme={defaultLight} selected={false} onClick={vi.fn()} />,
+    );
+    expect(screen.getByRole("button", { name: "심플 라이트 테마 적용" })).toBeTruthy();
+    expect(screen.getByText("심플 라이트")).toBeTruthy();
+    // A renamed built-in and a non-built-in theme show the stored name.
+    expect(themeDisplayName({ ...defaultLight, name: "Brand" })).toBe("Brand");
+    expect(themeDisplayName({ ...defaultLight, id: "imported-1" })).toBe(
+      "Simple Light",
+    );
+    expect(themeDisplayName(getBuiltInTheme("wafflebase"))).toBe("Wafflebase");
+    // Every built-in but the brand theme has a translated name.
+    const names: Partial<Record<string, string>> =
+      slidesMessages().theme.builtInNames;
+    for (const theme of BUILT_IN_THEMES) {
+      if (theme.id !== "wafflebase") expect(names[theme.id]).toBeTruthy();
+    }
   });
 
   it("labels a nameless collaborator's cursor in Korean", () => {

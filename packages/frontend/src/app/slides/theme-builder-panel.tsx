@@ -25,7 +25,11 @@ import {
 } from "@wafflebase/slides";
 import { FontFamilyPicker } from "@/components/text-formatting/font-family-picker";
 import { ensureFontLink } from "@/components/text-formatting/font-catalog";
-import { applyBuiltInTheme, isThemeModified } from "./theme-panel-helpers";
+import {
+  applyBuiltInTheme,
+  isThemeModified,
+  themeDisplayName,
+} from "./theme-panel-helpers";
 import { pickersMessages } from "./pickers.messages";
 import { slidesMessages } from "./slides.messages";
 
@@ -135,7 +139,9 @@ export function ThemeBuilderPanel({
       <div className="flex items-center justify-between gap-2">
         <span className="truncate text-xs text-muted-foreground">
           {msg.editing}{" "}
-          <span className="font-medium text-foreground">{theme.name}</span>
+          <span className="font-medium text-foreground">
+            {themeDisplayName(theme)}
+          </span>
         </span>
         {modified && (
           <button

@@ -231,6 +231,7 @@ export type {
   UploadImage,
 } from './import/pptx';
 export { ImportReport } from './import/pptx/report';
+export type { ImportNotice, ImportNoticeKind } from './import/pptx/report';
 
 // XLSX drawing-object import — reuses the PPTX DrawingML parser, so it has
 // the same `DOMParser` polyfill requirement as `importPptx` above.

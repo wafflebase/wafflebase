@@ -19,7 +19,10 @@ const mods = vi.hoisted(() => ({
   importDocx: vi.fn(async () => ({ doc: { blocks: [] } })),
   importPptxFile: vi.fn(async () => ({
     document: { slides: [] },
-    report: { summary: () => "Imported with no fallbacks." },
+    report: {
+      hasNotices: () => false,
+      summary: () => "Imported with no fallbacks.",
+    },
   })),
   applyImportedContent: vi.fn(async () => ({})),
 }));
