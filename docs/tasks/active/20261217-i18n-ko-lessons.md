@@ -46,3 +46,13 @@
   to reload (a second pick raced the first save); the wait's timer is
   cleared once the save wins. Accepted as best-effort: a refresh + retry
   slower than the 1.5 s wait is lost to the reload. Loop ends here.
+- Follow-up (user review of the live homepage): English is now the default
+  everywhere — the browser language is not consulted; the homepage footer
+  carries an English / 한국어 picker. Korean brand pages load Pretendard,
+  because the system serif substituted under Fraunces read as calligraphy;
+  Korean wraps with `keep-all`. The landing page's Korean copy was revised
+  with the second-brain `human-writing` skill (no `revise-korean` skill
+  exists there). Check rendered Korean, not just strings: the font and line
+  breaking were only visible in screenshots.
+- A local dev DB needs `prisma migrate deploy` after pulling a schema change,
+  or every user lookup 500s (P2022) — that was the "login internal error".

@@ -1,4 +1,8 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
+import { toast } from "sonner";
+import { LOCALES, LOCALE_NAMES, getLocale, type Locale } from "@wafflebase/core/i18n";
+import { applyLocaleChoice } from "@/lib/i18n/account-locale";
 import { offerDesktopDownload } from "./desktop-download";
 import { scrollToHashTarget } from "./hash-scroll";
 import { SITE_PAGES } from "./site-pages";
@@ -140,16 +144,62 @@ export function Footer() {
               </a>
             ))}
           </div>
-          <a
-            href={GITHUB_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-code text-[12px] text-[color:var(--wb-sub)] hover:text-[color:var(--wb-ink)] no-underline transition-colors"
-          >
-            github.com/wafflebase/wafflebase
-          </a>
+          <LanguagePicker />
         </div>
       </div>
     </footer>
+  );
+}
+
+/**
+ * The UI language, in the footer where a visitor looks for it. English is
+ * the default everywhere; a pick is stored in this browser (and on the
+ * account when signed in) and the page reloads into it, as from Settings.
+ * Each name is written in its own language, so a reader can find theirs.
+ */
+export function LanguagePicker({
+  reload = () => window.location.reload(),
+}: {
+  /** Injected by tests; jsdom cannot reload. */
+  reload?: () => void;
+}) {
+  const t = homeMessages().footer;
+  // Held while the page waits to reload, so a second click cannot race.
+  const [pending, setPending] = useState<Locale | null>(null);
+  const current = pending ?? getLocale();
+  const pick = (locale: Locale) => {
+    if (locale === current || pending) return;
+    if (applyLocaleChoice(locale, reload)) setPending(locale);
+    else toast.error(t.languageFailed);
+  };
+  return (
+    <nav
+      aria-label={t.language}
+      className="-mx-1 flex items-center gap-1 font-code text-[12px]"
+    >
+      {LOCALES.map((locale, i) => (
+        <span key={locale} className="flex items-center gap-1">
+          {i > 0 && (
+            <span aria-hidden="true" className="text-[color:var(--wb-rule)]">
+              /
+            </span>
+          )}
+          <button
+            type="button"
+            lang={locale}
+            aria-current={locale === current ? "true" : undefined}
+            disabled={pending !== null}
+            onClick={() => pick(locale)}
+            className={
+              locale === current
+                ? "cursor-default px-1 text-[color:var(--wb-ink)] underline decoration-[color:var(--wb-syrup)] underline-offset-4"
+                : "cursor-pointer px-1 text-[color:var(--wb-sub)] hover:text-[color:var(--wb-ink)] transition-colors disabled:cursor-default"
+            }
+          >
+            {LOCALE_NAMES[locale]}
+          </button>
+        </span>
+      ))}
+    </nav>
   );
 }

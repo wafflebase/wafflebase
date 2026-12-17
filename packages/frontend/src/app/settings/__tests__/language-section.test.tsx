@@ -25,10 +25,10 @@ afterEach(() => {
 });
 
 describe("Settings language", () => {
-  it("follows the browser until a language is picked", () => {
+  it("shows English until another language is picked", () => {
     render(<LanguageSection reload={vi.fn()} />);
     expect(screen.getByRole("combobox", { name: "Display language" })).toHaveTextContent(
-      "Match browser (English)",
+      "English",
     );
   });
 

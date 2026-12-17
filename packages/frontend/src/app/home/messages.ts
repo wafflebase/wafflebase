@@ -28,6 +28,9 @@ export const homeMessages = defineMessages({
     footer: {
       tagline:
         "Self-hosted collaborative spreadsheets, documents, presentations, notes, and boards, with team chat, real-time editing and a REST API for automation.",
+      language: "Language",
+      languageFailed:
+        "Couldn't save the language: this browser is blocking site data.",
       columns: {
         product: "Product",
         community: "Community",
@@ -100,12 +103,12 @@ export const homeMessages = defineMessages({
     },
   },
   ko: {
-    pageTitle: "Wafflebase — 직접 소유하는 오픈 소스 오피스 제품군",
+    pageTitle: "Wafflebase — 직접 운영하는 오픈 소스 오피스",
     notFound: {
       pageTitle: "페이지를 찾을 수 없음 — Wafflebase",
       title: "페이지를 찾을 수 없습니다",
       home: "Wafflebase로 이동",
-      body: "이 링크는 아무 곳으로도 연결되지 않습니다. 주소를 잘못 입력했거나 페이지가 이동했을 수 있습니다.",
+      body: "이 주소에 해당하는 페이지가 없습니다. 주소가 틀렸거나 페이지가 옮겨졌을 수 있습니다.",
     },
     nav: {
       features: "기능",
@@ -121,7 +124,10 @@ export const homeMessages = defineMessages({
     },
     footer: {
       tagline:
-        "직접 호스팅하는 공동 작업용 스프레드시트, 문서, 프레젠테이션, 노트, 보드. 팀 채팅, 실시간 편집, 자동화를 위한 REST API를 제공합니다.",
+        "직접 설치해 쓰는 협업용 스프레드시트, 문서, 프레젠테이션, 노트, 보드. 팀 채팅과 실시간 편집, 자동화용 REST API까지 갖췄습니다.",
+      language: "언어",
+      languageFailed:
+        "이 브라우저가 사이트 데이터 저장을 막고 있어 언어를 저장하지 못했습니다.",
       columns: {
         product: "제품",
         community: "커뮤니티",
@@ -139,9 +145,9 @@ export const homeMessages = defineMessages({
       },
     },
     hero: {
-      titleLead: "오피스 제품군,",
-      titleEmphasis: "이제 직접 소유하세요",
-      sub: "스프레드시트, 문서, 프레젠테이션, 노트, 보드를 실시간으로 함께 편집하고, 모든 문서 옆에 채팅이 있습니다. 자체 서버에서 실행하고 REST API와 CLI로 자동화하세요.",
+      titleLead: "우리 팀 오피스,",
+      titleEmphasis: "이제 직접 운영하세요",
+      sub: "스프레드시트, 문서, 프레젠테이션, 노트, 보드를 실시간으로 함께 편집하고, 문서 바로 옆에서 채팅합니다. 우리 서버에 설치하고 REST API와 CLI로 자동화하세요.",
       goToWorkspace: "워크스페이스로 이동 →",
       start: "워크스페이스 시작하기 →",
       github: "GitHub에서 보기 →",
@@ -164,8 +170,8 @@ export const homeMessages = defineMessages({
       },
       tips: {
         sheet:
-          "팁: 셀을 두 번 클릭해 편집하세요. 합계는 같은 엔진으로 다시 계산됩니다.",
-        doc: "팁: 어떤 단락이나 제목이든 편집하세요. 변경사항은 실시간으로 동기화됩니다.",
+          "팁: 셀을 두 번 클릭해 고쳐 보세요. 합계는 앱과 같은 엔진이 다시 계산합니다.",
+        doc: "팁: 단락이나 제목을 아무거나 고쳐 보세요. 바뀐 내용은 실시간으로 동기화됩니다.",
         slides: "팁: 화살표 키로 이동하고 ⌘/Ctrl+Enter로 발표합니다.",
       },
       copy: "내 워크스페이스로 복사",
@@ -175,7 +181,7 @@ export const homeMessages = defineMessages({
     },
     apps: {
       title: "Mac, iPhone, iPad에서",
-      sub: "앱으로 wafflebase.io나 팀의 자체 서버를 엽니다.",
+      sub: "앱에서 wafflebase.io나 팀 서버에 바로 접속합니다.",
       androidNote:
         "이 휴대폰용 앱은 아직 없습니다. 브라우저에서 Wafflebase를 사용할 수 있습니다.",
       ios: "iPhone 및 iPad",

@@ -9,7 +9,7 @@ export type User = {
   photo: string;
   /**
    * The UI language saved on the account (`PUT /users/me/locale`); null or
-   * absent follows the browser. Only `GET /auth/me` carries it.
+   * absent when never picked (English). Only `GET /auth/me` carries it.
    */
   locale?: Locale | null;
 };

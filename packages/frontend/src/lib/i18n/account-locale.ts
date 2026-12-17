@@ -1,6 +1,6 @@
 import { getLocale, isLocale, type Locale } from "@wafflebase/core/i18n";
 import { saveUserLocale } from "@/api/user-locale";
-import { hasLocaleChoice, setLocalePreference } from "./locale-preference";
+import { getLocalePreference, setLocalePreference } from "./locale-preference";
 
 /**
  * Keeps the browser's language setting and the account's (`User.locale`) in
@@ -12,15 +12,16 @@ import { hasLocaleChoice, setLocalePreference } from "./locale-preference";
 const SAVE_WAIT_MS = 1500;
 
 /**
- * Applies a pick from Settings → Language: stores it in this browser, saves
- * it on the account (best-effort: a signed-out visitor simply has no account
- * to save it on), and reloads into it once the save lands or times out.
+ * Applies a language pick (Settings → Language, the homepage footer): stores
+ * it in this browser, saves it on the account (best-effort: a signed-out
+ * visitor, e.g. on the homepage, has no account to save it on), and reloads
+ * into it once the save lands or times out.
  *
  * Returns false, without reloading, when this browser cannot store it — a
  * reload would silently undo the choice.
  */
 export function applyLocaleChoice(
-  locale: Locale | null,
+  locale: Locale,
   reload: () => void,
 ): boolean {
   if (!setLocalePreference(locale)) return false;
@@ -42,9 +43,7 @@ export function applyLocaleChoice(
 
 /**
  * Adopts the account's language in a browser that has no setting of its
- * own — the first sign-in on a new device. An explicit "follow the browser"
- * counts as a setting, so that choice is never overridden by an account
- * value its save has not reached yet. Called with the signed-in user's
+ * own — the first sign-in on a new device. Called with the signed-in user's
  * `locale` whenever the app fetches it.
  *
  * Reloads at most once: the locale is stored before the reload, so the next
@@ -60,7 +59,7 @@ export function adoptAccountLocale(
   reload: () => void = () => window.location.reload(),
 ): boolean {
   if (!isLocale(accountLocale)) return false;
-  if (hasLocaleChoice()) return false;
+  if (getLocalePreference() !== null) return false;
   if (!setLocalePreference(accountLocale)) return false;
   if (accountLocale === getLocale()) return false;
   reload();

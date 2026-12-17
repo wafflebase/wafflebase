@@ -647,7 +647,7 @@ is refused on every route, which is what ends a deleted account's sessions.
 | Method | Route | Auth | Description |
 |--------|-------|------|-------------|
 | `GET` | `/users/me/deletion` | JWT | `{ deleteWorkspaces, leaveWorkspaces, blockingWorkspaces }` (each `{ id, name, slug }`): what deleting the account would do right now |
-| `PUT` | `/users/me/locale` | JWT | Body `{ locale }`: `"en"`, `"ko"`, or `null` to follow the browser → `204`; `400` on anything else. `GET /auth/me` returns it, and pushes are written in it (English when null) |
+| `PUT` | `/users/me/locale` | JWT | Body `{ locale }`: `"en"`, `"ko"`, or `null` to clear it (English) → `204`; `400` on anything else. `GET /auth/me` returns it, and pushes are written in it (English when null) |
 | `DELETE` | `/users/me` | JWT | Body `{ confirmation }` = the account's email (case-insensitive). Deletes the account → `204` with session cookies expired. `400` on a wrong confirmation; `409` with `blockingWorkspaces` while a workspace the user solely owns has other people in it. Workspaces with no other person are deleted with their documents; the rest are left as on a member removal. Documents, folders and chat messages they wrote stay unattributed; share links, template listings and data sources pass to the workspace's earliest remaining owner |
 
 ### Documents (`/documents`)

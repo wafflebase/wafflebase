@@ -236,7 +236,7 @@ export const homeSectionsMessages = defineMessages({
   ko: {
     features: {
       title: "스프레드시트, 문서, 프레젠테이션, 노트, 보드, 채팅을 한 워크스페이스에서",
-      sub: "모든 스프레드시트, 문서, 프레젠테이션, 노트, 보드가 같은 공유 링크와 버전 기록을 쓰고, 팀 채팅이 바로 옆에 있습니다.",
+      sub: "어떤 문서든 공유 링크와 버전 기록이 같은 방식으로 동작하고, 팀 채팅이 바로 옆에 있습니다.",
       hero: {
         sync: {
           title: "실시간 공동 작업",
@@ -246,12 +246,12 @@ export const homeSectionsMessages = defineMessages({
         embed: {
           title: "REST API와 CLI",
           description:
-            "셀을 읽고 쓰고, 문서를 Markdown으로 렌더링하거나, 팀이 열어 둔 바로 그 문서를 에이전트가 편집하게 할 수 있습니다.",
+            "셀을 읽고 쓰거나 문서를 Markdown으로 받고, 팀이 열어 둔 문서를 에이전트가 그대로 편집하게 할 수 있습니다.",
         },
         reactive: {
-          title: "직접 호스팅하는 오픈 소스",
+          title: "직접 설치하는 오픈 소스",
           description:
-            "전체 스택을 자체 인프라에서 실행하고, 문서도 그곳에 그대로 둡니다.",
+            "전체 스택을 우리 인프라에서 돌리고, 문서도 그 안에 둡니다.",
         },
       },
       secondary: {
@@ -263,12 +263,12 @@ export const homeSectionsMessages = defineMessages({
         charts: {
           title: "차트, 피벗, 실시간 데이터",
           description:
-            "시각화와 집계, 그리고 PostgreSQL이나 Iceberg/Delta 레이크하우스 쿼리",
+            "시각화와 집계, PostgreSQL과 Iceberg/Delta 레이크하우스 쿼리",
         },
         docs: {
           title: "페이지 기반 문서 편집기",
           description:
-            "풍부한 표, 페이지 나누기, 머리글/바닥글을 지원하는 페이지 단위 편집기",
+            "표, 페이지 나누기, 머리글/바닥글을 지원하는 페이지 단위 편집기",
         },
         comments: {
           title: "댓글, 멘션, 맞춤법 검사",
@@ -307,7 +307,7 @@ export const homeSectionsMessages = defineMessages({
     },
     chat: {
       title: "작업하는 곳에서 바로 이야기하세요",
-      sub: "메시지가 셀 범위, 단락, 슬라이드를 가리킬 수 있고, 열면 그 위치의 문서가 대화와 함께 나란히 열립니다.",
+      sub: "메시지에 셀 범위, 단락, 슬라이드를 걸 수 있고, 누르면 그 위치의 문서가 대화 옆에 열립니다.",
       tablist: "Wafflebase의 채팅",
       scrolls: (label: string) => `${label} 스크린샷, 가로로 스크롤됩니다`,
       scenes: {
@@ -323,7 +323,7 @@ export const homeSectionsMessages = defineMessages({
           shortLabel: "채널",
           alt: "#q4-planning 채널. 메시지에 가리키는 범위가 표시된 문서 카드가 있고, 아래에 반응이, 오른쪽에 열린 스레드와 팀원 접속 표시가 있습니다.",
           caption:
-            "공유된 문서는 가리키는 범위나 슬라이드가 표시된 카드로 도착하고, 반응과 스레드가 함께 붙습니다.",
+            "공유한 문서는 범위나 슬라이드가 표시된 카드로 올라오고, 그 아래에 반응과 스레드가 달립니다.",
         },
         bot: {
           label: "봇과 함께",
@@ -345,14 +345,14 @@ export const homeSectionsMessages = defineMessages({
             "대화에 올린 파일은 워크스페이스에 저장되고, 채널의 파일 목록에 그 채널에서 공유된 모든 문서가 표시됩니다",
         },
         discussed: {
-          title: "문서가 어디서 논의되는지 확인",
+          title: "문서를 어디서 이야기하는지 확인",
           description:
             "문서 목록에 문서가 공유된 채널이 표시되고, 열면 그 대화가 옆에 함께 열립니다",
         },
         location: {
           title: "팀원이 어떤 문서에 있는지 확인",
           description:
-            "프로필 카드에 팀원이 열어 둔 문서가 표시되어 한 번에 이동할 수 있습니다. 누구나 자신에 대해 이 기능을 끌 수 있습니다",
+            "프로필 카드에 팀원이 열어 둔 문서가 보여 한 번에 이동할 수 있습니다. 원하지 않으면 각자 끌 수 있습니다",
         },
         search: {
           title: "어디로든 이동하고 모든 대화 검색",
@@ -380,13 +380,13 @@ export const homeSectionsMessages = defineMessages({
           body: "4단계 테마 시스템, Google Slides 수준의 레이아웃, 직접 호스팅하는 저장소로 팀의 프레젠테이션을 데이터와 같은 곳에 둡니다.",
         },
         history: {
-          title: "모두가 승인한 버전으로 사양서 되돌리기",
-          body: "모든 스프레드시트, 문서, 슬라이드, 노트, 보드는 최근 50개 버전을 날짜별로 기록합니다. 배포할 때 현재 상태에 이름을 붙이고, 이전 버전을 복원하면 현재 상태가 먼저 저장됩니다.",
+          title: "모두 동의한 버전으로 기획서 되돌리기",
+          body: "모든 스프레드시트, 문서, 슬라이드, 노트, 보드는 최근 50개 버전을 날짜별로 기록합니다. 출시할 때 현재 버전에 이름을 붙여 두고, 이전 버전을 복원하면 지금 상태가 먼저 저장됩니다.",
         },
       },
     },
     interop: {
-      title: "Office 파일을 가져오고 다시 내보내세요",
+      title: "Office 파일을 그대로 가져오고 내보내세요",
       sub: "XLSX를 가져와도 서식이 유지되고, 스프레드시트는 CSV, JSON, Parquet도 읽습니다. 문서와 프레젠테이션은 DOCX와 PPTX, 또는 PDF로 내보낼 수 있습니다.",
       import: "가져오기",
       importCaption: "기존 파일을 바로 엽니다",
@@ -412,7 +412,7 @@ export const homeSectionsMessages = defineMessages({
     },
     developer: {
       title: "REST API와 CLI로 자동화하세요",
-      sub: "wafflebase CLI와 /api/v1 엔드포인트는 팀이 열어 둔 바로 그 문서를 편집하므로, 스크립트나 에이전트가 사람과 함께 일할 수 있습니다.",
+      sub: "wafflebase CLI와 /api/v1 엔드포인트는 팀이 열어 둔 문서를 그대로 편집합니다. 스크립트와 에이전트가 사람과 같은 문서에서 일합니다.",
       tablist: "개발자 연동 예시",
       tabs: {
         rest: "전체 API 문서 보기 →",

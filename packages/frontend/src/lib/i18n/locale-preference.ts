@@ -1,53 +1,31 @@
-import { isLocale, resolveLocale, type Locale } from "@wafflebase/core/i18n";
+import { DEFAULT_LOCALE, isLocale, type Locale } from "@wafflebase/core/i18n";
 
 /**
- * The UI language the user picked in Settings, or null to follow the
- * browser. Read once at boot (`boot.ts`); changing it reloads the page, so
+ * The UI language the user picked (Settings, the homepage footer), or null
+ * for the default, English. Read once at boot (`boot.ts`); changing it reloads the page, so
  * nothing else needs to subscribe to it.
  */
 const STORAGE_KEY = "wafflebase-locale";
 
-/**
- * Stored for an explicit "follow the browser" pick. Distinct from an absent
- * key, which means this browser was never set: only that case adopts the
- * account's language (`account-locale.ts`), so choosing "follow the browser"
- * is not undone by an account value the save has not reached yet.
- */
-const FOLLOW_BROWSER = "system";
-
-function readStored(): string | null {
+/** The language picked in this browser, or null when none was picked. */
+export function getLocalePreference(): Locale | null {
   try {
-    return localStorage.getItem(STORAGE_KEY);
+    const stored = localStorage.getItem(STORAGE_KEY);
+    return isLocale(stored) ? stored : null;
   } catch {
     // Storage can throw outright (Safari private mode, sandboxed iframes);
-    // following the browser language is the graceful fallback.
+    // the default language is the graceful fallback.
     return null;
   }
 }
 
-/** The language picked in Settings, or null to follow the browser. */
-export function getLocalePreference(): Locale | null {
-  const stored = readStored();
-  return isLocale(stored) ? stored : null;
-}
-
 /**
- * Whether this browser holds a choice at all — a language, or "follow the
- * browser". False only for a browser that was never set.
+ * Stores the pick. Returns false when storage is unavailable, so the caller
+ * can skip the reload that would otherwise silently undo the choice.
  */
-export function hasLocaleChoice(): boolean {
-  const stored = readStored();
-  return stored === FOLLOW_BROWSER || isLocale(stored);
-}
-
-/**
- * Stores the preference (null = follow the browser, kept as an explicit
- * choice). Returns false when storage is unavailable, so the caller can skip
- * the reload that would otherwise silently undo the choice.
- */
-export function setLocalePreference(locale: Locale | null): boolean {
+export function setLocalePreference(locale: Locale): boolean {
   try {
-    localStorage.setItem(STORAGE_KEY, locale ?? FOLLOW_BROWSER);
+    localStorage.setItem(STORAGE_KEY, locale);
     return true;
   } catch {
     return false;
@@ -62,7 +40,11 @@ export function browserLanguages(): readonly string[] {
     : [navigator.language];
 }
 
-/** The locale this page should render in: the setting, else the browser. */
+/**
+ * The locale this page should render in: the setting, else English. The
+ * browser's language is deliberately not consulted — Korean is something a
+ * reader picks (Settings, the homepage footer) or brings from their account.
+ */
 export function preferredLocale(): Locale {
-  return resolveLocale([getLocalePreference(), ...browserLanguages()]);
+  return getLocalePreference() ?? DEFAULT_LOCALE;
 }

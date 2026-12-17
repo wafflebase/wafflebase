@@ -109,7 +109,6 @@ export const settingsMessages = defineMessages({
     language: {
       label: "Display language",
       hint: "The language of menus, buttons and messages. Changing it reloads the page.",
-      system: (name: string) => `Match browser (${name})`,
       saveFailed:
         "Couldn't save the language: this browser is blocking site data. Allow site data for this site and try again.",
     },
@@ -224,7 +223,6 @@ export const settingsMessages = defineMessages({
     language: {
       label: "표시 언어",
       hint: "메뉴, 버튼, 메시지에 쓰이는 언어입니다. 바꾸면 페이지를 다시 불러옵니다.",
-      system: (name: string) => `브라우저 설정 따르기 (${name})`,
       saveFailed:
         "이 브라우저가 사이트 데이터 저장을 막고 있어 언어를 저장하지 못했습니다. 사이트 데이터를 허용한 뒤 다시 시도하세요.",
     },

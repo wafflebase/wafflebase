@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { getLocale } from "@wafflebase/core/i18n";
 
 /**
  * The brand faces (Fraunces / Inter / JetBrains Mono) for the marketing
@@ -45,6 +46,18 @@ export const BRAND_FONT_FAMILIES: ReadonlySet<string> = new Set([
 const STYLESHEET_ID = "wb-brand-fonts";
 
 /**
+ * Pretendard for Korean pages: none of the brand faces carries Hangul, and
+ * the system serif a browser falls back to under Fraunces reads as brushed
+ * calligraphy beside it. The dynamic-subset build splits Hangul into
+ * unicode-range slices, so a page downloads only the slices its text uses.
+ * `index.css` swaps it into the display and body stacks under `:lang(ko)`.
+ */
+export const KOREAN_FONTS_HREF =
+  "https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css";
+
+const KOREAN_STYLESHEET_ID = "wb-brand-fonts-ko";
+
+/**
  * Paths that render a brand page. `/` is the landing page for a signed-out
  * visitor; a signed-in one is redirected on, and pays one stylesheet request
  * for it, which is cheaper than waiting on the auth probe to decide.
@@ -82,6 +95,14 @@ export function loadBrandFonts(doc: Document = document): void {
   stylesheet.rel = "stylesheet";
   stylesheet.href = BRAND_FONTS_HREF;
   doc.head.appendChild(stylesheet);
+
+  if (getLocale() === "ko" && !doc.getElementById(KOREAN_STYLESHEET_ID)) {
+    const korean = doc.createElement("link");
+    korean.id = KOREAN_STYLESHEET_ID;
+    korean.rel = "stylesheet";
+    korean.href = KOREAN_FONTS_HREF;
+    doc.head.appendChild(korean);
+  }
 }
 
 /**

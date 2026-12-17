@@ -49,7 +49,7 @@ describe('AccountController locale', () => {
     });
   });
 
-  it('clears it back to following the browser', async () => {
+  it('clears it back to the default', async () => {
     const { users, controller, req } = setup();
     await controller.setLocale(req, { locale: null });
     expect(users.updateUser).toHaveBeenCalledWith({

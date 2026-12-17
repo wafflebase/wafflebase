@@ -42,13 +42,6 @@ describe("applyLocaleChoice", () => {
     }
   });
 
-  it("saves null on the account when the pick is to follow the browser", () => {
-    localStorage.setItem(STORAGE_KEY, "ko");
-    applyLocaleChoice(null, vi.fn());
-    expect(getLocalePreference()).toBeNull();
-    expect(saveUserLocale).toHaveBeenCalledWith(null);
-  });
-
   it("still reloads when the account save fails (signed out)", async () => {
     vi.mocked(saveUserLocale).mockResolvedValueOnce(false);
     const reload = vi.fn();
@@ -79,16 +72,6 @@ describe("adoptAccountLocale", () => {
     setLocale("ko");
     expect(adoptAccountLocale("ko", reload)).toBe(false);
     expect(reload).toHaveBeenCalledOnce();
-  });
-
-  it("keeps an explicit follow-the-browser pick over a stale account value", () => {
-    // The account save of `null` may not have landed before the reloaded
-    // page reads `/auth/me`; the pick must survive that.
-    applyLocaleChoice(null, vi.fn());
-    const reload = vi.fn();
-    expect(adoptAccountLocale("ko", reload)).toBe(false);
-    expect(getLocalePreference()).toBeNull();
-    expect(reload).not.toHaveBeenCalled();
   });
 
   it("keeps this browser's own setting over the account's", () => {

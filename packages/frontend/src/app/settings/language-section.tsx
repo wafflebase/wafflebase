@@ -3,8 +3,8 @@ import { toast } from "sonner";
 import {
   LOCALES,
   LOCALE_NAMES,
-  resolveLocale,
-  type Locale,
+  getLocale,
+  isLocale,
 } from "@wafflebase/core/i18n";
 import {
   Select,
@@ -14,14 +14,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { applyLocaleChoice } from "@/lib/i18n/account-locale";
-import {
-  browserLanguages,
-  getLocalePreference,
-} from "@/lib/i18n/locale-preference";
 import { settingsMessages } from "./messages";
-
-/** The select's value for "no explicit choice — follow the browser". */
-const SYSTEM = "system";
 
 /**
  * The UI language. The locale is fixed for a page's lifetime (see
@@ -39,15 +32,13 @@ export function LanguageSection({
   // Set once a pick is stored, while the page waits to reload into it; a
   // second pick in that window would race the first one's account save.
   const [pending, setPending] = useState<string | null>(null);
-  const value = pending ?? getLocalePreference() ?? SYSTEM;
-  const browserLocale = resolveLocale(browserLanguages());
+  const value = pending ?? getLocale();
 
   const change = (next: string) => {
-    if (next === value) return;
-    const locale = next === SYSTEM ? null : (next as Locale);
+    if (next === value || !isLocale(next)) return;
     // Stored here and saved on the account, so other browsers and pushes
     // follow it; the account save is best-effort.
-    if (applyLocaleChoice(locale, reload)) {
+    if (applyLocaleChoice(next, reload)) {
       setPending(next);
     } else {
       toast.error(t.language.saveFailed);
@@ -69,9 +60,6 @@ export function LanguageSection({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={SYSTEM}>
-              {t.language.system(LOCALE_NAMES[browserLocale])}
-            </SelectItem>
             {LOCALES.map((locale) => (
               // Each language in its own name, so a reader who landed in the
               // wrong one can still find theirs.

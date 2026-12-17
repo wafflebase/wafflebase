@@ -55,7 +55,8 @@ export class AccountController {
   }
 
   /**
-   * Save the UI language picked in Settings (null follows the browser).
+   * Save the UI language picked in Settings or the homepage footer (null
+   * clears it back to the default, English).
    * `GET /auth/me` returns it, so a new browser starts in it, and pushes are
    * written in it. Answers 204; 400 on an unsupported value.
    */
