@@ -13,7 +13,7 @@ import {
   isInkArmed,
   parseInkState,
 } from "./board-ink";
-import { BoardInkControls } from "./board-ink-controls";
+import { BoardDrawTool, BoardDrawTray } from "./board-ink-controls";
 import { boardToolForKey, handleBoardToolKey, boardShortcuts } from "./board-shortcuts";
 
 const key = (k: string, shiftKey = false) => ({
@@ -114,7 +114,7 @@ describe("ink state", () => {
   });
 });
 
-describe("BoardInkControls", () => {
+describe("BoardDrawTool and BoardDrawTray", () => {
   function setup(mode: InsertKind | null = null) {
     const editor = { setInsertMode: vi.fn() } as unknown as SlidesEditor & {
       setInsertMode: ReturnType<typeof vi.fn>;
@@ -122,23 +122,28 @@ describe("BoardInkControls", () => {
     const ink = createInkTool(DEFAULT_INK_STATE);
     const view = render(
       <TooltipProvider>
-        <BoardInkControls editor={editor} ink={ink} insertMode={mode} />
+        <BoardDrawTool editor={editor} ink={ink} insertMode={mode} />
+        <BoardDrawTray editor={editor} ink={ink} insertMode={mode} />
       </TooltipProvider>,
     );
     return { editor, ink, view };
   }
 
-  it("arms the marker and the eraser from their toggles", async () => {
+  it("arms the last pen from Draw, and the eraser from the tray", async () => {
     const { editor } = setup();
-    await userEvent.click(screen.getByRole("button", { name: "Marker" }));
+    await userEvent.click(screen.getByRole("button", { name: "Draw" }));
     expect(editor.setInsertMode).toHaveBeenCalledWith("freeform");
     await userEvent.click(screen.getByRole("button", { name: "Eraser" }));
     expect(editor.setInsertMode).toHaveBeenCalledWith("eraser");
   });
 
+  it("is pressed while the eraser is live too", () => {
+    setup("eraser");
+    expect(screen.getByRole("button", { name: "Draw" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("chooses colour and width before drawing, and arms that pen", async () => {
     const { editor, ink } = setup();
-    await userEvent.click(screen.getByRole("button", { name: "Pen, colour and width" }));
     await userEvent.click(screen.getByRole("button", { name: "Blue" }));
     expect(ink.get().marker.color).toBe("#0090FF");
     await userEvent.click(screen.getByRole("button", { name: "Thick" }));
@@ -146,9 +151,18 @@ describe("BoardInkControls", () => {
     expect(editor.setInsertMode).toHaveBeenCalledWith("freeform");
   });
 
-  it("shows the highlighter once it is the pen", () => {
+  it("presses the highlighter once it is the pen", () => {
     const { ink } = setup("freeform");
     act(() => ink.setPen("highlighter"));
     expect(screen.getByRole("button", { name: "Highlighter" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Marker" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("switches smart shapes from the tray", async () => {
+    const { ink } = setup();
+    const toggle = screen.getByRole("switch", { name: "Smart shapes" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    await userEvent.click(toggle);
+    expect(ink.get().smartShapes).toBe(true);
   });
 });

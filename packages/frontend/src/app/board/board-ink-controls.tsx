@@ -7,7 +7,7 @@ import {
 } from "@tabler/icons-react";
 import { Toggle } from "@/components/ui/toggle";
 import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent } from "@/components/ui/popover";
+import { ToolbarSeparator } from "@/components/ui/toolbar";
 import {
   Tooltip,
   TooltipContent,
@@ -19,172 +19,170 @@ import {
   INK_HINTS,
   INK_WIDTHS,
   armInkPen,
+  isInkArmed,
   type InkPen,
   type InkTool,
 } from "./board-ink";
 import { BoardInkExtras } from "./board-drawing-controls";
-import { SplitToolChevron } from "./board-split-tool-button";
 import { boardToolsMessages } from "./tools.messages";
 import { boardColorLabel } from "@wafflebase/board";
-
-
-
-
 
 export interface BoardInkControlsProps {
   editor: SlidesEditor | null;
   ink: InkTool | null;
   insertMode: InsertKind | null;
   disabled?: boolean;
-  /**
-   * Whether the Eraser toggle follows the pen. Omitted: it does. The
-   * dock's compact (phone) layout sets it false and offers
-   * `BoardEraserToggle` under "More" instead.
-   */
-  withEraser?: boolean;
 }
 
-/**
- * The toolbar's ink block: `[Marker][▾] [Eraser]`.
- *
- * The pen toggle arms whichever pen was last chosen (marker or
- * highlighter); the chevron opens the pen, colour and width choice,
- * made BEFORE drawing (FigJam) rather than by restyling a stroke after
- * it exists. Choosing anything in the popover also arms that pen.
- */
-export function BoardInkControls({
-  editor,
-  ink,
-  insertMode,
-  disabled,
-  withEraser = true,
-}: BoardInkControlsProps) {
+/** The ink state, followed as it changes (the M keys, the tray). */
+function useInkState(ink: InkTool | null) {
   const [state, setState] = useState(() => ink?.get() ?? null);
   useEffect(() => {
     if (!ink) return;
     setState(ink.get());
     return ink.subscribe(() => setState(ink.get()));
   }, [ink]);
+  return state;
+}
 
+/**
+ * The dock's Draw tool: arms the last pen (marker or highlighter), and is
+ * pressed while any ink tool, the eraser included, is live. Its choices
+ * are in `BoardDrawTray`, which the dock shows above it while it is.
+ */
+export function BoardDrawTool({ editor, ink, insertMode, disabled }: BoardInkControlsProps) {
+  const state = useInkState(ink);
   const off = disabled || !editor || !ink || !state;
   const pen = state?.pen ?? "marker";
-  const style = state?.[pen];
-  const drawing = insertMode === "freeform";
+  const live = isInkArmed(insertMode);
+  const t = boardToolsMessages();
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Toggle
+          size="sm"
+          pressed={live}
+          onPressedChange={(pressed) => {
+            if (!pressed) editor?.setInsertMode(null);
+            else if (editor && ink) armInkPen(editor, ink, pen);
+          }}
+          aria-label={t.draw}
+          disabled={off}
+        >
+          <IconPencil
+            size={16}
+            style={{ color: insertMode === "freeform" ? state?.[pen].color : undefined }}
+          />
+        </Toggle>
+      </TooltipTrigger>
+      <TooltipContent>{t.withHint(t.draw, INK_HINTS.marker)}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+const SWATCH =
+  "focus-ring inline-flex size-7 cursor-pointer items-center justify-center rounded-md hover:bg-muted pointer-coarse:size-11";
+
+/**
+ * The Draw tool's tray: `[Marker][Highlighter][Eraser] │ colours │ widths
+ * │ smart shapes`. The pen, colour and width are chosen BEFORE drawing
+ * (FigJam) rather than by restyling a stroke after it exists, and
+ * choosing any of them arms that pen.
+ */
+export function BoardDrawTray({ editor, ink, insertMode, disabled }: BoardInkControlsProps) {
+  const state = useInkState(ink);
+  if (!state) return null;
+  const off = disabled || !editor || !ink;
+  const pen = state.pen;
+  const style = state[pen];
   const arm = (next: InkPen) => {
     if (editor && ink) armInkPen(editor, ink, next);
   };
-  const PenIcon = pen === "highlighter" ? IconHighlight : IconPencil;
   const tt = boardToolsMessages();
   const t = tt.ink;
-
   return (
     <>
-      <div className="flex items-center">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Toggle
-              size="sm"
-              pressed={drawing}
-              onPressedChange={(pressed) =>
-                pressed ? arm(pen) : editor?.setInsertMode(null)
-              }
-              aria-label={t[pen]}
-              disabled={off}
-            >
-              <PenIcon size={16} style={{ color: drawing ? style?.color : undefined }} />
-            </Toggle>
-          </TooltipTrigger>
-          <TooltipContent>
-            {tt.withHint(t[pen], INK_HINTS[pen])}
-          </TooltipContent>
-        </Tooltip>
-        <Popover>
-          <SplitToolChevron menu="popover" label={t.penColorWidth} disabled={off} />
-          <PopoverContent align="start" className="w-auto p-2">
-            {state && style && (
-              <div className="flex flex-col gap-2">
-                <div role="group" aria-label={t.pen} className="flex gap-1">
-                  {(["marker", "highlighter"] as const).map((p) => (
-                    <Button
-                      key={p}
-                      size="sm"
-                      variant={pen === p ? "secondary" : "ghost"}
-                      aria-pressed={pen === p}
-                      className="h-8 flex-1 gap-1 px-2"
-                      onClick={() => arm(p)}
-                    >
-                      {p === "marker" ? <IconPencil size={14} /> : <IconHighlight size={14} />}
-                      {t[p]}
-                      <span className="text-muted-foreground text-xs">{INK_HINTS[p]}</span>
-                    </Button>
-                  ))}
-                </div>
-                <div role="group" aria-label={t.colour} className="grid grid-cols-8 gap-0.5">
-                  {INK_COLORS.map((c) => {
-                    const pressed = style.color.toUpperCase() === c.value.toUpperCase();
-                    return (
-                      <button
-                        key={c.value}
-                        type="button"
-                        aria-label={boardColorLabel(c.name)}
-                        title={boardColorLabel(c.name)}
-                        aria-pressed={pressed}
-                        onClick={() => {
-                          ink?.setStyle(pen, { color: c.value });
-                          arm(pen);
-                        }}
-                        className="focus-ring inline-flex size-7 cursor-pointer items-center justify-center rounded-md hover:bg-muted pointer-coarse:size-11"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            "size-5 rounded-full border border-black/15",
-                            pressed && "ring-2 ring-primary ring-offset-1 ring-offset-background",
-                          )}
-                          style={{ backgroundColor: c.value }}
-                        />
-                      </button>
-                    );
-                  })}
-                </div>
-                <div role="group" aria-label={t.width} className="flex gap-1">
-                  {(["thin", "medium", "thick"] as const).map((w) => (
-                    <Button
-                      key={w}
-                      size="sm"
-                      variant={style.width === w ? "secondary" : "ghost"}
-                      aria-pressed={style.width === w}
-                      aria-label={t[w]}
-                      title={t[w]}
-                      className="h-8 flex-1 px-2"
-                      onClick={() => {
-                        ink?.setStyle(pen, { width: w });
-                        arm(pen);
-                      }}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="block w-8 rounded-full bg-current"
-                        // A preview of the weight, capped so a thick
-                        // highlighter still fits the button.
-                        style={{ height: Math.min(12, Math.max(2, INK_WIDTHS[pen][w] / 2.5)) }}
-                      />
-                    </Button>
-                  ))}
-                </div>
-                <BoardInkExtras
-                  ink={ink}
-                  smartShapes={state.smartShapes === true}
-                />
-              </div>
-            )}
-          </PopoverContent>
-        </Popover>
-      </div>
-
-      {withEraser && (
+      <div role="group" aria-label={t.pen} className="flex items-center gap-0.5">
+        {(["marker", "highlighter"] as const).map((p) => {
+          const Icon = p === "marker" ? IconPencil : IconHighlight;
+          return (
+            <Tooltip key={p}>
+              <TooltipTrigger asChild>
+                <Toggle
+                  size="sm"
+                  pressed={insertMode === "freeform" && pen === p}
+                  onPressedChange={() => arm(p)}
+                  aria-label={t[p]}
+                  disabled={off}
+                >
+                  <Icon size={16} />
+                </Toggle>
+              </TooltipTrigger>
+              <TooltipContent>{tt.withHint(t[p], INK_HINTS[p])}</TooltipContent>
+            </Tooltip>
+          );
+        })}
         <BoardEraserToggle editor={editor} insertMode={insertMode} disabled={disabled} />
-      )}
+      </div>
+      <ToolbarSeparator className="mx-1" />
+      <div role="group" aria-label={t.colour} className="flex flex-wrap items-center gap-0.5">
+        {INK_COLORS.map((c) => {
+          const pressed = style.color.toUpperCase() === c.value.toUpperCase();
+          return (
+            <button
+              key={c.value}
+              type="button"
+              aria-label={boardColorLabel(c.name)}
+              title={boardColorLabel(c.name)}
+              aria-pressed={pressed}
+              disabled={off}
+              onClick={() => {
+                ink?.setStyle(pen, { color: c.value });
+                arm(pen);
+              }}
+              className={SWATCH}
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "size-5 rounded-full border border-black/15",
+                  pressed && "ring-2 ring-primary ring-offset-1 ring-offset-background",
+                )}
+                style={{ backgroundColor: c.value }}
+              />
+            </button>
+          );
+        })}
+      </div>
+      <ToolbarSeparator className="mx-1" />
+      <div role="group" aria-label={t.width} className="flex items-center gap-0.5">
+        {(["thin", "medium", "thick"] as const).map((w) => (
+          <Button
+            key={w}
+            size="sm"
+            variant={style.width === w ? "secondary" : "ghost"}
+            aria-pressed={style.width === w}
+            aria-label={t[w]}
+            title={t[w]}
+            disabled={off}
+            className="h-8 w-9 px-1"
+            onClick={() => {
+              ink?.setStyle(pen, { width: w });
+              arm(pen);
+            }}
+          >
+            <span
+              aria-hidden="true"
+              className="block w-5 rounded-full bg-current"
+              // A preview of the weight, capped so a thick
+              // highlighter still fits the button.
+              style={{ height: Math.min(10, Math.max(2, INK_WIDTHS[pen][w] / 3)) }}
+            />
+          </Button>
+        ))}
+      </div>
+      <ToolbarSeparator className="mx-1" />
+      <BoardInkExtras ink={ink} smartShapes={state.smartShapes === true} />
     </>
   );
 }

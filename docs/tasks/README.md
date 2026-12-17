@@ -18,8 +18,10 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
+| board figjam dock (2026-12-18) | [20261218-board-figjam-dock-todo.md](./active/20261218-board-figjam-dock-todo.md) | [20261218-board-figjam-dock-lessons.md](./active/20261218-board-figjam-dock-lessons.md) |
 | release v0.6.28 (2026-12-17) | [20261217-release-v0.6.28-todo.md](./active/20261217-release-v0.6.28-todo.md) | [20261217-release-v0.6.28-lessons.md](./active/20261217-release-v0.6.28-lessons.md) |
 | ci parallel verify (2026-12-11) | [20261211-ci-parallel-verify-todo.md](./active/20261211-ci-parallel-verify-todo.md) | [20261211-ci-parallel-verify-lessons.md](./active/20261211-ci-parallel-verify-lessons.md) |
+| android play store (2026-12-10) | [20261210-android-play-store-todo.md](./active/20261210-android-play-store-todo.md) | [20261210-android-play-store-lessons.md](./active/20261210-android-play-store-lessons.md) |
 | document search (2026-12-05) | [20261205-document-search-todo.md](./active/20261205-document-search-todo.md) | [20261205-document-search-lessons.md](./active/20261205-document-search-lessons.md) |
 | notes preview cursors (2026-12-05) | [20261205-notes-preview-cursors-todo.md](./active/20261205-notes-preview-cursors-todo.md) | [20261205-notes-preview-cursors-lessons.md](./active/20261205-notes-preview-cursors-lessons.md) |
 | chat first workspace (2026-12-04) | [20261204-chat-first-workspace-todo.md](./active/20261204-chat-first-workspace-todo.md) | [20261204-chat-first-workspace-lessons.md](./active/20261204-chat-first-workspace-lessons.md) |
@@ -60,4 +62,4 @@ Track task-specific plan/review and lessons files using the active/archive layou
 - Archived task count: 752
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: release v0.6.28 (2026-12-17)
+Latest active task: board figjam dock (2026-12-18)

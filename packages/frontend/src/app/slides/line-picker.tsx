@@ -11,6 +11,7 @@ import {
   TooltipTrigger,
   TooltipContent,
 } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import { linePickerEntries, type LineToolKind } from "./line-picker-helpers";
 import { shapesMessages } from "./shapes.messages";
 
@@ -112,15 +113,23 @@ interface IconButtonProps {
   label: string;
   active: boolean;
   onSelect: (kind: LineToolKind) => void;
+  /** The preview alone, the label kept for the tooltip and the name. */
+  iconOnly?: boolean;
 }
 
 /**
  * One canvas-rendered connector preview button. The 24×24 canvas is
  * painted inline by `drawConnectorIcon` — connectors don't live in
  * the shape `PATH_BUILDERS` registry, so they have their own preview
- * path.
+ * path. Exported, icon-only, for the board's shape tray.
  */
-function IconButton({ kind, label, active, onSelect }: IconButtonProps) {
+export function LineIconButton({
+  kind,
+  label,
+  active,
+  onSelect,
+  iconOnly,
+}: IconButtonProps) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -147,10 +156,13 @@ function IconButton({ kind, label, active, onSelect }: IconButtonProps) {
       title={label}
       data-active={active || undefined}
       onClick={() => onSelect(kind)}
-      className="focus-ring flex h-8 cursor-pointer items-center gap-2 rounded px-2 text-foreground hover:bg-accent data-[active=true]:bg-selected"
+      className={cn(
+        "focus-ring flex h-8 cursor-pointer items-center gap-2 rounded text-foreground hover:bg-accent data-[active=true]:bg-selected",
+        iconOnly ? "w-8 justify-center" : "px-2",
+      )}
     >
       <canvas ref={ref} className="size-6 shrink-0" />
-      <span className="text-sm whitespace-nowrap">{label}</span>
+      {!iconOnly && <span className="text-sm whitespace-nowrap">{label}</span>}
     </button>
   );
 }
@@ -242,7 +254,7 @@ export function LinePicker({
       >
         <div className="flex flex-col gap-0.5">
           {linePickerEntries().filter((entry) => !exclude?.includes(entry.kind)).map((entry) => (
-            <IconButton
+            <LineIconButton
               key={entry.kind}
               kind={entry.kind}
               label={labels?.[entry.kind] ?? entry.label}

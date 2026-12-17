@@ -28,9 +28,10 @@ interface IconButtonProps {
  * One canvas-rendered shape preview button. The 24×24 canvas is
  * painted from the same `PATH_BUILDERS` registry the slide canvas
  * uses (via `renderShapeIcon`) so the picker preview can never drift
- * from the geometry the user gets after dragging on the slide.
+ * from the geometry the user gets after dragging on the slide. Exported
+ * for the board's shape tray.
  */
-function IconButton({ kind, label, active, onSelect }: IconButtonProps) {
+export function ShapeIconButton({ kind, label, active, onSelect }: IconButtonProps) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -164,7 +165,7 @@ export function ShapePicker({
           <>
             <div className="grid grid-cols-6 gap-1">
               {featured.map((entry) => (
-                <IconButton
+                <ShapeIconButton
                   key={entry.kind}
                   kind={entry.kind}
                   label={entry.label}
@@ -189,7 +190,7 @@ export function ShapePicker({
               </h4>
               <div className="grid grid-cols-6 gap-1">
                 {cat.kinds.map((entry) => (
-                  <IconButton
+                  <ShapeIconButton
                     key={entry.kind}
                     kind={entry.kind}
                     label={entry.label}

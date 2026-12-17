@@ -72,8 +72,8 @@ export function BoardLaserToggle({
 }
 
 /**
- * The marker popover's extra row: the smart-shapes switch, remembered
- * with the pen choice (`board-ink.ts`).
+ * The draw tray's smart-shapes switch, remembered with the pen choice
+ * (`board-ink.ts`). An icon switch: the tray is one row.
  */
 export function BoardInkExtras({
   ink,
@@ -84,21 +84,24 @@ export function BoardInkExtras({
 }) {
   const t = boardToolsMessages();
   return (
-    <div className="flex flex-col gap-1 border-t pt-2">
-      <Button
-        size="sm"
-        variant={smartShapes ? "secondary" : "ghost"}
-        role="switch"
-        aria-checked={smartShapes}
-        className="h-8 justify-start gap-2 px-2"
-        disabled={!ink}
-        title={t.smartShapesHint}
-        onClick={() => ink?.setSmartShapes(!smartShapes)}
-      >
-        <IconWand size={14} />
-        {t.smartShapes}
-        <span className="text-muted-foreground ml-auto text-xs">{smartShapes ? t.on : t.off}</span>
-      </Button>
-    </div>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          size="sm"
+          variant={smartShapes ? "secondary" : "ghost"}
+          role="switch"
+          aria-checked={smartShapes}
+          aria-label={t.smartShapes}
+          className="h-8 px-2"
+          disabled={!ink}
+          onClick={() => ink?.setSmartShapes(!smartShapes)}
+        >
+          <IconWand size={16} />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>
+        {t.smartShapes}: {smartShapes ? t.on : t.off}. {t.smartShapesHint}
+      </TooltipContent>
+    </Tooltip>
   );
 }

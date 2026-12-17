@@ -37,6 +37,34 @@ export function isStickyElement(el: Element | undefined): boolean {
   return el?.type === 'shape' && isStickyData(el.data);
 }
 
+/**
+ * Recolour the selected elements when every one is a sticky, in one
+ * batch, and say whether it did. The dock's sticky tray calls this first,
+ * so a colour picked right after dropping a sticky recolours that sticky
+ * instead of dropping another.
+ */
+export function recolorSelectedStickies(
+  editor: Pick<SlidesEditor, 'getSelection'> | null,
+  store: Pick<SlidesStore, 'read' | 'batch' | 'updateElementData'> | null,
+  colorValue: string,
+): boolean {
+  if (!editor || !store) return false;
+  const ids = editor.getSelection();
+  if (ids.length === 0) return false;
+  const elements = store.read().slides[0]?.elements ?? [];
+  if (!ids.every((id) => isStickyElement(elements.find((e) => e.id === id)))) {
+    return false;
+  }
+  store.batch(() => {
+    for (const id of ids) {
+      store.updateElementData(SYNTHETIC_SLIDE_ID, id, {
+        fill: { kind: 'srgb', value: colorValue },
+      });
+    }
+  });
+  return true;
+}
+
 /** Space left between a new sticky and the one it steps away from. */
 export const STICKY_GAP = 24;
 
