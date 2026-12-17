@@ -79,7 +79,7 @@ export const docsViewMessages = defineMessages({
       Paragraph: '단락',
       Find: '찾기',
       Comments: '댓글',
-      History: '기록',
+      History: '실행 기록',
       View: '보기',
       Help: '도움말',
     },

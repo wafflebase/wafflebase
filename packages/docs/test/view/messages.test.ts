@@ -28,7 +28,7 @@ describe('docs view messages', () => {
 
     setLocale('ko');
     expect(undo.description).toBe('실행 취소');
-    expect(shortcutCategoryLabel('History')).toBe('기록');
+    expect(shortcutCategoryLabel('History')).toBe('실행 기록');
   });
 
   it('labels the image resize HUD in Korean', () => {

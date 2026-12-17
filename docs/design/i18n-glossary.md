@@ -96,6 +96,7 @@ items and labels. Keep `Wafflebase` and other brand names in Latin script.
 | Align | 정렬 |
 | Zoom | 확대/축소 |
 | Undo / Redo | 실행 취소 / 다시 실행 |
+| History (undo/redo shortcut group) | 실행 기록 |
 | Cut / Copy / Paste | 잘라내기 / 복사 / 붙여넣기 |
 | Keyboard shortcuts | 단축키 |
 | Webhook | 웹훅 |
