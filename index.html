@@ -25,7 +25,18 @@
       property="og:description"
       content="Sheets, Docs, Slides, Notes and Boards, edited together in real time, with chat beside every document. Run it on your own servers and script it with the REST API and CLI."
     />
-    <meta name="twitter:card" content="summary" />
+    <!-- og:url, og:image and the twitter card type need this deployment's
+         absolute origin: `socialCard()` in vite.config.ts fills them in from
+         VITE_FRONTEND_URL at build time. -->
+    <meta property="og:url" content="https://wafflebase.io/" />
+    <meta property="og:image" content="https://wafflebase.io/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Wafflebase — the office suite you can own. Sheets, Docs, Slides, Notes and Boards, edited together in real time." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://wafflebase.io/og-image.png" />
+    <meta name="twitter:image:alt" content="Wafflebase — the office suite you can own. Sheets, Docs, Slides, Notes and Boards, edited together in real time." />
     <meta name="twitter:title" content="Wafflebase — the open-source office suite you can own" />
     <meta
       name="twitter:description"
@@ -227,7 +238,7 @@
       gtag('js', new Date());
       gtag('config', 'G-1Q13HY79ST', { send_page_view: false });
     </script>
-    <script type="module" crossorigin src="/assets/index-DrmhT9rA.js"></script>
+    <script type="module" crossorigin src="/assets/index-YAq1ituT.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/vendor-react-DWL0rhHw.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-app-D-FtMPD8.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-ui-BSM7Y0sc.js">
