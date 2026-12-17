@@ -73,9 +73,10 @@ export function SectionIndex({ sections }: { sections: IndexedSection[] }) {
   return (
     <nav
       aria-label={workspaceSettingsMessages().indexLabel}
-      // Flush with the top of the page and its side padding (p-4 lg:p-6),
-      // so it pins as one bar rather than a floating chip row.
-      className="sticky top-0 z-10 -mx-4 -mt-4 border-b bg-background lg:-mx-6 lg:-mt-6"
+      // Outside the sections' measure and flush with the pane's edges, so
+      // it pins as one bar across the page rather than a floating chip row
+      // or a rule that stops short of the right edge.
+      className="sticky top-0 z-10 border-b bg-background"
     >
       <Toolbar
         ref={setStrip}
