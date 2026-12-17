@@ -42,6 +42,8 @@ import { setPreviewLoadingId } from './preview-loading';
 import { readRevisionMeta } from './revision-meta';
 import { restoreErrorMessage, useRestoreInProgress } from './restore-lock';
 import { useRevisionHistory } from './use-revision-history';
+import { intlLocale } from '@/lib/i18n/format';
+import { historyMessages } from './messages';
 
 export type RevisionPreviewType =
   | 'sheet'
@@ -109,13 +111,17 @@ function parseByType(type: RevisionPreviewType, snapshot: string): ParsedContent
  * paging to another revision after one failure would find no container to
  * mount into and stay stuck on the error for a document that reads fine.
  */
-function MountErrorOverlay({ what }: { what: string }) {
+function MountErrorOverlay({
+  what,
+}: {
+  what: keyof ReturnType<typeof historyMessages>["preview_"]["mountFailed"];
+}) {
   return (
     <div
       role="alert"
       className="absolute inset-0 z-10 flex items-center justify-center bg-background p-6 text-center text-sm text-destructive"
     >
-      Couldn't show this version's {what}. Reload the page to try again.
+      {historyMessages().preview_.mountFailed[what]}
     </div>
   );
 }
@@ -146,7 +152,7 @@ function PreviewSkeleton() {
 }
 
 function formatRevisionTime(date: Date): string {
-  return date.toLocaleString(undefined, {
+  return date.toLocaleString(intlLocale(), {
     weekday: 'short',
     year: 'numeric',
     month: 'short',
@@ -253,7 +259,10 @@ export function RevisionPreview({
         const revMeta = readRevisionMeta(revision);
         setMeta({
           createdAt: revision.createdAt,
-          title: revMeta.kind === 'automatic' ? 'Automatic version' : revision.label,
+          title:
+            revMeta.kind === 'automatic'
+              ? historyMessages().automaticVersion
+              : revision.label,
         });
         try {
           setContent(parseByType(type, revision.snapshot));
@@ -264,15 +273,13 @@ export function RevisionPreview({
           // The parser's message is developer text. The restore runs
           // server-side and does not need our parser, so it stays possible.
           console.error('Failed to parse the revision snapshot', err);
-          setError("Couldn't read this version, but it can still be restored.");
+          setError(historyMessages().preview_.parseFailed);
         }
       })
       .catch((err) => {
         if (cancelled) return;
         console.error('Failed to load the revision', err);
-        setError(
-          "Couldn't load this version. Check your connection and pick it again from the list.",
-        );
+        setError(historyMessages().preview_.fetchFailed);
       })
       .finally(() => {
         // Not when `cancelled`: the cleanup below has already cleared it and
@@ -292,7 +299,7 @@ export function RevisionPreview({
       // Focused on mount so the first keystroke after opening a preview
       // lands here rather than on whatever the live editor left focused.
       tabIndex={-1}
-      aria-label="Version preview"
+      aria-label={historyMessages().preview_.region}
       className="absolute inset-0 z-20 flex flex-col bg-background outline-none"
     >
       {/* Unconditional, where this was once gated on `meta`. A snapshot
@@ -307,21 +314,24 @@ export function RevisionPreview({
       >
         <span className="flex min-w-0 items-center gap-2">
           {meta ? (
-            `Viewing ${meta.title} from ${formatRevisionTime(meta.createdAt)}`
+            historyMessages().preview_.viewing(
+              meta.title,
+              formatRevisionTime(meta.createdAt),
+            )
           ) : isLoading ? (
             <>
               <Loader2
                 aria-hidden="true"
                 className="h-4 w-4 animate-spin text-muted-foreground"
               />
-              Loading version…
+              {historyMessages().loadingVersion}
             </>
           ) : loadFailed ? (
             // Without this the banner is an empty bar on the one path where
             // it has the most to say: the fetch failed, so there is no
             // version title or time to show, and a silent banner over an
             // error body reads as a UI that lost track of itself.
-            'This version could not be loaded'
+            historyMessages().preview_.notLoaded
           ) : null}
         </span>
         {/* Wraps: on a phone the two buttons alone are ~340px, and with the
@@ -333,7 +343,7 @@ export function RevisionPreview({
                 type="button"
                 variant="outline"
                 size="sm"
-                aria-label="Previous slide"
+                aria-label={historyMessages().preview_.previousSlide}
                 disabled={slideIndex === 0}
                 onClick={() => setSlideIndex((i) => Math.max(0, i - 1))}
               >
@@ -341,7 +351,7 @@ export function RevisionPreview({
               </Button>
               <span
                 className="min-w-14 text-center tabular-nums text-muted-foreground"
-                aria-label="Slide position"
+                aria-label={historyMessages().preview_.slidePosition}
               >
                 {slideIndex + 1} / {slideCount}
               </span>
@@ -349,7 +359,7 @@ export function RevisionPreview({
                 type="button"
                 variant="outline"
                 size="sm"
-                aria-label="Next slide"
+                aria-label={historyMessages().preview_.nextSlide}
                 disabled={slideIndex >= slideCount - 1}
                 onClick={() =>
                   setSlideIndex((i) => Math.min(slideCount - 1, i + 1))
@@ -360,7 +370,7 @@ export function RevisionPreview({
             </div>
           )}
           <Button type="button" variant="outline" size="sm" onClick={onBack}>
-            Back to current version
+            {historyMessages().preview_.back}
           </Button>
           {/* Gated on `meta` — "a revision actually came back" — not on the
               spinner. While the fetch is in flight there is nothing to
@@ -379,7 +389,7 @@ export function RevisionPreview({
             onClick={onRestore}
             disabled={isRestoring || !meta}
           >
-            {isRestoring ? 'Restoring…' : 'Restore this version'}
+            {isRestoring ? historyMessages().restoring : historyMessages().restoreThis}
           </Button>
         </div>
       </div>
@@ -393,7 +403,7 @@ export function RevisionPreview({
       )}
       {content?.kind === 'sheet' && (
         <p className="border-b bg-muted/50 px-4 py-1 text-xs text-muted-foreground">
-          Charts and images are not shown in preview.
+          {historyMessages().preview_.chartsHidden}
         </p>
       )}
       <div className="relative min-h-0 flex-1">
@@ -586,9 +596,7 @@ function SheetPreview({ doc }: { doc: SpreadsheetDocument }) {
         role="alert"
         className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground"
       >
-        This version has no sheet to show — its tabs are all external
-        (datasource or lakehouse) tabs, whose rows are not stored in the
-        document.
+        {historyMessages().preview_.noSheet}
       </p>
     );
   }

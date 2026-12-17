@@ -23,6 +23,7 @@ import {
   resolveChartColumns,
 } from "./chart-utils";
 import { getAllChartEntries, getChartEntry } from "./charts/chart-registry";
+import { chartMessages } from "./chart.messages";
 
 /** Select value for "no X-axis column" (Radix forbids an empty item value). */
 const NO_X_AXIS_OPTION = "__none__";
@@ -61,6 +62,8 @@ export function ChartEditorPanel({
     return null;
   }
 
+  const messages = chartMessages();
+  const t = messages.editor;
   const entry = getChartEntry(chart.type);
   const capabilities = entry.editorCapabilities;
 
@@ -74,14 +77,14 @@ export function ChartEditorPanel({
   const applyRange = (nextRange: string) => {
     const parsed = parseA1Range(nextRange);
     if (!parsed) {
-      toast.error("Enter a valid A1 range like A1:D20.");
+      toast.error(t.invalidRange);
       return;
     }
 
     const rowCount = parsed[1].r - parsed[0].r + 1;
     const colCount = parsed[1].c - parsed[0].c + 1;
     if (rowCount < 2 || colCount < 2) {
-      toast.error("Data range must include at least 2 rows and 2 columns.");
+      toast.error(t.rangeTooSmall);
       return;
     }
 
@@ -112,7 +115,7 @@ export function ChartEditorPanel({
   const handleUseSelectionRange = () => {
     const selectionRange = getSelectionRange();
     if (!selectionRange) {
-      toast.error("Select a cell range first.");
+      toast.error(t.selectRangeFirst);
       return;
     }
 
@@ -163,15 +166,17 @@ export function ChartEditorPanel({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <entry.icon size={16} className="text-primary" />
-            <p className="text-sm font-semibold">Chart editor</p>
+            <p className="text-sm font-semibold">{t.title}</p>
           </div>
-          <p className="truncate text-xs text-muted-foreground">Source: {sourceTabName}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            {t.source(sourceTabName)}
+          </p>
         </div>
         <button
           type="button"
           className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
           onClick={onClose}
-          aria-label="Close chart editor"
+          aria-label={t.close}
         >
           <IconX size={16} />
         </button>
@@ -179,8 +184,8 @@ export function ChartEditorPanel({
 
       <Tabs defaultValue="setup" className="flex min-h-0 flex-1 flex-col">
         <TabsList className="mx-4 mt-2 grid w-auto grid-cols-2">
-          <TabsTrigger value="setup">Setup</TabsTrigger>
-          <TabsTrigger value="customize">Customize</TabsTrigger>
+          <TabsTrigger value="setup">{t.setup}</TabsTrigger>
+          <TabsTrigger value="customize">{t.customize}</TabsTrigger>
         </TabsList>
 
         <TabsContent
@@ -188,7 +193,7 @@ export function ChartEditorPanel({
           className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 pb-6"
         >
           <section className="space-y-2">
-            <Label htmlFor="chart-type">Chart type</Label>
+            <Label htmlFor="chart-type">{t.chartType}</Label>
             <Select
               value={chart.type}
               onValueChange={(value) => {
@@ -205,7 +210,7 @@ export function ChartEditorPanel({
                     <SelectItem key={chartEntry.type} value={chartEntry.type}>
                       <span className="flex items-center gap-2">
                         <Icon size={14} />
-                        {chartEntry.label}
+                        {messages.types[chartEntry.type]}
                       </span>
                     </SelectItem>
                   );
@@ -215,7 +220,7 @@ export function ChartEditorPanel({
           </section>
 
           <section className="space-y-2">
-            <Label htmlFor="chart-range">Data range</Label>
+            <Label htmlFor="chart-range">{t.dataRange}</Label>
             <div className="flex items-center gap-2">
               <Input
                 id="chart-range"
@@ -230,7 +235,7 @@ export function ChartEditorPanel({
                 size="sm"
                 onClick={() => applyRange(rangeInput)}
               >
-                Apply
+                {t.apply}
               </Button>
             </div>
             <Button
@@ -240,17 +245,17 @@ export function ChartEditorPanel({
               className="px-0"
               onClick={handleUseSelectionRange}
             >
-              Use selected range
+              {t.useSelection}
             </Button>
           </section>
 
           <section className="space-y-2">
             <Label htmlFor="chart-x-axis">
-              {entry.category === "radial" ? "Label column" : "X-axis"}
+              {entry.category === "radial" ? t.labelColumn : t.xAxis}
             </Label>
             {columnSelection.columns.length === 0 ? (
               <p className="text-xs text-muted-foreground">
-                Set a valid range to configure X-axis and series.
+                {t.noRange}
               </p>
             ) : (
               <Select
@@ -261,7 +266,7 @@ export function ChartEditorPanel({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NO_X_AXIS_OPTION}>None</SelectItem>
+                  <SelectItem value={NO_X_AXIS_OPTION}>{t.none}</SelectItem>
                   {columnSelection.columns.map((column) => (
                     <SelectItem key={column.column} value={column.column}>
                       {column.label}
@@ -274,11 +279,11 @@ export function ChartEditorPanel({
 
           <section className="space-y-2">
             <Label>
-              {entry.category === "radial" ? "Value column" : "Series"}
+              {entry.category === "radial" ? t.valueColumn : t.series}
             </Label>
             {seriesCandidates.length === 0 ? (
               <p className="text-xs text-muted-foreground">
-                No series columns available for this range.
+                {t.noSeries}
               </p>
             ) : (
               <div className="space-y-2">
@@ -309,18 +314,18 @@ export function ChartEditorPanel({
           className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 pb-6"
         >
           <section className="space-y-2">
-            <Label htmlFor="chart-title">Chart title</Label>
+            <Label htmlFor="chart-title">{t.chartTitle}</Label>
             <Input
               id="chart-title"
               value={chart.title || ""}
               onChange={(e) => onUpdateChart(chart.id, { title: e.target.value })}
-              placeholder="Chart"
+              placeholder={messages.untitled}
             />
           </section>
 
           {capabilities.legendPosition && (
             <section className="space-y-2">
-              <Label htmlFor="chart-legend">Legend</Label>
+              <Label htmlFor="chart-legend">{t.legend}</Label>
               <Select
                 value={chart.legendPosition ?? (entry.category === "radial" ? "right" : "bottom")}
                 onValueChange={(value) =>
@@ -333,11 +338,13 @@ export function ChartEditorPanel({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="top">Top</SelectItem>
-                  <SelectItem value="bottom">Bottom</SelectItem>
-                  <SelectItem value="right">Right</SelectItem>
-                  <SelectItem value="left">Left</SelectItem>
-                  <SelectItem value="none">None</SelectItem>
+                  {(["top", "bottom", "right", "left", "none"] as const).map(
+                    (position) => (
+                      <SelectItem key={position} value={position}>
+                        {t.legendPositions[position]}
+                      </SelectItem>
+                    ),
+                  )}
                 </SelectContent>
               </Select>
             </section>
@@ -345,7 +352,7 @@ export function ChartEditorPanel({
 
           {capabilities.gridlines && (
             <section className="space-y-2">
-              <Label>Gridlines</Label>
+              <Label>{t.gridlines}</Label>
               <div className="flex items-center gap-2">
                 <Checkbox
                   id="chart-gridlines"
@@ -355,14 +362,14 @@ export function ChartEditorPanel({
                   }
                 />
                 <Label htmlFor="chart-gridlines" className="text-sm font-normal">
-                  Show gridlines
+                  {t.showGridlines}
                 </Label>
               </div>
             </section>
           )}
 
           <section className="space-y-2">
-            <Label>Color palette</Label>
+            <Label>{t.colorPalette}</Label>
             <Select
               value={chart.colorPalette ?? "default"}
               onValueChange={(value) =>
@@ -373,9 +380,11 @@ export function ChartEditorPanel({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="default">Theme (default)</SelectItem>
-                <SelectItem value="warm">Warm</SelectItem>
-                <SelectItem value="cool">Cool</SelectItem>
+                {(["default", "warm", "cool"] as const).map((palette) => (
+                  <SelectItem key={palette} value={palette}>
+                    {t.palettes[palette]}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </section>

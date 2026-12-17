@@ -1,3 +1,4 @@
+import { accountApiMessages } from "./account.messages";
 import { fetchWithAuth } from "./auth";
 import type { ChatUserSummary } from "./chat";
 import { assertOk } from "./http-error";
@@ -19,16 +20,6 @@ export const REPORT_REASONS = [
   "other",
 ] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
-
-/** What each reason reads as, in the dialog and the moderators' queue. */
-export const REPORT_REASON_LABELS: Record<ReportReason, string> = {
-  spam: "Spam",
-  harassment: "Harassment or bullying",
-  hate: "Hate speech",
-  sexual: "Sexual content",
-  violence: "Violence or threats",
-  other: "Something else",
-};
 
 /** The server's cap on a report's note. */
 export const REPORT_NOTE_MAX = 1000;
@@ -66,7 +57,7 @@ export async function reportChatMessage(
     `${API}/workspaces/${seg(workspaceId)}/reports`,
     json("POST", input),
   );
-  await assertOk(res, "Couldn't send the report");
+  await assertOk(res, accountApiMessages().sendReportFailed);
   return res.json();
 }
 
@@ -82,7 +73,7 @@ export async function reportComment(
     `${API}/documents/${seg(documentId)}/reports`,
     json("POST", { ...input, documentId }),
   );
-  await assertOk(res, "Couldn't send the report");
+  await assertOk(res, accountApiMessages().sendReportFailed);
   return res.json();
 }
 
@@ -93,7 +84,7 @@ export async function fetchMyCommentReports(
   const res = await fetchWithAuth(
     `${API}/documents/${seg(documentId)}/reports/mine`,
   );
-  await assertOk(res, "Couldn't load your reports");
+  await assertOk(res, accountApiMessages().loadYourReportsFailed);
   const body = (await res.json()) as {
     targets: Array<{ targetType: ReportTargetType; targetId: string }>;
   };
@@ -111,7 +102,7 @@ export interface BlockedUser {
 
 export async function fetchBlocks(): Promise<BlockedUser[]> {
   const res = await fetchWithAuth(`${API}/users/me/blocks`);
-  await assertOk(res, "Couldn't load your blocked users");
+  await assertOk(res, accountApiMessages().loadBlockedUsersFailed);
   const body = (await res.json()) as { blocks: BlockedUser[] };
   return body.blocks;
 }
@@ -120,14 +111,14 @@ export async function blockUser(userId: number): Promise<void> {
   const res = await fetchWithAuth(`${API}/users/me/blocks/${userId}`, {
     method: "PUT",
   });
-  await assertOk(res, "Couldn't block this person");
+  await assertOk(res, accountApiMessages().blockFailed);
 }
 
 export async function unblockUser(userId: number): Promise<void> {
   const res = await fetchWithAuth(`${API}/users/me/blocks/${userId}`, {
     method: "DELETE",
   });
-  await assertOk(res, "Couldn't unblock this person");
+  await assertOk(res, accountApiMessages().unblockFailed);
 }
 
 export type ReportStatus = "open" | "reviewed" | "actioned";
@@ -156,7 +147,7 @@ export async function listContentReports(
   status: ReportStatus = "open",
 ): Promise<ContentReportView[]> {
   const res = await fetchWithAuth(`${API}/admin/reports?status=${status}`);
-  await assertOk(res, "Couldn't load the reports");
+  await assertOk(res, accountApiMessages().loadReportsFailed);
   return res.json();
 }
 
@@ -172,5 +163,5 @@ export async function resolveContentReport(
     `${API}/admin/reports/${seg(reportId)}`,
     json("POST", input),
   );
-  await assertOk(res, "Couldn't resolve the report");
+  await assertOk(res, accountApiMessages().resolveReportFailed);
 }

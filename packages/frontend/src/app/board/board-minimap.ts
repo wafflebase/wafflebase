@@ -12,6 +12,7 @@ import {
 } from './minimap-geometry';
 import { PHONE_MEDIA_QUERY } from '@/lib/breakpoints';
 import { BOARD_OVERLAY_ATTR } from './fit-insets';
+import { boardMessages } from "./messages";
 
 const MINI_W = 200;
 const MINI_H = 150;
@@ -171,7 +172,7 @@ export function createBoardMinimap(deps: BoardMinimapDeps): BoardMinimap {
 
   const toggle = document.createElement('button');
   toggle.type = 'button';
-  toggle.setAttribute('aria-label', 'Toggle minimap');
+  toggle.setAttribute('aria-label', boardMessages().toggleMinimap);
   toggle.style.cssText = deps.coarsePointer
     ? `${TOGGLE_CSS};${TOGGLE_COARSE_CSS}`
     : TOGGLE_CSS;
@@ -214,7 +215,7 @@ export function createBoardMinimap(deps: BoardMinimapDeps): BoardMinimap {
 
   const applyVisibility = () => {
     panel.style.display = visible ? 'block' : 'none';
-    toggle.replaceChildren(document.createTextNode('Map'), chevron());
+    toggle.replaceChildren(document.createTextNode(boardMessages().minimap), chevron());
     toggle.setAttribute('aria-expanded', String(visible));
   };
 

@@ -1,3 +1,4 @@
+import { workspacesApiMessages } from "./workspaces.messages";
 import type { MetricSeriesPoint } from "./analytics";
 import { fetchWithAuth } from "./auth";
 import { assertOk } from "./http-error";
@@ -87,7 +88,7 @@ export async function getWorkspaceRealtime(
   workspaceId: string,
 ): Promise<WorkspaceRealtime> {
   const res = await fetchWithAuth(`${base(workspaceId)}/realtime`);
-  await assertOk(res, "Couldn't load realtime activity");
+  await assertOk(res, workspacesApiMessages().loadRealtimeActivityFailed);
   return res.json();
 }
 
@@ -101,7 +102,7 @@ export async function getWorkspaceContent(
   if (range?.to) qs.set("to", range.to);
   const suffix = qs.toString() ? `?${qs}` : "";
   const res = await fetchWithAuth(`${base(workspaceId)}/content${suffix}`);
-  await assertOk(res, "Couldn't load content analytics");
+  await assertOk(res, workspacesApiMessages().loadContentAnalyticsFailed);
   return res.json();
 }
 
@@ -110,6 +111,6 @@ export async function getWorkspaceSharing(
   workspaceId: string,
 ): Promise<WorkspaceSharing> {
   const res = await fetchWithAuth(`${base(workspaceId)}/sharing`);
-  await assertOk(res, "Couldn't load share links");
+  await assertOk(res, workspacesApiMessages().loadShareLinksFailed);
   return res.json();
 }

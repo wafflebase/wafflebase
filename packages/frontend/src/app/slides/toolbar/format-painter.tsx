@@ -7,6 +7,7 @@ import {
   TooltipTrigger,
   TooltipContent,
 } from "@/components/ui/tooltip";
+import { toolbarMessages } from "./messages";
 
 export interface FormatPainterButtonProps {
   editor: SlidesEditor | null;
@@ -29,6 +30,7 @@ export interface FormatPainterButtonProps {
  * change just for this affordance.
  */
 export function FormatPainterButton({ editor }: FormatPainterButtonProps) {
+  const t = toolbarMessages();
   const [active, setActive] = useState<boolean>(
     editor?.isPaintingFormat() ?? false,
   );
@@ -53,13 +55,13 @@ export function FormatPainterButton({ editor }: FormatPainterButtonProps) {
             if (pressed) editor.beginFormatPaint();
             else editor.cancelFormatPaint();
           }}
-          aria-label="Format painter"
+          aria-label={t.formatPainter}
           disabled={!editor}
         >
           <IconBrush size={16} />
         </Toggle>
       </TooltipTrigger>
-      <TooltipContent>Format painter</TooltipContent>
+      <TooltipContent>{t.formatPainter}</TooltipContent>
     </Tooltip>
   );
 }

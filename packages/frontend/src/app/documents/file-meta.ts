@@ -1,4 +1,5 @@
 import type { UploadKind } from "./upload-kind";
+import { transfersMessages } from "./transfers.messages";
 
 const UNITS = ["B", "KB", "MB", "GB"] as const;
 
@@ -44,5 +45,5 @@ export function uploadSizeError(
   const isImage = kind === "image" || !!mimeType?.startsWith("image/");
   const cap = isImage ? MAX_IMAGE_UPLOAD_BYTES : MAX_UPLOAD_BYTES;
   if (bytes <= cap) return undefined;
-  return `File is larger than the ${cap / 1024 / 1024} MB limit`;
+  return transfersMessages().upload.tooLarge(cap / 1024 / 1024);
 }

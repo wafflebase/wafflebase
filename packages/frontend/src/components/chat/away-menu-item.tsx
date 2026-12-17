@@ -5,6 +5,7 @@ import { fetchAway, setAway } from "@/api/chat-live";
 import { userFacingError } from "@/api/http-error";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
+import { chatMessages } from "./messages";
 
 const AWAY_KEY = ["chat", "presence", "away"] as const;
 
@@ -16,6 +17,7 @@ const AWAY_KEY = ["chat", "presence", "away"] as const;
  * shows against a backend without presence.
  */
 export function AwayMenuItem() {
+  const t = chatMessages().presence;
   const queryClient = useQueryClient();
   const { data: away } = useQuery({
     queryKey: AWAY_KEY,
@@ -26,7 +28,7 @@ export function AwayMenuItem() {
     mutationFn: (next: boolean) => setAway(next),
     onSuccess: (next) => queryClient.setQueryData(AWAY_KEY, next),
     onError: (err) =>
-      toast.error(userFacingError(err, "Couldn't change your status.")),
+      toast.error(userFacingError(err, t.statusFailed)),
   });
   if (away === undefined || away === null) return null;
   return (
@@ -53,14 +55,14 @@ export function AwayMenuItem() {
       </span>
       <span className="grid gap-0.5">
         <span>
-          {away ? "Away" : "Active"}
+          {away ? t.away : t.active}
           <span className="text-muted-foreground">
             {" · "}
-            {away ? "Set yourself active" : "Set yourself away"}
+            {away ? t.setActive : t.setAway}
           </span>
         </span>
         <span className="text-xs text-muted-foreground">
-          People in your workspaces can see this.
+          {t.visibility}
         </span>
       </span>
     </DropdownMenuItem>

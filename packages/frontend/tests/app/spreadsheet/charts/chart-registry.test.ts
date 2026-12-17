@@ -4,11 +4,12 @@ import {
   getChartEntry,
   getAllChartEntries,
 } from "../../../../src/app/spreadsheet/charts/chart-registry.ts";
+import { chartMessages } from "../../../../src/app/spreadsheet/chart.messages.ts";
 
 describe("chart-registry", () => {
   it("returns entry for bar", () => {
     const entry = getChartEntry("bar");
-    expect(entry.label).toBe("Bar chart");
+    expect(chartMessages().types[entry.type]).toBe("Bar chart");
     expect(entry.category).toBe("cartesian");
   });
 

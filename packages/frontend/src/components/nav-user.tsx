@@ -27,9 +27,8 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { AwayMenuItem } from "@/components/chat/away-menu-item";
-import { ShowDocumentMenuItem } from "@/components/chat/show-document-menu-item";
 import { ChangeServerMenuItem } from "@/components/change-server-menu-item";
-import { RecordViewsMenuItem } from "@/components/record-views-menu-item";
+import { shellMessages } from "@/components/shell.messages";
 import { logout } from "@/api/auth";
 import { User } from "@/types/users";
 import { useOpenAccountSettings } from "@/app/settings/use-account-settings";
@@ -47,6 +46,7 @@ export function NavUser({ user }: { user: User }) {
   const handleLogout = async () => {
     await logout();
   };
+  const t = shellMessages();
 
   return (
     <SidebarMenu>
@@ -103,8 +103,6 @@ export function NavUser({ user }: { user: User }) {
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <AwayMenuItem />
-            <ShowDocumentMenuItem />
-            <RecordViewsMenuItem />
             {/* The mode lives in Settings → Appearance, with System beside
                 Light and Dark; a two-state toggle here could not show it. */}
             <DropdownMenuSeparator />
@@ -120,7 +118,7 @@ export function NavUser({ user }: { user: User }) {
               }}
             >
               <IconUserCog />
-              Account settings
+              {t.account.settings}
             </DropdownMenuItem>
             {/* Help, not a setting, and the one used often: kept here, two
                 clicks from anywhere. The settings footer repeats it beside
@@ -132,7 +130,7 @@ export function NavUser({ user }: { user: User }) {
                 rel="noopener noreferrer"
               >
                 <IconBook />
-                Documentation
+                {t.account.documentation}
                 <IconExternalLink
                   aria-hidden="true"
                   className="ml-auto opacity-50"
@@ -143,7 +141,7 @@ export function NavUser({ user }: { user: User }) {
             <ChangeServerMenuItem />
             <DropdownMenuItem onClick={handleLogout} className="cursor-pointer">
               <IconLogout />
-              Sign out
+              {t.account.signOut}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

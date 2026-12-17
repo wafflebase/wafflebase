@@ -1,5 +1,14 @@
+import { defineMessages } from '@wafflebase/core/i18n';
+import {
+  koFunctionArgNames,
+  koFunctionCategories,
+  koFunctionDescriptions,
+} from './function-catalog.ko';
+
 /**
  * FunctionInfo describes a spreadsheet function for autocomplete display.
+ * `description`, `category` and arg `name`s are the English source text;
+ * UI code shows them through the `localizeFunction*` helpers below.
  */
 export type FunctionArg = {
   name: string;
@@ -3945,6 +3954,64 @@ export const FunctionCatalog: FunctionInfo[] = SheetsFunctionCategoryOrder.flatM
     })),
 );
 
+/** Strips a trailing index (`number2` -> `number`) to find the arg's base. */
+function argBaseName(name: string): string {
+  return name.replace(/\d+$/, '');
+}
+
+/**
+ * Display text for the catalog in every locale. English is derived from the
+ * catalog entries themselves; Korean lives in `function-catalog.ko.ts`,
+ * keyed by function name, category and argument base name.
+ */
+export const functionCatalogMessages = defineMessages<{
+  categories: Record<FunctionCategory, string>;
+  descriptions: Record<string, string>;
+  args: Record<string, string>;
+}>({
+  en: {
+    categories: Object.fromEntries(
+      SheetsFunctionCategoryOrder.map((category) => [category, category]),
+    ) as Record<FunctionCategory, string>,
+    descriptions: Object.fromEntries(
+      FunctionCatalog.map((info) => [info.name, info.description]),
+    ),
+    args: Object.fromEntries(
+      FunctionCatalog.flatMap((info) =>
+        info.args.map((arg) => {
+          const base = argBaseName(arg.name);
+          return [base, base];
+        }),
+      ),
+    ),
+  },
+  ko: {
+    categories: koFunctionCategories,
+    descriptions: koFunctionDescriptions,
+    args: koFunctionArgNames,
+  },
+});
+
+/** The category name shown in the UI for the current locale. */
+export function localizeFunctionCategory(category: FunctionCategory): string {
+  return functionCatalogMessages().categories[category] ?? category;
+}
+
+/** The function description shown in the UI for the current locale. */
+export function localizeFunctionDescription(info: FunctionInfo): string {
+  return functionCatalogMessages().descriptions[info.name] ?? info.description;
+}
+
+/**
+ * The argument name shown in signature hints for the current locale. A
+ * trailing index is kept, so `number2` becomes `숫자2` in Korean.
+ */
+export function localizeFunctionArgName(name: string): string {
+  const base = argBaseName(name);
+  const label = functionCatalogMessages().args[base];
+  return label === undefined ? name : label + name.slice(base.length);
+}
+
 /**
  * Lists categories in display order for the provided function set.
  */
@@ -4017,10 +4084,11 @@ export function isValidArity(info: FunctionInfo, argCount: number): boolean {
  * `formatSignature` renders a function signature like `SUM(number1, [number2, ...])`.
  * A `repeating` arg yields `name, ...` inside its (possibly optional) brackets,
  * so each variadic slot is presented as one optional repeating placeholder.
+ * Argument names are shown in the current locale; the function name is not.
  */
 export function formatSignature(info: FunctionInfo): string {
   const args = info.args.map((a) => {
-    let s = a.name;
+    let s = localizeFunctionArgName(a.name);
     if (a.repeating) {
       s += ', ...';
     }

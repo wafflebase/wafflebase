@@ -14,14 +14,14 @@ import {
 import { useDateFormat } from "@/lib/date-format-preference";
 import { typeMeta } from "./document-type-meta";
 import { formatFullDateTime, formatListDate } from "./document-list-utils";
+import { documentsMessages } from "./messages";
 
-/**
- * Singular form of a type's (plural, filter-menu) label: "Docs" → "Doc",
- * "PDFs" → "PDF". "Slides" is already right for one deck.
- */
+/** The name of one document of `type`: "Doc", "PDF", "Slides". */
 function singularLabel(type: string): string {
-  const { label } = typeMeta(type);
-  return label === "Slides" ? label : label.replace(/s$/, "");
+  const { types } = documentsMessages().quickLook;
+  return Object.prototype.hasOwnProperty.call(types, type)
+    ? types[type]
+    : types.file;
 }
 
 /**
@@ -57,7 +57,7 @@ function Preview({ doc }: { doc: Document }) {
   return (
     <div className="flex flex-col items-center justify-center gap-3 text-muted-foreground">
       <Icon className={`h-20 w-20 stroke-1 ${color}`} />
-      <p className="text-sm">No preview yet</p>
+      <p className="text-sm">{documentsMessages().quickLook.noPreview}</p>
     </div>
   );
 }
@@ -112,6 +112,7 @@ export function QuickLook({
   };
 
   const modified = doc ? (doc.updatedAt ?? doc.createdAt) : undefined;
+  const t = documentsMessages().quickLook;
 
   return (
     <Dialog
@@ -145,7 +146,7 @@ export function QuickLook({
               <Button
                 variant="secondary"
                 size="icon"
-                aria-label="Close"
+                aria-label={t.close}
                 className="absolute top-3 right-3 rounded-full opacity-80 hover:opacity-100"
               >
                 <X />
@@ -155,7 +156,7 @@ export function QuickLook({
               <Button
                 variant="secondary"
                 size="icon"
-                aria-label="Previous document"
+                aria-label={t.previous}
                 onClick={() => step(-1)}
                 className="absolute top-1/2 left-3 -translate-y-1/2 rounded-full opacity-80 hover:opacity-100"
               >
@@ -166,7 +167,7 @@ export function QuickLook({
               <Button
                 variant="secondary"
                 size="icon"
-                aria-label="Next document"
+                aria-label={t.next}
                 onClick={() => step(1)}
                 className="absolute top-1/2 right-3 -translate-y-1/2 rounded-full opacity-80 hover:opacity-100"
               >
@@ -182,13 +183,15 @@ export function QuickLook({
                 {doc.author ? ` · ${doc.author.username}` : ""}
                 {" · "}
                 <span title={formatFullDateTime(modified)}>
-                  Modified {formatListDate(modified, format)}
+                  {t.modified(formatListDate(modified, format))}
                 </span>
-                {docs.length > 1 ? ` · ${(index ?? 0) + 1} of ${docs.length}` : ""}
+                {docs.length > 1
+                  ? ` · ${t.position((index ?? 0) + 1, docs.length)}`
+                  : ""}
               </DialogDescription>
             </div>
             <Button className="shrink-0" onClick={() => onOpen(doc)}>
-              Open
+              {t.open}
             </Button>
           </div>
         </DialogContent>

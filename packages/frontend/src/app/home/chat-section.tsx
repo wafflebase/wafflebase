@@ -3,84 +3,52 @@ import { chatShots, type ChatScene } from "@/assets/home/shots";
 import { cn } from "@/lib/utils";
 import { SectionHead } from "./primitives/section-head";
 import { Shot } from "./primitives/shot";
+import { homeSectionsMessages } from "./sections.messages";
 
 type Scene = {
   key: ChatScene;
-  label: string;
-  /** Narrow-viewport label, so all three tabs fit a phone without wrapping. */
-  shortLabel: string;
-  alt: string;
-  caption: string;
 };
 
 const SCENES: Scene[] = [
   {
     key: "beside",
-    label: "Beside the document",
-    shortLabel: "Document",
-    alt: "A Wafflebase spreadsheet with a cell range selected and the chat panel docked on the right, where teammates discuss that range in a thread.",
-    caption:
-      "Send a selected range to a channel. Its card opens the sheet at that range, with the conversation docked beside it.",
   },
   {
     key: "channel",
-    label: "In the channel",
-    shortLabel: "Channel",
-    alt: "The #q4-planning channel: a message carries a document card that names the range it points to, with reactions under it, a thread open on the right and teammates' presence dots.",
-    caption:
-      "A shared document arrives as a card that names the range or slide it points to, with reactions and threads around it.",
   },
   {
     key: "bot",
-    label: "With a bot",
-    shortLabel: "Bot",
-    alt: "A thread where a teammate mentions a bot to summarize Q4 variance, and the bot, marked with a Bot badge, replies with a document card.",
-    caption:
-      "Mention a bot connected to your Claude Code session. The session does the work and the bot replies in the thread.",
   },
 ];
 
 type Specific = {
-  title: string;
-  description: string;
+  id: keyof ReturnType<typeof homeSectionsMessages>["chat"]["specifics"];
   href: string;
 };
 
 const SPECIFICS: Specific[] = [
   {
-    title: "Channels, threads and mentions",
-    description:
-      "Public and private channels, direct messages, threads, @mentions and reactions",
+    id: "channels",
     href: "/docs/collaborate/chat",
   },
   {
-    title: "Files become documents",
-    description:
-      "A file dropped into a conversation is saved to the workspace, and the channel's Files list shows every document shared in it",
+    id: "files",
     href: "/docs/collaborate/chat#share-a-file",
   },
   {
-    title: "See where a document is discussed",
-    description:
-      "The documents list names the channel a document was shared in, and opens it with that conversation beside it",
+    id: "discussed",
     href: "/docs/collaborate/chat-and-documents#open-a-document-from-the-channel-discussing-it",
   },
   {
-    title: "Know which document someone is in",
-    description:
-      "A profile card shows the document a teammate has open, one click away. Anyone can turn it off for themselves",
+    id: "location",
     href: "/docs/collaborate/chat-catch-up#see-who-is-active",
   },
   {
-    title: "Jump anywhere, search every conversation",
-    description:
-      "⌘K or Ctrl+K jumps to any channel or person, and searches the messages in every conversation you're in",
+    id: "search",
     href: "/docs/collaborate/chat-catch-up#search-messages",
   },
   {
-    title: "Keyboard-first catch-up",
-    description:
-      "Step through unread channels, mark them read, and reply, react or edit without leaving the keyboard",
+    id: "keyboard",
     href: "/docs/collaborate/chat-reference",
   },
 ];
@@ -130,6 +98,7 @@ export function ChatSection() {
     setActive(nextKey);
     document.getElementById(tabId(nextKey))?.focus();
   };
+  const t = homeSectionsMessages().chat;
 
   return (
     <section
@@ -139,9 +108,9 @@ export function ChatSection() {
     >
       <div className="max-w-[1200px] mx-auto">
         <SectionHead
-          title="Talk about the work where the work is"
+          title={t.title}
           titleId="chat-title"
-          sub="A message can point at a cell range, a paragraph or a slide, and it opens the document right there with the conversation beside it."
+          sub={t.sub}
         />
 
         {/* The demo section's frame: same panel, tab bar and syrup shadow,
@@ -155,7 +124,7 @@ export function ChatSection() {
         >
           <div
             role="tablist"
-            aria-label="Chat in Wafflebase"
+            aria-label={t.tablist}
             className="flex items-center gap-1 px-2 pt-2 border-b border-[color:var(--wb-rule)] overflow-x-auto snap-x [scrollbar-width:none]"
             style={{
               background:
@@ -182,8 +151,12 @@ export function ChatSection() {
                       : "text-[color:var(--wb-sub)] bg-transparent border-transparent hover:text-[color:var(--wb-ink)]",
                   )}
                 >
-                  <span className="sm:hidden">{scene.shortLabel}</span>
-                  <span className="hidden sm:inline">{scene.label}</span>
+                  <span className="sm:hidden">
+                    {t.scenes[scene.key].shortLabel}
+                  </span>
+                  <span className="hidden sm:inline">
+                    {t.scenes[scene.key].label}
+                  </span>
                 </button>
               );
             })}
@@ -207,13 +180,13 @@ export function ChatSection() {
                 role={pans ? "region" : undefined}
                 tabIndex={pans ? 0 : undefined}
                 aria-label={
-                  pans ? `${scene.label} screenshot, scrolls sideways` : undefined
+                  pans ? t.scrolls(t.scenes[scene.key].label) : undefined
                 }
                 className="overflow-x-auto md:overflow-visible focus-ring"
               >
                 <Shot
                   shot={chatShots[scene.key]}
-                  alt={scene.alt}
+                  alt={t.scenes[scene.key].alt}
                   sizes="(min-width: 1008px) 960px, (min-width: 768px) calc(100vw - 48px), 720px"
                   className="min-w-[720px] md:min-w-0"
                 />
@@ -225,7 +198,7 @@ export function ChatSection() {
                     "color-mix(in srgb, var(--wb-rule) 20%, var(--wb-paper))",
                 }}
               >
-                {scene.caption}
+                {t.scenes[scene.key].caption}
               </figcaption>
             </figure>
           ))}
@@ -233,18 +206,18 @@ export function ChatSection() {
 
         {/* Shipped specifics — the Features section's ruled list. */}
         <ul className="grid grid-cols-1 md:grid-cols-2 md:gap-x-10 list-none m-0 p-0 border-b border-[color:var(--wb-rule)]">
-          {SPECIFICS.map(({ title, description, href }) => (
-            <li key={title} className="border-t border-[color:var(--wb-rule)]">
+          {SPECIFICS.map(({ id, href }) => (
+            <li key={id} className="border-t border-[color:var(--wb-rule)]">
               <a
                 href={href}
                 className="group flex items-baseline justify-between gap-4 py-4 no-underline focus-ring"
               >
                 <span className="min-w-0">
                   <span className="block font-body font-semibold text-[15px] text-[color:var(--wb-ink)] transition-colors group-hover:text-[color:var(--wb-syrup-deep)]">
-                    {title}
+                    {t.specifics[id].title}
                   </span>
                   <span className="block font-body text-[14px] leading-[1.5] text-[color:var(--wb-sub)] mt-1 text-pretty">
-                    {description}
+                    {t.specifics[id].description}
                   </span>
                 </span>
                 <span

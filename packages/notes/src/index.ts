@@ -40,7 +40,7 @@ export {
   noteRemoteSelectionsTheme,
 } from './view/remote-selection.js';
 export {
-  ANONYMOUS_AUTHOR,
+  anonymousAuthorLabel,
   computeBlameLabels,
   noteBlameGutter,
   noteBlameTracker,

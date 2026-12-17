@@ -5,7 +5,12 @@ import { JwtStrategy } from './jwt.strategy';
 import { hashReviewEntry, reviewExpiryDate } from './review-login';
 
 function makeStrategy(
-  account: { kind: string; authProvider?: string; email?: string } | null = {
+  account: {
+    kind: string;
+    authProvider?: string;
+    email?: string;
+    locale?: string | null;
+  } | null = {
     kind: 'person',
   },
 ) {
@@ -37,7 +42,24 @@ describe('JwtStrategy.validate', () => {
       email: 'alice@example.com',
       photo: null,
       authProvider: undefined,
+      locale: null,
     });
+  });
+
+  it("carries the account's saved UI language for GET /auth/me", async () => {
+    const user = await makeStrategy({ kind: 'person', locale: 'ko' }).validate({
+      ...base,
+      tokenType: 'access',
+    });
+    expect(user.locale).toBe('ko');
+  });
+
+  it('drops a stored language this build does not support', async () => {
+    const user = await makeStrategy({ kind: 'person', locale: 'xx' }).validate({
+      ...base,
+      tokenType: 'access',
+    });
+    expect(user.locale).toBeNull();
   });
 
   it('rejects a refresh token replayed as a Bearer session', async () => {

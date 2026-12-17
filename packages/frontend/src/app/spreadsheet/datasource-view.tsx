@@ -14,6 +14,7 @@ import type { QueryResult } from "@/types/datasource";
 import { useMobileSheetGestures } from "@/hooks/use-mobile-sheet-gestures";
 import { ZoomToast } from "@/app/shared/zoom";
 import { bindSheetZoom, useSheetZoom } from "./sheet-zoom";
+import { spreadsheetMessages } from "./messages";
 
 /**
  * Renders the DataSourceView component.
@@ -101,7 +102,7 @@ export function DataSourceView({
     const root = doc.getRoot();
     const tab = root.tabs[tabId];
     if (!tab?.datasourceId) {
-      setQueryError("No data source connected to this tab");
+      setQueryError(spreadsheetMessages().query.noSource);
       return;
     }
 
@@ -156,12 +157,14 @@ export function DataSourceView({
     );
   }
 
+  const t = spreadsheetMessages().query;
+
   return (
     <div className="flex h-full w-full flex-col">
       {/* SQL Editor */}
       <div className="border-b p-2 shrink-0">
         <Textarea
-          aria-label="SQL query"
+          aria-label={t.label}
           className="h-24 resize-y p-2 font-mono"
           placeholder="SELECT * FROM users LIMIT 100"
           value={query}
@@ -183,12 +186,15 @@ export function DataSourceView({
           disabled={readOnly || executing || !query.trim()}
         >
           <IconPlayerPlay className="size-4" />
-          {executing ? "Executing..." : "Execute"}
+          {executing ? t.executing : t.execute}
         </Button>
         {result && (
           <span className="text-xs text-muted-foreground">
-            {result.rowCount} row{result.rowCount !== 1 ? "s" : ""}
-            {result.truncated ? " (truncated)" : ""} in {result.executionTime}ms
+            {t.summary(
+              result.rowCount,
+              !!result.truncated,
+              result.executionTime,
+            )}
           </span>
         )}
         {queryError && (

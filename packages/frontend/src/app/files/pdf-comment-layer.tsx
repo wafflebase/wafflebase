@@ -3,6 +3,7 @@ import { IconMessage } from '@tabler/icons-react';
 import { palette } from '@wafflebase/core/tokens';
 
 import type { PdfAnchor, PdfRect, Thread } from '@/types/comments.ts';
+import { filesMessages } from '@/app/files/messages';
 import {
   anchorBounds,
   anchorRects,
@@ -105,9 +106,10 @@ export function PdfCommentLayer({
                 mouse can land on. */}
             <button
               type="button"
-              aria-label={`Comment by ${
-                t.comments[0]?.author.username ?? 'unknown'
-              }`}
+              aria-label={filesMessages().pdf.commentBy(
+                t.comments[0]?.author.username ??
+                  filesMessages().pdf.unknownAuthor,
+              )}
               onClick={() => onSelectThread(t.id)}
               className={`pointer-events-auto absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center transition-opacity hover:opacity-100 ${
                 active ? 'opacity-100' : 'opacity-60'

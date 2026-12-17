@@ -6,6 +6,7 @@ import type {
 import { channelLabel } from "@/app/chat/group-channels";
 
 import { canTalkIn } from "./last-channel";
+import { chatMessages } from "./messages";
 
 /*
  * The discussion signal (docs/design/chat-first-workspace.md): a chip on a
@@ -82,7 +83,6 @@ export function chatToggleNotice(
   const channel = channels.find((c) => c.id === sharedIn);
   if (!channel || !canTalkIn(channel) || channel.unreadCount === 0) return null;
   const name = channelMention(channel, me);
-  return channel.kind === "dm"
-    ? `New messages from ${name}`
-    : `New messages in ${name}`;
+  const t = chatMessages().discussion;
+  return channel.kind === "dm" ? t.fromPerson(name) : t.inChannel(name);
 }

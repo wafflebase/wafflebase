@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { IconFileTypePdf } from "@tabler/icons-react";
 import type { DocumentType } from "@/types/documents";
+import { documentTypeMessages } from "./document-type.messages";
 
 /**
  * Single source of truth for each document type's label, icon, and color.
@@ -21,18 +22,36 @@ import type { DocumentType } from "@/types/documents";
  * as pure, DOM-free search/sort helpers so it can be unit-tested without a
  * renderer, and icon components would break that promise.
  */
-export const TYPE_META: Record<
-  DocumentType,
-  { label: string; Icon: ComponentType<{ className?: string }>; color: string }
-> = {
-  sheet: { label: "Sheets", Icon: Sheet, color: "text-type-sheet" },
-  doc: { label: "Docs", Icon: FileText, color: "text-type-doc" },
-  note: { label: "Notes", Icon: NotebookPen, color: "text-type-note" },
-  slides: { label: "Slides", Icon: Presentation, color: "text-type-slides" },
-  pdf: { label: "PDFs", Icon: IconFileTypePdf, color: "text-type-pdf" },
-  image: { label: "Images", Icon: ImageIcon, color: "text-type-image" },
-  board: { label: "Boards", Icon: Frame, color: "text-type-board" },
-  file: { label: "Files", Icon: FileIcon, color: "text-type-file" },
+type TypeMeta = {
+  /** Localized at read time, so a module-level table stays locale-safe. */
+  readonly label: string;
+  Icon: ComponentType<{ className?: string }>;
+  color: string;
+};
+
+function meta(
+  type: DocumentType,
+  Icon: TypeMeta["Icon"],
+  color: string,
+): TypeMeta {
+  return {
+    get label() {
+      return documentTypeMessages().types[type];
+    },
+    Icon,
+    color,
+  };
+}
+
+export const TYPE_META: Record<DocumentType, TypeMeta> = {
+  sheet: meta("sheet", Sheet, "text-type-sheet"),
+  doc: meta("doc", FileText, "text-type-doc"),
+  note: meta("note", NotebookPen, "text-type-note"),
+  slides: meta("slides", Presentation, "text-type-slides"),
+  pdf: meta("pdf", IconFileTypePdf, "text-type-pdf"),
+  image: meta("image", ImageIcon, "text-type-image"),
+  board: meta("board", Frame, "text-type-board"),
+  file: meta("file", FileIcon, "text-type-file"),
 };
 
 /** Document types offered in the filter menus, in display order. */

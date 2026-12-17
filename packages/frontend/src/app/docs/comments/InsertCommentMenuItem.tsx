@@ -1,4 +1,5 @@
 import { IconMessage2Plus } from "@tabler/icons-react";
+import { docsCommentsMessages } from "./messages";
 
 interface Props {
   /** Runs `beginCompose` and closes the host menu. */
@@ -23,7 +24,7 @@ export function InsertCommentMenuItem({ onSelect, className }: Props) {
       onClick={onSelect}
     >
       <IconMessage2Plus size={16} className="text-muted-foreground" />
-      Insert comment
+      {docsCommentsMessages().insertComment}
       <span className="ml-auto text-xs text-muted-foreground">⌘⌥M</span>
     </button>
   );

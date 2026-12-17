@@ -1,4 +1,9 @@
-import { SHORTCUTS, formatCombo, type ShortcutCategory } from "@wafflebase/slides";
+import {
+  SHORTCUTS,
+  formatCombo,
+  shortcutCategoryLabel,
+  type ShortcutCategory,
+} from "@wafflebase/slides";
 import { ShortcutsHelpDialog } from "@/components/shortcuts-help-dialog";
 
 interface SlidesShortcutsHelpProps {
@@ -29,6 +34,7 @@ export function SlidesShortcutsHelp({
       onOpenChange={onOpenChange}
       shortcuts={SHORTCUTS}
       categoryOrder={CATEGORY_ORDER}
+      categoryLabel={shortcutCategoryLabel}
       formatCombo={formatCombo}
     />
   );

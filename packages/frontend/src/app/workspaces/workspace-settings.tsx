@@ -59,11 +59,21 @@ import { CLI_DEFAULT_SERVER, apiServer } from "./cli-server";
 import { workspaceHomePath } from "@/app/workspaces/workspace-paths";
 import { SectionIndex, type IndexedSection } from "./section-index";
 import { SettingsEmptyState, SettingsSectionHeader } from "./settings-section";
+import { workspaceSettingsMessages } from "./settings.messages";
+import { intlLocale } from "@/lib/i18n/format";
 
 const GENERAL_SECTION_ID = "general";
 const MEMBERS_SECTION_ID = "members";
 const API_KEYS_SECTION_ID = "api-keys";
 const DANGER_SECTION_ID = "danger-zone";
+
+/** The index's entries, labelled in the UI language at render time. */
+function indexedSections(
+  ids: ReadonlyArray<keyof ReturnType<typeof workspaceSettingsMessages>["index"]>,
+): IndexedSection[] {
+  const labels = workspaceSettingsMessages().index;
+  return ids.map((id) => ({ id, label: labels[id] }));
+}
 
 /**
  * The index pinned at the top of the page, in page order. Every section a
@@ -71,19 +81,21 @@ const DANGER_SECTION_ID = "danger-zone";
  * under Members, and the danger zone is listed only for an owner, who is
  * the only one shown it.
  */
-const SECTION_INDEX: IndexedSection[] = [
-  { id: GENERAL_SECTION_ID, label: "General" },
-  { id: MEMBERS_SECTION_ID, label: "Members" },
-  { id: API_KEYS_SECTION_ID, label: "API keys" },
-  { id: BOTS_SECTION_ID, label: "Bots" },
-  { id: EMOJI_SECTION_ID, label: "Emoji" },
-  { id: DATASOURCES_SECTION_ID, label: "Data sources" },
-  { id: WEBHOOKS_SECTION_ID, label: "Webhooks" },
-];
-const DANGER_INDEX: IndexedSection = { id: DANGER_SECTION_ID, label: "Danger zone" };
+const SECTION_INDEX = [
+  GENERAL_SECTION_ID,
+  MEMBERS_SECTION_ID,
+  API_KEYS_SECTION_ID,
+  BOTS_SECTION_ID,
+  EMOJI_SECTION_ID,
+  DATASOURCES_SECTION_ID,
+  WEBHOOKS_SECTION_ID,
+] as const;
 
 /** Sections the page scrolls to when the URL's hash names one. */
-const ANCHORED_SECTIONS = [...SECTION_INDEX, DANGER_INDEX].map((s) => s.id);
+const ANCHORED_SECTIONS: readonly string[] = [
+  ...SECTION_INDEX,
+  DANGER_SECTION_ID,
+];
 
 /**
  * The shell lines that put a freshly minted key to work with the CLI and
@@ -112,6 +124,7 @@ export default function WorkspaceSettings() {
   const { hash } = useLocation();
   const fieldId = useId();
   const queryClient = useQueryClient();
+  const t = workspaceSettingsMessages();
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -180,9 +193,9 @@ export default function WorkspaceSettings() {
       if (updated.slug !== workspace?.slug) {
         navigate(`/w/${updated.slug}/settings`, { replace: true });
       }
-      toast.success("Workspace updated");
+      toast.success(t.toast.updated);
     },
-    onError: () => toast.error("Couldn't update the workspace"),
+    onError: () => toast.error(t.toast.updateFailed),
   });
 
   const createInviteMutation = useMutation({
@@ -191,9 +204,9 @@ export default function WorkspaceSettings() {
       queryClient.invalidateQueries({
         queryKey: ["workspaces", workspaceId, "invites"],
       });
-      toast.success("Invite link created");
+      toast.success(t.toast.inviteCreated);
     },
-    onError: () => toast.error("Couldn't create the invite link"),
+    onError: () => toast.error(t.toast.inviteCreateFailed),
   });
 
   const revokeInviteMutation = useMutation({
@@ -202,9 +215,9 @@ export default function WorkspaceSettings() {
       queryClient.invalidateQueries({
         queryKey: ["workspaces", workspaceId, "invites"],
       });
-      toast.success("Invite link revoked");
+      toast.success(t.toast.inviteRevoked);
     },
-    onError: () => toast.error("Couldn't revoke the invite link"),
+    onError: () => toast.error(t.toast.inviteRevokeFailed),
   });
 
   const removeMemberMutation = useMutation({
@@ -220,9 +233,9 @@ export default function WorkspaceSettings() {
         });
       }
       setMemberToRemove(null);
-      toast.success("Member removed");
+      toast.success(t.toast.memberRemoved);
     },
-    onError: () => toast.error("Couldn't remove the member"),
+    onError: () => toast.error(t.toast.memberRemoveFailed),
   });
 
   // Every member mints and manages their own keys, so this is not gated on
@@ -237,7 +250,7 @@ export default function WorkspaceSettings() {
   /** Resolves a key's creator to a display name for the owner-only column. */
   const creatorName = (userId: number) =>
     workspace?.members.find((m) => m.user.id === userId)?.user.username ??
-    "Unknown";
+    t.unknownUser;
 
   const createApiKeyMutation = useMutation({
     mutationFn: (data: { name: string }) => createApiKey(workspaceId!, data),
@@ -249,7 +262,7 @@ export default function WorkspaceSettings() {
       setKeyName("");
       setRevealedKey(result);
     },
-    onError: () => toast.error("Couldn't create the API key"),
+    onError: () => toast.error(t.toast.keyCreateFailed),
   });
 
   const revokeApiKeyMutation = useMutation({
@@ -259,9 +272,9 @@ export default function WorkspaceSettings() {
         queryKey: ["workspaces", workspaceId, "api-keys"],
       });
       setKeyToRevoke(null);
-      toast.success("API key revoked");
+      toast.success(t.toast.keyRevoked);
     },
-    onError: () => toast.error("Couldn't revoke the API key"),
+    onError: () => toast.error(t.toast.keyRevokeFailed),
   });
 
   const deleteMutation = useMutation({
@@ -276,16 +289,16 @@ export default function WorkspaceSettings() {
       } else {
         navigate("/", { replace: true });
       }
-      toast.success("Workspace deleted");
+      toast.success(t.toast.deleted);
     },
     onError: (err: Error) =>
       toast.error(
-        userFacingError(
-          err,
-          "Couldn't delete the workspace. Try again in a moment.",
-        ),
+        userFacingError(err, t.toast.deleteFailed),
       ),
   });
+
+  const formatDate = (iso: string) =>
+    new Date(iso).toLocaleDateString(intlLocale());
 
   if (isLoading) {
     return (
@@ -312,11 +325,11 @@ export default function WorkspaceSettings() {
     }
     return (
       <LoadErrorState
-        title="Couldn't load the workspace."
+        title={t.loadFailed}
         error={error}
         onRetry={() => void refetch()}
         isRetrying={isFetching}
-        noAccessMessage="This workspace doesn't exist, or you no longer have access to it."
+        noAccessMessage={t.noAccess}
       />
     );
   }
@@ -330,7 +343,7 @@ export default function WorkspaceSettings() {
   const copyInviteLink = (token: string) => {
     const link = `${window.location.origin}/invite/${token}`;
     navigator.clipboard.writeText(link);
-    toast.success("Invite link copied");
+    toast.success(t.toast.inviteCopied);
   };
 
   // What Save would send: only the fields that changed, and never a blank.
@@ -346,7 +359,9 @@ export default function WorkspaceSettings() {
     // so following its last links lands on them and marks them current.
     <div className="p-4 lg:p-6 pb-[60dvh] lg:pb-[60dvh] max-w-2xl space-y-8">
       <SectionIndex
-        sections={isOwner ? [...SECTION_INDEX, DANGER_INDEX] : SECTION_INDEX}
+        sections={indexedSections(
+          isOwner ? [...SECTION_INDEX, DANGER_SECTION_ID] : SECTION_INDEX,
+        )}
       />
 
       {/* One form for the name and the URL, with a Save that is always
@@ -355,7 +370,7 @@ export default function WorkspaceSettings() {
           filled button it competed with "Create invite link". Outline keeps
           that the page's one primary (DESIGN.md, the One Accent Rule). */}
       <section id={GENERAL_SECTION_ID} className="scroll-mt-16 space-y-3">
-        <SettingsSectionHeader title="General" />
+        <SettingsSectionHeader title={t.index.general} />
         <form
           className="space-y-4"
           onSubmit={(e: FormEvent) => {
@@ -365,7 +380,7 @@ export default function WorkspaceSettings() {
         >
           <div className="space-y-1.5">
             <label htmlFor={`${fieldId}-name`} className="text-sm font-medium">
-              Workspace name
+              {t.general.name}
             </label>
             <Input
               id={`${fieldId}-name`}
@@ -375,12 +390,12 @@ export default function WorkspaceSettings() {
               aria-describedby={`${fieldId}-name-help`}
             />
             <p id={`${fieldId}-name-help`} className="text-sm text-muted-foreground">
-              The display name of your workspace, visible to all members.
+              {t.general.nameHelp}
             </p>
           </div>
           <div className="space-y-1.5">
             <label htmlFor={`${fieldId}-slug`} className="text-sm font-medium">
-              Workspace URL
+              {t.general.url}
             </label>
             <div className="flex items-center gap-2 sm:max-w-sm">
               <span className="text-sm text-muted-foreground">/w/</span>
@@ -392,8 +407,7 @@ export default function WorkspaceSettings() {
               />
             </div>
             <p id={`${fieldId}-slug-help`} className="text-sm text-muted-foreground">
-              A unique URL slug used to access this workspace. Changing it
-              updates all links.
+              {t.general.urlHelp}
             </p>
           </div>
           <Button
@@ -401,7 +415,7 @@ export default function WorkspaceSettings() {
             variant="outline"
             disabled={!hasChanges || updateMutation.isPending}
           >
-            Save changes
+            {t.general.save}
           </Button>
         </form>
       </section>
@@ -411,22 +425,21 @@ export default function WorkspaceSettings() {
       {/* Members */}
       <section id={MEMBERS_SECTION_ID} className="scroll-mt-16 space-y-3">
         <SettingsSectionHeader
-          title="Members"
+          title={t.index.members}
           description={
             <>
-              People who have access to this workspace.
+              {t.members.description}
               {botCount > 0 && (
                 <>
                   {" "}
-                  {botCount === 1 ? "Its bot is" : `Its ${botCount} bots are`}{" "}
-                  listed under{" "}
+                  {t.members.botsBefore(botCount)}{" "}
                   <a
                     href={`#${BOTS_SECTION_ID}`}
                     className="underline underline-offset-4"
                   >
-                    Bots
+                    {t.members.botsLink}
                   </a>
-                  .
+                  {t.members.botsAfter}
                 </>
               )}
             </>
@@ -436,11 +449,13 @@ export default function WorkspaceSettings() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Username</TableHead>
-                <TableHead className="max-sm:hidden">Email</TableHead>
-                <TableHead>Role</TableHead>
+                <TableHead>{t.members.username}</TableHead>
+                <TableHead className="max-sm:hidden">
+                  {t.members.email}
+                </TableHead>
+                <TableHead>{t.members.role}</TableHead>
                 <TableHead className="text-right">
-                  <span className="max-sm:sr-only">Actions</span>
+                  <span className="max-sm:sr-only">{t.actions}</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -462,7 +477,7 @@ export default function WorkspaceSettings() {
                     {member.user.email}
                   </TableCell>
                   <TableCell>
-                    <Badge variant="secondary">{member.role}</Badge>
+                    <Badge variant="secondary">{t.role(member.role)}</Badge>
                   </TableCell>
                   <TableCell className="text-right">
                     {member.role !== "owner" &&
@@ -471,7 +486,7 @@ export default function WorkspaceSettings() {
                           variant="ghost"
                           size="sm"
                           className="text-destructive hover:text-destructive"
-                          aria-label="Remove member"
+                          aria-label={t.members.remove}
                           onClick={() =>
                             setMemberToRemove({
                               userId: member.user.id,
@@ -497,8 +512,8 @@ export default function WorkspaceSettings() {
 
           <section className="space-y-3">
             <SettingsSectionHeader
-              title="Invites"
-              description="Manage pending invitations to this workspace."
+              title={t.invites.title}
+              description={t.invites.description}
               action={
                 <Button
                   size="sm"
@@ -507,7 +522,7 @@ export default function WorkspaceSettings() {
                   className="flex shrink-0 items-center gap-2"
                 >
                   <Plus className="w-4 h-4" />
-                  Create invite link
+                  {t.invites.create}
                 </Button>
               }
             />
@@ -516,27 +531,27 @@ export default function WorkspaceSettings() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Role</TableHead>
-                      <TableHead>Expires</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
+                      <TableHead>{t.invites.role}</TableHead>
+                      <TableHead>{t.invites.expires}</TableHead>
+                      <TableHead className="text-right">{t.actions}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {invites.map((invite) => (
                       <TableRow key={invite.id}>
                         <TableCell>
-                          <Badge variant="secondary">{invite.role}</Badge>
+                          <Badge variant="secondary">{t.role(invite.role)}</Badge>
                         </TableCell>
                         <TableCell className="text-sm text-muted-foreground">
                           {invite.expiresAt
-                            ? new Date(invite.expiresAt).toLocaleDateString()
-                            : "Never"}
+                            ? formatDate(invite.expiresAt)
+                            : t.never}
                         </TableCell>
                         <TableCell className="text-right space-x-1">
                           <Button
                             variant="ghost"
                             size="sm"
-                            aria-label="Copy invite link"
+                            aria-label={t.invites.copy}
                             onClick={() => copyInviteLink(invite.token)}
                           >
                             <Copy className="h-4 w-4" />
@@ -545,7 +560,7 @@ export default function WorkspaceSettings() {
                             variant="ghost"
                             size="sm"
                             className="text-destructive hover:text-destructive"
-                            aria-label="Revoke invite"
+                            aria-label={t.invites.revoke}
                             onClick={() =>
                               revokeInviteMutation.mutate(invite.id)
                             }
@@ -559,7 +574,7 @@ export default function WorkspaceSettings() {
                 </Table>
               </div>
             ) : (
-              <SettingsEmptyState>No active invites.</SettingsEmptyState>
+              <SettingsEmptyState>{t.invites.empty}</SettingsEmptyState>
             )}
           </section>
         </>
@@ -569,11 +584,9 @@ export default function WorkspaceSettings() {
       <Separator />
       <section id={API_KEYS_SECTION_ID} className="scroll-mt-16 space-y-3">
         <SettingsSectionHeader
-          title="API keys"
+          title={t.index["api-keys"]}
           description={
-            isOwner
-              ? "Create API keys for programmatic access via the CLI or REST API. As the workspace owner you can see and revoke every member's keys."
-              : "Create API keys for programmatic access via the CLI or REST API. A key acts as you, and only you and the workspace owner can see it."
+            isOwner ? t.apiKeys.descriptionOwner : t.apiKeys.descriptionMember
           }
           action={
             // One primary per screen (DESIGN.md, the One Accent Rule): an
@@ -586,7 +599,7 @@ export default function WorkspaceSettings() {
               className="flex shrink-0 items-center gap-2"
             >
               <Plus className="w-4 h-4" />
-              Create API key
+              {t.apiKeys.create}
             </Button>
           }
         />
@@ -598,15 +611,23 @@ export default function WorkspaceSettings() {
                     columns; the key prefix and last use ride under the
                     name, and who made it and when wait for a wider screen. */}
                 <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead className="max-sm:hidden">Key</TableHead>
+                  <TableHead>{t.apiKeys.name}</TableHead>
+                  <TableHead className="max-sm:hidden">
+                    {t.apiKeys.key}
+                  </TableHead>
                   {isOwner && (
-                    <TableHead className="max-sm:hidden">Created by</TableHead>
+                    <TableHead className="max-sm:hidden">
+                      {t.apiKeys.createdBy}
+                    </TableHead>
                   )}
-                  <TableHead className="max-sm:hidden">Created</TableHead>
-                  <TableHead className="max-sm:hidden">Last used</TableHead>
+                  <TableHead className="max-sm:hidden">
+                    {t.apiKeys.created}
+                  </TableHead>
+                  <TableHead className="max-sm:hidden">
+                    {t.apiKeys.lastUsed}
+                  </TableHead>
                   <TableHead className="text-right">
-                    <span className="max-sm:sr-only">Actions</span>
+                    <span className="max-sm:sr-only">{t.actions}</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -619,8 +640,8 @@ export default function WorkspaceSettings() {
                         <span className="font-mono">{apiKey.prefix}…</span>
                         {" · "}
                         {apiKey.lastUsedAt
-                          ? `Last used ${new Date(apiKey.lastUsedAt).toLocaleDateString()}`
-                          : "Never used"}
+                          ? t.apiKeys.lastUsedOn(formatDate(apiKey.lastUsedAt))
+                          : t.apiKeys.neverUsed}
                       </div>
                     </TableCell>
                     <TableCell className="font-mono text-sm text-muted-foreground max-sm:hidden">
@@ -632,19 +653,19 @@ export default function WorkspaceSettings() {
                       </TableCell>
                     )}
                     <TableCell className="text-sm text-muted-foreground max-sm:hidden">
-                      {new Date(apiKey.createdAt).toLocaleDateString()}
+                      {formatDate(apiKey.createdAt)}
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground max-sm:hidden">
                       {apiKey.lastUsedAt
-                        ? new Date(apiKey.lastUsedAt).toLocaleDateString()
-                        : "Never"}
+                        ? formatDate(apiKey.lastUsedAt)
+                        : t.never}
                     </TableCell>
                     <TableCell className="text-right">
                       <Button
                         variant="ghost"
                         size="sm"
                         className="text-destructive hover:text-destructive"
-                        aria-label={`Revoke API key ${apiKey.name}`}
+                        aria-label={t.apiKeys.revokeLabel(apiKey.name)}
                         onClick={() => setKeyToRevoke(apiKey)}
                       >
                         <Trash2 className="h-4 w-4" />
@@ -656,7 +677,7 @@ export default function WorkspaceSettings() {
             </Table>
           </div>
         ) : (
-          <SettingsEmptyState>No API keys yet.</SettingsEmptyState>
+          <SettingsEmptyState>{t.apiKeys.empty}</SettingsEmptyState>
         )}
       </section>
 
@@ -695,21 +716,20 @@ export default function WorkspaceSettings() {
       {isOwner && <Separator />}
       {isOwner && (
           <section id={DANGER_SECTION_ID} className="scroll-mt-16 space-y-3">
-            <SettingsSectionHeader title="Danger zone" />
+            <SettingsSectionHeader title={t.index["danger-zone"]} />
             <div className="rounded-md border border-destructive/30 p-4">
               <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <p className="text-sm font-medium">Delete this workspace</p>
+                  <p className="text-sm font-medium">{t.danger.deleteThis}</p>
                   <p className="text-sm text-muted-foreground">
-                    Once deleted, all documents, data sources, and member
-                    associations will be permanently removed.
+                    {t.danger.deleteThisHint}
                   </p>
                 </div>
                 <Button
                   variant="destructive"
                   onClick={() => setDeleteDialogOpen(true)}
                 >
-                  Delete this workspace
+                  {t.danger.deleteThis}
                 </Button>
               </div>
             </div>
@@ -724,12 +744,10 @@ export default function WorkspaceSettings() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Revoke {keyToRevoke?.name ?? ""}</DialogTitle>
-            <DialogDescription>
-              Anything using this key — a script, the CLI, an agent — stops
-              working right away. This can't be undone; you can create a new
-              key instead.
-            </DialogDescription>
+            <DialogTitle>
+              {t.apiKeys.revokeTitle(keyToRevoke?.name ?? "")}
+            </DialogTitle>
+            <DialogDescription>{t.apiKeys.revokeDescription}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button
@@ -737,7 +755,7 @@ export default function WorkspaceSettings() {
               variant="outline"
               onClick={() => setKeyToRevoke(null)}
             >
-              Cancel
+              {t.cancel}
             </Button>
             <Button
               type="button"
@@ -747,7 +765,7 @@ export default function WorkspaceSettings() {
                 keyToRevoke && revokeApiKeyMutation.mutate(keyToRevoke.id)
               }
             >
-              Revoke
+              {t.apiKeys.revoke}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -773,11 +791,10 @@ export default function WorkspaceSettings() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete workspace</DialogTitle>
+            <DialogTitle>{t.danger.deleteTitle}</DialogTitle>
             <DialogDescription>
-              This will permanently delete{" "}
-              <strong>{workspace.name}</strong> and all its data. This
-              action cannot be undone.
+              {t.danger.deleteBefore} <strong>{workspace.name}</strong>
+              {t.danger.deleteAfter}
             </DialogDescription>
           </DialogHeader>
           <form
@@ -791,7 +808,8 @@ export default function WorkspaceSettings() {
               htmlFor="delete-confirm"
               className="text-sm text-muted-foreground"
             >
-              Type <strong>{workspace.name}</strong> to confirm:
+              {t.danger.confirmBefore} <strong>{workspace.name}</strong>
+              {t.danger.confirmAfter}
             </label>
             <Input
               id="delete-confirm"
@@ -809,7 +827,7 @@ export default function WorkspaceSettings() {
                   setDeleteConfirmName("");
                 }}
               >
-                Cancel
+                {t.cancel}
               </Button>
               <Button
                 type="submit"
@@ -819,7 +837,7 @@ export default function WorkspaceSettings() {
                   deleteMutation.isPending
                 }
               >
-                Delete workspace
+                {t.danger.deleteButton}
               </Button>
             </DialogFooter>
           </form>
@@ -836,10 +854,8 @@ export default function WorkspaceSettings() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Create API key</DialogTitle>
-            <DialogDescription>
-              The key acts as you, with your access to this workspace.
-            </DialogDescription>
+            <DialogTitle>{t.apiKeys.create}</DialogTitle>
+            <DialogDescription>{t.apiKeys.createDescription}</DialogDescription>
           </DialogHeader>
           <form
             onSubmit={(e: FormEvent) => {
@@ -853,8 +869,8 @@ export default function WorkspaceSettings() {
             <Input
               value={keyName}
               onChange={(e) => setKeyName(e.target.value)}
-              placeholder="e.g. CI pipeline"
-              aria-label="API key name"
+              placeholder={t.apiKeys.namePlaceholder}
+              aria-label={t.apiKeys.nameLabel}
               autoFocus
             />
             <DialogFooter className="mt-4">
@@ -866,7 +882,7 @@ export default function WorkspaceSettings() {
                   setKeyName("");
                 }}
               >
-                Cancel
+                {t.cancel}
               </Button>
               <Button
                 type="submit"
@@ -874,7 +890,7 @@ export default function WorkspaceSettings() {
                   !keyName.trim() || createApiKeyMutation.isPending
                 }
               >
-                Create
+                {t.apiKeys.createButton}
               </Button>
             </DialogFooter>
           </form>
@@ -895,15 +911,13 @@ export default function WorkspaceSettings() {
           onInteractOutside={(e) => e.preventDefault()}
         >
           <DialogHeader>
-            <DialogTitle>API key created</DialogTitle>
-            <DialogDescription>
-              Copy your key now. It is shown only once.
-            </DialogDescription>
+            <DialogTitle>{t.apiKeys.createdTitle}</DialogTitle>
+            <DialogDescription>{t.apiKeys.createdDescription}</DialogDescription>
           </DialogHeader>
           <p className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-            <span>Workspace: {workspace.name}</span>
+            <span>{t.apiKeys.workspace(workspace.name)}</span>
             <span className="[overflow-wrap:anywhere]">
-              Server: {apiServer()}
+              {t.apiKeys.server(apiServer())}
             </span>
           </p>
           <div className="flex items-center gap-2 rounded-md border bg-muted p-3">
@@ -914,11 +928,11 @@ export default function WorkspaceSettings() {
             <Button
               variant="ghost"
               size="sm"
-              aria-label="Copy API key"
+              aria-label={t.apiKeys.copy}
               onClick={() => {
                 if (revealedKey) {
                   navigator.clipboard.writeText(revealedKey.key);
-                  toast.success("API key copied");
+                  toast.success(t.toast.keyCopied);
                 }
               }}
             >
@@ -928,11 +942,11 @@ export default function WorkspaceSettings() {
           {revealedKey && (
             <div className="space-y-2">
               <p className="text-sm text-muted-foreground">
-                To use it with the CLI or the Claude Code plugin, run:
+                {t.apiKeys.cliIntro}
               </p>
               <div className="flex items-start gap-2 rounded-md border bg-muted p-3">
                 <pre
-                  aria-label="CLI setup"
+                  aria-label={t.apiKeys.cliLabel}
                   className="flex-1 whitespace-pre-wrap font-mono text-xs leading-relaxed [overflow-wrap:anywhere]"
                 >
                   {cliSetupLines(revealedKey.key, workspace.id)}
@@ -940,25 +954,26 @@ export default function WorkspaceSettings() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  aria-label="Copy CLI setup"
+                  aria-label={t.apiKeys.cliCopy}
                   onClick={() => {
                     navigator.clipboard.writeText(
                       cliSetupLines(revealedKey.key, workspace.id),
                     );
-                    toast.success("CLI setup copied");
+                    toast.success(t.toast.cliCopied);
                   }}
                 >
                   <Copy className="h-4 w-4" />
                 </Button>
               </div>
               <p className="text-sm text-muted-foreground">
-                Start Claude Code from that same shell. The lines last only as
-                long as the shell; keep the key itself in a password manager.
+                {t.apiKeys.cliOutro}
               </p>
             </div>
           )}
           <DialogFooter>
-            <Button onClick={() => setRevealedKey(null)}>Done</Button>
+            <Button onClick={() => setRevealedKey(null)}>
+              {t.apiKeys.done}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

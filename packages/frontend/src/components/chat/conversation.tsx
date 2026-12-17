@@ -23,6 +23,8 @@ import { withPending, type ChatLine } from './chat-cache';
 import { useChatConnection } from './chat-connection';
 import { Composer } from './composer';
 import { dayLabel } from './format-time';
+import { conversationMessages } from './conversation.messages';
+import { chatMessages } from './messages';
 import {
   dropBareTombstones,
   groupMessages,
@@ -436,7 +438,9 @@ export function Conversation({
     } catch (err) {
       prependAnchor.current = null;
       setOlderFailed(true);
-      toast.error(userFacingError(err, "Couldn't load older messages."));
+      toast.error(
+        userFacingError(err, conversationMessages().log.loadOlderFailed),
+      );
     }
   }, [loadOlderHere]);
   const hasOlderHere = detached ? view.hasOlder : hasOlder;
@@ -479,7 +483,9 @@ export function Conversation({
       await view.loadNewer();
     } catch (err) {
       rowAnchor.current = null;
-      toast.error(userFacingError(err, "Couldn't load newer messages."));
+      toast.error(
+        userFacingError(err, conversationMessages().log.loadNewerFailed),
+      );
     }
   }, [view]);
 
@@ -532,7 +538,9 @@ export function Conversation({
   // composer, which would restore the text and offer a second way to resend.
   const reportSendError = useCallback(
     (err: unknown) =>
-      toast.error(userFacingError(err, "Couldn't send your message.")),
+      toast.error(
+        userFacingError(err, conversationMessages().log.sendFailed),
+      ),
     [],
   );
   const send = (body: string) => {
@@ -596,7 +604,9 @@ export function Conversation({
       return;
     unreadMark.release();
     readChannels([channel]).catch((err: unknown) =>
-      toast.error(userFacingError(err, "Couldn't mark the channel read.")),
+      toast.error(
+        userFacingError(err, conversationMessages().log.markReadFailed),
+      ),
     );
   };
   const roving = useRovingMessages(scrollRef, ids, {
@@ -765,11 +775,13 @@ export function Conversation({
     !tailFailed &&
     !awaitingLanding &&
     (detached || (!atBottom && messages.length > 0));
-  const newLabel = `${newCount} new ${newCount === 1 ? 'message' : 'messages'}`;
+  const t = conversationMessages().log;
+  const common = chatMessages().common;
+  const newLabel = t.newCount(newCount);
   // Away from the end, how many are waiting below. Its own region, apart
   // from arrivals: sharing one would re-read the last arrival every time
   // the count moved.
-  const waiting = showJump && newCount > 0 ? `${newLabel} below.` : '';
+  const waiting = showJump && newCount > 0 ? t.newBelow(newCount) : '';
 
   return (
     <div ref={rootRef} className="flex min-h-0 flex-1 flex-col">
@@ -779,8 +791,7 @@ export function Conversation({
           className="flex shrink-0 items-center gap-2 border-b bg-muted px-4 py-2 text-sm text-muted-foreground"
         >
           <IconArchive className="size-4 shrink-0" aria-hidden />
-          This channel is archived. Its history stays readable; nobody can post
-          in it.
+          {t.archivedBanner}
         </p>
       )}
       <div className="relative flex min-h-0 flex-1 flex-col">
@@ -792,20 +803,20 @@ export function Conversation({
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
           role="region"
           aria-label={
-            channel?.name ? `Messages in #${channel.name}` : 'Messages'
+            channel?.name ? t.messagesIn(channel.name) : t.messages
           }
         >
           {isLoading || awaitingLanding ? (
             <p className="p-6 text-sm text-muted-foreground">
-              Loading messages…
+              {t.loading}
             </p>
           ) : tailFailed ? (
             <div className="flex flex-col items-start gap-3 p-6">
               <p role="alert" className="text-sm text-muted-foreground">
-                {userFacingError(error, "Couldn't load messages.")}
+                {userFacingError(error, chatMessages().notices.loadMessagesFailed)}
               </p>
               <Button variant="outline" size="sm" onClick={() => void retryLoad()}>
-                Retry
+                {common.retry}
               </Button>
             </div>
           ) : display.length === 0 ? (
@@ -816,7 +827,7 @@ export function Conversation({
               </div>
             ) : (
               <p className="p-6 text-sm text-muted-foreground">
-                No messages yet
+                {t.noMessages}
               </p>
             )
           ) : (
@@ -830,7 +841,7 @@ export function Conversation({
                     onClick={() => void handleLoadOlder()}
                     disabled={loadingOlderHere}
                   >
-                    {loadingOlderHere ? 'Loading…' : 'Load older messages'}
+                    {loadingOlderHere ? common.loading : t.loadOlder}
                   </Button>
                 </div>
               ) : (
@@ -867,7 +878,7 @@ export function Conversation({
                       >
                         <span aria-hidden className="h-px flex-1 bg-primary" />
                         <span className="text-xs font-medium text-primary">
-                          New messages
+                          {t.newDivider}
                         </span>
                       </li>
                     )}
@@ -900,7 +911,7 @@ export function Conversation({
                     onClick={() => void handleLoadNewer()}
                     disabled={view.loadingNewer}
                   >
-                    {view.loadingNewer ? 'Loading…' : 'Load newer messages'}
+                    {view.loadingNewer ? common.loading : t.loadNewer}
                   </Button>
                 </div>
               )}
@@ -947,7 +958,7 @@ export function Conversation({
               className="pointer-events-auto shadow-md pointer-coarse:min-h-11 motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1"
             >
               <IconArrowDown aria-hidden />
-              {newCount > 0 ? newLabel : 'Jump to latest'}
+              {newCount > 0 ? newLabel : t.jumpToLatest}
             </Button>
           </div>
         )}
@@ -984,20 +995,20 @@ export function Conversation({
         {readOnlyPreview ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">
-              You're previewing #{channel.name}. Join to send messages.
+              {t.previewing(channel.name ?? '')}
             </p>
             <Button
               onClick={() =>
                 join.mutate(channelId, {
                   onError: (err) =>
                     toast.error(
-                      userFacingError(err, "Couldn't join the channel."),
+                      userFacingError(err, t.joinFailed),
                     ),
                 })
               }
               disabled={join.isPending}
             >
-              Join channel
+              {t.joinChannel}
             </Button>
           </div>
         ) : (
@@ -1018,7 +1029,7 @@ export function Conversation({
             waiting={!channel}
             disabledReason={
               channel?.archived
-                ? 'This channel is archived. You can read it, but not post.'
+                ? t.archivedReason
                 : undefined
             }
           />
@@ -1058,23 +1069,23 @@ function startsNewDay(groups: MessageGroup[], i: number): boolean {
 function ConnectionNotice() {
   const connection = useChatConnection();
   if (connection !== 'reconnecting' && connection !== 'stopped') return null;
+  const t = conversationMessages().log;
   return (
     <p
       role="status"
       className="mb-2 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground"
     >
       {connection === 'reconnecting' ? (
-        'Reconnecting… New messages will appear once the connection is back.'
+        t.reconnecting
       ) : (
         <>
-          Your session ended, so live updates stopped. Reload to sign in
-          again.
+          {t.sessionEnded}
           <button
             type="button"
             onClick={() => window.location.reload()}
             className="rounded-sm font-medium text-foreground underline underline-offset-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
-            Reload
+            {t.reload}
           </button>
         </>
       )}

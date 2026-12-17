@@ -1,3 +1,4 @@
+import type { Locale } from "@wafflebase/core/i18n";
 import type { Sref, SelectionPresence } from "@wafflebase/sheets";
 
 export type User = {
@@ -6,6 +7,11 @@ export type User = {
   username: string;
   email: string;
   photo: string;
+  /**
+   * The UI language saved on the account (`PUT /users/me/locale`); null or
+   * absent when never picked (English). Only `GET /auth/me` carries it.
+   */
+  locale?: Locale | null;
 };
 
 export type UserPresence = {

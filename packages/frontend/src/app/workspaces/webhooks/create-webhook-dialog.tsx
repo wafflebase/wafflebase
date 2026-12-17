@@ -28,6 +28,7 @@ import {
   type WebhookFormValues,
 } from "./webhook-form-values";
 import { WebhookTestResultView } from "./webhook-test-result";
+import { webhooksMessages } from "./messages";
 
 /**
  * Add-webhook dialog. Saving creates the webhook and sends it a test ping;
@@ -74,11 +75,14 @@ export function CreateWebhookDialog({
         return;
       }
       if (isAuthExpiredError(error)) return;
-      toast.error(userFacingError(error, "Couldn't create the webhook"));
+      toast.error(
+        userFacingError(error, webhooksMessages().create.createFailed),
+      );
     },
   });
 
   const problem = formProblem(values);
+  const t = webhooksMessages().create;
 
   return (
     <Dialog
@@ -92,9 +96,9 @@ export function CreateWebhookDialog({
         {saved ? (
           <>
             <DialogHeader>
-              <DialogTitle>Webhook added</DialogTitle>
+              <DialogTitle>{t.added}</DialogTitle>
               <DialogDescription>
-                We sent {saved.webhook.host} a signed test event.
+                {t.sentTest(saved.webhook.host)}
               </DialogDescription>
             </DialogHeader>
             <WebhookTestResultView result={saved.test} />
@@ -103,7 +107,7 @@ export function CreateWebhookDialog({
                 variant="outline"
                 onClick={() => onOpenDetail(saved.webhook.id)}
               >
-                View signing secret
+                {t.viewSecret}
               </Button>
               <Button
                 onClick={() => {
@@ -111,7 +115,7 @@ export function CreateWebhookDialog({
                   reset();
                 }}
               >
-                Done
+                {t.done}
               </Button>
             </DialogFooter>
           </>
@@ -125,10 +129,8 @@ export function CreateWebhookDialog({
             }}
           >
             <DialogHeader>
-              <DialogTitle>Add webhook</DialogTitle>
-              <DialogDescription>
-                Workspace events are sent as signed POST requests to your URL.
-              </DialogDescription>
+              <DialogTitle>{t.title}</DialogTitle>
+              <DialogDescription>{t.description}</DialogDescription>
             </DialogHeader>
             <div className="py-4">
               <WebhookFormFields
@@ -151,14 +153,14 @@ export function CreateWebhookDialog({
                   reset();
                 }}
               >
-                Cancel
+                {t.cancel}
               </Button>
               <Button
                 type="submit"
                 disabled={!!problem || createMutation.isPending}
                 title={problem ?? undefined}
               >
-                {createMutation.isPending ? "Saving…" : "Save and send test"}
+                {createMutation.isPending ? t.saving : t.saveAndTest}
               </Button>
             </DialogFooter>
           </form>

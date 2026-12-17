@@ -29,6 +29,7 @@ import {
   unreadDescription,
   type SwitcherItem,
 } from "./group-channels";
+import { chatPageMessages } from "./messages";
 
 interface ChannelSwitcherProps {
   open: boolean;
@@ -67,6 +68,7 @@ export function ChannelSwitcher({
   onSearch,
   restoreFocus,
 }: ChannelSwitcherProps) {
+  const t = chatPageMessages().switcher;
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const [recent, setRecent] = useState<string[]>([]);
@@ -97,7 +99,7 @@ export function ChannelSwitcher({
       items.push({
         kind: "search",
         key: "search",
-        label: `Search messages for “${trimmed}”`,
+        label: chatPageMessages().switcher.searchFor(trimmed),
       });
     }
     return items;
@@ -134,7 +136,9 @@ export function ChannelSwitcher({
       openDm.mutate([row.user.id], {
         onSuccess: (dm) => onPick(dm.id),
         onError: (err) =>
-          toast.error(userFacingError(err, "Couldn't open the conversation.")),
+          toast.error(
+            userFacingError(err, chatPageMessages().toasts.openFailed),
+          ),
       });
     }
   };
@@ -169,10 +173,9 @@ export function ChannelSwitcher({
           if (!current || current === document.body) restoreFocus?.();
         }}
       >
-        <DialogTitle className="sr-only">Switch channel</DialogTitle>
+        <DialogTitle className="sr-only">{t.title}</DialogTitle>
         <DialogDescription className="sr-only">
-          Type to filter channels, direct messages and people, or to search
-          messages, then press Enter.
+          {t.description}
         </DialogDescription>
         <div className="border-b p-3 pr-12">
           <input
@@ -182,8 +185,8 @@ export function ChannelSwitcher({
             aria-controls={rows.length > 0 ? "chat-switcher-list" : undefined}
             aria-activedescendant={activeRow ? optionId(activeRow) : undefined}
             aria-autocomplete="list"
-            aria-label="Jump to a channel or person"
-            placeholder="Jump to…"
+            aria-label={t.input}
+            placeholder={t.placeholder}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -196,14 +199,14 @@ export function ChannelSwitcher({
         </div>
         {rows.length === 0 ? (
           <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-            No channels or people match “{trimmed}”.
+            {t.noMatch(trimmed)}
           </p>
         ) : (
           <ul
             ref={listRef}
             id="chat-switcher-list"
             role="listbox"
-            aria-label="Channels and direct messages"
+            aria-label={t.list}
             className="max-h-80 overflow-y-auto p-1"
           >
             {rows.map((row, i) => (
@@ -299,7 +302,7 @@ function RowContent({
       {description && <span className="sr-only">, {description}</span>}
       {row.joinable && (
         <span className="shrink-0 text-xs text-muted-foreground">
-          Not joined
+          {chatPageMessages().switcher.notJoined}
         </span>
       )}
       {count > 0 ? (

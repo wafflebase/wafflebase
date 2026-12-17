@@ -1,5 +1,7 @@
 // @vitest-environment dom-free
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { DEFAULT_LOCALE, setLocale } from "@wafflebase/core/i18n";
+import { ImportReport } from "@wafflebase/slides";
 import * as q from "@/app/documents/upload-queue";
 
 function file(name: string): File {
@@ -759,7 +761,10 @@ describe("upload-queue worker", () => {
       importDocx: vi.fn(),
       importPptxFile: vi.fn(async (f: File) => ({
         document: {},
-        report: { summary: () => "2 fallbacks applied." },
+        report: {
+          hasNotices: () => true,
+          summary: () => "2 fallbacks applied.",
+        },
         fileName: f.name,
       })),
       uploadFile: vi.fn(),
@@ -844,5 +849,56 @@ describe("upload-queue worker", () => {
     const current = q.getSnapshot().find((i) => i.id === item.id);
     expect(current?.status).toBe("done");
     expect(current?.warning).toBeUndefined();
+  });
+
+  describe("PPTX import notices", () => {
+    async function importDeck(report: ImportReport) {
+      const deps = {
+        importPptxFile: vi.fn(async (f: File) => ({
+          document: {},
+          report,
+          fileName: f.name,
+        })),
+        createDoc: vi.fn(async (_ws, p) => ({
+          id: "d",
+          title: p.title,
+          type: p.type,
+        })),
+        getDocumentPath: () => "/p",
+        applyContent: vi.fn(async () => {}),
+      };
+      const [item] = q.enqueue([file("deck.pptx")], "ws1");
+      q.startUploads(undefined, deps as never);
+      await flush();
+      await flush();
+      await flush();
+      const current = q.getSnapshot().find((i) => i.id === item.id);
+      expect(current?.status).toBe("done");
+      return current?.warning;
+    }
+
+    it("leaves a clean import without a warning, in any language", async () => {
+      setLocale("ko");
+      try {
+        expect(await importDeck(new ImportReport())).toBeUndefined();
+      } finally {
+        setLocale(DEFAULT_LOCALE);
+      }
+    });
+
+    it("warns with the fallback summary in the UI language", async () => {
+      const report = new ImportReport();
+      report.skippedImages = 2;
+      expect(await importDeck(report)).toBe("Imported with 2 image(s) skipped.");
+
+      setLocale("ko");
+      try {
+        expect(await importDeck(report)).toBe(
+          "가져오기 완료: 이미지 2개 건너뜀.",
+        );
+      } finally {
+        setLocale(DEFAULT_LOCALE);
+      }
+    });
   });
 });

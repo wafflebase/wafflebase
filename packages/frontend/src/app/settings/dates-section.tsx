@@ -14,12 +14,14 @@ import {
   useDateFormat,
   type DateDisplayFormat,
 } from "@/lib/date-format-preference";
+import { settingsMessages } from "./messages";
 
 import { useId } from "react";
 /**
  * How document lists show the Modified and Created dates.
  */
 export function DatesSection() {
+  const t = settingsMessages();
   const dateFormat = useDateFormat();
   // Generated: the dialog can open over the `/settings` page (see Appearance).
   const selectId = `${useId()}-date-format`;
@@ -30,17 +32,16 @@ export function DatesSection() {
 
   return (
     <section className="space-y-2">
-      <h2 className="text-lg font-semibold">Dates</h2>
+      <h2 className="text-lg font-semibold">{t.sections.dates}</h2>
       {/* Stacked on a phone: beside a 220px trigger the label and its
           description would be squeezed to a word or two per line. */}
       <div className="flex flex-col gap-3 rounded-md border p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <div>
           <label htmlFor={selectId} className="text-sm font-medium">
-            Date display format
+            {t.dates.label}
           </label>
           <p className="text-xs text-muted-foreground">
-            How the Modified and Created columns are shown in document lists.
-            Hovering a date always reveals the full date and time.
+            {t.dates.hint}
           </p>
         </div>
         <Select
@@ -52,10 +53,10 @@ export function DatesSection() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="relative">
-              Relative ({formatRelativeTime(sample)})
+              {t.dates.relative(formatRelativeTime(sample))}
             </SelectItem>
             <SelectItem value="exact">
-              Exact date ({formatExactDate(sample)})
+              {t.dates.exact(formatExactDate(sample))}
             </SelectItem>
           </SelectContent>
         </Select>

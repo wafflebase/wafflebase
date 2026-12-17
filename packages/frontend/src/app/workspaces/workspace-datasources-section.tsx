@@ -30,6 +30,7 @@ import { DataSourceDialog } from "@/components/datasource-dialog";
 import { DataSourceEditDialog } from "@/components/datasource-edit-dialog";
 import type { DataSource } from "@/types/datasource";
 import { SettingsEmptyState, SettingsSectionHeader } from "./settings-section";
+import { workspaceSectionsMessages } from "./sections.messages";
 
 /** The `id` the settings page scrolls to for `#datasources`. */
 export const DATASOURCES_SECTION_ID = "datasources";
@@ -53,6 +54,8 @@ export function WorkspaceDataSourcesSection({
 }) {
   const queryClient = useQueryClient();
   const queryKey = ["workspaces", workspaceId, "datasources"];
+  const m = workspaceSectionsMessages();
+  const t = m.datasources;
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<DataSource | null>(null);
   // Per row, so testing a second connection while the first is still
@@ -83,11 +86,11 @@ export function WorkspaceDataSourcesSection({
     mutationFn: (id: string) => deleteDataSource(id),
     onSuccess: () => {
       void invalidate();
-      toast.success("Data source deleted");
+      toast.success(t.deleted);
     },
     onError: (error) => {
       if (isAuthExpiredError(error)) return;
-      toast.error("Couldn't delete the data source");
+      toast.error(t.deleteFailed);
     },
   });
 
@@ -97,9 +100,9 @@ export function WorkspaceDataSourcesSection({
       const result = await testDataSourceConnection(id);
       setRowStatus(id, result.success ? "connected" : "failed");
       if (result.success) {
-        toast.success("Connected");
+        toast.success(t.connected);
       } else {
-        toast.error(`Couldn't connect: ${result.error}`);
+        toast.error(t.connectFailed(result.error ?? ""));
       }
     } catch (error) {
       if (isAuthExpiredError(error)) {
@@ -107,15 +110,15 @@ export function WorkspaceDataSourcesSection({
         return;
       }
       setRowStatus(id, "failed");
-      toast.error("Couldn't test the connection");
+      toast.error(t.testFailed);
     }
   };
 
   return (
     <section id={DATASOURCES_SECTION_ID} className="scroll-mt-16 space-y-3">
       <SettingsSectionHeader
-        title="Data sources"
-        description="Database connections that SQL tabs in this workspace read from. Any member can use them; passwords are never shown again."
+        title={t.title}
+        description={t.description}
         action={
           // Outline, never primary: the page's main action is "Create
           // invite link" for an owner and "Create API key" for a member
@@ -127,7 +130,7 @@ export function WorkspaceDataSourcesSection({
             className="flex shrink-0 items-center gap-2"
           >
             <Plus className="h-4 w-4" />
-            New data source
+            {t.add}
           </Button>
         }
       />
@@ -141,7 +144,7 @@ export function WorkspaceDataSourcesSection({
         </div>
       ) : isError && !datasources ? (
         <p className="text-sm text-muted-foreground">
-          Couldn't load data sources.{" "}
+          {t.loadFailed}{" "}
           <Button
             variant="link"
             size="sm"
@@ -149,7 +152,7 @@ export function WorkspaceDataSourcesSection({
             disabled={isFetching}
             onClick={() => void refetch()}
           >
-            Try again
+            {m.tryAgain}
           </Button>
         </p>
       ) : datasources && datasources.length > 0 ? (
@@ -181,7 +184,7 @@ export function WorkspaceDataSourcesSection({
                     variant="ghost"
                     size="sm"
                     className="h-8 w-8 shrink-0 p-0"
-                    aria-label={`Actions for ${ds.name}`}
+                    aria-label={t.actionsFor(ds.name)}
                   >
                     <MoreHorizontal className="h-4 w-4" />
                   </Button>
@@ -192,11 +195,11 @@ export function WorkspaceDataSourcesSection({
                     onClick={() => void testConnection(ds.id)}
                   >
                     <Plug className="mr-2 h-4 w-4" />
-                    Test connection
+                    {t.test}
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={() => setEditing(ds)}>
                     <Pencil className="mr-2 h-4 w-4" />
-                    Edit
+                    {t.edit}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
@@ -204,7 +207,7 @@ export function WorkspaceDataSourcesSection({
                     onClick={() => deleteMutation.mutate(ds.id)}
                   >
                     <Trash2 className="mr-2 h-4 w-4" />
-                    Delete
+                    {m.delete}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -212,9 +215,7 @@ export function WorkspaceDataSourcesSection({
           ))}
         </ul>
       ) : (
-        <SettingsEmptyState>
-          No data sources yet. Add one to query it from a SQL tab.
-        </SettingsEmptyState>
+        <SettingsEmptyState>{t.empty}</SettingsEmptyState>
       )}
 
       <DataSourceDialog
@@ -248,11 +249,12 @@ type ConnectionState = "testing" | "connected" | "failed";
 
 /** The last "Test connection" outcome for a row; nothing until one runs. */
 function ConnectionStatus({ state }: { state: ConnectionState | undefined }) {
+  const t = workspaceSectionsMessages().datasources;
   if (state === "testing") {
     return (
       <Loader2
         className="h-4 w-4 shrink-0 animate-spin text-muted-foreground"
-        aria-label="Testing connection"
+        aria-label={t.testing}
       />
     );
   }
@@ -260,7 +262,7 @@ function ConnectionStatus({ state }: { state: ConnectionState | undefined }) {
     return (
       <CheckCircle2
         className="h-4 w-4 shrink-0 text-success"
-        aria-label="Connected"
+        aria-label={t.connected}
       />
     );
   }
@@ -268,7 +270,7 @@ function ConnectionStatus({ state }: { state: ConnectionState | undefined }) {
     return (
       <XCircle
         className="h-4 w-4 shrink-0 text-destructive"
-        aria-label="Couldn't connect"
+        aria-label={t.notConnected}
       />
     );
   }

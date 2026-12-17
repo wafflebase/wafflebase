@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { removeSampleDocuments, restoreDocuments } from "@/api/documents";
 import { userFacingError } from "@/api/http-error";
 import type { Document } from "@/types/documents";
+import { documentsMessages } from "./messages";
 
 /**
  * "Remove samples" in the documents list toolbar (docs/design/onboarding.md
@@ -30,13 +31,9 @@ export function RemoveSamplesButton({
   const restore = useMutation({
     mutationFn: (ids: string[]) => restoreDocuments(ids),
     onSuccess: (_res, ids) =>
-      toast.success(
-        ids.length === 1 ? "Sample restored" : `${ids.length} samples restored`,
-      ),
+      toast.success(documentsMessages().samples.restored(ids.length)),
     onError: (err) =>
-      toast.error(
-        userFacingError(err, "Couldn't restore. Open Trash to try again."),
-      ),
+      toast.error(userFacingError(err, documentsMessages().restoreFailed)),
     onSettled: () => invalidateLists(),
   });
 
@@ -48,22 +45,17 @@ export function RemoveSamplesButton({
     onSuccess: ({ removed, ids }) => {
       invalidateLists();
       if (removed === 0) return;
-      toast.success(
-        removed === 1
-          ? "Moved 1 sample to Trash"
-          : `Moved ${removed} samples to Trash`,
-        {
-          duration: 10_000,
-          action: {
-            label: "Undo",
-            onClick: () => restore.mutate(ids),
-          },
+      toast.success(documentsMessages().samples.removed(removed), {
+        duration: 10_000,
+        action: {
+          label: documentsMessages().undo,
+          onClick: () => restore.mutate(ids),
         },
-      );
+      });
     },
     onError: (err) =>
       toast.error(
-        userFacingError(err, "Couldn't remove the samples. Try again."),
+        userFacingError(err, documentsMessages().samples.removeFailed),
       ),
   });
 
@@ -75,7 +67,7 @@ export function RemoveSamplesButton({
       disabled={remove.isPending}
       onClick={() => remove.mutate(samples.map((doc) => String(doc.id)))}
     >
-      Remove samples
+      {documentsMessages().samples.remove}
     </Button>
   );
 }

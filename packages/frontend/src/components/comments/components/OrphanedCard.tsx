@@ -5,6 +5,7 @@ import type { Comment } from "@/types/comments";
 
 import { mentionBodyToPlainText } from "../mentions.ts";
 import { AuthorAvatar } from "./AuthorAvatar";
+import { commentsMessages } from "../messages";
 
 type Props = {
   /** Snapshot of the original anchored text, captured at thread creation. */
@@ -30,10 +31,11 @@ type Props = {
  * longer exists.
  */
 export function OrphanedCard({ quotedText, root, commentCount, trailing }: Props) {
+  const t = commentsMessages();
   return (
     <article
       className="flex flex-col gap-2 border-b px-4 py-3 last:border-0 opacity-80"
-      aria-label="Orphaned comment"
+      aria-label={t.orphanedComment}
     >
       <div className="flex items-center gap-2">
         <AuthorAvatar author={root.author} />
@@ -42,7 +44,7 @@ export function OrphanedCard({ quotedText, root, commentCount, trailing }: Props
           {formatRelativeTime(root.createdAt)}
         </time>
         <span className="ml-auto rounded bg-muted px-1.5 py-0.5 text-2xs font-medium text-muted-foreground">
-          Orphaned
+          {t.orphaned}
         </span>
       </div>
       {quotedText && (
@@ -55,7 +57,7 @@ export function OrphanedCard({ quotedText, root, commentCount, trailing }: Props
       </p>
       {commentCount > 1 && (
         <span className="text-xs text-muted-foreground">
-          {commentCount} comments
+          {t.commentCount(commentCount)}
         </span>
       )}
       {trailing}

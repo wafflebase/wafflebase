@@ -1,9 +1,6 @@
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
-
-/** Said when a linked reply lies beyond what opening a thread reads back. */
-export const REPLY_TOO_FAR =
-  "That reply is too far back in this thread to open directly.";
+import { chatMessages } from "./messages";
 
 /**
  * Tell the reader, once, that a linked reply could not be reached: the
@@ -15,6 +12,6 @@ export function useTooFarNotice(tooFar: boolean): void {
   useEffect(() => {
     if (!tooFar || told.current) return;
     told.current = true;
-    toast(REPLY_TOO_FAR);
+    toast(chatMessages().notices.replyTooFar);
   }, [tooFar]);
 }

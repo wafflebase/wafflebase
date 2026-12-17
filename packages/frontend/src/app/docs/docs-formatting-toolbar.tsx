@@ -60,7 +60,7 @@ import {
   type DocsImageUpload,
 } from "./image-insert";
 import { DocsPageSetupDialog } from "./docs-page-setup-dialog";
-import { DOCS_FIT_LABEL } from "./docs-zoom";
+import { docsToolbarMessages } from "./toolbar.messages";
 import { ZoomControl, type ZoomController } from "@/app/shared/zoom";
 import {
   TextStyleGroup,
@@ -130,6 +130,7 @@ function FormatPainterToggle({ editor }: { editor: EditorAPI | null }) {
     return editor.onCopiedFormatChange(() => setActive(editor.hasCopiedFormat()));
   }, [editor]);
 
+  const t = docsToolbarMessages();
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -138,7 +139,7 @@ function FormatPainterToggle({ editor }: { editor: EditorAPI | null }) {
           className="h-7 w-7 cursor-pointer"
           pressed={active}
           disabled={!supported}
-          aria-label="Format painter"
+          aria-label={t.formatPainter}
           // Keep the caret / selection in the canvas: the second press writes
           // to whatever is selected, so a blur before the click would be the
           // difference between painting and doing nothing. Same guard the
@@ -162,8 +163,8 @@ function FormatPainterToggle({ editor }: { editor: EditorAPI | null }) {
       </TooltipTrigger>
       <TooltipContent>
         {active
-          ? `Apply formatting to the selection (${modKey}+${isMac ? "⌥" : "Alt"}+V)`
-          : `Copy formatting (${modKey}+⇧C)`}
+          ? t.applyFormatting(`${modKey}+${isMac ? "⌥" : "Alt"}+V`)
+          : t.copyFormatting(`${modKey}+⇧C`)}
       </TooltipContent>
     </Tooltip>
   );
@@ -182,14 +183,15 @@ function PageSetupButton({
   editor: EditorAPI | null;
   onOpen: () => void;
 }) {
+  const t = docsToolbarMessages();
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <ToolbarButton onClick={onOpen} disabled={!editor} aria-label="Page setup">
+        <ToolbarButton onClick={onOpen} disabled={!editor} aria-label={t.pageSetup}>
           <IconFileSettings size={16} />
         </ToolbarButton>
       </TooltipTrigger>
-      <TooltipContent>Page setup</TooltipContent>
+      <TooltipContent>{t.pageSetup}</TooltipContent>
     </Tooltip>
   );
 }
@@ -197,17 +199,18 @@ function PageSetupButton({
 function TableDropdown({ editor }: { editor: EditorAPI | null }) {
   const [open, setOpen] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
+  const t = docsToolbarMessages();
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <Tooltip>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild>
-            <ToolbarButton aria-label="Insert table">
+            <ToolbarButton aria-label={t.insertTable}>
               <IconTable size={16} />
             </ToolbarButton>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent>Insert table</TooltipContent>
+        <TooltipContent>{t.insertTable}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent
         ref={contentRef}
@@ -245,6 +248,7 @@ function InsertImageDropdown({
   const [urlMode, setUrlMode] = useState(false);
   const [urlInput, setUrlInput] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const t = docsToolbarMessages();
 
   // Reset the dropdown's internal view back to the two-item menu. Used
   // by every code path that closes the dropdown — both the Radix
@@ -306,18 +310,18 @@ function InsertImageDropdown({
         <Tooltip>
           <TooltipTrigger asChild>
             <DropdownMenuTrigger asChild>
-              <ToolbarButton aria-label="Insert image">
+              <ToolbarButton aria-label={t.insertImage}>
                 <IconPhoto size={16} />
               </ToolbarButton>
             </DropdownMenuTrigger>
           </TooltipTrigger>
-          <TooltipContent>Insert image</TooltipContent>
+          <TooltipContent>{t.insertImage}</TooltipContent>
         </Tooltip>
         <DropdownMenuContent align="start" sideOffset={4} className="min-w-[220px]">
           {urlMode ? (
             <form className="flex flex-col gap-2 p-2" onSubmit={handleUrlSubmit}>
               <label className="text-xs text-muted-foreground" htmlFor="insert-image-url">
-                Image URL
+                {t.imageUrl}
               </label>
               <input
                 id="insert-image-url"
@@ -337,20 +341,20 @@ function InsertImageDropdown({
                     setUrlInput("");
                   }}
                 >
-                  Back
+                  {t.back}
                 </button>
                 <button
                   type="submit"
                   className="cursor-pointer rounded bg-primary px-2 py-1 text-xs text-primary-foreground hover:bg-primary-hover focus-ring"
                 >
-                  Insert
+                  {t.insert}
                 </button>
               </div>
             </form>
           ) : (
             <>
               <DropdownMenuItem onClick={handlePickFile}>
-                Upload from computer
+                {t.uploadFromComputer}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onSelect={(ev) => {
@@ -361,7 +365,7 @@ function InsertImageDropdown({
                   setUrlMode(true);
                 }}
               >
-                By URL…
+                {t.byUrl}
               </DropdownMenuItem>
             </>
           )}
@@ -411,6 +415,7 @@ function ScrollingStrip({
 
 export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImage, zoom }: DocsFormattingToolbarProps) {
   const isMobile = useIsMobile();
+  const t = docsToolbarMessages();
   // Controlled open state for the header/footer slim color palettes — the
   // swatches are plain <button>s, not DropdownMenuItem, so Radix can't
   // auto-close them.
@@ -438,9 +443,9 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
     if (!editor) return;
     try {
       await saveMyDocStyles(editor.getDocStyles());
-      toast.success("Saved as your default styles");
+      toast.success(docsToolbarMessages().savedDefaultStyles);
     } catch {
-      toast.error("Couldn't save default styles");
+      toast.error(docsToolbarMessages().saveDefaultStylesFailed);
     }
   }, [editor]);
 
@@ -449,9 +454,9 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
     try {
       const styles = await fetchMyDocStyles();
       editor.setDocStyles(styles);
-      toast.success("Applied your default styles");
+      toast.success(docsToolbarMessages().appliedDefaultStyles);
     } catch {
-      toast.error("Couldn't load default styles");
+      toast.error(docsToolbarMessages().loadDefaultStylesFailed);
     }
   }, [editor]);
 
@@ -550,7 +555,7 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
   };
 
   const isHeaderFooter = editContext === 'header' || editContext === 'footer';
-  const contextLabel = editContext === 'header' ? 'Header' : 'Footer';
+  const contextLabel = editContext === 'header' ? t.header : t.footer;
 
   // ── Header / Footer editing context ──────────────────────────────────────
   // A slimmed-down toolbar: B/I/U, colors, alignment, page number.
@@ -617,7 +622,7 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
         <ToolbarSeparator />
         {zoom && (
           <>
-            <ZoomControl controller={zoom} fitLabel={DOCS_FIT_LABEL} />
+            <ZoomControl controller={zoom} fitLabel={t.fitWidth} />
             <ToolbarSeparator />
           </>
         )}
@@ -632,29 +637,29 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
         {/* ── Font Styles ── */}
         <Tooltip>
           <TooltipTrigger asChild>
-            <Toggle size="sm" pressed={isStyleOn(slimSummary?.bold)} onPressedChange={toggleBold} className="h-7 w-7 cursor-pointer" aria-label="Bold">
+            <Toggle size="sm" pressed={isStyleOn(slimSummary?.bold)} onPressedChange={toggleBold} className="h-7 w-7 cursor-pointer" aria-label={t.bold}>
               <IconBold size={16} />
             </Toggle>
           </TooltipTrigger>
-          <TooltipContent>Bold ({modKey}+B)</TooltipContent>
+          <TooltipContent>{t.withShortcut(t.bold, `${modKey}+B`)}</TooltipContent>
         </Tooltip>
 
         <Tooltip>
           <TooltipTrigger asChild>
-            <Toggle size="sm" pressed={isStyleOn(slimSummary?.italic)} onPressedChange={toggleItalic} className="h-7 w-7 cursor-pointer" aria-label="Italic">
+            <Toggle size="sm" pressed={isStyleOn(slimSummary?.italic)} onPressedChange={toggleItalic} className="h-7 w-7 cursor-pointer" aria-label={t.italic}>
               <IconItalic size={16} />
             </Toggle>
           </TooltipTrigger>
-          <TooltipContent>Italic ({modKey}+I)</TooltipContent>
+          <TooltipContent>{t.withShortcut(t.italic, `${modKey}+I`)}</TooltipContent>
         </Tooltip>
 
         <Tooltip>
           <TooltipTrigger asChild>
-            <Toggle size="sm" pressed={isStyleOn(slimSummary?.underline)} onPressedChange={toggleUnderline} className="h-7 w-7 cursor-pointer" aria-label="Underline">
+            <Toggle size="sm" pressed={isStyleOn(slimSummary?.underline)} onPressedChange={toggleUnderline} className="h-7 w-7 cursor-pointer" aria-label={t.underline}>
               <IconUnderline size={16} />
             </Toggle>
           </TooltipTrigger>
-          <TooltipContent>Underline ({modKey}+U)</TooltipContent>
+          <TooltipContent>{t.withShortcut(t.underline, `${modKey}+U`)}</TooltipContent>
         </Tooltip>
 
         <Popover modal open={slimTextColorOpen} onOpenChange={setSlimTextColorOpen}>
@@ -664,11 +669,11 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
                 <ColorSwatchButton
                   icon={<IconTypography size={14} />}
                   color={slimSelectionStyle?.color || "var(--wb-ink)"}
-                  label="Text color"
+                  label={t.textColor}
                 />
               </PopoverTrigger>
             </TooltipTrigger>
-            <TooltipContent>Text color</TooltipContent>
+            <TooltipContent>{t.textColor}</TooltipContent>
           </Tooltip>
           <PopoverContent
             align="start"
@@ -686,18 +691,18 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
                 <ColorSwatchButton
                   icon={<IconHighlight size={14} />}
                   color={slimSelectionStyle?.backgroundColor || "var(--wb-paper)"}
-                  label="Highlight color"
+                  label={t.highlightColor}
                 />
               </PopoverTrigger>
             </TooltipTrigger>
-            <TooltipContent>Highlight color</TooltipContent>
+            <TooltipContent>{t.highlightColor}</TooltipContent>
           </Tooltip>
           <PopoverContent
             align="start"
             className="w-auto p-2"
             onCloseAutoFocus={slimHighlightMenu.onCloseAutoFocus}
           >
-            <ColorPickerGrid colors={BG_COLORS} onSelect={handleHighlightColor} onReset={() => handleHighlightColor(undefined)} noneLabel="None" />
+            <ColorPickerGrid colors={BG_COLORS} onSelect={handleHighlightColor} onReset={() => handleHighlightColor(undefined)} noneLabel={t.none} />
           </PopoverContent>
         </Popover>
 
@@ -708,13 +713,13 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
           <Tooltip>
             <TooltipTrigger asChild>
               <DropdownMenuTrigger asChild>
-                <ToolbarButton variant="menu" aria-label="Text alignment">
+                <ToolbarButton variant="menu" aria-label={t.textAlignment}>
                   <SlimAlignIcon size={16} />
                   <IconChevronDown size={12} className="ml-0.5 opacity-50" />
                 </ToolbarButton>
               </DropdownMenuTrigger>
             </TooltipTrigger>
-            <TooltipContent>Text alignment</TooltipContent>
+            <TooltipContent>{t.textAlignment}</TooltipContent>
           </Tooltip>
           <DropdownMenuContent
             className="w-[200px]"
@@ -727,19 +732,19 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
             }}
           >
             <DropdownMenuCheckboxItem checked={slimAlignment === "left"} className="flex items-center justify-between" onClick={() => { pendingSlimAlignRef.current = "left"; }}>
-              <span className="flex items-center"><IconAlignLeft size={16} className="mr-2" />Left</span>
+              <span className="flex items-center"><IconAlignLeft size={16} className="mr-2" />{t.alignLeft}</span>
               <span className="text-xs text-muted-foreground">{modKey}+⇧L</span>
             </DropdownMenuCheckboxItem>
             <DropdownMenuCheckboxItem checked={slimAlignment === "center"} className="flex items-center justify-between" onClick={() => { pendingSlimAlignRef.current = "center"; }}>
-              <span className="flex items-center"><IconAlignCenter size={16} className="mr-2" />Center</span>
+              <span className="flex items-center"><IconAlignCenter size={16} className="mr-2" />{t.alignCenter}</span>
               <span className="text-xs text-muted-foreground">{modKey}+⇧E</span>
             </DropdownMenuCheckboxItem>
             <DropdownMenuCheckboxItem checked={slimAlignment === "right"} className="flex items-center justify-between" onClick={() => { pendingSlimAlignRef.current = "right"; }}>
-              <span className="flex items-center"><IconAlignRight size={16} className="mr-2" />Right</span>
+              <span className="flex items-center"><IconAlignRight size={16} className="mr-2" />{t.alignRight}</span>
               <span className="text-xs text-muted-foreground">{modKey}+⇧R</span>
             </DropdownMenuCheckboxItem>
             <DropdownMenuCheckboxItem checked={slimAlignment === "justify"} className="flex items-center justify-between" onClick={() => { pendingSlimAlignRef.current = "justify"; }}>
-              <span className="flex items-center"><IconAlignJustified size={16} className="mr-2" />Justify</span>
+              <span className="flex items-center"><IconAlignJustified size={16} className="mr-2" />{t.alignJustify}</span>
               <span className="text-xs text-muted-foreground">{modKey}+⇧J</span>
             </DropdownMenuCheckboxItem>
           </DropdownMenuContent>
@@ -753,13 +758,13 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
             <button
               className="inline-flex h-7 cursor-pointer items-center justify-center gap-1 rounded-md px-2 text-xs hover:bg-muted"
               onClick={handleInsertPageNumber}
-              aria-label="Insert page number"
+              aria-label={t.insertPageNumber}
             >
               <IconHash size={16} />
-              <span>Page number</span>
+              <span>{t.pageNumber}</span>
             </button>
           </TooltipTrigger>
-          <TooltipContent>Insert page number</TooltipContent>
+          <TooltipContent>{t.insertPageNumber}</TooltipContent>
         </Tooltip>
       </Toolbar>
     );
@@ -790,21 +795,21 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
       {/* ── Undo / Redo ── */}
       <Tooltip>
         <TooltipTrigger asChild>
-          <ToolbarButton onClick={handleUndo} aria-label="Undo">
+          <ToolbarButton onClick={handleUndo} aria-label={t.undo}>
             <IconArrowBackUp size={16} />
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>Undo ({modKey}+Z)</TooltipContent>
+        <TooltipContent>{t.withShortcut(t.undo, `${modKey}+Z`)}</TooltipContent>
       </Tooltip>
 
       <Tooltip>
         <TooltipTrigger asChild>
-          <ToolbarButton onClick={handleRedo} aria-label="Redo">
+          <ToolbarButton onClick={handleRedo} aria-label={t.redo}>
             <IconArrowForwardUp size={16} />
           </ToolbarButton>
         </TooltipTrigger>
         <TooltipContent>
-          Redo ({modKey}+{isMac ? "⇧Z" : "Y"})
+          {t.withShortcut(t.redo, `${modKey}+${isMac ? "⇧Z" : "Y"}`)}
         </TooltipContent>
       </Tooltip>
 
@@ -819,7 +824,7 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
           in. */}
       {zoom && !isMobile && (
         <>
-          <ZoomControl controller={zoom} fitLabel={DOCS_FIT_LABEL} />
+          <ZoomControl controller={zoom} fitLabel={t.fitWidth} />
           <ToolbarSeparator />
         </>
       )}
@@ -892,7 +897,7 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
       {isMobile && zoom && (
         <>
           <ToolbarSeparator />
-          <ZoomControl controller={zoom} fitLabel={DOCS_FIT_LABEL} />
+          <ZoomControl controller={zoom} fitLabel={t.fitWidth} />
         </>
       )}
       </ScrollingStrip>
@@ -905,12 +910,12 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
           <ToolbarSeparator />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <ToolbarButton aria-label="More formatting options">
+              <ToolbarButton aria-label={t.moreFormatting}>
                 <IconDotsVertical size={16} />
               </ToolbarButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuLabel>Font</DropdownMenuLabel>
+              <DropdownMenuLabel>{t.menu.font}</DropdownMenuLabel>
               <DropdownMenuItem
                 onSelect={(e) => e.preventDefault()}
                 className="flex flex-col items-stretch gap-1 p-2"
@@ -922,7 +927,7 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
                 <FontSizePicker value={sizeValue} onChange={handleFontSize} onStepMixed={handleFontSizeStepMixed} />
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuLabel>Styles</DropdownMenuLabel>
+              <DropdownMenuLabel>{t.menu.styles}</DropdownMenuLabel>
               {STYLE_OPTIONS.map((opt) => (
                 <DropdownMenuItem
                   key={opt.label}
@@ -937,10 +942,10 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
                 </DropdownMenuItem>
               ))}
               <DropdownMenuSeparator />
-              <DropdownMenuLabel>Insert</DropdownMenuLabel>
+              <DropdownMenuLabel>{t.menu.insert}</DropdownMenuLabel>
               <DropdownMenuItem onClick={handleInsertLinkMobile}>
                 <IconLink size={16} className="mr-2" />
-                Link
+                {t.link}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => {
@@ -962,7 +967,7 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
                 }}
               >
                 <IconPhoto size={16} className="mr-2" />
-                Image
+                {t.image}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => {
@@ -971,46 +976,46 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
                 }}
               >
                 <IconTable size={16} className="mr-2" />
-                Table (3×3)
+                {t.table3x3}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuLabel>Align</DropdownMenuLabel>
+              <DropdownMenuLabel>{t.menu.align}</DropdownMenuLabel>
               <DropdownMenuItem onClick={() => handleAlignMobile("left")}>
                 <IconAlignLeft size={16} className="mr-2" />
-                Left
+                {t.alignLeft}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => handleAlignMobile("center")}>
                 <IconAlignCenter size={16} className="mr-2" />
-                Center
+                {t.alignCenter}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => handleAlignMobile("right")}>
                 <IconAlignRight size={16} className="mr-2" />
-                Right
+                {t.alignRight}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => handleAlignMobile("justify")}>
                 <IconAlignJustified size={16} className="mr-2" />
-                Justify
+                {t.alignJustify}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuLabel>List</DropdownMenuLabel>
+              <DropdownMenuLabel>{t.menu.list}</DropdownMenuLabel>
               <DropdownMenuItem onClick={() => { editor?.toggleList("ordered"); editor?.focus(); }}>
                 <IconListNumbers size={16} className="mr-2" />
-                Numbered list
+                {t.numberedList}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => { editor?.toggleList("unordered"); editor?.focus(); }}>
                 <IconList size={16} className="mr-2" />
-                Bulleted list
+                {t.bulletedList}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => { editor?.outdent(); editor?.focus(); }}>
                 <IconIndentDecrease size={16} className="mr-2" />
-                Decrease indent
+                {t.decreaseIndent}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => { editor?.indent(); editor?.focus(); }}>
                 <IconIndentIncrease size={16} className="mr-2" />
-                Increase indent
+                {t.increaseIndent}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuLabel>Spacing</DropdownMenuLabel>
+              <DropdownMenuLabel>{t.menu.spacing}</DropdownMenuLabel>
               <DropdownMenuItem
                 onSelect={(e) => e.preventDefault()}
                 className="p-2"
@@ -1022,13 +1027,13 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
               </DropdownMenuItem>
               <DropdownMenuItem onClick={handleClearFormatting}>
                 <IconClearFormatting size={16} className="mr-2" />
-                Clear formatting
+                {t.clearFormatting}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuLabel>Document</DropdownMenuLabel>
+              <DropdownMenuLabel>{t.menu.document}</DropdownMenuLabel>
               <DropdownMenuItem onClick={() => setPageSetupOpen(true)}>
                 <IconFileSettings size={16} className="mr-2" />
-                Page setup
+                {t.pageSetup}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

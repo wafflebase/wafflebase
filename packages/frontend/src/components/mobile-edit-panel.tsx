@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IconCheck, IconX } from "@tabler/icons-react";
 import { useKeyboardOffset } from "../hooks/use-keyboard-offset";
+import { toolbarMessages } from "@/components/toolbar.messages";
 
 const MaxLines = 4;
 const LineHeight = 20;
@@ -72,7 +73,7 @@ export function MobileEditPanel({
         </span>
         <textarea
           ref={textareaRef}
-          aria-label={`Edit cell ${cellRef}`}
+          aria-label={toolbarMessages().cellEditor.edit(cellRef)}
           className="min-w-0 flex-1 resize-none rounded border border-input-border bg-background px-2 py-1 pointer-coarse:min-h-11 pointer-coarse:py-2.5 text-base leading-5 outline-none focus:ring-1 focus:ring-ring"
           rows={1}
           value={value}
@@ -87,7 +88,7 @@ export function MobileEditPanel({
           type="button"
           className={PANEL_BUTTON_CLASS + " text-muted-foreground"}
           onClick={onCancel}
-          aria-label="Cancel editing"
+          aria-label={toolbarMessages().cellEditor.cancel}
         >
           <IconX size={18} />
         </button>
@@ -95,7 +96,7 @@ export function MobileEditPanel({
           type="button"
           className={PANEL_BUTTON_CLASS + " text-primary"}
           onClick={handleCommit}
-          aria-label="Confirm editing"
+          aria-label={toolbarMessages().cellEditor.confirm}
         >
           <IconCheck size={18} />
         </button>

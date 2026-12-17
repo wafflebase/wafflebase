@@ -21,7 +21,10 @@ export default defineConfig({
     },
     rollupOptions: {
       // Yorkie is a peer dep supplied by the frontend; never bundle it.
-      external: ['@yorkie-js/sdk'],
+      // Sibling workspace packages stay imports too: a bundled
+      // `@wafflebase/core/i18n` would hold its own locale, one the app's
+      // `setLocale` never reaches.
+      external: ['@yorkie-js/sdk', /^@wafflebase\//],
     },
   },
 });

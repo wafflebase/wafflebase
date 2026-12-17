@@ -5,6 +5,21 @@ import {
   type Master,
   type ThemeColor,
 } from "@wafflebase/slides";
+import { slidesMessages } from "./slides.messages";
+
+/**
+ * The name to show for `theme` in the UI language. A built-in theme still
+ * carrying its built-in (English) name is shown by id in the UI language;
+ * a renamed or non-built-in (e.g. PPTX-imported) theme keeps the name the
+ * deck stores.
+ */
+export function themeDisplayName(theme: Theme): string {
+  const builtin = BUILT_IN_THEMES.find((t) => t.id === theme.id);
+  if (!builtin || theme.name !== builtin.name) return theme.name;
+  const names: Partial<Record<string, string>> =
+    slidesMessages().theme.builtInNames;
+  return names[theme.id] ?? theme.name;
+}
 
 /** The pristine master background every deck starts with. */
 const DEFAULT_MASTER_FILL: ThemeColor = { kind: "role", role: "background" };

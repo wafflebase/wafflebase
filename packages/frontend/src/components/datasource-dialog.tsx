@@ -16,6 +16,7 @@ import { isAuthExpiredError } from "@/api/auth";
 import { userFacingError } from "@/api/http-error";
 import type { DataSource } from "@/types/datasource";
 import { toast } from "sonner";
+import { datasourceMessages } from "@/components/datasource.messages";
 
 type DataSourceDialogProps = {
   workspaceId: string;
@@ -65,7 +66,7 @@ export function DataSourceDialog({
         password,
         sslEnabled,
       });
-      toast.success("Data source created");
+      toast.success(datasourceMessages().sql.created);
       onCreated(ds);
       resetForm();
       onOpenChange(false);
@@ -74,7 +75,7 @@ export function DataSourceDialog({
       toast.error(
         userFacingError(
           error,
-          "Couldn't create the data source. Check your network and try again.",
+          datasourceMessages().sql.createFailed,
         ),
       );
     } finally {
@@ -94,16 +95,16 @@ export function DataSourceDialog({
         sslEnabled,
       });
       if (result.success) {
-        toast.success(`Connected to ${host}`);
+        toast.success(datasourceMessages().connectedTo(host));
       } else {
-        toast.error(`Couldn't connect: ${result.error}`);
+        toast.error(datasourceMessages().connectFailed(result.error ?? ""));
       }
     } catch (error) {
       if (isAuthExpiredError(error)) return;
       toast.error(
         userFacingError(
           error,
-          "Couldn't run the connection test. Check your network and try again.",
+          datasourceMessages().testFailed,
         ),
       );
     } finally {
@@ -111,6 +112,7 @@ export function DataSourceDialog({
     }
   };
 
+  const t = datasourceMessages();
   return (
     <Dialog
       open={open}
@@ -121,9 +123,9 @@ export function DataSourceDialog({
     >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>New data source connection</DialogTitle>
+          <DialogTitle>{t.sql.newTitle}</DialogTitle>
           <DialogDescription>
-            Connect to an external PostgreSQL database.
+            {t.sql.newDescription}
           </DialogDescription>
         </DialogHeader>
         <DataSourceFormFields
@@ -149,13 +151,13 @@ export function DataSourceDialog({
             onClick={handleTest}
             disabled={testing || saving || !host || !database || !username}
           >
-            {testing ? "Testing…" : "Test connection"}
+            {testing ? t.testing : t.testConnection}
           </Button>
           <Button
             onClick={handleSave}
             disabled={saving || !name || !host || !database || !username}
           >
-            {saving ? "Saving..." : "Save"}
+            {saving ? t.saving : t.save}
           </Button>
         </div>
       </DialogContent>

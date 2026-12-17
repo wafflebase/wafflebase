@@ -22,6 +22,7 @@ import {
   fetchAccountDeletionPreview,
   type AccountWorkspaceRef,
 } from "@/api/account";
+import { settingsMessages } from "./messages";
 
 const PREVIEW_KEY = ["me", "deletion-preview"] as const;
 
@@ -33,17 +34,17 @@ const PREVIEW_KEY = ["me", "deletion-preview"] as const;
  */
 export function DeleteAccountSection() {
   const [open, setOpen] = useState(false);
+  const t = settingsMessages().deleteAccount;
 
   return (
     <section className="space-y-2">
-      <h2 className="text-lg font-semibold">Delete account</h2>
+      <h2 className="text-lg font-semibold">{t.title}</h2>
       <div className="rounded-md border border-destructive/30 p-4">
         <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-sm font-medium">Delete your account</p>
+            <p className="text-sm font-medium">{t.heading}</p>
             <p className="text-sm text-muted-foreground">
-              Permanently deletes your account and the workspaces only you
-              are in. This can't be undone.
+              {t.summary}
             </p>
           </div>
           <Button
@@ -51,7 +52,7 @@ export function DeleteAccountSection() {
             className="shrink-0"
             onClick={() => setOpen(true)}
           >
-            Delete account
+            {t.title}
           </Button>
         </div>
       </div>
@@ -93,7 +94,7 @@ function DeleteAccountDialog({
       toast.error(
         userFacingError(
           err,
-          "Couldn't delete your account. Try again in a moment.",
+          settingsMessages().deleteAccount.failed,
         ),
       );
     },
@@ -111,33 +112,30 @@ function DeleteAccountDialog({
   const canDelete =
     ready && confirmationMatches(typed, email) && !mutation.isPending;
 
+  const s = settingsMessages();
+  const t = s.deleteAccount;
   return (
     <Dialog open={open} onOpenChange={close}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Delete account</DialogTitle>
+          <DialogTitle>{t.title}</DialogTitle>
           <DialogDescription>
-            This permanently deletes your account. It can't be undone.
+            {t.dialogDescription}
           </DialogDescription>
         </DialogHeader>
 
         {preview.isLoading || me.isLoading ? (
-          <div className="space-y-2" aria-label="Checking what this affects">
+          <div className="space-y-2" aria-label={t.checking}>
             <Skeleton className="h-4 w-3/4" />
             <Skeleton className="h-4 w-1/2" />
           </div>
         ) : preview.isError || me.isError || !plan ? (
           <p className="text-sm text-muted-foreground">
-            Couldn't check what deleting your account affects. Close this and
-            try again in a moment.
+            {t.checkFailed}
           </p>
         ) : blocked ? (
           <div className="space-y-2 text-sm">
-            <p>
-              You're the only owner of these workspaces, and other people are
-              in them. Invite another owner, or remove the other members,
-              before you delete your account:
-            </p>
+            <p>{t.blocked}</p>
             <WorkspaceList
               workspaces={plan.blockingWorkspaces}
               linkTo={(w) => `/w/${encodeURIComponent(w.slug)}/settings#members`}
@@ -147,19 +145,13 @@ function DeleteAccountDialog({
           <div className="space-y-3 text-sm">
             {plan.deleteWorkspaces.length > 0 && (
               <div className="space-y-1">
-                <p>
-                  Deleted with all their documents, because only you are in
-                  them:
-                </p>
+                <p>{t.deleted}</p>
                 <WorkspaceList workspaces={plan.deleteWorkspaces} />
               </div>
             )}
             {plan.leaveWorkspaces.length > 0 && (
               <div className="space-y-1">
-                <p>
-                  You'll leave these. What you created there stays with the
-                  workspace:
-                </p>
+                <p>{t.left}</p>
                 <WorkspaceList workspaces={plan.leaveWorkspaces} />
               </div>
             )}
@@ -178,7 +170,9 @@ function DeleteAccountDialog({
               htmlFor="delete-account-confirm"
               className="text-sm text-muted-foreground"
             >
-              Type <strong className="break-all">{email}</strong> to confirm:
+              {t.confirm.before}
+              <strong className="break-all">{email}</strong>
+              {t.confirm.after}
             </label>
             <Input
               id="delete-account-confirm"
@@ -196,7 +190,7 @@ function DeleteAccountDialog({
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => close(false)}>
-            {blocked ? "Close" : "Cancel"}
+            {blocked ? s.closeButton : s.cancel}
           </Button>
           {!blocked && (
             <Button
@@ -205,7 +199,7 @@ function DeleteAccountDialog({
               variant="destructive"
               disabled={!canDelete}
             >
-              {mutation.isPending ? "Deleting…" : "Delete account"}
+              {mutation.isPending ? t.deleting : t.title}
             </Button>
           )}
         </DialogFooter>

@@ -46,7 +46,8 @@ import {
   useZoomShortcuts,
   type ZoomController,
 } from "@/app/shared/zoom";
-import { DOCS_FIT_LABEL, isPhoneViewport, useDocsZoom } from "./docs-zoom";
+import { docsFitLabel, isPhoneViewport, useDocsZoom } from "./docs-zoom";
+import { docsMessages } from "./messages";
 
 export type { EditorAPI } from "@wafflebase/docs";
 
@@ -328,7 +329,7 @@ export function DocsView({
     return presences
       .filter((p) => p.presence.activeCursorPos)
       .map((p) => {
-        const username = p.presence.username || "Anonymous";
+        const username = p.presence.username || docsMessages().anonymous;
         const sel = p.presence.activeSelection;
         return {
           clientID: p.clientID,
@@ -581,7 +582,7 @@ export function DocsView({
     // was fixed to remove. The editor waits for a painted frame after this
     // returns, which is what lets the toast appear at all.
     editor.onLargePaste(() => {
-      const id = toast.loading("Pasting a large document…");
+      const id = toast.loading(docsMessages().pastingLarge);
       return () => toast.dismiss(id);
     });
 
@@ -800,7 +801,7 @@ export function DocsView({
       {zoom && (
         // `fixed`: this container is the scroller, and an absolute
         // readout would scroll away with the page.
-        <ZoomToast controller={zoom} fitLabel={DOCS_FIT_LABEL} className="fixed" />
+        <ZoomToast controller={zoom} fitLabel={docsFitLabel()} className="fixed" />
       )}
       <DocsShortcutsHelp
         open={shortcutsHelpOpen}
@@ -869,12 +870,12 @@ export function DocsView({
       {comments.composeOpen && !previewing && (
         <div
           role="dialog"
-          aria-label="Insert comment"
+          aria-label={docsMessages().insertComment}
           data-comments-overlay=""
           className="fixed left-1/2 top-1/3 z-50 w-80 -translate-x-1/2 rounded-md border bg-popover p-3 text-popover-foreground shadow-lg"
         >
           <CommentComposer
-            submitLabel="Comment"
+            submitLabel={docsMessages().commentSubmit}
             autoFocus
             members={mentionMembers}
             onSubmit={comments.submitNewComment}
@@ -917,7 +918,7 @@ export function DocsView({
                           void comments.toggleResolved(t);
                         }}
                       >
-                        {t.resolved ? "Reopen" : "Resolve"}
+                        {t.resolved ? docsMessages().reopen : docsMessages().resolve}
                       </Button>
                     </div>
                   ) : null

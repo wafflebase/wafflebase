@@ -1,0 +1,296 @@
+import { defineMessages } from "@wafflebase/core/i18n";
+import type { JumpHint } from "@/components/jump-hint";
+
+/** Picks the wording for each kind of jump target; a string is a cell. */
+function byHint<T>(
+  hint: JumpHint,
+  words: { view: T; cursor: T; cell: (ref: string) => T },
+): T {
+  return typeof hint === "string" ? words.cell(hint) : words[hint.kind];
+}
+
+/**
+ * The app shell around every page: sidebar, account menu, site header,
+ * presence, sign-in form, and the loading / offline / crash screens.
+ */
+export const shellMessages = defineMessages({
+  en: {
+    common: {
+      back: "Back",
+      forward: "Forward",
+      cancel: "Cancel",
+      create: "Create",
+      tryAgain: "Try again",
+      tryingAgain: "Trying again…",
+      loading: "Loading…",
+    },
+    sidebar: {
+      selectWorkspace: "Select workspace",
+      currentWorkspace: "Current workspace",
+      newWorkspace: "New workspace",
+      createWorkspace: "Create workspace",
+      workspaceName: "Workspace name",
+    },
+    account: {
+      settings: "Account settings",
+      documentation: "Documentation",
+      signOut: "Sign out",
+      changeServer: "Change server…",
+      recordViews: "Record my document views",
+      recordViewsHint:
+        "Adds your opens to workspace view counts. Your name is never shown.",
+      recordViewsFailed: "Couldn't change your setting.",
+    },
+    header: {
+      documentTitle: "Document title",
+      rename: (title: string) => `Rename "${title}"`,
+      renameFailed: (title: string) => `Couldn't rename to "${title}"`,
+      checkConnection: "Check your connection and try again.",
+      moreActions: "More document actions",
+      more: "More",
+      panels: {
+        comments: { menu: "Comments", show: "Show comments", hide: "Hide comments" },
+        history: {
+          menu: "Version history",
+          show: "Show version history",
+          hide: "Hide version history",
+        },
+        chat: { menu: "Chat", show: "Show chat", hide: "Hide chat" },
+      },
+      withUnread: (name: string, n: number) => `${name} (${n} unread)`,
+      unreadSuffix: (n: number) => `, ${n} unread`,
+    },
+    presence: {
+      collaborators: "Collaborators",
+      collaboratorsOnlyYou: "Collaborators: only you",
+      collaboratorsOne: (name: string) => `Collaborators: ${name}`,
+      collaboratorsMany: (lead: string, others: number) =>
+        `Collaborators: ${lead} and ${others === 1 ? "1 other" : `${others} others`}`,
+      you: (name: string) => `${name} (you)`,
+      jumpTo: (name: string, hint: JumpHint) =>
+        byHint(hint, {
+          view: `${name}, jump to their view`,
+          cursor: `${name}, jump to their cursor`,
+          cell: (ref) => `${name}, jump to ${ref}`,
+        }),
+      clickToJump: (hint: JumpHint) =>
+        byHint(hint, {
+          view: "Click to jump to their view",
+          cursor: "Click to jump to their cursor",
+          cell: (ref) => `Click to jump to ${ref}`,
+        }),
+      jump: (hint: JumpHint) =>
+        byHint(hint, {
+          view: "Jump to their view",
+          cursor: "Jump to their cursor",
+          cell: (ref) => `Jump to ${ref}`,
+        }),
+      hint: (hint: JumpHint) =>
+        byHint(hint, {
+          view: "Their view",
+          cursor: "Their cursor",
+          cell: (ref) => ref,
+        }),
+      showMore: (n: number) => `Show ${n} more users`,
+      moreUsers: "More users",
+    },
+    online: {
+      online: (n: number) => `Online · ${n}`,
+      offline: (n: number) => `Offline · ${n}`,
+      hint: "People with Wafflebase open",
+      onlyYou: "Only you so far",
+      invite: "Invite",
+      noOneElse: "No one else is online",
+      more: (n: number) => `+${n} more`,
+      states: { active: "active", away: "away", offline: "offline" },
+      rowLabel: (name: string, status: string) =>
+        `${name}, ${status.toLowerCase()}`,
+    },
+    chunk: {
+      partFailed: "Part of this page couldn't be loaded.",
+      namedFailed: (what: string) => `${what} couldn't be loaded.`,
+      reloadHint: "Reload the page to try again.",
+    },
+    shortcuts: {
+      title: "Keyboard shortcuts",
+    },
+    login: {
+      invited: "You've been invited",
+      title: "Sign in to Wafflebase",
+      invitedBody: (providers: string) =>
+        `Sign in with your ${providers} account to join the workspace.`,
+      body: (providers: string) =>
+        `Use your ${providers} account. Signing in for the first time creates your workspace.`,
+      providerList: (names: string[]) =>
+        names.length <= 1
+          ? names.join("")
+          : `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`,
+      continueWithGoogle: "Continue with Google",
+      continueWithApple: "Continue with Apple",
+      continueWithGitHub: "Continue with GitHub",
+      reviewToggle: "Sign in with a review account",
+      reviewHint: "For app-directory reviewers. Accounts expire automatically.",
+      reviewEmail: "Review account email",
+      password: "Password",
+      signIn: "Sign in",
+      errors: {
+        state:
+          "That sign-in link expired or was started in another tab. Sign in again.",
+        unverifiedEmail:
+          "That account has no verified email address. Verify your address with the provider, then sign in again.",
+        noEmail:
+          "That account did not share an email address, which Wafflebase signs you in by. Try the other provider.",
+        emailConflict:
+          "An account already exists for that email address under the other sign-in provider. Sign in with that provider once, and this one will work too.",
+        botAccount:
+          "That account belongs to a workspace bot, which cannot sign in. Sign in with your own account.",
+        desktopSession:
+          "The desktop app could not finish signing you in. Sign in again.",
+        oauthDenied: "Sign-in was cancelled. Sign in again when you are ready.",
+        appleFailed: "Apple could not confirm that sign-in. Sign in again.",
+        reviewLoginFailed:
+          "That review account email or password is incorrect.",
+        generic: "That sign-in could not be completed. Sign in again.",
+      },
+    },
+  },
+  ko: {
+    common: {
+      back: "뒤로",
+      forward: "앞으로",
+      cancel: "취소",
+      create: "만들기",
+      tryAgain: "다시 시도",
+      tryingAgain: "다시 시도하는 중…",
+      loading: "불러오는 중…",
+    },
+    sidebar: {
+      selectWorkspace: "워크스페이스 선택",
+      currentWorkspace: "현재 워크스페이스",
+      newWorkspace: "새 워크스페이스",
+      createWorkspace: "워크스페이스 만들기",
+      workspaceName: "워크스페이스 이름",
+    },
+    account: {
+      settings: "계정 설정",
+      documentation: "도움말",
+      signOut: "로그아웃",
+      changeServer: "서버 변경…",
+      recordViews: "내 문서 조회 기록",
+      recordViewsHint:
+        "내가 연 기록을 워크스페이스 조회수에 더합니다. 이름은 표시되지 않습니다.",
+      recordViewsFailed: "설정을 바꾸지 못했습니다.",
+    },
+    header: {
+      documentTitle: "문서 제목",
+      rename: (title: string) => `‘${title}’ 이름 바꾸기`,
+      renameFailed: (title: string) => `‘${title}’(으)로 이름을 바꾸지 못했습니다`,
+      checkConnection: "연결 상태를 확인하고 다시 시도하세요.",
+      moreActions: "문서 작업 더보기",
+      more: "더보기",
+      panels: {
+        comments: { menu: "댓글", show: "댓글 표시", hide: "댓글 숨기기" },
+        history: {
+          menu: "버전 기록",
+          show: "버전 기록 표시",
+          hide: "버전 기록 숨기기",
+        },
+        chat: { menu: "채팅", show: "채팅 표시", hide: "채팅 숨기기" },
+      },
+      withUnread: (name: string, n: number) => `${name} (읽지 않음 ${n}개)`,
+      unreadSuffix: (n: number) => `, 읽지 않음 ${n}개`,
+    },
+    presence: {
+      collaborators: "공동 작업자",
+      collaboratorsOnlyYou: "공동 작업자: 나만 있음",
+      collaboratorsOne: (name: string) => `공동 작업자: ${name}`,
+      collaboratorsMany: (lead: string, others: number) =>
+        `공동 작업자: ${lead} 외 ${others}명`,
+      you: (name: string) => `${name} (나)`,
+      jumpTo: (name: string, hint: JumpHint) =>
+        byHint(hint, {
+          view: `${name} 님의 화면으로 이동`,
+          cursor: `${name} 님의 커서로 이동`,
+          cell: (ref) => `${name} 님이 있는 ${ref} 셀로 이동`,
+        }),
+      clickToJump: (hint: JumpHint) =>
+        byHint(hint, {
+          view: "클릭하여 이 사용자의 화면으로 이동",
+          cursor: "클릭하여 이 사용자의 커서로 이동",
+          cell: (ref) => `클릭하여 ${ref} 셀로 이동`,
+        }),
+      jump: (hint: JumpHint) =>
+        byHint(hint, {
+          view: "화면으로 이동",
+          cursor: "커서로 이동",
+          cell: (ref) => `${ref} 셀로 이동`,
+        }),
+      hint: (hint: JumpHint) =>
+        byHint(hint, {
+          view: "상대의 화면",
+          cursor: "상대의 커서",
+          cell: (ref) => `${ref} 셀`,
+        }),
+      showMore: (n: number) => `사용자 ${n}명 더 보기`,
+      moreUsers: "다른 사용자",
+    },
+    online: {
+      online: (n: number) => `온라인 · ${n}`,
+      offline: (n: number) => `오프라인 · ${n}`,
+      hint: "Wafflebase를 열어 둔 사람",
+      onlyYou: "아직 나만 있습니다",
+      invite: "초대",
+      noOneElse: "온라인인 사람이 없습니다",
+      more: (n: number) => `+${n}명 더 보기`,
+      states: { active: "활동 중", away: "자리 비움", offline: "오프라인" },
+      rowLabel: (name: string, status: string) => `${name}, ${status}`,
+    },
+    chunk: {
+      partFailed: "이 페이지의 일부를 불러오지 못했습니다.",
+      namedFailed: (what: string) => `${what}을(를) 불러오지 못했습니다.`,
+      reloadHint: "페이지를 새로고침하고 다시 시도하세요.",
+    },
+    shortcuts: {
+      title: "단축키",
+    },
+    login: {
+      invited: "초대를 받았습니다",
+      title: "Wafflebase에 로그인",
+      invitedBody: (providers: string) =>
+        `${providers} 계정으로 로그인하여 워크스페이스에 참여하세요.`,
+      body: (providers: string) =>
+        `${providers} 계정을 사용하세요. 처음 로그인하면 워크스페이스가 만들어집니다.`,
+      providerList: (names: string[]) =>
+        names.length <= 1
+          ? names.join("")
+          : `${names.slice(0, -1).join(", ")} 또는 ${names[names.length - 1]}`,
+      continueWithGoogle: "Google로 계속하기",
+      continueWithApple: "Apple로 계속하기",
+      continueWithGitHub: "GitHub로 계속하기",
+      reviewToggle: "검토용 계정으로 로그인",
+      reviewHint: "앱 디렉터리 검토자용입니다. 계정은 자동으로 만료됩니다.",
+      reviewEmail: "검토용 계정 이메일",
+      password: "비밀번호",
+      signIn: "로그인",
+      errors: {
+        state:
+          "로그인 링크가 만료되었거나 다른 탭에서 시작되었습니다. 다시 로그인하세요.",
+        unverifiedEmail:
+          "이 계정에는 인증된 이메일 주소가 없습니다. 제공업체에서 주소를 인증한 후 다시 로그인하세요.",
+        noEmail:
+          "이 계정이 이메일 주소를 공유하지 않았습니다. Wafflebase는 이메일 주소로 로그인합니다. 다른 제공업체를 사용해 보세요.",
+        emailConflict:
+          "이 이메일 주소로 다른 로그인 제공업체에 가입된 계정이 이미 있습니다. 해당 제공업체로 한 번 로그인하면 이 제공업체도 사용할 수 있습니다.",
+        botAccount:
+          "이 계정은 워크스페이스 봇 계정이라 로그인할 수 없습니다. 본인 계정으로 로그인하세요.",
+        desktopSession:
+          "데스크톱 앱에서 로그인을 완료하지 못했습니다. 다시 로그인하세요.",
+        oauthDenied: "로그인이 취소되었습니다. 준비되면 다시 로그인하세요.",
+        appleFailed: "Apple에서 로그인을 확인하지 못했습니다. 다시 로그인하세요.",
+        reviewLoginFailed:
+          "검토용 계정 이메일 또는 비밀번호가 올바르지 않습니다.",
+        generic: "로그인을 완료하지 못했습니다. 다시 로그인하세요.",
+      },
+    },
+  },
+});

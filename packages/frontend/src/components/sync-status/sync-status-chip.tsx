@@ -11,6 +11,8 @@ import { useNavigationGuard } from '@/components/navigation-guard/use-navigation
 import { useUnsavedWorkProbe } from './use-unsaved-work-probe';
 import { cn } from '@/lib/utils';
 import { useSyncStatus } from './use-sync-status';
+import { intlLocale } from '@/lib/i18n/format';
+import { syncStatusMessages } from './messages';
 import type { SyncState } from './sync-state';
 
 /**
@@ -30,12 +32,6 @@ const TOAST_ID = 'wafflebase-sync-status';
  *  than stacking a new one on every recovery. */
 const RECOVERY_TOAST_ID = 'wafflebase-sync-status-recovered';
 
-const LABELS: Record<SyncState, string> = {
-  saved: 'Saved',
-  saving: 'Saving…',
-  reconnecting: 'Reconnecting…',
-  'not-saved': 'Not saved',
-};
 
 const ICONS: Record<SyncState, typeof IconCheck> = {
   saved: IconCheck,
@@ -48,12 +44,9 @@ const ICONS: Record<SyncState, typeof IconCheck> = {
  * Spoken rather than shown, so each says what the one-word chip leaves to its
  * colour and tooltip. `saving` is never announced.
  */
-const ANNOUNCEMENTS: Record<SyncState, string | null> = {
-  saved: 'Saved. Your changes reached the server.',
-  saving: null,
-  reconnecting: 'Connection lost. Reconnecting…',
-  'not-saved': "Not saved. Your recent changes haven't reached the server.",
-};
+function announcementText(state: Exclude<SyncState, 'saving'>): string {
+  return syncStatusMessages().announcements[state];
+}
 
 /** The two states worth interrupting a screen-reader user for. */
 const ALARMS: ReadonlySet<SyncState> = new Set(['reconnecting', 'not-saved']);
@@ -70,28 +63,29 @@ const ALARMS: ReadonlySet<SyncState> = new Set(['reconnecting', 'not-saved']);
  * the way back usually passes through `Saving…` first.
  */
 function announcementFor(next: SyncState, alarmed: boolean): string | null {
-  if (ALARMS.has(next)) return ANNOUNCEMENTS[next];
-  if (next === 'saved' && alarmed) return ANNOUNCEMENTS.saved;
+  if (next === 'reconnecting' || next === 'not-saved') {
+    return announcementText(next);
+  }
+  if (next === 'saved' && alarmed) return announcementText('saved');
   return null;
 }
 
 function tooltipFor(state: SyncState, pendingSince: Date | null): string {
+  const t = syncStatusMessages().tooltip;
   switch (state) {
     case 'saved':
-      return 'All changes are on the server.';
+      return t.saved;
     case 'saving':
-      return 'Sending your recent changes to the server.';
+      return t.saving;
     case 'reconnecting':
-      return 'The connection dropped. Nothing of yours is waiting to be sent.';
-    case 'not-saved': {
-      const since = pendingSince
-        ? `Changes since ${pendingSince.toLocaleTimeString()}`
-        : 'Recent changes';
+      return t.reconnecting;
+    case 'not-saved':
       // Deliberately names the tab as the only copy. Yorkie keeps the change
       // queue in memory, so anything that ends this tab ends these edits —
       // wording that implied local storage would be a false promise.
-      return `${since} haven't reached the server. They exist only in this tab, so closing or reloading it will lose them.`;
-    }
+      return pendingSince
+        ? t.notSavedSince(pendingSince.toLocaleTimeString(intlLocale()))
+        : t.notSaved;
   }
 }
 
@@ -158,12 +152,11 @@ export function SyncStatusChip({ className }: { className?: string }) {
       () =>
         hasUnsentEdits()
           ? {
-              title: 'Leave without saving?',
+              title: syncStatusMessages().guard.title,
               // The same claim the tooltip makes, in the one place where acting
               // on it is about to cost the work.
-              description:
-                "Your recent changes haven't reached the server. They exist only in this tab, so leaving this document will lose them.",
-              confirmLabel: 'Leave',
+              description: syncStatusMessages().guard.description,
+              confirmLabel: syncStatusMessages().guard.confirm,
             }
           : null,
       [hasUnsentEdits],
@@ -178,15 +171,14 @@ export function SyncStatusChip({ className }: { className?: string }) {
     if (stranded) {
       const timer = setTimeout(() => {
         warned.current = true;
-        toast.warning('Not saved', {
+        const t = syncStatusMessages().toast;
+        toast.warning(t.notSaved, {
           id: TOAST_ID,
           duration: Infinity,
           // `Not saved` is reached two ways, and they call for different
           // advice. Telling someone whose connection is fine that it dropped
           // sends them to debug the wrong thing.
-          description: connected
-            ? "The server rejected your recent changes, so they haven't been saved. Keep this tab open. Closing it will lose them."
-            : "Your connection dropped and recent changes haven't reached the server. Keep this tab open; they'll sync when the connection returns.",
+          description: connected ? t.rejected : t.disconnected,
         });
       }, TOAST_DELAY_MS);
       return () => clearTimeout(timer);
@@ -204,9 +196,10 @@ export function SyncStatusChip({ className }: { className?: string }) {
     // the precise failure this feature exists to prevent.
     if (state !== 'saved') return;
     warned.current = false;
-    toast.success('Saved', {
+    const t = syncStatusMessages().toast;
+    toast.success(t.saved, {
       id: RECOVERY_TOAST_ID,
-      description: 'Your changes reached the server.',
+      description: t.savedDescription,
     });
   }, [stranded, state, connected]);
 
@@ -283,7 +276,7 @@ export function SyncStatusChip({ className }: { className?: string }) {
             <Icon size={14} aria-hidden />
             {/* Icon-only on a phone, where the header has no room for a word;
                 the tooltip and the screen-reader text still carry it. */}
-            <span className="max-sm:sr-only">{LABELS[state]}</span>
+            <span className="max-sm:sr-only">{syncStatusMessages().labels[state]}</span>
           </span>
         </TooltipTrigger>
         <TooltipContent>{tooltipFor(state, pendingSince)}</TooltipContent>

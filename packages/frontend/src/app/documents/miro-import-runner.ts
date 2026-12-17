@@ -20,6 +20,7 @@ import {
   removeItem,
   settleExternal,
 } from "./upload-queue";
+import { miroMessages } from "./miro.messages";
 
 /**
  * Run a Miro import in the background, reporting into the upload panel.
@@ -46,12 +47,10 @@ import {
  * cannot start a second request with it.
  */
 
-/** Panel label for the row. Also the title of the document it creates. */
-export const MIRO_ITEM_LABEL = "Miro board";
-const MIRO_DOCUMENT_TITLE = "Imported Miro board";
-
-// No trailing period: the panel appends "Start the import again to retry."
-const FALLBACK_ERROR = "Couldn't import the Miro board";
+/** Panel label for the row. */
+export function miroItemLabel(): string {
+  return miroMessages().itemLabel;
+}
 
 /**
  * The row's reason. An in-band stream error carries the server's own sentence
@@ -61,7 +60,8 @@ const FALLBACK_ERROR = "Couldn't import the Miro board";
  */
 function importFailureReason(err: unknown): string {
   if (err instanceof MiroImportStreamError && err.message) return err.message;
-  return userFacingError(err, FALLBACK_ERROR);
+  // No trailing period: the panel appends "Start the import again to retry."
+  return userFacingError(err, miroMessages().importFailed);
 }
 
 export interface MiroImportRunnerDeps {
@@ -143,7 +143,7 @@ export async function startMiroImport(
 
   // --- committed: the token has been sent and is not referenced again below
   const itemId = deps.enqueue({
-    fileName: MIRO_ITEM_LABEL,
+    fileName: miroItemLabel(),
     kind: "board",
     workspaceId: input.workspaceId,
     folderId: input.folderId,
@@ -180,12 +180,13 @@ async function drive(
 
     deps.patch(itemId, {
       status: "uploading",
-      detail: "Creating…",
+      detail: miroMessages().creating,
       done: 0,
       total: 0,
     });
     const doc = await deps.createDoc(ctx.workspaceId, {
-      title: MIRO_DOCUMENT_TITLE,
+      // The creator's language, persisted as the board's title.
+      title: miroMessages().documentTitle,
       type: "board",
       folderId: ctx.folderId ?? undefined,
     });

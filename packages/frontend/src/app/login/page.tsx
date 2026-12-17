@@ -10,6 +10,7 @@ import { useBrandFonts } from "@/lib/brand-fonts";
 import { useBrandGround } from "@/app/home/brand-ground";
 import { SITE_PAGES } from "@/app/home/site-pages";
 import { setPageTitle } from "@/lib/page-title";
+import { loginPageMessages } from "./messages";
 
 const GITHUB_URL = "https://github.com/wafflebase/wafflebase";
 
@@ -31,7 +32,7 @@ export default function LoginPage() {
   const [reviewEnabled, setReviewEnabled] = useState(false);
 
   useEffect(() => {
-    setPageTitle("Sign in — Wafflebase");
+    setPageTitle(loginPageMessages().pageTitle);
   }, []);
 
   useEffect(() => {
@@ -105,7 +106,7 @@ export default function LoginPage() {
               href="/docs/"
               className="no-underline hover:text-[color:var(--wb-ink)] transition-colors"
             >
-              Docs
+              {loginPageMessages().docs}
             </a>
             {/* Static pages, not routes — see `SITE_PAGES`. */}
             {SITE_PAGES.map((page) => (

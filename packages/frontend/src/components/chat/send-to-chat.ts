@@ -3,6 +3,7 @@ import {
   MAX_ANCHOR_LABEL,
 } from "@wafflebase/core/document-link";
 import type { DocAnchor, SlidesAnchor } from "./document-link";
+import { chatMessages } from "./messages";
 
 /*
  * Anchors for "Send to chat", built from an editor's live selection
@@ -33,5 +34,5 @@ export function docChatAnchor(blockId: string, text: string): DocAnchor {
 
 /** A slides anchor, labelled by the slide's 0-based `index` in the deck. */
 export function slidesChatAnchor(slideId: string, index: number): SlidesAnchor {
-  return { slideId, label: `Slide ${index + 1}` };
+  return { slideId, label: chatMessages().share.slide(index + 1) };
 }

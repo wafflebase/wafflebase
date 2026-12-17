@@ -27,6 +27,7 @@ import { SizePositionSection } from './size-position-section';
 import { DropShadowSection } from './drop-shadow-section';
 import { ReflectionSection } from './reflection-section';
 import type { DisplayUnit } from './units';
+import { formatPanelMessages } from './messages';
 
 export interface FormatPanelProps {
   store: SlidesStore;
@@ -84,6 +85,7 @@ export function FormatPanel({
   onClose,
   variant = 'drawer',
 }: FormatPanelProps) {
+  const msg = formatPanelMessages();
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const u1 = store.onChange?.(() => setTick((t) => t + 1));
@@ -360,7 +362,7 @@ export function FormatPanel({
             />
           </div>
           <p className="px-3 py-4 text-xs text-muted-foreground">
-            Select an object to edit its format.
+            {msg.idleHint}
           </p>
         </>
       )}
@@ -379,14 +381,14 @@ export function FormatPanel({
 
   return (
     <aside
-      aria-label="Format options"
+      aria-label={msg.title}
       className="flex w-72 shrink-0 flex-col border-l bg-background"
     >
       <header className="flex items-center justify-between border-b p-2">
-        <h2 className="text-sm font-semibold">Format options</h2>
+        <h2 className="text-sm font-semibold">{msg.title}</h2>
         <button
           type="button"
-          aria-label="Close format options"
+          aria-label={msg.close}
           onClick={onClose}
           className="focus-ring rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
         >

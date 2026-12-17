@@ -33,6 +33,12 @@
       "require": "./dist/cjs/geometry/index.js",
       "default": "./dist/geometry/index.js"
     },
+    "./i18n": {
+      "types": "./dist/i18n/index.d.ts",
+      "import": "./dist/i18n/index.js",
+      "require": "./dist/cjs/i18n/index.js",
+      "default": "./dist/i18n/index.js"
+    },
     "./image": {
       "types": "./dist/image/index.d.ts",
       "import": "./dist/image/index.js",

@@ -37,6 +37,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { cn } from "@/lib/utils";
 import { SHEET_TAB_PANEL_ID, sheetTabElementId } from "./tab-bar-ids";
 import type { TabMeta, TabType } from "@/types/worksheet";
+import { toolbarMessages } from "@/components/toolbar.messages";
 
 type TabBarProps = {
   tabs: TabMeta[];
@@ -135,7 +136,7 @@ function SortableTab({
       {isEditing ? (
         <input
           ref={inputRef}
-          aria-label="Rename tab"
+          aria-label={toolbarMessages().tabs.renameTab}
           className="w-20 bg-transparent border-b border-primary text-base md:pointer-fine:text-sm outline-none"
           value={editValue}
           onChange={(e) => onEditValueChange(e.target.value)}
@@ -173,6 +174,7 @@ export function TabBar({
   const [editValue, setEditValue] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
+  const t = toolbarMessages().tabs;
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -272,7 +274,7 @@ export function TabBar({
       <div className="flex h-full items-center w-max">
         <div
           role="tablist"
-          aria-label="Sheets"
+          aria-label={t.sheets}
           className="flex h-full items-center"
         >
           <DndContext
@@ -314,12 +316,12 @@ export function TabBar({
                         setTimeout(() => startRename(tab), 0);
                       }}
                     >
-                      Rename
+                      {t.rename}
                     </ContextMenuItem>
                     {/* A data source / lakehouse tab has no worksheet to copy. */}
                     {onDuplicateTab && tab.type === "sheet" && (
                       <ContextMenuItem onSelect={() => onDuplicateTab(tab.id)}>
-                        Duplicate
+                        {t.duplicate}
                       </ContextMenuItem>
                     )}
                     {onMoveTab && tabs.length > 1 && (
@@ -329,13 +331,13 @@ export function TabBar({
                           disabled={index === 0}
                           onSelect={() => onMoveTab(index, index - 1)}
                         >
-                          Move left
+                          {t.moveLeft}
                         </ContextMenuItem>
                         <ContextMenuItem
                           disabled={index === tabs.length - 1}
                           onSelect={() => onMoveTab(index, index + 1)}
                         >
-                          Move right
+                          {t.moveRight}
                         </ContextMenuItem>
                       </>
                     )}
@@ -346,7 +348,7 @@ export function TabBar({
                           variant="destructive"
                           onSelect={() => onDeleteTab(tab.id)}
                         >
-                          Delete
+                          {t.delete}
                         </ContextMenuItem>
                       </>
                     )}
@@ -362,8 +364,8 @@ export function TabBar({
             further, named for what they do rather than for their engine. */}
         <button
           type="button"
-          aria-label="Add sheet"
-          title="Add sheet"
+          aria-label={t.addSheet}
+          title={t.addSheet}
           className="shrink-0 flex items-center justify-center size-7 pointer-coarse:size-11 ml-1 rounded hover:bg-muted/50 text-muted-foreground cursor-pointer"
           onClick={() => onAddTab("sheet")}
         >
@@ -373,8 +375,8 @@ export function TabBar({
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              aria-label="More tab types"
-              title="More tab types"
+              aria-label={t.moreTabTypes}
+              title={t.moreTabTypes}
               className="shrink-0 flex items-center justify-center w-5 h-7 pointer-coarse:size-11 rounded hover:bg-muted/50 text-muted-foreground cursor-pointer"
             >
               <IconChevronDown className="size-3.5" />
@@ -383,11 +385,11 @@ export function TabBar({
           <DropdownMenuContent align="start">
             <DropdownMenuItem onClick={() => onAddTab("datasource")}>
               <IconDatabase className="size-4" />
-              Connect data source (SQL)…
+              {t.connectDatasource}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => onAddTab("lakehouse")}>
               <IconBuildingWarehouse className="size-4" />
-              Connect lakehouse table…
+              {t.connectLakehouse}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

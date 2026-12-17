@@ -13,6 +13,7 @@ import {
   IconArrowBackUp,
 } from '@tabler/icons-react';
 import { replaceImageOnSlide } from '../replace-image';
+import { toolbarMessages } from './messages';
 
 export interface ImageControlsProps {
   editor: SlidesEditor | null;
@@ -42,6 +43,7 @@ export function ImageControls({
 }: ImageControlsProps) {
   // Track the editor's crop-session state so the Crop button can show a
   // pressed/active affordance while cropping.
+  const t = toolbarMessages().image;
   const [cropping, setCropping] = useState(false);
   useEffect(() => {
     if (!editor) {
@@ -81,11 +83,11 @@ export function ImageControls({
         });
       } catch (err) {
         console.error('Failed to replace image', err);
-        toast.error("Couldn't replace the image. Try again.");
+        toast.error(t.replaceFailed);
       }
     };
     input.click();
-  }, [store, slideId, firstId, upload]);
+  }, [store, slideId, firstId, upload, t]);
 
   const onCrop = useCallback(() => {
     if (!editor || !firstId) return;
@@ -112,13 +114,13 @@ export function ImageControls({
         <TooltipTrigger asChild>
           <ToolbarButton
             onClick={onReplace}
-            aria-label="Replace image"
+            aria-label={t.replace}
             disabled={!store || !slideId || !upload}
           >
             <IconReplace size={16} />
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>Replace image</TooltipContent>
+        <TooltipContent>{t.replace}</TooltipContent>
       </Tooltip>
 
       {/* Crop — enter / exit the interactive crop session */}
@@ -126,7 +128,7 @@ export function ImageControls({
         <TooltipTrigger asChild>
           <ToolbarButton
             onClick={onCrop}
-            aria-label="Crop image"
+            aria-label={t.cropImage}
             aria-pressed={cropping}
             disabled={!editor || !firstId || !image}
             className={cropping ? 'bg-muted text-foreground' : ''}
@@ -134,7 +136,7 @@ export function ImageControls({
             <IconCrop size={16} />
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>{cropping ? 'Done cropping' : 'Crop'}</TooltipContent>
+        <TooltipContent>{cropping ? t.doneCropping : t.crop}</TooltipContent>
       </Tooltip>
 
       {/* Reset crop */}
@@ -142,13 +144,13 @@ export function ImageControls({
         <TooltipTrigger asChild>
           <ToolbarButton
             onClick={onResetCrop}
-            aria-label="Reset crop"
+            aria-label={t.resetCrop}
             disabled={!hasCrop}
           >
             <IconArrowBackUp size={16} />
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>Reset crop</TooltipContent>
+        <TooltipContent>{t.resetCrop}</TooltipContent>
       </Tooltip>
     </>
   );

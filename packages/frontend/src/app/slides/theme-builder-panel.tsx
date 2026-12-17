@@ -25,7 +25,13 @@ import {
 } from "@wafflebase/slides";
 import { FontFamilyPicker } from "@/components/text-formatting/font-family-picker";
 import { ensureFontLink } from "@/components/text-formatting/font-catalog";
-import { applyBuiltInTheme, isThemeModified } from "./theme-panel-helpers";
+import {
+  applyBuiltInTheme,
+  isThemeModified,
+  themeDisplayName,
+} from "./theme-panel-helpers";
+import { pickersMessages } from "./pickers.messages";
+import { slidesMessages } from "./slides.messages";
 
 interface ThemeBuilderPanelProps {
   store: SlidesStore;
@@ -40,19 +46,19 @@ interface ThemeBuilderPanelProps {
 }
 
 /** The 12 theme color roles, in editing order, with human labels. */
-const COLOR_ROLES: ReadonlyArray<{ role: ColorRole; label: string }> = [
-  { role: "text", label: "Text" },
-  { role: "background", label: "Background" },
-  { role: "textSecondary", label: "Text 2" },
-  { role: "backgroundAlt", label: "Background 2" },
-  { role: "accent1", label: "Accent 1" },
-  { role: "accent2", label: "Accent 2" },
-  { role: "accent3", label: "Accent 3" },
-  { role: "accent4", label: "Accent 4" },
-  { role: "accent5", label: "Accent 5" },
-  { role: "accent6", label: "Accent 6" },
-  { role: "hyperlink", label: "Link" },
-  { role: "visitedHyperlink", label: "Visited link" },
+const COLOR_ROLES: ReadonlyArray<ColorRole> = [
+  "text",
+  "background",
+  "textSecondary",
+  "backgroundAlt",
+  "accent1",
+  "accent2",
+  "accent3",
+  "accent4",
+  "accent5",
+  "accent6",
+  "hyperlink",
+  "visitedHyperlink",
 ];
 
 function activeMaster(store: SlidesStore): Master | undefined {
@@ -83,6 +89,8 @@ export function ThemeBuilderPanel({
   useEffect(() => store.onChange?.(() => setTick((t) => t + 1)), [store]);
   void tick;
 
+  const msg = slidesMessages().theme;
+  const roleLabels = pickersMessages().colorRoles;
   const doc = store.read();
   const theme: Theme | undefined =
     doc.themes.find((t) => t.id === currentThemeId) ?? doc.themes[0];
@@ -130,7 +138,10 @@ export function ThemeBuilderPanel({
     <div className="flex flex-col gap-5 p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="truncate text-xs text-muted-foreground">
-          Editing <span className="font-medium text-foreground">{theme.name}</span>
+          {msg.editing}{" "}
+          <span className="font-medium text-foreground">
+            {themeDisplayName(theme)}
+          </span>
         </span>
         {modified && (
           <button
@@ -138,44 +149,47 @@ export function ThemeBuilderPanel({
             onClick={() => applyBuiltInTheme(store, theme.id)}
             className="focus-ring shrink-0 rounded px-1.5 py-0.5 text-xs hover:bg-muted"
           >
-            Reset to original
+            {msg.reset}
           </button>
         )}
       </div>
 
       <section className="flex flex-col gap-2">
-        <h3 className="text-xs font-semibold text-muted-foreground">Colors</h3>
+        <h3 className="text-xs font-semibold text-muted-foreground">{msg.colors}</h3>
         <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
-          {COLOR_ROLES.map(({ role, label }) => (
-            <label
-              key={role}
-              className="flex items-center gap-2 text-xs"
-              title={`${label} (${role})`}
-            >
-              <input
-                type="color"
-                aria-label={label}
-                value={toColorInputValue(theme.colors[role])}
-                onChange={(e) => setColor(role, e.target.value)}
-                className="h-6 w-6 shrink-0 cursor-pointer rounded border bg-transparent p-0"
-              />
-              <span className="truncate">{label}</span>
-            </label>
-          ))}
+          {COLOR_ROLES.map((role) => {
+            const label = roleLabels[role];
+            return (
+              <label
+                key={role}
+                className="flex items-center gap-2 text-xs"
+                title={`${label} (${role})`}
+              >
+                <input
+                  type="color"
+                  aria-label={label}
+                  value={toColorInputValue(theme.colors[role])}
+                  onChange={(e) => setColor(role, e.target.value)}
+                  className="h-6 w-6 shrink-0 cursor-pointer rounded border bg-transparent p-0"
+                />
+                <span className="truncate">{label}</span>
+              </label>
+            );
+          })}
         </div>
       </section>
 
       <section className="flex flex-col gap-2">
-        <h3 className="text-xs font-semibold text-muted-foreground">Fonts</h3>
+        <h3 className="text-xs font-semibold text-muted-foreground">{msg.fonts}</h3>
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="shrink-0">Headings</span>
+          <span className="shrink-0">{msg.headings}</span>
           <FontFamilyPicker
             value={theme.fonts.heading}
             onChange={(f) => setFont("heading", f)}
           />
         </div>
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="shrink-0">Body</span>
+          <span className="shrink-0">{msg.body}</span>
           <FontFamilyPicker
             value={theme.fonts.body}
             onChange={(f) => setFont("body", f)}
@@ -185,18 +199,18 @@ export function ThemeBuilderPanel({
 
       <section className="flex flex-col gap-2">
         <h3 className="text-xs font-semibold text-muted-foreground">
-          Background
+          {msg.background}
         </h3>
         <div className="flex items-center gap-2 text-xs">
           <input
             type="color"
-            aria-label="Master background fill"
+            aria-label={msg.masterFill}
             value={toColorInputValue(masterFillHex)}
             onChange={(e) => setMasterFill(e.target.value)}
             className="h-6 w-6 shrink-0 cursor-pointer rounded border bg-transparent p-0"
           />
           <span className="truncate">
-            {masterFillIsRole ? "Theme background" : masterFillHex}
+            {masterFillIsRole ? msg.themeBackground : masterFillHex}
           </span>
           {!masterFillIsRole && (
             <button
@@ -204,30 +218,29 @@ export function ThemeBuilderPanel({
               onClick={resetMasterFill}
               className="focus-ring ml-auto rounded px-1.5 py-0.5 text-xs hover:bg-muted"
             >
-              Match theme
+              {msg.matchTheme}
             </button>
           )}
         </div>
         <p className="text-xs text-muted-foreground">
-          Applies to slides that haven&apos;t set their own background.
+          {msg.backgroundHint}
         </p>
       </section>
 
       {onEditLayouts && (
         <section className="flex flex-col gap-2">
           <h3 className="text-xs font-semibold text-muted-foreground">
-            Layouts
+            {msg.layouts}
           </h3>
           <button
             type="button"
             onClick={onEditLayouts}
             className="focus-ring rounded border px-2 py-1.5 text-xs font-medium hover:bg-muted"
           >
-            Edit layout positions
+            {msg.editLayouts}
           </button>
           <p className="text-xs text-muted-foreground">
-            Drag a layout&apos;s placeholders on the canvas. Changes flow to
-            slides using that layout.
+            {msg.layoutsHint}
           </p>
         </section>
       )}

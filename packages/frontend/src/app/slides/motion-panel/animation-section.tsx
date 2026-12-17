@@ -26,6 +26,7 @@ import {
   IconPlayerPlay,
   IconX,
 } from '@tabler/icons-react';
+import { motionPanelMessages } from './messages';
 
 const EFFECTS_BY_CATEGORY: Record<AnimCategory, AnimEffect[]> = {
   entrance: ['appear', 'fadeIn', 'flyIn', 'zoomIn', 'spin'],
@@ -41,79 +42,32 @@ const DEFAULT_EFFECT_BY_CATEGORY: Record<AnimCategory, AnimEffect> = {
 
 const STARTS: AnimStart[] = ['onClick', 'withPrev', 'afterPrev'];
 
-const EFFECT_LABELS: Record<AnimEffect, string> = {
-  appear: 'Appear',
-  fadeIn: 'Fade In',
-  flyIn: 'Fly In',
-  zoomIn: 'Zoom In',
-  spin: 'Spin',
-  disappear: 'Disappear',
-  fadeOut: 'Fade Out',
-  flyOut: 'Fly Out',
-  zoomOut: 'Zoom Out',
-  pulse: 'Pulse',
-  grow: 'Grow',
-};
-
-const CATEGORY_LABELS: Record<AnimCategory, string> = {
-  entrance: 'Entrance',
-  exit: 'Exit',
-  emphasis: 'Emphasis',
-};
-
-const START_LABELS: Record<AnimStart, string> = {
-  onClick: 'On Click',
-  withPrev: 'With Previous',
-  afterPrev: 'After Previous',
-};
-
-const DIRECTION_LABELS: Record<AnimDirection, string> = {
-  up: 'From Top',
-  down: 'From Bottom',
-  left: 'From Left',
-  right: 'From Right',
-};
-
-const EASING_LABELS: Record<AnimEasing, string> = {
-  linear: 'Linear',
-  easeIn: 'Ease In',
-  easeOut: 'Ease Out',
-  easeInOut: 'Ease In Out',
-};
-
 const CATEGORIES: AnimCategory[] = ['entrance', 'exit', 'emphasis'];
 const DIRECTIONS: AnimDirection[] = ['up', 'down', 'left', 'right'];
 const EASINGS: AnimEasing[] = ['linear', 'easeIn', 'easeOut', 'easeInOut'];
 
 // Static option lists are hoisted so they aren't rebuilt per render/animation.
 // (Effect options stay inline since they depend on the row's category.)
-const CATEGORY_OPTIONS = CATEGORIES.map((value) => ({
-  value,
-  label: CATEGORY_LABELS[value],
-}));
-const START_OPTIONS = STARTS.map((value) => ({
-  value,
-  label: START_LABELS[value],
-}));
-const EASING_OPTIONS = EASINGS.map((value) => ({
-  value,
-  label: EASING_LABELS[value],
-}));
-const DIRECTION_OPTIONS = DIRECTIONS.map((value) => ({
-  value,
-  label: DIRECTION_LABELS[value],
-}));
+/** Select options for `values`, labelled from `labels` at render time. */
+function options<T extends string>(
+  values: readonly T[],
+  labels: Record<T, string>,
+): { value: T; label: string }[] {
+  return values.map((value) => ({ value, label: labels[value] }));
+}
 
 const FLY_EFFECTS: AnimEffect[] = ['flyIn', 'flyOut'];
 
 /** Compact labelled Select row used for each animation field. */
 function MotionSelect<T extends string>({
   label,
+  ariaLabel,
   value,
   options,
   onChange,
 }: {
   label: string;
+  ariaLabel: string;
   value: T;
   options: { value: T; label: string }[];
   onChange: (value: T) => void;
@@ -124,7 +78,7 @@ function MotionSelect<T extends string>({
       <Select value={value} onValueChange={(v) => onChange(v as T)}>
         <SelectTrigger
           size="sm"
-          aria-label={`Animation ${label.toLowerCase()}`}
+          aria-label={ariaLabel}
           className="h-7 flex-1 px-2 text-xs"
         >
           <SelectValue />
@@ -147,6 +101,12 @@ export function AnimationSection(props: {
   selectedElementIds: string[];
   editor: SlidesEditor;
 }) {
+  const t = motionPanelMessages().animation;
+  const effectLabels: Record<AnimEffect, string> = t.effects;
+  const categoryOptions = options<AnimCategory>(CATEGORIES, t.categories);
+  const startOptions = options<AnimStart>(STARTS, t.starts);
+  const easingOptions = options<AnimEasing>(EASINGS, t.easings);
+  const directionOptions = options<AnimDirection>(DIRECTIONS, t.directions);
   const slide = props.store.read().slides.find((s) => s.id === props.slideId);
   const list: SlideAnimation[] = slide?.animations ?? [];
   const target = props.selectedElementIds[0];
@@ -175,7 +135,7 @@ export function AnimationSection(props: {
   return (
     <section aria-labelledby="motion-animation-label" className="p-3">
       <h3 id="motion-animation-label" className="mb-3 text-xs font-semibold">
-        Animation
+        {t.title}
       </h3>
       <div className="space-y-2">
         <div className="flex gap-2">
@@ -187,13 +147,13 @@ export function AnimationSection(props: {
             disabled={!target}
             onClick={add}
           >
-            + Add animation
+            {t.add}
           </Button>
           <Button
             type="button"
             variant="outline"
             size="sm"
-            aria-label="Preview animations"
+            aria-label={t.preview}
             className="h-7 px-2"
             disabled={!hasAnimations}
             onClick={() => props.editor.previewAnimations()}
@@ -212,11 +172,11 @@ export function AnimationSection(props: {
                 <li key={a.id} className="rounded-md border bg-muted/30 p-2 text-xs">
                   <div className="mb-2 flex items-center gap-1">
                     <span className="flex-1 truncate font-medium">
-                      {i + 1}. {a.effect} → {a.elementId}
+                      {t.item(i + 1, effectLabels[a.effect], a.elementId)}
                     </span>
                     <button
                       type="button"
-                      aria-label="Move up"
+                      aria-label={t.moveUp}
                       disabled={i === 0}
                       onClick={() =>
                         props.store.batch(() =>
@@ -229,7 +189,7 @@ export function AnimationSection(props: {
                     </button>
                     <button
                       type="button"
-                      aria-label="Move down"
+                      aria-label={t.moveDown}
                       disabled={i === list.length - 1}
                       onClick={() =>
                         props.store.batch(() =>
@@ -242,7 +202,7 @@ export function AnimationSection(props: {
                     </button>
                     <button
                       type="button"
-                      aria-label="Remove animation"
+                      aria-label={t.remove}
                       onClick={() =>
                         props.store.batch(() =>
                           props.store.removeAnimation(props.slideId, a.id),
@@ -255,9 +215,10 @@ export function AnimationSection(props: {
                   </div>
                   <div className="space-y-1.5">
                     <MotionSelect
-                      label="Category"
+                      label={t.fields.category.label}
+                      ariaLabel={t.fields.category.aria}
                       value={a.category}
-                      options={CATEGORY_OPTIONS}
+                      options={categoryOptions}
                       onChange={(category) => {
                         const effect = DEFAULT_EFFECT_BY_CATEGORY[category];
                         props.store.batch(() =>
@@ -269,11 +230,12 @@ export function AnimationSection(props: {
                       }}
                     />
                     <MotionSelect
-                      label="Effect"
+                      label={t.fields.effect.label}
+                      ariaLabel={t.fields.effect.aria}
                       value={a.effect}
                       options={effects.map((ef) => ({
                         value: ef,
-                        label: EFFECT_LABELS[ef],
+                        label: effectLabels[ef],
                       }))}
                       onChange={(effect) =>
                         props.store.batch(() =>
@@ -285,9 +247,10 @@ export function AnimationSection(props: {
                     />
                     {showDirection && (
                       <MotionSelect
-                        label="Direction"
+                        label={t.fields.direction.label}
+                        ariaLabel={t.fields.direction.aria}
                         value={a.direction ?? 'right'}
-                        options={DIRECTION_OPTIONS}
+                        options={directionOptions}
                         onChange={(direction) =>
                           props.store.batch(() =>
                             props.store.updateAnimation(props.slideId, a.id, {
@@ -298,9 +261,10 @@ export function AnimationSection(props: {
                       />
                     )}
                     <MotionSelect
-                      label="Start"
+                      label={t.fields.start.label}
+                      ariaLabel={t.fields.start.aria}
                       value={a.start}
-                      options={START_OPTIONS}
+                      options={startOptions}
                       onChange={(start) =>
                         props.store.batch(() =>
                           props.store.updateAnimation(props.slideId, a.id, {
@@ -310,9 +274,9 @@ export function AnimationSection(props: {
                       }
                     />
                     <label className="flex items-center gap-2">
-                      <span className="w-16 shrink-0 text-muted-foreground">Duration</span>
+                      <span className="w-16 shrink-0 text-muted-foreground">{t.duration}</span>
                       <Slider
-                        aria-label="Animation duration"
+                        aria-label={t.durationLabel}
                         min={100}
                         max={3000}
                         step={100}
@@ -327,14 +291,14 @@ export function AnimationSection(props: {
                         className="flex-1"
                       />
                       <span className="w-10 text-right text-muted-foreground">
-                        {(a.durationMs / 1000).toFixed(1)}s
+                        {t.seconds((a.durationMs / 1000).toFixed(1))}
                       </span>
                     </label>
                     <label className="flex items-center gap-2">
-                      <span className="w-16 shrink-0 text-muted-foreground">Delay</span>
+                      <span className="w-16 shrink-0 text-muted-foreground">{t.delay}</span>
                       <Input
                         type="number"
-                        aria-label="Animation delay"
+                        aria-label={t.delayLabel}
                         min={0}
                         step={100}
                         value={a.delayMs ?? 0}
@@ -347,12 +311,13 @@ export function AnimationSection(props: {
                         }
                         className="h-7 flex-1 px-2 text-xs"
                       />
-                      <span className="shrink-0 text-muted-foreground">ms</span>
+                      <span className="shrink-0 text-muted-foreground">{t.ms}</span>
                     </label>
                     <MotionSelect
-                      label="Easing"
+                      label={t.fields.easing.label}
+                      ariaLabel={t.fields.easing.aria}
                       value={a.easing ?? 'easeInOut'}
-                      options={EASING_OPTIONS}
+                      options={easingOptions}
                       onChange={(easing) =>
                         props.store.batch(() =>
                           props.store.updateAnimation(props.slideId, a.id, {
@@ -364,7 +329,7 @@ export function AnimationSection(props: {
                     {showByParagraph && (
                       <label className="flex items-center gap-2">
                         <Checkbox
-                          aria-label="By paragraph"
+                          aria-label={t.byParagraph}
                           checked={a.byParagraph ?? false}
                           onCheckedChange={(checked) =>
                             props.store.batch(() =>
@@ -375,7 +340,7 @@ export function AnimationSection(props: {
                           }
                           className="size-3.5"
                         />
-                        <span className="text-muted-foreground">By paragraph</span>
+                        <span className="text-muted-foreground">{t.byParagraph}</span>
                       </label>
                     )}
                   </div>

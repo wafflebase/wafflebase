@@ -1,5 +1,6 @@
 import { RotateCw } from "lucide-react";
 import { HttpError } from "@/api/http-error";
+import { shellMessages } from "@/components/shell.messages";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -29,6 +30,7 @@ export function LoadErrorState({
     error instanceof HttpError &&
     (error.status === 403 || error.status === 404);
 
+  const t = shellMessages();
   return (
     <div className="flex flex-col items-center justify-center gap-3 h-64">
       <div className="text-center">
@@ -45,7 +47,7 @@ export function LoadErrorState({
           disabled={isRetrying}
         >
           <RotateCw className="mr-1 h-4 w-4" />
-          {isRetrying ? "Trying again…" : "Try again"}
+          {isRetrying ? t.common.tryingAgain : t.common.tryAgain}
         </Button>
       )}
     </div>

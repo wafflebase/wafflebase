@@ -1,11 +1,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_LOCALE, setLocale } from "@wafflebase/core/i18n";
 import { toast } from "sonner";
 import { HttpError } from "@/api/http-error";
-import {
-  REPORT_SENT,
-  ReportDialog,
-} from "@/components/moderation/report-dialog";
+import { ReportDialog } from "@/components/moderation/report-dialog";
+import { moderationMessages } from "@/components/moderation/messages";
 
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
@@ -59,7 +58,7 @@ describe("ReportDialog", () => {
       reason: "spam",
       note: "buy now links",
     });
-    expect(toast.success).toHaveBeenCalledWith(REPORT_SENT);
+    expect(toast.success).toHaveBeenCalledWith(moderationMessages().report.sent);
   });
 
   it("leaves out an empty note", async () => {
@@ -79,5 +78,17 @@ describe("ReportDialog", () => {
       expect(toast.error).toHaveBeenCalledWith("Message not found"),
     );
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+});
+
+describe("ReportDialog in Korean", () => {
+  afterEach(() => setLocale(DEFAULT_LOCALE));
+
+  it("renders its title, reasons and actions in Korean", () => {
+    setLocale("ko");
+    renderDialog();
+    expect(screen.getByRole("heading", { name: "메시지 신고" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "스팸" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "신고" })).toBeDisabled();
   });
 });

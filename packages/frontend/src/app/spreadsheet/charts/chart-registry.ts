@@ -34,7 +34,6 @@ export type ChartRendererProps = {
 
 export type ChartRegistryEntry = {
   type: ChartType;
-  label: string;
   icon: ComponentType<{ size: number }>;
   category: ChartCategory;
   editorCapabilities: EditorCapabilities;
@@ -47,7 +46,6 @@ const registry = new Map<ChartType, ChartRegistryEntry>();
 const entries: ChartRegistryEntry[] = [
   {
     type: "bar",
-    label: "Bar chart",
     icon: IconChartBar,
     category: "cartesian",
     editorCapabilities: {
@@ -61,7 +59,6 @@ const entries: ChartRegistryEntry[] = [
   },
   {
     type: "line",
-    label: "Line chart",
     icon: IconChartLine,
     category: "cartesian",
     editorCapabilities: {
@@ -75,7 +72,6 @@ const entries: ChartRegistryEntry[] = [
   },
   {
     type: "area",
-    label: "Area chart",
     icon: IconChartArea,
     category: "cartesian",
     editorCapabilities: {
@@ -89,7 +85,6 @@ const entries: ChartRegistryEntry[] = [
   },
   {
     type: "pie",
-    label: "Pie chart",
     icon: IconChartPie,
     category: "radial",
     editorCapabilities: {
@@ -103,7 +98,6 @@ const entries: ChartRegistryEntry[] = [
   },
   {
     type: "scatter",
-    label: "Scatter chart",
     icon: IconChartDots,
     category: "scatter",
     editorCapabilities: {

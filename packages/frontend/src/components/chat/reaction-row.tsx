@@ -24,6 +24,8 @@ import { reactionLabel, reactionTooltip } from './reaction-cache';
 import { resolveCustomKey, type CustomEmojiSet } from './use-custom-emoji';
 import { useLongPress } from './use-long-press';
 import { useReactors } from './use-reactions';
+import { messageMessages } from './message.messages';
+import { chatMessages } from './messages';
 
 /*
  * A message's reactions under its body (docs/design/chat-reactions.md §
@@ -84,7 +86,7 @@ export function ReactionChips({
     <TooltipProvider delayDuration={300}>
       <div
         role="group"
-        aria-label="Reactions"
+        aria-label={messageMessages().reactions.group}
         className="mt-1 flex flex-wrap items-center gap-1"
       >
         {reactions.map((r) => (
@@ -105,8 +107,8 @@ export function ReactionChips({
           <button
             type="button"
             tabIndex={tabIndex}
-            aria-label="Add reaction"
-            title="Add reaction"
+            aria-label={messageMessages().reactions.add}
+            title={messageMessages().reactions.add}
             onClick={onAdd}
             onPointerEnter={onWarm}
             onFocus={onWarm}
@@ -256,9 +258,11 @@ export function ReactorsPanel({
             className="gap-0 rounded-t-xl px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
           >
             <div className="min-h-11 py-3 pr-12 pl-3">
-              <SheetTitle className="text-sm">Reactions</SheetTitle>
+              <SheetTitle className="text-sm">
+                {messageMessages().reactions.group}
+              </SheetTitle>
               <SheetDescription className="sr-only">
-                Who reacted to this message
+                {messageMessages().reactions.whoReacted}
               </SheetDescription>
             </div>
             {body}
@@ -270,7 +274,11 @@ export function ReactorsPanel({
   return (
     <Popover open={open} onOpenChange={(o) => !o && onClose()}>
       <PopoverAnchor asChild>{children}</PopoverAnchor>
-      <PopoverContent align="start" className="w-64 p-0" aria-label="Reactions">
+      <PopoverContent
+        align="start"
+        className="w-64 p-0"
+        aria-label={messageMessages().reactions.group}
+      >
         {body}
       </PopoverContent>
     </Popover>
@@ -298,7 +306,7 @@ function ReactorsBody({
     <div className="flex flex-col">
       <div
         role="tablist"
-        aria-label="Reactions by emoji"
+        aria-label={messageMessages().reactions.byEmoji}
         className="flex flex-wrap gap-1 border-b p-2"
       >
         {reactions.map((r) => (
@@ -330,11 +338,13 @@ function ReactorsBody({
         className="max-h-64 overflow-y-auto p-1 text-sm"
       >
         {reactors.isLoading && (
-          <li className="px-2 py-1.5 text-muted-foreground">Loading…</li>
+          <li className="px-2 py-1.5 text-muted-foreground">
+            {chatMessages().common.loading}
+          </li>
         )}
         {reactors.error && (
           <li className="px-2 py-1.5 text-muted-foreground">
-            Couldn't load who reacted.
+            {messageMessages().reactions.loadFailed}
           </li>
         )}
         {reactors.data?.map((u) => (

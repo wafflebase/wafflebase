@@ -23,8 +23,18 @@ export function applyFilters(
   );
 }
 
-// Pinned collator ensures deterministic group ordering across environments.
-const groupCollator = new Intl.Collator('en', { numeric: true });
+// One collator per pivot locale; the locale is pinned on the definition, so
+// ordering is deterministic across environments and viewers.
+const groupCollators = new Map<string, Intl.Collator>();
+
+function groupCollator(locale: string): Intl.Collator {
+  let collator = groupCollators.get(locale);
+  if (!collator) {
+    collator = new Intl.Collator(locale, { numeric: true });
+    groupCollators.set(locale, collator);
+  }
+  return collator;
+}
 
 /**
  * `buildGroups` groups records by unique values of each field's sourceColumn,
@@ -40,6 +50,7 @@ const groupCollator = new Intl.Collator('en', { numeric: true });
 export function buildGroups(
   records: PivotRecord[],
   fields: PivotField[],
+  locale: string = 'en',
 ): GroupNode {
   const allIndices = records.map((_, i) => i);
 
@@ -49,7 +60,7 @@ export function buildGroups(
 
   return {
     value: '',
-    children: buildLevel(records, fields, 0, allIndices),
+    children: buildLevel(records, fields, 0, allIndices, groupCollator(locale)),
     records: [],
   };
 }
@@ -59,6 +70,7 @@ function buildLevel(
   fields: PivotField[],
   depth: number,
   indices: number[],
+  collator: Intl.Collator,
 ): GroupNode[] {
   const field = fields[depth];
   const col = field.sourceColumn;
@@ -78,7 +90,7 @@ function buildLevel(
   // Sort group keys.
   const sortDir = field.sort ?? 'asc';
   const keys = [...groups.keys()].sort((a, b) => {
-    const cmp = groupCollator.compare(a, b);
+    const cmp = collator.compare(a, b);
     return sortDir === 'desc' ? -cmp : cmp;
   });
 
@@ -91,7 +103,7 @@ function buildLevel(
     }
     return {
       value: key,
-      children: buildLevel(records, fields, depth + 1, bucket),
+      children: buildLevel(records, fields, depth + 1, bucket, collator),
       records: [],
     };
   });

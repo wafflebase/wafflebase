@@ -27,8 +27,8 @@ import { useOpenAccountSettings } from "@/app/settings/use-account-settings";
 import type { SettingsSectionId } from "@/app/settings/settings-sections";
 
 // These fetch on mount; the panel's wiring is under test, not their content.
-vi.mock("@/app/settings/blocked-users-section", () => ({
-  BlockedUsersSection: () => <h2>Blocked users content</h2>,
+vi.mock("@/app/settings/privacy-section", () => ({
+  PrivacySection: () => <h2>Blocked users content</h2>,
 }));
 vi.mock("@/app/settings/delete-account-section", () => ({
   DeleteAccountSection: () => <h2>Delete account content</h2>,
@@ -197,6 +197,7 @@ describe("the /settings page", () => {
       "Connected apps",
       "Privacy",
       "Appearance",
+      "Language",
       "Dates",
     ]);
 

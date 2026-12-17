@@ -25,6 +25,7 @@ import {
   validChannelName,
 } from "./channel-name";
 import { browsableChannels } from "./group-channels";
+import { chatDialogMessages } from "./dialogs.messages";
 
 export type ChannelDialogTab = "create" | "browse";
 
@@ -58,6 +59,8 @@ export function NewChannelDialog({
   onOpenChange,
   onOpened,
 }: NewChannelDialogProps) {
+  const t = chatDialogMessages();
+  const nc = t.newChannel;
   const [name, setName] = useState("");
   const [topic, setTopic] = useState("");
   const [isPrivate, setIsPrivate] = useState(false);
@@ -101,7 +104,7 @@ export function NewChannelDialog({
         },
         onError: (err) =>
           toast.error(
-            userFacingError(err, "Couldn't create the channel. Try again."),
+            userFacingError(err, nc.createFailed),
           ),
       },
     );
@@ -112,30 +115,28 @@ export function NewChannelDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {tab === "create" ? "Create a channel" : "Browse channels"}
+            {tab === "create" ? nc.createTitle : nc.browseTitle}
           </DialogTitle>
           <DialogDescription>
-            {tab === "create"
-              ? "A channel holds the conversation about one topic."
-              : "Public channels you haven't joined. Preview one before joining."}
+            {tab === "create" ? nc.createDescription : nc.browseDescription}
           </DialogDescription>
         </DialogHeader>
         <Tabs value={tab} onValueChange={(v) => onTabChange(v as ChannelDialogTab)}>
           <TabsList>
-            <TabsTrigger value="create">Create</TabsTrigger>
+            <TabsTrigger value="create">{nc.createTab}</TabsTrigger>
             <TabsTrigger value="browse">
-              Browse{browsable.length > 0 ? ` (${browsable.length})` : ""}
+              {nc.browseTab(browsable.length)}
             </TabsTrigger>
           </TabsList>
           <TabsContent value="create">
             <form onSubmit={submit} className="mt-2 flex flex-col gap-4">
               <div className="flex flex-col gap-2">
-                <Label htmlFor="new-channel-name">Name</Label>
+                <Label htmlFor="new-channel-name">{t.common.name}</Label>
                 <Input
                   id="new-channel-name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. q4-planning"
+                  placeholder={nc.namePlaceholder}
                   aria-invalid={invalid || undefined}
                   aria-describedby="new-channel-name-hint"
                   maxLength={80}
@@ -154,13 +155,14 @@ export function NewChannelDialog({
               </div>
               <div className="flex flex-col gap-2">
                 <Label htmlFor="new-channel-topic">
-                  Topic <span className="text-muted-foreground">(optional)</span>
+                  {t.common.topic}{" "}
+                  <span className="text-muted-foreground">{nc.optional}</span>
                 </Label>
                 <Input
                   id="new-channel-topic"
                   value={topic}
                   onChange={(e) => setTopic(e.target.value)}
-                  placeholder="What is this channel about?"
+                  placeholder={t.common.topicPlaceholder}
                 />
               </div>
               <div className="flex items-start gap-2">
@@ -171,10 +173,9 @@ export function NewChannelDialog({
                   className="mt-0.5"
                 />
                 <div className="flex flex-col gap-0.5">
-                  <Label htmlFor="new-channel-private">Make private</Label>
+                  <Label htmlFor="new-channel-private">{nc.makePrivate}</Label>
                   <p className="text-xs text-muted-foreground">
-                    Only people you add can read it. Its name is still reserved across
-                    the workspace.
+                    {nc.privateHint}
                   </p>
                 </div>
               </div>
@@ -184,13 +185,13 @@ export function NewChannelDialog({
                   variant="outline"
                   onClick={() => close(false)}
                 >
-                  Cancel
+                  {t.common.cancel}
                 </Button>
                 <Button
                   type="submit"
                   disabled={!validChannelName(normalized) || create.isPending}
                 >
-                  Create channel
+                  {nc.create}
                 </Button>
               </DialogFooter>
             </form>
@@ -198,7 +199,7 @@ export function NewChannelDialog({
           <TabsContent value="browse">
             {browsable.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">
-                You're in every public channel here.
+                {nc.inEvery}
               </p>
             ) : (
               <ul className="mt-2 flex max-h-80 flex-col overflow-y-auto">
@@ -215,7 +216,7 @@ export function NewChannelDialog({
                       className="pointer-coarse:min-h-11"
                       onClick={() => openChannel(c.id)}
                     >
-                      Preview
+                      {nc.preview}
                     </Button>
                     <Button
                       size="sm"
@@ -227,12 +228,12 @@ export function NewChannelDialog({
                           onSuccess: () => openChannel(c.id),
                           onError: (err) =>
                             toast.error(
-                              userFacingError(err, "Couldn't join the channel."),
+                              userFacingError(err, t.common.joinFailed),
                             ),
                         })
                       }
                     >
-                      Join
+                      {nc.join}
                     </Button>
                   </li>
                 ))}
@@ -247,7 +248,7 @@ export function NewChannelDialog({
                     onCheckedChange={(v) => setShowArchived(v === true)}
                   />
                   <Label htmlFor="browse-show-archived">
-                    Show archived channels ({archived.length})
+                    {nc.showArchived(archived.length)}
                   </Label>
                 </div>
                 {showArchived && (
@@ -262,14 +263,14 @@ export function NewChannelDialog({
                         <IconArchive className="size-4 shrink-0 text-muted-foreground" />
                         <BrowseRowText channel={c} muted />
                         <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                          Archived
+                          {nc.archived}
                         </span>
                         <Button
                           size="sm"
                           variant="ghost"
                           onClick={() => openChannel(c.id)}
                         >
-                          Open
+                          {nc.open}
                         </Button>
                       </li>
                     ))}

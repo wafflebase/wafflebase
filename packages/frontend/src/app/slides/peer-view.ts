@@ -1,6 +1,7 @@
 import { getPeerCursorColor } from "@wafflebase/sheets";
 import type { PeerView } from "@wafflebase/slides";
 import type { SlidesPresence } from "@/types/users";
+import { slidesMessages } from "./slides.messages";
 
 type RawPeer = { clientID: string; presence: SlidesPresence };
 
@@ -20,12 +21,13 @@ export function mapPresenceToPeerView(
   theme: "light" | "dark",
 ): PeerView[] {
   const views: PeerView[] = [];
+  const anonymous = slidesMessages().anonymous;
   for (const { clientID, presence } of peers) {
     if (!presence || !presence.activeSlideId) continue;
     views.push({
       clientID,
       color: getPeerCursorColor(theme, clientID),
-      label: presence.username || "Anonymous",
+      label: presence.username || anonymous,
       activeSlideId: presence.activeSlideId,
       selectedElementIds: presence.selectedElementIds,
       activeFrames: presence.activeFrames,

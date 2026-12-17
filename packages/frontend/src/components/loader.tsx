@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 
 import { WaffleLogo } from "@/components/waffle-logo";
 import { holdLaunchOverlay } from "@/lib/launch-overlay";
+import { shellMessages } from "@/components/shell.messages";
 
 /**
  * Renders a loading indicator, centred in whatever box it is given.
@@ -52,7 +53,9 @@ export const Loader = () => {
       aria-live="polite"
     >
       <WaffleLogo size={40} motion="pour" />
-      <p className="mt-4 text-sm text-muted-foreground">Loading…</p>
+      <p className="mt-4 text-sm text-muted-foreground">
+        {shellMessages().common.loading}
+      </p>
     </div>
   );
 };

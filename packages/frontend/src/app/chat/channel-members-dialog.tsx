@@ -25,6 +25,7 @@ import {
   useRemoveChannelMember,
 } from "@/components/chat/use-chat";
 import { channelMenu } from "./chat-layout";
+import { chatDialogMessages } from "./dialogs.messages";
 
 interface ChannelMembersButtonProps {
   workspaceId: string;
@@ -48,7 +49,7 @@ export function ChannelMembersButton({
   // Nothing until the count is known: a bare people icon reads as a count
   // that failed to load.
   if (count === undefined) return null;
-  const label = `${count} ${count === 1 ? "member" : "members"}`;
+  const label = chatDialogMessages().members.count(count);
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -81,12 +82,7 @@ interface ChannelMembersDialogProps {
 /** "2 people and 1 bot are in this channel.": a bot is never a person. */
 function membersSentence(list: { kind?: "person" | "bot" }[]): string {
   const bots = list.filter((m) => m.kind === "bot").length;
-  const people = list.length - bots;
-  const parts = [
-    people === 1 ? "1 person" : `${people} people`,
-    ...(bots === 0 ? [] : [bots === 1 ? "1 bot" : `${bots} bots`]),
-  ];
-  return `${parts.join(" and ")} ${list.length === 1 ? "is" : "are"} in this channel.`;
+  return chatDialogMessages().members.sentence(list.length - bots, bots);
 }
 
 /** Who is in a public or private channel, with Add people and Remove. */
@@ -104,6 +100,7 @@ export function ChannelMembersDialog({
   const [confirming, setConfirming] = useState<number | null>(null);
   const { addPeople } = channelMenu(channel);
   const name = channel.name ?? "";
+  const t = chatDialogMessages();
 
   const close = (next: boolean) => {
     if (!next) setConfirming(null);
@@ -116,7 +113,7 @@ export function ChannelMembersDialog({
       {
         onSuccess: () => {
           setConfirming(null);
-          toast.success(`Removed ${member.username} from #${name}`);
+          toast.success(t.members.removed(member.username, name));
         },
         onError: (err) => {
           // A 404 means they already left or someone else removed them;
@@ -124,7 +121,7 @@ export function ChannelMembersDialog({
           setConfirming(null);
           void members.refetch();
           toast.error(
-            userFacingError(err, "Couldn't remove them from the channel."),
+            userFacingError(err, t.members.removeFailed),
           );
         },
       },
@@ -136,11 +133,11 @@ export function ChannelMembersDialog({
     <Dialog open={open} onOpenChange={close}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Members of #{name}</DialogTitle>
+          <DialogTitle>{t.members.title(name)}</DialogTitle>
           <DialogDescription>
             {members.data
               ? membersSentence(list)
-              : "Everyone in this channel."}
+              : t.members.everyone}
           </DialogDescription>
         </DialogHeader>
 
@@ -154,27 +151,29 @@ export function ChannelMembersDialog({
             }}
           >
             <IconUserPlus />
-            Add people
+            {t.members.addPeople}
           </Button>
         )}
 
         {members.isError ? (
           <p className="py-3 text-sm text-muted-foreground">
-            Couldn't load the members of this channel.{" "}
+            {t.members.loadFailed}{" "}
             <button
               type="button"
               onClick={() => void members.refetch()}
               className="rounded-sm font-medium text-foreground underline underline-offset-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
-              Try again
+              {t.common.tryAgain}
             </button>
           </p>
         ) : members.isPending ? (
-          <p className="py-3 text-sm text-muted-foreground">Loading people…</p>
+          <p className="py-3 text-sm text-muted-foreground">
+            {t.common.loadingPeople}
+          </p>
         ) : (
           <ul
             className="-mx-1 flex max-h-80 flex-col overflow-y-auto"
-            aria-label="Channel members"
+            aria-label={t.members.list}
           >
             {list.map((m) => {
               const isMe = m.id === meId;
@@ -190,7 +189,7 @@ export function ChannelMembersDialog({
                     className="flex flex-wrap items-center gap-2 rounded-md bg-muted px-2 py-1.5"
                   >
                     <span className="min-w-0 flex-1 text-sm">
-                      Remove {m.username} from #{name}?
+                      {t.members.confirmRemove(m.username, name)}
                     </span>
                     <div className="flex gap-2">
                       <Button
@@ -200,7 +199,7 @@ export function ChannelMembersDialog({
                         onClick={() => setConfirming(null)}
                         disabled={remove.isPending}
                       >
-                        Cancel
+                        {t.common.cancel}
                       </Button>
                       <Button
                         variant="destructive"
@@ -209,7 +208,7 @@ export function ChannelMembersDialog({
                         onClick={() => removeMember(m)}
                         disabled={remove.isPending}
                       >
-                        Remove
+                        {t.members.remove}
                       </Button>
                     </div>
                   </li>
@@ -231,7 +230,7 @@ export function ChannelMembersDialog({
                   <span className="min-w-0 flex-1 truncate text-sm">
                     {m.username}
                     {isMe && (
-                      <span className="text-muted-foreground"> (you)</span>
+                      <span className="text-muted-foreground">{t.members.you}</span>
                     )}
                   </span>
                   {/* Order stays alphabetical: sorting by presence would
@@ -242,16 +241,18 @@ export function ChannelMembersDialog({
                     kind={m.kind}
                     visible
                   />
-                  {m.kind === "bot" && <Badge variant="outline">Bot</Badge>}
+                  {m.kind === "bot" && (
+                    <Badge variant="outline">{t.common.bot}</Badge>
+                  )}
                   {m.canRemove && (
                     <Button
                       variant="ghost"
                       size="sm"
                       className="text-muted-foreground pointer-coarse:min-h-11"
-                      aria-label={`Remove ${m.username}`}
+                      aria-label={t.members.removeName(m.username)}
                       onClick={() => setConfirming(m.id)}
                     >
-                      Remove
+                      {t.members.remove}
                     </Button>
                   )}
                 </li>

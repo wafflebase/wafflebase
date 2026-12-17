@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { ArrowLeft, Download } from "lucide-react";
+import { filesMessages } from "@/app/files/messages";
 import { fetchMe } from "@/api/auth";
 import { fetchDocument } from "@/api/documents";
 import { Button } from "@/components/ui/button";
@@ -88,7 +89,7 @@ function BackToDocumentsButton({
   /** True while the destination is still unknown (workspace list loading). */
   disabled?: boolean;
 }) {
-  const label = "Back to documents";
+  const label = filesMessages().backToDocuments;
   return (
     <Button
       variant="ghost"
@@ -142,7 +143,7 @@ function PdfFileLayout({
               documentId={documentId}
               title={title}
               fileId={fileId}
-              label="Download PDF"
+              label={filesMessages().downloadPdf}
             />
           ),
           share: <ShareDialog documentId={documentId} />,
@@ -206,7 +207,7 @@ function ImageFileLayout({
             documentId={documentId}
             title={title}
             fileId={fileId}
-            label="Download image"
+            label={filesMessages().downloadImage}
           />
         ),
         share: <ShareDialog documentId={documentId} />,
@@ -247,7 +248,7 @@ function GenericFileLayout({
             documentId={documentId}
             title={title}
             fileId={fileId}
-            label="Download file"
+            label={filesMessages().downloadFile}
           />
         ),
         share: <ShareDialog documentId={documentId} />,

@@ -34,6 +34,7 @@ import {
   type FontCategoryFilter,
   type FontScriptFilter,
 } from "./more-fonts-filter";
+import { textFormattingMessages } from "./messages";
 
 const CATEGORIES: readonly FontCategoryFilter[] = [
   "All",
@@ -176,6 +177,7 @@ export function MoreFontsDialog({
     return () => releasePreviewFontLinks();
   }, [scrollEl]);
 
+  const t = textFormattingMessages().fontsDialog;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -189,32 +191,31 @@ export function MoreFontsDialog({
         }}
       >
         <DialogHeader>
-          <DialogTitle>Fonts</DialogTitle>
+          <DialogTitle>{t.title}</DialogTitle>
           <DialogDescription className="sr-only">
-            Search and browse fonts; select one to apply it to the current
-            text.
+            {t.description}
           </DialogDescription>
         </DialogHeader>
 
         <Input
           autoFocus
-          placeholder="Search fonts"
+          placeholder={t.search}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search fonts"
+          aria-label={t.search}
         />
 
         <div className="flex flex-wrap gap-1">
           {CATEGORIES.map((c) => (
             <Chip key={c} active={category === c} onClick={() => setCategory(c)}>
-              {c}
+              {t.categories[c] ?? c}
             </Chip>
           ))}
         </div>
         <div className="flex flex-wrap gap-1">
           {SCRIPTS.map((s) => (
             <Chip key={s} active={script === s} onClick={() => setScript(s)}>
-              {s === "All" ? "All scripts" : s}
+              {s === "All" ? t.allScripts : (t.categories[s] ?? s)}
             </Chip>
           ))}
         </div>
@@ -225,7 +226,7 @@ export function MoreFontsDialog({
         >
           {results.length === 0 ? (
             <p className="p-4 text-center text-sm text-muted-foreground">
-              No fonts match.
+              {t.noMatch}
             </p>
           ) : (
             <ul>

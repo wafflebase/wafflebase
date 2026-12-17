@@ -23,6 +23,7 @@ import {
 } from "./board-timer";
 import type { BoardPresenceController } from "./board-presence";
 import { useSpotlighting } from "./use-spotlighting";
+import { boardToolsMessages } from "./tools.messages";
 
 const PULSE_CSS = `
 @keyframes wfb-board-timer-pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.08); } }
@@ -40,11 +41,12 @@ export function BoardTimerChip({ store }: { store: TimerStore | null }) {
   const { phase, remaining } = useBoardTimer(store);
   if (phase === "idle") return null;
   const done = phase === "done";
+  const t = boardToolsMessages().timer;
   return (
     <div
       role="timer"
       aria-live={done ? "assertive" : "off"}
-      aria-label={done ? "Timer: time's up" : `Timer: ${formatTimer(remaining)}`}
+      aria-label={done ? t.ariaDone : t.ariaRunning(formatTimer(remaining))}
       className={
         "pointer-events-none absolute left-3 top-3 z-10 flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-medium tabular-nums shadow-sm " +
         (done
@@ -54,8 +56,8 @@ export function BoardTimerChip({ store }: { store: TimerStore | null }) {
     >
       <style>{PULSE_CSS}</style>
       <IconStopwatch size={14} aria-hidden="true" />
-      {done ? "Time's up" : formatTimer(remaining)}
-      {phase === "paused" && <span className="text-muted-foreground"> paused</span>}
+      {done ? t.timesUp : formatTimer(remaining)}
+      {phase === "paused" && <span className="text-muted-foreground"> {t.paused}</span>}
     </div>
   );
 }
@@ -93,7 +95,8 @@ export function BoardTimerControl({
       return startTimer(t, now);
     });
 
-  const label = phase === "idle" ? "Timer" : `Timer ${formatTimer(remaining)}`;
+  const t = boardToolsMessages().timer;
+  const label = phase === "idle" ? t.timer : t.running(formatTimer(remaining));
   return (
     <Popover modal={false}>
       <Tooltip>
@@ -115,16 +118,16 @@ export function BoardTimerControl({
             </Button>
           </PopoverTrigger>
         </TooltipTrigger>
-        <TooltipContent>Timer</TooltipContent>
+        <TooltipContent>{t.timer}</TooltipContent>
       </Tooltip>
       <PopoverContent align="start" className="w-60 p-3">
         <div className="flex flex-col gap-3">
           <div className="text-center text-2xl font-semibold tabular-nums">
-            {phase === "done" ? "Time's up" : formatTimer(remaining)}
+            {phase === "done" ? t.timesUp : formatTimer(remaining)}
           </div>
           {phase === "idle" && (
             <label className="flex items-center justify-between gap-2 text-sm">
-              Minutes
+              {t.minutes}
               <input
                 type="number"
                 min={1}
@@ -136,25 +139,25 @@ export function BoardTimerControl({
                   if (e.key === "Enter") start();
                 }}
                 className="h-8 w-16 rounded-md border border-input-border bg-background px-2 text-right text-base md:pointer-fine:text-sm"
-                aria-label="Timer minutes"
+                aria-label={t.minutesLabel}
               />
             </label>
           )}
           <div className="flex gap-1.5">
             {phase === "running" ? (
               <Button size="sm" className="flex-1" onClick={() => write(pauseTimer)}>
-                <IconPlayerPause size={14} /> Pause
+                <IconPlayerPause size={14} /> {t.pause}
               </Button>
             ) : (
               <Button size="sm" className="flex-1" onClick={start}>
-                <IconPlayerPlay size={14} /> {phase === "paused" ? "Resume" : "Start"}
+                <IconPlayerPlay size={14} /> {phase === "paused" ? t.resume : t.start}
               </Button>
             )}
             <Button
               size="sm"
               variant="outline"
               onClick={() => write(addMinute)}
-              aria-label="Add one minute"
+              aria-label={t.addMinute}
             >
               +1m
             </Button>
@@ -163,7 +166,7 @@ export function BoardTimerControl({
               variant="outline"
               onClick={() => write((t) => resetTimer(t))}
               disabled={phase === "idle"}
-              aria-label="Reset timer"
+              aria-label={t.reset}
             >
               <IconRefresh size={14} />
             </Button>
@@ -184,6 +187,7 @@ export function BoardSpotlightToggle({
   presence: BoardPresenceController | null;
 }) {
   const on = useSpotlighting(presence);
+  const t = boardToolsMessages().spotlight;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -191,14 +195,14 @@ export function BoardSpotlightToggle({
           size="sm"
           pressed={on}
           onPressedChange={(pressed) => presence?.setSpotlight(pressed)}
-          aria-label="Spotlight me"
+          aria-label={t.label}
           disabled={!presence}
         >
           <IconFocus2 size={16} />
         </Toggle>
       </TooltipTrigger>
       <TooltipContent>
-        {on ? "Stop spotlighting" : "Spotlight me (everyone follows your view)"}
+        {on ? t.stop : t.tooltip}
       </TooltipContent>
     </Tooltip>
   );

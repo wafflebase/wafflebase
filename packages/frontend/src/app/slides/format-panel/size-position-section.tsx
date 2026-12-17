@@ -17,6 +17,7 @@ import {
   radToDeg,
   unitToPx,
 } from './units';
+import { formatPanelMessages } from './messages';
 
 export type SectionKind =
   | 'shape'
@@ -60,6 +61,7 @@ function anyEndpointAttached(els: readonly Element[]): boolean {
 }
 
 export function SizePositionSection(props: SizePositionSectionProps) {
+  const t = formatPanelMessages().sizePosition;
   const { kind, elements, unit, textAutofitMode } = props;
   const ids = elements.map((el) => el.id);
 
@@ -86,7 +88,7 @@ export function SizePositionSection(props: SizePositionSectionProps) {
         id="format-size-position-label"
         className="mb-3 text-xs font-semibold"
       >
-        Size &amp; Position
+        {t.title}
       </h3>
 
       {/* Rows inside a sub-group sit 8px apart; the sub-groups (size,
@@ -96,7 +98,7 @@ export function SizePositionSection(props: SizePositionSectionProps) {
         {showWH && (
           <div className="space-y-2">
             <UnitInput
-              label="Width"
+              label={t.width}
               valuePx={w}
               unit={unit}
               onCommit={(px) =>
@@ -106,13 +108,13 @@ export function SizePositionSection(props: SizePositionSectionProps) {
               }
             />
             <UnitInput
-              label="Height"
+              label={t.height}
               valuePx={h}
               unit={unit}
               disabled={hDisabled}
               disabledTooltip={
                 hDisabled
-                  ? "Height is auto-calculated. Switch autofit to 'None' or 'Shrink' to set manually."
+                  ? t.heightAuto
                   : undefined
               }
               onCommit={(px) =>
@@ -126,13 +128,13 @@ export function SizePositionSection(props: SizePositionSectionProps) {
                 type="button"
                 size="sm"
                 variant={locked ? 'secondary' : 'outline'}
-                aria-label="Lock aspect ratio"
+                aria-label={t.lockAspect}
                 aria-pressed={locked}
                 onClick={() => setLocked((v) => !v)}
                 className="h-7 px-2 text-xs"
               >
                 {locked ? <IconLock size={14} /> : <IconLockOpen size={14} />}
-                {locked ? 'Locked' : 'Lock aspect ratio'}
+                {locked ? t.locked : t.lockAspect}
               </Button>
             </IndentedRow>
           </div>
@@ -140,12 +142,12 @@ export function SizePositionSection(props: SizePositionSectionProps) {
 
         <div className="space-y-2">
           <UnitInput
-            label="X position"
+            label={t.x}
             valuePx={x}
             unit={unit}
             disabled={xyDisabled}
             disabledTooltip={
-              xyDisabled ? 'Detach endpoints to set position.' : undefined
+              xyDisabled ? t.detachToMove : undefined
             }
             onCommit={(px) => {
               if (x === undefined) return;
@@ -153,12 +155,12 @@ export function SizePositionSection(props: SizePositionSectionProps) {
             }}
           />
           <UnitInput
-            label="Y position"
+            label={t.y}
             valuePx={y}
             unit={unit}
             disabled={xyDisabled}
             disabledTooltip={
-              xyDisabled ? 'Detach endpoints to set position.' : undefined
+              xyDisabled ? t.detachToMove : undefined
             }
             onCommit={(px) => {
               if (y === undefined) return;
@@ -180,44 +182,44 @@ export function SizePositionSection(props: SizePositionSectionProps) {
                 type="button"
                 size="sm"
                 variant="outline"
-                aria-label="Rotate 90° counter-clockwise"
-                title="Rotate 90° counter-clockwise"
+                aria-label={t.rotateCounterClockwise}
+                title={t.rotateCounterClockwise}
                 onClick={() => props.onRotate90(ids, -1)}
                 className="h-7 px-2 text-xs"
               >
                 <IconRotate size={14} aria-hidden="true" />
-                Left
+                {t.left}
               </Button>
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                aria-label="Rotate 90° clockwise"
-                title="Rotate 90° clockwise"
+                aria-label={t.rotateClockwise}
+                title={t.rotateClockwise}
                 onClick={() => props.onRotate90(ids, 1)}
                 className="h-7 px-2 text-xs"
               >
                 <IconRotateClockwise size={14} aria-hidden="true" />
-                Right
+                {t.right}
               </Button>
             </IndentedRow>
           </div>
         )}
 
         <div className="flex items-center gap-2 text-xs">
-          <span className="w-20 shrink-0">Units</span>
+          <span className="w-20 shrink-0">{t.units}</span>
           <RadioGroup
             className="flex items-center gap-3"
             value={unit}
             onValueChange={(value) => props.onSetUnit(value as DisplayUnit)}
           >
             <label className="inline-flex items-center gap-1">
-              <RadioGroupItem value="in" aria-label="Inches" />
-              Inches
+              <RadioGroupItem value="in" aria-label={t.inches} />
+              {t.inches}
             </label>
             <label className="inline-flex items-center gap-1">
-              <RadioGroupItem value="cm" aria-label="Centimeters" />
-              Centimeters
+              <RadioGroupItem value="cm" aria-label={t.centimeters} />
+              {t.centimeters}
             </label>
           </RadioGroup>
         </div>
@@ -298,15 +300,16 @@ interface RotationInputProps {
 }
 
 function RotationInput({ valueRad, onCommit }: RotationInputProps) {
+  const t = formatPanelMessages().sizePosition;
   const display = valueRad === undefined ? '' : radToDeg(valueRad).toFixed(2);
   const [draft, setDraft] = useState<string>(display);
   useEffect(() => setDraft(display), [display]);
 
   return (
     <label className="flex items-center gap-2 text-xs">
-      <span className="w-20 shrink-0">Rotation</span>
+      <span className="w-20 shrink-0">{t.rotation}</span>
       <Input
-        aria-label="Rotation"
+        aria-label={t.rotation}
         type="text"
         inputMode="decimal"
         value={draft}

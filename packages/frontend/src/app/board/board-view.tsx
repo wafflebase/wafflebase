@@ -63,8 +63,8 @@ import {
 } from "./board-plane";
 import { useTheme } from "@/components/theme-provider";
 import {
-  BOARD_SHORTCUTS,
-  BOARD_SHORTCUT_CATEGORIES,
+  boardShortcuts,
+  boardShortcutCategories,
   handleBoardToolKey,
 } from "./board-shortcuts";
 import { ShortcutsHelpDialog } from "@/components/shortcuts-help-dialog";
@@ -145,6 +145,7 @@ import {
   useBoardExportHandoff,
   type BoardExportTarget,
 } from "./board-export-handoff";
+import { boardMessages } from "./messages";
 
 interface BoardViewProps {
   /**
@@ -209,7 +210,7 @@ function mapBoardPeers(
     views.push({
       clientID,
       color: getPeerCursorColor(theme, clientID),
-      label: presence.username || "Anonymous",
+      label: presence.username || boardMessages().anonymous,
       activeSlideId: SYNTHETIC_SLIDE_ID,
       selectedElementIds: presence.selectedElementIds,
       // No `cursor`: the board draws peer cursors on its own layer
@@ -558,7 +559,7 @@ export function BoardView({
           ? []
           : [
               {
-                label: "Insert sticky note",
+                label: boardMessages().menu.insertSticky,
                 run: () => {
                   dropStickyAt({
                     store,
@@ -587,7 +588,7 @@ export function BoardView({
       hostCanvasMenuItems: (at) => [
         { label: "---", run: () => undefined },
         {
-          label: "Snap to grid",
+          label: boardMessages().menu.snapToGrid,
           selected: gridSnapRef.current,
           run: () => setGridSnapRef.current(!gridSnapRef.current),
         },
@@ -597,7 +598,7 @@ export function BoardView({
           ? []
           : [
               {
-                label: "Hide sticky authors",
+                label: boardMessages().menu.hideStickyAuthors,
                 selected: store.isAnonymous(),
                 run: () => store.batch(() => store.setAnonymous(!store.isAnonymous())),
               },
@@ -616,7 +617,7 @@ export function BoardView({
           editor.setSelection(ids),
         ),
         ...(ctx.selectedIds.length >= 2
-          ? [{ label: "Tidy up", run: () => tidyUpSelection(editor, store) }]
+          ? [{ label: boardMessages().menu.tidyUp, run: () => tidyUpSelection(editor, store) }]
           : []),
         ...(ritualMenusRef.current?.elementItems(ctx.at) ?? []),
       ],
@@ -833,7 +834,7 @@ export function BoardView({
         (target instanceof Node && rootRef.current?.contains(target) === true),
       onPasteTruncated: (dropped) =>
         toast.info(
-          `Pasted the first ${MAX_PASTED_STICKIES} as sticky notes; ${dropped} more were left out.`,
+          boardMessages().pasteTruncated(MAX_PASTED_STICKIES, dropped),
         ),
     });
 
@@ -868,7 +869,7 @@ export function BoardView({
           // slides toolbar's `handleImagePick` — `insertImageOnSlide`
           // itself never toasts, so the toolbar-click caller must.
           console.error("Failed to insert image", err);
-          toast.error("Couldn't insert the image. Try again.");
+          toast.error(boardMessages().imageInsertFailed);
         });
       };
     }
@@ -1518,7 +1519,7 @@ export function BoardView({
           />
         )}
         {!exportInHeader && (
-          <BoardExportMenu store={store} editor={editor} title={title || "Board"} />
+          <BoardExportMenu store={store} editor={editor} title={title || boardMessages().fallbackTitle} />
         )}
         {findOpen && nav && store && (
           <BoardFindBox
@@ -1535,8 +1536,9 @@ export function BoardView({
       <ShortcutsHelpDialog
         open={helpOpen}
         onOpenChange={setHelpOpen}
-        shortcuts={BOARD_SHORTCUTS}
-        categoryOrder={BOARD_SHORTCUT_CATEGORIES}
+        title={boardMessages().keyboardShortcuts}
+        shortcuts={boardShortcuts()}
+        categoryOrder={boardShortcutCategories()}
         formatCombo={formatCombo}
       />
     </div>

@@ -3,6 +3,7 @@ import * as cmView from '@codemirror/view';
 import type { NoteAuthorSpan, NoteStore } from '../store/store.js';
 import { sanitizeDisplayName } from '../display-name.js';
 import { noteStoreFacet } from './note-sync.js';
+import { notesEditorMessages } from './messages.js';
 
 /**
  * Blame gutter — who last edited each line (issue #814).
@@ -21,7 +22,9 @@ import { noteStoreFacet } from './note-sync.js';
  */
 
 /** Label for a run whose author had no name (anonymous editing). */
-export const ANONYMOUS_AUTHOR = 'Anonymous';
+export function anonymousAuthorLabel(): string {
+  return notesEditorMessages().anonymous;
+}
 
 /**
  * Marks the empty transaction the tracker dispatches to repaint the gutter
@@ -54,7 +57,7 @@ function authorOfRange(
   // `display-name.ts`), and no store implementation should be trusted to have
   // stripped them.
   const name = sanitizeDisplayName(best.author) ?? '';
-  return name === '' ? ANONYMOUS_AUTHOR : name;
+  return name === '' ? anonymousAuthorLabel() : name;
 }
 
 /**
@@ -115,7 +118,7 @@ class BlameMarker extends cmView.GutterMarker {
     // the name comes from whichever client wrote the run and no server verifies
     // it (see the trust-boundary note in `yorkie-note-store.ts`), so presenting
     // it bare would present a claim as a fact.
-    span.title = `${this.label} (self-reported)`;
+    span.title = notesEditorMessages().selfReportedName(this.label);
     return span;
   }
 }

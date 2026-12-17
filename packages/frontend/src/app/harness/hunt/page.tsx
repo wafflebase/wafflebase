@@ -47,8 +47,8 @@ import { lazyWithRetry } from "@/lib/lazy-with-retry";
 
 import { DocsFormattingToolbar } from "@/app/docs/docs-formatting-toolbar";
 import {
-  DOCS_FIT_LABEL,
   createDocsZoomController,
+  docsFitLabel,
   isPhoneViewport,
   useDocsZoom,
 } from "@/app/docs/docs-zoom";
@@ -955,7 +955,7 @@ export default function HuntHarnessPage() {
 
       <section className="relative min-h-0 flex-1 overflow-hidden bg-white">
         <div className="h-full w-full" data-testid="hunt-harness-host" ref={hostRef} />
-        {surface === "doc" && <ZoomToast controller={docZoom} fitLabel={DOCS_FIT_LABEL} />}
+        {surface === "doc" && <ZoomToast controller={docZoom} fitLabel={docsFitLabel()} />}
         {surface === "slides" && <ZoomToast controller={slidesZoom} />}
         {/* The board's insert tools float over the canvas, as in `BoardView`. Its optional
             callbacks are omitted like the toolbar's: `Sticky note` is inert and `Insert

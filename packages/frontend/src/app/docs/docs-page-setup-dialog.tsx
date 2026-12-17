@@ -26,6 +26,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { docsToolbarMessages } from "./toolbar.messages";
+import { customPaperLabel, paperSizeLabel } from "./paper-size-label";
 
 /**
  * `PageSetup` stores lengths as CSS pixels at 96 dpi (see
@@ -45,14 +47,9 @@ const PAPER_OPTIONS: PaperSize[] = [
 /** Sentinel `Select` value for a paper size that matches no preset. */
 const CUSTOM = "__custom__";
 
-const MARGIN_FIELDS = [
-  { key: "top", label: "Top" },
-  { key: "bottom", label: "Bottom" },
-  { key: "left", label: "Left" },
-  { key: "right", label: "Right" },
-] as const;
+const MARGIN_FIELDS = ["top", "bottom", "left", "right"] as const;
 
-type MarginKey = (typeof MARGIN_FIELDS)[number]["key"];
+type MarginKey = (typeof MARGIN_FIELDS)[number];
 
 /** Margins are held as raw strings so a half-typed "0." is not clobbered. */
 type MarginDraft = Record<MarginKey, string>;
@@ -163,13 +160,15 @@ export function DocsPageSetupDialog({
   // CRDT write or a CLI-set geometry produces easily, since `resolvePageSetup`
   // keeps any finite positive paper dimension. Sharing the constant is what
   // keeps the two from drifting apart again.
+  const t = docsToolbarMessages();
+  const m = t.pageSetupDialog;
   let error: string | null = null;
   if (Object.values(parsed).some((v) => v === null)) {
-    error = "Margins must be zero or a positive number of inches.";
+    error = m.invalidMargin;
   } else if (parsed.left! + parsed.right! > pageWidth - MIN_CONTENT_PX) {
-    error = "Left and right margins must leave room for content.";
+    error = m.horizontalTooWide;
   } else if (parsed.top! + parsed.bottom! > pageHeight - MIN_CONTENT_PX) {
-    error = "Top and bottom margins must leave room for content.";
+    error = m.verticalTooTall;
   }
 
   const handleSubmit = (e: FormEvent) => {
@@ -190,7 +189,7 @@ export function DocsPageSetupDialog({
       setApplyError(
         err instanceof Error
           ? err.message
-          : "The editor refused this page setup.",
+          : m.refused,
       );
       return;
     }
@@ -210,15 +209,15 @@ export function DocsPageSetupDialog({
       <DialogContent className="sm:max-w-md">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>Page setup</DialogTitle>
+            <DialogTitle>{t.pageSetup}</DialogTitle>
             <DialogDescription>
-              Applies to the whole document. Margins are in inches.
+              {m.description}
             </DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-4 py-4">
             <div className="grid gap-2">
-              <Label htmlFor="page-setup-paper">Paper size</Label>
+              <Label htmlFor="page-setup-paper">{m.paperSize}</Label>
               <Select
                 value={selectValue}
                 onValueChange={(name) => {
@@ -234,7 +233,7 @@ export function DocsPageSetupDialog({
                 <SelectContent>
                   {PAPER_OPTIONS.map((p) => (
                     <SelectItem key={p.name} value={p.name}>
-                      {p.name}
+                      {paperSizeLabel(p.name, m)}
                     </SelectItem>
                   ))}
                   {/* Reachable only implicitly — an imported document can
@@ -243,7 +242,7 @@ export function DocsPageSetupDialog({
                       no-op; pick a real preset to leave custom behind. */}
                   {selectValue === CUSTOM && (
                     <SelectItem value={CUSTOM}>
-                      {`Custom (${paperSize.name})`}
+                      {customPaperLabel(paperSize.name, m)}
                     </SelectItem>
                   )}
                 </SelectContent>
@@ -251,7 +250,7 @@ export function DocsPageSetupDialog({
             </div>
 
             <fieldset className="grid gap-2">
-              <legend className="text-sm font-medium">Orientation</legend>
+              <legend className="text-sm font-medium">{m.orientation}</legend>
               <RadioGroup
                 className="flex items-center gap-6"
                 value={orientation}
@@ -263,28 +262,28 @@ export function DocsPageSetupDialog({
                 <div className="flex items-center gap-2">
                   <RadioGroupItem value="portrait" id="page-setup-portrait" />
                   <Label htmlFor="page-setup-portrait" className="font-normal">
-                    Portrait
+                    {m.portrait}
                   </Label>
                 </div>
                 <div className="flex items-center gap-2">
                   <RadioGroupItem value="landscape" id="page-setup-landscape" />
                   <Label htmlFor="page-setup-landscape" className="font-normal">
-                    Landscape
+                    {m.landscape}
                   </Label>
                 </div>
               </RadioGroup>
             </fieldset>
 
             <fieldset className="grid gap-2">
-              <legend className="text-sm font-medium">Margins (inches)</legend>
+              <legend className="text-sm font-medium">{m.margins}</legend>
               <div className="grid grid-cols-2 gap-3">
-                {MARGIN_FIELDS.map(({ key, label }) => (
+                {MARGIN_FIELDS.map((key) => (
                   <div key={key} className="grid gap-1.5">
                     <Label
                       htmlFor={`page-setup-margin-${key}`}
                       className="text-xs font-normal text-muted-foreground"
                     >
-                      {label}
+                      {m[key]}
                     </Label>
                     <Input
                       id={`page-setup-margin-${key}`}
@@ -325,10 +324,10 @@ export function DocsPageSetupDialog({
               variant="outline"
               onClick={() => onOpenChange(false)}
             >
-              Cancel
+              {m.cancel}
             </Button>
             <Button type="submit" disabled={!editor || error !== null}>
-              Apply
+              {m.apply}
             </Button>
           </DialogFooter>
         </form>

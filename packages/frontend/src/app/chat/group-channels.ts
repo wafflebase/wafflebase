@@ -1,4 +1,5 @@
 import type { ChannelSummary, ChatUserSummary } from "@/api/chat";
+import { chatMessages } from "@/components/chat/messages";
 
 const byName = (a: ChannelSummary, b: ChannelSummary) =>
   (a.name ?? "").localeCompare(b.name ?? "");
@@ -208,9 +209,9 @@ export function switcherItems(
  * any, else a DM's unread.
  */
 export function unreadDescription(channel: ChannelSummary): string | undefined {
-  const plural = (n: number, word: string) => `${n} unread ${word}${n === 1 ? "" : "s"}`;
-  if (channel.mentionCount > 0) return plural(channel.mentionCount, "mention");
+  const t = chatMessages().unread;
+  if (channel.mentionCount > 0) return t.mentions(channel.mentionCount);
   if (channel.unreadCount <= 0) return undefined;
-  if (channel.kind === "dm") return plural(channel.unreadCount, "message");
-  return "unread messages";
+  if (channel.kind === "dm") return t.messages(channel.unreadCount);
+  return t.some;
 }

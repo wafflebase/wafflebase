@@ -12,6 +12,7 @@ import { extractTokens } from '../formula/formula';
 import { Theme, ThemeKey, getThemeColor, getFormulaRangeColor } from './theme';
 import { setTextRange, toTextRange } from './utils/textrange';
 import { escapeHTML } from './utils/html';
+import { sheetsViewMessages } from './worksheet.messages';
 
 export const FormulaBarHeight = 23;
 export const FormulaBarMargin = 10;
@@ -147,7 +148,7 @@ export class FormulaBar {
     this.nameBox.type = 'text';
     this.nameBox.spellcheck = false;
     this.nameBox.autocomplete = 'off';
-    this.nameBox.setAttribute('aria-label', 'Name box');
+    this.nameBox.setAttribute('aria-label', sheetsViewMessages().nameBox);
     this.nameBox.style.boxSizing = 'border-box';
     this.nameBox.style.width = '120px';
     this.nameBox.style.flex = '0 0 120px';

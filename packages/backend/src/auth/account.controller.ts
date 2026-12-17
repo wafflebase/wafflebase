@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   Logger,
+  Put,
   Req,
   Res,
   UseGuards,
@@ -13,6 +14,8 @@ import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { AccountDeletionService } from '../user/account-deletion.service';
 import { DeleteAccountDto } from '../user/account-deletion.dto';
+import { UserService } from '../user/user.service';
+import { SetLocaleDto } from './account-locale.dto';
 import { AppleSignInService, openAppleRefreshToken } from './apple-signin';
 import { clearSessionCookies } from './auth-cookies';
 import { AuthenticatedRequest } from './auth.types';
@@ -39,6 +42,7 @@ export class AccountController {
   constructor(
     private readonly accountDeletion: AccountDeletionService,
     private readonly appleSignIn: AppleSignInService,
+    private readonly users: UserService,
   ) {}
 
   /**
@@ -48,6 +52,24 @@ export class AccountController {
   @Get('me/deletion')
   async deletionPreview(@Req() req: AuthenticatedRequest) {
     return this.accountDeletion.preview(Number(req.user.id));
+  }
+
+  /**
+   * Save the UI language picked in Settings or the homepage footer (null
+   * clears it back to the default, English).
+   * `GET /auth/me` returns it, so a new browser starts in it, and pushes are
+   * written in it. Answers 204; 400 on an unsupported value.
+   */
+  @Put('me/locale')
+  @HttpCode(204)
+  async setLocale(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: SetLocaleDto,
+  ): Promise<void> {
+    await this.users.updateUser({
+      where: { id: Number(req.user.id) },
+      data: { locale: body.locale },
+    });
   }
 
   /**

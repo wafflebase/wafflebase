@@ -26,6 +26,7 @@ import { WbButton } from "@/app/home/primitives/wb-button";
 import { useBrandFonts } from "@/lib/brand-fonts";
 import { useBrandGround } from "@/app/home/brand-ground";
 import { setPageTitle } from "@/lib/page-title";
+import { consentMessages } from "./messages";
 
 type Access = "read" | "write";
 
@@ -69,7 +70,7 @@ export default function ConsentPage() {
   useBrandGround();
 
   useEffect(() => {
-    setPageTitle("Connect an app — Wafflebase");
+    setPageTitle(consentMessages().pageTitle);
   }, []);
 
   const request = useQuery({
@@ -83,13 +84,11 @@ export default function ConsentPage() {
     refetchOnWindowFocus: false,
   });
 
+  const t = consentMessages();
   let body: ReactNode;
   if (framed) {
     body = (
-      <Notice title="Open this page directly">
-        For your security, connecting an app can't be done inside another
-        page. Open Wafflebase in its own tab and try again.
-      </Notice>
+      <Notice title={t.framedTitle}>{t.framedBody}</Notice>
     );
   } else if (!requestId) {
     body = <GoneNotice />;
@@ -101,14 +100,14 @@ export default function ConsentPage() {
       <GoneNotice />
     ) : (
       <Notice
-        title="Couldn't load this request"
+        title={t.loadFailedTitle}
         action={
           <WbButton variant="primary" onClick={() => void request.refetch()}>
-            Try again
+            {t.tryAgain}
           </WbButton>
         }
       >
-        Wafflebase couldn't be reached. Check your connection and try again.
+        {t.loadFailedBody}
       </Notice>
     );
   } else {
@@ -157,17 +156,17 @@ function Notice({
 }
 
 function GoneNotice() {
+  const t = consentMessages();
   return (
     <Notice
-      title="This request has expired"
+      title={t.expiredTitle}
       action={
         <WbButton asChild variant="ghost">
-          <Link to="/">Go to Wafflebase</Link>
+          <Link to="/">{t.goHome}</Link>
         </WbButton>
       }
     >
-      Connection requests last a few minutes and work once. Go back to the
-      app you were connecting and start again.
+      {t.expiredBody}
     </Notice>
   );
 }
@@ -199,6 +198,7 @@ function ConsentForm({ request }: { request: OAuthAuthorizeRequest }) {
   // Once answered, the page only waits for the browser to leave.
   const busy = decide.isPending || decide.isSuccess;
   const noWorkspace = workspaces.length === 0;
+  const t = consentMessages();
 
   return (
     <div className="flex flex-col gap-5">
@@ -213,7 +213,7 @@ function ConsentForm({ request }: { request: OAuthAuthorizeRequest }) {
         )}
         <div className="min-w-0">
           <h1 className="m-0 font-display text-[22px] leading-tight font-semibold tracking-[-0.02em] text-balance break-words">
-            {client.name} wants to access your Wafflebase
+            {t.wantsAccess(client.name)}
           </h1>
           {client.uri && clientHost && (
             <a
@@ -230,7 +230,7 @@ function ConsentForm({ request }: { request: OAuthAuthorizeRequest }) {
 
       <div className="rounded-lg border border-[color:var(--wb-rule)] px-3 py-2.5 text-[14px]">
         <span className="text-[color:var(--wb-sub)]">
-          After you decide, you'll be sent to
+          {t.redirectNote}
         </span>{" "}
         <strong className="font-code break-all" data-testid="redirect-host">
           {client.redirectHost}
@@ -247,19 +247,18 @@ function ConsentForm({ request }: { request: OAuthAuthorizeRequest }) {
             className="mt-0.5 size-4 shrink-0 text-warning"
           />
           <p className="m-0">
-            This app runs on your computer. Only approve if you just started
-            it yourself.
+            {t.loopbackWarning}
           </p>
         </div>
       )}
 
       {noWorkspace ? (
         <p className="m-0 text-[14px] text-[color:var(--wb-sub)]">
-          You need a workspace before you can connect an app.{" "}
+          {t.noWorkspace.before}
           <Link to="/" className="underline underline-offset-2">
-            Create one
+            {t.noWorkspace.link}
           </Link>
-          , then start the connection again.
+          {t.noWorkspace.after}
         </p>
       ) : (
         <>
@@ -268,7 +267,7 @@ function ConsentForm({ request }: { request: OAuthAuthorizeRequest }) {
               id="consent-workspace-label"
               className="text-[14px] font-medium"
             >
-              Workspace
+              {t.workspace}
             </label>
             <Select
               value={workspaceId}
@@ -290,12 +289,14 @@ function ConsentForm({ request }: { request: OAuthAuthorizeRequest }) {
               </SelectContent>
             </Select>
             <p className="m-0 text-[13px] text-[color:var(--wb-sub)]">
-              {client.name} can only see this workspace.
+              {t.onlyThisWorkspace(client.name)}
             </p>
           </div>
 
           <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-            <legend className="mb-2 p-0 text-[14px] font-medium">Access</legend>
+            <legend className="mb-2 p-0 text-[14px] font-medium">
+              {t.access}
+            </legend>
             <RadioGroup
               value={access}
               onValueChange={(v) => setAccess(v as Access)}
@@ -304,14 +305,14 @@ function ConsentForm({ request }: { request: OAuthAuthorizeRequest }) {
             >
               <AccessOption
                 value="read"
-                title="Read only"
-                description="Search and read documents, sheets, slides, notes and chat. Nothing is changed."
+                title={t.readOnly}
+                description={t.readOnlyDescription}
               />
               {canWrite && (
                 <AccessOption
                   value="write"
-                  title="Read and write"
-                  description="Also create and edit documents, and send chat messages on your behalf."
+                  title={t.readWrite}
+                  description={t.readWriteDescription}
                 />
               )}
             </RadioGroup>
@@ -322,8 +323,8 @@ function ConsentForm({ request }: { request: OAuthAuthorizeRequest }) {
       {decide.isError && (
         <p role="alert" className="m-0 text-[14px] text-destructive">
           {isGoneError(decide.error)
-            ? "This request has expired. Go back to the app and start again."
-            : "Couldn't send your answer. Try again."}
+            ? t.expiredError
+            : t.sendFailed}
         </p>
       )}
 
@@ -333,20 +334,19 @@ function ConsentForm({ request }: { request: OAuthAuthorizeRequest }) {
           disabled={busy}
           onClick={() => decide.mutate(false)}
         >
-          Deny
+          {t.deny}
         </WbButton>
         <WbButton
           variant="primary"
           disabled={busy || noWorkspace || !workspaceId}
           onClick={() => decide.mutate(true)}
         >
-          {busy && decide.variables ? "Connecting…" : "Approve"}
+          {busy && decide.variables ? t.connecting : t.approve}
         </WbButton>
       </div>
 
       <p className="m-0 text-[12.5px] leading-snug text-[color:var(--wb-sub)]">
-        You can disconnect {client.name} at any time in Settings → Connected
-        apps.
+        {t.disconnectHint(client.name)}
       </p>
     </div>
   );

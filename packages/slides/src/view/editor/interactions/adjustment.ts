@@ -1,6 +1,7 @@
 import { ADJUSTMENT_SPECS } from '../../canvas/shapes';
 import type { AdjustmentSpec } from '../../canvas/shapes/builder';
 import type { ShapeKind } from '../../../model/element';
+import { slidesEditorMessages } from '../messages';
 
 const SNAP_FRACTION = 0.05;
 
@@ -99,9 +100,11 @@ export function formatAdjustments(
     const v = values[0];
     return specs[0].format ? specs[0].format(v) : String(v);
   }
+  const axes = slidesEditorMessages().adjustmentAxes;
   return specs
     .map((s, i) => {
-      const label = s.axisLabel ?? lastWord(s.name);
+      const word = s.axisLabel ?? lastWord(s.name);
+      const label = axes[word] ?? word;
       const value = s.format ? s.format(values[i]) : String(values[i]);
       return `${label}: ${value}`;
     })

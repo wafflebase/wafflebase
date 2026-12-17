@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { SectionHead } from "./primitives/section-head";
+import { homeSectionsMessages } from "./sections.messages";
 
 const API = "/api/v1/workspaces/:wid/documents/:did";
 
@@ -164,7 +165,6 @@ const TABS: {
   label: string;
   file: string;
   href: string;
-  hrefLabel: string;
   code: string;
 }[] = [
   {
@@ -172,7 +172,6 @@ const TABS: {
     label: "REST API",
     file: "rest-api.sh",
     href: "/docs/developers/api/",
-    hrefLabel: "View full API documentation →",
     code: restApiCode,
   },
   {
@@ -180,7 +179,6 @@ const TABS: {
     label: "CLI",
     file: "wafflebase.sh",
     href: "/docs/developers/cli/",
-    hrefLabel: "View CLI documentation →",
     code: cliCode,
   },
 ];
@@ -189,17 +187,16 @@ const TABS: {
  * Beyond scripting: the two ways the workspace reaches out on its own. Only
  * what ships; there is no chat API, so nothing here promises one.
  */
-const INTEGRATIONS: { title: string; description: string; href: string }[] = [
+const INTEGRATIONS: {
+  id: "bots" | "webhooks";
+  href: string;
+}[] = [
   {
-    title: "Bots in chat",
-    description:
-      "@mention a bot in a channel and your Claude Code session answers in the thread",
+    id: "bots",
     href: "/docs/developers/bots",
   },
   {
-    title: "Outbound webhooks",
-    description:
-      "Get a signed request when a document, folder or member changes, then fetch what changed",
+    id: "webhooks",
     href: "/docs/developers/webhooks",
   },
 ];
@@ -219,6 +216,7 @@ export function DeveloperSection() {
     setTab(next.key);
     document.getElementById(`dev-tab-${next.key}`)?.focus();
   };
+  const m = homeSectionsMessages().developer;
 
   return (
     <section
@@ -227,8 +225,8 @@ export function DeveloperSection() {
     >
       <div className="max-w-[1200px] mx-auto">
         <SectionHead
-          title="Script it with the REST API and CLI"
-          sub="The wafflebase CLI and the /api/v1 endpoints edit the same documents your team has open, so a script or an agent works alongside people."
+          title={m.title}
+          sub={m.sub}
         />
 
         <div
@@ -242,7 +240,7 @@ export function DeveloperSection() {
           {/* Tabs */}
           <div
             role="tablist"
-            aria-label="Developer integration examples"
+            aria-label={m.tablist}
             className="flex items-center px-2 border-b"
             style={{
               background:
@@ -314,24 +312,24 @@ export function DeveloperSection() {
               href={active.href}
               className="font-body text-[14px] no-underline transition-colors text-[color:color-mix(in_srgb,var(--wb-terminal-fg)_70%,transparent)] hover:text-[color:var(--wb-butter)]"
             >
-              {active.hrefLabel}
+              {m.tabs[active.key]}
             </a>
           </div>
         </div>
 
         <ul className="max-w-[880px] mx-auto mt-10 md:mt-12 grid grid-cols-1 md:grid-cols-2 md:gap-x-10 list-none p-0 border-b border-[color:var(--wb-rule)]">
-          {INTEGRATIONS.map(({ title, description, href }) => (
-            <li key={title} className="border-t border-[color:var(--wb-rule)]">
+          {INTEGRATIONS.map(({ id, href }) => (
+            <li key={id} className="border-t border-[color:var(--wb-rule)]">
               <a
                 href={href}
                 className="group flex items-baseline justify-between gap-4 py-4 no-underline focus-ring"
               >
                 <span className="min-w-0">
                   <span className="block font-body font-semibold text-[15px] text-[color:var(--wb-ink)] transition-colors group-hover:text-[color:var(--wb-syrup-deep)]">
-                    {title}
+                    {m.integrations[id].title}
                   </span>
                   <span className="block font-body text-[14px] leading-[1.5] text-[color:var(--wb-sub)] mt-1 text-pretty">
-                    {description}
+                    {m.integrations[id].description}
                   </span>
                 </span>
                 <span

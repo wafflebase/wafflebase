@@ -1,5 +1,7 @@
 import { useEffect } from "react";
 
+import { fallbackMessages } from "@/components/fallback.messages";
+
 /**
  * What a route guard shows when the session check got no response at all.
  *
@@ -29,15 +31,15 @@ export function OfflineScreen({
     return () => window.removeEventListener("online", onRetry);
   }, [onRetry]);
 
+  const t = fallbackMessages();
   return (
     <div
       role="alert"
       className="flex min-h-app flex-col items-center justify-center gap-4 bg-background px-6 text-center text-foreground"
     >
-      <h1 className="text-lg font-semibold">You're offline</h1>
+      <h1 className="text-lg font-semibold">{t.offline.title}</h1>
       <p className="max-w-sm text-sm text-muted-foreground">
-        Wafflebase can't reach its server. Your documents are stored there,
-        so they open again once the connection is back.
+        {t.offline.body}
       </p>
       <button
         type="button"
@@ -45,7 +47,7 @@ export function OfflineScreen({
         disabled={retrying}
         className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary-hover focus-ring disabled:opacity-60"
       >
-        {retrying ? "Checking…" : "Try again"}
+        {retrying ? t.offline.checking : t.tryAgain}
       </button>
     </div>
   );

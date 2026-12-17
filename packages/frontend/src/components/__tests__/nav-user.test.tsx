@@ -138,34 +138,19 @@ describe("NavUser", () => {
     expect(trigger.className).not.toContain("data-[state=open]:bg-sidebar-accent");
   });
 
-  // Beside "Set yourself away": whether co-members see which document the
-  // person is in, on by default (docs/design/chat-presence.md § Where a
-  // person is).
-  it("offers 'Show which document I'm in', checked by default", async () => {
+  // The presence and view-recording switches live in Settings → Privacy
+  // (privacy-section.tsx), not beside "Sign out" where a stray click flips
+  // them.
+  it("leaves the privacy switches to Settings", async () => {
     fetchShowDocument.mockResolvedValueOnce(true);
-    renderAt("/w/team");
-    fireEvent.pointerDown(screen.getByRole("button", { name: /Ada/ }), {
-      button: 0,
-      ctrlKey: false,
-    });
-    const item = await screen.findByRole("menuitemcheckbox", {
-      name: /^Show which document I'm in/,
-    });
-    expect(item.getAttribute("aria-checked")).toBe("true");
-  });
-
-  // Beside it: whether opening a document counts in workspace Analytics
-  // (docs/design/workspace-analytics-tabs.md § Record-views setting).
-  it("offers 'Record my document views', checked by default", async () => {
     fetchRecordViews.mockResolvedValueOnce(true);
     renderAt("/w/team");
     fireEvent.pointerDown(screen.getByRole("button", { name: /Ada/ }), {
       button: 0,
       ctrlKey: false,
     });
-    const item = await screen.findByRole("menuitemcheckbox", {
-      name: /^Record my document views/,
-    });
-    expect(item.getAttribute("aria-checked")).toBe("true");
+    await screen.findByRole("menu");
+    expect(screen.queryByText("Show which document I'm in")).toBeNull();
+    expect(screen.queryByText("Record my document views")).toBeNull();
   });
 });

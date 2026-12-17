@@ -1,3 +1,4 @@
+import { workspacesApiMessages } from "./workspaces.messages";
 import { fetchWithAuth } from "./auth";
 import { assertOk, HttpError } from "./http-error";
 import { seg } from "./url";
@@ -199,7 +200,7 @@ function jsonInit(method: string, body?: unknown): RequestInit {
 /** Lists a workspace's webhooks. Members get host-only rows. */
 export async function fetchWebhooks(workspaceId: string): Promise<WebhookList> {
   const res = await fetchWithAuth(hooks(workspaceId));
-  await assertOk(res, "Couldn't load webhooks");
+  await assertOk(res, workspacesApiMessages().loadWebhooksFailed);
   return res.json();
 }
 
@@ -208,7 +209,7 @@ export async function fetchWebhook(
   webhookId: string,
 ): Promise<WebhookDetail> {
   const res = await fetchWithAuth(hook(workspaceId, webhookId));
-  await assertOk(res, "Couldn't load the webhook");
+  await assertOk(res, workspacesApiMessages().loadWebhookFailed);
   return res.json();
 }
 
@@ -221,7 +222,7 @@ export async function createWebhook(
   input: WebhookInput,
 ): Promise<{ webhook: WebhookDetail; test: WebhookTestResult }> {
   const res = await fetchWithAuth(hooks(workspaceId), jsonInit("POST", input));
-  await assertWebhookOk(res, "Couldn't create the webhook");
+  await assertWebhookOk(res, workspacesApiMessages().createWebhookFailed);
   return res.json();
 }
 
@@ -235,7 +236,7 @@ export async function updateWebhook(
     hook(workspaceId, webhookId),
     jsonInit("PATCH", input),
   );
-  await assertWebhookOk(res, "Couldn't update the webhook");
+  await assertWebhookOk(res, workspacesApiMessages().updateWebhookFailed);
   return res.json();
 }
 
@@ -246,7 +247,7 @@ export async function deleteWebhook(
   const res = await fetchWithAuth(hook(workspaceId, webhookId), {
     method: "DELETE",
   });
-  await assertOk(res, "Couldn't delete the webhook");
+  await assertOk(res, workspacesApiMessages().deleteWebhookFailed);
 }
 
 export async function testWebhook(
@@ -257,7 +258,7 @@ export async function testWebhook(
     `${hook(workspaceId, webhookId)}/test`,
     jsonInit("POST"),
   );
-  await assertOk(res, "Couldn't send the test event");
+  await assertOk(res, workspacesApiMessages().sendTestEventFailed);
   return res.json();
 }
 
@@ -273,7 +274,7 @@ export async function revealWebhookSecret(
     `${hook(workspaceId, webhookId)}/reveal-secret`,
     jsonInit("POST"),
   );
-  await assertOk(res, "Couldn't reveal the secret");
+  await assertOk(res, workspacesApiMessages().revealSecretFailed);
   return res.json();
 }
 
@@ -290,9 +291,9 @@ export async function rotateWebhookSecret(
     `${hook(workspaceId, webhookId)}/rotate-secret`,
     jsonInit("POST", overlapHours === undefined ? {} : { overlapHours }),
   );
-  await assertOk(res, "Couldn't rotate the secret", {
+  await assertOk(res, workspacesApiMessages().rotateSecretFailed, {
     statusMessages: {
-      409: "A rotation is already in progress. Wait for the previous secret to expire.",
+      409: workspacesApiMessages().rotationInProgress,
     },
   });
   return res.json();
@@ -312,7 +313,7 @@ export async function enableWebhook(
     `${hook(workspaceId, webhookId)}/enable`,
     jsonInit("POST", { recoverSince }),
   );
-  await assertOk(res, "Couldn't turn the webhook on");
+  await assertOk(res, workspacesApiMessages().enableWebhookFailed);
   return res.json();
 }
 
@@ -324,7 +325,7 @@ export async function disableWebhook(
     `${hook(workspaceId, webhookId)}/disable`,
     jsonInit("POST"),
   );
-  await assertOk(res, "Couldn't turn the webhook off");
+  await assertOk(res, workspacesApiMessages().disableWebhookFailed);
   return res.json();
 }
 
@@ -348,7 +349,7 @@ export async function fetchWebhookDeliveries(
   const res = await fetchWithAuth(
     `${hook(workspaceId, webhookId)}/deliveries${qs ? `?${qs}` : ""}`,
   );
-  await assertOk(res, "Couldn't load deliveries");
+  await assertOk(res, workspacesApiMessages().loadDeliveriesFailed);
   return res.json();
 }
 
@@ -360,7 +361,7 @@ export async function fetchWebhookDelivery(
   const res = await fetchWithAuth(
     `${hook(workspaceId, webhookId)}/deliveries/${seg(deliveryId)}`,
   );
-  await assertOk(res, "Couldn't load the delivery");
+  await assertOk(res, workspacesApiMessages().loadDeliveryFailed);
   return res.json();
 }
 
@@ -374,7 +375,7 @@ export async function redeliverWebhookDelivery(
     `${hook(workspaceId, webhookId)}/deliveries/${seg(deliveryId)}/redeliver`,
     jsonInit("POST"),
   );
-  await assertOk(res, "Couldn't redeliver");
+  await assertOk(res, workspacesApiMessages().redeliverFailed);
   return res.json();
 }
 
@@ -393,6 +394,6 @@ export async function fetchMemberRemovalImpact(
   const res = await fetchWithAuth(
     `${BASE}/${seg(workspaceId)}/members/${seg(String(userId))}/removal-impact`,
   );
-  await assertOk(res, "Couldn't check what removing this member affects");
+  await assertOk(res, workspacesApiMessages().checkMemberRemovalFailed);
   return res.json();
 }

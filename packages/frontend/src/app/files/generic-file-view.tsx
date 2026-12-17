@@ -1,6 +1,7 @@
 import { File as FileIcon } from "lucide-react";
 import { formatFileSize } from "@/app/documents/file-meta";
 import { formatRelativeTime } from "@/app/documents/document-list-utils";
+import { filesMessages } from "@/app/files/messages";
 
 /**
  * The body of a `file` document — a blob with no dedicated viewer. Deliberately
@@ -21,7 +22,7 @@ export function GenericFileView({
 }) {
   const ext = fileId?.includes(".")
     ? (fileId.split(".").pop() as string).toUpperCase()
-    : "FILE";
+    : filesMessages().fileExtension;
 
   return (
     <div className="flex flex-1 items-center justify-center p-8">
@@ -42,7 +43,7 @@ export function GenericFileView({
           </p>
         </div>
         <p className="text-xs text-muted-foreground">
-          No preview available. Use Download in the header to save this file.
+          {filesMessages().noPreview}
         </p>
       </div>
     </div>

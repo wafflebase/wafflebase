@@ -277,7 +277,7 @@ describe('HeaderPanelToggle', () => {
       <TooltipProvider>
         <HeaderPanelToggle
           icon={Icon}
-          label="comments"
+          panel="comments"
           pressed={false}
           onPressedChange={onPressedChange}
         />
@@ -293,7 +293,7 @@ describe('HeaderPanelToggle', () => {
       <TooltipProvider>
         <HeaderPanelToggle
           icon={Icon}
-          label="comments"
+          panel="comments"
           pressed
           onPressedChange={onPressedChange}
         />
@@ -313,7 +313,7 @@ describe('HeaderPanelToggle', () => {
       <TooltipProvider>
         <HeaderPanelToggle
           icon={Icon}
-          label="chat"
+          panel="chat"
           pressed={false}
           onPressedChange={vi.fn()}
           {...props}
@@ -367,7 +367,7 @@ describe('SiteHeader on a phone', () => {
             comments: (
               <HeaderPanelToggle
                 icon={Icon}
-                label="comments"
+                panel="comments"
                 pressed={false}
                 onPressedChange={onPressedChange}
               />
@@ -375,7 +375,7 @@ describe('SiteHeader on a phone', () => {
             history: (
               <HeaderPanelToggle
                 icon={Icon}
-                label="version history"
+                panel="history"
                 pressed
                 onPressedChange={vi.fn()}
               />
@@ -430,7 +430,7 @@ describe('SiteHeader on a phone', () => {
             chat: (
               <HeaderPanelToggle
                 icon={Icon}
-                label="chat"
+                panel="chat"
                 pressed={false}
                 onPressedChange={vi.fn()}
                 notice="New messages in #q4-planning"

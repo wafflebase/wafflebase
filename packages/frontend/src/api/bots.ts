@@ -1,3 +1,4 @@
+import { workspacesApiMessages } from "./workspaces.messages";
 import { fetchWithAuth } from './auth';
 import { assertOk } from './http-error';
 import { seg } from './url';
@@ -45,7 +46,7 @@ function botsUrl(workspaceId: string): string {
  */
 export async function fetchBots(workspaceId: string): Promise<BotDto[]> {
   const res = await fetchWithAuth(botsUrl(workspaceId));
-  await assertOk(res, "Couldn't load bots");
+  await assertOk(res, workspacesApiMessages().loadBotsFailed);
   return res.json();
 }
 
@@ -61,7 +62,7 @@ export async function createBot(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name }),
   });
-  await assertOk(res, "Couldn't create the bot");
+  await assertOk(res, workspacesApiMessages().createBotFailed);
   return res.json();
 }
 
@@ -76,7 +77,7 @@ export async function deleteBot(
     `${botsUrl(workspaceId)}/${seg(String(botId))}`,
     { method: 'DELETE' },
   );
-  await assertOk(res, "Couldn't delete the bot");
+  await assertOk(res, workspacesApiMessages().deleteBotFailed);
 }
 
 /**
@@ -90,7 +91,7 @@ export async function createPairingCode(
     `${botsUrl(workspaceId)}/${seg(String(botId))}/pairing-codes`,
     { method: 'POST' },
   );
-  await assertOk(res, "Couldn't create a pairing code");
+  await assertOk(res, workspacesApiMessages().createPairingCodeFailed);
   return res.json();
 }
 
@@ -107,5 +108,5 @@ export async function disconnectHost(
     `${botsUrl(workspaceId)}/${seg(String(botId))}/hosts/${seg(apiKeyId)}`,
     { method: 'DELETE' },
   );
-  await assertOk(res, "Couldn't disconnect the host");
+  await assertOk(res, workspacesApiMessages().disconnectHostFailed);
 }

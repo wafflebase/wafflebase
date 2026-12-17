@@ -6,6 +6,7 @@ import {
 } from "@/components/ui/tooltip";
 import { AvatarStack, AvatarStackUser } from "@/components/avatar-stack";
 import type { DocumentEditor } from "@/types/documents";
+import { documentListMessages } from "./document-list.messages";
 
 /**
  * The ring that marks an avatar as live. It replaces the stack's
@@ -40,7 +41,9 @@ export function DocumentPresenceAvatars({
   editors?: DocumentEditor[];
 }) {
   if (!editors || editors.length === 0) return null;
-  const label = `Editing now: ${editors.map((e) => e.username).join(", ")}`;
+  const label = documentListMessages().editingNow(
+    editors.map((e) => e.username).join(", "),
+  );
 
   return (
     <div
@@ -58,7 +61,9 @@ export function DocumentPresenceAvatars({
             <TooltipTrigger asChild>
               <span className="inline-flex">{avatar}</span>
             </TooltipTrigger>
-            <TooltipContent>Editing now: {user.username}</TooltipContent>
+            <TooltipContent>
+              {documentListMessages().editingNow(user.username)}
+            </TooltipContent>
           </Tooltip>
         )}
       />

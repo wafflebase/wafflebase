@@ -11,6 +11,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { applyTextLayerBox, textLayerBox } from "./pdf-text-layer.ts";
 import { HttpError, userFacingError } from "@/api/http-error";
 import { WaffleLogo } from "@/components/waffle-logo";
+import { filesMessages } from "@/app/files/messages";
 import {
   FIT_ZOOM,
   ZOOM_RANGES,
@@ -100,7 +101,6 @@ type TextLayerLike = { render: () => Promise<unknown>; cancel: () => void };
 // specifier from N pages at once is N concurrent resolutions of one module.
 type PdfjsModule = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 
-const LOAD_FAILED = "Couldn't open this PDF. Reload the page to try again.";
 
 /**
  * Fetch the PDF while reporting download progress. Streams the body when the
@@ -112,7 +112,7 @@ async function fetchPdf(
   onProgress: (fraction: number | null) => void,
 ): Promise<ArrayBuffer> {
   const res = await fetch(url, { credentials: "include" });
-  if (!res.ok) throw new HttpError(LOAD_FAILED, res.status);
+  if (!res.ok) throw new HttpError(filesMessages().pdf.loadFailed, res.status);
   const total = Number(res.headers?.get?.("Content-Length")) || 0;
   if (!res.body || !total) {
     onProgress(null);
@@ -324,7 +324,7 @@ export function PdfViewer({
         if (!cancelled) {
           // pdf.js rejects with parser text ("Invalid PDF structure"), which
           // is not written for a reader — only an HTTP refusal is shown as is.
-          setErrorMsg(userFacingError(e, LOAD_FAILED));
+          setErrorMsg(userFacingError(e, filesMessages().pdf.loadFailed));
           setStatus("error");
         }
       }
@@ -396,10 +396,13 @@ export function PdfViewer({
       </div>
       {ready && (
         <div className="absolute bottom-4 right-6 z-10 rounded-lg border bg-background p-0.5 shadow-sm">
-          <ZoomControl controller={zoom} fitLabel="Fit width" />
+          <ZoomControl
+            controller={zoom}
+            fitLabel={filesMessages().pdf.fitWidth}
+          />
         </div>
       )}
-      <ZoomToast controller={zoom} fitLabel="Fit width" />
+      <ZoomToast controller={zoom} fitLabel={filesMessages().pdf.fitWidth} />
     </div>
   );
 }
@@ -421,7 +424,9 @@ function LoadingOverlay({ progress }: { progress: number | null }) {
     >
       <WaffleLogo size={40} motion="pour" progress={progress ?? undefined} />
       <span className="text-sm text-muted-foreground">
-        {pct === null ? "Loading PDF…" : `Loading PDF… ${pct}%`}
+        {pct === null
+          ? filesMessages().pdf.loading
+          : filesMessages().pdf.loadingProgress(pct)}
       </span>
     </div>
   );

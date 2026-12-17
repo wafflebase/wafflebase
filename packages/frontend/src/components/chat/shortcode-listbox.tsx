@@ -4,6 +4,7 @@ import type { Shortcode } from "@wafflebase/core/emoji";
 import { cn } from "@/lib/utils";
 import { CustomEmojiImage } from "./emoji-glyph";
 import type { ShortcodeItem } from "./shortcode-data";
+import { emojiMessages } from "./emoji.messages";
 
 interface ShortcodeListboxProps {
   id: string;
@@ -41,13 +42,13 @@ export function ShortcodeListbox({
   return (
     <>
       <span aria-live="polite" className="sr-only">
-        {count === 0 ? "" : `${count} emoji found`}
+        {count === 0 ? "" : emojiMessages().suggestions.found(count)}
       </span>
       {open && (
         <ul
           id={id}
           role="listbox"
-          aria-label="Emoji suggestions"
+          aria-label={emojiMessages().suggestions.label}
           className="absolute bottom-full left-0 z-50 mb-1 max-h-48 w-64 overflow-auto rounded-md border bg-popover p-1 shadow-md"
         >
           {items.map((s, i) => (

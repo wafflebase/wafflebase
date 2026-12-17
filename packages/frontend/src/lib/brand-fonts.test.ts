@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { DEFAULT_LOCALE, setLocale } from "@wafflebase/core/i18n";
 import {
   BRAND_FONTS_HREF,
+  KOREAN_FONTS_HREF,
   brandFontsReady,
   isBrandPath,
   loadBrandFonts,
@@ -11,12 +13,13 @@ import {
 
 function fontLinks() {
   return [...document.head.querySelectorAll<HTMLLinkElement>("link")].filter(
-    (link) => link.href.includes("fonts.g"),
+    (link) => link.href.includes("fonts.g") || link.href.includes("pretendard"),
   );
 }
 
 afterEach(() => {
   for (const link of fontLinks()) link.remove();
+  setLocale(DEFAULT_LOCALE);
 });
 
 describe("brand fonts", () => {
@@ -88,5 +91,15 @@ describe("brand fonts", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("adds Pretendard on a Korean page only", () => {
+    loadBrandFonts();
+    expect(fontLinks().some((l) => l.href === KOREAN_FONTS_HREF)).toBe(false);
+    for (const link of fontLinks()) link.remove();
+
+    setLocale("ko");
+    loadBrandFonts();
+    expect(fontLinks().some((l) => l.href === KOREAN_FONTS_HREF)).toBe(true);
   });
 });

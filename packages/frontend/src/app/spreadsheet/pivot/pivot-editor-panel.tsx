@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { SpreadsheetDocument } from "@/types/worksheet";
 import { usePivotTable } from "./use-pivot-table";
+import { pivotMessages } from "./messages";
 
 type PivotEditorPanelProps = {
   doc: YorkieDoc<SpreadsheetDocument> | null;
@@ -137,23 +138,25 @@ export function PivotEditorPanel({
     return root.tabs[definition.sourceTabId]?.name ?? definition.sourceTabId;
   })();
 
+  const t = pivotMessages();
+
   return (
     <aside className="absolute inset-y-0 right-0 z-20 flex w-80 flex-col overflow-hidden border-l bg-background shadow-lg">
       <div className="flex items-center justify-between border-b px-4 py-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <IconLayoutRows size={16} className="text-primary" />
-            <p className="text-sm font-semibold">Pivot table editor</p>
+            <p className="text-sm font-semibold">{t.title}</p>
           </div>
           <p className="truncate text-xs text-muted-foreground">
-            Source: {sourceTabName} ({definition.sourceRange})
+            {t.source(sourceTabName, definition.sourceRange)}
           </p>
         </div>
         <button
           type="button"
           className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
           onClick={onClose}
-          aria-label="Close pivot editor"
+          aria-label={t.close}
         >
           <IconX size={16} />
         </button>
@@ -162,12 +165,12 @@ export function PivotEditorPanel({
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 pb-6">
         {/* Filters */}
         <CollapsibleSection
-          title="Filters"
+          title={t.filters}
           count={definition.filterFields.length}
         >
           {definition.filterFields.length === 0 ? (
             <p className="text-xs text-muted-foreground">
-              No filters applied.
+              {t.noFilters}
             </p>
           ) : (
             <div className="space-y-1.5">
@@ -181,7 +184,7 @@ export function PivotEditorPanel({
                     type="button"
                     className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:text-destructive"
                     onClick={() => removeField("filterFields", index)}
-                    aria-label={`Remove filter ${field.label}`}
+                    aria-label={t.removeFilter(field.label)}
                   >
                     <IconX size={14} />
                   </button>
@@ -203,12 +206,12 @@ export function PivotEditorPanel({
 
         {/* Rows */}
         <CollapsibleSection
-          title="Rows"
+          title={t.rows}
           count={definition.rowFields.length}
         >
           {definition.rowFields.length === 0 ? (
             <p className="text-xs text-muted-foreground">
-              No row fields.
+              {t.noRows}
             </p>
           ) : (
             <div className="space-y-1.5">
@@ -223,7 +226,7 @@ export function PivotEditorPanel({
                       type="button"
                       className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:text-foreground"
                       onClick={() => toggleSort("rowFields", index)}
-                      aria-label={`Toggle sort for ${field.label}`}
+                      aria-label={t.toggleSort(field.label)}
                     >
                       {field.sort === "desc" ? (
                         <IconSortDescending size={14} />
@@ -235,7 +238,7 @@ export function PivotEditorPanel({
                       type="button"
                       className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:text-destructive"
                       onClick={() => removeField("rowFields", index)}
-                      aria-label={`Remove row ${field.label}`}
+                      aria-label={t.removeRow(field.label)}
                     >
                       <IconX size={14} />
                     </button>
@@ -258,12 +261,12 @@ export function PivotEditorPanel({
 
         {/* Columns */}
         <CollapsibleSection
-          title="Columns"
+          title={t.columns}
           count={definition.columnFields.length}
         >
           {definition.columnFields.length === 0 ? (
             <p className="text-xs text-muted-foreground">
-              No column fields.
+              {t.noColumns}
             </p>
           ) : (
             <div className="space-y-1.5">
@@ -278,7 +281,7 @@ export function PivotEditorPanel({
                       type="button"
                       className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:text-foreground"
                       onClick={() => toggleSort("columnFields", index)}
-                      aria-label={`Toggle sort for ${field.label}`}
+                      aria-label={t.toggleSort(field.label)}
                     >
                       {field.sort === "desc" ? (
                         <IconSortDescending size={14} />
@@ -290,7 +293,7 @@ export function PivotEditorPanel({
                       type="button"
                       className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:text-destructive"
                       onClick={() => removeField("columnFields", index)}
-                      aria-label={`Remove column ${field.label}`}
+                      aria-label={t.removeColumn(field.label)}
                     >
                       <IconX size={14} />
                     </button>
@@ -313,12 +316,12 @@ export function PivotEditorPanel({
 
         {/* Values */}
         <CollapsibleSection
-          title="Values"
+          title={t.values}
           count={definition.valueFields.length}
         >
           {definition.valueFields.length === 0 ? (
             <p className="text-xs text-muted-foreground">
-              No value fields.
+              {t.noValues}
             </p>
           ) : (
             <div className="space-y-1.5">
@@ -333,7 +336,7 @@ export function PivotEditorPanel({
                       type="button"
                       className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:text-destructive"
                       onClick={() => removeField("valueFields", index)}
-                      aria-label={`Remove value ${field.label}`}
+                      aria-label={t.removeValue(field.label)}
                     >
                       <IconX size={14} />
                     </button>
@@ -373,9 +376,7 @@ export function PivotEditorPanel({
 
         {/* Show Totals */}
         <section className="space-y-2">
-          <Label className="text-xs text-muted-foreground">
-            Totals
-          </Label>
+          <Label className="text-xs text-muted-foreground">{t.totals}</Label>
           <div className="space-y-2">
             <label className="flex cursor-pointer items-center gap-2">
               <Checkbox
@@ -384,7 +385,7 @@ export function PivotEditorPanel({
                   setShowTotals("rows", checked === true)
                 }
               />
-              <span className="text-sm">Show row totals</span>
+              <span className="text-sm">{t.showRowTotals}</span>
             </label>
             <label className="flex cursor-pointer items-center gap-2">
               <Checkbox
@@ -393,7 +394,7 @@ export function PivotEditorPanel({
                   setShowTotals("columns", checked === true)
                 }
               />
-              <span className="text-sm">Show column totals</span>
+              <span className="text-sm">{t.showColumnTotals}</span>
             </label>
           </div>
         </section>
@@ -406,7 +407,7 @@ export function PivotEditorPanel({
           disabled={definition.valueFields.length === 0}
         >
           <IconRefresh size={16} />
-          Refresh pivot table
+          {t.refresh}
         </Button>
       </div>
     </aside>
@@ -434,7 +435,7 @@ function AddFieldDropdown({
           className="h-7 gap-1 px-2 text-xs"
         >
           <IconPlus size={14} />
-          Add
+          {pivotMessages().add}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">

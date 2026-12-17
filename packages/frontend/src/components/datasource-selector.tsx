@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { datasourceMessages } from "@/components/datasource.messages";
 import { fetchWorkspaceDataSources } from "@/api/workspaces";
 import { DataSourceDialog } from "./datasource-dialog";
 import { IconDatabase, IconPlus } from "@tabler/icons-react";
@@ -52,28 +53,29 @@ export function DataSourceSelector({
     }
   };
 
+  const t = datasourceMessages();
   return (
     <>
       <Dialog open={open && !showCreate} onOpenChange={onOpenChange}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>Select data source</DialogTitle>
+            <DialogTitle>{t.sql.selectTitle}</DialogTitle>
             <DialogDescription>
-              Choose an existing connection or create a new one.
+              {t.sql.selectDescription}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2">
             {loading ? (
               <div className="text-sm text-muted-foreground text-center py-4">
-                Loading…
+                {t.loading}
               </div>
             ) : datasources.length === 0 ? (
               <div className="text-sm text-muted-foreground text-center py-4">
-                No data sources yet. Create one to get started.
+                {t.sql.empty}
               </div>
             ) : (
               <div className="grid gap-2">
-                <Label>Connections</Label>
+                <Label>{t.connections}</Label>
                 <div className="flex flex-col gap-1 max-h-60 overflow-y-auto">
                   {datasources.map((ds) => (
                     <button
@@ -110,13 +112,13 @@ export function DataSourceSelector({
               onClick={() => setShowCreate(true)}
             >
               <IconPlus className="size-4" />
-              New connection
+              {t.newConnection}
             </Button>
             <Button
               disabled={!selectedId}
               onClick={handleSelect}
             >
-              Select
+              {t.select}
             </Button>
           </div>
         </DialogContent>

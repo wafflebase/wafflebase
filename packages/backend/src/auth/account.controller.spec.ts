@@ -1,6 +1,8 @@
-import { BadRequestException, Logger } from '@nestjs/common';
+import { BadRequestException, Logger, ValidationPipe } from '@nestjs/common';
 import type { Response } from 'express';
 import type { AccountDeletionService } from '../user/account-deletion.service';
+import type { UserService } from '../user/user.service';
+import { SetLocaleDto } from './account-locale.dto';
 import { encryptSecret } from '../webhook/webhook-secret';
 import { AccountController } from './account.controller';
 import type { AppleSignInService } from './apple-signin';
@@ -16,14 +18,62 @@ function setup() {
     deleteAccount: jest.fn().mockResolvedValue({ appleRefreshToken: null }),
   };
   const apple = { revoke: jest.fn().mockResolvedValue(undefined) };
+  const users = { updateUser: jest.fn().mockResolvedValue({}) };
   const controller = new AccountController(
     accountDeletion as unknown as AccountDeletionService,
     apple as unknown as AppleSignInService,
+    users as unknown as UserService,
   );
   const res = { clearCookie: jest.fn<void, [string, unknown]>() };
   const req = { user: { id: 7 } } as unknown as AuthenticatedRequest;
-  return { accountDeletion, apple, controller, res, req };
+  return { accountDeletion, apple, users, controller, res, req };
 }
+
+/** Runs the global ValidationPipe's settings over a `PUT /users/me/locale` body. */
+async function validateLocaleBody(body: unknown): Promise<unknown> {
+  const pipe = new ValidationPipe({
+    whitelist: true,
+    forbidNonWhitelisted: true,
+    transform: true,
+  });
+  return pipe.transform(body, { type: 'body', metatype: SetLocaleDto });
+}
+
+describe('AccountController locale', () => {
+  it("saves the signed-in user's UI language", async () => {
+    const { users, controller, req } = setup();
+    await controller.setLocale(req, { locale: 'ko' });
+    expect(users.updateUser).toHaveBeenCalledWith({
+      where: { id: 7 },
+      data: { locale: 'ko' },
+    });
+  });
+
+  it('clears it back to the default', async () => {
+    const { users, controller, req } = setup();
+    await controller.setLocale(req, { locale: null });
+    expect(users.updateUser).toHaveBeenCalledWith({
+      where: { id: 7 },
+      data: { locale: null },
+    });
+  });
+
+  it.each([{ locale: 'en' }, { locale: 'ko' }, { locale: null }])(
+    'accepts %j',
+    async (body) => {
+      await expect(validateLocaleBody(body)).resolves.toEqual(body);
+    },
+  );
+
+  it.each([{ locale: 'fr' }, { locale: 'ko-KR' }, { locale: 3 }, {}])(
+    'refuses %j',
+    async (body) => {
+      await expect(validateLocaleBody(body)).rejects.toThrow(
+        BadRequestException,
+      );
+    },
+  );
+});
 
 const APPLE_ENV = {
   APPLE_SIGNIN_CLIENT_ID: 'io.wafflebase.web',

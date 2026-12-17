@@ -10,6 +10,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { NavItem } from "@/types/nav-items";
+import { shellMessages } from "./shell.messages";
 
 /**
  * Rewrite a `/w/<id>/…` pathname to `/w/<slug>/…`.
@@ -44,6 +45,7 @@ export function NavMain({
 }) {
   const location = useLocation();
   const { setOpenMobile, isMobile } = useSidebar();
+  const t = shellMessages().header;
 
   const isActive = useCallback(
     (url: string, allUrls: string[]) => {
@@ -84,7 +86,7 @@ export function NavMain({
                   {item.icon && <item.icon />}
                   <span>{item.title}</span>
                   {!!item.badge && (
-                    <span className="sr-only">, {item.badge} unread</span>
+                    <span className="sr-only">{t.unreadSuffix(item.badge)}</span>
                   )}
                 </Link>
               </SidebarMenuButton>

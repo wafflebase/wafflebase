@@ -1,14 +1,18 @@
 // @vitest-environment dom-free
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { DEFAULT_LOCALE, setLocale } from "@wafflebase/core/i18n";
 
+import { botStatus } from "../../bots/bot-status";
 import {
   removalConsequences,
   disabledExplanation,
   statusLabel,
   testResultLine,
+  timeAgo,
   timeUntil,
   urlErrorMessage,
 } from "../webhook-copy";
+import { describeEvents } from "../webhook-events";
 import { localUrlProblem } from "../webhook-form-values";
 
 describe("urlErrorMessage (errors that teach)", () => {
@@ -145,5 +149,27 @@ describe("removalConsequences for bots", () => {
     ).toEqual([
       "1 bot you own will be deleted, and every host connected to it disconnected.",
     ]);
+  });
+});
+
+describe("in Korean", () => {
+  afterEach(() => setLocale(DEFAULT_LOCALE));
+
+  it("speaks the UI language, relative times and counts included", () => {
+    setLocale("ko");
+    const now = Date.parse("2026-11-22T00:00:00Z");
+    expect(timeAgo("2026-11-21T23:57:00Z", now)).toBe("3분 전");
+    expect(timeUntil("2026-11-22T22:10:00Z", now)).toBe("23시간");
+    expect(statusLabel("disabled", "failing")).toBe("꺼짐 · 실패");
+    expect(describeEvents(["member.joined", "folder.created"])).toBe(
+      "이벤트 2개",
+    );
+    expect(
+      removalConsequences(
+        { privateChannelsDeleted: 0, webhooksDisabled: 2, botsRemoved: 0 },
+        true,
+      ),
+    ).toEqual(["내가 만든 웹훅 2개가 꺼집니다."]);
+    expect(botStatus({ hosts: [] }).text).toBe("연결 안 됨");
   });
 });

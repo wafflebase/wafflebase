@@ -1,20 +1,20 @@
 import type { BoardStamp, BoardStampKind, BoardStamps } from "./types";
+import { boardRitualsMessages } from "./messages";
 
-/** Toolbar order, with each kind's label. How each is drawn: `stamp-art.ts`. */
-export const STAMP_KINDS: ReadonlyArray<{
-  kind: BoardStampKind;
-  label: string;
-}> = [
-  { kind: "plus1", label: "+1" },
-  { kind: "heart", label: "Heart" },
-  { kind: "star", label: "Star" },
-  { kind: "question", label: "Question" },
-  { kind: "check", label: "Check" },
-  { kind: "cross", label: "Cross" },
+/** Toolbar order. Labels: `stampLabel`; drawing: `stamp-art.ts`. */
+export const STAMP_KINDS: ReadonlyArray<{ kind: BoardStampKind }> = [
+  { kind: "plus1" },
+  { kind: "heart" },
+  { kind: "star" },
+  { kind: "question" },
+  { kind: "check" },
+  { kind: "cross" },
 ];
 
+/** A stamp kind's label in the UI language, or the kind for an unknown one. */
 export function stampLabel(kind: BoardStampKind): string {
-  return STAMP_KINDS.find((s) => s.kind === kind)?.label ?? kind;
+  const kinds: Partial<Record<string, string>> = boardRitualsMessages().stamps.kinds;
+  return kinds[kind] ?? kind;
 }
 
 export function isStampKind(value: unknown): value is BoardStampKind {
@@ -148,7 +148,9 @@ export function stampsByElement(
 
 /** A stamp's display name, or a stand-in when a peer wrote none. */
 export function stamperName(name: unknown): string {
-  return typeof name === "string" && name.trim() !== "" ? name.trim() : "Someone";
+  return typeof name === "string" && name.trim() !== ""
+    ? name.trim()
+    : boardRitualsMessages().stamps.someone;
 }
 
 /** "+1: alice, bob · Heart: carol" — who stamped what, for the hover card. */
@@ -161,6 +163,8 @@ export function describeStamps(list: ReadonlyArray<{ stamp: BoardStamp }>): stri
     byKind.set(stamp.kind, names);
   }
   return [...byKind.entries()]
-    .map(([kind, names]) => `${stampLabel(kind)}: ${names.join(", ")}`)
+    .map(([kind, names]) =>
+      boardRitualsMessages().stamps.summary(stampLabel(kind), names.join(", ")),
+    )
     .join(" · ");
 }

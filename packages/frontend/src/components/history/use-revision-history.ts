@@ -7,6 +7,7 @@ import {
   RestoreInProgressError,
 } from './restore-lock';
 import { writeRevisionMeta } from './revision-meta';
+import { historyMessages } from './messages';
 
 /**
  * How many revisions one page of the timeline holds. This is a page size,
@@ -17,7 +18,6 @@ import { writeRevisionMeta } from './revision-meta';
  */
 const REVISION_PAGE_SIZE = 50;
 
-const SAFETY_LABEL = 'Before restore';
 
 /**
  * Append `next` to `prev`, dropping anything already listed.
@@ -184,7 +184,11 @@ export function useRevisionHistory({
       try {
         // Safety first, and deliberately un-caught: if the current state
         // cannot be preserved, the restore must not happen.
-        await createRevision(SAFETY_LABEL, writeRevisionMeta('safety', userId));
+        // Persisted in the restorer's language; never retranslated.
+        await createRevision(
+          historyMessages().safetyLabel,
+          writeRevisionMeta('safety', userId),
+        );
         await restoreRevision(revisionId);
         onRestored?.();
         // Only the enabled instance owns a list anyone can see. The preview

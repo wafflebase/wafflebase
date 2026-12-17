@@ -4,6 +4,7 @@ import {
   type ElementInit,
   type Frame,
 } from '@wafflebase/slides';
+import { boardMessages } from './messages';
 
 /**
  * A board section (FigJam's Shift+S): a titled region that clusters the
@@ -47,7 +48,13 @@ export const SECTION_COLORS: readonly SectionColor[] = [
   { name: 'Purple', fill: '#EDE9FE', stroke: '#6D28D9' },
 ];
 
-export const DEFAULT_SECTION_TITLE = 'Section';
+/**
+ * The title a new section is created with, in the creator's language. It is
+ * stored on the section, so other readers see it as written.
+ */
+export function defaultSectionTitle(): string {
+  return boardMessages().defaultSectionTitle;
+}
 
 /** Size of a section made by a plain click with the section tool. */
 export const DEFAULT_SECTION_SIZE = { w: 800, h: 560 } as const;
@@ -105,7 +112,7 @@ export function buildSectionInit(
     data: {
       kind: 'rect',
       ...sectionColorData(opts.color ?? SECTION_COLORS[0]),
-      section: { title: opts.title ?? DEFAULT_SECTION_TITLE },
+      section: { title: opts.title ?? defaultSectionTitle() },
     },
   } as ElementInit;
 }

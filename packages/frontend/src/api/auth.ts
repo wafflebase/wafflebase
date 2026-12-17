@@ -1,3 +1,4 @@
+import { accountApiMessages } from "./account.messages";
 import { User } from "@/types/users";
 import { toast } from "sonner";
 import { createSingleFlightRunner } from "./single-flight";
@@ -5,6 +6,7 @@ import { unregisterCurrentPushDevice } from "@/lib/apns-token";
 import { revokeCurrentShareToken } from "./share-tokens";
 import { isPrivatePath } from "@/lib/private-path";
 import { loginPathFor } from "@/app/login/login-path";
+import { adoptAccountLocale } from "@/lib/i18n/account-locale";
 
 export class AuthExpiredError extends Error {
   constructor() {
@@ -159,16 +161,27 @@ export async function logout(options: LogoutOptions = {}): Promise<void> {
   }
 
   if (res && !res.ok && !suppressFailure) {
-    throw new Error("Couldn't sign out");
+    throw new Error(accountApiMessages().signOutFailed);
   }
 
   if (showSuccessToast && res?.ok) {
-    toast.success("Signed out");
+    toast.success(accountApiMessages().signedOut);
   }
 
   if (redirect) {
     redirectTo("/");
   }
+}
+
+/**
+ * Adopts the signed-in account's UI language in a browser that has none of
+ * its own (it may reload the page once; see `adoptAccountLocale`). Every
+ * session check goes through `fetchMe` or `fetchMeOptional`, so this covers
+ * both a fresh sign-in and a cold load.
+ */
+function withAccountLocale(user: User): User {
+  adoptAccountLocale(user?.locale);
+  return user;
 }
 
 /**
@@ -187,7 +200,7 @@ export async function fetchMe(): Promise<User> {
     throw new Error("Failed to fetch user");
   }
 
-  return res.json();
+  return withAccountLocale(await res.json());
 }
 
 /**
@@ -221,7 +234,7 @@ export async function fetchMeOptional(): Promise<User | null> {
     throw new Error("Failed to fetch user");
   }
 
-  return res.json();
+  return withAccountLocale(await res.json());
 }
 
 /** Which OAuth providers this deployment can sign somebody in with. */
@@ -270,6 +283,15 @@ export async function fetchAuthProviders(): Promise<AuthProviders> {
   } catch {
     return fallback;
   }
+}
+
+/**
+ * Refreshes an expired access token without signing out or redirecting on
+ * failure, for best-effort calls that must not end the session themselves.
+ * Shares the single in-flight refresh with every other caller.
+ */
+export function refreshAuthSession(): Promise<boolean> {
+  return refreshSession();
 }
 
 /**

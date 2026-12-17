@@ -1,3 +1,4 @@
+import { documentsApiMessages } from "./documents.messages";
 import { fetchWithAuth } from "./auth";
 import { assertOk, HttpError } from "./http-error";
 import { seg } from "./url";
@@ -105,7 +106,7 @@ export async function createShareLink(
       body: JSON.stringify({ role, expiration }),
     }
   );
-  await assertOk(response, "Couldn't create the share link");
+  await assertOk(response, documentsApiMessages().createShareLinkFailed);
   return response.json();
 }
 
@@ -118,7 +119,7 @@ export async function getShareLinks(
   const response = await fetchWithAuth(
     `${import.meta.env.VITE_BACKEND_API_URL}/documents/${seg(documentId)}/share-links`
   );
-  await assertOk(response, "Couldn't load share links");
+  await assertOk(response, documentsApiMessages().loadShareLinksFailed);
   return response.json();
 }
 
@@ -130,7 +131,7 @@ export async function deleteShareLink(id: string): Promise<void> {
     `${import.meta.env.VITE_BACKEND_API_URL}/share-links/${seg(id)}`,
     { method: "DELETE" }
   );
-  await assertOk(response, "Couldn't revoke the share link");
+  await assertOk(response, documentsApiMessages().revokeShareLinkFailed);
 }
 
 /**
@@ -155,9 +156,9 @@ export async function resolveShareLink(
       body: JSON.stringify({ token }),
     }
   );
-  await assertOk(response, "Invalid share link", {
+  await assertOk(response, documentsApiMessages().invalidShareLink, {
     statusMessages: {
-      410: "Share link has expired",
+      410: documentsApiMessages().shareLinkExpired,
     },
   });
   return response.json();

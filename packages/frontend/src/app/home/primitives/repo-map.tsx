@@ -1,39 +1,41 @@
 import type { CSSProperties } from "react";
 import { WaffleLogo } from "@/components/waffle-logo";
+import { homeSectionsMessages } from "../sections.messages";
 
-type Pkg = { name: string; role: string };
-type Group = { label: string; engine: boolean; packages: Pkg[] };
+type Pkg = { name: string };
+type GroupId = keyof ReturnType<typeof homeSectionsMessages>["repoMap"]["groups"];
+type Group = { id: GroupId; engine: boolean; packages: Pkg[] };
 
 // The open-source panel's infographic: what is in the one public repository,
 // drawn as a ruled file tree. Every row is a real `packages/*` directory, so
 // keep this in step with the monorepo rather than with marketing copy.
 const GROUPS: Group[] = [
   {
-    label: "Editors",
+    id: "editors",
     engine: true,
     packages: [
-      { name: "sheets", role: "Spreadsheet engine" },
-      { name: "docs", role: "Word processor" },
-      { name: "slides", role: "Presentations" },
-      { name: "notes", role: "Markdown notes" },
-      { name: "board", role: "Infinite canvas" },
+      { name: "sheets" },
+      { name: "docs" },
+      { name: "slides" },
+      { name: "notes" },
+      { name: "board" },
     ],
   },
   {
-    label: "Server and apps",
+    id: "server",
     engine: false,
     packages: [
-      { name: "backend", role: "NestJS API" },
-      { name: "frontend", role: "React web app" },
-      { name: "desktop", role: "macOS and iOS shells" },
+      { name: "backend" },
+      { name: "frontend" },
+      { name: "desktop" },
     ],
   },
   {
-    label: "Tools",
+    id: "tools",
     engine: false,
     packages: [
-      { name: "cli", role: "Terminal and agents" },
-      { name: "core", role: "Shared tokens" },
+      { name: "cli" },
+      { name: "core" },
     ],
   },
 ];
@@ -53,6 +55,7 @@ function Pocket({ filled }: { filled: boolean }) {
 }
 
 export function RepoMap() {
+  const t = homeSectionsMessages().repoMap;
   return (
     <figure className="m-0 w-full max-w-[360px]">
       <div className="flex items-center gap-2.5 pb-3">
@@ -61,10 +64,10 @@ export function RepoMap() {
           wafflebase/wafflebase
         </span>
       </div>
-      <ul className="m-0 list-none p-0 pl-[10px]" aria-label="Packages in the repository">
+      <ul className="m-0 list-none p-0 pl-[10px]" aria-label={t.packages}>
         {GROUPS.map((group, gi) => (
           <li
-            key={group.label}
+            key={group.id}
             className="relative pl-5"
             style={
               {
@@ -83,7 +86,7 @@ export function RepoMap() {
               className="absolute left-0 top-[14px] h-px w-3.5 bg-[color:var(--wb-rule)]"
             />
             <div className="pt-1.5 pb-1 text-[12.5px] font-medium text-[color:var(--wb-sub)]">
-              {group.label}
+              {t.groups[group.id]}
             </div>
             <ul className="m-0 list-none p-0 pb-2">
               {group.packages.map((pkg) => (
@@ -96,7 +99,7 @@ export function RepoMap() {
                     {pkg.name}
                   </span>
                   <span className="truncate text-[13px] text-[color:var(--wb-sub)]">
-                    {pkg.role}
+                    {t.roles[pkg.name]}
                   </span>
                 </li>
               ))}
@@ -105,8 +108,7 @@ export function RepoMap() {
         ))}
       </ul>
       <figcaption className="sr-only">
-        The repository holds five editor engines, the backend, the web app,
-        the macOS and iOS app shells, the CLI, and a shared core package.
+        {t.caption}
       </figcaption>
     </figure>
   );

@@ -10,6 +10,7 @@ import type {
 } from '../core/types';
 import type { RangeStylePatch } from '../worksheet/range-styles';
 import type { Thread } from '../../comment/types';
+import { sheetsModelMessages } from '../messages';
 
 export type ChartType = 'bar' | 'line' | 'area' | 'pie' | 'scatter';
 
@@ -164,7 +165,16 @@ export type SpreadsheetDocument = {
 };
 
 export const DEFAULT_TAB_ID = 'tab-1';
+/** The English first-tab name; new documents use `defaultTabName()`. */
 export const DEFAULT_TAB_NAME = 'Sheet1';
+
+/**
+ * The first tab's name for a new workbook, in the UI language ("Sheet1",
+ * "시트1"). It is stored, so it stays in the creator's language.
+ */
+export function defaultTabName(): string {
+  return sheetsModelMessages().tabs.sheet(1);
+}
 
 export function createWorksheet(overrides: Partial<Worksheet> = {}): Worksheet {
   return {
@@ -203,7 +213,7 @@ export function createSpreadsheetDocument(options?: {
   worksheet?: Worksheet;
 }): SpreadsheetDocument {
   const tabId = options?.tabId ?? DEFAULT_TAB_ID;
-  const tabName = options?.tabName ?? DEFAULT_TAB_NAME;
+  const tabName = options?.tabName ?? defaultTabName();
   const worksheet = options?.worksheet ?? createWorksheet();
 
   return {

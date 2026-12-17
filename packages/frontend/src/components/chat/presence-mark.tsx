@@ -1,5 +1,6 @@
 import type { ChannelSummary } from "@/api/chat";
 import { cn } from "@/lib/utils";
+import { chatMessages } from "./messages";
 import { dmPeer, presenceWord, usePresence } from "./use-presence";
 
 interface PresenceMarkProps {
@@ -65,7 +66,12 @@ export function PresenceText({
       </span>
     );
   }
-  return <span className="sr-only">, {word.toLowerCase()}</span>;
+  const t = chatMessages().presence;
+  return (
+    <span className="sr-only">
+      {state === "active" ? t.activeSuffix : t.awaySuffix}
+    </span>
+  );
 }
 
 /** "Active" / "Away" after a 1:1 DM's name in its header. */

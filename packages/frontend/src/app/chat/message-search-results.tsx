@@ -13,6 +13,8 @@ import { Button } from "@/components/ui/button";
 import { chatAuthorName } from "@/components/chat/author-name";
 import { dayLabel, formatTime } from "@/components/chat/format-time";
 import { channelLabel } from "./group-channels";
+import { chatPageMessages } from "./messages";
+import { chatMessages } from "@/components/chat/messages";
 import { splitMatches } from "@/lib/search-matches";
 
 const PAGE = 20;
@@ -67,18 +69,19 @@ export function MessageSearchResults({
     headingRef.current?.focus({ preventScroll: true });
   }, [query]);
 
+  const t = chatPageMessages().search;
   const status = search.isError
     ? ""
     : search.data === undefined
-      ? "Searching…"
+      ? t.searching
       : search.hasNextPage
-        ? `More than ${results.length} results`
-        : `${results.length} ${results.length === 1 ? "result" : "results"}`;
+        ? t.moreThan(results.length)
+        : t.results(results.length);
 
   const byId = new Map(channels.map((c) => [c.id, c]));
   const where = (id: string) => {
     const channel = byId.get(id);
-    if (!channel) return "a channel";
+    if (!channel) return t.aChannel;
     const label = channelLabel(channel, me);
     return channel.kind === "dm" ? label : `#${label}`;
   };
@@ -90,7 +93,7 @@ export function MessageSearchResults({
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Close search"
+            aria-label={t.close}
             onClick={onClose}
           >
             <IconChevronLeft />
@@ -101,14 +104,14 @@ export function MessageSearchResults({
           tabIndex={-1}
           className="min-w-0 truncate text-sm font-semibold outline-none"
         >
-          Search: “{query}”
+          {t.heading(query)}
         </h2>
         {!isMobile && (
           <Button
             variant="ghost"
             size="icon"
             className="ml-auto size-8 pointer-coarse:size-11"
-            aria-label="Close search"
+            aria-label={t.close}
             onClick={onClose}
           >
             <IconX />
@@ -123,23 +126,23 @@ export function MessageSearchResults({
         {search.isError && results.length === 0 ? (
           <div className="flex flex-col items-start gap-3 p-4 text-sm">
             <p role="alert">
-              {userFacingError(search.error, "Couldn't search messages.")}
+              {userFacingError(search.error, t.failed)}
             </p>
             <Button size="sm" variant="outline" onClick={() => search.refetch()}>
-              Retry
+              {chatMessages().common.retry}
             </Button>
           </div>
         ) : search.data === undefined ? (
           <p className="p-4 text-sm text-muted-foreground">
-            Searching…
+            {t.searching}
           </p>
         ) : results.length === 0 ? (
           <p className="p-4 text-sm text-muted-foreground">
-            No messages match “{query}” in your channels.
+            {t.noMatch(query)}
           </p>
         ) : (
           <>
-            <ul aria-label="Search results" className="py-1">
+            <ul aria-label={t.list} className="py-1">
               {results.map((result) => (
                 <li key={result.messageId}>
                   <Link
@@ -152,7 +155,7 @@ export function MessageSearchResults({
                         {where(result.channelId)}
                       </span>
                       {result.threadRootId && (
-                        <span className="shrink-0">· in a thread</span>
+                        <span className="shrink-0">{t.inThread}</span>
                       )}
                       <time
                         dateTime={result.createdAt}
@@ -191,7 +194,9 @@ export function MessageSearchResults({
                   disabled={search.isFetchingNextPage}
                   onClick={() => search.fetchNextPage()}
                 >
-                  {search.isFetchingNextPage ? "Loading…" : "Show more"}
+                  {search.isFetchingNextPage
+                    ? chatMessages().common.loading
+                    : t.showMore}
                 </Button>
               </div>
             )}

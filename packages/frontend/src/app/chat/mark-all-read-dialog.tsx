@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { chatDialogMessages } from "./dialogs.messages";
 import { useMarkChannelsRead } from "@/components/chat/use-read-controls";
 
 interface MarkAllReadDialogProps {
@@ -35,12 +36,13 @@ export function MarkAllReadDialog({
   const [shown, setShown] = useState(channels);
   if (channels && channels !== shown) setShown(channels);
   const count = (channels ?? shown)?.length ?? 0;
+  const t = chatDialogMessages();
 
   const confirm = () => {
     if (!channels) return;
     onClose();
     readChannels(channels).catch((err: unknown) =>
-      toast.error(userFacingError(err, "Couldn't mark everything read.")),
+      toast.error(userFacingError(err, t.markAllRead.failed)),
     );
   };
 
@@ -48,19 +50,17 @@ export function MarkAllReadDialog({
     <Dialog open={channels !== null} onOpenChange={(next) => !next && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Mark everything as read?</DialogTitle>
+          <DialogTitle>{t.markAllRead.title}</DialogTitle>
           <DialogDescription>
-            {count === 1
-              ? "1 conversation has unread messages."
-              : `${count} conversations have unread messages.`}
+            {t.markAllRead.description(count)}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
+            {t.common.cancel}
           </Button>
           <Button type="button" onClick={confirm}>
-            Mark as read
+            {t.markAllRead.confirm}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -225,6 +225,7 @@ import { parseRange } from './model/core/coordinates';
 import {
   DEFAULT_TAB_ID,
   DEFAULT_TAB_NAME,
+  defaultTabName,
   type ChartType,
   type SheetChart,
   type SheetImage,
@@ -440,6 +441,7 @@ export {
   parseRange,
   DEFAULT_TAB_ID,
   DEFAULT_TAB_NAME,
+  defaultTabName,
   createWorksheet,
   createSpreadsheetDocument,
   initialSpreadsheetDocument,
@@ -569,6 +571,10 @@ export type {
 export {
   SHORTCUTS,
   formatCombo,
+  localizedShortcuts,
+  shortcutCategoryLabel,
   type ShortcutEntry,
   type ShortcutCategory,
+  type ShortcutId,
 } from './view/shortcuts-catalog';
+export { sheetsShortcutsMessages } from './view/shortcuts.messages';

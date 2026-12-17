@@ -3,22 +3,18 @@
  * their group headings. Every one is personal — none depends on the
  * workspace — which is why the settings open over whatever page you are on
  * rather than replacing it.
+ *
+ * Ids only: labels come from `settingsMessages` at render time, keyed by the
+ * same ids, so this module can be read before the locale is known.
  */
 export const SETTINGS_GROUPS = [
   {
-    label: "Account",
-    sections: [
-      { id: "account", label: "Account" },
-      { id: "connected-apps", label: "Connected apps" },
-      { id: "privacy", label: "Privacy" },
-    ],
+    id: "account",
+    sections: [{ id: "account" }, { id: "connected-apps" }, { id: "privacy" }],
   },
   {
-    label: "App",
-    sections: [
-      { id: "appearance", label: "Appearance" },
-      { id: "dates", label: "Dates" },
-    ],
+    id: "app",
+    sections: [{ id: "appearance" }, { id: "language" }, { id: "dates" }],
   },
 ] as const;
 

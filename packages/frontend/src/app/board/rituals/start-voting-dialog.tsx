@@ -18,6 +18,7 @@ import {
   MIN_VOTES_PER_PERSON,
   clampVotesPerPerson,
 } from "./voting";
+import { boardRitualsMessages } from "./messages";
 
 /** The "Start voting" form: prompt, votes per person, only stickies. */
 export function StartVotingDialog({
@@ -32,6 +33,7 @@ export function StartVotingDialog({
   const [prompt, setPrompt] = useState("");
   const [perPerson, setPerPerson] = useState("3");
   const [onlyStickies, setOnlyStickies] = useState(true);
+  const t = boardRitualsMessages().voting;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-sm">
@@ -46,27 +48,24 @@ export function StartVotingDialog({
           }}
         >
           <DialogHeader>
-            <DialogTitle>Start voting</DialogTitle>
+            <DialogTitle>{t.start}</DialogTitle>
             <DialogDescription>
-              Everyone with edit access gets the same number of votes. Votes
-              stay hidden until you end the session. They are hidden in the
-              app only: anyone attached to the board can read them from the
-              document data.
+              {t.startDescription}
             </DialogDescription>
           </DialogHeader>
           <div className="my-4 grid gap-3">
             <div className="grid gap-1.5">
-              <Label htmlFor="board-vote-prompt">What are we voting on?</Label>
+              <Label htmlFor="board-vote-prompt">{t.prompt}</Label>
               <Input
                 id="board-vote-prompt"
                 value={prompt}
-                placeholder="e.g. Which idea should we build first?"
+                placeholder={t.promptPlaceholder}
                 onChange={(e) => setPrompt(e.target.value)}
                 autoFocus
               />
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="board-vote-count">Votes per person</Label>
+              <Label htmlFor="board-vote-count">{t.perPerson}</Label>
               <Input
                 id="board-vote-count"
                 type="number"
@@ -82,14 +81,14 @@ export function StartVotingDialog({
                 checked={onlyStickies}
                 onCheckedChange={(v) => setOnlyStickies(v === true)}
               />
-              Only sticky notes
+              {t.onlyStickiesOption}
             </label>
           </div>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
-              Cancel
+              {t.cancel}
             </Button>
-            <Button type="submit">Start</Button>
+            <Button type="submit">{t.startButton}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

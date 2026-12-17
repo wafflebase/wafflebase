@@ -11,6 +11,7 @@ import { getDocumentPath } from "@/app/documents/document-list-utils";
 import { useWorkspaceMembersQuery } from "@/components/comments/use-workspace-members";
 import { Button } from "@/components/ui/button";
 import { WaffleLogo } from "@/components/waffle-logo";
+import { messageMessages } from "./message.messages";
 
 const CARD =
   "h-auto justify-start gap-2 px-3 py-2 text-left font-medium pointer-coarse:min-h-11";
@@ -44,6 +45,7 @@ export function WelcomeCard({
   tabIndex?: number;
   children?: ReactNode;
 }) {
+  const t = messageMessages().welcome;
   const navigate = useNavigate();
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
   // The same owner test the chat page uses for its invite link: only an
@@ -58,13 +60,13 @@ export function WelcomeCard({
   const create = useMutation({
     mutationFn: () =>
       createWorkspaceDocument(workspaceId, {
-        title: "New Document",
+        title: messageMessages().welcome.newDocumentTitle,
         type: "doc",
       }),
     onSuccess: (doc) => navigate(getDocumentPath(doc)),
     onError: (err) =>
       toast.error(
-        userFacingError(err, "Couldn't create the document. Try again."),
+        userFacingError(err, t.createFailed),
       ),
   });
 
@@ -87,19 +89,17 @@ export function WelcomeCard({
         </div>
         <div id={bodyId} className="mt-1 flex flex-col gap-1">
           <p className="text-base font-semibold break-words text-foreground">
-            {name ? `Welcome to ${name}` : "Welcome to Wafflebase"}
+            {name ? t.title(name) : t.titleDefault}
           </p>
           <p className="text-sm text-muted-foreground">
             {/* Only an owner gets the invite action, so only an owner is
                 told to bring the team in. */}
-            {isOwner
-              ? "Start with a document, borrow a template, or bring your team in."
-              : "Start with a document or borrow a template."}
+            {isOwner ? t.bodyOwner : t.body}
           </p>
         </div>
         <div
           role="group"
-          aria-label="Get started"
+          aria-label={t.getStarted}
           className="mt-2 mb-1 flex max-w-2xl flex-col gap-2 sm:flex-row sm:flex-wrap"
         >
           <Button
@@ -111,7 +111,7 @@ export function WelcomeCard({
             onClick={() => create.mutate()}
           >
             <IconFilePlus aria-hidden className="text-muted-foreground" />
-            Create a document
+            {t.createDocument}
           </Button>
           <Button
             variant="outline"
@@ -122,7 +122,7 @@ export function WelcomeCard({
           >
             <Link to={`/w/${ref}/templates`}>
               <IconTemplate aria-hidden className="text-muted-foreground" />
-              Browse templates
+              {t.browseTemplates}
             </Link>
           </Button>
           {isOwner && (
@@ -135,7 +135,7 @@ export function WelcomeCard({
             >
               <Link to={`/w/${ref}/settings#members`}>
                 <IconUserPlus aria-hidden className="text-muted-foreground" />
-                Invite teammates
+                {t.inviteTeammates}
               </Link>
             </Button>
           )}

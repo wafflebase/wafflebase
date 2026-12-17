@@ -40,6 +40,7 @@ import {
   releaseFocusToBody,
   useMenuCloseHandlers,
 } from '@/components/menu-focus';
+import { toolbarMessages } from './messages';
 
 const BORDER_PRESET_DEFAULT: CellBorder = { color: '#000000', width: 1 };
 
@@ -88,6 +89,7 @@ export function TableControls({
   ids,
   cellRange,
 }: TableControlsProps) {
+  const t = toolbarMessages().table;
   const slideId = editor?.getCurrentSlideId();
   const tableId = ids[0];
   const slide =
@@ -294,11 +296,11 @@ export function TableControls({
                     ? sampleCell.style.fill
                     : undefined
                 }
-                label="Cell fill"
+                label={t.cellFill}
               />
             </PopoverTrigger>
           </TooltipTrigger>
-          <TooltipContent>Cell fill</TooltipContent>
+          <TooltipContent>{t.cellFill}</TooltipContent>
         </Tooltip>
         <PopoverContent
           align="start"
@@ -337,12 +339,12 @@ export function TableControls({
             size="sm"
             pressed={sampleVAlign === 'top'}
             onPressedChange={(p) => p && setVAlign('top')}
-            aria-label="Align cell top"
+            aria-label={t.alignTop}
           >
             <IconAlignBoxLeftTop size={16} />
           </Toggle>
         </TooltipTrigger>
-        <TooltipContent>Align cell top</TooltipContent>
+        <TooltipContent>{t.alignTop}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
@@ -350,12 +352,12 @@ export function TableControls({
             size="sm"
             pressed={sampleVAlign === 'middle'}
             onPressedChange={(p) => p && setVAlign('middle')}
-            aria-label="Align cell middle"
+            aria-label={t.alignMiddle}
           >
             <IconAlignBoxLeftMiddle size={16} />
           </Toggle>
         </TooltipTrigger>
-        <TooltipContent>Align cell middle</TooltipContent>
+        <TooltipContent>{t.alignMiddle}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
@@ -363,12 +365,12 @@ export function TableControls({
             size="sm"
             pressed={sampleVAlign === 'bottom'}
             onPressedChange={(p) => p && setVAlign('bottom')}
-            aria-label="Align cell bottom"
+            aria-label={t.alignBottom}
           >
             <IconAlignBoxLeftBottom size={16} />
           </Toggle>
         </TooltipTrigger>
-        <TooltipContent>Align cell bottom</TooltipContent>
+        <TooltipContent>{t.alignBottom}</TooltipContent>
       </Tooltip>
 
       <ToolbarSeparator className="mx-1" />
@@ -378,22 +380,22 @@ export function TableControls({
         <Tooltip>
           <TooltipTrigger asChild>
             <DropdownMenuTrigger asChild>
-              <ToolbarButton aria-label="Cell borders">
+              <ToolbarButton aria-label={t.borders}>
                 <IconBorderAll size={16} />
               </ToolbarButton>
             </DropdownMenuTrigger>
           </TooltipTrigger>
-          <TooltipContent>Cell borders</TooltipContent>
+          <TooltipContent>{t.borders}</TooltipContent>
         </Tooltip>
         <DropdownMenuContent>
           <DropdownMenuItem onSelect={() => applyBorderPreset('all')}>
-            All borders
+            {t.allBorders}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => applyBorderPreset('outer')}>
-            Outer border
+            {t.outerBorder}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => applyBorderPreset('clear')}>
-            Clear borders
+            {t.clearBorders}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -409,12 +411,12 @@ export function TableControls({
         <Tooltip>
           <TooltipTrigger asChild>
             <DropdownMenuTrigger asChild>
-              <ToolbarButton aria-label="Cell padding">
+              <ToolbarButton aria-label={t.padding}>
                 <IconBoxPadding size={16} />
               </ToolbarButton>
             </DropdownMenuTrigger>
           </TooltipTrigger>
-          <TooltipContent>Cell padding</TooltipContent>
+          <TooltipContent>{t.padding}</TooltipContent>
         </Tooltip>
         <DropdownMenuContent className="w-[140px]">
           {paddingCustom ? (
@@ -428,7 +430,7 @@ export function TableControls({
               <input
                 autoFocus
                 type="number"
-                aria-label="Cell padding (px)"
+                aria-label={t.paddingInput}
                 step={1}
                 min={PADDING_MIN}
                 max={PADDING_MAX}
@@ -450,7 +452,7 @@ export function TableControls({
                     setPaddingOpen(false);
                   }}
                 >
-                  {p} px
+                  {t.paddingPreset(p)}
                 </DropdownMenuCheckboxItem>
               ))}
               <DropdownMenuSeparator />
@@ -461,7 +463,7 @@ export function TableControls({
                   setPaddingDraft(String(sampleUniformPadding ?? ''));
                 }}
               >
-                Custom…
+                {t.custom}
               </DropdownMenuItem>
             </>
           )}

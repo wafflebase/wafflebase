@@ -36,6 +36,7 @@ import { ColorPickerGrid } from "@/components/color-picker-grid";
 import { ColorSwatchButton } from "@/components/color-swatch-button";
 import { InsertLinkButton } from "./insert-link-button";
 import { modKey } from "./platform";
+import { textFormattingMessages } from "./messages";
 
 interface TextFormatGroupProps {
   editor: TextFormattingEditor | null;
@@ -185,6 +186,7 @@ export function TextFormatGroup({
 
   const isDisabled = disabled || !editor;
 
+  const t = textFormattingMessages();
   return (
     <>
       {/* Bold */}
@@ -196,13 +198,13 @@ export function TextFormatGroup({
             onPressedChange={toggleBold}
             onMouseDown={(e) => e.preventDefault()}
             className="h-7 w-7 cursor-pointer"
-            aria-label="Bold"
+            aria-label={t.bold}
             disabled={isDisabled}
           >
             <IconBold size={16} />
           </Toggle>
         </TooltipTrigger>
-        <TooltipContent>Bold ({modKey}+B)</TooltipContent>
+        <TooltipContent>{t.withShortcut(t.bold, `${modKey}+B`)}</TooltipContent>
       </Tooltip>
 
       {/* Italic */}
@@ -214,13 +216,13 @@ export function TextFormatGroup({
             onPressedChange={toggleItalic}
             onMouseDown={(e) => e.preventDefault()}
             className="h-7 w-7 cursor-pointer"
-            aria-label="Italic"
+            aria-label={t.italic}
             disabled={isDisabled}
           >
             <IconItalic size={16} />
           </Toggle>
         </TooltipTrigger>
-        <TooltipContent>Italic ({modKey}+I)</TooltipContent>
+        <TooltipContent>{t.withShortcut(t.italic, `${modKey}+I`)}</TooltipContent>
       </Tooltip>
 
       {/* Underline */}
@@ -232,13 +234,15 @@ export function TextFormatGroup({
             onPressedChange={toggleUnderline}
             onMouseDown={(e) => e.preventDefault()}
             className="h-7 w-7 cursor-pointer"
-            aria-label="Underline"
+            aria-label={t.underline}
             disabled={isDisabled}
           >
             <IconUnderline size={16} />
           </Toggle>
         </TooltipTrigger>
-        <TooltipContent>Underline ({modKey}+U)</TooltipContent>
+        <TooltipContent>
+          {t.withShortcut(t.underline, `${modKey}+U`)}
+        </TooltipContent>
       </Tooltip>
 
       {/* Strikethrough */}
@@ -251,13 +255,13 @@ export function TextFormatGroup({
               onPressedChange={toggleStrike}
               onMouseDown={(e) => e.preventDefault()}
               className="h-7 w-7 cursor-pointer"
-              aria-label="Strikethrough"
+              aria-label={t.strikethrough}
               disabled={isDisabled}
             >
               <IconStrikethrough size={16} />
             </Toggle>
           </TooltipTrigger>
-          <TooltipContent>Strikethrough</TooltipContent>
+          <TooltipContent>{t.strikethrough}</TooltipContent>
         </Tooltip>
       )}
 
@@ -269,13 +273,13 @@ export function TextFormatGroup({
               <ColorSwatchButton
                 icon={<IconTypography size={14} />}
                 color={selectionStyle?.color || defaultTextColor}
-                label="Text color"
+                label={t.textColor}
                 disabled={isDisabled}
                 data-text-edit-keepalive
               />
             </PopoverTrigger>
           </TooltipTrigger>
-          <TooltipContent>Text color</TooltipContent>
+          <TooltipContent>{t.textColor}</TooltipContent>
         </Tooltip>
         <PopoverContent
           align="start"
@@ -285,7 +289,7 @@ export function TextFormatGroup({
         >
           <ColorPickerGrid
             colors={TEXT_COLORS}
-            colorKind="text color"
+            colorKind={t.textColorKind}
             onSelect={handleTextColor}
             onReset={() => handleTextColor(undefined)}
           />
@@ -313,14 +317,14 @@ export function TextFormatGroup({
             <ToolbarButton
               onMouseDown={(e) => e.preventDefault()}
               onClick={handleRemoveLink}
-              aria-label="Remove link"
+              aria-label={t.removeLink}
               disabled={isDisabled}
               data-text-edit-keepalive
             >
               <IconUnlink size={16} />
             </ToolbarButton>
           </TooltipTrigger>
-          <TooltipContent>Remove link</TooltipContent>
+          <TooltipContent>{t.removeLink}</TooltipContent>
         </Tooltip>
       )}
 
@@ -330,14 +334,14 @@ export function TextFormatGroup({
           <ToolbarButton
             onMouseDown={(e) => e.preventDefault()}
             onClick={handleClearFormatting}
-            aria-label="Clear formatting"
+            aria-label={t.clearFormatting}
             disabled={isDisabled}
             data-text-edit-keepalive
           >
             <IconClearFormatting size={16} />
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>Clear formatting</TooltipContent>
+        <TooltipContent>{t.clearFormatting}</TooltipContent>
       </Tooltip>
     </>
   );
@@ -363,6 +367,7 @@ function HighlightSwatch({
 }) {
   const [open, setOpen] = useState(false);
   const menu = useMenuCloseHandlers(() => editor?.focus());
+  const t = textFormattingMessages();
   const handleColor = useCallback(
     (backgroundColor: string | undefined) => {
       if (!editor) return;
@@ -380,13 +385,13 @@ function HighlightSwatch({
             <ColorSwatchButton
               icon={<IconHighlight size={14} />}
               color={currentColor || defaultColor}
-              label="Highlight color"
+              label={t.highlightColor}
               disabled={disabled}
               data-text-edit-keepalive
             />
           </PopoverTrigger>
         </TooltipTrigger>
-        <TooltipContent>Highlight color</TooltipContent>
+        <TooltipContent>{t.highlightColor}</TooltipContent>
       </Tooltip>
       <PopoverContent
         align="start"
@@ -396,10 +401,10 @@ function HighlightSwatch({
       >
         <ColorPickerGrid
           colors={BG_COLORS}
-          colorKind="highlight color"
+          colorKind={t.highlightColorKind}
           onSelect={handleColor}
           onReset={() => handleColor(undefined)}
-          noneLabel="None"
+          noneLabel={t.none}
         />
       </PopoverContent>
     </Popover>

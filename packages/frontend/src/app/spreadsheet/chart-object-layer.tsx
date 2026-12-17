@@ -18,6 +18,8 @@ import {
   type ChartValueFormat,
 } from "./chart-utils";
 import { getChartEntry } from "./charts/chart-registry";
+import { chartMessages } from "./chart.messages";
+import { intlLocale } from "@/lib/i18n/format";
 
 type ChartObjectLayerProps = {
   spreadsheet: Spreadsheet | undefined;
@@ -35,14 +37,22 @@ type ChartObjectLayerProps = {
 const MIN_Y_AXIS_WIDTH = 40;
 const MAX_Y_AXIS_WIDTH = 96;
 
-const compactTickFormatter = new Intl.NumberFormat(undefined, {
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
+// Built on first use, not at import: the UI locale is read when formatting.
+let compactTickFormatterCache: Intl.NumberFormat | undefined;
+let plainTickFormatterCache: Intl.NumberFormat | undefined;
 
-const plainTickFormatter = new Intl.NumberFormat(undefined, {
-  maximumFractionDigits: 2,
-});
+function compactTickFormatter(): Intl.NumberFormat {
+  return (compactTickFormatterCache ??= new Intl.NumberFormat(intlLocale(), {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }));
+}
+
+function plainTickFormatter(): Intl.NumberFormat {
+  return (plainTickFormatterCache ??= new Intl.NumberFormat(intlLocale(), {
+    maximumFractionDigits: 2,
+  }));
+}
 
 /**
  * Renders the ChartObjectLayer component.
@@ -185,6 +195,7 @@ function ChartObject({
   const left = anchorRect.left + layout.offsetX * zoom;
   const top = anchorRect.top + layout.offsetY * zoom;
 
+  const t = chartMessages();
   const entry = getChartEntry(chart.type);
   const Renderer = entry.renderer;
   const showGridlines = chart.showGridlines ?? true;
@@ -241,7 +252,7 @@ function ChartObject({
     >
       <div className="flex shrink-0 items-center justify-between border-b px-2 py-1 text-xs font-medium">
         <div className="min-w-0 flex-1">
-          <span className="truncate">{chart.title || "Chart"}</span>
+          <span className="truncate">{chart.title || t.untitled}</span>
         </div>
         {!readOnly && (
           <DropdownMenu>
@@ -255,7 +266,7 @@ function ChartObject({
                 onClick={(event) => {
                   event.stopPropagation();
                 }}
-                aria-label="Open chart menu"
+                aria-label={t.openMenu}
               >
                 <IconDotsVertical size={14} />
               </button>
@@ -273,7 +284,7 @@ function ChartObject({
                 }}
               >
                 <IconPencil size={14} />
-                Edit chart
+                {t.edit}
               </DropdownMenuItem>
               <DropdownMenuItem
                 variant="destructive"
@@ -283,7 +294,7 @@ function ChartObject({
                 }}
               >
                 <IconTrash size={14} />
-                Delete chart
+                {t.delete}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -292,7 +303,7 @@ function ChartObject({
       <div className="relative min-h-0 flex-1 p-2">
         {isEmpty ? (
           <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
-            Not enough numeric data in {chart.sourceRange}
+            {t.notEnoughData(chart.sourceRange)}
           </div>
         ) : Renderer ? (
           isPie ? (
@@ -308,7 +319,7 @@ function ChartObject({
           )
         ) : (
           <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
-            Unsupported chart type
+            {t.unsupported}
           </div>
         )}
       </div>
@@ -331,10 +342,10 @@ function formatYAxisTick(value: number | string): string {
   }
 
   if (Math.abs(numeric) >= 10_000) {
-    return compactTickFormatter.format(numeric);
+    return compactTickFormatter().format(numeric);
   }
 
-  return plainTickFormatter.format(numeric);
+  return plainTickFormatter().format(numeric);
 }
 
 /**
@@ -366,7 +377,7 @@ function getValueTickFormatter(
 
 function safeCompactCurrency(currency: string): Intl.NumberFormat | null {
   try {
-    return new Intl.NumberFormat(undefined, {
+    return new Intl.NumberFormat(intlLocale(), {
       style: "currency",
       currency,
       notation: "compact",

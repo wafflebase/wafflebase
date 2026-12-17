@@ -67,6 +67,7 @@
     "@replit/codemirror-vim": "^6.3.0",
     "@uiw/codemirror-extensions-basic-setup": "^4.25.4",
     "@vscode/markdown-it-katex": "^1.1.1",
+    "@wafflebase/core": "workspace:*",
     "codemirror": "^6.0.2",
     "dompurify": "^3.4.17",
     "highlight.js": "^11.10.0",

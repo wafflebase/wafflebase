@@ -13,10 +13,9 @@ import { createWorkspaceDocument } from "@/api/workspaces";
 import type { applyImportedContent as applyImportedContentDefault } from "./apply-imported-content";
 import { registerUnsavedWorkProbe } from "@/lib/unsaved-work";
 import type { Document, DocumentType } from "@/types/documents";
+import { transfersMessages } from "./transfers.messages";
+import { intlLocale } from "@/lib/i18n/format";
 
-const UPLOAD_FAILED = "Couldn't upload this file. Check your connection and retry.";
-const UPLOAD_CHUNK_STALE =
-  "Couldn't load the importer. Reload the page, then retry.";
 
 /**
  * The reason shown on a failed row. A plain `Error` is what the importers
@@ -26,14 +25,15 @@ const UPLOAD_CHUNK_STALE =
  * developer text and yields the generic reason.
  */
 export function uploadFailureReason(err: unknown): string {
-  if (err instanceof HttpError) return userFacingError(err, UPLOAD_FAILED);
+  const t = transfersMessages().upload;
+  if (err instanceof HttpError) return userFacingError(err, t.failed);
   // The importers load on demand; after a deploy the chunk this tab knows
   // about may be gone, and retrying in place fetches the same missing URL.
-  if (isChunkLoadError(err)) return UPLOAD_CHUNK_STALE;
+  if (isChunkLoadError(err)) return t.chunkStale;
   if (err instanceof Error && err.name === "Error" && err.message) {
     return err.message;
   }
-  return UPLOAD_FAILED;
+  return t.failed;
 }
 
 export type UploadStatus =
@@ -439,7 +439,9 @@ async function runItem(item: UploadItem): Promise<void> {
           // The count is the imported sheet's row extent, so it is one the user
           // can check: it is the last row of the sheet they are about to open.
           const truncation = truncated
-            ? `Only the first ${(rowCount ?? 0).toLocaleString()} rows were imported.`
+            ? transfersMessages().upload.truncated(
+                (rowCount ?? 0).toLocaleString(intlLocale()),
+              )
             : undefined;
           finish(item.id, created, truncation);
         } else if (item.kind === "doc") {
@@ -447,7 +449,10 @@ async function runItem(item: UploadItem): Promise<void> {
           const { doc } = await d.importDocx(file, ({ done, total }) =>
             patchItem(item.id, { status: "uploading", done, total }),
           );
-          const title = stripExt(item.fileName, "Imported Document");
+          const title = stripExt(
+            item.fileName,
+            transfersMessages().upload.importedDocument,
+          );
           const created = await getOrCreateDoc(item, { title, type: "doc" });
           patchItem(item.id, { status: "uploading" });
           await d.applyContent(created.id, { type: "doc", document: doc });
@@ -459,27 +464,32 @@ async function runItem(item: UploadItem): Promise<void> {
             ({ done, total }) =>
               patchItem(item.id, { status: "uploading", done, total }),
           );
-          const title = stripExt(item.fileName, "Imported Presentation");
+          const title = stripExt(
+            item.fileName,
+            transfersMessages().upload.importedPresentation,
+          );
           const created = await getOrCreateDoc(item, { title, type: "slides" });
           patchItem(item.id, { status: "uploading" });
           await d.applyContent(created.id, { type: "slides", document });
           // Surface lossy-conversion fallbacks the same way the old flow did.
-          const summary = report.summary();
-          const warning =
-            summary && summary !== "Imported with no fallbacks." ? summary : undefined;
-          finish(item.id, created, warning);
+          finish(
+            item.id,
+            created,
+            report.hasNotices() ? report.summary() : undefined,
+          );
         } else if (
           item.kind === "pdf" ||
           item.kind === "image" ||
           item.kind === "file"
         ) {
           patchItem(item.id, { status: "uploading" });
+          const names = transfersMessages().upload;
           const fallback =
             item.kind === "pdf"
-              ? "Untitled PDF"
+              ? names.untitledPdf
               : item.kind === "image"
-              ? "Untitled Image"
-              : "Untitled File";
+              ? names.untitledImage
+              : names.untitledFile;
           // A blob document *is* the file, so its title is the whole
           // filename. Unlike the converted branches above (an imported .xlsx
           // becomes a native sheet named "Budget"), stripping here made

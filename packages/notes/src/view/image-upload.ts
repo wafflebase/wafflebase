@@ -12,6 +12,7 @@ import {
   type DecorationSet,
 } from '@codemirror/view';
 import { insertImage } from './commands.js';
+import { notesEditorMessages } from './messages.js';
 
 /**
  * Upload one image file and resolve with the URL to reference it by.
@@ -52,7 +53,7 @@ class UploadingWidget extends WidgetType {
     const el = document.createElement('span');
     el.className = 'cm-note-upload-ghost';
     el.setAttribute('aria-live', 'polite');
-    el.textContent = `Uploading ${this.label}…`;
+    el.textContent = notesEditorMessages().uploading(this.label);
     return el;
   }
 }
@@ -173,7 +174,7 @@ function beginUpload(
 ): () => Promise<void> {
   const id = nextGhostId++;
   view.dispatch({
-    effects: addGhost.of({ id, pos, label: file.name || 'image' }),
+    effects: addGhost.of({ id, pos, label: file.name || notesEditorMessages().imageFallbackName }),
   });
 
   const failed = (err: unknown): null => {

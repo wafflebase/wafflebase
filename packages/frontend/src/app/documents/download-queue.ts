@@ -2,13 +2,8 @@ import { fetchWithAuth } from "@/api/auth";
 import { clickDownload, downloadFileName } from "@/api/download-file";
 import { fileUrl } from "@/api/files";
 import { assertOk, userFacingError } from "@/api/http-error";
+import { transfersMessages } from "./transfers.messages";
 
-const DOWNLOAD_FAILED =
-  "Couldn't download this file. Check your connection and retry.";
-const SAVE_FAILED = "Couldn't save this file. Retry.";
-const ZIP_FAILED = "Couldn't zip the files. Retry to save this one alone.";
-const SAVE_UNCONFIRMED =
-  "Couldn't confirm the save. Check your files before retrying.";
 
 /** Files fetched at once. Enough to overlap latency without starving the tab. */
 const MAX_CONCURRENCY = 3;
@@ -212,10 +207,11 @@ async function fetchFile(id: string): Promise<Blob> {
   if (!item) throw new Error("Dismissed");
   patch(id, { status: "downloading", loaded: 0, total: 0, reason: undefined });
   const res = await fetchWithAuth(fileUrl(item.doc.id));
-  await assertOk(res, DOWNLOAD_FAILED, {
+  const t = transfersMessages().download;
+  await assertOk(res, t.failed, {
     statusMessages: {
-      403: "You no longer have access to this file.",
-      404: "This file no longer exists.",
+      403: t.noAccess,
+      404: t.gone,
     },
   });
   // Drop MIME parameters (`; charset=…`) so the extension lookup matches.
@@ -274,7 +270,8 @@ async function saveBlob(
     if (outcome === "saved") {
       patch(id, { status: "done", confirmed: true, ...done });
     } else {
-      const reason = outcome === "failed" ? SAVE_FAILED : SAVE_UNCONFIRMED;
+      const t = transfersMessages().download;
+      const reason = outcome === "failed" ? t.saveFailed : t.unconfirmed;
       patch(id, { status: "error", reason });
     }
   }
@@ -289,7 +286,10 @@ async function saveFile(id: string, blob: Blob): Promise<void> {
 }
 
 function fail(id: string, err: unknown): void {
-  patch(id, { status: "error", reason: userFacingError(err, DOWNLOAD_FAILED) });
+  patch(id, {
+    status: "error",
+    reason: userFacingError(err, transfersMessages().download.failed),
+  });
 }
 
 async function downloadOne(id: string): Promise<void> {
@@ -360,7 +360,8 @@ async function saveZip(files: Fetched[], part: number): Promise<void> {
     // STORE, not DEFLATE: these are PDFs and images, already compressed.
     archive = await zip.generateAsync({ type: "blob", compression: "STORE" });
   } catch {
-    for (const { id } of files) patch(id, { status: "error", reason: ZIP_FAILED });
+    const reason = transfersMessages().download.zipFailed;
+    for (const { id } of files) patch(id, { status: "error", reason });
     return;
   }
   // A shell that zips (WebView2) still confirms the save, like a lone file.

@@ -1,3 +1,4 @@
+import { documentsApiMessages } from "./documents.messages";
 import { fetchWithAuth } from "./auth";
 import { assertOk } from "./http-error";
 import { seg } from "./url";
@@ -54,6 +55,6 @@ export async function uploadThumbnail(
     `${BACKEND_BASE}/documents/${seg(documentId)}/thumbnail`,
     { method: "PUT", body: form },
   );
-  await assertOk(res, "Thumbnail upload failed");
+  await assertOk(res, documentsApiMessages().thumbnailUploadFailed);
   return (await res.json()) as ThumbnailState;
 }

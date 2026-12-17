@@ -1,3 +1,4 @@
+import { slidesEditorMessages } from './messages';
 import { readableTextColor } from '@wafflebase/core/tokens';
 import {
   CELL_RANGE_FILL,
@@ -1639,19 +1640,20 @@ function renderAutofitToggle(
       : current === 'grow'
         ? ICON_GROW
         : ICON_NONE;
+  const t = slidesEditorMessages();
   btn.title =
     current === 'none'
-      ? 'Do not autofit (click to switch to shrink text on overflow)'
+      ? t.autofitNoneTitle
       : current === 'shrink'
-        ? 'Shrink text on overflow (click to switch to resize shape to fit text)'
-        : 'Resize shape to fit text (click to switch to do not autofit)';
+        ? t.autofitShrinkTitle
+        : t.autofitGrowTitle;
   btn.setAttribute(
     'aria-label',
     current === 'none'
-      ? 'Autofit mode: do not autofit. Click to switch to shrink text.'
+      ? t.autofitNoneLabel
       : current === 'shrink'
-        ? 'Autofit mode: shrink text. Click to switch to resize shape.'
-        : 'Autofit mode: resize shape. Click to switch to do not autofit.',
+        ? t.autofitShrinkLabel
+        : t.autofitGrowLabel,
   );
   btn.style.position = 'absolute';
   btn.style.left = `${x}px`;

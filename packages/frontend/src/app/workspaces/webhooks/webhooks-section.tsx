@@ -14,6 +14,7 @@ import {
 import { statusLabel, timeAgo } from "./webhook-copy";
 import { describeEvents } from "./webhook-events";
 import { CreateWebhookDialog } from "./create-webhook-dialog";
+import { webhooksMessages } from "./messages";
 import { SettingsEmptyState, SettingsSectionHeader } from "../settings-section";
 import {
   WEBHOOKS_SECTION_ID,
@@ -51,16 +52,13 @@ export function WorkspaceWebhooksSection({
 
   const canManage = !!data?.canManage;
   const enabled = data?.enabled ?? true;
+  const t = webhooksMessages().section;
 
   return (
     <section id={WEBHOOKS_SECTION_ID} className="scroll-mt-16 space-y-3">
       <SettingsSectionHeader
-        title="Webhooks"
-        description={
-          canManage
-            ? "Send workspace events to another service as they happen. Only owners can add or change webhooks."
-            : "Services this workspace sends its events to. Only owners can add or change them."
-        }
+        title={t.title}
+        description={canManage ? t.descriptionManage : t.descriptionView}
         action={
           // Outline, like Data sources: "Create invite link" stays the
           // page's one primary action (DESIGN.md, the One Accent Rule).
@@ -73,7 +71,7 @@ export function WorkspaceWebhooksSection({
               className="flex shrink-0 items-center gap-2"
             >
               <Plus className="h-4 w-4" />
-              Add webhook
+              {t.add}
             </Button>
           )
         }
@@ -86,7 +84,7 @@ export function WorkspaceWebhooksSection({
         </div>
       ) : isError && !data ? (
         <p className="text-sm text-muted-foreground">
-          Couldn't load webhooks.{" "}
+          {t.loadFailed}{" "}
           <Button
             variant="link"
             size="sm"
@@ -94,7 +92,7 @@ export function WorkspaceWebhooksSection({
             disabled={isFetching}
             onClick={() => void refetch()}
           >
-            Try again
+            {t.tryAgain}
           </Button>
         </p>
       ) : !data ? null : !data.enabled ? (
@@ -104,15 +102,14 @@ export function WorkspaceWebhooksSection({
         <p className="text-sm text-muted-foreground">
           {canManage ? (
             <>
-              Webhooks are off on this server. An administrator can enable
-              them with{" "}
+              {t.offOnServerAdminBefore}{" "}
               <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">
                 WAFFLEBASE_WEBHOOKS_ENABLED=true
               </code>
-              .
+              {t.offOnServerAdminAfter}
             </>
           ) : (
-            "Webhooks are off on this server."
+            t.offOnServer
           )}
         </p>
       ) : data.webhooks.length > 0 ? (
@@ -128,7 +125,7 @@ export function WorkspaceWebhooksSection({
           ))}
         </ul>
       ) : (
-        <SettingsEmptyState>No webhooks yet.</SettingsEmptyState>
+        <SettingsEmptyState>{t.empty}</SettingsEmptyState>
       )}
 
       {canManage && (
@@ -222,10 +219,11 @@ export function WebhookStatusBadge({
 }
 
 function LastDelivery({ webhook }: { webhook: WebhookSummary }) {
+  const t = webhooksMessages().section;
   if (!webhook.lastDeliveryAt) {
     return (
       <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
-        No deliveries yet
+        {t.noDeliveries}
       </span>
     );
   }
@@ -234,7 +232,7 @@ function LastDelivery({ webhook }: { webhook: WebhookSummary }) {
   return (
     <span className="shrink-0 text-right text-xs text-muted-foreground tabular-nums">
       <span className={ok ? undefined : "text-destructive"}>
-        {status ?? "No response"}
+        {status ?? t.noResponse}
       </span>
       <span className="hidden sm:inline">
         {" "}

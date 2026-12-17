@@ -8,6 +8,7 @@ import { MarketingPage } from "@/app/home/marketing-page";
 import { BrandNotice } from "@/app/home/primitives/brand-notice";
 import { WbButton } from "@/app/home/primitives/wb-button";
 import { workspaceHomePath } from "@/app/workspaces/workspace-paths";
+import { inviteMessages } from "./invite.messages";
 
 /**
  * What to tell the invitee. The backend's own refusals ("Invite not found",
@@ -17,13 +18,14 @@ import { workspaceHomePath } from "@/app/workspaces/workspace-paths";
  * The same split as `userFacingError`, with a recovery for each side.
  */
 function inviteErrorMessage(error: unknown): string {
+  const t = inviteMessages();
   if (error instanceof HttpError && error.status < 500 && error.message) {
     const sentence = /[.!?]$/.test(error.message)
       ? error.message
       : `${error.message}.`;
-    return `${sentence} Ask whoever invited you for a new link.`;
+    return t.askForNewLink(sentence);
   }
-  return "Wafflebase couldn't be reached to accept it. Check your connection and open the link again.";
+  return t.unreachable;
 }
 
 /**
@@ -42,6 +44,7 @@ export default function InviteAccept() {
   const navigate = useNavigate();
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const t = inviteMessages();
 
   const join = () => {
     if (!token) return;
@@ -65,10 +68,10 @@ export default function InviteAccept() {
     return (
       <MarketingPage>
         <BrandNotice
-          title="This invite can't be used"
+          title={t.unusable}
           actions={
             <WbButton asChild variant="primary">
-              <Link to="/">Go to Wafflebase</Link>
+              <Link to="/">{t.goHome}</Link>
             </WbButton>
           }
         >
@@ -81,20 +84,19 @@ export default function InviteAccept() {
   return (
     <MarketingPage>
       <BrandNotice
-        title="Join this workspace?"
+        title={t.title}
         actions={
           <>
             <WbButton variant="primary" onClick={join}>
-              Join workspace
+              {t.join}
             </WbButton>
             <WbButton asChild variant="ghost">
-              <Link to="/">Not now</Link>
+              <Link to="/">{t.notNow}</Link>
             </WbButton>
           </>
         }
       >
-        This link invites you to a workspace. Its members will see your name
-        and email once you join.
+        {t.body}
       </BrandNotice>
     </MarketingPage>
   );

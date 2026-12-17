@@ -3,6 +3,7 @@ import { docxImageUploader } from "./docx-actions";
 import { resolveImageUrl } from "./export-utils";
 import { postShareTokenImage } from "@/api/images";
 import { toast } from "sonner";
+import { docsMessages } from "./messages";
 
 /**
  * Upload one image file and return the absolute URL the canvas can render.
@@ -73,10 +74,10 @@ export function loadImageDimensions(
       if (img.naturalWidth > 0 && img.naturalHeight > 0) {
         resolve({ width: img.naturalWidth, height: img.naturalHeight });
       } else {
-        reject(new Error("The URL points to an empty image."));
+        reject(new Error(docsMessages().image.emptyImage));
       }
     };
-    img.onerror = () => reject(new Error("Check the URL and try again."));
+    img.onerror = () => reject(new Error(docsMessages().image.checkUrl));
     img.src = url;
   });
 }
@@ -104,12 +105,12 @@ function loadFileDimensions(
       if (img.naturalWidth > 0 && img.naturalHeight > 0) {
         resolve({ width: img.naturalWidth, height: img.naturalHeight });
       } else {
-        reject(new Error("Image has zero dimensions"));
+        reject(new Error(docsMessages().image.zeroDimensions));
       }
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error("The file isn't a readable image"));
+      reject(new Error(docsMessages().image.unreadableFile));
     };
     img.src = url;
   });
@@ -143,7 +144,7 @@ export async function insertImageFromFile(
     const { width, height } = await loadFileDimensions(file);
     const url = await upload(file);
     if (editor.isDisposed()) {
-      toast.error("Image not inserted: this document is no longer editable");
+      toast.error(docsMessages().image.noLongerEditable);
       return;
     }
     editor.insertImage(url, width, height, {
@@ -157,8 +158,8 @@ export async function insertImageFromFile(
     console.error("Image insert failed", err);
     toast.error(
       err instanceof Error
-        ? `Couldn't upload the image: ${err.message}`
-        : "Couldn't upload the image",
+        ? docsMessages().image.uploadFailedWithDetail(err.message)
+        : docsMessages().image.uploadFailed,
     );
   }
 }
@@ -185,7 +186,7 @@ export async function insertImageFromUrl(
   const trimmed = url.trim();
   if (!trimmed) return false;
   if (!/^https?:\/\//i.test(trimmed)) {
-    toast.error("Image URL must start with http:// or https://");
+    toast.error(docsMessages().image.urlScheme);
     return false;
   }
   try {
@@ -193,7 +194,7 @@ export async function insertImageFromUrl(
     // Same stale-editor check as `insertImageFromFile`: the preflight load
     // is a network round trip, and the role can drop under it.
     if (editor.isDisposed()) {
-      toast.error("Image not inserted: this document is no longer editable");
+      toast.error(docsMessages().image.noLongerEditable);
       return false;
     }
     editor.insertImage(trimmed, width, height, {
@@ -206,8 +207,8 @@ export async function insertImageFromUrl(
     console.error("Image URL insert failed", err);
     toast.error(
       err instanceof Error
-        ? `Couldn't load the image. ${err.message}`
-        : "Couldn't load the image",
+        ? docsMessages().image.loadFailedWithDetail(err.message)
+        : docsMessages().image.loadFailed,
     );
     return false;
   }

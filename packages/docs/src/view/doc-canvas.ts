@@ -7,6 +7,7 @@ import type { DocumentLayout, LayoutBlock, LayoutRun } from './layout.js';
 import { computeListCounters } from './layout.js';
 import { Theme, lineContentBottom } from './theme.js';
 import { drawPeerCaret, drawPeerLabel } from './peer-cursor.js';
+import { docsViewMessages } from './messages.js';
 import { renderTableBackgrounds, renderTableContent } from './table-renderer.js';
 import { computeTableRangeForPageLine } from './table-geometry.js';
 import type { LineRect } from './selection.js';
@@ -511,14 +512,15 @@ export class DocCanvas {
           if (block && block.type === 'page-break') {
             const lineY = Math.round(pageY + pl.y + pl.line.height / 2);
             // Draw "Page break" label centered
-            this.ctx.font = '9px Arial';
+            this.ctx.font = '9px Arial, sans-serif';
             this.ctx.fillStyle = '#aaa';
             this.ctx.textAlign = 'center';
             this.ctx.textBaseline = 'middle';
             const centerX = pageX + page.width / 2;
-            this.ctx.fillText('Page break', centerX, lineY);
+            const pageBreakLabel = docsViewMessages().pageBreak;
+            this.ctx.fillText(pageBreakLabel, centerX, lineY);
             // Draw dashed line on both sides of the label
-            const labelWidth = this.ctx.measureText('Page break').width + 16;
+            const labelWidth = this.ctx.measureText(pageBreakLabel).width + 16;
             this.ctx.beginPath();
             this.ctx.strokeStyle = '#ccc';
             this.ctx.lineWidth = 1;

@@ -1,3 +1,4 @@
+import { accountApiMessages } from "./account.messages";
 import { fetchWithAuth } from "./auth";
 import { assertOk } from "./http-error";
 
@@ -19,7 +20,7 @@ export type AccountDeletionPreview = {
 
 export async function fetchAccountDeletionPreview(): Promise<AccountDeletionPreview> {
   const res = await fetchWithAuth(`${BASE}/deletion`);
-  await assertOk(res, "Couldn't check what deleting your account affects");
+  await assertOk(res, accountApiMessages().checkDeletionFailed);
   return res.json();
 }
 
@@ -34,7 +35,7 @@ export async function deleteAccount(confirmation: string): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ confirmation }),
   });
-  await assertOk(res, "Couldn't delete your account");
+  await assertOk(res, accountApiMessages().deleteAccountFailed);
 }
 
 /** Mirrors the server's check: case and surrounding spaces don't matter. */

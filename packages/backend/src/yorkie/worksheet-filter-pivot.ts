@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { isLocale } from '@wafflebase/core/i18n';
 import type {
   PivotTableDefinition,
   WorksheetFilterState,
@@ -117,6 +118,10 @@ export function parsePivot(body: unknown): PivotTableDefinition | null {
     }
     return value;
   };
+  const locale = p.locale;
+  if (locale !== undefined && !isLocale(locale)) {
+    throw new BadRequestException("pivot.locale must be 'en' or 'ko'");
+  }
   // As in `parseFilter`, no blanket cast: only the array *element* types are
   // deliberately unchecked, so each array carries its own narrow cast and a
   // field added to `PivotTableDefinition` later fails the build here.
@@ -144,5 +149,7 @@ export function parsePivot(body: unknown): PivotTableDefinition | null {
       rows: bool(showTotals.rows ?? false, 'rows'),
       columns: bool(showTotals.columns ?? false, 'columns'),
     },
+    // Absent on pivots created before it existed; they read as English.
+    ...(locale !== undefined ? { locale } : {}),
   };
 }

@@ -32,7 +32,9 @@ import {
   type WebhookDetail,
   type WebhookTestResult,
 } from "@/api/webhooks";
+import { intlLocale } from "@/lib/i18n/format";
 import { disabledExplanation, urlErrorMessage } from "./webhook-copy";
+import { webhookDetailMessages } from "./detail.messages";
 import { WebhookFormFields } from "./webhook-form";
 import {
   formProblem,
@@ -89,13 +91,14 @@ export default function WebhookDetailPage() {
 
   if (failed) {
     if (isAuthExpiredError(failed.error)) return null;
+    const t = webhookDetailMessages();
     return (
       <LoadErrorState
-        title="Couldn't load the webhook."
+        title={t.loadFailed}
         error={failed.error}
         onRetry={() => void failed.refetch()}
         isRetrying={failed.isFetching}
-        noAccessMessage="This webhook doesn't exist, or only workspace owners can open it."
+        noAccessMessage={t.noAccess}
       />
     );
   }
@@ -136,6 +139,7 @@ function WebhookDetailView({
   const queryClient = useQueryClient();
   const [testResult, setTestResult] = useState<WebhookTestResult | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const t = webhookDetailMessages();
 
   const refresh = (next?: WebhookDetail) => {
     if (next) queryClient.setQueryData(detailKey, next);
@@ -155,7 +159,7 @@ function WebhookDetailView({
     },
     onError: (error) => {
       if (isAuthExpiredError(error)) return;
-      toast.error(userFacingError(error, "Couldn't send the test event"));
+      toast.error(userFacingError(error, t.testFailed));
     },
   });
 
@@ -163,11 +167,11 @@ function WebhookDetailView({
     mutationFn: () => disableWebhook(workspaceId, webhook.id),
     onSuccess: (next) => {
       refresh(next);
-      toast.success("Webhook turned off");
+      toast.success(t.turnedOff);
     },
     onError: (error) => {
       if (isAuthExpiredError(error)) return;
-      toast.error(userFacingError(error, "Couldn't turn the webhook off"));
+      toast.error(userFacingError(error, t.turnOffFailed));
     },
   });
 
@@ -176,12 +180,12 @@ function WebhookDetailView({
     onSuccess: () => {
       queryClient.removeQueries({ queryKey: detailKey });
       refresh();
-      toast.success("Webhook deleted");
+      toast.success(t.deleted);
       navigate(backHref, { replace: true });
     },
     onError: (error) => {
       if (isAuthExpiredError(error)) return;
-      toast.error(userFacingError(error, "Couldn't delete the webhook"));
+      toast.error(userFacingError(error, t.deleteFailed));
     },
   });
 
@@ -193,7 +197,7 @@ function WebhookDetailView({
           className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden />
-          Webhooks
+          {t.back}
         </Link>
         <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
@@ -206,7 +210,9 @@ function WebhookDetailView({
             </div>
             <p className="truncate text-sm text-muted-foreground">
               {webhook.host}
-              {webhook.createdBy && <> · owned by {webhook.createdBy.username}</>}
+              {webhook.createdBy && (
+                <> · {t.ownedBy(webhook.createdBy.username)}</>
+              )}
             </p>
           </div>
           <div className="flex shrink-0 gap-2">
@@ -218,7 +224,7 @@ function WebhookDetailView({
               onClick={() => testMutation.mutate()}
             >
               <Send className="h-4 w-4" />
-              {testMutation.isPending ? "Sending…" : "Send test"}
+              {testMutation.isPending ? t.sending : t.sendTest}
             </Button>
             {webhook.status === "active" && (
               <Button
@@ -227,7 +233,7 @@ function WebhookDetailView({
                 disabled={disableMutation.isPending}
                 onClick={() => disableMutation.mutate()}
               >
-                Turn off
+                {t.turnOff}
               </Button>
             )}
           </div>
@@ -261,17 +267,17 @@ function WebhookDetailView({
 
       <Separator />
       <section className="space-y-2">
-        <h2 className="text-lg font-semibold">Danger zone</h2>
+        <h2 className="text-lg font-semibold">{t.dangerZone}</h2>
         <div className="rounded-md border border-destructive/30 p-4">
           <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="text-sm font-medium">Delete this webhook</p>
+              <p className="text-sm font-medium">{t.deleteThis}</p>
               <p className="text-sm text-muted-foreground">
-                Nothing more is sent, and its delivery log is deleted with it.
+                {t.deleteThisHint}
               </p>
             </div>
             <Button variant="destructive" onClick={() => setDeleteOpen(true)}>
-              Delete webhook
+              {t.deleteWebhook}
             </Button>
           </div>
         </div>
@@ -280,22 +286,22 @@ function WebhookDetailView({
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete webhook</DialogTitle>
+            <DialogTitle>{t.deleteWebhook}</DialogTitle>
             <DialogDescription>
-              <strong>{webhook.name}</strong> stops receiving events from this
-              workspace, and its delivery log is deleted. This can't be undone.
+              <strong>{webhook.name}</strong>
+              {t.deleteDescriptionAfter}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeleteOpen(false)}>
-              Cancel
+              {t.cancel}
             </Button>
             <Button
               variant="destructive"
               disabled={deleteMutation.isPending}
               onClick={() => deleteMutation.mutate()}
             >
-              Delete webhook
+              {t.deleteWebhook}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -337,6 +343,7 @@ function ConfigSection({
   const next = toWebhookInput(values, webhook);
   const dirty = JSON.stringify(base) !== JSON.stringify(next);
   const problem = formProblem(values);
+  const t = webhookDetailMessages();
 
   const saveMutation = useMutation({
     mutationFn: () => {
@@ -352,7 +359,7 @@ function ConfigSection({
     onSuccess: (result) => {
       setTestResult(result.test);
       onSaved(result.webhook);
-      toast.success("Webhook saved");
+      toast.success(t.saved);
     },
     onError: (error) => {
       // Before the auth check: that guard narrows `error` structurally.
@@ -361,13 +368,13 @@ function ConfigSection({
         return;
       }
       if (isAuthExpiredError(error)) return;
-      toast.error(userFacingError(error, "Couldn't save the webhook"));
+      toast.error(userFacingError(error, t.saveFailed));
     },
   });
 
   return (
     <section className="space-y-3">
-      <h2 className="text-lg font-semibold">Configuration</h2>
+      <h2 className="text-lg font-semibold">{t.configuration}</h2>
       <form
         className="space-y-4"
         onSubmit={(e: FormEvent) => {
@@ -394,7 +401,7 @@ function ConfigSection({
             variant="outline"
             disabled={!dirty || !!problem || saveMutation.isPending}
           >
-            {saveMutation.isPending ? "Saving…" : "Save changes"}
+            {saveMutation.isPending ? t.saving : t.saveChanges}
           </Button>
           {dirty && problem && (
             <p className="text-sm text-muted-foreground">{problem}</p>
@@ -426,6 +433,9 @@ function DisabledBanner({
   const offFrom = webhook.recoverFrom ?? webhook.disabledAt;
   const failingEarlier =
     !!webhook.failingSince && (!offFrom || webhook.failingSince < offFrom);
+  const t = webhookDetailMessages();
+  const dateTime = (iso: string) =>
+    new Date(iso).toLocaleString(intlLocale());
 
   const enableMutation = useMutation({
     mutationFn: () =>
@@ -436,11 +446,11 @@ function DisabledBanner({
       ),
     onSuccess: (next) => {
       onEnabled(next);
-      toast.success("Webhook re-enabled");
+      toast.success(t.reEnabled);
     },
     onError: (error) => {
       if (isAuthExpiredError(error)) return;
-      toast.error(userFacingError(error, "Couldn't turn the webhook on"));
+      toast.error(userFacingError(error, t.turnOnFailed));
     },
   });
 
@@ -458,7 +468,7 @@ function DisabledBanner({
       </p>
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">
-          When it's back on, send again what failed
+          {t.recoverLegend}
         </legend>
         <RadioGroup
           value={choice}
@@ -468,8 +478,7 @@ function DisabledBanner({
             <div className="flex items-center gap-2">
               <RadioGroupItem value="disabled" id="recover-disabled" />
               <Label htmlFor="recover-disabled" className="font-normal">
-                What was waiting when it was turned off, and since (
-                {new Date(offFrom ?? webhook.disabledAt).toLocaleString()})
+                {t.recoverDisabled(dateTime(offFrom ?? webhook.disabledAt))}
               </Label>
             </div>
           )}
@@ -477,15 +486,14 @@ function DisabledBanner({
             <div className="flex items-center gap-2">
               <RadioGroupItem value="failing" id="recover-failing" />
               <Label htmlFor="recover-failing" className="font-normal">
-                Since failures began (
-                {new Date(webhook.failingSince!).toLocaleString()})
+                {t.recoverFailing(dateTime(webhook.failingSince!))}
               </Label>
             </div>
           )}
           <div className="flex items-center gap-2">
             <RadioGroupItem value="none" id="recover-none" />
             <Label htmlFor="recover-none" className="font-normal">
-              Nothing, only new events
+              {t.recoverNone}
             </Label>
           </div>
         </RadioGroup>
@@ -496,7 +504,7 @@ function DisabledBanner({
         disabled={enableMutation.isPending}
         onClick={() => enableMutation.mutate()}
       >
-        Re-enable
+        {t.reEnable}
       </Button>
     </div>
   );

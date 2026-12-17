@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { DEFAULT_LOCALE, setLocale } from "@wafflebase/core/i18n";
 import { render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -96,7 +97,7 @@ describe("SharingTab", () => {
         .getByRole("link", { name: "Roadmap" })
         .getAttribute("href"),
     ).toBe("/d/d1");
-    expect(within(roadmap).getByText("viewer")).toBeTruthy();
+    expect(within(roadmap).getByText("Viewer")).toBeTruthy();
     expect(within(roadmap).getByText("Alice")).toBeTruthy();
     expect(within(roadmap).getByText("Never")).toBeTruthy();
 
@@ -104,7 +105,7 @@ describe("SharingTab", () => {
     expect(
       within(budget).getByRole("link", { name: "Budget" }).getAttribute("href"),
     ).toBe("/s/d2");
-    expect(within(budget).getByText("editor")).toBeTruthy();
+    expect(within(budget).getByText("Editor")).toBeTruthy();
     // A deleted creator reads as a dash.
     expect(within(budget).getByText("—")).toBeTruthy();
     expect(within(budget).queryByText("Never")).toBeNull();
@@ -136,5 +137,22 @@ describe("SharingTab", () => {
     });
     expect(await screen.findByText("No share links yet.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  describe("in Korean", () => {
+    afterEach(() => setLocale(DEFAULT_LOCALE));
+
+    it("labels the tiles, roles and cap note in Korean", async () => {
+      setLocale("ko");
+      renderTab({ ...SHARING, totalLinks: 150 });
+      await screen.findByText("Roadmap");
+      expect(stat("공유 링크")).toBe("150");
+      expect(stat("뷰어 링크")).toBe("2");
+      expect(within(row("Roadmap")).getByText("뷰어")).toBeTruthy();
+      expect(within(row("Roadmap")).getByText("없음")).toBeTruthy();
+      expect(
+        screen.getByText("링크 150개 중 최근 2개를 표시합니다."),
+      ).toBeTruthy();
+    });
   });
 });

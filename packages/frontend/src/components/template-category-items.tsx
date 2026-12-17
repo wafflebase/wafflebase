@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { TEMPLATE_CATEGORY_TREE } from "@wafflebase/core/templates";
 import { SelectItem, SelectSeparator } from "@/components/ui/select";
+import { templateCategoryLabel } from "@/app/templates/messages";
 
 /**
  * The template category options, grouped by top: each top is selectable on
@@ -16,7 +17,7 @@ export function TemplateCategoryItems() {
     <Fragment key={top.slug}>
       <SelectSeparator />
       <SelectItem value={top.slug} className="font-medium">
-        {top.label}
+        {templateCategoryLabel(top.slug)}
       </SelectItem>
       {top.children.map((leaf) => (
         <SelectItem
@@ -24,7 +25,7 @@ export function TemplateCategoryItems() {
           value={`${top.slug}/${leaf.slug}`}
           className="pl-5"
         >
-          {leaf.label}
+          {templateCategoryLabel(`${top.slug}/${leaf.slug}`)}
         </SelectItem>
       ))}
     </Fragment>

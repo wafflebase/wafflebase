@@ -7,6 +7,7 @@ import {
   WEBHOOK_EVENT_GROUPS,
   WEBHOOK_PRESETS,
   describeEvents,
+  eventHint,
   eventsFromSelection,
   presetFor,
   selectionFromEvents,
@@ -49,7 +50,7 @@ describe("webhook presets", () => {
 
   it("only use event types the grouped list offers", () => {
     const listed = new Set(
-      WEBHOOK_EVENT_GROUPS.flatMap((g) => g.events.map((e) => e.type)),
+      WEBHOOK_EVENT_GROUPS.flatMap((g) => g.events),
     );
     expect(listed).toEqual(new Set(WEBHOOK_EVENT_TYPES));
     for (const p of WEBHOOK_PRESETS) {
@@ -58,11 +59,10 @@ describe("webhook presets", () => {
   });
 
   it("carry content_updated's latency in its label", () => {
-    const content = WEBHOOK_EVENT_GROUPS.flatMap((g) => g.events).find(
-      (e) => e.type === "document.content_updated",
-    );
-    expect(content?.hint).toMatch(/about a minute after editing pauses/);
-    expect(content?.hint).toMatch(/at most 5 minutes/);
+    const hint = eventHint("document.content_updated");
+    expect(hint).toMatch(/about a minute after editing pauses/);
+    expect(hint).toMatch(/at most 5 minutes/);
+    expect(eventHint("document.created")).toBeUndefined();
   });
 });
 

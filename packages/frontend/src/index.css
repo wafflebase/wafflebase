@@ -171,6 +171,26 @@
   /* stylelint-enable value-keyword-case */
 }
 
+/*
+ * Korean pages set brand text in Pretendard (loaded by src/lib/brand-fonts.ts
+ * on brand routes). Display text switches whole, Latin included, so a heading
+ * never mixes Fraunces letters with sans Hangul; body text keeps Inter for
+ * Latin and takes Pretendard only for the Hangul Inter lacks. Where
+ * Pretendard is not loaded (app routes) both fall through to the system
+ * stack, as before.
+ */
+:root:lang(ko) {
+  /* Korean wraps between words, not inside them ("문/서"); a run with no
+     space to break at still wraps rather than overflowing. */
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  --font-display:
+    "Pretendard Variable", Pretendard, ui-sans-serif, system-ui, sans-serif;
+  --font-body:
+    "Inter", "Pretendard Variable", Pretendard, ui-sans-serif, system-ui,
+    sans-serif;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -254,7 +274,9 @@
    * the one-color mark. Size and color stay with the caller.
    */
   .wordmark {
-    font-family: var(--font-display);
+    /* The wordmark is a logotype: Fraunces in every language, not the
+       Korean display stack below (packages/core/src/tokens/typography.ts). */
+    font-family: "Fraunces", ui-serif, Georgia, serif;
     font-weight: 500;
     letter-spacing: -0.025em;
     font-variation-settings: "opsz" 144;

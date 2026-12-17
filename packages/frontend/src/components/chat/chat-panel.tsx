@@ -40,6 +40,7 @@ import { ThreadView } from "./thread-view";
 import { useChannels } from "./use-chat";
 import { ChatLinkContext } from "./chat-link-context";
 import { usePanelMessageLinks } from "./chat-panel-links";
+import { chatMessages } from "./messages";
 
 function ChannelIcon({ channel }: { channel: ChannelSummary }) {
   const className = "size-4 shrink-0 text-muted-foreground";
@@ -70,6 +71,8 @@ export function ChatPanel({
   workspaceId: string;
   documentId: string;
 }) {
+  const t = chatMessages().panel;
+  const common = chatMessages().common;
   const state = useChatPanelState();
   const { data: me } = useQuery({ queryKey: ["me"], queryFn: fetchMe });
   const meId = me?.id ?? -1;
@@ -144,7 +147,7 @@ export function ChatPanel({
     <aside
       ref={panelRef}
       className={cn(SIDE_PANEL_CLASS, "dock:w-80")}
-      aria-label={label ? `Chat: ${label}` : "Chat"}
+      aria-label={label ? t.chatWith(label) : t.chat}
     >
       <header className="flex items-center gap-1 border-b py-2 pr-2 pl-1">
         {threadId ? (
@@ -153,13 +156,13 @@ export function ChatPanel({
               variant="ghost"
               size="icon"
               className="size-8 pointer-coarse:size-11"
-              aria-label="Back to conversation"
+              aria-label={t.backToConversation}
               onClick={() => setThread(null)}
             >
               <IconChevronLeft />
             </Button>
             <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
-              Thread
+              {t.thread}
               {label && (
                 <span className="ml-2 font-normal text-muted-foreground">
                   {channel?.kind === "dm" ? label : `#${label}`}
@@ -173,12 +176,12 @@ export function ChatPanel({
               <Button
                 variant="ghost"
                 className="h-8 min-w-0 flex-1 justify-start gap-1.5 px-2 pointer-coarse:h-11"
-                aria-label={label ? `Channel: ${label}. Switch channel` : "Switch channel"}
+                aria-label={label ? t.channelSwitch(label) : t.switchChannel}
                 disabled={!channels || listed.length === 0}
               >
                 {channel && <ChannelIcon channel={channel} />}
                 <span className="truncate text-sm font-semibold">
-                  {label || "Chat"}
+                  {label || t.chat}
                 </span>
                 <DmPresenceLabel
                   workspaceId={workspaceId}
@@ -217,7 +220,7 @@ export function ChatPanel({
                       />
                     ) : null}
                     {c.id === channelId && (
-                      <IconCheck aria-label="Current channel" className="size-4 shrink-0" />
+                      <IconCheck aria-label={t.currentChannel} className="size-4 shrink-0" />
                     )}
                   </DropdownMenuItem>
                 );
@@ -230,13 +233,13 @@ export function ChatPanel({
           onClick={links.onOpenInChat}
           className="shrink-0 rounded-sm px-1.5 text-xs text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
-          Open in Chat
+          {t.openInChat}
         </Link>
         <Button
           variant="ghost"
           size="icon"
           className="size-8 shrink-0 pointer-coarse:size-11"
-          aria-label="Close chat panel"
+          aria-label={t.close}
           onClick={() => state?.api.close()}
         >
           <IconX />
@@ -247,27 +250,27 @@ export function ChatPanel({
         channelsQuery.isError ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
             <p className="text-sm text-muted-foreground">
-              Couldn't load your channels.
+              {t.loadChannelsFailed}
             </p>
             <Button variant="outline" size="sm" onClick={() => void channelsQuery.refetch()}>
-              Retry
+              {common.retry}
             </Button>
           </div>
         ) : (
-          <p className="p-4 text-sm text-muted-foreground">Loading…</p>
+          <p className="p-4 text-sm text-muted-foreground">{common.loading}</p>
         )
       ) : !channelId ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
           <p className="text-sm text-muted-foreground">
-            You're not in any channels yet.
+            {t.noChannels}
           </p>
           <Button variant="outline" size="sm" asChild>
-            <Link to={`/w/${slug}/chat`}>Go to Chat</Link>
+            <Link to={`/w/${slug}/chat`}>{t.goToChat}</Link>
           </Button>
         </div>
       ) : threadId ? (
         // `ThreadView` is chrome-free; the landmark is its host's to draw.
-        <section aria-label="Thread" className="flex min-h-0 flex-1 flex-col">
+        <section aria-label={t.thread} className="flex min-h-0 flex-1 flex-col">
           <ThreadView
             key={threadId}
             workspaceId={workspaceId}
@@ -287,7 +290,7 @@ export function ChatPanel({
           channelId={channelId}
           onOpenThread={(rootId) => setThread({ channelId, rootId })}
           placeholder={
-            channel?.kind === "dm" ? `Message ${label}` : `Message #${label}`
+            channel?.kind === "dm" ? t.messageDm(label) : t.messageChannel(label)
           }
           {...links.conversation}
         />

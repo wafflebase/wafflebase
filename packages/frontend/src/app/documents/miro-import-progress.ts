@@ -1,4 +1,6 @@
 import type { MiroImportProgress } from "@/api/miro";
+import { intlLocale } from "@/lib/i18n/format";
+import { miroMessages } from "./miro.messages";
 
 /**
  * The label on the Import button while an import runs.
@@ -14,24 +16,29 @@ import type { MiroImportProgress } from "@/api/miro";
 export function describeImportProgress(
   progress: MiroImportProgress | null,
 ): string {
+  const t = miroMessages().progress;
   if (!progress) {
     // Before the first line lands there is genuinely nothing to report: the
     // request is in flight and the board id has not even been resolved yet.
-    return "Reading board…";
+    return t.reading;
   }
 
-  const done = progress.done.toLocaleString();
+  const locale = intlLocale();
+  const done = progress.done.toLocaleString(locale);
   switch (progress.stage) {
     case "items":
-      return `Reading board… ${done} items`;
+      return t.items(done);
     case "connectors":
-      return `Reading connectors… ${done}`;
+      return t.connectors(done);
     case "images":
       // The image phase is the only one whose size is known up front, so it is
       // the only one that can show a denominator — and it is also the slowest,
       // which is exactly where a denominator is worth the most.
-      return `Importing images… ${done}/${(progress.total ?? progress.done).toLocaleString()}`;
+      return t.images(
+        done,
+        (progress.total ?? progress.done).toLocaleString(locale),
+      );
     default:
-      return "Reading board…";
+      return t.reading;
   }
 }

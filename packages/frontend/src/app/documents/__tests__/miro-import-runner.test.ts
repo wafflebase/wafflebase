@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as q from "@/app/documents/upload-queue";
 import {
   startMiroImport,
-  MIRO_ITEM_LABEL,
+  miroItemLabel,
   type MiroImportRunnerDeps,
 } from "@/app/documents/miro-import-runner";
 import { MiroImportStreamError, type MiroImportProgress } from "@/api/miro";
@@ -112,7 +112,7 @@ describe("startMiroImport — handoff boundary", () => {
 
     expect(itemId).toBe("x1");
     expect(queue.item).toMatchObject({
-      fileName: MIRO_ITEM_LABEL,
+      fileName: miroItemLabel(),
       kind: "board",
       workspaceId: "ws-1",
       folderId: "folder-3",

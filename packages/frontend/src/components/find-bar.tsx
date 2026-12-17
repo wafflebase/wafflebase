@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IconChevronUp, IconChevronDown, IconX } from "@tabler/icons-react";
 import type { Spreadsheet } from "@wafflebase/sheets";
+import { toolbarMessages } from "@/components/toolbar.messages";
 import {
   Tooltip,
   TooltipContent,
@@ -148,6 +149,7 @@ export function FindBar({
   }, []);
 
   const displayIndex = total > 0 ? currentIndex + 1 : 0;
+  const t = toolbarMessages().find;
 
   return (
     <div
@@ -158,8 +160,8 @@ export function FindBar({
         ref={inputRef}
         type="text"
         className="h-7 w-48 pointer-coarse:w-32 rounded border-none bg-transparent px-1 text-base md:pointer-fine:text-sm outline-none focus:ring-0"
-        placeholder="Find..."
-        aria-label="Find in sheet"
+        placeholder={t.placeholder}
+        aria-label={t.label}
         value={query}
         onChange={(e) => handleSearch(e.target.value)}
       />
@@ -176,12 +178,12 @@ export function FindBar({
             className={FIND_BUTTON_CLASS}
             onClick={handlePrevious}
             disabled={total === 0}
-            aria-label="Previous match"
+            aria-label={t.previousMatch}
           >
             <IconChevronUp size={16} />
           </button>
         </TooltipTrigger>
-        <TooltipContent>Previous (Shift+Enter)</TooltipContent>
+        <TooltipContent>{t.previousTip}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
@@ -190,12 +192,12 @@ export function FindBar({
             className={FIND_BUTTON_CLASS}
             onClick={handleNext}
             disabled={total === 0}
-            aria-label="Next match"
+            aria-label={t.nextMatch}
           >
             <IconChevronDown size={16} />
           </button>
         </TooltipTrigger>
-        <TooltipContent>Next (Enter)</TooltipContent>
+        <TooltipContent>{t.nextTip}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
@@ -203,12 +205,12 @@ export function FindBar({
             type="button"
             className={FIND_BUTTON_CLASS}
             onClick={handleClose}
-            aria-label="Close find bar"
+            aria-label={t.close}
           >
             <IconX size={16} />
           </button>
         </TooltipTrigger>
-        <TooltipContent>Close (Esc)</TooltipContent>
+        <TooltipContent>{t.closeTip}</TooltipContent>
       </Tooltip>
     </div>
   );

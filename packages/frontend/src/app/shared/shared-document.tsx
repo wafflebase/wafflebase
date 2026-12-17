@@ -19,6 +19,7 @@ import {
 import { fetchMeOptional, fetchYorkieShareToken } from "@/api/auth";
 import { Loader } from "@/components/loader";
 import { userFacingError } from "@/api/http-error";
+import { sharedMessages } from "@/app/shared/messages";
 import { MarketingPage } from "@/app/home/marketing-page";
 import { BrandNotice } from "@/app/home/primitives/brand-notice";
 import { WbButton } from "@/app/home/primitives/wb-button";
@@ -63,7 +64,7 @@ import { Button } from "@/components/ui/button";
 import { Download } from "lucide-react";
 import { DocsFormattingToolbar } from "@/app/docs/docs-formatting-toolbar";
 import { shareTokenImageUploader } from "@/app/docs/image-insert";
-import { DOCS_FIT_LABEL, useDocsZoomController } from "@/app/docs/docs-zoom";
+import { docsFitLabel, useDocsZoomController } from "@/app/docs/docs-zoom";
 import { ZoomControl } from "@/app/shared/zoom";
 import { setImageUrlResolver as setDocsImageUrlResolver } from "@wafflebase/docs";
 import type { SlidesEditor, Theme } from "@wafflebase/slides";
@@ -127,13 +128,13 @@ const DataSourceView = lazyWithRetry(() =>
  * so no client has ever written its root.
  */
 function SharedEmptySpreadsheet({ title }: { title: string }) {
+  const t = sharedMessages();
   return (
     <div className="flex h-app w-full items-center justify-center p-6 text-center">
       <div className="max-w-md space-y-2">
         <h2 className="text-sm font-medium">{title}</h2>
         <p className="text-sm text-muted-foreground">
-          This spreadsheet has no sheets yet. It will appear here once
-          someone with edit access opens it.
+          {t.emptySpreadsheet}
         </p>
       </div>
     </div>
@@ -145,15 +146,15 @@ function SharedEmptySpreadsheet({ title }: { title: string }) {
  * avoids fetchWithAuth redirecting anonymous share-link viewers to /login.
  */
 function SharedLakehouseUnavailable() {
+  const t = sharedMessages();
   return (
     <div className="flex h-full items-center justify-center p-6 text-center">
       <div className="max-w-md space-y-2">
         <h2 className="text-sm font-medium">
-          Lakehouse data is unavailable in shared links
+          {t.lakehouseTitle}
         </h2>
         <p className="text-sm text-muted-foreground">
-          Open this document from its authenticated workspace to read the
-          connected table.
+          {t.lakehouseBody}
         </p>
       </div>
     </div>
@@ -413,13 +414,17 @@ function SharedDocsLayout({
         </div>
         <div className="flex items-center gap-2">
           {/* A viewer has no formatting toolbar to carry the dropdown. */}
-          {readOnly && <ZoomControl controller={zoom} fitLabel={DOCS_FIT_LABEL} />}
+          {readOnly && <ZoomControl controller={zoom} fitLabel={docsFitLabel()} />}
           <button
             type="button"
             className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-sm hover:bg-muted ${
               commentsPanelOpen ? "bg-muted" : ""
             }`}
-            aria-label={commentsPanelOpen ? "Hide comments" : "Show comments"}
+            aria-label={
+              commentsPanelOpen
+                ? sharedMessages().hideComments
+                : sharedMessages().showComments
+            }
             aria-pressed={commentsPanelOpen}
             onClick={() => setCommentsPanelOpen((v) => !v)}
           >
@@ -578,7 +583,7 @@ function SharedDesktopSlidesLayout({
   // which share-link viewers don't have. Surface a toast instead of
   // silently dropping the click.
   const handleImagePick = useCallback(() => {
-    toast.info("Image upload isn't available in shared editing.");
+    toast.info(sharedMessages().imageUploadUnavailable);
   }, []);
 
   return (
@@ -650,21 +655,6 @@ function SharedDesktopSlidesLayout({
   );
 }
 
-/** Titles + sr-only descriptions for the mobile editing bottom sheets. */
-const MOBILE_PANEL_META = {
-  theme: {
-    title: "Theme",
-    description: "Pick a built-in theme for the deck.",
-  },
-  format: {
-    title: "Format options",
-    description: "Edit size, position, and effects for the selected object.",
-  },
-  motion: {
-    title: "Motion",
-    description: "Configure slide transitions and object animations.",
-  },
-} as const;
 
 /**
  * SharedMobileSlidesLayout — phone shell for a shared slides link.
@@ -689,7 +679,7 @@ function SharedMobileSlidesLayout({
   // mobile route so editor share links get theme / format / motion.
   type RightPanel = "theme" | "format" | "motion" | null;
   const [rightPanel, setRightPanel] = useState<RightPanel>(null);
-  const panelMeta = rightPanel ? MOBILE_PANEL_META[rightPanel] : null;
+  const panelMeta = rightPanel ? sharedMessages().panels[rightPanel] : null;
   // The phone canvas's zoom (pinch, double-tap, Fit chip, the ⋮ menu for
   // an editor), remembered under the share token.
   const zoomControllerRef = useRef<ZoomController>(
@@ -715,7 +705,7 @@ function SharedMobileSlidesLayout({
   }, [store, currentThemeId]);
 
   const handleImagePick = useCallback(() => {
-    toast.info("Image upload isn't available in shared editing.");
+    toast.info(sharedMessages().imageUploadUnavailable);
   }, []);
 
   return (
@@ -851,7 +841,7 @@ function SharedPdfLayout({
                   uniformly out of scope; see docs/design/sync-status.md. */}
               {readOnly && (
                 <span className="shrink-0 rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                  View only
+                  {sharedMessages().viewOnly}
                 </span>
               )}
             </div>
@@ -901,8 +891,8 @@ function SharedBlobLayout({
           <a
             href={fileUrl(resolved.documentId, token)}
             download
-            aria-label="Download file"
-            title="Download file"
+            aria-label={sharedMessages().downloadFile}
+            title={sharedMessages().downloadFile}
           >
             <Download className="h-4 w-4" />
           </a>
@@ -1071,7 +1061,7 @@ function SharedDocumentBody({
         token={token}
         presenceUser={{
           userId: currentUser?.id != null ? String(currentUser.id) : anonUserId,
-          username: currentUser?.username || "Anonymous",
+          username: currentUser?.username || sharedMessages().anonymous,
           email: currentUser?.email || "",
           photo: currentUser?.photo || "",
         }}
@@ -1083,7 +1073,7 @@ function SharedDocumentBody({
   }
 
   const presence = {
-    username: currentUser?.username || "Anonymous",
+    username: currentUser?.username || sharedMessages().anonymous,
     email: currentUser?.email || "",
     photo: currentUser?.photo || "",
   };
@@ -1242,21 +1232,22 @@ export function SharedDocumentByToken({ token }: { token?: string }) {
     // one is a brand page (logo, sign in, a way home) rather than a bare
     // sentence on white. The server's verdict ("Share link has expired") is
     // written for a reader; anything else falls back.
+    const t = sharedMessages();
     const message = token
-      ? userFacingError(error, "This link is invalid or has expired.")
-      : "This link is missing its share token.";
+      ? userFacingError(error, t.linkInvalid)
+      : t.linkMissingToken;
     return (
       <MarketingPage>
         <BrandNotice
-          title="Link unavailable"
+          title={t.linkUnavailable}
           actions={
             <WbButton asChild variant="primary">
-              <Link to="/">Go to Wafflebase</Link>
+              <Link to="/">{t.goHome}</Link>
             </WbButton>
           }
         >
-          {/[.!?]$/.test(message) ? message : `${message}.`} Ask whoever
-          shared it for a new link.
+          {/[.!?]$/.test(message) ? message : `${message}.`}{" "}
+          {t.askForNewLink}
         </BrandNotice>
       </MarketingPage>
     );

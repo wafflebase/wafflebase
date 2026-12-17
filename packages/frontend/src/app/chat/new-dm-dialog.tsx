@@ -20,6 +20,7 @@ import {
 } from "@/components/chat/use-chat";
 import { useWorkspaceMembersQuery } from "@/components/comments/use-workspace-members";
 import { MemberPicker } from "./member-picker";
+import { chatDialogMessages } from "./dialogs.messages";
 
 /**
  * The workspace's other members, for picking. `loading` keeps a cold cache
@@ -84,19 +85,18 @@ export function NewDmDialog({
       },
       onError: (err) =>
         toast.error(
-          userFacingError(err, "Couldn't start the conversation. Try again."),
+          userFacingError(err, chatDialogMessages().newDm.failed),
         ),
     });
   };
 
+  const t = chatDialogMessages();
   return (
     <Dialog open={open} onOpenChange={close}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>New message</DialogTitle>
-          <DialogDescription>
-            Pick up to {MAX_DM_OTHERS} people from this workspace.
-          </DialogDescription>
+          <DialogTitle>{t.newDm.title}</DialogTitle>
+          <DialogDescription>{t.newDm.description(MAX_DM_OTHERS)}</DialogDescription>
         </DialogHeader>
         <MemberPicker
           workspaceId={workspaceId}
@@ -111,13 +111,13 @@ export function NewDmDialog({
         />
         <DialogFooter>
           <Button variant="outline" onClick={() => close(false)}>
-            Cancel
+            {t.common.cancel}
           </Button>
           <Button
             onClick={start}
             disabled={selected.length === 0 || openDm.isPending}
           >
-            Start conversation
+            {t.newDm.start}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -161,31 +161,25 @@ export function AddPeopleDialog({
       {
         onSuccess: () => {
           toast.success(
-            selected.length === 1
-              ? `Added 1 person to #${channelName}`
-              : `Added ${selected.length} people to #${channelName}`,
+            chatDialogMessages().addPeople.added(selected.length, channelName),
           );
           close(false);
         },
         onError: (err) =>
           toast.error(
-            userFacingError(
-              err,
-              "Couldn't add people to the channel. Try again.",
-            ),
+            userFacingError(err, chatDialogMessages().addPeople.failed),
           ),
       },
     );
   };
 
+  const t = chatDialogMessages();
   return (
     <Dialog open={open} onOpenChange={close}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Add people to #{channelName}</DialogTitle>
-          <DialogDescription>
-            They'll see the channel and its history.
-          </DialogDescription>
+          <DialogTitle>{t.addPeople.title(channelName)}</DialogTitle>
+          <DialogDescription>{t.addPeople.description}</DialogDescription>
         </DialogHeader>
         <MemberPicker
           workspaceId={workspaceId}
@@ -203,13 +197,13 @@ export function AddPeopleDialog({
         />
         <DialogFooter>
           <Button variant="outline" onClick={() => close(false)}>
-            Cancel
+            {t.common.cancel}
           </Button>
           <Button
             onClick={add}
             disabled={selected.length === 0 || invite.isPending}
           >
-            Add
+            {t.common.add}
           </Button>
         </DialogFooter>
       </DialogContent>

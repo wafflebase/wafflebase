@@ -1,5 +1,6 @@
 import { createTableWriter, type ImportedTable } from "@wafflebase/sheets";
 import Papa from "papaparse";
+import { spreadsheetMessages } from "./messages";
 
 /**
  * How much of the file the encoding probe reads.
@@ -303,7 +304,10 @@ export async function parseCsvFile(
         // `InvalidQuotes` fires on a stray quote inside a quoted field (`5" x
         // 7"`), and `UndetectableDelimiter` fires for every single-column file.
         if (results.errors.some((error) => error.code === "MissingQuotes")) {
-          fail(new Error("This file has an unterminated quoted field."), parser);
+          fail(
+            new Error(spreadsheetMessages().imports.unterminatedQuote),
+            parser,
+          );
           return;
         }
 
@@ -313,10 +317,7 @@ export async function parseCsvFile(
           rowlessBytes += chunkSize;
           if (rowlessBytes > maxRowlessBytes) {
             fail(
-              new Error(
-                "This file does not look like a table. No row could be read. " +
-                  "Check for an unterminated quote.",
-              ),
+              new Error(spreadsheetMessages().imports.notATable),
               parser,
             );
           }

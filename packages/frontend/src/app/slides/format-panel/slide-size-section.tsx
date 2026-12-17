@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/select';
 import { UnitInput } from './size-position-section';
 import { formatDisplay, type DisplayUnit } from './units';
+import { formatPanelMessages } from './messages';
 
 /**
  * Deck-level slide-size presets. Width is fixed at {@link SLIDE_WIDTH}
@@ -17,10 +18,13 @@ import { formatDisplay, type DisplayUnit } from './units';
  *   4:3   → 1920 × 3/4  = 1440
  *   16:10 → 1920 × 10/16 = 1200
  */
-const PRESETS: { id: string; label: string; height: number }[] = [
-  { id: 'wide-16-9', label: 'Widescreen 16:9', height: 1080 },
-  { id: 'std-4-3', label: 'Standard 4:3', height: 1440 },
-  { id: 'wide-16-10', label: 'Widescreen 16:10', height: 1200 },
+const PRESETS: {
+  id: keyof ReturnType<typeof formatPanelMessages>['slideSize']['presets'];
+  height: number;
+}[] = [
+  { id: 'wide-16-9', height: 1080 },
+  { id: 'std-4-3', height: 1440 },
+  { id: 'wide-16-10', height: 1200 },
 ];
 
 export interface SlideSizeSectionProps {
@@ -43,6 +47,8 @@ export function SlideSizeSection({
   unit,
   onCommit,
 }: SlideSizeSectionProps) {
+  const msg = formatPanelMessages();
+  const t = msg.slideSize;
   const active = useMemo(
     () => PRESETS.find((p) => p.height === heightPx)?.id ?? 'custom',
     [heightPx],
@@ -51,7 +57,7 @@ export function SlideSizeSection({
   return (
     <section aria-labelledby="format-slide-size-label">
       <h3 id="format-slide-size-label" className="mb-3 text-xs font-semibold">
-        Slide size
+        {t.title}
       </h3>
       <Select
         value={active}
@@ -62,14 +68,14 @@ export function SlideSizeSection({
       >
         <SelectTrigger
           className="h-7 w-full text-xs"
-          aria-label="Slide size preset"
+          aria-label={t.preset}
         >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           {PRESETS.map((p) => (
             <SelectItem key={p.id} value={p.id} className="text-xs">
-              {p.label}
+              {t.presets[p.id]}
             </SelectItem>
           ))}
           {/* Selectable only implicitly — the value reads "Custom" whenever
@@ -77,21 +83,21 @@ export function SlideSizeSection({
               hand-typed height). Picking it is a no-op; edit Height to go
               custom. */}
           <SelectItem value="custom" className="text-xs">
-            Custom
+            {t.custom}
           </SelectItem>
         </SelectContent>
       </Select>
       <div className="mt-3 space-y-2">
         <UnitInput
-          label="Width"
+          label={msg.sizePosition.width}
           valuePx={SLIDE_WIDTH}
           unit={unit}
           disabled
-          disabledTooltip="Slide width is fixed; only the height (aspect) changes."
+          disabledTooltip={t.widthFixed}
           onCommit={() => undefined}
         />
         <UnitInput
-          label="Height"
+          label={msg.sizePosition.height}
           valuePx={heightPx}
           unit={unit}
           onCommit={(px) => {
@@ -111,7 +117,7 @@ export function SlideSizeSection({
         />
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        Applies to the whole presentation. Existing content is scaled to fit.
+        {t.hint}
       </p>
     </section>
   );

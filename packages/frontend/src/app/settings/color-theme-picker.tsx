@@ -6,6 +6,7 @@ import {
   type ColorThemeId,
   type SidebarTokens,
 } from "@wafflebase/core/tokens";
+import { settingsMessages } from "./messages";
 
 type ColorThemePickerProps = {
   value: ColorThemeId;
@@ -48,7 +49,7 @@ export function ColorThemePicker({
           >
             <SidebarPreview tokens={theme[mode]} />
             <span className="truncate px-0.5 text-xs font-medium text-foreground">
-              {theme.label}
+              {settingsMessages().appearance.themes[theme.id] ?? theme.label}
             </span>
           </RadioGroupPrimitive.Item>
         ))}

@@ -81,6 +81,7 @@ import {
   registerThumbnailSource,
 } from "@/lib/thumbnail-capture";
 import { useThumbnailAutoCapture } from "@/hooks/use-thumbnail-auto-capture";
+import { spreadsheetMessages } from "./messages";
 
 function isDefaultLikeStyle(style: CellStyle | undefined): boolean {
   if (!style) {
@@ -517,20 +518,20 @@ export function SheetView({
     if (!doc || !sheet) return;
 
     if (sheet.getSelectionType() !== "cell") {
-      toast.error("Select a cell range to insert a chart.");
+      toast.error(spreadsheetMessages().selectRangeForChart);
       return;
     }
 
     const range = sheet.getSelectionRangeOrActiveCell();
     if (!range) {
-      toast.error("Select a cell range to insert a chart.");
+      toast.error(spreadsheetMessages().selectRangeForChart);
       return;
     }
 
     const rowCount = range[1].r - range[0].r + 1;
     const colCount = range[1].c - range[0].c + 1;
     if (rowCount < 2 || colCount < 2) {
-      toast.error("Select at least 2 rows and 2 columns.");
+      toast.error(spreadsheetMessages().chartNeedsRange);
       return;
     }
 
@@ -722,7 +723,7 @@ export function SheetView({
         toast.error(
           err instanceof Error && err.name === 'Error' && err.message
             ? err.message
-            : "Couldn't insert the image. Check your connection and try again.",
+            : spreadsheetMessages().imageInsertFailed,
         );
       }
     },
@@ -857,20 +858,20 @@ export function SheetView({
     if (!sheet) return;
 
     if (sheet.getSelectionType() !== "cell") {
-      toast.error("Select a cell range to create a pivot table.");
+      toast.error(spreadsheetMessages().selectRangeForPivot);
       return;
     }
 
     const range = sheet.getSelectionRangeOrActiveCell();
     if (!range) {
-      toast.error("Select a cell range to create a pivot table.");
+      toast.error(spreadsheetMessages().selectRangeForPivot);
       return;
     }
 
     const rowCount = range[1].r - range[0].r + 1;
     const colCount = range[1].c - range[0].c + 1;
     if (rowCount < 2 || colCount < 1) {
-      toast.error("Select at least 2 rows and 1 column.");
+      toast.error(spreadsheetMessages().pivotNeedsRange);
       return;
     }
 
@@ -1177,12 +1178,13 @@ export function SheetView({
   // instead of silently clearing on a no-op submit.
   const handleCommentAddThread = useCallback(
     async (body: string) => {
-      if (!commentAuthor) throw new Error("Sign in to leave a comment");
+      const t = spreadsheetMessages().comments;
+      if (!commentAuthor) throw new Error(t.signInRequired);
       if (!activeCellCommentAnchor) {
-        throw new Error("Select a cell before adding a comment");
+        throw new Error(t.selectCellFirst);
       }
       const store = storeRef.current;
-      if (!store) throw new Error("Spreadsheet not ready");
+      if (!store) throw new Error(t.notReady);
       await store.addThread(activeCellCommentAnchor, body, commentAuthor, {
         documentId,
       });
@@ -1192,9 +1194,10 @@ export function SheetView({
 
   const handleCommentReply = useCallback(
     async (threadId: string, body: string) => {
-      if (!commentAuthor) throw new Error("Sign in to reply");
+      const t = spreadsheetMessages().comments;
+      if (!commentAuthor) throw new Error(t.signInToReply);
       const store = storeRef.current;
-      if (!store) throw new Error("Spreadsheet not ready");
+      if (!store) throw new Error(t.notReady);
       await store.addReply(threadId, body, commentAuthor, { documentId });
     },
     [commentAuthor, documentId],
@@ -2166,7 +2169,7 @@ export function SheetView({
             className="absolute right-4 top-4 z-10 flex items-center gap-1.5 rounded-md border bg-background px-3 py-1.5 text-xs font-medium shadow-sm hover:bg-muted"
             onClick={() => setPivotEditorOpen(true)}
           >
-            Edit pivot table
+            {spreadsheetMessages().editPivotTable}
           </button>
         )}
         {!readOnly && doc && isPivotTab && pivotEditorOpen && (

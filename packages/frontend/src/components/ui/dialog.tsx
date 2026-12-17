@@ -3,6 +3,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { XIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { uiMessages } from "@/components/ui/messages"
 
 function Dialog({
   ...props
@@ -68,7 +69,7 @@ function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close className="data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-3 right-3 inline-flex size-6 items-center justify-center pointer-coarse:top-0.5 pointer-coarse:right-0.5 pointer-coarse:size-11 rounded-xs opacity-70 transition-[opacity,box-shadow] outline-hidden hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:size-4">
             <XIcon />
-            <span className="sr-only">Close</span>
+            <span className="sr-only">{uiMessages().close}</span>
           </DialogPrimitive.Close>
         )}
       </DialogPrimitive.Content>

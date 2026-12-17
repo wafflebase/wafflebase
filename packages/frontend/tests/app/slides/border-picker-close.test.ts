@@ -86,7 +86,7 @@ describe('BorderPicker — color palette auto-close', () => {
 
     // The themed picker mounts inside a Radix portal in document.body.
     const accent1Swatch = document.body.querySelector(
-      '[aria-label="accent1"]',
+      '[aria-label="Accent 1"]',
     ) as HTMLElement | null;
     expect(accent1Swatch).toBeTruthy();
 
@@ -96,7 +96,7 @@ describe('BorderPicker — color palette auto-close', () => {
     expect(onChange).toHaveBeenCalled();
 
     // Palette must auto-close: the swatch should no longer be in the DOM.
-    const stillOpen = document.body.querySelector('[aria-label="accent1"]');
+    const stillOpen = document.body.querySelector('[aria-label="Accent 1"]');
     expect(stillOpen).toBeNull();
   });
 });

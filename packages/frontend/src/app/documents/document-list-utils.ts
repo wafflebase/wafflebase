@@ -5,6 +5,7 @@ import {
 import { formatDistanceToNow } from "date-fns";
 
 import type { DateDisplayFormat } from "@/lib/date-format-preference";
+import { dateFnsLocale, intlLocale } from "@/lib/i18n/format";
 import { splitMatches } from "@/lib/search-matches";
 import type { Document, DocumentType, Folder } from "@/types/documents";
 
@@ -128,7 +129,11 @@ function toEpoch(value: string | undefined): number {
 export function formatRelativeTime(value: string | undefined): string {
   const date = parseDate(value);
   if (!date) return NO_DATE;
-  return formatDistanceToNow(date, { includeSeconds: true, addSuffix: true });
+  return formatDistanceToNow(date, {
+    includeSeconds: true,
+    addSuffix: true,
+    locale: dateFnsLocale(),
+  });
 }
 
 /** The placeholder shown for a missing or unparseable date. */
@@ -150,10 +155,8 @@ function parseDate(value: string | undefined): Date | null {
  * — or "Jul 25" when the date falls in the current calendar year, since the
  * year is then just noise in a list of mostly-recent documents.
  *
- * The locale is left to the runtime (`undefined`), which resolves to the
- * browser's locale. The app has no language setting of its own, so that *is*
- * the user's locale; if one is ever added, this is the single place to thread
- * it through.
+ * The locale is the UI language (`intlLocale`), so dates read in the same
+ * language as the rest of the list.
  *
  * `now` is injectable so the year-omission rule is testable without
  * depending on the wall clock.
@@ -164,7 +167,7 @@ export function formatExactDate(
 ): string {
   const date = parseDate(value);
   if (!date) return NO_DATE;
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(intlLocale(), {
     month: "short",
     day: "numeric",
     ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
@@ -179,7 +182,7 @@ export function formatExactDate(
 export function formatFullDateTime(value: string | undefined): string {
   const date = parseDate(value);
   if (!date) return NO_DATE;
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(intlLocale(), {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);

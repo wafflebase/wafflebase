@@ -26,6 +26,7 @@ import {
   degToRad,
   radToDeg,
 } from './gradient-helpers';
+import { fillPickerMessages } from './messages';
 
 /**
  * The 8 compass directions, laid out as a 3×3 grid with the center cell
@@ -33,7 +34,11 @@ import {
  * intuitive positions. `deg` is clockwise from +x (0 = left→right), matching
  * the stored `GradientFill.angle` after `degToRad`.
  */
-const LINEAR_PRESETS: ({ label: string; icon: Icon; deg: number } | null)[] = [
+const LINEAR_PRESETS: ({
+  label: keyof ReturnType<typeof fillPickerMessages>['directions'];
+  icon: Icon;
+  deg: number;
+} | null)[] = [
   { label: 'up-left', icon: IconArrowUpLeft, deg: 225 },
   { label: 'up', icon: IconArrowUp, deg: 270 },
   { label: 'up-right', icon: IconArrowUpRight, deg: 315 },
@@ -172,15 +177,16 @@ export function GradientEditor({ value, theme, recentColors, onChange }: Gradien
   const setPreset = (deg: number) => emit({ angle: degToRad(deg) }, true);
 
   const cur = stops[selected] ?? stops[0];
+  const t = fillPickerMessages();
   const angleDeg = Math.round(((radToDeg(value.angle) % 360) + 360) % 360);
 
   return (
-    <div className="w-[208px] space-y-2" role="group" aria-label="Gradient editor">
+    <div className="w-[208px] space-y-2" role="group" aria-label={t.editor}>
       {/* Preview + stops track */}
       <div
         ref={trackRef}
         role="slider"
-        aria-label="Gradient stops"
+        aria-label={t.stops}
         aria-valuenow={cur ? Math.round(cur.pos * 100) : 0}
         onPointerDown={onTrackPointerDown}
         className="relative h-6 w-full cursor-copy touch-none rounded border border-border"
@@ -210,7 +216,7 @@ export function GradientEditor({ value, theme, recentColors, onChange }: Gradien
               <button
                 key={i}
                 type="button"
-                aria-label={`Direction ${p.label}`}
+                aria-label={t.directions[p.label]}
                 onClick={() => setPreset(p.deg)}
                 className="focus-ring flex h-5 w-5 items-center justify-center rounded border border-border hover:bg-muted"
               >
@@ -220,10 +226,10 @@ export function GradientEditor({ value, theme, recentColors, onChange }: Gradien
           )}
         </div>
         <label className="flex items-center gap-1 text-xs">
-          <span className="text-muted-foreground">Angle</span>
+          <span className="text-muted-foreground">{t.angle}</span>
           <input
             type="number"
-            aria-label="Angle"
+            aria-label={t.angle}
             className="w-12 rounded border border-input-border px-1 text-right text-base md:pointer-fine:text-xs"
             value={angleDraft ?? String(angleDeg)}
             onChange={(e) => setAngleDraft(e.target.value)}
@@ -239,10 +245,10 @@ export function GradientEditor({ value, theme, recentColors, onChange }: Gradien
 
       {/* Selected-stop row */}
       <div className="flex items-center justify-between text-xs">
-        <span className="text-muted-foreground">Position</span>
+        <span className="text-muted-foreground">{t.position}</span>
         <input
           type="number"
-          aria-label="Stop position"
+          aria-label={t.stopPosition}
           min={0}
           max={100}
           className="w-12 rounded border border-input-border px-1 text-right text-base md:pointer-fine:text-xs"
@@ -260,7 +266,7 @@ export function GradientEditor({ value, theme, recentColors, onChange }: Gradien
           disabled={stops.length <= 2}
           className="focus-ring rounded border border-border px-2 py-0.5 hover:bg-muted disabled:opacity-40"
         >
-          Delete stop
+          {t.deleteStop}
         </button>
       </div>
     </div>
@@ -314,6 +320,7 @@ function GradientStopMarker({
   startDrag,
   onRecolor,
 }: GradientStopMarkerProps) {
+  const t = fillPickerMessages();
   const [open, setOpen] = useState(false);
   const menu = useMenuCloseHandlers(releaseFocusToBody);
 
@@ -322,7 +329,7 @@ function GradientStopMarker({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={`Gradient stop ${index + 1}`}
+          aria-label={t.stop(index + 1)}
           aria-pressed={selected}
           onPointerDown={startDrag(index, () => setOpen(true))}
           className={`focus-ring absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 ${

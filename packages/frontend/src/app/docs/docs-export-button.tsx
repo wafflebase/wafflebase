@@ -27,6 +27,7 @@ import { exportDocxAndDownload } from "./docx-actions";
 import { exportPdfAndDownload } from "./pdf-actions";
 import { exportMarkdownAndDownload, exportTextAndDownload } from "./text-actions";
 import { updateExportToast } from "./export-utils";
+import { docsMessages } from "./messages";
 
 interface DocsExportButtonProps {
   editor: EditorAPI | null;
@@ -60,13 +61,14 @@ export function DocsExportButton({ editor, title }: DocsExportButtonProps) {
   const runExport = async (kind: ExportKind, fn: ExportAction) => {
     if (!editor || exporting) return;
     setExporting(true);
-    const t = title || "document";
+    const msg = docsMessages().export;
+    const t = title || msg.fallbackTitle;
     let toastId: string | number | undefined;
     try {
       await fn(editor.getStore().getDocument(), t, (done, total, phase) => {
         toastId = updateExportToast(toastId, t, done, total, phase);
       });
-      const message = `Exported "${t}"`;
+      const message = msg.exported(t);
       if (toastId !== undefined) toast.success(message, { id: toastId });
       else toast.success(message);
     } catch (err) {
@@ -74,7 +76,7 @@ export function DocsExportButton({ editor, title }: DocsExportButtonProps) {
       // Export runs client-side (pdf-lib, font fetches, the DOCX writer),
       // so its errors are a library's wording, not the reader's: log the
       // detail and toast the recovery.
-      const message = userFacingError(err, `Couldn't export "${t}". Try again.`);
+      const message = userFacingError(err, msg.failed(t));
       if (toastId !== undefined) toast.error(message, { id: toastId });
       else toast.error(message);
     } finally {
@@ -82,6 +84,7 @@ export function DocsExportButton({ editor, title }: DocsExportButtonProps) {
     }
   };
 
+  const m = docsMessages().export;
   // The menu placement has no trigger to disable, so the rows carry it.
   const unavailable = !editor || exporting;
   const formats = (
@@ -120,7 +123,7 @@ export function DocsExportButton({ editor, title }: DocsExportButtonProps) {
         onSelect={() => runExport("text", exportTextAndDownload)}
       >
         <IconFileDownload size={16} />
-        Plain text (.txt)
+        {m.text}
       </DropdownMenuItem>
     </>
   );
@@ -136,7 +139,7 @@ export function DocsExportButton({ editor, title }: DocsExportButtonProps) {
             with the rows rather than a bare "PDF (.pdf)". */}
         <DropdownMenuGroup aria-labelledby={labelId}>
           <DropdownMenuLabel inset id={labelId}>
-            Export
+            {m.export}
           </DropdownMenuLabel>
           {formats}
         </DropdownMenuGroup>
@@ -152,7 +155,7 @@ export function DocsExportButton({ editor, title }: DocsExportButtonProps) {
             <button
               type="button"
               disabled={!editor || exporting}
-              aria-label="Export document"
+              aria-label={m.exportDocument}
               className={`focus-ring inline-flex ${HEADER_CONTROL_SIZE} cursor-pointer items-center justify-center rounded-md border hover:bg-muted disabled:pointer-events-none disabled:opacity-50`}
             >
               {exporting ? (
@@ -163,7 +166,7 @@ export function DocsExportButton({ editor, title }: DocsExportButtonProps) {
             </button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent>Export</TooltipContent>
+        <TooltipContent>{m.export}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end">{formats}</DropdownMenuContent>
     </DropdownMenu>

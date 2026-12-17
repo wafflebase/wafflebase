@@ -1,6 +1,7 @@
 import type { ChartElement } from '../../model/element';
 import type { ColorRole, Theme } from '../../model/theme';
 import { resolveColor } from '../../model/theme';
+import { slidesCanvasMessages } from './messages';
 
 export const ACCENT_ROLES: readonly ColorRole[] = [
   'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6',
@@ -416,9 +417,10 @@ function drawLegend(
   data: ChartElement['data'],
   theme: Theme,
 ): void {
+  const t = slidesCanvasMessages();
   const items = data.kind === 'pie'
-    ? data.categories.map((label, i) => ({ label: label || `Slice ${i + 1}`, i }))
-    : data.series.map((s, i) => ({ label: s.name ?? `Series ${i + 1}`, i }));
+    ? data.categories.map((label, i) => ({ label: label || t.slice(i + 1), i }))
+    : data.series.map((s, i) => ({ label: s.name ?? t.series(i + 1), i }));
   ctx.font = '11px sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';

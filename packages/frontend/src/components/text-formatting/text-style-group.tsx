@@ -35,6 +35,7 @@ import {
   blockTypeToStyleId,
 } from "./text-style-options";
 import { modKey } from "./platform";
+import { textFormattingMessages } from "./messages";
 
 interface TextStyleGroupProps {
   editor: TextFormattingEditor | null;
@@ -82,9 +83,10 @@ export function TextStyleGroup({
   // Named-style redefinition is docs-only (slides text-boxes omit the
   // methods). Gate the whole Options submenu on capability detection.
   const supportsNamedStyles = !!editor?.updateStyleToMatch;
+  const t = textFormattingMessages();
   const currentLabel = blockType
     ? getBlockLabel(blockType.type, blockType.headingLevel)
-    : "Normal text";
+    : t.styleNames.normal;
   const currentStyleId = blockType
     ? blockTypeToStyleId(blockType.type, blockType.headingLevel)
     : "normal";
@@ -96,7 +98,7 @@ export function TextStyleGroup({
           <DropdownMenuTrigger asChild>
             <button
               className="focus-ring inline-flex h-7 min-w-[100px] cursor-pointer items-center justify-between rounded-md px-2 text-xs hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-              aria-label="Text style"
+              aria-label={t.textStyle}
               disabled={disabled || !editor}
               data-text-edit-keepalive
             >
@@ -105,7 +107,7 @@ export function TextStyleGroup({
             </button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent>Styles</TooltipContent>
+        <TooltipContent>{t.styles}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent
         className="w-[230px]"
@@ -124,7 +126,7 @@ export function TextStyleGroup({
       >
         {visibleOptions.map((opt) => (
           <DropdownMenuCheckboxItem
-            key={opt.label}
+            key={opt.styleId}
             checked={opt.styleId === currentStyleId}
             className="flex items-center justify-between py-1"
             onClick={() => {
@@ -150,7 +152,7 @@ export function TextStyleGroup({
           <>
             <DropdownMenuSeparator />
             <DropdownMenuSub>
-              <DropdownMenuSubTrigger>Options</DropdownMenuSubTrigger>
+              <DropdownMenuSubTrigger>{t.options}</DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="w-[230px]">
                 <DropdownMenuItem
                   onClick={() => {
@@ -160,7 +162,7 @@ export function TextStyleGroup({
                     };
                   }}
                 >
-                  {`Update '${currentLabel}' to match`}
+                  {t.updateToMatch(currentLabel)}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() => {
@@ -170,7 +172,7 @@ export function TextStyleGroup({
                     };
                   }}
                 >
-                  {`Reset '${currentLabel}'`}
+                  {t.resetStyle(currentLabel)}
                 </DropdownMenuItem>
                 {(onSaveDefaultStyles || onUseDefaultStyles) && (
                   <DropdownMenuSeparator />
@@ -184,7 +186,7 @@ export function TextStyleGroup({
                       };
                     }}
                   >
-                    Save as my default styles
+                    {t.saveDefaultStyles}
                   </DropdownMenuItem>
                 )}
                 {onUseDefaultStyles && (
@@ -196,7 +198,7 @@ export function TextStyleGroup({
                       };
                     }}
                   >
-                    Use my default styles
+                    {t.useDefaultStyles}
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
@@ -208,7 +210,7 @@ export function TextStyleGroup({
                     };
                   }}
                 >
-                  Reset styles
+                  {t.resetStyles}
                 </DropdownMenuItem>
               </DropdownMenuSubContent>
             </DropdownMenuSub>

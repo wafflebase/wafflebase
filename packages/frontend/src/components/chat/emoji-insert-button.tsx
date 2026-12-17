@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { AddEmojiDialog } from "./add-emoji-dialog";
 import { warmEmojiPicker } from "./emoji-picker-loader";
 import { ReactionPicker } from "./reaction-picker";
+import { emojiMessages } from "./emoji.messages";
 import { resolveCustomKey, useCustomEmoji } from "./use-custom-emoji";
 import { useEmojiRecents } from "./use-reactions";
 
@@ -90,8 +91,8 @@ export function EmojiInsertButton({
         type="button"
         variant="ghost"
         size="icon"
-        aria-label="Insert emoji"
-        title="Insert emoji"
+        aria-label={emojiMessages().picker.insert}
+        title={emojiMessages().picker.insert}
         aria-haspopup="dialog"
         aria-expanded={open}
         disabled={disabled}
@@ -164,7 +165,7 @@ function InsertPicker({
       recents={recents.data ?? []}
       custom={custom}
       coarse={coarse}
-      label="Insert emoji"
+      label={emojiMessages().picker.insert}
       returnFocus={false}
       onPick={(emoji, keepOpen) => {
         // A body names a custom emoji by name; the space lets the next

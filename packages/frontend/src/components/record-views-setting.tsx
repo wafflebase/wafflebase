@@ -4,12 +4,13 @@ import { toast } from "sonner";
 import { setRecordViews } from "@/api/analytics";
 import { isAuthExpiredError } from "@/api/auth";
 import { userFacingError } from "@/api/http-error";
-import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu";
+import { shellMessages } from "@/components/shell.messages";
+import { SettingSwitchRow } from "@/components/setting-switch-row";
 import { RECORD_VIEWS_KEY, useRecordViews } from "@/hooks/use-record-views";
 
 /**
- * "Record my document views" in the account menu, beside "Show which
- * document I'm in". On by default: opening a workspace document counts in
+ * "Record my document views", in account settings → Privacy beside "Show
+ * which document I'm in". On by default: opening a workspace document counts in
  * that workspace's Analytics as a member view, recorded under a keyed
  * pseudonym rather than the person's id. Off, the member tracker sends
  * nothing and share-link views are recorded anonymously. The check flips
@@ -21,7 +22,7 @@ import { RECORD_VIEWS_KEY, useRecordViews } from "@/hooks/use-record-views";
  * on waits for the server: an opt-in the server never confirmed must not
  * start recording.
  */
-export function RecordViewsMenuItem() {
+export function RecordViewsSetting() {
   const queryClient = useQueryClient();
   const record = useRecordViews();
   const toggle = useMutation({
@@ -46,29 +47,22 @@ export function RecordViewsMenuItem() {
       }
       // The session ended: the sign-in redirect says so, not a toast.
       if (isAuthExpiredError(err)) return;
-      toast.error(userFacingError(err, "Couldn't change your setting."));
+      toast.error(
+        userFacingError(err, shellMessages().account.recordViewsFailed),
+      );
     },
   });
   if (record === undefined || record === null) return null;
+  const t = shellMessages();
   return (
-    <DropdownMenuCheckboxItem
+    <SettingSwitchRow
+      label={t.account.recordViews}
+      hint={t.account.recordViewsHint}
       // The pending value, so turning it on shows at once even though the
       // shared setting waits for the server.
       checked={toggle.isPending ? toggle.variables : record}
-      onSelect={(e) => {
-        // The menu stays open to show the check change.
-        e.preventDefault();
-        toggle.mutate(!record);
-      }}
       disabled={toggle.isPending}
-      className="cursor-pointer items-start"
-    >
-      <span className="grid gap-0.5">
-        <span>Record my document views</span>
-        <span className="text-xs text-muted-foreground">
-          Adds your opens to workspace view counts. Your name is never shown.
-        </span>
-      </span>
-    </DropdownMenuCheckboxItem>
+      onCheckedChange={(next) => toggle.mutate(next)}
+    />
   );
 }

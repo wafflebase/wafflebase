@@ -31,6 +31,7 @@ import {
   JUMP_PRESETS,
   type JumpPreset,
 } from "./jump-to-date";
+import { chatMessages } from "./messages";
 
 /**
  * A day divider's label as a small ghost button that opens the jump-to-date
@@ -53,6 +54,7 @@ export function DayDividerMenu({
   onPick: (returnTo: HTMLElement | null) => void;
   floating?: boolean;
 }) {
+  const t = chatMessages().jump;
   const trigger = useRef<HTMLButtonElement>(null);
   const picking = useRef(false);
   return (
@@ -62,7 +64,7 @@ export function DayDividerMenu({
           ref={trigger}
           variant="ghost"
           size="sm"
-          aria-label={`Jump to date, from ${label}`}
+          aria-label={t.menuLabel(label)}
           tabIndex={floating ? -1 : undefined}
           className={cn(
             "h-6 gap-1 px-2 text-xs font-medium text-muted-foreground has-[>svg]:px-2 hover:text-foreground pointer-coarse:h-11",
@@ -84,9 +86,9 @@ export function DayDividerMenu({
           onPick(trigger.current);
         }}
       >
-        {JUMP_PRESETS.map(({ preset, label: text }) => (
+        {JUMP_PRESETS.map((preset) => (
           <DropdownMenuItem key={preset} onSelect={() => onJump(preset)}>
-            {text}
+            {t.presets[preset]}
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
@@ -95,7 +97,7 @@ export function DayDividerMenu({
             picking.current = true;
           }}
         >
-          Pick a date…
+          {t.pickDate}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -125,6 +127,7 @@ export function JumpToDatePicker({
   onOpenChange: (open: boolean) => void;
   onGo: (at: Date) => void;
 }) {
+  const t = chatMessages().jump;
   const isMobile = useIsMobile();
   const virtualRef = useMemo(
     () => ({
@@ -157,11 +160,8 @@ export function JumpToDatePicker({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent onCloseAutoFocus={restoreFocus}>
           <DialogHeader>
-            <DialogTitle>Jump to date</DialogTitle>
-            <DialogDescription>
-              Opens at the first message of that day, or the next day with
-              messages.
-            </DialogDescription>
+            <DialogTitle>{t.title}</DialogTitle>
+            <DialogDescription>{t.description}</DialogDescription>
           </DialogHeader>
           {form}
         </DialogContent>
@@ -174,7 +174,7 @@ export function JumpToDatePicker({
       <PopoverContent
         side="bottom"
         align="center"
-        aria-label="Jump to date"
+        aria-label={t.title}
         className="w-64"
         onCloseAutoFocus={restoreFocus}
       >
@@ -185,6 +185,7 @@ export function JumpToDatePicker({
 }
 
 function DateForm({ onGo }: { onGo: (at: Date) => void }) {
+  const t = chatMessages().jump;
   const id = useId();
   const [value, setValue] = useState("");
   const at = dateInputInstant(value);
@@ -195,7 +196,7 @@ function DateForm({ onGo }: { onGo: (at: Date) => void }) {
   };
   return (
     <form onSubmit={submit} className="flex flex-col gap-2">
-      <Label htmlFor={id}>Date</Label>
+      <Label htmlFor={id}>{t.date}</Label>
       <div className="flex gap-2">
         <Input
           id={id}
@@ -208,7 +209,7 @@ function DateForm({ onGo }: { onGo: (at: Date) => void }) {
           className="min-w-0 flex-1"
         />
         <Button type="submit" disabled={!at || value > today}>
-          Go
+          {t.go}
         </Button>
       </div>
     </form>

@@ -1,4 +1,5 @@
 import type { MiroImportNote } from "@/api/miro";
+import { miroMessages } from "./miro.messages";
 
 /**
  * Wording for everything a Miro import did NOT carry over.
@@ -14,8 +15,7 @@ import type { MiroImportNote } from "@/api/miro";
  * literal "3 connector".
  */
 export function pluralizeSkipLabel(type: string, count: number): string {
-  if (count === 1) return `1 ${type}`;
-  return type.endsWith("s") ? `${count} ${type}` : `${count} ${type}s`;
+  return miroMessages().summary.count(type, count);
 }
 
 /**
@@ -41,11 +41,12 @@ export function pluralizeSkipLabel(type: string, count: number): string {
  * "…whose target was not imported skipped".
  */
 export function describeSkip(type: string, count: number): string | null {
+  const t = miroMessages().summary;
   switch (type) {
     case "connector-free-end":
-      return `${pluralizeSkipLabel("connector", count)} skipped: not attached at both ends in Miro`;
+      return t.freeEnd(t.connectors(count));
     case "connector":
-      return `${pluralizeSkipLabel("connector", count)} skipped: their target was not imported`;
+      return t.targetMissing(t.connectors(count));
     default:
       return null;
   }
@@ -61,27 +62,28 @@ export function describeSkip(type: string, count: number): string | null {
  * than be dropped, because a dropped note makes a degraded import look clean.
  */
 export function describeNote(note: MiroImportNote): string {
-  const what = note.itemType ?? "items";
+  const t = miroMessages().summary;
+  const what = note.itemType ?? t.items;
   switch (note.reason) {
     case "image-failed":
-      return `${note.count} image(s) failed`;
+      return t.imageFailed(note.count);
     case "image-budget":
       // Nothing broke here: the board carried more image data than one import
       // is allowed to move, so the rest was left behind. Worded apart from
       // `image-failed` because the user's next step is different.
-      return `${note.count} image(s) skipped: the board exceeds the per-import image limit`;
+      return t.imageBudget(note.count);
     case "truncated":
       // The fraction is the whole point. "truncated at 10000" reads the same
       // whether the board lost two items or half of itself, and a board that
       // lost half is one the user has to know about before they start working
       // in the copy.
       return note.total !== undefined && note.total > note.count
-        ? `only ${note.count} of ${note.total} ${what} were imported, because the board is over the import limit`
-        : `${what} truncated at the import limit (${note.count})`;
+        ? t.truncatedOf(note.count, note.total, what)
+        : t.truncated(what, note.count);
     case "stalled":
-      return `${what} may be incomplete: Miro stopped returning results after ${note.count}`;
+      return t.stalled(what, note.count);
     default:
-      return `${note.reason} (${what}: ${note.count})`;
+      return t.otherNote(note.reason, what, note.count);
   }
 }
 
@@ -94,9 +96,10 @@ export function describeNote(note: MiroImportNote): string {
  * and named a Miro item type (`shape-kind`) that does not exist.
  */
 export function describeApproximation(kind: string, count: number): string {
+  const t = miroMessages().summary;
   switch (kind) {
     case "shape-kind":
-      return `${count} shape(s) with an unrecognized Miro shape type imported as rectangles`;
+      return t.shapeKind(count);
     case "parent-position":
       // Miro positions a framed item against its frame, so an unresolvable
       // frame leaves no absolute coordinate to recover and the item lands at
@@ -104,17 +107,17 @@ export function describeApproximation(kind: string, count: number): string {
       // common cause — a malformed parent reference, a parent cycle, and
       // anything descended from either land here too, with the frame itself
       // present. So the wording names the unresolved frame, not a missing one.
-      return `${count} item(s) may be misplaced: their Miro frame could not be resolved`;
+      return t.parentPosition(count);
     case "arrowhead-kind":
       // Miro's ERD crow's-foot notation has no counterpart among the board's
       // arrowhead kinds, so the line keeps a head but not the right one.
-      return `${count} connector end(s) with an unsupported Miro arrowhead imported as plain arrows`;
+      return t.arrowheadKind(count);
     case "connector-caption":
       // The board has no caption model, so the words survive as an ordinary
       // text element — which will not follow the connector when it moves.
-      return `${count} connector label(s) imported as separate text boxes`;
+      return t.connectorCaption(count);
     default:
-      return `${count} ${kind} approximated`;
+      return t.otherApproximation(count, kind);
   }
 }
 
@@ -169,14 +172,15 @@ export function summarizeImport(input: ImportSummaryInput): string | null {
     if (reason) reasons.push(reason);
     else types.push(pluralizeSkipLabel(type, count));
   }
-  if (types.length) parts.push(`${types.join(", ")} skipped`);
+  const t = miroMessages().summary;
+  if (types.length) parts.push(t.skippedTypes(types.join(", ")));
   parts.push(...reasons);
   for (const [kind, count] of Object.entries(approximated)) {
     if (count > 0) parts.push(describeApproximation(kind, count));
   }
   if (droppedConnectors > 0) {
     parts.push(
-      `${pluralizeSkipLabel("connector", droppedConnectors)} dropped (endpoint did not resolve)`,
+      t.droppedConnectors(t.connectors(droppedConnectors)),
     );
   }
   for (const note of notes) {

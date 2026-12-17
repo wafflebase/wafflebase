@@ -1,3 +1,4 @@
+import { accountApiMessages } from "./account.messages";
 import { fetchWithAuth } from "./auth";
 import { assertOk } from "./http-error";
 import { seg } from "./url";
@@ -58,7 +59,7 @@ export async function fetchAuthorizeRequest(
   id: string,
 ): Promise<OAuthAuthorizeRequest> {
   const res = await fetchWithAuth(`${BASE}/authorize/requests/${seg(id)}`);
-  await assertOk(res, "Couldn't load this sign-in request");
+  await assertOk(res, accountApiMessages().loadSignInRequestFailed);
   return res.json();
 }
 
@@ -75,14 +76,14 @@ export async function submitAuthorizeDecision(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(decision),
   });
-  await assertOk(res, "Couldn't send your answer");
+  await assertOk(res, accountApiMessages().sendAnswerFailed);
   return res.json();
 }
 
 /** The apps the signed-in user has connected, across workspaces. */
 export async function fetchOAuthGrants(): Promise<OAuthGrant[]> {
   const res = await fetchWithAuth(`${BASE}/grants`);
-  await assertOk(res, "Couldn't load your connected apps");
+  await assertOk(res, accountApiMessages().loadConnectedAppsFailed);
   return res.json();
 }
 
@@ -91,12 +92,7 @@ export async function revokeOAuthGrant(id: string): Promise<void> {
   const res = await fetchWithAuth(`${BASE}/grants/${seg(id)}`, {
     method: "DELETE",
   });
-  await assertOk(res, "Couldn't disconnect the app");
-}
-
-/** "Read only" or "Read & write", for a grant's or a request's scopes. */
-export function accessLabel(scopes: readonly OAuthScope[]): string {
-  return scopes.includes("write") ? "Read & write" : "Read only";
+  await assertOk(res, accountApiMessages().disconnectAppFailed);
 }
 
 /** The host of a client URI for display, or null if it isn't a URL. */

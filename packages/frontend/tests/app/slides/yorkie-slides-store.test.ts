@@ -1,5 +1,6 @@
 // @vitest-environment dom-free
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { DEFAULT_LOCALE, setLocale } from '@wafflebase/core/i18n';
 import yorkie from '@yorkie-js/sdk';
 import type { Document } from '@yorkie-js/sdk';
 import { getActiveTheme, type TextElement } from '@wafflebase/slides';
@@ -28,6 +29,34 @@ describe('YorkieSlidesStore — read', () => {
     expect(out.meta.title).toBe('Untitled presentation');
     expect(out.slides).toEqual([]);
     expect(out.layouts.length > 0).toBeTruthy();
+    expect(out.layouts.find((l) => l.id === 'title-slide')?.name).toBe(
+      'Title slide',
+    );
+  });
+});
+
+describe('ensureSlidesRoot — creator language', () => {
+  afterEach(() => setLocale(DEFAULT_LOCALE));
+
+  it("writes a new deck's title and layout names in the creator's language", () => {
+    setLocale('ko');
+    const store = new YorkieSlidesStore(makeDoc());
+    const out = store.read();
+    expect(out.meta.title).toBe('제목 없는 프레젠테이션');
+    expect(out.layouts.find((l) => l.id === 'title-slide')?.name).toBe(
+      '제목 슬라이드',
+    );
+  });
+
+  it('leaves an existing deck as written when opened in another language', () => {
+    const doc = makeDoc();
+    setLocale('ko');
+    ensureSlidesRoot(doc);
+    const out = new YorkieSlidesStore(doc).read();
+    expect(out.meta.title).toBe('Untitled presentation');
+    expect(out.layouts.find((l) => l.id === 'title-slide')?.name).toBe(
+      'Title slide',
+    );
   });
 });
 

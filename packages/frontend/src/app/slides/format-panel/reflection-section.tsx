@@ -3,6 +3,7 @@ import type { Element, Reflection } from '@wafflebase/slides';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
+import { formatPanelMessages } from './messages';
 
 export interface ReflectionSectionProps {
   /** Selected shape / image / text elements (all carry `data.effects`). */
@@ -41,6 +42,8 @@ export function ReflectionSection({
   elements,
   onCommit,
 }: ReflectionSectionProps) {
+  const msg = formatPanelMessages();
+  const t = msg.reflection;
   // Display the first element's reflection (matches the multi-select
   // convention); committing writes to every selected element.
   const current = readReflection(elements[0]);
@@ -91,7 +94,7 @@ export function ReflectionSection({
           id="format-reflection-label"
           className="text-xs font-semibold"
         >
-          Reflection
+          {t.title}
         </Label>
       </div>
 
@@ -100,9 +103,9 @@ export function ReflectionSection({
         // read as belonging to the toggle that revealed them.
         <div className="mt-3 flex flex-col gap-3 pl-6">
           <div className="block text-xs">
-            <span className="mb-1 block">Transparency</span>
+            <span className="mb-1 block">{t.transparency}</span>
             <Slider
-              aria-label="Reflection transparency"
+              aria-label={t.transparencyLabel}
               min={0}
               max={100}
               step={1}
@@ -114,9 +117,9 @@ export function ReflectionSection({
           </div>
 
           <div className="block text-xs">
-            <span className="mb-1 block">Distance</span>
+            <span className="mb-1 block">{t.distance}</span>
             <Slider
-              aria-label="Reflection distance"
+              aria-label={t.distanceLabel}
               min={0}
               max={50}
               step={1}
@@ -125,14 +128,14 @@ export function ReflectionSection({
               onValueCommit={([v]) => persist({ distance: v })}
             />
             <span className="text-muted-foreground">
-              {Math.round(reflection?.distance ?? 0)} px
+              {msg.px(Math.round(reflection?.distance ?? 0))}
             </span>
           </div>
 
           <div className="block text-xs">
-            <span className="mb-1 block">Size</span>
+            <span className="mb-1 block">{t.size}</span>
             <Slider
-              aria-label="Reflection size"
+              aria-label={t.sizeLabel}
               min={0}
               max={100}
               step={1}

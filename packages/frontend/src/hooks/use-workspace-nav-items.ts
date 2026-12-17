@@ -8,6 +8,7 @@ import {
   IconTrash,
 } from "@tabler/icons-react";
 import type { NavItem } from "@/types/nav-items";
+import { navMessages } from "./messages";
 
 export interface NavItems {
   main: Array<NavItem>;
@@ -34,11 +35,12 @@ export interface NavItems {
  */
 export function useWorkspaceNavItems(workspaceSlug?: string): NavItems {
   return useMemo(() => {
+    const t = navMessages();
     if (!workspaceSlug) {
       return {
         main: [
-          { title: "Documents", url: "/documents", icon: IconFolder },
-          { title: "Settings", url: "/settings", icon: IconSettings },
+          { title: t.documents, url: "/documents", icon: IconFolder },
+          { title: t.settings, url: "/settings", icon: IconSettings },
         ],
         secondary: [],
       };
@@ -51,12 +53,12 @@ export function useWorkspaceNavItems(workspaceSlug?: string): NavItems {
     const at = (section: string) => `/w/${workspaceSlug}/${section}`;
     return {
       main: [
-        { title: "Chat", url: at("chat"), icon: IconMessages },
-        { title: "Documents", url: at("documents"), icon: IconFolder },
-        { title: "Templates", url: at("templates"), icon: IconLayoutGrid },
-        { title: "Analytics", url: at("analytics"), icon: IconChartBar },
-        { title: "Trash", url: at("trash"), icon: IconTrash },
-        { title: "Settings", url: at("settings"), icon: IconSettings },
+        { title: t.chat, url: at("chat"), icon: IconMessages },
+        { title: t.documents, url: at("documents"), icon: IconFolder },
+        { title: t.templates, url: at("templates"), icon: IconLayoutGrid },
+        { title: t.analytics, url: at("analytics"), icon: IconChartBar },
+        { title: t.trash, url: at("trash"), icon: IconTrash },
+        { title: t.settings, url: at("settings"), icon: IconSettings },
       ],
       secondary: [],
     };

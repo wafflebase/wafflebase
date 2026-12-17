@@ -1,5 +1,6 @@
 import { NoneSwatch } from "./none-swatch";
 import { ColorSwatch } from "./color-swatch";
+import { toolbarMessages } from "./toolbar.messages";
 
 interface ColorPickerGridProps {
   colors: string[];
@@ -24,27 +25,30 @@ export function ColorPickerGrid({
   colors,
   onSelect,
   onReset,
-  noneLabel = "Reset",
-  colorKind = "color",
+  noneLabel,
+  colorKind,
 }: ColorPickerGridProps) {
+  const t = toolbarMessages().colorGrid;
+  const resetLabel = noneLabel ?? t.reset;
+  const kind = colorKind ?? t.color;
   return (
     <>
       <button
         type="button"
         data-none-control
-        aria-label={noneLabel}
+        aria-label={resetLabel}
         className="mb-2 flex w-full cursor-pointer items-center gap-2 rounded px-2 py-1 text-xs hover:bg-muted"
         onClick={onReset}
       >
         <NoneSwatch />
-        {noneLabel}
+        {resetLabel}
       </button>
       <div className="grid grid-cols-8 gap-1">
         {colors.map((color) => (
           <ColorSwatch
             key={color}
             color={color}
-            label={`Select ${colorKind} ${color}`}
+            label={t.select(kind, color)}
             title={color}
             onClick={() => onSelect(color)}
           />

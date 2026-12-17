@@ -1,5 +1,6 @@
+import { slidesEditorMessages } from './messages';
 import { SELECTION_COLOR } from './chrome-colors';
-import { BUILT_IN_LAYOUTS } from '../../model/layout';
+import { createBuiltInLayouts } from '../../model/layout';
 import { renderLayoutPreview } from '../canvas/layout-preview';
 import type { SlidesStore } from '../../store/store';
 
@@ -42,7 +43,7 @@ export function mountLayoutListPanel(
   const root = document.createElement('div');
   root.className = 'wfb-slides-layout-list';
   root.setAttribute('role', 'listbox');
-  root.setAttribute('aria-label', 'Layouts');
+  root.setAttribute('aria-label', slidesEditorMessages().layoutsPanel);
   root.style.display = 'flex';
   root.style.flexDirection = 'column';
   root.style.gap = '8px';
@@ -68,8 +69,9 @@ export function mountLayoutListPanel(
     const master =
       doc.masters.find((m) => m.id === doc.meta.masterId) ?? doc.masters[0];
     // Edit the document-local layouts when present so previews show
-    // builder edits; fall back to the shared built-ins for pre-PR1 docs.
-    const layouts = doc.layouts.length > 0 ? doc.layouts : BUILT_IN_LAYOUTS;
+    // builder edits; fall back to the shared built-ins (named in the UI
+    // language) for pre-PR1 docs.
+    const layouts = doc.layouts.length > 0 ? doc.layouts : createBuiltInLayouts();
 
     for (const layout of layouts) {
       const row = document.createElement('div');

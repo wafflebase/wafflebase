@@ -2,6 +2,7 @@ import { IconServer } from '@tabler/icons-react';
 
 import { revokeCurrentShareToken } from '@/api/share-tokens';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { shellMessages } from '@/components/shell.messages';
 import { unregisterCurrentPushDevice } from '@/lib/apns-token';
 import { IOS_SERVER_PICKER_URL, isIosShell } from '@/lib/ios-shell';
 
@@ -30,7 +31,7 @@ export function ChangeServerMenuItem() {
       className="cursor-pointer"
     >
       <IconServer />
-      Change server…
+      {shellMessages().account.changeServer}
     </DropdownMenuItem>
   );
 }

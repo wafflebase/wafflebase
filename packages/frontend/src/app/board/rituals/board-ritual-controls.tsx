@@ -14,12 +14,13 @@ import {
 import type { YorkieBoardStore } from "../yorkie-board-store";
 import { useBoardCollab } from "./board-collab-hook";
 import { useRitualToolState } from "./use-ritual-tool-state";
-import { STAMP_KINDS } from "./stamps";
+import { STAMP_KINDS, stampLabel as stampKindLabel } from "./stamps";
 import { StampBadge, StampGlyph } from "./stamp-badge";
 import { SplitToolChevron } from "../board-split-tool-button";
 import type { BoardStampKind } from "./types";
 import { useBoardVoting } from "./use-board-voting";
 import { canVote, votesLeft } from "./voting";
+import { boardRitualsMessages } from "./messages";
 
 /**
  * Toolbar block for the rituals: the Stamp tool (a Vote tool while a
@@ -43,9 +44,10 @@ export function BoardRitualTools({
   const { tool, user } = collab;
   const voteMode = canVote(voting ?? undefined, user.key);
   const left = voteMode ? votesLeft(voting ?? undefined, user.key) : 0;
+  const t = boardRitualsMessages();
   const stampLabel = voteMode
-    ? `Vote (${left} left)`
-    : `Stamp ${STAMP_KINDS.find((s) => s.kind === state.stampKind)?.label ?? ""}`;
+    ? t.voting.voteLeft(left)
+    : t.stamps.stampKind(stampKindLabel(state.stampKind));
 
   return (
     <>
@@ -56,7 +58,7 @@ export function BoardRitualTools({
               size="sm"
               pressed={state.mode === "stamp"}
               onPressedChange={(pressed) => tool.setMode(pressed ? "stamp" : "none")}
-              aria-label={voteMode ? "Vote" : "Stamp"}
+              aria-label={voteMode ? t.voting.vote : t.stamps.stamp}
               disabled={disabled || !store}
               className={voteMode ? "gap-1 px-2" : undefined}
             >
@@ -77,12 +79,12 @@ export function BoardRitualTools({
           </TooltipTrigger>
           <TooltipContent>
             {voteMode
-              ? `${stampLabel} — click an object to vote, click your dot to take it back`
-              : `${stampLabel} — click an object to stamp it, click your stamp to remove it`}
+              ? t.voting.voteTooltip(stampLabel)
+              : t.stamps.stampTooltip(stampLabel)}
           </TooltipContent>
         </Tooltip>
         <DropdownMenu>
-          <SplitToolChevron label="Stamps" disabled={disabled || !store} />
+          <SplitToolChevron label={t.stamps.label} disabled={disabled || !store} />
           <DropdownMenuContent align="start">
             <DropdownMenuRadioGroup
               value={state.stampKind}
@@ -94,7 +96,7 @@ export function BoardRitualTools({
               {STAMP_KINDS.map((s) => (
                 <DropdownMenuRadioItem key={s.kind} value={s.kind}>
                   <StampBadge kind={s.kind} size={16} />
-                  <span className="ml-2">{s.label}</span>
+                  <span className="ml-2">{stampKindLabel(s.kind)}</span>
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
@@ -107,13 +109,13 @@ export function BoardRitualTools({
             size="sm"
             pressed={state.mode === "comment"}
             onPressedChange={(pressed) => tool.setMode(pressed ? "comment" : "none")}
-            aria-label="Comment"
+            aria-label={t.comment}
             disabled={disabled}
           >
             <IconMessagePlus size={16} />
           </Toggle>
         </TooltipTrigger>
-        <TooltipContent>Comment (Mod+Alt+M) — click to drop a pin</TooltipContent>
+        <TooltipContent>{t.commentTooltip}</TooltipContent>
       </Tooltip>
     </>
   );

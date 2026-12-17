@@ -19,6 +19,7 @@ import {
   handleMenuKeyDown,
   handleMenuPointerMove,
 } from "@/components/menu-focus";
+import { docsMessages } from "./messages";
 
 interface Props {
   editor: EditorAPI | null;
@@ -80,6 +81,7 @@ export function DocsContextMenu({
   onInsertComment,
   onSendToChat,
 }: Props) {
+  const t = docsMessages().contextMenu;
   const [open, setOpen] = useState<OpenState | null>(null);
   const [suggestions, setSuggestions] = useState<SuggestionsState | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -273,11 +275,11 @@ export function DocsContextMenu({
         <>
           {suggestions === null || suggestions.status === "loading" ? (
             <span role="menuitem" aria-disabled="true" className={itemDisabled}>
-              Checking…
+              {t.checking}
             </span>
           ) : suggestions.items.length === 0 ? (
             <span role="menuitem" aria-disabled="true" className={itemDisabled}>
-              No suggestions
+              {t.noSuggestions}
             </span>
           ) : (
             suggestions.items.map((s) => (
@@ -309,7 +311,7 @@ export function DocsContextMenu({
               onClick={act(() => editor!.cut())}
             >
               <IconScissors size={iconSize} className="text-muted-foreground" />
-              Cut
+              {t.cut}
               <span className={shortcut}>{modKey}X</span>
             </button>
           )}
@@ -321,7 +323,7 @@ export function DocsContextMenu({
               onClick={act(() => editor!.copy())}
             >
               <IconCopy size={iconSize} className="text-muted-foreground" />
-              Copy
+              {t.copy}
               <span className={shortcut}>{modKey}C</span>
             </button>
           )}
@@ -335,7 +337,7 @@ export function DocsContextMenu({
               })}
             >
               <IconClipboard size={iconSize} className="text-muted-foreground" />
-              Paste
+              {t.paste}
               <span className={shortcut}>{modKey}V</span>
             </button>
           )}
@@ -354,7 +356,7 @@ export function DocsContextMenu({
               onClick={act(() => editor!.requestLink())}
             >
               <IconLink size={iconSize} className="text-muted-foreground" />
-              Add link
+              {t.addLink}
               <span className={shortcut}>{modKey}K</span>
             </button>
           )}
@@ -381,7 +383,7 @@ export function DocsContextMenu({
               }}
             >
               <IconMessages size={iconSize} className="text-muted-foreground" />
-              Send to chat
+              {t.sendToChat}
             </button>
           )}
         </>

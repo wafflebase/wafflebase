@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { categoryLabel } from "@wafflebase/core/templates";
 import {
   listTemplateReports,
   listTemplatesForReview,
@@ -18,17 +17,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SharedDocumentByToken } from "@/app/shared/shared-document";
 import { typeMeta } from "@/app/documents/document-type-meta";
+import { templateCategoryLabel } from "./messages";
+import { templateReviewMessages } from "./review.messages";
 
 /**
  * What each decision is called once it is done. A table rather than
  * `` `Template ${decision}d` `` — that reads "Template rejectd" and "Template
  * takedownd", and only works at all for "approve" by accident.
  */
-const DECISION_DONE: Record<ReviewDecision, string> = {
-  approve: "Template approved",
-  reject: "Template rejected",
-  takedown: "Template taken down",
-};
 
 /**
  * `/admin/templates` — the template review queue
@@ -87,7 +83,7 @@ export function TemplateReviewQueue() {
       toast.error(
         userFacingError(
           error,
-          "Couldn't close this report. Check your connection and try again."
+          templateReviewMessages().closeFailed
         )
       );
     },
@@ -106,7 +102,7 @@ export function TemplateReviewQueue() {
       contentAt?: string | null;
     }) => reviewTemplate(id, decision, note, contentAt),
     onSuccess: (_result, variables) => {
-      toast.success(DECISION_DONE[variables.decision]);
+      toast.success(templateReviewMessages().done[variables.decision]);
       void queryClient.invalidateQueries({
         queryKey: ["template-review-queue"],
       });
@@ -121,7 +117,7 @@ export function TemplateReviewQueue() {
       toast.error(
         userFacingError(
           error,
-          "Couldn't record this decision. Check your connection and try again."
+          templateReviewMessages().decisionFailed
         )
       );
     },
@@ -131,6 +127,7 @@ export function TemplateReviewQueue() {
   // reviewer belongs to neither the publisher's workspace nor the document, so
   // this token — returned by the queue endpoint and by nothing else — is the
   // only way they can see what they are deciding.
+  const m = templateReviewMessages();
   if (previewing?.previewToken) {
     return (
       <div className="fixed inset-0 z-50 bg-background">
@@ -140,7 +137,7 @@ export function TemplateReviewQueue() {
             size="sm"
             onClick={() => setPreviewing(null)}
           >
-            Close preview
+            {m.closePreview}
           </Button>
         </div>
         <SharedDocumentByToken token={previewing.previewToken} />
@@ -159,17 +156,16 @@ export function TemplateReviewQueue() {
     return (
       <div className="mx-auto flex max-w-md flex-col items-center gap-3 px-6 py-24 text-center">
         <h1 className="text-xl font-semibold">
-          {forbidden ? "Not a template reviewer" : "Couldn't load the review queue"}
+          {forbidden ? m.notReviewer : m.loadFailed}
         </h1>
         {forbidden && (
           <p className="text-muted-foreground text-sm">
-            Reviewing the public template gallery is limited to the accounts
-            named in this deployment's reviewer allowlist.
+            {m.allowlistOnly}
           </p>
         )}
         {!forbidden && (
           <Button size="sm" variant="secondary" onClick={() => queue.refetch()}>
-            Try again
+            {m.tryAgain}
           </Button>
         )}
       </div>
@@ -180,14 +176,14 @@ export function TemplateReviewQueue() {
 
   return (
     <div className="mx-auto max-w-4xl px-6 py-10">
-      <h1 className="text-2xl font-semibold">Template review</h1>
+      <h1 className="text-2xl font-semibold">{m.title}</h1>
       <p className="text-muted-foreground mt-1 text-sm">
-        Submissions waiting for a decision before they enter the public gallery.
+        {m.subtitle}
       </p>
 
       {items.length === 0 ? (
         <p className="text-muted-foreground mt-10 text-sm">
-          Nothing is waiting for review.
+          {m.empty}
         </p>
       ) : (
         <ul className="mt-8 flex flex-col gap-4">
@@ -214,9 +210,9 @@ export function TemplateReviewQueue() {
                 <div>
                   <p className="truncate font-medium">{t.title}</p>
                   <p className="text-muted-foreground text-sm">
-                    {t.author ? `by ${t.author.username} · ` : ""}
+                    {t.author ? m.byAuthor(t.author.username) : ""}
                     {typeMeta(t.documentType).label}
-                    {t.category ? ` · ${categoryLabel(t.category)}` : ""}
+                    {t.category ? ` · ${templateCategoryLabel(t.category)}` : ""}
                   </p>
                 </div>
                 {t.description && (
@@ -230,7 +226,7 @@ export function TemplateReviewQueue() {
                   onChange={(e) =>
                     setNotes((prev) => ({ ...prev, [t.id]: e.target.value }))
                   }
-                  placeholder="Reason (sent to the publisher on a rejection)"
+                  placeholder={m.rejectPlaceholder}
                   className="mt-1"
                 />
 
@@ -241,7 +237,7 @@ export function TemplateReviewQueue() {
                     disabled={!t.previewToken}
                     onClick={() => setPreviewing(t)}
                   >
-                    {t.previewToken ? "Preview" : "No preview"}
+                    {t.previewToken ? m.preview : m.noPreview}
                   </Button>
                   <Button
                     size="sm"
@@ -258,7 +254,7 @@ export function TemplateReviewQueue() {
                       })
                     }
                   >
-                    Approve
+                    {m.approve}
                   </Button>
                   <Button
                     size="sm"
@@ -272,7 +268,7 @@ export function TemplateReviewQueue() {
                       })
                     }
                   >
-                    Reject
+                    {m.reject}
                   </Button>
                   <Button
                     size="sm"
@@ -286,7 +282,7 @@ export function TemplateReviewQueue() {
                       })
                     }
                   >
-                    Take down
+                    {m.takeDown}
                   </Button>
                 </div>
               </div>
@@ -295,14 +291,13 @@ export function TemplateReviewQueue() {
         </ul>
       )}
 
-      <h2 className="mt-12 text-lg font-semibold">Reports</h2>
+      <h2 className="mt-12 text-lg font-semibold">{m.reports}</h2>
       <p className="text-muted-foreground mt-1 text-sm">
-        Listings someone flagged. A report changes nothing on its own — closing
-        one is a separate action from deciding the listing.
+        {m.reportsHint}
       </p>
       {(reports.data ?? []).length === 0 ? (
         <p className="text-muted-foreground mt-4 text-sm">
-          Nothing has been reported.
+          {m.noReports}
         </p>
       ) : (
         <ul className="mt-4 flex flex-col gap-3">
@@ -325,16 +320,16 @@ export function TemplateReviewQueue() {
                   disabled={!r.listing.previewToken}
                   onClick={() => setPreviewing(r.listing)}
                 >
-                  {r.listing.previewToken ? "Preview" : "No preview"}
+                  {r.listing.previewToken ? m.preview : m.noPreview}
                 </Button>
                 <Input
                   value={notes[r.id] ?? ""}
                   onChange={(e) =>
                     setNotes((prev) => ({ ...prev, [r.id]: e.target.value }))
                   }
-                  placeholder="Your reason (sent to the publisher)"
+                  placeholder={m.takedownPlaceholder}
                   className="w-64"
-                  aria-label={`Reason for taking down ${r.listing.title}`}
+                  aria-label={m.takedownLabel(r.listing.title)}
                 />
                 <Button
                   size="sm"
@@ -352,7 +347,7 @@ export function TemplateReviewQueue() {
                     })
                   }
                 >
-                  Take down
+                  {m.takeDown}
                 </Button>
                 <Button
                   size="sm"
@@ -365,7 +360,7 @@ export function TemplateReviewQueue() {
                     })
                   }
                 >
-                  Dismiss
+                  {m.dismiss}
                 </Button>
               </div>
             </li>

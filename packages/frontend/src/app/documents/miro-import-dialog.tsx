@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { isAuthExpiredError } from "@/api/auth";
 import { userFacingError } from "@/api/http-error";
 import { startMiroImport } from "./miro-import-runner";
+import { miroMessages } from "./miro.messages";
 
 interface MiroImportDialogProps {
   open: boolean;
@@ -81,32 +82,25 @@ export function MiroImportDialog({
       // A refused token or board URL is a 4xx whose text names the problem;
       // anything else is a network failure the user can only retry.
       setError(
-        userFacingError(
-          err,
-          "Couldn't start the import. Check your connection and try again.",
-        ),
+        userFacingError(err, miroMessages().dialog.startFailed),
       );
     } finally {
       setBusy(false);
     }
   };
 
+  const t = miroMessages().dialog;
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
       <DialogContent className="sm:max-w-md">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle>Import a Miro board</DialogTitle>
-            <DialogDescription>
-              Paste a Miro access token and the board URL. The token is used for
-              this import only — it is never stored. Once the import starts it
-              continues in the background, and its progress is shown in the
-              uploads panel.
-            </DialogDescription>
+            <DialogTitle>{t.title}</DialogTitle>
+            <DialogDescription>{t.description}</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2">
             <div className="grid gap-2">
-              <Label htmlFor="miro-token">Access token</Label>
+              <Label htmlFor="miro-token">{t.token}</Label>
               {/*
                 `autoComplete="off"`: a bare type="password" field makes the
                 browser offer to SAVE this credential, which contradicts the
@@ -122,7 +116,7 @@ export function MiroImportDialog({
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="miro-board-url">Board URL</Label>
+              <Label htmlFor="miro-board-url">{t.boardUrl}</Label>
               <Input
                 id="miro-board-url"
                 name="boardUrl"
@@ -139,7 +133,7 @@ export function MiroImportDialog({
               onClick={() => onOpenChange(false)}
               disabled={busy}
             >
-              Cancel
+              {t.cancel}
             </Button>
             {/*
               The label only spans "Import" -> "Starting…" now: the long tail of
@@ -148,7 +142,7 @@ export function MiroImportDialog({
               resizing on every tick.
             */}
             <Button type="submit" disabled={busy || !workspaceId}>
-              {busy ? "Starting…" : "Import"}
+              {busy ? t.starting : t.import}
             </Button>
           </DialogFooter>
         </form>

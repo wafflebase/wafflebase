@@ -1,4 +1,5 @@
 import type { ChannelSummary } from "@/api/chat";
+import { chatPageMessages } from "./messages";
 
 export type ChatPane = "list" | "conversation" | "thread";
 
@@ -55,8 +56,8 @@ export function chatTitle(
   channel: ChannelSummary | undefined,
   label: string,
 ): string {
-  const where = channel
-    ? `${channel.kind === "dm" ? label : `#${label}`} · Chat`
-    : "Chat";
-  return `${where} — Wafflebase`;
+  const t = chatPageMessages().page;
+  return channel
+    ? t.title(channel.kind === "dm" ? label : `#${label}`)
+    : t.titleDefault;
 }

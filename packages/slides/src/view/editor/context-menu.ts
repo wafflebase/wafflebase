@@ -6,6 +6,8 @@
  * before it reaches the editor.
  */
 
+import { slidesEditorMessages } from './messages';
+
 export interface ContextMenuItem {
   label: string;
   run: () => void;
@@ -84,7 +86,7 @@ function createCheckSlot(selected: boolean): HTMLSpanElement {
   svg.setAttribute('stroke-linecap', 'round');
   svg.setAttribute('stroke-linejoin', 'round');
   svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', 'Selected');
+  svg.setAttribute('aria-label', slidesEditorMessages().selected);
   const path = document.createElementNS(SVG_NS, 'path');
   path.setAttribute('d', 'M5 12l5 5l10 -10');
   svg.appendChild(path);

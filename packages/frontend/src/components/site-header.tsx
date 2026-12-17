@@ -31,6 +31,7 @@ import { UnreadDot } from "@/components/unread-dot";
 import { DesktopHistoryButtons } from "@/components/desktop-navigation";
 import { MobileBackButton } from "@/components/mobile-back-button";
 import { userFacingError } from "@/api/http-error";
+import { shellMessages } from "@/components/shell.messages";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { isDesktopAppShell } from "@/lib/desktop-shell";
 import {
@@ -107,17 +108,20 @@ const BADGE_PILL =
  *
  * Needs a `TooltipProvider` above it, as every editor layout has.
  */
+/** The side panels an editor header can toggle. */
+export type HeaderPanel = "comments" | "history" | "chat";
+
 export function HeaderPanelToggle({
   icon: Icon,
-  label,
+  panel,
   pressed,
   onPressedChange,
   badge = 0,
   notice = null,
 }: {
   icon: ComponentType<{ size?: number; className?: string }>;
-  /** What the panel holds, lower case: "comments", "version history". */
-  label: string;
+  /** Which panel this toggles; names its show/hide labels. */
+  panel: HeaderPanel;
   pressed: boolean;
   onPressedChange: (pressed: boolean) => void;
   /** How much in the panel needs the reader (chat's unread); 0 shows none. */
@@ -130,6 +134,8 @@ export function HeaderPanelToggle({
   notice?: string | null;
 }) {
   const placement = useHeaderPlacement();
+  const t = shellMessages().header;
+  const labels = t.panels[panel];
   const count = badge > 0 ? (badge > 99 ? "99+" : String(badge)) : null;
   const dot = count ? null : notice || null;
   if (placement === "menu") {
@@ -141,10 +147,10 @@ export function HeaderPanelToggle({
         onCheckedChange={onPressedChange}
       >
         <Icon size={16} className="text-muted-foreground" />
-        {label.charAt(0).toUpperCase() + label.slice(1)}
+        {labels.menu}
         {count && (
           <>
-            <span className="sr-only">, {badge} unread</span>
+            <span className="sr-only">{t.unreadSuffix(badge)}</span>
             <span aria-hidden className={`ml-auto ${BADGE_PILL}`}>
               {count}
             </span>
@@ -159,7 +165,7 @@ export function HeaderPanelToggle({
       </DropdownMenuCheckboxItem>
     );
   }
-  const name = `${pressed ? "Hide" : "Show"} ${label}`;
+  const name = pressed ? labels.hide : labels.show;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -168,7 +174,7 @@ export function HeaderPanelToggle({
           className={`relative ${HEADER_CONTROL_SIZE} min-w-8 cursor-pointer border p-0`}
           aria-label={
             count
-              ? `${name} (${badge} unread)`
+              ? t.withUnread(name, badge)
               : dot
                 ? `${name} (${dot})`
                 : name
@@ -332,11 +338,9 @@ export function SiteHeader({
       // and the title itself needs no restoring: it is a prop, and a refused
       // `PATCH` leaves the row it is read from unchanged.
       void (async () => onRename(trimmed))().catch((err: unknown) => {
-        toast.error(`Couldn't rename to "${trimmed}"`, {
-          description: userFacingError(
-            err,
-            "Check your connection and try again.",
-          ),
+        const t = shellMessages().header;
+        toast.error(t.renameFailed(trimmed), {
+          description: userFacingError(err, t.checkConnection),
         });
       });
     }
@@ -371,7 +375,7 @@ export function SiteHeader({
               ref={inputRef}
               className="text-base font-medium bg-transparent border-b border-primary px-1 min-w-0 flex-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
               value={editValue}
-              aria-label="Document title"
+              aria-label={shellMessages().header.documentTitle}
               onChange={(e) => {
                 setEditValue(e.target.value);
                 setDirty(true);
@@ -407,7 +411,7 @@ export function SiteHeader({
                   type="button"
                   className="block max-w-full cursor-pointer truncate rounded px-1 pointer-coarse:py-2.5 text-left transition-colors hover:bg-muted/50 focus-ring"
                   onClick={openEditing}
-                  aria-label={`Rename "${title}"`}
+                  aria-label={shellMessages().header.rename(title)}
                 >
                   {title}
                 </button>
@@ -486,7 +490,7 @@ function HeaderMoreMenu({
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              aria-label="More document actions"
+              aria-label={shellMessages().header.moreActions}
               aria-busy={busy || undefined}
               className={`focus-ring inline-flex ${HEADER_CONTROL_SIZE} shrink-0 cursor-pointer items-center justify-center rounded-md border hover:bg-muted`}
             >
@@ -500,7 +504,7 @@ function HeaderMoreMenu({
             </button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent>More</TooltipContent>
+        <TooltipContent>{shellMessages().header.more}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end" className="min-w-56">
         <HeaderPlacementContext.Provider value="menu">

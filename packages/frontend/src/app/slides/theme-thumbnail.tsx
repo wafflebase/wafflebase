@@ -1,4 +1,6 @@
 import type { Theme } from "@wafflebase/slides";
+import { slidesMessages } from "./slides.messages";
+import { themeDisplayName } from "./theme-panel-helpers";
 
 interface ThemeThumbnailProps {
   theme: Theme;
@@ -18,11 +20,12 @@ interface ThemeThumbnailProps {
  */
 export function ThemeThumbnail({ theme, selected, onClick }: ThemeThumbnailProps) {
   const c = theme.colors;
+  const name = themeDisplayName(theme);
   return (
     <button
       type="button"
       onClick={onClick}
-      aria-label={`Apply ${theme.name} theme`}
+      aria-label={slidesMessages().theme.apply(name)}
       aria-pressed={selected}
       style={{
         border: selected ? `2px solid ${c.accent1}` : "1px solid var(--border)",
@@ -64,7 +67,7 @@ export function ThemeThumbnail({ theme, selected, onClick }: ThemeThumbnailProps
           ),
         )}
       </div>
-      <div style={{ color: c.textSecondary, fontSize: 11 }}>{theme.name}</div>
+      <div style={{ color: c.textSecondary, fontSize: 11 }}>{name}</div>
     </button>
   );
 }

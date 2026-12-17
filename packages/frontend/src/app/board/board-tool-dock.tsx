@@ -45,8 +45,8 @@ import type { InkTool } from "./board-ink";
 import { BoardEraserToggle, BoardInkControls } from "./board-ink-controls";
 import { useSectionToolArmed, type BoardSections } from "./board-sections";
 import { SectionToolToggle } from "./board-section-toolbar";
-import { BOARD_LINE_EXCLUDE, BOARD_LINE_LABELS } from "./board-vocabulary";
-import { BOARD_SHAPES } from "./board-shapes";
+import { BOARD_LINE_EXCLUDE, boardLineLabels } from "./board-vocabulary";
+import { boardShapes } from "./board-shapes";
 import { BOARD_OVERLAY_ATTR } from "./fit-insets";
 import { BoardLassoToggle } from "./board-drawing-controls";
 import type { DrawingTools } from "./board-drawing-extras";
@@ -58,6 +58,8 @@ import {
   ToolCommandButton,
 } from "./board-split-tool-button";
 import { dockLayout, type DockLayout } from "./board-dock-layout";
+import { boardToolsMessages } from "./tools.messages";
+import { boardColorLabel } from "@wafflebase/board";
 
 /** Shape and line tool keys, spoken in the pickers' tooltips. */
 const SHAPE_HINT = "R, O";
@@ -179,6 +181,7 @@ export function BoardToolDock({
   extraToolArmed = false,
   disarmExtraTools,
 }: BoardToolDockProps) {
+  const t = boardToolsMessages();
   const dockRef = useRef<HTMLDivElement>(null);
   const layout = useDockLayout(dockRef);
   const sectionArmed = useSectionToolArmed(sections);
@@ -232,13 +235,13 @@ export function BoardToolDock({
             editor?.setInsertMode(null);
             disarmExtraTools?.();
           }}
-          aria-label="Select"
+          aria-label={t.select}
           disabled={off}
         >
           <IconPointer size={16} />
         </Toggle>
       </TooltipTrigger>
-      <TooltipContent>Select ({TOOL_HINTS.select})</TooltipContent>
+      <TooltipContent>{t.withHint(t.select, TOOL_HINTS.select)}</TooltipContent>
     </Tooltip>
   );
 
@@ -255,13 +258,13 @@ export function BoardToolDock({
           size="sm"
           pressed={handOn}
           onPressedChange={(pressed) => hand?.set(pressed)}
-          aria-label="Hand"
+          aria-label={t.hand}
           disabled={!hand || !editor}
         >
           <IconHandStop size={16} />
         </Toggle>
       </TooltipTrigger>
-      <TooltipContent>Hand ({TOOL_HINTS.hand})</TooltipContent>
+      <TooltipContent>{t.withHint(t.hand, TOOL_HINTS.hand)}</TooltipContent>
     </Tooltip>
   );
 
@@ -275,17 +278,17 @@ export function BoardToolDock({
       <Tooltip>
         <TooltipTrigger asChild>
           <ToolCommandButton
-            aria-label="Sticky note"
+            aria-label={t.stickyNote}
             disabled={off}
             onClick={() => onInsertSticky?.(STICKY_COLORS[0].value)}
           >
             <IconNote size={16} />
           </ToolCommandButton>
         </TooltipTrigger>
-        <TooltipContent>Sticky note ({TOOL_HINTS.sticky})</TooltipContent>
+        <TooltipContent>{t.withHint(t.stickyNote, TOOL_HINTS.sticky)}</TooltipContent>
       </Tooltip>
       <DropdownMenu>
-        <SplitToolChevron label="Sticky note color" disabled={off} />
+        <SplitToolChevron label={t.stickyNoteColor} disabled={off} />
         <DropdownMenuContent
           align="start"
           className="flex gap-1 p-1"
@@ -302,8 +305,8 @@ export function BoardToolDock({
           {STICKY_COLORS.map((c) => (
             <DropdownMenuItem
               key={c.value}
-              aria-label={c.name}
-              title={c.name}
+              aria-label={boardColorLabel(c.name)}
+              title={boardColorLabel(c.name)}
               // Portalled, so the dock's coarse rule does not reach it.
               className="size-7 rounded border border-black/15 p-0 pointer-coarse:size-11"
               style={{ backgroundColor: c.value }}
@@ -324,13 +327,13 @@ export function BoardToolDock({
           size="sm"
           pressed={insertMode === "text"}
           onPressedChange={(pressed) => editor?.setInsertMode(pressed ? "text" : null)}
-          aria-label="Text box"
+          aria-label={t.textBox}
           disabled={off}
         >
           <IconLetterT size={16} />
         </Toggle>
       </TooltipTrigger>
-      <TooltipContent>Text box ({TOOL_HINTS.text})</TooltipContent>
+      <TooltipContent>{t.withHint(t.textBox, TOOL_HINTS.text)}</TooltipContent>
     </Tooltip>
   );
 
@@ -351,8 +354,8 @@ export function BoardToolDock({
         }
         onSelect={(kind) => editor?.setInsertMode(kind)}
         disabled={off}
-        featured={BOARD_SHAPES}
-        tooltip={`Shape (${SHAPE_HINT})`}
+        featured={boardShapes()}
+        tooltip={t.withHint(t.shape, SHAPE_HINT)}
       />
     </MenuCaret>
   );
@@ -363,9 +366,9 @@ export function BoardToolDock({
         activeKind={lineArmed ? insertMode : null}
         onSelect={(kind) => editor?.setInsertMode(kind)}
         disabled={off}
-        labels={BOARD_LINE_LABELS}
+        labels={boardLineLabels()}
         exclude={BOARD_LINE_EXCLUDE}
-        tooltip={`Line (${LINE_HINT})`}
+        tooltip={t.withHint(t.line, LINE_HINT)}
       />
     </MenuCaret>
   );
@@ -395,13 +398,13 @@ export function BoardToolDock({
       <TooltipTrigger asChild>
         <ToolCommandButton
           onClick={() => fileInputRef.current?.click()}
-          aria-label="Insert image"
+          aria-label={t.insertImage}
           disabled={off || !onInsertImage}
         >
           <IconPhoto size={16} />
         </ToolCommandButton>
       </TooltipTrigger>
-      <TooltipContent>Insert image</TooltipContent>
+      <TooltipContent>{t.insertImage}</TooltipContent>
     </Tooltip>
   );
 
@@ -413,7 +416,7 @@ export function BoardToolDock({
     <Toolbar
       ref={dockRef}
       role="toolbar"
-      aria-label="Board tools"
+      aria-label={t.boardTools}
       aria-orientation="horizontal"
       data-canvas-toolbar=""
       data-compact={layout.compact ? "true" : "false"}
@@ -443,7 +446,7 @@ export function BoardToolDock({
                 <Button
                   size="sm"
                   variant="ghost"
-                  aria-label="More tools"
+                  aria-label={t.moreTools}
                   // A folded tool is live: say so on the trigger, which is
                   // the only part of it on screen.
                   className={cn(
@@ -455,7 +458,7 @@ export function BoardToolDock({
                 </Button>
               </PopoverTrigger>
             </TooltipTrigger>
-            <TooltipContent>More tools</TooltipContent>
+            <TooltipContent>{t.moreTools}</TooltipContent>
           </Tooltip>
           <PopoverContent
             side="top"
@@ -464,7 +467,7 @@ export function BoardToolDock({
             // phone dock, the popover otherwise sat flush against it.
             collisionPadding={12}
             data-canvas-toolbar=""
-            aria-label="More tools"
+            aria-label={t.moreTools}
             className="flex w-auto max-w-[calc(100vw-2rem)] flex-wrap items-center gap-0.5 p-1"
             // A tool picked here closes the popover, so the canvas is free
             // for it; a control that opens a menu of its own (Line ▾,

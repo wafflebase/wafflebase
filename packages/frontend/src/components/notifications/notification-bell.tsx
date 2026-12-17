@@ -12,6 +12,7 @@ import { HEADER_CONTROL_SIZE } from "@/components/header-placement";
 import { NotificationList } from "./notification-list";
 import { useNotificationStream } from "./use-notification-stream";
 import { useUnreadCount } from "./use-notifications";
+import { notificationsMessages } from "./messages";
 
 /** Above this the badge stops counting and starts nagging. */
 const BADGE_CAP = 99;
@@ -38,10 +39,8 @@ export function NotificationBell() {
 
   if (!signedIn) return null;
 
-  const label =
-    unreadCount > 0
-      ? `Notifications (${unreadCount} unread)`
-      : "Notifications";
+  const t = notificationsMessages();
+  const label = unreadCount > 0 ? t.bellUnread(unreadCount) : t.title;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>

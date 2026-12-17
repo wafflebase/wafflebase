@@ -31,6 +31,7 @@ import { CodeBlock } from "./code-block";
 import { CustomEmojiImage } from "./emoji-glyph";
 import { useCustomEmoji, type CustomEmojiSet } from "./use-custom-emoji";
 import { ProfileCard } from "./profile-card";
+import { messageMessages } from "./message.messages";
 import {
   anchorLabel,
   buildDocumentPath,
@@ -709,7 +710,9 @@ export function MessageBody({
           onClick={() => setExpanded((v) => !v)}
           className="mt-0.5 basis-full rounded-sm text-left text-xs font-medium text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
         >
-          {expanded ? "Show less" : "Show more"}
+          {expanded
+            ? messageMessages().body.showLess
+            : messageMessages().body.showMore}
         </button>
       )}
     </>

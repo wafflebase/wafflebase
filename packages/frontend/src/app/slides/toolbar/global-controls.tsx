@@ -15,6 +15,7 @@ import {
   TooltipTrigger,
   TooltipContent,
 } from "@/components/ui/tooltip";
+import { toolbarMessages } from "./messages";
 
 // ---------------------------------------------------------------------------
 // UndoRedoGroup
@@ -32,6 +33,7 @@ export interface UndoRedoGroupProps {
 // Both buttons take the 44px coarse width floor themselves: the phone bars
 // (`mobile-toolbar.tsx`) use `touchTargets="fit"`, which floors only height.
 export function UndoRedoGroup({ store }: UndoRedoGroupProps) {
+  const t = toolbarMessages();
   const [undoable, setUndoable] = useState(false);
   const [redoable, setRedoable] = useState(false);
 
@@ -56,26 +58,26 @@ export function UndoRedoGroup({ store }: UndoRedoGroupProps) {
           <ToolbarButton
             onClick={() => store?.undo()}
             disabled={!store || !undoable}
-            aria-label="Undo"
+            aria-label={t.undo}
             className="pointer-coarse:min-w-11"
           >
             <IconArrowBackUp size={16} />
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>Undo</TooltipContent>
+        <TooltipContent>{t.undo}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
           <ToolbarButton
             onClick={() => store?.redo()}
             disabled={!store || !redoable}
-            aria-label="Redo"
+            aria-label={t.redo}
             className="pointer-coarse:min-w-11"
           >
             <IconArrowForwardUp size={16} />
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>Redo</TooltipContent>
+        <TooltipContent>{t.redo}</TooltipContent>
       </Tooltip>
     </>
   );
@@ -142,46 +144,43 @@ export function RightGlobals({
   backgroundPanelOpen,
   contextWidth = "full",
 }: RightGlobalsProps) {
+  const t = toolbarMessages();
   const labelled = LABELLED_AT[contextWidth];
   const toggles: PanelToggleProps[] = [
     {
-      label: "Format",
-      ariaLabel: "Toggle format options",
-      tooltip: "Format options",
+      id: "format",
+      ...t.panels.format,
       icon: IconAdjustmentsAlt,
       pressed: formatPanelOpen,
       onToggle: onToggleFormatPanel,
     },
     {
-      label: "Motion",
-      ariaLabel: "Toggle motion panel",
-      tooltip: "Motion",
+      id: "motion",
+      ...t.panels.motion,
       icon: IconSparkles,
       pressed: motionPanelOpen,
       onToggle: onToggleMotionPanel,
     },
     {
-      label: "Background",
-      ariaLabel: "Toggle slide background",
-      tooltip: "Slide background",
+      id: "background",
+      ...t.panels.background,
       icon: IconBackground,
       pressed: backgroundPanelOpen,
       onToggle: onToggleBackgroundPanel,
     },
     {
-      label: "Theme",
-      ariaLabel: "Toggle theme picker",
-      tooltip: "Theme",
+      id: "theme",
+      ...t.panels.theme,
       icon: IconPalette,
       pressed: themePanelOpen,
       onToggle: onToggleThemePanel,
     },
   ];
   return (
-    <div className="ml-auto flex items-center gap-0.5" aria-label="Slide style">
-      {toggles.map((t) =>
-        t.onToggle ? (
-          <PanelToggle key={t.label} {...t} labelled={labelled} />
+    <div className="ml-auto flex items-center gap-0.5" aria-label={t.slideStyle}>
+      {toggles.map((toggle) =>
+        toggle.onToggle ? (
+          <PanelToggle key={toggle.id} {...toggle} labelled={labelled} />
         ) : null,
       )}
     </div>
@@ -189,6 +188,8 @@ export function RightGlobals({
 }
 
 interface PanelToggleProps {
+  /** Stable key, independent of the UI language. */
+  id: string;
   /** Visible text: the word Google Slides uses for the panel. */
   label: string;
   /**

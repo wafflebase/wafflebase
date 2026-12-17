@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   LINE_PICKER_ENTRIES,
+  linePickerEntries,
   isLinePickerKind,
   isLineToolKind,
 } from "@/app/slides/line-picker-helpers.ts";
@@ -33,7 +34,7 @@ describe("line-picker entries", () => {
       "connector:curved",
       "freeform",
     ]);
-    expect(LINE_PICKER_ENTRIES.map((e) => e.label)).toEqual([
+    expect(linePickerEntries().map((e) => e.label)).toEqual([
       "Line",
       "Arrow",
       "Elbow connector",
@@ -43,7 +44,7 @@ describe("line-picker entries", () => {
   });
 
   it("each entry has a non-empty kind and label", () => {
-    for (const entry of LINE_PICKER_ENTRIES) {
+    for (const entry of linePickerEntries()) {
       expect(typeof entry.kind).toBe("string");
       expect(entry.kind.length > 0).toBeTruthy();
       expect(typeof entry.label).toBe("string");

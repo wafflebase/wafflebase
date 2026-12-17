@@ -45,6 +45,7 @@ import { fileUrl } from '@/api/files.ts';
 import { CollabDocumentProvider } from '@/components/collab-document-provider';
 import { UnsavedWorkProbe } from '@/components/sync-status/unsaved-work-probe';
 import { SIDE_PANEL_CLASS } from '@/components/side-panel-layout';
+import { filesMessages } from '@/app/files/messages';
 
 export type PdfPresenceUser = {
   username: string;
@@ -273,7 +274,7 @@ export function PdfHeaderActions() {
   const comments = (
     <HeaderPanelToggle
       icon={IconMessage}
-      label="comments"
+      panel="comments"
       pressed={panelOpen}
       onPressedChange={setPanelOpen}
     />
@@ -287,7 +288,7 @@ export function PdfHeaderActions() {
             onCheckedChange={setCreating}
           >
             <IconMessagePlus size={16} className="text-muted-foreground" />
-            Comment on a region
+            {filesMessages().pdf.commentOnRegion}
           </DropdownMenuCheckboxItem>
         )}
         {comments}
@@ -302,7 +303,7 @@ export function PdfHeaderActions() {
             <Toggle
               size="sm"
               className={`${HEADER_CONTROL_SIZE} min-w-8 cursor-pointer border p-0`}
-              aria-label="Comment on a region"
+              aria-label={filesMessages().pdf.commentOnRegion}
               pressed={creating}
               onPressedChange={setCreating}
             >
@@ -310,7 +311,7 @@ export function PdfHeaderActions() {
             </Toggle>
           </TooltipTrigger>
           <TooltipContent>
-            Comment on a region — or just select text
+            {filesMessages().pdf.commentOnRegionTip}
           </TooltipContent>
         </Tooltip>
       )}
@@ -458,7 +459,7 @@ export function PdfCollabBody({
                 scrollToAnchor(t.anchor);
               }}
               onClose={() => setPanelOpen(false)}
-              renderAnchorLabel={(t) => `Page ${t.anchor.pageIndex + 1}`}
+              renderAnchorLabel={(t) => filesMessages().pdf.page(t.anchor.pageIndex + 1)}
             />
           ))}
       </div>
@@ -487,7 +488,7 @@ const PdfSelectionAction = forwardRef<HTMLButtonElement, {
     <button
       ref={ref}
       type="button"
-      aria-label="Comment on selection"
+      aria-label={filesMessages().pdf.commentOnSelection}
       onClick={onClick}
       // Keep the browser from collapsing the very selection this button acts
       // on — the same trick a rich-text formatting toolbar uses.
@@ -500,7 +501,7 @@ const PdfSelectionAction = forwardRef<HTMLButtonElement, {
       }}
     >
       <IconMessagePlus size={14} />
-      Comment
+      {filesMessages().pdf.comment}
     </button>
   );
 });
@@ -552,7 +553,7 @@ function PdfPendingComposer({
         </p>
       )}
       <CommentComposer
-        submitLabel="Comment"
+        submitLabel={filesMessages().pdf.comment}
         autoFocus
         onCancel={onCancel}
         onSubmit={onSubmit}
@@ -591,7 +592,7 @@ function ThreadDetailPanel({
   return (
     <aside
       className={SIDE_PANEL_CLASS}
-      aria-label="Comment thread detail"
+      aria-label={filesMessages().pdf.threadDetail}
     >
       <header className="flex items-center justify-between border-b px-4 py-3">
         <button
@@ -599,16 +600,16 @@ function ThreadDetailPanel({
           className="text-xs font-medium text-muted-foreground hover:text-foreground"
           onClick={onBack}
         >
-          &larr; Back
+          &larr; {filesMessages().pdf.back}
         </button>
         <span className="text-xs text-muted-foreground">
-          Page {thread.anchor.pageIndex + 1}
+          {filesMessages().pdf.page(thread.anchor.pageIndex + 1)}
         </span>
         <button
           type="button"
           className="h-6 w-6 rounded p-0 text-sm hover:bg-muted"
           onClick={onClose}
-          aria-label="Close comments panel"
+          aria-label={filesMessages().pdf.closeComments}
         >
           &times;
         </button>

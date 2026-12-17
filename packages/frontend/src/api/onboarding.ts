@@ -1,3 +1,4 @@
+import { accountApiMessages } from "./account.messages";
 import { fetchWithAuth } from "./auth";
 import { assertOk } from "./http-error";
 import type { OnboardingState, OnboardingUseCase } from "./onboarding-state";
@@ -28,6 +29,6 @@ export async function updateOnboardingState(
       body: JSON.stringify(patch),
     },
   );
-  await assertOk(response, "Couldn't save your choice");
+  await assertOk(response, accountApiMessages().saveChoiceFailed);
   return response.json();
 }

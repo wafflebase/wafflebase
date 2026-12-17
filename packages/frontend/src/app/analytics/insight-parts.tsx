@@ -8,6 +8,7 @@ import { getDocumentPath } from "@/app/documents/document-list-utils";
 import { typeMeta } from "@/app/documents/document-type-meta";
 import { DateRangePicker } from "./date-range";
 import type { RangePreset } from "./presets";
+import { analyticsMessages } from "./messages";
 
 /*
  * Pieces the workspace Analytics tabs share: a section heading, the dashed
@@ -99,18 +100,19 @@ export function RangeData({
 export function RefreshFailedNote({
   onRetry,
   isRetrying,
-  children = "Couldn't refresh. Showing the last loaded data.",
+  children,
 }: {
   onRetry: () => void;
   isRetrying: boolean;
   children?: ReactNode;
 }) {
+  const t = analyticsMessages();
   return (
     <div
       role="status"
       className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground"
     >
-      <span>{children}</span>
+      <span>{children ?? t.refreshFailed}</span>
       <Button
         variant="link"
         size="sm"
@@ -118,7 +120,7 @@ export function RefreshFailedNote({
         onClick={onRetry}
         disabled={isRetrying}
       >
-        {isRetrying ? "Trying again…" : "Try again"}
+        {isRetrying ? t.tryingAgain : t.tryAgain}
       </Button>
     </div>
   );
@@ -138,7 +140,7 @@ export function DocumentLink({
         to={getDocumentPath({ id: doc.id, type: doc.type as DocumentType })}
         className="truncate hover:underline"
       >
-        {doc.title || "Untitled"}
+        {doc.title || analyticsMessages().untitled}
       </Link>
     </span>
   );

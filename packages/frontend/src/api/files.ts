@@ -1,3 +1,4 @@
+import { documentsApiMessages } from "./documents.messages";
 import { fetchWithAuth } from "./auth";
 import { assertOk } from "./http-error";
 import { seg } from "./url";
@@ -14,7 +15,7 @@ export async function uploadFile(
     method: "POST",
     body: formData,
   });
-  await assertOk(res, "File upload failed");
+  await assertOk(res, documentsApiMessages().fileUploadFailed);
   return (await res.json()) as { id: string; size: number; mimeType: string };
 }
 

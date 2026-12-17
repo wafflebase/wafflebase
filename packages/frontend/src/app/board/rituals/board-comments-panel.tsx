@@ -5,6 +5,7 @@ import { CommentSidePanel } from "@/components/comments/components/CommentSidePa
 import { CommentThreadCard } from "@/components/comments/components/CommentThreadCard";
 import { boardAnchorLabel } from "./board-anchor";
 import { useBoardCollab } from "./board-collab-hook";
+import { boardRitualsMessages } from "./messages";
 
 /** Header toggle beside History / Share, like the other editors. */
 export function BoardCommentsToggle() {
@@ -13,7 +14,7 @@ export function BoardCommentsToggle() {
   return (
     <HeaderPanelToggle
       icon={IconMessage}
-      label="comments"
+      panel="comments"
       pressed={collab.panelOpen}
       onPressedChange={(next) => {
         collab.setPanelOpen(next);
@@ -63,7 +64,7 @@ export function BoardCommentsPanel() {
   return (
     <aside
       className="flex h-full w-72 flex-col border-l bg-background"
-      aria-label="Comment thread detail"
+      aria-label={boardRitualsMessages().threadDetail}
     >
       <header className="flex items-center justify-between border-b px-4 py-3">
         <button
@@ -71,7 +72,7 @@ export function BoardCommentsPanel() {
           className="text-xs font-medium text-muted-foreground hover:text-foreground"
           onClick={() => setActiveThreadId(null)}
         >
-          &larr; Back
+          &larr; {boardRitualsMessages().back}
         </button>
         <span className="text-xs text-muted-foreground">
           {boardAnchorLabel(active.anchor, liveIds)}
@@ -80,7 +81,7 @@ export function BoardCommentsPanel() {
           type="button"
           className="h-6 w-6 rounded p-0 text-sm hover:bg-muted"
           onClick={close}
-          aria-label="Close comments panel"
+          aria-label={boardRitualsMessages().closePanel}
         >
           &times;
         </button>

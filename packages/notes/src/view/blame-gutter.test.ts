@@ -4,7 +4,7 @@ import { EditorView } from '@codemirror/view';
 import { MemNoteStore } from '../store/memory.js';
 import type { NoteAuthorSpan } from '../store/store.js';
 import { initialize } from './editor.js';
-import { ANONYMOUS_AUTHOR, computeBlameLabels } from './blame-gutter.js';
+import { anonymousAuthorLabel, computeBlameLabels } from './blame-gutter.js';
 
 /** Span helper: `[from, to)` written by `author` at `at`. */
 function span(
@@ -75,7 +75,7 @@ describe('computeBlameLabels', () => {
   it('falls back to Anonymous when the author has no name', () => {
     const doc = Text.of(['written by nobody']);
     const labels = computeBlameLabels(doc, [span(0, 17, '', 7)]);
-    expect(labels).toEqual([ANONYMOUS_AUTHOR]);
+    expect(labels).toEqual([anonymousAuthorLabel()]);
   });
 
   it('strips a hostile name a store handed it unsanitized', () => {

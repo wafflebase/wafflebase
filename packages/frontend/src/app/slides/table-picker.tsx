@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/tooltip';
 import { ToolbarButton } from '@/components/ui/toolbar';
 import { TableGridPicker } from '@/components/table-grid-picker';
+import { shapesMessages } from './shapes.messages';
 
 interface TablePickerProps {
   editor: SlidesEditor | null;
@@ -45,6 +46,7 @@ export function TablePicker({
   trigger,
   onInsert,
 }: TablePickerProps) {
+  const t = shapesMessages();
   const [open, setOpen] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
 
@@ -63,12 +65,12 @@ export function TablePicker({
         <Tooltip>
           <TooltipTrigger asChild>
             <DropdownMenuTrigger asChild>
-              <ToolbarButton disabled={disabled || !editor} aria-label="Insert table">
+              <ToolbarButton disabled={disabled || !editor} aria-label={t.insertTable}>
                 <IconTable size={16} />
               </ToolbarButton>
             </DropdownMenuTrigger>
           </TooltipTrigger>
-          <TooltipContent>Insert table</TooltipContent>
+          <TooltipContent>{t.insertTable}</TooltipContent>
         </Tooltip>
       )}
       <DropdownMenuContent

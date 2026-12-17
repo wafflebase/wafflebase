@@ -22,6 +22,7 @@ import {
 import { ColorSwatchButton } from '@/components/color-swatch-button';
 import { IconBorderStyle2, IconChevronDown, IconLineHeight, IconPencil } from '@tabler/icons-react';
 import { StrokePreview } from './stroke-preview';
+import { toolbarMessages } from './messages';
 
 export interface BorderPickerProps {
   value?: Stroke;
@@ -67,8 +68,10 @@ export function BorderPicker({
   onChange,
   recentColors,
   disabled,
-  noneLabel = 'No border',
+  noneLabel,
 }: BorderPickerProps) {
+  const t = toolbarMessages().border;
+  const noneText = noneLabel ?? t.none;
   // Controlled open state so the palette closes after a swatch click — the
   // color swatches are plain <button>s, not DropdownMenuItem, so Radix can't
   // auto-close them.
@@ -127,12 +130,12 @@ export function BorderPicker({
               <ColorSwatchButton
                 icon={<IconPencil size={14} />}
                 color={currentBorderColor}
-                label="Border color"
+                label={t.color}
                 disabled={disabled}
               />
             </PopoverTrigger>
           </TooltipTrigger>
-          <TooltipContent>Border color</TooltipContent>
+          <TooltipContent>{t.color}</TooltipContent>
         </Tooltip>
         <PopoverContent
           align="start"
@@ -156,13 +159,13 @@ export function BorderPicker({
         <Tooltip>
           <TooltipTrigger asChild>
             <DropdownMenuTrigger asChild>
-              <ToolbarButton variant="menu" aria-label="Border weight" disabled={disabled}>
+              <ToolbarButton variant="menu" aria-label={t.weight} disabled={disabled}>
                 <IconLineHeight size={16} />
                 <IconChevronDown size={12} className="ml-0.5 opacity-50" />
               </ToolbarButton>
             </DropdownMenuTrigger>
           </TooltipTrigger>
-          <TooltipContent>Border weight</TooltipContent>
+          <TooltipContent>{t.weight}</TooltipContent>
         </Tooltip>
         <DropdownMenuContent align="start">
           {BORDER_WEIGHTS.map((w) => (
@@ -175,10 +178,10 @@ export function BorderPicker({
               onClick={() => onWeightChange(w)}
               // The preview is `aria-hidden`, so each item carries its
               // own accessible name.
-              aria-label={w === 0 ? noneLabel : `${w}px`}
+              aria-label={w === 0 ? noneText : `${w}px`}
             >
               {/* "No border" has no line to draw — say it in words. */}
-              {w === 0 ? noneLabel : <StrokePreview dash={value?.dash} width={w} />}
+              {w === 0 ? noneText : <StrokePreview dash={value?.dash} width={w} />}
             </DropdownMenuCheckboxItem>
           ))}
         </DropdownMenuContent>
@@ -189,13 +192,13 @@ export function BorderPicker({
         <Tooltip>
           <TooltipTrigger asChild>
             <DropdownMenuTrigger asChild>
-              <ToolbarButton variant="menu" aria-label="Border dash" disabled={disabled}>
+              <ToolbarButton variant="menu" aria-label={t.dash} disabled={disabled}>
                 <IconBorderStyle2 size={16} />
                 <IconChevronDown size={12} className="ml-0.5 opacity-50" />
               </ToolbarButton>
             </DropdownMenuTrigger>
           </TooltipTrigger>
-          <TooltipContent>Border dash</TooltipContent>
+          <TooltipContent>{t.dash}</TooltipContent>
         </Tooltip>
         <DropdownMenuContent align="start">
           {DASH_STYLES.map((d) => (
@@ -209,7 +212,7 @@ export function BorderPicker({
               // shape does not have.
               checked={value !== undefined && (value.dash ?? 'solid') === d}
               onClick={() => onDashChange(d)}
-              aria-label={d.charAt(0).toUpperCase() + d.slice(1)}
+              aria-label={t.dashes[d]}
             >
               <StrokePreview dash={d} width={value?.width ?? DEFAULT_STROKE.width} />
             </DropdownMenuCheckboxItem>

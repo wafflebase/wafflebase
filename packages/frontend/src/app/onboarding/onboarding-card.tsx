@@ -11,6 +11,7 @@ import { useSidebar } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 
 import { checklistItems } from "./checklist-items";
+import { onboardingMessages } from "./messages";
 import { SIDEBAR_CHIP_CLASS } from "./chip-class";
 import { UseCasePrompt } from "./use-case-prompt";
 import { useOnboarding } from "./use-onboarding";
@@ -131,6 +132,7 @@ function Checklist({
   const items = checklistItems(workspaceSlug, isOwner);
   const done = items.filter((item) => checklist[item.key]).length;
   const allDone = done === items.length;
+  const t = onboardingMessages();
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
@@ -141,16 +143,16 @@ function Checklist({
           tabIndex={-1}
           className="text-sm font-medium outline-none"
         >
-          Get started
+          {t.getStarted}
         </h2>
         <span className="text-xs text-sidebar-foreground/70">
-          {done} of {items.length}
+          {t.progress(done, items.length)}
         </span>
         <Button
           type="button"
           variant="ghost"
           size="icon"
-          aria-label="Dismiss checklist"
+          aria-label={t.dismissChecklist}
           className="-mr-1.5 ml-auto size-6 text-sidebar-foreground/70 hover:bg-sidebar-hover pointer-coarse:size-11"
           disabled={pending}
           onClick={onDismiss}
@@ -164,7 +166,7 @@ function Checklist({
         aria-valuemin={0}
         aria-valuemax={items.length}
         aria-valuenow={done}
-        aria-valuetext={`${done} of ${items.length} done`}
+        aria-valuetext={t.progressDone(done, items.length)}
         className="h-1 overflow-hidden rounded-full bg-sidebar-border"
       >
         <div
@@ -174,7 +176,7 @@ function Checklist({
       </div>
       {allDone ? (
         <div className="flex items-center justify-between gap-2">
-          <p className="text-sm">You're all set</p>
+          <p className="text-sm">{t.allSet}</p>
           <Button
             type="button"
             variant="ghost"
@@ -183,7 +185,7 @@ function Checklist({
             disabled={pending}
             onClick={onDismiss}
           >
-            Dismiss
+            {t.dismiss}
           </Button>
         </div>
       ) : (
@@ -214,7 +216,7 @@ function Checklist({
                     />
                   )}
                   <span className="truncate">{item.label}</span>
-                  {isDone && <span className="sr-only">, done</span>}
+                  {isDone && <span className="sr-only">{t.itemDone}</span>}
                 </Link>
               </li>
             );

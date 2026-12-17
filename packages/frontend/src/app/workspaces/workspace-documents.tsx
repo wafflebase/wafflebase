@@ -21,6 +21,7 @@ import {
 } from "@/app/documents/search-params";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadErrorState } from "@/components/load-error-state";
+import { workspaceDocumentsMessages } from "./documents.messages";
 
 /** Stable while loading, so the list never sees a fresh `[]` per render. */
 const NO_DOCUMENTS: Document[] = [];
@@ -31,6 +32,7 @@ const NO_DOCUMENTS: Document[] = [];
 export default function WorkspaceDocuments() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
+  const t = workspaceDocumentsMessages();
   const {
     folderId,
     query: searchQuery,
@@ -89,7 +91,7 @@ export default function WorkspaceDocuments() {
         className="p-4 lg:p-6 space-y-4"
         role="status"
         aria-busy="true"
-        aria-label="Loading documents"
+        aria-label={t.loading}
       >
         <div className="flex items-center justify-between">
           <Skeleton className="h-9 w-64" />
@@ -113,11 +115,11 @@ export default function WorkspaceDocuments() {
     }
     return (
       <LoadErrorState
-        title="Couldn't load documents."
+        title={t.loadFailed}
         error={error}
         onRetry={() => void documentsQuery.refetch()}
         isRetrying={documentsQuery.isFetching}
-        noAccessMessage="This workspace doesn't exist, or you no longer have access to it."
+        noAccessMessage={t.noAccess}
       />
     );
   }

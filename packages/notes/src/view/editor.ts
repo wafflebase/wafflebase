@@ -60,11 +60,9 @@ import {
   toggleTaskList,
 } from './list-commands.js';
 import { noteCheckboxInput } from './checkbox-input.js';
+import { notesEditorMessages } from './messages.js';
 
 export type ThemeMode = 'light' | 'dark';
-
-/** Shown in an empty, writable note's source pane. */
-const PLACEHOLDER = 'Start writing. Markdown works: # heading, - list, **bold**';
 
 /**
  * The formatting shortcuts, mirroring Google Docs (the docs package's
@@ -599,7 +597,7 @@ export function initialize(
       codeLanguages: noteCodeLanguage,
     }),
     // Only where it can be acted on: a viewer cannot start writing.
-    readOnly ? [] : placeholder(PLACEHOLDER),
+    readOnly ? [] : placeholder(notesEditorMessages().placeholder),
     // `[ ]` at the start of a line becomes a task item as the user types.
     noteCheckboxInput,
     themeCompartment.of(themeExt(mode)),

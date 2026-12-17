@@ -14,6 +14,7 @@ import {
   HEADER_CONTROL_SIZE,
   useHeaderPlacement,
 } from "@/components/header-placement";
+import { slidesMessages } from "./slides.messages";
 
 /**
  * Split-button that enters present mode, labelled "Slideshow" as in
@@ -36,6 +37,7 @@ export function PresentButton({ disabled, onStart }: PresentButtonProps) {
       ? "⌘"
       : "Ctrl";
   const placement = useHeaderPlacement();
+  const t = slidesMessages().present;
 
   const fromBeginning = (
     <DropdownMenuItem
@@ -44,7 +46,7 @@ export function PresentButton({ disabled, onStart }: PresentButtonProps) {
       disabled={disabled}
       onSelect={() => onStart("first")}
     >
-      Present from beginning
+      {t.fromBeginning}
       {/* A phone has no keyboard to take the hint. */}
       {placement !== "menu" && (
         <span className="ml-auto pl-4 text-xs text-muted-foreground">
@@ -66,13 +68,13 @@ export function PresentButton({ disabled, onStart }: PresentButtonProps) {
             type="button"
             onClick={() => onStart("current")}
             disabled={disabled}
-            aria-label="Slideshow"
+            aria-label={t.slideshow}
             className={`focus-ring inline-flex ${HEADER_CONTROL_SIZE} shrink-0 cursor-pointer items-center justify-center rounded-md border hover:bg-muted disabled:pointer-events-none disabled:opacity-50`}
           >
             <IconPlayerPlay size={16} aria-hidden="true" />
           </button>
         </TooltipTrigger>
-        <TooltipContent>Present from current slide</TooltipContent>
+        <TooltipContent>{t.fromCurrent}</TooltipContent>
       </Tooltip>
     );
   }
@@ -92,11 +94,11 @@ export function PresentButton({ disabled, onStart }: PresentButtonProps) {
                 the two cannot drift). Below md the header renders the
                 `compact` form above instead; screen-reader-only covers
                 the first paint, before the viewport is known. */}
-            <span className="sr-only md:not-sr-only">Slideshow</span>
+            <span className="sr-only md:not-sr-only">{t.slideshow}</span>
           </button>
         </TooltipTrigger>
         <TooltipContent>
-          Present from current slide ({modKey}↵)
+          {t.fromCurrentWithKey(`${modKey}↵`)}
         </TooltipContent>
       </Tooltip>
       <DropdownMenu>
@@ -104,7 +106,7 @@ export function PresentButton({ disabled, onStart }: PresentButtonProps) {
           <button
             type="button"
             disabled={disabled}
-            aria-label="Present options"
+            aria-label={t.options}
             className="inline-flex h-8 w-6 pointer-coarse:h-11 cursor-pointer items-center justify-center rounded-r-md border-l hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
           >
             <IconChevronDown size={14} />
@@ -115,7 +117,7 @@ export function PresentButton({ disabled, onStart }: PresentButtonProps) {
             className="cursor-pointer"
             onSelect={() => onStart("current")}
           >
-            Present from current slide
+            {t.fromCurrent}
             <span className="ml-auto pl-4 text-xs text-muted-foreground">
               {modKey}↵
             </span>

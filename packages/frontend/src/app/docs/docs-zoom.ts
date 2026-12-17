@@ -12,6 +12,7 @@ import {
   type ZoomController,
   type ZoomSource,
 } from "@/app/shared/zoom";
+import { docsToolbarMessages } from "./toolbar.messages";
 
 /**
  * Docs zoom (docs/design/document-zoom.md, "Per-type integration → Docs").
@@ -21,7 +22,9 @@ import {
  */
 
 /** A document's Fit fits the page width; the label says so. */
-export const DOCS_FIT_LABEL = "Fit width";
+export function docsFitLabel(): string {
+  return docsToolbarMessages().fitWidth;
+}
 
 /**
  * Whether this viewport is a phone, read synchronously. `useIsMobile`

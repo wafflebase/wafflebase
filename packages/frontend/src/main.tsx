@@ -1,3 +1,6 @@
+// First import: sets the UI locale before any other module is evaluated
+// (`lib/i18n/boot.ts`).
+import "./lib/i18n/boot";
 import { createRoot } from "react-dom/client";
 import { setCredentialedImageOrigins } from "@wafflebase/core/image";
 import "./index.css";

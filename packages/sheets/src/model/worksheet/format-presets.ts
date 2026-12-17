@@ -1,6 +1,7 @@
 import { CellStyle, NumberFormat } from '../core/types';
 import { resolveCurrencyForLocale, resolveSystemLocale } from '../core/locale';
 import { currencyDecimals, formatValue } from './format';
+import { sheetsModelMessages } from '../messages';
 
 /**
  * `NumberFormatPresetId` names one entry of the toolbar's number-format menu.
@@ -58,43 +59,43 @@ export function buildNumberFormatPresets(options?: {
   const locale = options?.locale ?? resolveSystemLocale();
   const localCurrency = resolveCurrencyForLocale(locale);
   const localDecimals = currencyDecimals(locale, localCurrency);
+  const t = sheetsModelMessages().formats;
 
   const entries: Array<Omit<NumberFormatPreset, 'preview'>> = [
-    { id: 'plain', label: 'Plain text', style: { nf: 'plain' }, sample: '' },
+    { id: 'plain', label: t.plain, style: { nf: 'plain' }, sample: '' },
     {
       id: 'number',
-      label: 'Number',
+      label: t.number,
       style: { nf: 'number', dp: 2 },
       sample: NumberSample,
     },
     {
       id: 'percent',
-      label: 'Percent',
+      label: t.percent,
       style: { nf: 'percent', dp: 2 },
       sample: '0.1012',
     },
     {
       id: 'scientific',
-      label: 'Scientific',
+      label: t.scientific,
       style: { nf: 'scientific', dp: 2 },
       sample: NumberSample,
     },
     {
       id: 'accounting',
-      label: 'Accounting',
+      label: t.accounting,
       style: { nf: 'accounting', cu: localCurrency, dp: localDecimals },
       sample: NegativeSample,
     },
     {
       id: 'financial',
-      label: 'Financial',
+      label: t.financial,
       style: { nf: 'financial', dp: 2 },
       sample: NegativeSample,
     },
     {
       id: 'currency',
-      label:
-        localCurrency === 'USD' ? 'Currency' : `Currency (${localCurrency})`,
+      label: localCurrency === 'USD' ? t.currency : t.currencyIn(localCurrency),
       style: { nf: 'currency', cu: localCurrency, dp: localDecimals },
       sample: NumberSample,
     },
@@ -104,8 +105,8 @@ export function buildNumberFormatPresets(options?: {
       id: 'currencyRounded',
       label:
         localCurrency === 'USD'
-          ? 'Currency rounded'
-          : `Currency rounded (${localCurrency})`,
+          ? t.currencyRounded
+          : t.currencyRoundedIn(localCurrency),
       style: { nf: 'currency', cu: localCurrency, dp: 0 },
       sample: NumberSample,
     });
@@ -113,22 +114,22 @@ export function buildNumberFormatPresets(options?: {
   if (localCurrency !== 'USD') {
     entries.push({
       id: 'currencyUSD',
-      label: 'Currency (USD)',
+      label: t.currencyIn('USD'),
       style: { nf: 'currency', cu: 'USD', dp: 2 },
       sample: NumberSample,
     });
   }
   entries.push(
-    { id: 'date', label: 'Date', style: { nf: 'date' }, sample: DateSample },
+    { id: 'date', label: t.date, style: { nf: 'date' }, sample: DateSample },
     {
       id: 'time',
-      label: 'Time',
+      label: t.time,
       style: { nf: 'time' },
       sample: DateTimeSample,
     },
     {
       id: 'datetime',
-      label: 'Date time',
+      label: t.datetime,
       style: { nf: 'datetime' },
       sample: DateTimeSample,
     },

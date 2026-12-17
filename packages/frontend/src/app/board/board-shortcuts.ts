@@ -1,5 +1,6 @@
 import type { InsertKind, SlidesEditor } from "@wafflebase/slides";
 import type { ShortcutItem } from "@/components/shortcuts-help-dialog";
+import { boardShortcutsMessages } from "./shortcuts.messages";
 
 /**
  * What a single-key tool shortcut does: arm an editor insert mode, return
@@ -71,19 +72,26 @@ export const TOOL_HINTS = {
   section: "Shift+S",
 } as const;
 
-export const BOARD_SHORTCUT_CATEGORIES = [
-  "Tools",
-  "Sticky notes",
-  "Canvas",
-  "Selection",
-  "Clipboard",
-  "Arrange",
-  "Text",
-  "Help",
-] as const;
+type BoardShortcutCategory = keyof ReturnType<
+  typeof boardShortcutsMessages
+>["categories"];
+type BoardShortcutDescription = keyof ReturnType<
+  typeof boardShortcutsMessages
+>["descriptions"];
+
+const CATEGORY_ORDER: readonly BoardShortcutCategory[] = [
+  "tools",
+  "stickies",
+  "canvas",
+  "selection",
+  "clipboard",
+  "arrange",
+  "text",
+  "help",
+];
 
 /**
- * The board's shortcut sheet (Mod+/).
+ * The board's shortcut sheet (Mod+/), as ids: category, keys, description.
  *
  * Its own list rather than a filter over the slides catalog: half of that
  * catalog speaks of "the current slide", and the board adds tools and
@@ -91,65 +99,83 @@ export const BOARD_SHORTCUT_CATEGORIES = [
  * Tools / Canvas groups are the slides editor's own key rules, which the
  * board inherits unchanged.
  */
-export const BOARD_SHORTCUTS: ReadonlyArray<ShortcutItem> = [
-  { category: "Tools", keys: ["V", "Esc"], description: "Select" },
-  { category: "Tools", keys: ["H"], description: "Hand (drag to pan)" },
-  { category: "Tools", keys: ["T"], description: "Text box" },
-  { category: "Tools", keys: ["S"], description: "Sticky note" },
-  { category: "Tools", keys: ["Shift+S"], description: "Section (drag, or click for a default size)" },
-  { category: "Tools", keys: ["R"], description: "Rectangle" },
-  { category: "Tools", keys: ["O"], description: "Ellipse" },
-  { category: "Tools", keys: ["L"], description: "Line" },
-  { category: "Tools", keys: ["Shift+L"], description: "Arrow" },
-  { category: "Tools", keys: ["X"], description: "Connector" },
-  { category: "Tools", keys: ["Mod+Alt+M"], description: "Comment (on the selection, or click to place)" },
-  { category: "Tools", keys: ["/"], description: "Cursor chat" },
-  { category: "Tools", keys: ["E"], description: "Emotes (then 1–6 to send)" },
-  { category: "Tools", keys: ["M"], description: "Marker (stays on until Esc)" },
-  { category: "Tools", keys: ["Shift+M"], description: "Highlighter" },
-  { category: "Tools", keys: ["Shift+E"], description: "Eraser (drag across strokes)" },
-  { category: "Tools", keys: ["Shift"], description: "Straight line (hold while drawing)" },
-  { category: "Tools", keys: ["Shift+K"], description: "Laser pointer (fades; nothing is saved)" },
+const SHORTCUT_ROWS: ReadonlyArray<
+  readonly [BoardShortcutCategory, readonly string[], BoardShortcutDescription]
+> = [
+  ["tools", ["V", "Esc"], "select"],
+  ["tools", ["H"], "hand"],
+  ["tools", ["T"], "textBox"],
+  ["tools", ["S"], "sticky"],
+  ["tools", ["Shift+S"], "section"],
+  ["tools", ["R"], "rectangle"],
+  ["tools", ["O"], "ellipse"],
+  ["tools", ["L"], "line"],
+  ["tools", ["Shift+L"], "arrow"],
+  ["tools", ["X"], "connector"],
+  ["tools", ["Mod+Alt+M"], "comment"],
+  ["tools", ["/"], "cursorChat"],
+  ["tools", ["E"], "emotes"],
+  ["tools", ["M"], "marker"],
+  ["tools", ["Shift+M"], "highlighter"],
+  ["tools", ["Shift+E"], "eraser"],
+  ["tools", ["Shift"], "straightLine"],
+  ["tools", ["Shift+K"], "laser"],
 
-  { category: "Sticky notes", keys: ["Mod+Enter"], description: "Add a sticky next to the selected one" },
-  { category: "Sticky notes", keys: ["Tab", "Mod+Enter"], description: "While typing: finish and start the next sticky" },
-  { category: "Sticky notes", keys: ["Mod+V"], description: "Paste text: one sticky per line or cell" },
+  ["stickies", ["Mod+Enter"], "addSticky"],
+  ["stickies", ["Tab", "Mod+Enter"], "nextSticky"],
+  ["stickies", ["Mod+V"], "pasteStickies"],
 
-  { category: "Canvas", keys: ["Space"], description: "Pan (hold, then drag)" },
-  { category: "Canvas", keys: ["Mod"], description: "Zoom (hold, then scroll or pinch)" },
-  { category: "Canvas", keys: ["Shift"], description: "Pan sideways (hold, then scroll)" },
-  { category: "Canvas", keys: ["Mod+=", "Mod+-"], description: "Zoom in / out" },
-  { category: "Canvas", keys: ["Mod+0", "Shift+1"], description: "Zoom to fit" },
-  { category: "Canvas", keys: ["Shift+2"], description: "Zoom to selection" },
-  { category: "Canvas", keys: ["Mod+F"], description: "Find on board" },
+  ["canvas", ["Space"], "pan"],
+  ["canvas", ["Mod"], "zoomHold"],
+  ["canvas", ["Shift"], "panSideways"],
+  ["canvas", ["Mod+=", "Mod+-"], "zoomInOut"],
+  ["canvas", ["Mod+0", "Shift+1"], "zoomFit"],
+  ["canvas", ["Shift+2"], "zoomSelection"],
+  ["canvas", ["Mod+F"], "find"],
 
-  { category: "Selection", keys: ["Mod+A"], description: "Select everything" },
-  { category: "Selection", keys: ["Alt+drag"], description: "Lasso select (draw a loop on empty canvas)" },
-  { category: "Selection", keys: ["Esc"], description: "Finish editing text; clear selection" },
-  { category: "Selection", keys: ["Enter", "F2"], description: "Edit the selected sticky, shape or text" },
-  { category: "Selection", keys: ["Delete", "Backspace"], description: "Delete" },
-  { category: "Selection", keys: ["Arrow ←/→/↑/↓"], description: "Nudge 1 px (Shift: 10 px)" },
-  { category: "Selection", keys: ["Mod+Alt+G"], description: "Group" },
-  { category: "Selection", keys: ["Mod+Shift+Alt+G"], description: "Ungroup" },
+  ["selection", ["Mod+A"], "selectAll"],
+  ["selection", ["Alt+drag"], "lasso"],
+  ["selection", ["Esc"], "finishEditing"],
+  ["selection", ["Enter", "F2"], "editSelected"],
+  ["selection", ["Delete", "Backspace"], "delete"],
+  ["selection", ["Arrow ←/→/↑/↓"], "nudge"],
+  ["selection", ["Mod+Alt+G"], "group"],
+  ["selection", ["Mod+Shift+Alt+G"], "ungroup"],
 
-  { category: "Clipboard", keys: ["Mod+C"], description: "Copy" },
-  { category: "Clipboard", keys: ["Mod+X"], description: "Cut" },
-  { category: "Clipboard", keys: ["Mod+V"], description: "Paste" },
-  { category: "Clipboard", keys: ["Mod+D"], description: "Duplicate" },
+  ["clipboard", ["Mod+C"], "copy"],
+  ["clipboard", ["Mod+X"], "cut"],
+  ["clipboard", ["Mod+V"], "paste"],
+  ["clipboard", ["Mod+D"], "duplicate"],
 
-  { category: "Arrange", keys: ["Mod+↑", "Mod+↓"], description: "Bring forward / send backward" },
-  { category: "Arrange", keys: ["Mod+Shift+↑", "Mod+Shift+↓"], description: "Bring to front / send to back" },
-  { category: "Arrange", keys: ["Alt+Shift+T"], description: "Tidy up into a grid" },
+  ["arrange", ["Mod+↑", "Mod+↓"], "forwardBackward"],
+  ["arrange", ["Mod+Shift+↑", "Mod+Shift+↓"], "frontBack"],
+  ["arrange", ["Alt+Shift+T"], "tidyUp"],
 
-  { category: "Text", keys: ["Mod+B"], description: "Bold" },
-  { category: "Text", keys: ["Mod+I"], description: "Italic" },
-  { category: "Text", keys: ["Mod+U"], description: "Underline" },
-  { category: "Text", keys: ["Mod+K"], description: "Insert link" },
+  ["text", ["Mod+B"], "bold"],
+  ["text", ["Mod+I"], "italic"],
+  ["text", ["Mod+U"], "underline"],
+  ["text", ["Mod+K"], "insertLink"],
 
-  { category: "Help", keys: ["Mod+Z"], description: "Undo" },
-  { category: "Help", keys: ["Mod+Shift+Z"], description: "Redo" },
-  { category: "Help", keys: ["Mod+/"], description: "Show keyboard shortcuts" },
+  ["help", ["Mod+Z"], "undo"],
+  ["help", ["Mod+Shift+Z"], "redo"],
+  ["help", ["Mod+/"], "showShortcuts"],
 ];
+
+/** The shortcut sheet's category headings, in display order. */
+export function boardShortcutCategories(): string[] {
+  const { categories } = boardShortcutsMessages();
+  return CATEGORY_ORDER.map((id) => categories[id]);
+}
+
+/** The shortcut sheet's rows, labelled in the UI language. */
+export function boardShortcuts(): ShortcutItem[] {
+  const { categories, descriptions } = boardShortcutsMessages();
+  return SHORTCUT_ROWS.map(([category, keys, description]) => ({
+    category: categories[category],
+    keys,
+    description: descriptions[description],
+  }));
+}
 
 /**
  * Whether a keystroke aimed at `target` belongs to that element rather

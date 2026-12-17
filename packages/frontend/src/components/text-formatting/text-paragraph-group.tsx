@@ -30,6 +30,7 @@ import {
   IconIndentIncrease,
 } from "@tabler/icons-react";
 import { modKey } from "./platform";
+import { textFormattingMessages } from "./messages";
 
 interface TextParagraphGroupProps {
   editor: TextFormattingEditor | null;
@@ -68,6 +69,7 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
           ? IconAlignJustified
           : IconAlignLeft;
 
+  const t = textFormattingMessages();
   return (
     <>
       {/* Alignment dropdown */}
@@ -77,7 +79,7 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
             <DropdownMenuTrigger asChild>
               <ToolbarButton
                 variant="menu"
-                aria-label="Text alignment"
+                aria-label={t.textAlignment}
                 disabled={isDisabled}
                 data-text-edit-keepalive
               >
@@ -86,7 +88,7 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
               </ToolbarButton>
             </DropdownMenuTrigger>
           </TooltipTrigger>
-          <TooltipContent>Text alignment</TooltipContent>
+          <TooltipContent>{t.textAlignment}</TooltipContent>
         </Tooltip>
         <DropdownMenuContent
           className="w-[200px]"
@@ -113,7 +115,7 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
           >
             <span className="flex items-center">
               <IconAlignLeft size={16} className="mr-2" />
-              Left
+              {t.align.left}
             </span>
             <span className="text-xs text-muted-foreground">
               {modKey}+⇧L
@@ -128,7 +130,7 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
           >
             <span className="flex items-center">
               <IconAlignCenter size={16} className="mr-2" />
-              Center
+              {t.align.center}
             </span>
             <span className="text-xs text-muted-foreground">
               {modKey}+⇧E
@@ -143,7 +145,7 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
           >
             <span className="flex items-center">
               <IconAlignRight size={16} className="mr-2" />
-              Right
+              {t.align.right}
             </span>
             <span className="text-xs text-muted-foreground">
               {modKey}+⇧R
@@ -158,7 +160,7 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
           >
             <span className="flex items-center">
               <IconAlignJustified size={16} className="mr-2" />
-              Justify
+              {t.align.justify}
             </span>
             <span className="text-xs text-muted-foreground">
               {modKey}+⇧J
@@ -176,13 +178,15 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
               editor?.toggleList("ordered");
               editor?.focus();
             }}
-            aria-label="Numbered list"
+            aria-label={t.numberedList}
             disabled={isDisabled}
           >
             <IconListNumbers size={16} />
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>Numbered list ({modKey}+⇧7)</TooltipContent>
+        <TooltipContent>
+          {t.withShortcut(t.numberedList, `${modKey}+⇧7`)}
+        </TooltipContent>
       </Tooltip>
 
       {/* Bulleted list */}
@@ -194,13 +198,15 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
               editor?.toggleList("unordered");
               editor?.focus();
             }}
-            aria-label="Bulleted list"
+            aria-label={t.bulletedList}
             disabled={isDisabled}
           >
             <IconList size={16} />
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>Bulleted list ({modKey}+⇧8)</TooltipContent>
+        <TooltipContent>
+          {t.withShortcut(t.bulletedList, `${modKey}+⇧8`)}
+        </TooltipContent>
       </Tooltip>
 
       {/* Decrease indent */}
@@ -212,13 +218,15 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
               editor?.outdent();
               editor?.focus();
             }}
-            aria-label="Decrease indent"
+            aria-label={t.decreaseIndent}
             disabled={isDisabled}
           >
             <IconIndentDecrease size={16} />
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>Decrease indent ({modKey}+[)</TooltipContent>
+        <TooltipContent>
+          {t.withShortcut(t.decreaseIndent, `${modKey}+[`)}
+        </TooltipContent>
       </Tooltip>
 
       {/* Increase indent */}
@@ -230,13 +238,15 @@ export function TextParagraphGroup({ editor, disabled = false }: TextParagraphGr
               editor?.indent();
               editor?.focus();
             }}
-            aria-label="Increase indent"
+            aria-label={t.increaseIndent}
             disabled={isDisabled}
           >
             <IconIndentIncrease size={16} />
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>Increase indent ({modKey}+])</TooltipContent>
+        <TooltipContent>
+          {t.withShortcut(t.increaseIndent, `${modKey}+]`)}
+        </TooltipContent>
       </Tooltip>
     </>
   );

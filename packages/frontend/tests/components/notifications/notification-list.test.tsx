@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_LOCALE, setLocale } from "@wafflebase/core/i18n";
 import type { Notification } from "@/api/notifications";
 
 const notifications = vi.hoisted(() => ({ current: [] as Notification[] }));
@@ -165,5 +166,28 @@ describe("NotificationList with unread rows past the first page", () => {
 
     await screen.findByText("Look at this");
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+});
+
+describe("NotificationList in Korean", () => {
+  afterEach(() => setLocale(DEFAULT_LOCALE));
+
+  it("labels the header, the action and the empty inbox in Korean", async () => {
+    setLocale("ko");
+    notifications.current = [];
+    renderList();
+
+    expect(await screen.findByText("새 알림이 없습니다.")).toBeTruthy();
+    expect(screen.getByText("알림")).toBeTruthy();
+  });
+
+  it("offers 모두 읽음으로 표시 while something is unread", async () => {
+    setLocale("ko");
+    notifications.current = [notification("n1", null)];
+    renderList();
+
+    expect(
+      await screen.findByRole("button", { name: "모두 읽음으로 표시" }),
+    ).toBeTruthy();
   });
 });

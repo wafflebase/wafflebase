@@ -19,6 +19,8 @@ import {
 import { getPeerCursorColor } from "@wafflebase/sheets";
 import { useTheme } from "@/components/theme-provider";
 import { AvatarStack, AvatarStackUser } from "@/components/avatar-stack";
+import { shellMessages } from "@/components/shell.messages";
+import type { JumpHint } from "@/components/jump-hint";
 import {
   AVATAR_SIZE_CLASS,
   avatarInitials,
@@ -42,11 +44,11 @@ interface UserPresenceProps {
    */
   onSelectPeer?: (clientID: string) => void;
   /**
-   * Returns a hint string describing where the click will jump to,
-   * or undefined if the peer is not jumpable. Used both to gate the
-   * click affordance and to populate the tooltip text.
+   * Returns where the click will jump to (see `JumpHint`), or undefined if
+   * the peer is not jumpable. Used both to gate the click affordance and to
+   * word the tooltip and accessible name as whole sentences.
    */
-  getJumpHint?: (clientID: string) => string | undefined;
+  getJumpHint?: (clientID: string) => JumpHint | undefined;
 }
 
 type PresenceUser = AvatarStackUser & {
@@ -56,7 +58,9 @@ type PresenceUser = AvatarStackUser & {
 
 /** "hackerwins (you)" for the current user, the bare name for a peer. */
 function displayName(user: PresenceUser): string {
-  return user.isCurrentUser ? `${user.username} (you)` : user.username;
+  return user.isCurrentUser
+    ? shellMessages().presence.you(user.username)
+    : user.username;
 }
 
 /**
@@ -70,11 +74,12 @@ function collaboratorsLabel(users: PresenceUser[]): string {
     ...users.filter((user) => user.isCurrentUser),
   ];
   const [first, ...rest] = ordered;
-  if (!first) return "Collaborators";
-  const lead = first.isCurrentUser ? "only you" : first.username;
-  if (rest.length === 0) return `Collaborators: ${lead}`;
-  const others = rest.length === 1 ? "1 other" : `${rest.length} others`;
-  return `Collaborators: ${lead} and ${others}`;
+  const t = shellMessages().presence;
+  if (!first) return t.collaborators;
+  // Peers lead, so the current user can only be first when alone.
+  if (first.isCurrentUser) return t.collaboratorsOnlyYou;
+  if (rest.length === 0) return t.collaboratorsOne(first.username);
+  return t.collaboratorsMany(first.username, rest.length);
 }
 
 /**
@@ -124,6 +129,7 @@ export function UserPresence({
   const MAX_VISIBLE = 4;
   const totalUsers = users.length;
 
+  const t = shellMessages();
   const resolveHint = (clientID: string, isCurrentUser: boolean) =>
     !isCurrentUser && getJumpHint ? getJumpHint(clientID) : undefined;
 
@@ -144,7 +150,7 @@ export function UserPresence({
             // — "HA", not a person.
             aria-label={
               canJump && hint
-                ? `${displayName(user)}, jump to ${hint}`
+                ? t.presence.jumpTo(displayName(user), hint)
                 : displayName(user)
             }
             className="relative cursor-pointer rounded-full focus-ring disabled:cursor-default"
@@ -159,7 +165,7 @@ export function UserPresence({
         </TooltipTrigger>
         <TooltipContent>
           <p>{displayName(user)}</p>
-          {canJump && hint && <p>Click to jump to {hint}</p>}
+          {canJump && hint && <p>{t.presence.clickToJump(hint)}</p>}
         </TooltipContent>
       </Tooltip>
     );
@@ -185,13 +191,13 @@ export function UserPresence({
                 <button
                   type="button"
                   className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-2 border-background bg-muted text-xs font-medium focus-ring"
-                  aria-label={`Show ${overflow.length} more users`}
+                  aria-label={t.presence.showMore(overflow.length)}
                 >
                   +{overflow.length}
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
-                <DropdownMenuLabel>More users</DropdownMenuLabel>
+                <DropdownMenuLabel>{t.presence.moreUsers}</DropdownMenuLabel>
                 {overflow.map((overflowUser) => {
                   const user = overflowUser as PresenceUser;
                   const hint = resolveHint(user.clientID, user.isCurrentUser);
@@ -221,7 +227,9 @@ export function UserPresence({
                         <p className="truncate">{displayName(user)}</p>
                         {hint && (
                           <p className="truncate text-xs text-muted-foreground">
-                            {canJump ? `Jump: ${hint}` : hint}
+                            {canJump
+                              ? t.presence.jump(hint)
+                              : t.presence.hint(hint)}
                           </p>
                         )}
                       </div>

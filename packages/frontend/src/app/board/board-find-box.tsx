@@ -6,6 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { findMatches, frameOnScreen, matchViewport } from "./board-find";
 import { BOARD_OVERLAY_ATTR } from "./fit-insets";
 import type { BoardNav } from "./board-nav";
+import { boardMessages } from "./messages";
 
 export interface BoardFindBoxProps {
   nav: BoardNav;
@@ -30,6 +31,7 @@ const HIGHLIGHT = "var(--ring, #c47f17)";
  * selection or the document, so it works the same on a read-only board.
  */
 export function BoardFindBox({ nav, readElements, focusRequest, onClose }: BoardFindBoxProps) {
+  const t = boardMessages().find;
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<string[]>([]);
@@ -125,8 +127,8 @@ export function BoardFindBox({ nav, readElements, focusRequest, onClose }: Board
           ref={inputRef}
           type="text"
           className="h-7 w-48 rounded border-none bg-transparent px-1 text-base md:pointer-fine:text-sm outline-none focus:ring-0"
-          placeholder="Find on board..."
-          aria-label="Find on board"
+          placeholder={t.placeholder}
+          aria-label={t.label}
           value={query}
           onChange={(e) => search(e.target.value)}
         />
@@ -143,12 +145,12 @@ export function BoardFindBox({ nav, readElements, focusRequest, onClose }: Board
               className="focus-ring rounded p-0.5 hover:bg-muted disabled:opacity-30"
               onClick={() => step(-1)}
               disabled={matches.length === 0}
-              aria-label="Previous match"
+              aria-label={t.previousMatch}
             >
               <IconChevronUp size={16} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>Previous (Shift+Enter)</TooltipContent>
+          <TooltipContent>{t.previousTooltip}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -157,12 +159,12 @@ export function BoardFindBox({ nav, readElements, focusRequest, onClose }: Board
               className="focus-ring rounded p-0.5 hover:bg-muted disabled:opacity-30"
               onClick={() => step(1)}
               disabled={matches.length === 0}
-              aria-label="Next match"
+              aria-label={t.nextMatch}
             >
               <IconChevronDown size={16} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>Next (Enter)</TooltipContent>
+          <TooltipContent>{t.nextTooltip}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -170,12 +172,12 @@ export function BoardFindBox({ nav, readElements, focusRequest, onClose }: Board
               type="button"
               className="focus-ring rounded p-0.5 hover:bg-muted"
               onClick={onClose}
-              aria-label="Close find"
+              aria-label={t.close}
             >
               <IconX size={16} />
             </button>
           </TooltipTrigger>
-          <TooltipContent>Close (Esc)</TooltipContent>
+          <TooltipContent>{t.closeTooltip}</TooltipContent>
         </Tooltip>
       </div>
     </>

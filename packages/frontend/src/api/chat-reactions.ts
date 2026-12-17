@@ -1,3 +1,4 @@
+import { chatApiMessages } from "./chat.messages";
 import { emojiCode } from "@wafflebase/core/emoji";
 import { fetchWithAuth } from "./auth";
 import type { ChatReactionDto, ChatUserSummary } from "./chat";
@@ -15,9 +16,10 @@ const reactionsBase = (workspaceId: string, messageId: string) =>
   `${api()}/workspaces/${seg(workspaceId)}/chat/messages/${seg(messageId)}/reactions`;
 
 // A 409 keeps the server's own words: archived, deleted, or the kind cap.
-const WRITE_MESSAGES = {
-  429: "You're reacting too quickly. Wait a moment and try again.",
-};
+// A function, not a constant: the messages are read when a request fails.
+const writeMessages = () => ({
+  429: chatApiMessages().reactingTooQuickly,
+});
 
 /** Add the caller's reaction; answers the message's fresh summary. */
 export async function addReaction(
@@ -29,10 +31,10 @@ export async function addReaction(
     `${reactionsBase(workspaceId, messageId)}/${emojiCode(emoji)}`,
     { method: "PUT" },
   );
-  await assertOk(res, "Couldn't add the reaction", {
+  await assertOk(res, chatApiMessages().addReactionFailed, {
     statusMessages: {
-      ...WRITE_MESSAGES,
-      400: "That emoji isn't available yet.",
+      ...writeMessages(),
+      400: chatApiMessages().emojiUnavailable,
     },
   });
   return res.json();
@@ -48,8 +50,8 @@ export async function removeReaction(
     `${reactionsBase(workspaceId, messageId)}/${emojiCode(emoji)}`,
     { method: "DELETE" },
   );
-  await assertOk(res, "Couldn't remove the reaction", {
-    statusMessages: WRITE_MESSAGES,
+  await assertOk(res, chatApiMessages().removeReactionFailed, {
+    statusMessages: writeMessages(),
   });
   return res.json();
 }
@@ -61,7 +63,7 @@ export async function fetchReactions(
 ): Promise<ChatReactionDto[] | null> {
   const res = await fetchWithAuth(reactionsBase(workspaceId, messageId));
   if (res.status === 404) return null;
-  await assertOk(res, "Couldn't load the reactions");
+  await assertOk(res, chatApiMessages().loadReactionsFailed);
   return res.json();
 }
 
@@ -74,7 +76,7 @@ export async function fetchReactors(
   const res = await fetchWithAuth(
     `${reactionsBase(workspaceId, messageId)}/${emojiCode(emoji)}`,
   );
-  await assertOk(res, "Couldn't load who reacted");
+  await assertOk(res, chatApiMessages().loadWhoReactedFailed);
   const body: { users: ChatUserSummary[] } = await res.json();
   return body.users;
 }
@@ -86,7 +88,7 @@ export async function fetchReactors(
 export async function fetchEmojiRecents(): Promise<string[]> {
   const res = await fetchWithAuth(`${api()}/chat/emoji/recent`);
   if (res.status === 404) return [];
-  await assertOk(res, "Couldn't load recent emoji");
+  await assertOk(res, chatApiMessages().loadRecentEmojiFailed);
   const body: { emoji: string[] } = await res.json();
   return body.emoji;
 }

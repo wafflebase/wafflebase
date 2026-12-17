@@ -133,5 +133,23 @@ describe('worksheet-filter-pivot validators', () => {
         BadRequestException,
       );
     });
+    it('keeps a supported locale so headers stay in the creator language', () => {
+      expect(parsePivot({ pivot: { ...PIVOT, locale: 'ko' } })).toEqual({
+        ...PIVOT,
+        locale: 'ko',
+      });
+      expect(parsePivot({ pivot: { ...PIVOT, locale: 'en' } })?.locale).toBe(
+        'en',
+      );
+      expect(parsePivot({ pivot: PIVOT })).not.toHaveProperty('locale');
+    });
+    it('rejects an unsupported locale', () => {
+      expect(() => parsePivot({ pivot: { ...PIVOT, locale: 'fr' } })).toThrow(
+        BadRequestException,
+      );
+      expect(() => parsePivot({ pivot: { ...PIVOT, locale: null } })).toThrow(
+        BadRequestException,
+      );
+    });
   });
 });

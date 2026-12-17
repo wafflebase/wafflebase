@@ -36,6 +36,9 @@ import {
   updateSectionMeta,
   useSectionToolArmed,
 } from "./board-sections";
+import { boardToolsMessages } from "./tools.messages";
+import { boardColorLabel } from "@wafflebase/board";
+import { boardMessages } from "./messages";
 
 /**
  * The section tool (Shift+S), an insert tool: it lives in the board's
@@ -49,6 +52,7 @@ export function SectionToolToggle({
   disabled?: boolean;
 }) {
   const armed = useSectionToolArmed(sections);
+  const t = boardToolsMessages().section;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -56,7 +60,7 @@ export function SectionToolToggle({
           size="sm"
           pressed={armed}
           onPressedChange={(pressed) => sections?.tool.set(pressed)}
-          aria-label="Section"
+          aria-label={t.section}
           disabled={disabled || !sections}
         >
           {/* A frame with a title bar, which is what a section is.
@@ -64,7 +68,7 @@ export function SectionToolToggle({
           <IconLayoutNavbar size={16} />
         </Toggle>
       </TooltipTrigger>
-      <TooltipContent>Section (Shift+S)</TooltipContent>
+      <TooltipContent>{boardToolsMessages().withHint(t.section, "Shift+S")}</TooltipContent>
     </Tooltip>
   );
 }
@@ -82,6 +86,7 @@ export function SectionsListMenu({
 }) {
   // Read when the menu opens, not per render: the list is only needed then.
   const [open, setOpen] = useState(false);
+  const t = boardToolsMessages().section;
   const list = open && store ? listSections(readElements(store)) : [];
 
   return (
@@ -93,25 +98,25 @@ export function SectionsListMenu({
               size="sm"
               variant="ghost"
               className="h-8 px-2"
-              aria-label="Sections"
+              aria-label={t.sections}
               disabled={!sections || !store}
             >
               <IconListDetails size={16} />
             </Button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent>Sections</TooltipContent>
+        <TooltipContent>{t.sections}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="start" className="max-h-80 min-w-48 overflow-y-auto">
-        <DropdownMenuLabel>Sections</DropdownMenuLabel>
+        <DropdownMenuLabel>{t.sections}</DropdownMenuLabel>
         {list.length === 0 && (
-          <DropdownMenuItem disabled>No sections yet</DropdownMenuItem>
+          <DropdownMenuItem disabled>{t.none}</DropdownMenuItem>
         )}
         {list.map(({ id, meta }) => (
           <DropdownMenuItem key={id} onSelect={() => sections?.goTo(id)}>
-            <span className="truncate">{meta.title.trim() || "Untitled section"}</span>
-            {meta.locked && <IconLock size={14} aria-label="Locked" className="ml-auto opacity-60" />}
-            {meta.hidden && <IconEyeOff size={14} aria-label="Hidden" className={cn(!meta.locked && "ml-auto", "opacity-60")} />}
+            <span className="truncate">{meta.title.trim() || boardMessages().sections.untitled}</span>
+            {meta.locked && <IconLock size={14} aria-label={t.locked} className="ml-auto opacity-60" />}
+            {meta.hidden && <IconEyeOff size={14} aria-label={t.hidden} className={cn(!meta.locked && "ml-auto", "opacity-60")} />}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
@@ -139,6 +144,7 @@ export function SectionControls({
   editor?: Pick<SlidesEditor, "setSelection"> | null;
   ids: readonly string[];
 }) {
+  const t = boardToolsMessages().section;
   const elements = store ? readElements(store) : [];
   const selected = ids.map((id) => elements.find((e) => e.id === id));
   const metas = selected.map((el) => sectionOf(el));
@@ -148,7 +154,7 @@ export function SectionControls({
   const disabled = !store || !sections;
 
   return (
-    <div role="group" aria-label="Section" className="flex items-center gap-0.5">
+    <div role="group" aria-label={t.section} className="flex items-center gap-0.5">
       {ids.length === 1 && (
         <Tooltip>
           <TooltipTrigger asChild>
@@ -156,14 +162,14 @@ export function SectionControls({
               size="sm"
               variant="ghost"
               className="h-8 px-2"
-              aria-label="Rename section"
+              aria-label={t.rename}
               disabled={disabled}
               onClick={() => sections?.rename(ids[0])}
             >
               <IconPencil size={16} />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Rename section</TooltipContent>
+          <TooltipContent>{t.rename}</TooltipContent>
         </Tooltip>
       )}
       {SECTION_COLORS.map((c) => {
@@ -173,7 +179,7 @@ export function SectionControls({
             <TooltipTrigger asChild>
               <button
                 type="button"
-                aria-label={c.name}
+                aria-label={boardColorLabel(c.name)}
                 aria-pressed={pressed}
                 disabled={disabled}
                 onClick={() => store && setSectionColor(store, ids, c)}
@@ -189,7 +195,7 @@ export function SectionControls({
                 />
               </button>
             </TooltipTrigger>
-            <TooltipContent>{c.name}</TooltipContent>
+            <TooltipContent>{boardColorLabel(c.name)}</TooltipContent>
           </Tooltip>
         );
       })}
@@ -198,7 +204,7 @@ export function SectionControls({
           <Toggle
             size="sm"
             pressed={allHidden}
-            aria-label={allHidden ? "Reveal contents" : "Hide contents"}
+            aria-label={allHidden ? t.reveal : t.hide}
             disabled={disabled}
             onPressedChange={(pressed) => {
               if (!store) return;
@@ -210,7 +216,7 @@ export function SectionControls({
             {allHidden ? <IconEyeOff size={16} /> : <IconEye size={16} />}
           </Toggle>
         </TooltipTrigger>
-        <TooltipContent>{allHidden ? "Reveal contents" : "Hide contents"}</TooltipContent>
+        <TooltipContent>{allHidden ? t.reveal : t.hide}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
@@ -218,7 +224,7 @@ export function SectionControls({
             size="sm"
             variant="ghost"
             className="h-8 px-2"
-            aria-label="Lock section"
+            aria-label={t.lock}
             disabled={disabled}
             onClick={() => {
               if (!store) return;
@@ -231,7 +237,7 @@ export function SectionControls({
             <IconLock size={16} />
           </Button>
         </TooltipTrigger>
-        <TooltipContent>Lock section</TooltipContent>
+        <TooltipContent>{t.lock}</TooltipContent>
       </Tooltip>
     </div>
   );

@@ -52,6 +52,7 @@ function person(overrides: Partial<User> = {}): User {
     presenceAway: false,
     presenceShowDocument: true,
     analyticsRecordViews: true,
+    locale: null,
     onboardingUseCase: null,
     onboardingPromptedAt: null,
     onboardingChecklistDismissedAt: null,

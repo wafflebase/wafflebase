@@ -16,7 +16,7 @@ import {
   STICKY_SHADOW,
   STICKY_TEXT_INSET,
 } from '../../model/sticky';
-import { DEFAULT_SECTION_TITLE, buildSectionInit } from '../../model/section';
+import { buildSectionInit, defaultSectionTitle } from '../../model/section';
 import { parsePercent, pickConnectorSite, siteAnchor } from './connector-sites';
 import { miroShapeKind } from './shape-kind';
 import { stickyHex } from './colors';
@@ -566,7 +566,7 @@ export function mapMiroItems(input: MiroImportInput): MiroMapResult {
         .trim();
       inits.push({
         __id,
-        ...buildSectionInit(frame, { title: title || DEFAULT_SECTION_TITLE }),
+        ...buildSectionInit(frame, { title: title || defaultSectionTitle() }),
       } as ElementInit & { __id: string });
       continue;
     }

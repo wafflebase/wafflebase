@@ -4,6 +4,7 @@ import { useDateFormat } from "@/lib/date-format-preference";
 import { DocThumbnail } from "./doc-thumbnail";
 import { typeMeta } from "./document-type-meta";
 import { formatFullDateTime, formatListDate } from "./document-list-utils";
+import { documentListMessages } from "./document-list.messages";
 
 /** Fewer documents than this and the row is noise above the list itself. */
 const MIN_DOCS = 3;
@@ -45,12 +46,13 @@ export function RecentsRow({
 }) {
   const recents = useMemo(() => pickRecents(docs, max), [docs, max]);
   const format = useDateFormat();
+  const t = documentListMessages();
 
   if (docs.length < MIN_DOCS || recents.length === 0) return null;
 
   return (
-    <section aria-label="Recent" className="flex flex-col gap-2">
-      <h2 className="text-sm font-medium text-muted-foreground">Recent</h2>
+    <section aria-label={t.recent} className="flex flex-col gap-2">
+      <h2 className="text-sm font-medium text-muted-foreground">{t.recent}</h2>
       <ul
         className="-mx-1 grid snap-x snap-mandatory auto-cols-[minmax(10rem,1fr)] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain px-1 pb-1"
       >
@@ -62,7 +64,7 @@ export function RecentsRow({
               <button
                 type="button"
                 onClick={() => onOpen(doc)}
-                aria-label={`Open ${doc.title}`}
+                aria-label={t.open(doc.title)}
                 className="group flex w-full flex-col overflow-hidden rounded-xl border bg-card text-left outline-none transition-shadow hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring/50"
               >
                 <div className="aspect-[16/10] w-full overflow-hidden border-b bg-muted">

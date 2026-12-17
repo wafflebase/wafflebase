@@ -3,6 +3,7 @@ import { IconX } from '@tabler/icons-react';
 import type { SlidesEditor, SlidesStore } from '@wafflebase/slides';
 import { AnimationSection } from './animation-section';
 import { TransitionSection } from './transition-section';
+import { motionPanelMessages } from './messages';
 
 export interface MotionPanelProps {
   store: SlidesStore;
@@ -37,6 +38,7 @@ export function MotionPanel({
   // tick gates re-derivation; the store/editor reads are the source of truth.
   void tick;
 
+  const msg = motionPanelMessages();
   const slideId = editor.getCurrentSlideId();
   const selectedElementIds = editor.getSelection();
 
@@ -66,14 +68,14 @@ export function MotionPanel({
 
   return (
     <aside
-      aria-label="Motion"
+      aria-label={msg.title}
       className="flex w-72 shrink-0 flex-col border-l bg-background"
     >
       <header className="flex items-center justify-between border-b p-2">
-        <h2 className="text-sm font-semibold">Motion</h2>
+        <h2 className="text-sm font-semibold">{msg.title}</h2>
         <button
           type="button"
-          aria-label="Close motion panel"
+          aria-label={msg.close}
           onClick={onClose}
           className="focus-ring rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
         >

@@ -36,7 +36,9 @@ import { dmPeer } from "@/components/chat/use-presence";
 import { cn } from "@/lib/utils";
 import { isMac } from "@/components/text-formatting/platform";
 
+import { chatMessages } from "@/components/chat/messages";
 import { channelMenu } from "./chat-layout";
+import { chatPageMessages } from "./messages";
 import { formatChatCombo } from "./chat-shortcuts";
 import {
   browsableChannels,
@@ -133,25 +135,26 @@ export function ChannelList({
   } = groupChannels(channels, activeChannelId);
   const browsable = browsableChannels(channels).live.length;
   const ready = !isLoading && !isError;
+  const t = chatPageMessages().list;
 
   return (
-    <nav aria-label="Chat channels" className="flex min-h-0 flex-1 flex-col">
+    <nav aria-label={t.nav} className="flex min-h-0 flex-1 flex-col">
       {onJumpTo && (
         <JumpTo onJumpTo={onJumpTo} onShowShortcuts={onShowShortcuts} />
       )}
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
-        <Section title="Channels" actionLabel="New channel" onAction={onNewChannel}>
+        <Section title={t.channels} actionLabel={t.newChannel} onAction={onNewChannel}>
           {isLoading ? (
-            <Placeholder>Loading…</Placeholder>
+            <Placeholder>{chatMessages().common.loading}</Placeholder>
           ) : isError ? (
             <Placeholder>
-              Couldn't load channels.{" "}
+              {t.loadFailed}{" "}
               <button
                 type="button"
                 onClick={onRetry}
                 className="rounded-sm font-medium text-foreground underline underline-offset-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
-                Try again
+                {t.tryAgain}
               </button>
             </Placeholder>
           ) : rooms.length === 0 ? (
@@ -161,7 +164,7 @@ export function ChannelList({
                 onClick={onNewChannel}
                 className="rounded-sm text-left underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
-                Create or join a channel
+                {t.createOrJoin}
               </button>
             </Placeholder>
           ) : (
@@ -190,12 +193,12 @@ export function ChannelList({
               <button
                 type="button"
                 onClick={onBrowse}
-                aria-label={`Browse channels, ${browsable} not joined`}
+                aria-label={t.browseCount(browsable)}
                 className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
               >
                 <IconListSearch aria-hidden className="size-4 shrink-0" />
                 <span className="min-w-0 flex-1 truncate text-left">
-                  Browse channels
+                  {t.browse}
                 </span>
                 <span className="shrink-0 text-xs tabular-nums">
                   {browsable}
@@ -205,8 +208,8 @@ export function ChannelList({
           )}
         </Section>
         <Section
-          title="Direct messages"
-          actionLabel="New message"
+          title={t.directMessages}
+          actionLabel={t.newMessage}
           onAction={onNewMessage}
           className="mt-4"
         >
@@ -221,7 +224,7 @@ export function ChannelList({
               >
                 <IconMessagePlus aria-hidden className="size-4 shrink-0" />
                 <span className="min-w-0 flex-1 truncate text-left">
-                  Message someone
+                  {t.messageSomeone}
                 </span>
               </button>
             </li>
@@ -276,6 +279,7 @@ function JumpTo({
   onJumpTo: () => void;
   onShowShortcuts?: () => void;
 }) {
+  const t = chatPageMessages().list;
   return (
     <div className="flex shrink-0 items-center gap-1 px-2 pt-3">
       <button
@@ -285,7 +289,7 @@ function JumpTo({
         className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md border border-input-border px-2 text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
       >
         <IconSearch aria-hidden className="size-4 shrink-0" />
-        <span className="min-w-0 flex-1 truncate text-left">Jump to…</span>
+        <span className="min-w-0 flex-1 truncate text-left">{t.jumpTo}</span>
         <kbd
           aria-hidden
           className="shrink-0 rounded border bg-muted px-1 font-sans text-xs pointer-coarse:hidden"
@@ -298,8 +302,8 @@ function JumpTo({
           variant="ghost"
           size="icon"
           className="size-9 shrink-0 text-muted-foreground pointer-coarse:hidden"
-          aria-label="Keyboard shortcuts"
-          title={`Keyboard shortcuts (${formatChatCombo("Mod+/", isMac)})`}
+          aria-label={t.shortcuts}
+          title={t.shortcutsWithKey(formatChatCombo("Mod+/", isMac))}
           onClick={onShowShortcuts}
         >
           <IconKeyboard />
@@ -361,9 +365,10 @@ function ArchivedSection({
   // Collapsed, the open channel still shows, so the list never loses track
   // of where you are.
   const shown = open ? channels : channels.filter((c) => c.id === activeChannelId);
+  const t = chatPageMessages().list;
 
   return (
-    <section className="mt-4" aria-label="Archived">
+    <section className="mt-4" aria-label={t.archived}>
       <h2 className="pb-1">
         <button
           type="button"
@@ -375,7 +380,7 @@ function ArchivedSection({
             aria-hidden
             className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")}
           />
-          Archived
+          {t.archived}
           <span className="tabular-nums">({channels.length})</span>
         </button>
       </h2>
@@ -502,6 +507,7 @@ function ChannelRow({
     () => false,
   );
   const showDraft = hasDraft && !active;
+  const t = chatPageMessages().list;
 
   const link = (
     <Link
@@ -536,11 +542,11 @@ function ChannelRow({
             aria-hidden
             className="size-3.5 shrink-0 text-muted-foreground"
           />
-          <span className="sr-only">, draft</span>
+          <span className="sr-only">{t.draft}</span>
         </>
       )}
       {suffix}
-      {transient && <span className="sr-only">, not joined</span>}
+      {transient && <span className="sr-only">{t.notJoined}</span>}
       {description && <span className="sr-only">, {description}</span>}
       {count > 0 ? (
         <Badge className="h-5 min-w-5 px-1.5 text-2xs tabular-nums" aria-hidden>
@@ -562,9 +568,9 @@ function ChannelRow({
       await navigator.clipboard.writeText(
         `${window.location.origin}${routerBasename()}${href}`,
       );
-      toast.success("Link copied");
+      toast.success(chatPageMessages().toasts.linkCopied);
     } catch {
-      toast.error("Couldn't copy the link.");
+      toast.error(chatPageMessages().toasts.linkCopyFailed);
     }
   };
   // No Mute: muting a channel is a chat.md non-goal.
@@ -579,12 +585,12 @@ function ChannelRow({
               onSelect={() => onMarkRead(channel)}
             >
               <IconChecks />
-              Mark as read
+              {t.markRead}
             </ContextMenuItem>
           )}
           <ContextMenuItem onSelect={() => void copyLink()}>
             <IconLink />
-            Copy link
+            {t.copyLink}
           </ContextMenuItem>
           {onLeave && channelMenu(channel).leave && (
             <>
@@ -594,7 +600,7 @@ function ChannelRow({
                 onSelect={() => onLeave(channel)}
               >
                 <IconDoorExit />
-                Leave channel
+                {t.leave}
               </ContextMenuItem>
             </>
           )}

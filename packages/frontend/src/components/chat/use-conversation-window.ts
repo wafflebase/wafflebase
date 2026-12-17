@@ -18,11 +18,8 @@ import {
   trimWindow,
   windowMeetsTail,
 } from "./chat-cache";
+import { chatMessages } from "./messages";
 import { setChannelExhausted } from "./use-chat";
-
-/** Shown when a link's message cannot be read (gone, or the link is wrong). */
-export const MESSAGE_NOT_FOUND =
-  "That message couldn't be found. It may have been deleted, or the link is incomplete.";
 
 /**
  * Where a conversation is asked to land: a message (a link), a day (jump to
@@ -183,7 +180,9 @@ export function useConversationWindow({
       (err: unknown) => {
         if (current.current !== req.key) return;
         setBusy(false);
-        toast.error(userFacingError(err, "Couldn't load messages."));
+        toast.error(
+          userFacingError(err, chatMessages().notices.loadMessagesFailed),
+        );
         // The tail is still there to read.
         settle({ key: req.key, kind: req.kind, targetId: null, focus: false, missed: true });
       },
@@ -209,7 +208,9 @@ export function useConversationWindow({
       // A link to a message that is not there, or a date past the end:
       // the tail is the place.
       dropWindow();
-      if (req.kind === "message") toast.error(MESSAGE_NOT_FOUND);
+      if (req.kind === "message") {
+        toast.error(chatMessages().notices.messageNotFound);
+      }
       settle({ ...base, targetId: null, missed: true });
       return;
     }

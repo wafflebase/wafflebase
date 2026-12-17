@@ -17,6 +17,7 @@ import {
   type MermaidLoader,
   type MermaidTheme,
 } from './mermaid.js';
+import { notesEditorMessages } from './messages.js';
 
 /** Class `markdown-it-task-lists` puts on a task `<li>`. */
 const TASK_ITEM_CLASS = 'task-list-item';
@@ -152,6 +153,7 @@ md.renderer.rules.fence = (tokens, idx, options) => {
   // preview cursor could never land on. Both values are stringified numbers.
   const start = token.attrGet(TASK_LINE_ATTR);
   const end = token.attrGet(BLOCK_END_LINE_ATTR);
+  const t = notesEditorMessages();
   const lineAttrs =
     start === null
       ? ''
@@ -160,7 +162,7 @@ md.renderer.rules.fence = (tokens, idx, options) => {
 
   return (
     `<div class="note-code-wrapper"${lineAttrs}>` +
-    `<button class="note-copy-btn" type="button" aria-label="Copy code">Copy</button>` +
+    `<button class="note-copy-btn" type="button" aria-label="${t.copyCode}">${t.copy}</button>` +
     `<pre class="hljs note-code">` +
     `<code class="hljs${langClass}">${highlighted}</code>` +
     `</pre>` +
@@ -342,7 +344,7 @@ export class NotePreview {
         .writeText(text)
         .then(() => {
           const original = button.textContent;
-          button.textContent = 'Copied';
+          button.textContent = notesEditorMessages().copied;
           setTimeout(() => {
             button.textContent = original;
           }, COPY_RESET_DELAY_MS);

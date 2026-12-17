@@ -26,6 +26,7 @@ import {
   useMenuCloseHandlers,
 } from '@/components/menu-focus';
 import { ColorSwatchButton } from '@/components/color-swatch-button';
+import { toolbarMessages } from './messages';
 
 export interface ShapeControlsProps {
   editor: SlidesEditor | null;
@@ -62,6 +63,7 @@ function isLineLike(el: { type: string; data?: unknown } | undefined): boolean {
 }
 
 export function ShapeControls({ editor, store, theme, ids, lineNoneLabel }: ShapeControlsProps) {
+  const t = toolbarMessages();
   const slideId = editor?.getCurrentSlideId();
   const firstId = ids[0];
 
@@ -246,12 +248,12 @@ export function ShapeControls({ editor, store, theme, ids, lineNoneLabel }: Shap
                 <ColorSwatchButton
                   icon={<IconBucketDroplet size={14} />}
                   color={currentFill}
-                  label="Fill color"
+                  label={t.fillColor}
                   disabled={!store || !slideId || !theme}
                 />
               </PopoverTrigger>
             </TooltipTrigger>
-            <TooltipContent>Fill color</TooltipContent>
+            <TooltipContent>{t.fillColor}</TooltipContent>
           </Tooltip>
           <PopoverContent
             align="start"

@@ -1,16 +1,20 @@
-/** A message's clock time in the reader's locale, e.g. "10:02 AM". */
+import { intlLocale } from "@/lib/i18n/format";
+import { chatMessages } from "./messages";
+
+/** A message's clock time in the UI locale, e.g. "10:02 AM". */
 export function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], {
+  return new Date(iso).toLocaleTimeString(intlLocale(), {
     hour: "numeric",
     minute: "2-digit",
   });
 }
 
-/** One formatter for every gutter line; building one per call is costly. */
-const CLOCK = new Intl.DateTimeFormat([], {
-  hour: "numeric",
-  minute: "2-digit",
-});
+/**
+ * One formatter for every gutter line; building one per call is costly. Made
+ * on first use, not at load, so it takes the locale set at boot.
+ * `formatShortTime` rebuilds it if the locale tag has changed since.
+ */
+let clock: { tag: string; format: Intl.DateTimeFormat } | null = null;
 
 /**
  * The clock time without its AM/PM marker, e.g. "10:02", for the narrow
@@ -18,7 +22,15 @@ const CLOCK = new Intl.DateTimeFormat([], {
  * onto two lines there; the header above the group already carries it.
  */
 export function formatShortTime(iso: string): string {
-  return CLOCK.formatToParts(new Date(iso))
+  const tag = intlLocale();
+  if (clock?.tag !== tag) {
+    clock = {
+      tag,
+      format: new Intl.DateTimeFormat(tag, { hour: "numeric", minute: "2-digit" }),
+    };
+  }
+  return clock.format
+    .formatToParts(new Date(iso))
     .filter((part) => part.type !== "dayPeriod")
     .map((part) => part.value)
     .join("")
@@ -30,13 +42,20 @@ export function formatShortTime(iso: string): string {
  * a timestamp's tooltip, where the clock alone looks like today.
  */
 export function formatFullTime(iso: string): string {
-  return new Date(iso).toLocaleString([], {
+  return new Date(iso).toLocaleString(intlLocale(), {
     dateStyle: "full",
     timeStyle: "short",
   });
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** How many calendar days `iso` lies before `now`: 0 today, 1 yesterday. */
+function daysBefore(iso: string, now: Date): number {
+  const midnight = (d: Date) =>
+    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  return Math.round((midnight(now) - midnight(new Date(iso))) / DAY_MS);
+}
 
 /**
  * When a thread last moved, for its summary row ("Last reply …"): "today at
@@ -45,13 +64,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * reply was days old.
  */
 export function lastReplyLabel(iso: string, now: Date = new Date()): string {
-  const day = dayLabel(iso, now);
-  if (day === "Today") return `today at ${formatTime(iso)}`;
-  if (day === "Yesterday") return `yesterday at ${formatTime(iso)}`;
-  const midnight = (d: Date) =>
-    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((midnight(now) - midnight(new Date(iso))) / DAY_MS);
-  return days > 1 && days < 7 ? `${days} days ago` : `on ${day}`;
+  const t = chatMessages().time;
+  const days = daysBefore(iso, now);
+  if (days === 0) return t.todayAt(formatTime(iso));
+  if (days === 1) return t.yesterdayAt(formatTime(iso));
+  return days > 1 && days < 7 ? t.daysAgo(days) : t.onDay(dayLabel(iso, now));
 }
 
 /**
@@ -60,18 +77,19 @@ export function lastReplyLabel(iso: string, now: Date = new Date()): string {
  * and the year has to be there.
  */
 export function dayLabel(iso: string, now: Date = new Date()): string {
+  const t = chatMessages().time;
   const d = new Date(iso);
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-  if (d.toDateString() === now.toDateString()) return "Today";
-  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  if (d.toDateString() === now.toDateString()) return t.today;
+  if (d.toDateString() === yesterday.toDateString()) return t.yesterday;
   return d.getFullYear() === now.getFullYear()
-    ? d.toLocaleDateString([], {
+    ? d.toLocaleDateString(intlLocale(), {
         weekday: "short",
         month: "short",
         day: "numeric",
       })
-    : d.toLocaleDateString([], {
+    : d.toLocaleDateString(intlLocale(), {
         month: "long",
         day: "numeric",
         year: "numeric",

@@ -26,6 +26,7 @@ import { useOpenDm } from '@/components/chat/use-chat';
 import { CLI_DEFAULT_SERVER, apiServer } from '../cli-server';
 import { botStatus, connectPollMs, hostStatus } from './bot-status';
 import { botsQueryKey } from './use-workspace-bots';
+import { botsMessages } from './messages';
 
 /** Where the bot setup guide lives; self-hosted images ship no docs site. */
 export const BOTS_GUIDE_URL = 'https://wafflebase.io/docs/developers/bots';
@@ -86,6 +87,7 @@ export function ConnectBotDialog({
   onClose: () => void;
 }) {
   const navigate = useNavigate();
+  const t = botsMessages().connect;
   const [code, setCode] = useState<PairingCode | null>(null);
   // The hosts the bot had when this code was minted: a host outside it is
   // the one the code paired.
@@ -134,7 +136,7 @@ export function ConnectBotDialog({
       if (session !== sessionRef.current) return;
       setFailedFor(id);
       if (isAuthExpiredError(err)) return;
-      toast.error(userFacingError(err, "Couldn't create a pairing code"));
+      toast.error(userFacingError(err, t.pairFailed));
     },
   });
 
@@ -153,7 +155,7 @@ export function ConnectBotDialog({
       },
       onError: (err: Error) => {
         if (isAuthExpiredError(err)) return;
-        toast.error(userFacingError(err, "Couldn't open the conversation"));
+        toast.error(userFacingError(err, t.dmFailed));
       },
     });
   };
@@ -214,7 +216,7 @@ export function ConnectBotDialog({
   const copyLine = () => {
     void navigator.clipboard.writeText(listenLine).then(
       () => setCopied(true),
-      () => toast.error("Couldn't copy. Select the line and copy it."),
+      () => toast.error(t.copyFailed),
     );
   };
 
@@ -224,7 +226,7 @@ export function ConnectBotDialog({
       disabled={!bot || dmMutation.isPending}
       onClick={() => bot && messageBot(bot.id)}
     >
-      Message {name}
+      {t.message(name)}
     </Button>
   );
 
@@ -262,11 +264,11 @@ export function ConnectBotDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Connect {name}</DialogTitle>
+          <DialogTitle>{t.title(name)}</DialogTitle>
           <DialogDescription>
             {view === 'listening' || view === 'paired'
-              ? `${name} answers when its owner mentions it or writes to it.`
-              : 'Run this in the Claude Code session that will answer as the bot. The code works once.'}
+              ? t.answers(name)
+              : t.runThis}
           </DialogDescription>
         </DialogHeader>
 
@@ -278,15 +280,15 @@ export function ConnectBotDialog({
             />
             <p role="status">
               {pairedHost
-                ? `${name} is listening on ${pairedHost.name}.`
-                : `${name} is listening.`}
+                ? t.listeningOn(name, pairedHost.name)
+                : t.listening(name)}
             </p>
           </div>
         )}
 
         {view === 'paired' && pairedHost && (
           <p role="status" className="rounded-md border p-3 text-sm">
-            Paired with {pairedHost.name}. Waiting for it to start listening…
+            {t.paired(pairedHost.name)}
           </p>
         )}
 
@@ -312,52 +314,57 @@ export function ConnectBotDialog({
                 ) : (
                   <Copy className="h-4 w-4" aria-hidden="true" />
                 )}
-                {copied ? 'Copied' : 'Copy'}
+                {copied ? t.copied : t.copy}
               </Button>
             </div>
             <p className="text-sm text-muted-foreground" aria-live="polite">
               {expired
-                ? 'This code has expired. Get a new one.'
-                : `Expires in ${countdown(code.expiresAt, now)}.`}
+                ? t.expired
+                : t.expiresIn(countdown(code.expiresAt, now))}
             </p>
             <p className="text-sm text-muted-foreground">
-              Needs the Wafflebase plugin in Claude Code and the{' '}
-              <code className="font-mono text-xs">wafflebase</code> CLI signed
-              in to {apiServer()}.{' '}
+              {t.needsBefore}{' '}
+              <code className="font-mono text-xs">wafflebase</code>
+              {t.needsAfter(apiServer())}{' '}
               <a
                 href={BOTS_GUIDE_URL}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 underline underline-offset-4"
               >
-                Setup guide
+                {t.setupGuide}
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
               </a>
             </p>
             {hadHosts && (
               <p className="text-sm text-muted-foreground">
-                A session that listened before resumes with{' '}
+                {t.resumeBefore}{' '}
                 <code className="font-mono text-xs">
                   /wafflebase:listen {name}
                 </code>
-                , no code needed.
+                {t.resumeAfter}
               </p>
             )}
             <details className="text-sm">
               <summary className="cursor-pointer text-muted-foreground">
-                Pair a script instead
+                {t.pairScript}
               </summary>
               <div className="mt-2 space-y-2">
                 <pre className="rounded-md border bg-muted p-3 font-mono text-xs whitespace-pre-wrap">
                   {scriptPairCommand(code.code)}
                 </pre>
                 <p className="text-muted-foreground">
-                  There is no always-on runner yet. A paired script answers with{' '}
-                  <code className="font-mono text-xs">
-                    wafflebase agent next
-                  </code>
-                  , <code className="font-mono text-xs">reply</code> and{' '}
-                  <code className="font-mono text-xs">complete</code>.
+                  {t.noRunner(
+                    <code key="next" className="font-mono text-xs">
+                      wafflebase agent next
+                    </code>,
+                    <code key="reply" className="font-mono text-xs">
+                      reply
+                    </code>,
+                    <code key="complete" className="font-mono text-xs">
+                      complete
+                    </code>,
+                  )}
                 </p>
               </div>
             </details>
@@ -366,7 +373,7 @@ export function ConnectBotDialog({
 
         {view === 'failed' && (
           <p role="alert" className="rounded-md border p-3 text-sm">
-            Couldn't create a pairing code. Try again with New code.
+            {t.failed}
           </p>
         )}
 
@@ -377,21 +384,21 @@ export function ConnectBotDialog({
             role="alert"
             className="flex items-center justify-between gap-3 rounded-md border p-3 text-sm"
           >
-            <span>Couldn't load this bot.</span>
+            <span>{t.unknown}</span>
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={() => void refetchBots()}
             >
-              Try again
+              {t.tryAgain}
             </Button>
           </div>
         )}
 
         {view === 'gone' && (
           <p role="alert" className="rounded-md border p-3 text-sm">
-            This bot no longer exists. Someone deleted it.
+            {t.gone}
           </p>
         )}
 
@@ -411,7 +418,7 @@ export function ConnectBotDialog({
                 disabled={!bot || pairMutation.isPending}
                 onClick={() => bot && mint(bot.id)}
               >
-                Connect another host
+                {t.connectAnother}
               </Button>
               {messageButton}
             </>
@@ -423,10 +430,10 @@ export function ConnectBotDialog({
                 disabled={!bot || pairMutation.isPending}
                 onClick={() => bot && mint(bot.id)}
               >
-                New code
+                {t.newCode}
               </Button>
               <Button type="button" onClick={onClose}>
-                Done
+                {t.done}
               </Button>
             </>
           )}

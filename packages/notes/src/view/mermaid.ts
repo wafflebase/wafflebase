@@ -94,6 +94,7 @@
  */
 
 import type { Config as PurifyConfig, DOMPurify as Purifier } from 'dompurify';
+import { notesEditorMessages } from './messages.js';
 
 /** Mermaid palette, following the preview's light/dark surface. */
 export type MermaidTheme = 'default' | 'dark';
@@ -402,10 +403,9 @@ export type Prepared = { text: string } | { error: string };
  * neither `sanitizeSvg()` nor mermaid's `maxTextSize` can reach it.
  */
 export function prepareFenceSource(source: string): Prepared {
+  const t = notesEditorMessages().diagram;
   if (source.length > MAX_FENCE_CHARS) {
-    return {
-      error: `Diagram error: source is longer than ${MAX_FENCE_CHARS} characters`,
-    };
+    return { error: t.tooLong(MAX_FENCE_CHARS) };
   }
   // Strip BEFORE scanning, so the refusals below see exactly the text the
   // engine will. `stripConfigDirectives()` joins the text around each removed
@@ -416,19 +416,19 @@ export function prepareFenceSource(source: string): Prepared {
   // this layer exists to avoid.
   const stripped = stripConfigDirectives(source);
   if (stripped === null) {
-    return { error: 'Diagram error: too many stacked config directives' };
+    return { error: t.tooManyDirectives };
   }
   if (FETCH_TAG_RE.test(stripped)) {
-    return { error: 'Diagram error: HTML that loads a URL is not allowed' };
+    return { error: t.htmlFetch };
   }
   if (IMAGE_METADATA_RE.test(stripped)) {
-    return { error: 'Diagram error: image shapes are not allowed' };
+    return { error: t.imageShapes };
   }
   if (ACTOR_ICON_RE.test(stripped)) {
-    return { error: 'Diagram error: actor icons are not allowed' };
+    return { error: t.actorIcons };
   }
   if (hasCssFetch(stripped)) {
-    return { error: 'Diagram error: CSS that loads a URL is not allowed' };
+    return { error: t.cssFetch };
   }
   return { text: stripped };
 }
@@ -705,8 +705,8 @@ async function renderPass(
         result = {
           error:
             err instanceof Error && err.message
-              ? `Diagram error: ${err.message}`
-              : 'Diagram error',
+              ? notesEditorMessages().diagram.withDetail(err.message)
+              : notesEditorMessages().diagram.error,
         };
       } finally {
         // Outside sandbox mode mermaid lays the diagram out in a `d<id>` host

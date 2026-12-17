@@ -50,7 +50,7 @@ export function ChatPanelToggle({
   return (
     <HeaderPanelToggle
       icon={IconMessages}
-      label="chat"
+      panel="chat"
       pressed={panel.isOpen}
       onPressedChange={(next) => (next ? panel.open() : panel.close())}
       badge={badge}

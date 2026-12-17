@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef } from "react";
+import { toolbarMessages } from "@/components/toolbar.messages";
 
 interface TableGridPickerProps {
   onSelect: (rows: number, cols: number) => void;
@@ -140,6 +141,7 @@ export function TableGridPicker({ onSelect }: TableGridPickerProps) {
     }
   }
 
+  const t = toolbarMessages().tableGrid;
   return (
     <div className="p-2">
       <div
@@ -148,8 +150,8 @@ export function TableGridPicker({ onSelect }: TableGridPickerProps) {
         tabIndex={0}
         aria-label={
           hoverRow >= 0 && hoverCol >= 0
-            ? `Insert ${hoverRow + 1} by ${hoverCol + 1} table`
-            : "Insert table, use arrow keys to size"
+            ? t.insertSize(hoverRow + 1, hoverCol + 1)
+            : t.insertTableHint
         }
         className="outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
         style={{ width: gridW, height: gridH, position: "relative" }}
@@ -163,7 +165,7 @@ export function TableGridPicker({ onSelect }: TableGridPickerProps) {
       <div className="mt-2 text-center text-xs text-muted-foreground">
         {hoverRow >= 0 && hoverCol >= 0
           ? `${hoverRow + 1} x ${hoverCol + 1}`
-          : "Insert table"}
+          : t.insertTable}
       </div>
     </div>
   );

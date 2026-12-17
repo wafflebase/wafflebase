@@ -10,8 +10,10 @@ import { cn } from "@/lib/utils";
 import {
   WEBHOOK_EVENT_GROUPS,
   WEBHOOK_PRESETS,
+  eventHint,
   presetFor,
 } from "./webhook-events";
+import { webhooksMessages } from "./messages";
 import {
   folderPaths,
   localUrlProblem,
@@ -36,6 +38,7 @@ export function WebhookFormFields({
   urlError?: string | null;
   idPrefix?: string;
 }) {
+  const t = webhooksMessages();
   const set = (patch: Partial<WebhookFormValues>) =>
     onChange({ ...values, ...patch });
   const activePreset = presetFor(values.selected);
@@ -53,19 +56,19 @@ export function WebhookFormFields({
   return (
     <div className="space-y-5">
       <div className="space-y-1.5">
-        <Label htmlFor={`${idPrefix}-name`}>Name</Label>
+        <Label htmlFor={`${idPrefix}-name`}>{t.form.name}</Label>
         <Input
           id={`${idPrefix}-name`}
           value={values.name}
           onChange={(e) => set({ name: e.target.value })}
-          placeholder="e.g. Zapier → weekly report"
+          placeholder={t.form.namePlaceholder}
           maxLength={100}
           required
         />
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor={`${idPrefix}-url`}>URL</Label>
+        <Label htmlFor={`${idPrefix}-url`}>{t.form.url}</Label>
         <Input
           id={`${idPrefix}-url`}
           value={values.url}
@@ -93,10 +96,10 @@ export function WebhookFormFields({
       </div>
 
       <fieldset className="space-y-3">
-        <legend className="text-sm font-medium">Events</legend>
+        <legend className="text-sm font-medium">{t.form.events}</legend>
         <div
           role="radiogroup"
-          aria-label="What is this webhook for?"
+          aria-label={t.form.purpose}
           className="grid gap-2 sm:grid-cols-2"
         >
           {WEBHOOK_PRESETS.map((preset) => {
@@ -116,7 +119,7 @@ export function WebhookFormFields({
                 )}
               >
                 <span className="block text-sm font-medium">
-                  {preset.label}
+                  {t.presets[preset.id].label}
                 </span>
                 <span
                   className={cn(
@@ -124,7 +127,7 @@ export function WebhookFormFields({
                     on ? "text-selected-foreground" : "text-muted-foreground",
                   )}
                 >
-                  {preset.description}
+                  {t.presets[preset.id].description}
                 </span>
               </button>
             );
@@ -133,31 +136,32 @@ export function WebhookFormFields({
 
         <div className="grid gap-4 rounded-md border p-3 sm:grid-cols-3">
           {WEBHOOK_EVENT_GROUPS.map((group) => (
-            <div key={group.label} className="space-y-2">
+            <div key={group.id} className="space-y-2">
               <p className="text-xs font-medium text-muted-foreground">
-                {group.label}
+                {t.eventGroups[group.id]}
               </p>
-              {group.events.map((event) => {
-                const id = `${idPrefix}-event-${event.type}`;
+              {group.events.map((type) => {
+                const id = `${idPrefix}-event-${type}`;
+                const hint = eventHint(type);
                 return (
-                  <div key={event.type} className="flex items-start gap-2">
+                  <div key={type} className="flex items-start gap-2">
                     <Checkbox
                       id={id}
                       className="mt-0.5"
-                      checked={values.selected.has(event.type)}
-                      onCheckedChange={(c) => toggleEvent(event.type, c === true)}
-                      aria-describedby={event.hint ? `${id}-hint` : undefined}
+                      checked={values.selected.has(type)}
+                      onCheckedChange={(c) => toggleEvent(type, c === true)}
+                      aria-describedby={hint ? `${id}-hint` : undefined}
                     />
                     <div className="min-w-0">
                       <Label htmlFor={id} className="font-normal">
-                        {event.label}
+                        {t.events[type]}
                       </Label>
-                      {event.hint && (
+                      {hint && (
                         <p
                           id={`${id}-hint`}
                           className="text-xs text-muted-foreground"
                         >
-                          {event.hint}
+                          {hint}
                         </p>
                       )}
                     </div>
@@ -208,6 +212,7 @@ function FolderFilter({
   const options = useMemo(() => folderPaths(folders), [folders]);
   const chosen = new Set(folderIds);
   const toggleId = `${idPrefix}-limit-folders`;
+  const t = webhooksMessages().form;
 
   return (
     <div className="space-y-2">
@@ -220,22 +225,19 @@ function FolderFilter({
         />
         <div>
           <Label htmlFor={toggleId} className="font-normal">
-            Only documents in some folders
+            {t.limitFolders}
           </Label>
           <p className="text-xs text-muted-foreground">
-            Applies to document events. A document counts when it sits
-            directly in a chosen folder.
+            {t.limitFoldersHint}
           </p>
         </div>
       </div>
       {limit && (
         <div className="max-h-48 space-y-2 overflow-y-auto rounded-md border p-3">
           {isLoading ? (
-            <p className="text-sm text-muted-foreground">Loading folders…</p>
+            <p className="text-sm text-muted-foreground">{t.loadingFolders}</p>
           ) : options.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              This workspace has no folders yet.
-            </p>
+            <p className="text-sm text-muted-foreground">{t.noFolders}</p>
           ) : (
             options.map((folder) => {
               const id = `${idPrefix}-folder-${folder.id}`;

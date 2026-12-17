@@ -7,6 +7,7 @@ import type {
   DocsRangeAnchor,
   Thread,
 } from "@/types/comments";
+import { docsCommentsMessages } from "./messages";
 
 type Props = {
   thread: Thread<DocsRangeAnchor>;
@@ -78,7 +79,7 @@ export function DocsCommentPopover({
     <div
       ref={ref}
       role="dialog"
-      aria-label="Comment thread"
+      aria-label={docsCommentsMessages().thread}
       data-comments-overlay=""
       className="fixed z-50 rounded-md border bg-popover text-popover-foreground shadow-lg"
       style={{

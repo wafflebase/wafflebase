@@ -5,6 +5,8 @@ import type {
   WebhookTestResult,
   WebhookUrlErrorCode,
 } from "@/api/webhooks";
+import { intlLocale } from "@/lib/i18n/format";
+import { webhooksMessages } from "./messages";
 
 /**
  * The words the webhook screens say about failures, kept apart from the
@@ -20,44 +22,45 @@ export function urlErrorMessage(
   address?: string | null,
   fallback?: string | null,
 ): string {
+  const t = webhooksMessages().urlError;
   switch (code) {
     case "private_address":
-      return `This address resolves to a private network${
-        address ? ` (${address})` : ""
-      }. Your server administrator can allow it by adding the range to WAFFLEBASE_WEBHOOK_ALLOWED_CIDRS.`;
+      return t.privateAddress(address || null);
     case "scheme_not_allowed":
-      return "Webhook URLs must use https://. Your server administrator can allow http:// with WAFFLEBASE_WEBHOOK_ALLOW_HTTP=true.";
+      return t.schemeNotAllowed;
     case "invalid_url":
-      return "That isn't a complete URL. It should look like https://example.com/hooks/wafflebase.";
+      return t.invalidUrl;
     case "dns_failed":
-      return "The host name couldn't be resolved. Check it for typos, or that it is reachable from this server.";
+      return t.dnsFailed;
     case "redirect":
-      return "The endpoint answered with a redirect. Webhooks never follow redirects, so use the final URL.";
+      return t.redirect;
     case "timeout":
-      return "The endpoint didn't answer within 10 seconds.";
+      return t.timeout;
     case "too_large":
-      return "The endpoint's response was too large.";
+      return t.tooLarge;
     case "network":
-      return "Couldn't connect to the endpoint.";
+      return t.network;
     default:
-      return fallback || "Couldn't reach the endpoint.";
+      return fallback || t.unreachable;
   }
 }
 
 /** One line for a test ping or a delivery attempt: what came back. */
 export function testResultLine(result: WebhookTestResult): string {
+  const t = webhooksMessages().testResult;
   const latency =
-    result.durationMs === null ? "" : ` in ${formatDuration(result.durationMs)}`;
+    result.durationMs === null ? null : formatDuration(result.durationMs);
   if (result.status !== null) {
     return result.ok
-      ? `Your endpoint answered ${result.status}${latency}.`
-      : `Your endpoint answered ${result.status}${latency}. Only a 2xx response counts as delivered.`;
+      ? t.answered(result.status, latency)
+      : t.answeredNot2xx(result.status, latency);
   }
   return urlErrorMessage(result.errorCode, null, result.error);
 }
 
 export function formatDuration(ms: number): string {
-  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+  const t = webhooksMessages().duration;
+  return ms < 1000 ? t.ms(Math.round(ms)) : t.seconds((ms / 1000).toFixed(1));
 }
 
 /** Status badge text for a row: "Active", or "Off" with the reason. */
@@ -65,18 +68,17 @@ export function statusLabel(
   status: "active" | "disabled",
   reason: WebhookDisabledReason | null,
 ): string {
-  if (status === "active") return "Active";
+  const t = webhooksMessages().status;
+  if (status === "active") return t.active;
   switch (reason) {
     case "failing":
-      return "Off · failing";
+      return t.offFailing;
     case "gone":
-      return "Off · endpoint gone";
+      return t.offGone;
     case "creator_removed":
-      return "Off · creator left";
-    case "manual":
-      return "Off";
+      return t.offCreatorLeft;
     default:
-      return "Off";
+      return t.off;
   }
 }
 
@@ -90,42 +92,41 @@ export function disabledExplanation(
     "disabledReason" | "lastDeliveryStatus" | "createdBy"
   >,
 ): string {
-  const last =
-    webhook.lastDeliveryStatus !== null
-      ? ` Last response: ${webhook.lastDeliveryStatus}.`
-      : "";
+  const t = webhooksMessages().disabled;
   switch (webhook.disabledReason) {
     case "failing":
-      return `Turned off automatically after 3 days of failed deliveries.${last}`;
+      return t.failing(webhook.lastDeliveryStatus);
     case "gone":
-      return "Turned off because the endpoint answered 410 Gone, which means it no longer wants deliveries.";
+      return t.gone;
     case "creator_removed":
-      return "Turned off because the person who created it left the workspace or is no longer an owner. Re-enabling it makes you its owner.";
+      return t.creatorRemoved;
     case "manual":
-      return "Turned off by an owner. Nothing is sent while it is off.";
+      return t.manual;
     default:
-      return "This webhook is off. Nothing is sent while it is off.";
+      return t.other;
   }
 }
 
 /** "23 h", "40 min": how long until a rotation overlap ends. */
 export function timeUntil(iso: string, now: number = Date.now()): string {
+  const t = webhooksMessages().time;
   const ms = new Date(iso).getTime() - now;
-  if (ms <= 0) return "a moment";
+  if (ms <= 0) return t.aMoment;
   const minutes = Math.ceil(ms / 60_000);
-  if (minutes < 60) return `${minutes} min`;
-  return `${Math.ceil(minutes / 60)} h`;
+  if (minutes < 60) return t.minutes(minutes);
+  return t.hours(Math.ceil(minutes / 60));
 }
 
 /** "3 min ago" for the list and log, or the date once it is old. */
 export function timeAgo(iso: string, now: number = Date.now()): string {
+  const t = webhooksMessages().time;
   const ms = now - new Date(iso).getTime();
-  if (ms < 60_000) return "just now";
+  if (ms < 60_000) return t.justNow;
   const minutes = Math.floor(ms / 60_000);
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 60) return t.minutesAgo(minutes);
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  return new Date(iso).toLocaleDateString();
+  if (hours < 24) return t.hoursAgo(hours);
+  return new Date(iso).toLocaleDateString(intlLocale());
 }
 
 /** The sentences the dialog lists; empty when nothing else is affected. */
@@ -133,25 +134,17 @@ export function removalConsequences(
   impact: MemberRemovalImpact,
   isSelf: boolean,
 ): string[] {
-  const who = isSelf ? "you" : "they";
+  const t = webhooksMessages().removal;
   const lines: string[] = [];
   if (impact.privateChannelsDeleted > 0) {
-    const n = impact.privateChannelsDeleted;
-    lines.push(
-      `${n === 1 ? "1 private channel" : `${n} private channels`} only ${who} belonged to will be deleted, messages included.`,
-    );
+    lines.push(t.privateChannels(impact.privateChannelsDeleted, isSelf));
   }
   if (impact.webhooksDisabled > 0) {
-    const n = impact.webhooksDisabled;
-    lines.push(
-      `${n === 1 ? "1 webhook" : `${n} webhooks`} ${who} created will be turned off.`,
-    );
+    lines.push(t.webhooks(impact.webhooksDisabled, isSelf));
   }
   const bots = impact.botsRemoved ?? 0;
   if (bots > 0) {
-    lines.push(
-      `${bots === 1 ? "1 bot" : `${bots} bots`} ${who} own will be deleted, and every host connected to ${bots === 1 ? "it" : "them"} disconnected.`,
-    );
+    lines.push(t.bots(bots, isSelf));
   }
   return lines;
 }

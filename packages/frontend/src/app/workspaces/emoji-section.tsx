@@ -29,6 +29,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { SettingsEmptyState, SettingsSectionHeader } from "./settings-section";
+import { workspaceSectionsMessages } from "./sections.messages";
+import { intlLocale } from "@/lib/i18n/format";
 
 export const EMOJI_SECTION_ID = "emoji";
 
@@ -50,6 +52,8 @@ export function EmojiSection({
   const queryKey = chatKeys.customEmoji(workspaceId);
   const [adding, setAdding] = useState(false);
   const [toDelete, setToDelete] = useState<CustomEmojiDto | null>(null);
+  const m = workspaceSectionsMessages();
+  const t = m.emoji;
 
   const {
     data: emoji = [],
@@ -70,20 +74,20 @@ export function EmojiSection({
       );
       void queryClient.invalidateQueries({ queryKey });
       setToDelete(null);
-      toast.success(`:${e.name}: deleted`);
+      toast.success(t.deletedToast(e.name));
     },
     onError: (err: Error) => {
       // The login redirect is already under way; this would be noise.
       if (isAuthExpiredError(err)) return;
-      toast.error(userFacingError(err, "Couldn't delete the emoji"));
+      toast.error(userFacingError(err, t.deleteFailed));
     },
   });
 
   return (
     <section id={EMOJI_SECTION_ID} className="scroll-mt-16 space-y-3">
       <SettingsSectionHeader
-        title="Emoji"
-        description="Images everyone here can use in chat, as :name: in a message or as a reaction."
+        title={t.title}
+        description={t.description}
         action={
           // Outline: "Create invite link" stays the page's one primary
           // action (DESIGN.md, the One Accent Rule).
@@ -94,7 +98,7 @@ export function EmojiSection({
             className="flex shrink-0 items-center gap-2"
           >
             <Plus className="h-4 w-4" />
-            Add emoji
+            {t.add}
           </Button>
         }
       />
@@ -106,7 +110,7 @@ export function EmojiSection({
         </div>
       ) : isError ? (
         <p className="text-sm text-muted-foreground">
-          Couldn't load emoji.{" "}
+          {t.loadFailed}{" "}
           <Button
             variant="link"
             size="sm"
@@ -114,7 +118,7 @@ export function EmojiSection({
             disabled={isFetching}
             onClick={() => void refetch()}
           >
-            Try again
+            {m.tryAgain}
           </Button>
         </p>
       ) : emoji.length > 0 ? (
@@ -122,11 +126,11 @@ export function EmojiSection({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Emoji</TableHead>
-                <TableHead>Added by</TableHead>
-                <TableHead className="max-sm:hidden">Added</TableHead>
+                <TableHead>{t.emoji}</TableHead>
+                <TableHead>{t.addedBy}</TableHead>
+                <TableHead className="max-sm:hidden">{t.added}</TableHead>
                 <TableHead className="text-right">
-                  <span className="sr-only">Actions</span>
+                  <span className="sr-only">{m.actions}</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
@@ -145,11 +149,11 @@ export function EmojiSection({
                     {!e.createdBy
                       ? "—"
                       : e.createdBy.id === meId
-                        ? "You"
+                        ? t.you
                         : e.createdBy.username}
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground max-sm:hidden">
-                    {new Date(e.createdAt).toLocaleDateString()}
+                    {new Date(e.createdAt).toLocaleDateString(intlLocale())}
                   </TableCell>
                   <TableCell className="text-right">
                     {canDelete(e) && (
@@ -157,7 +161,7 @@ export function EmojiSection({
                         variant="ghost"
                         size="sm"
                         className="text-destructive hover:text-destructive"
-                        aria-label={`Delete :${e.name}:`}
+                        aria-label={t.deleteLabel(e.name)}
                         onClick={() => setToDelete(e)}
                       >
                         <Trash2 className="h-4 w-4" />
@@ -170,16 +174,14 @@ export function EmojiSection({
           </Table>
         </div>
       ) : (
-        <SettingsEmptyState>
-          No custom emoji yet. Add one, then type :name: in chat.
-        </SettingsEmptyState>
+        <SettingsEmptyState>{t.empty}</SettingsEmptyState>
       )}
 
       <AddEmojiDialog
         workspaceId={workspaceId}
         open={adding}
         onOpenChange={setAdding}
-        onAdded={(e) => toast.success(`:${e.name}: added`)}
+        onAdded={(e) => toast.success(t.addedToast(e.name))}
       />
 
       <Dialog
@@ -190,10 +192,9 @@ export function EmojiSection({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete :{toDelete?.name ?? ""}:</DialogTitle>
+            <DialogTitle>{t.deleteTitle(toDelete?.name ?? "")}</DialogTitle>
             <DialogDescription>
-              Reactions with it are removed, and messages that use it show
-              :{toDelete?.name ?? ""}: as text. This can't be undone.
+              {t.deleteDescription(toDelete?.name ?? "")}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -202,7 +203,7 @@ export function EmojiSection({
               variant="outline"
               onClick={() => setToDelete(null)}
             >
-              Cancel
+              {m.cancel}
             </Button>
             <Button
               type="button"
@@ -210,7 +211,7 @@ export function EmojiSection({
               disabled={deleteMutation.isPending}
               onClick={() => toDelete && deleteMutation.mutate(toDelete)}
             >
-              Delete
+              {m.delete}
             </Button>
           </DialogFooter>
         </DialogContent>

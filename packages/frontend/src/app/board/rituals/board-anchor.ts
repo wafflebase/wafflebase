@@ -5,6 +5,7 @@ import {
   frameFractionToWorld,
   worldToFrameFraction,
 } from "./frame-fraction";
+import { boardRitualsMessages } from "./messages";
 
 /** An anchor pinned to `frame`'s element at the world point `at`. */
 export function elementAnchor(
@@ -73,6 +74,7 @@ export function boardAnchorLabel(
   anchor: BoardAnchor,
   liveIds: ReadonlySet<string>,
 ): string {
-  if (!anchor.elementId) return "On the board";
-  return liveIds.has(anchor.elementId) ? "On an object" : "Object deleted";
+  const t = boardRitualsMessages().anchor;
+  if (!anchor.elementId) return t.board;
+  return liveIds.has(anchor.elementId) ? t.object : t.deleted;
 }

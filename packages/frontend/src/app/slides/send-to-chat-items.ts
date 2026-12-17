@@ -3,6 +3,8 @@ import type { ContextMenuItem, SlidesEditor } from "@wafflebase/slides";
 import type { SlidesAnchor } from "@/components/chat/document-link";
 import { slidesChatAnchor } from "@/components/chat/send-to-chat";
 
+import { slidesMessages } from "./slides.messages";
+
 /**
  * The "Send to chat" entry the slides editor's canvas and element menus end
  * with (through `hostCanvasMenuItems` / `hostElementMenuItems`), anchored at
@@ -19,7 +21,7 @@ export function sendToChatMenuItems(
   return [
     { label: "---", run: () => undefined },
     {
-      label: "Send to chat",
+      label: slidesMessages().sendToChat,
       run: () => {
         // Not one of the deck's slides (a layout being edited): the link
         // goes out document-level.

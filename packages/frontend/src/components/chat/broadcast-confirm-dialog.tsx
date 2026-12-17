@@ -11,6 +11,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { broadcastConfirmCopy } from "./broadcast";
+import { chatMessages } from "./messages";
 import type { PendingBroadcast } from "./use-broadcast-confirm";
 
 interface BroadcastConfirmDialogProps {
@@ -50,7 +51,7 @@ export function BroadcastConfirmDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel onClick={() => onAnswer(false)}>
-            Cancel
+            {chatMessages().common.cancel}
           </AlertDialogCancel>
           <AlertDialogAction onClick={() => onAnswer(true)}>
             {copy?.action}

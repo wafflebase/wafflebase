@@ -1,4 +1,10 @@
-import { SHORTCUTS, formatCombo, type ShortcutCategory } from "@wafflebase/sheets";
+import {
+  formatCombo,
+  localizedShortcuts,
+  sheetsShortcutsMessages,
+  shortcutCategoryLabel,
+  type ShortcutCategory,
+} from "@wafflebase/sheets";
 import { ShortcutsHelpDialog } from "@/components/shortcuts-help-dialog";
 
 interface SheetsShortcutsHelpProps {
@@ -27,8 +33,10 @@ export function SheetsShortcutsHelp({
     <ShortcutsHelpDialog
       open={open}
       onOpenChange={onOpenChange}
-      shortcuts={SHORTCUTS}
+      title={sheetsShortcutsMessages().title}
+      shortcuts={localizedShortcuts()}
       categoryOrder={CATEGORY_ORDER}
+      categoryLabel={shortcutCategoryLabel}
       formatCombo={formatCombo}
     />
   );

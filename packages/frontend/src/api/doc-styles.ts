@@ -1,3 +1,4 @@
+import { documentsApiMessages } from "./documents.messages";
 import type { DocStyles } from "@wafflebase/docs";
 import { fetchWithAuth } from "./auth";
 
@@ -12,7 +13,7 @@ export async function fetchMyDocStyles(): Promise<DocStyles> {
     { method: "GET", credentials: "include" }
   );
   if (!res.ok) {
-    throw new Error("Couldn't load default styles");
+    throw new Error(documentsApiMessages().loadDefaultStylesFailed);
   }
   const body = (await res.json()) as { styles?: DocStyles };
   return body.styles ?? {};
@@ -29,6 +30,6 @@ export async function saveMyDocStyles(styles: DocStyles): Promise<void> {
     }
   );
   if (!res.ok) {
-    throw new Error("Couldn't save default styles");
+    throw new Error(documentsApiMessages().saveDefaultStylesFailed);
   }
 }

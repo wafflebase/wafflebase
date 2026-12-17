@@ -83,6 +83,7 @@ import { ArrangeMenu } from "./arrange-menu";
 import { ShapePicker } from "../shape-picker";
 import { LinePicker } from "../line-picker";
 import { TablePicker } from "../table-picker";
+import { toolbarMessages } from "./messages";
 
 export interface MobileSlidesToolbarProps {
   editor: SlidesEditor | null;
@@ -183,6 +184,7 @@ function ObjectMobileBar({
   const onDelete = useCallback(() => {
     editor?.deleteSelected();
   }, [editor]);
+  const t = toolbarMessages().mobile;
 
   return (
     <Toolbar
@@ -207,7 +209,7 @@ function ObjectMobileBar({
       <div className="flex-1" />
       <ToolbarButton
         onClick={onDelete}
-        aria-label="Delete selection"
+        aria-label={t.deleteSelection}
         className={cn(MOBILE_ICON_TARGET, "text-destructive")}
       >
         <IconTrash size={16} />
@@ -237,6 +239,7 @@ function TextEditMobileBar({
 }: MobileSlidesToolbarProps & {
   state: Extract<ToolbarState, { kind: "text-edit" }>;
 }) {
+  const t = toolbarMessages().mobile;
   const textEditor = state.textEditor;
   // Read pressed state synchronously; SlidesToolbar's onTextEditingChange +
   // store.onChange listeners trigger a re-render after every applyStyle, so
@@ -274,7 +277,7 @@ function TextEditMobileBar({
         size="sm"
         pressed={isStyleOn(summary.bold)}
         onPressedChange={onBold}
-        aria-label="Bold"
+        aria-label={t.bold}
       >
         <IconBold size={16} />
       </Toggle>
@@ -282,7 +285,7 @@ function TextEditMobileBar({
         size="sm"
         pressed={isStyleOn(summary.italic)}
         onPressedChange={onItalic}
-        aria-label="Italic"
+        aria-label={t.italic}
       >
         <IconItalic size={16} />
       </Toggle>
@@ -290,7 +293,7 @@ function TextEditMobileBar({
         size="sm"
         pressed={isStyleOn(summary.underline)}
         onPressedChange={onUnderline}
-        aria-label="Underline"
+        aria-label={t.underline}
       >
         <IconUnderline size={16} />
       </Toggle>
@@ -303,7 +306,7 @@ function TextEditMobileBar({
         className="inline-flex cursor-pointer h-7 items-center justify-center gap-1 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary-hover focus-ring"
       >
         <IconCheck size={14} />
-        Done
+        {t.done}
       </button>
     </Toolbar>
   );
@@ -320,6 +323,8 @@ function InsertSheet({
   editor: SlidesEditor | null;
   onImagePick: () => void;
 }) {
+  const messages = toolbarMessages();
+  const t = messages.mobile;
   const [open, setOpen] = useState(false);
 
   const enterMode = useCallback(
@@ -339,31 +344,31 @@ function InsertSheet({
       <SheetTrigger asChild>
         <ToolbarButton
           variant="menu"
-          aria-label="Insert"
+          aria-label={t.insert}
           disabled={!editor}
           className={SHEET_TRIGGER_CLASS}
         >
           <IconPlus size={16} />
-          Insert
+          {t.insert}
         </ToolbarButton>
       </SheetTrigger>
       <SheetContent side="bottom">
         <SheetHeader>
-          <SheetTitle>Insert</SheetTitle>
+          <SheetTitle>{t.insert}</SheetTitle>
           <SheetDescription className="sr-only">
-            Add a text box, image, shape, or line to the current slide.
+            {t.insertDescription}
           </SheetDescription>
         </SheetHeader>
         <div className="grid grid-cols-2 gap-2 px-4 pb-4">
           <SheetActionButton
             icon={<IconLetterT size={20} />}
-            label="Text box"
+            label={messages.textBox}
             onClick={() => enterMode("text")}
             disabled={!editor}
           />
           <SheetActionButton
             icon={<IconPhoto size={20} />}
-            label="Image"
+            label={t.image}
             onClick={pickImage}
             disabled={!editor}
           />
@@ -377,12 +382,12 @@ function InsertSheet({
             trigger={
               <button
                 type="button"
-                aria-label="Shape"
+                aria-label={t.shape}
                 disabled={!editor}
                 className={SHEET_ACTION_BUTTON_CLASS}
               >
                 <IconShape size={20} />
-                Shape
+                {t.shape}
               </button>
             }
           />
@@ -396,12 +401,12 @@ function InsertSheet({
             trigger={
               <button
                 type="button"
-                aria-label="Line"
+                aria-label={t.line}
                 disabled={!editor}
                 className={SHEET_ACTION_BUTTON_CLASS}
               >
                 <IconLine size={20} />
-                Line
+                {t.line}
               </button>
             }
           />
@@ -412,12 +417,12 @@ function InsertSheet({
             trigger={
               <button
                 type="button"
-                aria-label="Table"
+                aria-label={t.table}
                 disabled={!editor}
                 className={SHEET_ACTION_BUTTON_CLASS}
               >
                 <IconTable size={20} />
-                Table
+                {t.table}
               </button>
             }
           />
@@ -446,6 +451,7 @@ function FormatSheet({
   onImagePick: () => void;
   upload?: (file: File) => Promise<{ url: string; w: number; h: number }>;
 }) {
+  const t = toolbarMessages().mobile;
   const [open, setOpen] = useState(false);
   const isImage = state.selectionType === "image";
   const isText = state.selectionType === "text-element";
@@ -458,20 +464,19 @@ function FormatSheet({
       <SheetTrigger asChild>
         <ToolbarButton
           variant="menu"
-          aria-label="Format"
+          aria-label={t.format}
           className={SHEET_TRIGGER_CLASS}
           disabled={isMixed}
         >
           <IconTypography size={16} />
-          Format
+          {t.format}
         </ToolbarButton>
       </SheetTrigger>
       <SheetContent side="bottom">
         <SheetHeader>
-          <SheetTitle>Format</SheetTitle>
+          <SheetTitle>{t.format}</SheetTitle>
           <SheetDescription className="sr-only">
-            Edit fill, border, font, and other style attributes for the
-            selected element.
+            {t.formatDescription}
           </SheetDescription>
         </SheetHeader>
         <div className="flex flex-col gap-3 px-4 pb-4">
@@ -511,7 +516,7 @@ function FormatSheet({
           {isImage && (
             <SheetActionButton
               icon={<IconPhoto size={20} />}
-              label="Replace image…"
+              label={t.replaceImage}
               onClick={() => {
                 onImagePick();
                 setOpen(false);
@@ -535,6 +540,7 @@ function TextFormatSheet({
   textEditor: Extract<ToolbarState, { kind: "text-edit" }>["textEditor"];
   editor: SlidesEditor | null;
 }) {
+  const t = toolbarMessages().mobile;
   const [open, setOpen] = useState(false);
   const sizeValue = useResolvedFontSize(textEditor);
   const familyValue = useResolvedFontFamily(textEditor);
@@ -544,19 +550,18 @@ function TextFormatSheet({
       <SheetTrigger asChild>
         <ToolbarButton
           variant="menu"
-          aria-label="Text formatting"
+          aria-label={t.textFormatting}
           className={SHEET_TRIGGER_CLASS}
         >
           <IconTypography size={16} />
-          Format
+          {t.format}
         </ToolbarButton>
       </SheetTrigger>
       <SheetContent side="bottom">
         <SheetHeader>
-          <SheetTitle>Text formatting</SheetTitle>
+          <SheetTitle>{t.textFormatting}</SheetTitle>
           <SheetDescription className="sr-only">
-            Font family, size, inline format, color, link, list, and
-            alignment controls for the active text box.
+            {t.textFormattingDescription}
           </SheetDescription>
         </SheetHeader>
         <div className="flex flex-col gap-3 px-4 pb-4">
@@ -636,42 +641,43 @@ function OverflowMenu({
   // `onToggle*` props are always-defined closures and never gate alone.
   const canTheme = !!onToggleThemePanel && !!store;
   const canPanels = !!store && !!editor;
+  const t = toolbarMessages().mobile;
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <ToolbarButton
-          aria-label="More slide options"
+          aria-label={t.moreSlideOptions}
           className={MOBILE_ICON_TARGET}
         >
           <IconDotsVertical size={16} />
         </ToolbarButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuLabel>Design</DropdownMenuLabel>
+        <DropdownMenuLabel>{t.design}</DropdownMenuLabel>
         <DropdownMenuItem
           onClick={() => onToggleThemePanel?.()}
           disabled={!canTheme}
         >
-          Theme…
+          {t.theme}
         </DropdownMenuItem>
         <DropdownMenuItem
           onClick={() => onToggleBackgroundPanel?.()}
           disabled={!onToggleBackgroundPanel || !canBackground}
         >
-          Slide background…
+          {t.slideBackground}
         </DropdownMenuItem>
         <DropdownMenuItem
           onClick={() => onToggleFormatPanel?.()}
           disabled={!onToggleFormatPanel || !canPanels}
         >
-          Format options…
+          {t.formatOptions}
         </DropdownMenuItem>
         <DropdownMenuItem
           onClick={() => onToggleMotionPanel?.()}
           disabled={!onToggleMotionPanel || !canPanels}
         >
-          Motion…
+          {t.motion}
         </DropdownMenuItem>
         {zoomController && <ZoomMenuItems controller={zoomController} />}
       </DropdownMenuContent>
@@ -689,6 +695,7 @@ const FIT_VALUE = "fit";
  * nothing. Each radio sets from its own `onSelect`, as `ZoomControl` does.
  */
 function ZoomMenuItems({ controller }: { controller: ZoomController }) {
+  const t = toolbarMessages().mobile;
   const value = useSyncExternalStore(controller.subscribe, controller.get);
   const fitScale = useSyncExternalStore(controller.subscribe, controller.getFitScale);
   const checked =
@@ -698,13 +705,13 @@ function ZoomMenuItems({ controller }: { controller: ZoomController }) {
   return (
     <>
       <DropdownMenuSeparator />
-      <DropdownMenuLabel>Zoom</DropdownMenuLabel>
-      <DropdownMenuRadioGroup value={checked} aria-label="Zoom">
+      <DropdownMenuLabel>{t.zoom}</DropdownMenuLabel>
+      <DropdownMenuRadioGroup value={checked} aria-label={t.zoom}>
         <DropdownMenuRadioItem
           value={FIT_VALUE}
           onSelect={() => controller.set(FIT_ZOOM, "menu")}
         >
-          {fitScale !== null ? `Fit · ${formatZoomPercent(fitScale)}` : "Fit"}
+          {fitScale !== null ? t.fitAt(formatZoomPercent(fitScale)) : t.fit}
         </DropdownMenuRadioItem>
         {controller.presets.map((p) => (
           <DropdownMenuRadioItem

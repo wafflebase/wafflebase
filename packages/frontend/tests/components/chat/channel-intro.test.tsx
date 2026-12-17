@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
+import { DEFAULT_LOCALE, setLocale } from "@wafflebase/core/i18n";
 import type { ChannelSummary } from "@/api/chat";
 import { ChannelIntro } from "@/components/chat/channel-intro";
 
@@ -77,5 +78,21 @@ describe("ChannelIntro on a first visit", () => {
       </MemoryRouter>,
     );
     expect(screen.queryByRole("link", { name: "Go to Documents" })).toBeNull();
+  });
+});
+
+describe("ChannelIntro in Korean", () => {
+  afterEach(() => setLocale(DEFAULT_LOCALE));
+
+  it("renders its copy and actions in Korean", () => {
+    setLocale("ko");
+    renderIntro({
+      empty: true,
+      inviteHref: "/w/acme/settings#members",
+      documentsHref: "/w/acme/documents",
+    });
+    expect(screen.getByText("#general 채널이 시작되는 곳입니다.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "사람 초대" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "문서로 이동" })).toBeTruthy();
   });
 });

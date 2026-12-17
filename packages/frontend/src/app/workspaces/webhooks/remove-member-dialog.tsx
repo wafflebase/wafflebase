@@ -15,6 +15,7 @@ import {
   type MemberRemovalImpact,
 } from "@/api/webhooks";
 import { removalConsequences } from "./webhook-copy";
+import { webhooksMessages } from "./messages";
 
 /**
  * Confirms removing a member and says what goes with them. Since chat
@@ -53,6 +54,7 @@ export function RemoveMemberDialog({
   });
 
   const consequences = impact ? removalConsequences(impact, isSelf) : [];
+  const t = webhooksMessages().removal;
 
   return (
     <Dialog
@@ -64,24 +66,22 @@ export function RemoveMemberDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {isSelf ? "Leave workspace" : `Remove ${member?.username ?? ""}`}
+            {isSelf ? t.leaveTitle : t.removeTitle(member?.username ?? "")}
           </DialogTitle>
           <DialogDescription>
             {isSelf
-              ? "You'll lose access to this workspace and its documents."
-              : `${member?.username ?? "They"} will lose access to this workspace and its documents.`}
+              ? t.leaveDescription
+              : t.removeDescription(member?.username ?? null)}
           </DialogDescription>
         </DialogHeader>
         {isLoading ? (
-          <div className="space-y-2" aria-label="Checking what this affects">
+          <div className="space-y-2" aria-label={t.checking}>
             <Skeleton className="h-4 w-3/4" />
             <Skeleton className="h-4 w-1/2" />
           </div>
         ) : isError ? (
           <p className="text-sm text-muted-foreground">
-            Couldn't check what else this affects. Private channels only{" "}
-            {isSelf ? "you" : "they"} belong to may be deleted, and webhooks{" "}
-            {isSelf ? "you" : "they"} created turned off.
+            {t.checkFailed(isSelf)}
           </p>
         ) : consequences.length > 0 ? (
           <ul className="list-disc space-y-1 pl-5 text-sm">
@@ -92,7 +92,7 @@ export function RemoveMemberDialog({
         ) : null}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onCancel}>
-            Cancel
+            {webhooksMessages().create.cancel}
           </Button>
           <Button
             type="button"
@@ -100,7 +100,7 @@ export function RemoveMemberDialog({
             disabled={pending || isLoading}
             onClick={onConfirm}
           >
-            {isSelf ? "Leave" : "Remove"}
+            {isSelf ? t.leave : t.remove}
           </Button>
         </DialogFooter>
       </DialogContent>

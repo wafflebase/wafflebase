@@ -4,6 +4,7 @@ import { isEmptyCell } from '../model/worksheet/style-mutation';
 import { createWorksheet } from '../model/workbook/worksheet-document';
 import { writeWorksheetCell } from '../model/workbook/worksheet-grid';
 import type { ImportedSheet } from './imported-sheet';
+import { sheetsImportMessages } from './messages';
 
 export type ImportedRecord = Record<string, unknown>;
 
@@ -24,7 +25,7 @@ function collectColumns(
     }
   }
   if (columns.size === 0) {
-    throw new Error(`${formatName} import contains no columns`);
+    throw new Error(sheetsImportMessages().errors.noColumns(formatName));
   }
   return [...columns];
 }
@@ -37,7 +38,9 @@ export function importRecordsAsSheet(
   options: RecordImportOptions,
 ): ImportedSheet {
   if (records.length === 0) {
-    throw new Error(`${options.formatName} import contains no records`);
+    throw new Error(
+      sheetsImportMessages().errors.noRecords(options.formatName),
+    );
   }
 
   const columns = collectColumns(records, options.formatName);

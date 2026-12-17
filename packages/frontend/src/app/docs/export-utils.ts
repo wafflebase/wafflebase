@@ -1,6 +1,7 @@
 import type { ImageFetcher, ImageUploader } from "@wafflebase/docs";
 import { fetchWithAuth } from "@/api/auth";
 import { toast } from "sonner";
+import { docsMessages } from "./messages";
 
 const BACKEND_BASE = import.meta.env.VITE_BACKEND_API_URL ?? "";
 
@@ -85,15 +86,18 @@ export function updateExportToast(
   total: number,
   unit: string,
 ): string | number | undefined {
+  const t = docsMessages().export;
   const description =
-    total > 0 ? `${Math.min(done, total)} / ${total} ${unit}` : undefined;
+    total > 0
+      ? t.progress(Math.min(done, total), total, t.units[unit] ?? unit)
+      : undefined;
   if (toastId === undefined) {
     // Nothing to report yet (total 0) — don't create a loading toast that
     // would immediately be replaced by success, producing a visible flash.
     if (total === 0) return undefined;
-    return toast.loading(`Exporting "${title}"…`, { description });
+    return toast.loading(t.exporting(title), { description });
   }
-  toast.loading(`Exporting "${title}"…`, { id: toastId, description });
+  toast.loading(t.exporting(title), { id: toastId, description });
   return toastId;
 }
 

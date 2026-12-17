@@ -22,6 +22,7 @@ import {
   useMenuCloseHandlers,
 } from '@/components/menu-focus';
 import { ColorSwatchButton } from '@/components/color-swatch-button';
+import { toolbarMessages } from './messages';
 
 export interface TextElementControlsProps {
   editor: SlidesEditor | null;
@@ -45,6 +46,7 @@ export interface TextElementControlsProps {
  * text-bearing shapes share that path.
  */
 export function TextElementControls({ editor, store, theme, ids }: TextElementControlsProps) {
+  const t = toolbarMessages();
   const slideId = editor?.getCurrentSlideId();
   const firstId = ids[0];
 
@@ -122,12 +124,12 @@ export function TextElementControls({ editor, store, theme, ids }: TextElementCo
               <ColorSwatchButton
                 icon={<IconBucketDroplet size={14} />}
                 color={currentTextBoxFill}
-                label="Fill color"
+                label={t.fillColor}
                 disabled={!store || !theme}
               />
             </PopoverTrigger>
           </TooltipTrigger>
-          <TooltipContent>Fill color</TooltipContent>
+          <TooltipContent>{t.fillColor}</TooltipContent>
         </Tooltip>
         <PopoverContent
           align="start"

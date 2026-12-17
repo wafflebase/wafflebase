@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { postTyping, type StreamTypingEvent } from "@/api/chat-live";
+import { chatMessages } from "./messages";
 
 /** At most one typing signal per channel or thread this often. */
 export const TYPING_THROTTLE_MS = 3_000;
@@ -177,7 +178,17 @@ export function __resetTypingStore(): void {
 /** The line's copy, from the typists' usernames in arrival order. */
 export function typingCopy(names: string[]): string | null {
   if (names.length === 0) return null;
-  if (names.length === 1) return `${names[0]} is typing…`;
-  if (names.length === 2) return `${names[0]} and ${names[1]} are typing…`;
-  return "Several people are typing…";
+  const t = chatMessages().typing;
+  if (names.length === 1) return t.one(names[0]);
+  if (names.length === 2) return t.two(names[0], names[1]);
+  return t.several;
+}
+
+/** What the polite region says as typists start: the line's copy, unpunctuated. */
+export function typingStartCopy(names: string[]): string {
+  if (names.length === 0) return "";
+  const t = chatMessages().typing;
+  if (names.length === 1) return t.startedOne(names[0]);
+  if (names.length === 2) return t.startedTwo(names[0], names[1]);
+  return t.startedSeveral;
 }

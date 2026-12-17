@@ -1,3 +1,4 @@
+import { accountApiMessages } from "./account.messages";
 import { fetchWithAuth } from "./auth";
 import { assertOk } from "./http-error";
 import { seg } from "./url";
@@ -172,7 +173,7 @@ export function sendMemberViewEvents(input: MemberSendInput): void {
 export async function fetchRecordViews(): Promise<boolean | null> {
   const res = await fetchWithAuth(`${api()}/analytics/record-views`);
   if (res.status === 404) return null;
-  await assertOk(res, "Couldn't load your analytics setting");
+  await assertOk(res, accountApiMessages().loadAnalyticsSettingFailed);
   const body: { recordViews: boolean } = await res.json();
   return body.recordViews;
 }
@@ -183,7 +184,7 @@ export async function setRecordViews(recordViews: boolean): Promise<boolean> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ recordViews }),
   });
-  await assertOk(res, "Couldn't change your analytics setting");
+  await assertOk(res, accountApiMessages().changeAnalyticsSettingFailed);
   const body: { recordViews: boolean } = await res.json();
   return body.recordViews;
 }
@@ -199,6 +200,6 @@ export async function getDocumentAnalytics(
   const res = await fetchWithAuth(
     `${import.meta.env.VITE_BACKEND_API_URL}/documents/${seg(documentId)}/analytics${suffix}`,
   );
-  await assertOk(res, "Couldn't load analytics");
+  await assertOk(res, accountApiMessages().loadDocumentAnalyticsFailed);
   return res.json();
 }

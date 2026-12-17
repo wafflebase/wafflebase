@@ -1,8 +1,5 @@
 import type { TabMeta } from './worksheet-document';
-
-const SHEET_NAME_PREFIX = 'Sheet';
-const DATASOURCE_NAME_PREFIX = 'DataSource';
-const LAKEHOUSE_NAME_PREFIX = 'Lakehouse';
+import { sheetsModelMessages } from '../messages';
 
 export type TabNamePatch = {
   tabId: string;
@@ -94,14 +91,16 @@ export function getUniqueTabName(
 }
 
 /**
- * Returns the next available default sheet name (Sheet1, Sheet2, ...).
+ * Returns the next available default sheet name (Sheet1, Sheet2, ...) in the
+ * UI language: the name is stored, so it stays in the creator's language.
  */
 export function getNextDefaultSheetName(tabs: Record<string, TabMeta>): string {
+  const sheetName = sheetsModelMessages().tabs.sheet;
   let index = 1;
-  while (isTabNameTaken(tabs, `${SHEET_NAME_PREFIX}${index}`)) {
+  while (isTabNameTaken(tabs, sheetName(index))) {
     index += 1;
   }
-  return `${SHEET_NAME_PREFIX}${index}`;
+  return sheetName(index);
 }
 
 /**
@@ -127,6 +126,7 @@ export function buildTabNameNormalizationPatches(
 
   const patches: TabNamePatch[] = [];
   const seenNames = new Set<string>();
+  const t = sheetsModelMessages().tabs;
 
   for (const tabId of orderedTabIds) {
     const tab = tabs[tabId];
@@ -134,10 +134,10 @@ export function buildTabNameNormalizationPatches(
 
     const fallbackName =
       tab.type === 'datasource'
-        ? DATASOURCE_NAME_PREFIX
+        ? t.dataSourceFallback
         : tab.type === 'lakehouse'
-          ? LAKEHOUSE_NAME_PREFIX
-          : SHEET_NAME_PREFIX;
+          ? t.lakehouseFallback
+          : t.sheetFallback;
     const baseName = normalizeTabName(tab.name) || fallbackName;
 
     let candidate = baseName;

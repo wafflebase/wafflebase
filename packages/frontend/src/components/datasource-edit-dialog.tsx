@@ -12,6 +12,7 @@ import { isAuthExpiredError } from "@/api/auth";
 import { userFacingError } from "@/api/http-error";
 import type { DataSource } from "@/types/datasource";
 import { toast } from "sonner";
+import { datasourceMessages } from "@/components/datasource.messages";
 
 type DataSourceEditDialogProps = {
   datasource: DataSource | null;
@@ -65,14 +66,14 @@ export function DataSourceEditDialog({
       if (sslEnabled !== datasource.sslEnabled) payload.sslEnabled = sslEnabled;
 
       await updateDataSource(datasource.id, payload);
-      toast.success("Data source updated");
+      toast.success(datasourceMessages().sql.updated);
       onSaved();
     } catch (error) {
       if (isAuthExpiredError(error)) return;
       toast.error(
         userFacingError(
           error,
-          "Couldn't save the data source. Check your network and try again.",
+          datasourceMessages().sql.saveFailed,
         ),
       );
     } finally {
@@ -86,16 +87,16 @@ export function DataSourceEditDialog({
     try {
       const result = await testDataSourceConnection(datasource.id);
       if (result.success) {
-        toast.success(`Connected to ${datasource.host}`);
+        toast.success(datasourceMessages().connectedTo(datasource.host));
       } else {
-        toast.error(`Couldn't connect: ${result.error}`);
+        toast.error(datasourceMessages().connectFailed(result.error ?? ""));
       }
     } catch (error) {
       if (isAuthExpiredError(error)) return;
       toast.error(
         userFacingError(
           error,
-          "Couldn't run the connection test. Check your network and try again.",
+          datasourceMessages().testFailed,
         ),
       );
     } finally {
@@ -103,11 +104,12 @@ export function DataSourceEditDialog({
     }
   };
 
+  const t = datasourceMessages();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
         <DialogHeader>
-          <DialogTitle>Edit data source</DialogTitle>
+          <DialogTitle>{t.sql.editTitle}</DialogTitle>
         </DialogHeader>
         <DataSourceFormFields
           idPrefix="edit-ds"
@@ -118,7 +120,7 @@ export function DataSourceEditDialog({
           username={username}
           password={password}
           sslEnabled={sslEnabled}
-          passwordPlaceholder="Leave blank to keep current"
+          passwordPlaceholder={t.sql.keepPassword}
           onNameChange={setName}
           onHostChange={setHost}
           onPortChange={setPort}
@@ -129,13 +131,13 @@ export function DataSourceEditDialog({
         />
         <div className="flex justify-between">
           <Button variant="outline" onClick={handleTest} disabled={testing}>
-            {testing ? "Testing…" : "Test connection"}
+            {testing ? t.testing : t.testConnection}
           </Button>
           <Button
             onClick={handleSave}
             disabled={saving || !name || !host || !database || !username}
           >
-            {saving ? "Saving..." : "Save changes"}
+            {saving ? t.saving : t.saveChanges}
           </Button>
         </div>
       </DialogContent>

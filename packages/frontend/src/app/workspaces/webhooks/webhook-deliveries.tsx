@@ -24,7 +24,9 @@ import {
   type DeliverySummary,
 } from "@/api/webhooks";
 import { cn } from "@/lib/utils";
+import { intlLocale } from "@/lib/i18n/format";
 import { formatDuration, timeAgo } from "./webhook-copy";
+import { webhookDetailMessages } from "./detail.messages";
 import { deliveriesQueryKey } from "./webhook-paths";
 
 const PAGE_SIZE = 25;
@@ -70,15 +72,14 @@ export function WebhookDeliveries({
   });
 
   const deliveries = data?.pages.flatMap((p) => p.deliveries) ?? [];
+  const t = webhookDetailMessages().deliveries;
 
   return (
     <section className="space-y-3">
       <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-lg font-semibold">Deliveries</h2>
-          <p className="text-sm text-muted-foreground">
-            Kept for 30 days. Failed deliveries are retried for about a day.
-          </p>
+          <h2 className="text-lg font-semibold">{t.title}</h2>
+          <p className="text-sm text-muted-foreground">{t.description}</p>
         </div>
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
@@ -91,13 +92,13 @@ export function WebhookDeliveries({
               }}
             />
             <Label htmlFor="deliveries-failed-only" className="font-normal">
-              Failed only
+              {t.failedOnly}
             </Label>
           </div>
           <Button
             variant="ghost"
             size="sm"
-            aria-label="Refresh deliveries"
+            aria-label={t.refresh}
             disabled={isFetching}
             onClick={() => void refetch()}
           >
@@ -113,19 +114,19 @@ export function WebhookDeliveries({
         </div>
       ) : isError && !data ? (
         <p className="text-sm text-muted-foreground">
-          Couldn't load deliveries.{" "}
+          {t.loadFailed}{" "}
           <Button
             variant="link"
             size="sm"
             className="h-auto p-0"
             onClick={() => void refetch()}
           >
-            Try again
+            {t.tryAgain}
           </Button>
         </p>
       ) : deliveries.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          {failedOnly ? "No failed deliveries." : "Nothing sent yet."}
+          {failedOnly ? t.noFailed : t.nothingSent}
         </p>
       ) : (
         <div className="rounded-md border">
@@ -134,11 +135,11 @@ export function WebhookDeliveries({
             aria-hidden
           >
             <span />
-            <span>Event</span>
-            <span>Status</span>
-            <span>Attempts</span>
-            <span>Next retry</span>
-            <span className="text-right">Duration</span>
+            <span>{t.event}</span>
+            <span>{t.status}</span>
+            <span>{t.attempts}</span>
+            <span>{t.nextRetry}</span>
+            <span className="text-right">{t.duration}</span>
           </div>
           <ul className="divide-y">
             {deliveries.map((delivery) => (
@@ -164,7 +165,7 @@ export function WebhookDeliveries({
           disabled={isFetchingNextPage}
           onClick={() => void fetchNextPage()}
         >
-          {isFetchingNextPage ? "Loading…" : "Load more"}
+          {isFetchingNextPage ? t.loading : t.loadMore}
         </Button>
       )}
     </section>
@@ -210,7 +211,9 @@ function DeliveryRow({
         <DeliveryStatus delivery={delivery} />
         {/* Below `sm` the remaining facts wrap to a second line of the card. */}
         <span className="col-start-2 text-xs text-muted-foreground tabular-nums sm:col-start-auto sm:text-sm">
-          <span className="sm:hidden">Attempts </span>
+          <span className="sm:hidden">
+            {webhookDetailMessages().deliveries.attemptsPrefix}
+          </span>
           {delivery.attempts}
         </span>
         <span className="col-start-2 text-xs text-muted-foreground tabular-nums sm:col-start-auto sm:text-sm">
@@ -237,23 +240,24 @@ function DeliveryRow({
 
 function DeliveryStatus({ delivery }: { delivery: DeliverySummary }) {
   const code = delivery.lastStatus;
+  const t = webhookDetailMessages().deliveries;
   if (delivery.status === "delivered") {
     return (
       <Badge variant="secondary" className="tabular-nums">
-        {code ?? "OK"}
+        {code ?? t.ok}
       </Badge>
     );
   }
   if (delivery.status === "failed") {
     return (
       <Badge variant="destructive" className="tabular-nums">
-        {code ?? "Failed"}
+        {code ?? t.failed}
       </Badge>
     );
   }
   return (
     <Badge variant="outline" className="text-muted-foreground tabular-nums">
-      {code ?? (delivery.status === "in_flight" ? "Sending" : "Pending")}
+      {code ?? (delivery.status === "in_flight" ? t.sending : t.pending)}
     </Badge>
   );
 }
@@ -261,17 +265,19 @@ function DeliveryStatus({ delivery }: { delivery: DeliverySummary }) {
 function NextRetry({ delivery }: { delivery: DeliverySummary }) {
   const pending =
     delivery.status === "pending" || delivery.status === "in_flight";
+  const t = webhookDetailMessages().deliveries;
   if (!pending || delivery.attempts === 0) {
-    return <span aria-label="No retry scheduled">—</span>;
+    return <span aria-label={t.noRetry}>—</span>;
   }
   const at = new Date(delivery.nextAttemptAt);
   const inPast = at.getTime() <= Date.now();
+  const locale = intlLocale();
   return (
-    <span title={at.toLocaleString()}>
-      <span className="sm:hidden">Retry </span>
+    <span title={at.toLocaleString(locale)}>
+      <span className="sm:hidden">{t.retryPrefix}</span>
       {inPast
-        ? "now"
-        : at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+        ? t.now
+        : at.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}
     </span>
   );
 }
@@ -286,6 +292,7 @@ function DeliveryDetailPanel({
   delivery: DeliverySummary;
 }) {
   const queryClient = useQueryClient();
+  const t = webhookDetailMessages().deliveries;
   const { data, isLoading, isError } = useQuery<DeliveryDetail>({
     queryKey: [
       ...deliveriesQueryKey(workspaceId, webhookId),
@@ -302,21 +309,17 @@ function DeliveryDetailPanel({
       void queryClient.invalidateQueries({
         queryKey: deliveriesQueryKey(workspaceId, webhookId),
       });
-      toast.success("Queued to send again");
+      toast.success(t.queued);
     },
     onError: (error) => {
       if (isAuthExpiredError(error)) return;
-      toast.error(userFacingError(error, "Couldn't redeliver"));
+      toast.error(userFacingError(error, t.redeliverFailed));
     },
   });
 
   if (isLoading) return <Skeleton className="h-24 w-full" />;
   if (isError || !data) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        Couldn't load this delivery.
-      </p>
-    );
+    return <p className="text-sm text-muted-foreground">{t.detailFailed}</p>;
   }
 
   const payload = JSON.stringify(data.payload, null, 2);
@@ -328,11 +331,18 @@ function DeliveryDetailPanel({
           {data.lastError}
         </p>
       )}
-      <CopyableBlock label="Payload" text={payload} />
       <CopyableBlock
-        label="Response"
+        label={t.payload}
+        copyLabel={t.copyPayload}
+        copiedMessage={t.payloadCopied}
+        text={payload}
+      />
+      <CopyableBlock
+        label={t.response}
+        copyLabel={t.copyResponse}
+        copiedMessage={t.responseCopied}
         text={data.responseExcerpt}
-        empty="No response body."
+        empty={t.noResponseBody}
       />
       <div className="flex items-center gap-3">
         <Button
@@ -343,7 +353,7 @@ function DeliveryDetailPanel({
           }
           onClick={() => redeliverMutation.mutate()}
         >
-          Redeliver
+          {t.redeliver}
         </Button>
         <span className="font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
           webhook-id {delivery.id}
@@ -355,10 +365,14 @@ function DeliveryDetailPanel({
 
 function CopyableBlock({
   label,
+  copyLabel,
+  copiedMessage,
   text,
   empty,
 }: {
   label: string;
+  copyLabel: string;
+  copiedMessage: string;
   text: string | null;
   empty?: string;
 }) {
@@ -371,10 +385,10 @@ function CopyableBlock({
             variant="ghost"
             size="sm"
             className="h-7"
-            aria-label={`Copy ${label.toLowerCase()}`}
+            aria-label={copyLabel}
             onClick={() => {
               void navigator.clipboard.writeText(text);
-              toast.success(`${label} copied`);
+              toast.success(copiedMessage);
             }}
           >
             <Copy className="h-3.5 w-3.5" />

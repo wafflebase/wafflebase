@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  DEFAULT_LOCALE,
+  findUntranslated,
+  setLocale,
+} from '../src/i18n/index.ts';
 import {
   notificationHref,
+  notificationMessages,
   notificationSentence,
   type NotificationTextInput,
 } from '../src/notification/index.ts';
@@ -294,5 +300,67 @@ describe('content report notifications', () => {
       'A report is waiting in the moderation queue',
     );
     expect(notificationHref(queued)).toBe('/admin/reports');
+  });
+});
+
+describe('notificationSentence in Korean', () => {
+  afterEach(() => setLocale(DEFAULT_LOCALE));
+
+  it('follows the page locale by default', () => {
+    setLocale('ko');
+    expect(notificationSentence(build())).toBe(
+      'jinho 님이 Q3 Plan에서 회원님을 멘션했습니다',
+    );
+  });
+
+  it('takes an explicit locale over the page one, as the backend does', () => {
+    setLocale('ko');
+    expect(notificationSentence(build(), 'en')).toBe(
+      'jinho mentioned you in Q3 Plan',
+    );
+    setLocale('en');
+    expect(notificationSentence(build({ type: 'chat_dm' }), 'ko')).toBe(
+      'jinho 님이 다이렉트 메시지를 보냈습니다',
+    );
+  });
+
+  it('uses Korean fallbacks for a deleted actor and missing names', () => {
+    expect(notificationSentence(build({ actor: null }), 'ko')).toBe(
+      '누군가가 Q3 Plan에서 회원님을 멘션했습니다',
+    );
+    expect(
+      notificationSentence(
+        build({
+          type: 'workspace_member_joined',
+          document: null,
+          workspace: null,
+        }),
+        'ko',
+      ),
+    ).toBe('jinho 님이 워크스페이스에 참여했습니다');
+  });
+
+  it('reads a template decision with a fixed particle', () => {
+    expect(
+      notificationSentence(build({ type: 'template_approved' }), 'ko'),
+    ).toBe('회원님의 Q3 Plan 템플릿이 공개 갤러리에 게시되었습니다');
+  });
+
+  it('translates every type, including the unknown fallback', () => {
+    const types = [
+      ...Object.keys(notificationMessages.tables.en).filter(
+        (key) => key !== 'comment_reported' && key !== 'message_reported',
+      ),
+      'content_reported',
+      'something_new',
+    ];
+    for (const type of types) {
+      const row = build({ type });
+      const ko = notificationSentence(row, 'ko');
+      expect(ko).not.toBe(notificationSentence(row, 'en'));
+      expect(ko).toMatch(/[가-힣]/);
+    }
+    const { en, ko } = notificationMessages.tables;
+    expect(findUntranslated(en, ko)).toEqual([]);
   });
 });

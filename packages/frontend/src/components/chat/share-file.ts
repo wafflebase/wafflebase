@@ -4,6 +4,7 @@ import { createWorkspaceDocument } from "@/api/workspaces";
 import { uploadSizeError } from "@/app/documents/file-meta";
 import { classifyUploadKind } from "@/app/documents/upload-kind";
 import { buildDocumentUrl } from "./document-link";
+import { chatMessages } from "./messages";
 
 /*
  * A file pasted, dropped or picked in the composer (`docs/design/chat.md` §
@@ -31,7 +32,11 @@ export async function shareFile(workspaceId: string, file: File): Promise<string
   const type = blobKind(classifyUploadKind(file.name));
   const blob = await uploadFile(file);
   const doc = await createWorkspaceDocument(workspaceId, {
-    title: file.name.trim() || (type === "image" ? "Pasted image" : "Untitled File"),
+    title:
+      file.name.trim() ||
+      (type === "image"
+        ? chatMessages().share.pastedImage
+        : chatMessages().share.untitledFile),
     type,
     fileId: blob.id,
     fileSize: blob.size,
@@ -51,7 +56,8 @@ export async function shareFile(workspaceId: string, file: File): Promise<string
 
 /** The toast for a failed share: the size rule, the server's words, or ours. */
 export function shareFailureMessage(file: File, err: unknown): string {
-  const fallback = `Couldn't upload ${file.name || "the file"}. Check your connection and retry.`;
+  const t = chatMessages().share;
+  const fallback = t.uploadFailed(file.name || t.theFile);
   if (err instanceof Error && err.name === "Error" && err.message) {
     return err.message;
   }

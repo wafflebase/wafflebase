@@ -216,7 +216,7 @@ describe("attachBoardPresence", () => {
       { clientID: "q", presence: { username: "Bob" } as Partial<BoardPresence> },
     ];
     const { container, ctl } = setup({ others });
-    expect(ctl.jumpHint("p")).toBeDefined();
+    expect(ctl.jumpHint("p")).toEqual({ kind: "view" });
     expect(ctl.jumpHint("q")).toBeUndefined();
     ctl.selectPeer("p");
     expect(container.textContent).toContain("Following Ada");

@@ -17,6 +17,7 @@ import { DEFAULT_PRESET, rangeForPreset, type RangePreset } from "./presets";
 import { formatDwell, returningRate } from "./format";
 import { Stat } from "./stat";
 import { ViewsTrendChart } from "./views-trend-chart";
+import { analyticsMessages } from "./messages";
 
 type ShareLinkRow = {
   shareLinkId: string;
@@ -50,6 +51,7 @@ export function DocumentAnalyticsPage() {
     enabled: Boolean(id),
     retry: false,
   });
+  const t = analyticsMessages();
 
   if (isLoading) return <Loader />;
   // This dashboard is manager-gated (workspace owner or document author). The
@@ -60,18 +62,17 @@ export function DocumentAnalyticsPage() {
     if (error instanceof HttpError && error.status === 403) {
       return (
         <div className="p-4 text-muted-foreground lg:p-6">
-          You don't have permission to view this document's analytics. Only the
-          workspace owner or the document's author can.
+          {t.document.noPermission}
         </div>
       );
     }
-    return <div className="p-4 lg:p-6">Couldn't load analytics.</div>;
+    return <div className="p-4 lg:p-6">{t.document.loadFailed}</div>;
   }
   if (!data) return null;
   if (!data.enabled) {
     return (
       <div className="p-4 text-muted-foreground lg:p-6">
-        Analytics is not enabled for this deployment.
+        {t.document.disabled}
       </div>
     );
   }
@@ -83,39 +84,42 @@ export function DocumentAnalyticsPage() {
       {/* The range picker heads what it filters, rather than floating on
           its own above the chart. */}
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">Views</h2>
+        <h2 className="text-lg font-semibold">{t.document.views}</h2>
         <DateRangePicker value={preset} onChange={setPreset} />
       </div>
 
       <ViewsTrendChart data={data.viewsByDay} />
 
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
-        <Stat label="Total views" value={data.totalViews} />
-        <Stat label="Unique visitors" value={data.uniqueVisitors} />
-        <Stat label="Member views" value={data.memberViews ?? 0} />
-        <Stat label="Members" value={data.memberUniqueViewers ?? 0} />
+        <Stat label={t.stats.totalViews} value={data.totalViews} />
+        <Stat label={t.stats.uniqueVisitors} value={data.uniqueVisitors} />
+        <Stat label={t.stats.memberViews} value={data.memberViews ?? 0} />
+        <Stat label={t.stats.members} value={data.memberUniqueViewers ?? 0} />
         <Stat
-          label="Returning visitors"
+          label={t.stats.returningVisitors}
           value={data.returningVisitors}
           hint={returningRate(data.returningVisitors, data.uniqueVisitors)}
         />
-        <Stat label="Avg. dwell" value={formatDwell(data.avgDwellSeconds)} />
+        <Stat
+          label={t.stats.avgDwell}
+          value={formatDwell(data.avgDwellSeconds)}
+        />
       </div>
 
       <section className="space-y-3">
-        <h2 className="text-lg font-semibold">By share link</h2>
+        <h2 className="text-lg font-semibold">{t.document.byShareLink}</h2>
         {data.byShareLink.length === 0 ? (
           <p className="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-            No views yet.
+            {t.noViews}
           </p>
         ) : (
           <div className="rounded-md border">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Share link</TableHead>
-                  <TableHead className="text-right">Views</TableHead>
-                  <TableHead className="text-right">Unique</TableHead>
+                  <TableHead>{t.columns.shareLink}</TableHead>
+                  <TableHead className="text-right">{t.columns.views}</TableHead>
+                  <TableHead className="text-right">{t.columns.unique}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -136,13 +140,13 @@ export function DocumentAnalyticsPage() {
 
       {data.byTarget.length > 0 && (
         <section className="space-y-3">
-          <h2 className="text-lg font-semibold">By tab / slide</h2>
+          <h2 className="text-lg font-semibold">{t.document.byTarget}</h2>
           <div className="rounded-md border">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Target</TableHead>
-                  <TableHead className="text-right">Views</TableHead>
+                  <TableHead>{t.columns.target}</TableHead>
+                  <TableHead className="text-right">{t.columns.views}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>

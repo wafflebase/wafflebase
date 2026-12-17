@@ -1,3 +1,5 @@
+import { chatPageMessages } from "./messages";
+
 /**
  * The client's copy of the server's channel-name rule, so the dialog can say
  * what a name will become before it is submitted. The server normalizes and
@@ -22,18 +24,19 @@ export function channelNameHint(
   raw: string,
   verb: "created" | "renamed",
 ): { text: string; invalid: boolean } {
+  const t = chatPageMessages().channelName;
   const normalized = normalizeChannelName(raw);
   if (raw.trim() !== "" && !validChannelName(normalized)) {
-    return {
-      text: "Use letters, numbers, - and _, starting with a letter or number.",
-      invalid: true,
-    };
+    return { text: t.invalid, invalid: true };
   }
   if (normalized && normalized !== raw) {
-    return { text: `Will be ${verb} as #${normalized}`, invalid: false };
+    return {
+      text:
+        verb === "created"
+          ? t.willBeCreated(normalized)
+          : t.willBeRenamed(normalized),
+      invalid: false,
+    };
   }
-  return {
-    text: "Lower-case, no spaces. Spaces become dashes.",
-    invalid: false,
-  };
+  return { text: t.rule, invalid: false };
 }

@@ -7,12 +7,6 @@ export type RangePreset = "7" | "30" | "90" | "all";
 
 export const DEFAULT_PRESET: RangePreset = "30";
 
-export const PRESET_LABELS: Record<RangePreset, string> = {
-  "7": "Last 7 days",
-  "30": "Last 30 days",
-  "90": "Last 90 days",
-  all: "All time",
-};
 
 export const PRESET_ORDER: RangePreset[] = ["7", "30", "90", "all"];
 

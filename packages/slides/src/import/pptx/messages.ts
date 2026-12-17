@@ -1,0 +1,68 @@
+import { defineMessages } from '@wafflebase/core/i18n';
+
+/**
+ * What an `ImportReport` notice counts. Each is a non-zero counter worth
+ * telling the user about after a best-effort PPTX import.
+ */
+export type ImportNoticeKind =
+  | 'groupsFlattened'
+  | 'textBoxesPreScaled'
+  | 'unknownShapes'
+  | 'unknownLayoutTypes'
+  | 'skippedImages'
+  | 'transitionsApproximated'
+  | 'importedCharts'
+  | 'unsupportedCharts'
+  | 'animationPresetsUnmapped'
+  | 'animationTargetsMissing'
+  | 'animationTriggersDropped'
+  | 'animationMediaDropped';
+
+/**
+ * The PPTX import summary shown after an upload. Each notice phrase is a
+ * whole clause in its language; `summary` owns how a language lists them.
+ */
+export const pptxImportMessages = defineMessages<{
+  notices: Record<ImportNoticeKind, (n: number) => string>;
+  clean: string;
+  summary: (notices: string[]) => string;
+}>({
+  en: {
+    notices: {
+      groupsFlattened: (n) => `${n} group(s) expanded`,
+      textBoxesPreScaled: (n) => `${n} text box(es) pre-scaled`,
+      unknownShapes: (n) => `${n} unknown shape(s) → rect`,
+      unknownLayoutTypes: (n) => `${n} unknown layout type(s)`,
+      skippedImages: (n) => `${n} image(s) skipped`,
+      transitionsApproximated: (n) => `${n} transition(s) approximated`,
+      importedCharts: (n) => `${n} chart(s) imported`,
+      unsupportedCharts: (n) =>
+        `${n} unsupported chart/graphic(s) → placeholder`,
+      animationPresetsUnmapped: (n) => `${n} animation preset(s) unmapped`,
+      animationTargetsMissing: (n) => `${n} animation target(s) missing`,
+      animationTriggersDropped: (n) => `${n} animation trigger(s) dropped`,
+      animationMediaDropped: (n) => `${n} animation media node(s) dropped`,
+    },
+    clean: 'Imported with no fallbacks.',
+    summary: (notices) => `Imported with ${notices.join(', ')}.`,
+  },
+  ko: {
+    notices: {
+      groupsFlattened: (n) => `그룹 ${n}개 펼침`,
+      textBoxesPreScaled: (n) => `텍스트 상자 ${n}개 크기 미리 조정`,
+      unknownShapes: (n) => `알 수 없는 도형 ${n}개 → 사각형`,
+      unknownLayoutTypes: (n) => `알 수 없는 레이아웃 유형 ${n}개`,
+      skippedImages: (n) => `이미지 ${n}개 건너뜀`,
+      transitionsApproximated: (n) => `전환 효과 ${n}개 근사 처리`,
+      importedCharts: (n) => `차트 ${n}개 가져옴`,
+      unsupportedCharts: (n) =>
+        `지원되지 않는 차트/그래픽 ${n}개 → 자리표시자`,
+      animationPresetsUnmapped: (n) => `매핑되지 않은 애니메이션 프리셋 ${n}개`,
+      animationTargetsMissing: (n) => `대상을 찾지 못한 애니메이션 ${n}개`,
+      animationTriggersDropped: (n) => `애니메이션 트리거 ${n}개 제외`,
+      animationMediaDropped: (n) => `애니메이션 미디어 노드 ${n}개 제외`,
+    },
+    clean: '대체 처리 없이 가져왔습니다.',
+    summary: (notices) => `가져오기 완료: ${notices.join(', ')}.`,
+  },
+});

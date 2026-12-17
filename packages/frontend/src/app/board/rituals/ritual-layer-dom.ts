@@ -14,6 +14,7 @@ import {
   VOTE_DOT,
   type RitualLayout,
 } from "./ritual-layout";
+import { boardRitualsMessages } from "./messages";
 
 /**
  * The DOM half of the ritual overlay: reconciles keyed nodes to a
@@ -189,7 +190,10 @@ export function createRitualLayerDom(
         },
         (el, r) => {
           el.textContent = String(r.votes);
-          el.setAttribute("aria-label", `${r.votes} vote${r.votes === 1 ? "" : "s"}`);
+          el.setAttribute(
+            "aria-label",
+            boardRitualsMessages().voting.voteCount(r.votes),
+          );
           place(el, r.x - RESULT_BADGE / 2, r.y - RESULT_BADGE / 2);
         },
       );
@@ -223,8 +227,8 @@ export function createRitualLayerDom(
           el.setAttribute(
             "aria-label",
             p.pending
-              ? "New comment"
-              : `Comment thread, ${p.count} comment${p.count === 1 ? "" : "s"}${p.orphan ? ", object deleted" : ""}`,
+              ? boardRitualsMessages().newComment
+              : boardRitualsMessages().commentPin(p.count, p.orphan === true),
           );
           el.style.background = p.active ? "var(--primary)" : "var(--background)";
           el.style.color = p.active ? "var(--primary-foreground)" : "var(--foreground)";

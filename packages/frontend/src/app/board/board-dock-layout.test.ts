@@ -8,7 +8,7 @@ import {
   dockLayout,
 } from "./board-dock-layout";
 import { SHAPE_PICKER_CATEGORIES } from "../slides/shape-picker-helpers";
-import { BOARD_SHAPES } from "./board-shapes";
+import { boardShapes } from "./board-shapes";
 
 describe("dockLayout", () => {
   it("keeps the wide default before the host is laid out", () => {
@@ -60,14 +60,14 @@ describe("dockLayout", () => {
   });
 });
 
-describe("BOARD_SHAPES", () => {
+describe("boardShapes", () => {
   it("is about a dozen shapes, each one the full picker also offers", () => {
-    const all = new Set(SHAPE_PICKER_CATEGORIES.flatMap((c) => c.kinds.map((k) => k.kind)));
-    expect(BOARD_SHAPES).toHaveLength(12);
-    for (const { kind, label } of BOARD_SHAPES) {
+    const all = new Set<string>(SHAPE_PICKER_CATEGORIES.flatMap((c) => c.kinds.map((k) => k.kind)));
+    expect(boardShapes()).toHaveLength(12);
+    for (const { kind, label } of boardShapes()) {
       expect(all.has(kind)).toBe(true);
       expect(label.trim()).not.toBe("");
     }
-    expect(new Set(BOARD_SHAPES.map((s) => s.kind)).size).toBe(BOARD_SHAPES.length);
+    expect(new Set(boardShapes().map((s) => s.kind)).size).toBe(boardShapes().length);
   });
 });
