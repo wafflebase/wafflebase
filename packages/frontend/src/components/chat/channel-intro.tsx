@@ -13,6 +13,7 @@ import { channelLabel } from "@/app/chat/group-channels";
 import { avatarInitials } from "@/components/avatar-size";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { messageMessages } from "./message.messages";
 
 /**
  * The start of a channel's history, as Slack marks it: what the channel is,
@@ -47,6 +48,7 @@ export function ChannelIntro({
   inviteHref?: string;
   documentsHref?: string;
 }) {
+  const t = messageMessages().intro;
   if (channel.kind === "dm") {
     const others = channel.members.filter((m) => m.id !== me);
     const face = others[0] ?? channel.members[0];
@@ -63,9 +65,7 @@ export function ChannelIntro({
         )}
         <p className="text-base font-semibold text-foreground">{label}</p>
         <p className="text-sm text-muted-foreground">
-          {others.length === 0
-            ? "This is your own space. Keep notes, links and drafts here; nobody else sees them."
-            : `This is the very beginning of your conversation with ${label}.`}
+          {others.length === 0 ? t.ownSpace : t.dmStart(label)}
         </p>
       </div>
     );
@@ -86,7 +86,7 @@ export function ChannelIntro({
       </span>
       <p className="text-base font-semibold text-foreground">{name}</p>
       <p className="text-sm text-muted-foreground">
-        This is the very beginning of the {name} channel.
+        {t.channelStart(name)}
       </p>
       {channel.topic && (
         <p className="text-sm break-words text-foreground">{channel.topic}</p>
@@ -101,7 +101,7 @@ export function ChannelIntro({
               onClick={onAddPeople}
             >
               <IconUserPlus aria-hidden />
-              Add people
+              {t.addPeople}
             </Button>
           )}
           {onEditTopic && (
@@ -112,7 +112,7 @@ export function ChannelIntro({
               onClick={onEditTopic}
             >
               <IconPencil aria-hidden />
-              {channel.topic ? "Edit topic" : "Add a topic"}
+              {channel.topic ? t.editTopic : t.addTopic}
             </Button>
           )}
           {invite && (
@@ -124,7 +124,7 @@ export function ChannelIntro({
             >
               <Link to={invite}>
                 <IconMail aria-hidden />
-                Invite people
+                {t.invitePeople}
               </Link>
             </Button>
           )}
@@ -137,7 +137,7 @@ export function ChannelIntro({
             >
               <Link to={documents}>
                 <IconFolder aria-hidden />
-                Go to Documents
+                {t.goToDocuments}
               </Link>
             </Button>
           )}

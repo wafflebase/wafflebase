@@ -29,6 +29,8 @@ import { useOpenDm } from "./use-chat";
 import { usePersonLocation } from "./use-person-location";
 import { usePresence } from "./use-presence";
 import { documentIdOfPath } from "./use-presence-reporter";
+import { messageMessages } from "./message.messages";
+import { chatMessages } from "./messages";
 
 interface ProfileCardProps {
   workspaceId: string;
@@ -120,7 +122,9 @@ function ProfileCardBody({
             <span className="truncate text-sm font-semibold text-foreground">
               {user.username}
             </span>
-            {kind === "bot" && <Badge variant="outline">Bot</Badge>}
+            {kind === "bot" && (
+              <Badge variant="outline">{chatMessages().common.bot}</Badge>
+            )}
           </div>
           <PresenceText
             workspaceId={workspaceId}
@@ -174,13 +178,12 @@ function LocationRow({
   const location = usePersonLocation(workspaceId, user.id, around);
   const here = documentIdOfPath(useLocation().pathname);
   if (!around || !location) return null;
+  const t = messageMessages().profile;
 
   if (location.kind === "none" || location.kind === "restricted") {
     return (
       <p className={cn(LOCATION_ROW, "text-muted-foreground")}>
-        {location.kind === "none"
-          ? "Not in a document"
-          : "In a document you can't open"}
+        {location.kind === "none" ? t.notInDocument : t.restricted}
       </p>
     );
   }
@@ -190,9 +193,9 @@ function LocationRow({
   if (location.id.toLowerCase() === here) {
     return (
       <p className={cn(LOCATION_ROW, "text-muted-foreground")}>
-        <span className="shrink-0">In · </span>
+        <span className="shrink-0">{t.in}</span>
         {icon}
-        This document
+        {t.thisDocument}
       </p>
     );
   }
@@ -202,14 +205,14 @@ function LocationRow({
       onClick={onNavigate}
       // The visible text leads the name (label in name), and the full
       // title is the hover text for a truncated one.
-      aria-label={`In · ${location.title}, open where ${user.username} is`}
+      aria-label={t.openWhere(location.title, user.username)}
       title={location.title}
       className={cn(
         LOCATION_ROW,
         "rounded-md text-foreground outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11",
       )}
     >
-      <span className="shrink-0 text-muted-foreground">In · </span>
+      <span className="shrink-0 text-muted-foreground">{t.in}</span>
       {icon}
       <span className="min-w-0 flex-1 truncate">{location.title}</span>
       <IconChevronRight
@@ -239,13 +242,13 @@ function MessageButton({
       },
       onError: (err) =>
         toast.error(
-          userFacingError(err, "Couldn't open the conversation. Try again."),
+          userFacingError(err, messageMessages().profile.openFailed),
         ),
     });
   return (
     <Button size="sm" onClick={start} disabled={openDm.isPending}>
       <IconMessage />
-      Message
+      {messageMessages().profile.message}
     </Button>
   );
 }

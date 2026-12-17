@@ -1,5 +1,6 @@
 // @vitest-environment dom-free
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { DEFAULT_LOCALE, setLocale } from "@wafflebase/core/i18n";
 import {
   dayLabel,
   formatFullTime,
@@ -7,6 +8,7 @@ import {
   formatTime,
   lastReplyLabel,
 } from "@/components/chat/format-time";
+import { intlLocale } from "@/lib/i18n/format";
 
 describe("lastReplyLabel", () => {
   const now = new Date(2026, 10, 25, 12, 0);
@@ -53,7 +55,7 @@ describe("dayLabel", () => {
 
   it("is compact within this year and dated in full before it", () => {
     expect(dayLabel(at(2026, 10, 18), now)).toBe(
-      new Date(2026, 10, 18).toLocaleDateString([], {
+      new Date(2026, 10, 18).toLocaleDateString(intlLocale(), {
         weekday: "short",
         month: "short",
         day: "numeric",
@@ -62,11 +64,25 @@ describe("dayLabel", () => {
     const older = dayLabel(at(2025, 10, 18), now);
     expect(older).toContain("2025");
     expect(older).toBe(
-      new Date(2025, 10, 18).toLocaleDateString([], {
+      new Date(2025, 10, 18).toLocaleDateString(intlLocale(), {
         month: "long",
         day: "numeric",
         year: "numeric",
       }),
     );
+  });
+});
+
+describe("in Korean", () => {
+  afterEach(() => setLocale(DEFAULT_LOCALE));
+  const now = new Date(2026, 10, 25, 12, 0);
+  const at = (d: number) => new Date(2026, 10, d, 16, 2).toISOString();
+
+  it("names the days and counts back in Korean", () => {
+    setLocale("ko");
+    expect(dayLabel(at(25), now)).toBe("오늘");
+    expect(dayLabel(at(24), now)).toBe("어제");
+    expect(lastReplyLabel(at(22), now)).toBe("3일 전");
+    expect(lastReplyLabel(at(25), now)).toBe(`오늘 ${formatTime(at(25))}`);
   });
 });

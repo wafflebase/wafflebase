@@ -23,7 +23,9 @@ import { extractMentionedUserIds } from "@/components/comments/mentions";
 import { isCoarsePointer } from "@/hooks/use-coarse-pointer";
 import { cn } from "@/lib/utils";
 import { isMac } from "@/components/text-formatting/platform";
+import { intlLocale } from "@/lib/i18n/format";
 import { BroadcastConfirmDialog } from "./broadcast-confirm-dialog";
+import { conversationMessages } from "./conversation.messages";
 import { draftStore } from "./draft-store";
 import { applyFormatKey, enterSends, linkSelection } from "./markdown-keys";
 import { insertUrl, shareFailureMessage, shareFile } from "./share-file";
@@ -130,7 +132,7 @@ export function Composer({
   onSend,
   members,
   addressedBots,
-  placeholder = "Message",
+  placeholder: placeholderProp,
   disabledReason,
   waiting = false,
   footer,
@@ -140,6 +142,8 @@ export function Composer({
   broadcast,
   onType,
 }: ComposerProps) {
+  const t = conversationMessages().composer;
+  const placeholder = placeholderProp ?? t.placeholder;
   const [body, setBody] = useState(() => draftStore.get(userId, channelId));
   const [sending, setSending] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -472,8 +476,8 @@ export function Composer({
               type="button"
               variant="ghost"
               size="icon"
-              aria-label="Upload a file"
-              title="Upload a file"
+              aria-label={t.upload}
+              title={t.upload}
               disabled={disabled}
               onClick={() => fileInputRef.current?.click()}
               className="size-8 shrink-0 pointer-coarse:size-11"
@@ -513,7 +517,7 @@ export function Composer({
           type="button"
           size="icon"
           variant={primary ? "default" : canSend ? "secondary" : "ghost"}
-          aria-label="Send message"
+          aria-label={t.send}
           onPointerDown={(e) => e.preventDefault()}
           onClick={() => void send()}
           disabled={!canSend}
@@ -543,8 +547,10 @@ export function Composer({
           <span id={`${channelId}-composer-reason`}>{disabledReason}</span>
         ) : tooLong ? (
           <span className="text-destructive">
-            {finalBody.length - CHAT_BODY_MAX} characters over the{" "}
-            {CHAT_BODY_MAX.toLocaleString()} limit
+            {t.overLimit(
+              finalBody.length - CHAT_BODY_MAX,
+              CHAT_BODY_MAX.toLocaleString(intlLocale()),
+            )}
           </span>
         ) : (
           // In a column too narrow for both, the hint yields to the footer
@@ -556,9 +562,7 @@ export function Composer({
               !showHint && "invisible",
             )}
           >
-            {inFence
-              ? `Enter for new line in code · ${isMac ? "⌘" : "Ctrl+"}Enter to send`
-              : "Enter to send · Shift+Enter for new line"}
+            {inFence ? t.hintFence(isMac ? "⌘" : "Ctrl+") : t.hint}
           </span>
         )}
         {uploading.length > 0 && (
@@ -568,7 +572,9 @@ export function Composer({
           >
             <IconLoader2 aria-hidden className="size-3 shrink-0 animate-spin" />
             <span className="truncate">
-              Uploading {uploading.length === 1 ? uploading[0].name : `${uploading.length} files`}…
+              {uploading.length === 1
+                ? t.uploadingOne(uploading[0].name)
+                : t.uploadingMany(uploading.length)}
             </span>
           </span>
         )}

@@ -20,6 +20,7 @@ import {
   normalizeChannelName,
   validChannelName,
 } from "./channel-name";
+import { chatDialogMessages } from "./dialogs.messages";
 
 /** The server's `MAX_TOPIC_LENGTH` (chat.dto.ts). */
 const TOPIC_MAX = 250;
@@ -45,6 +46,8 @@ export function ChannelSettingsDialog({
   mode,
   onClose,
 }: ChannelSettingsDialogProps) {
+  const t = chatDialogMessages();
+  const s = t.settings;
   const update = useUpdateChannel(workspaceId);
   const [name, setName] = useState(channel.name ?? "");
   const [topic, setTopic] = useState(channel.topic ?? "");
@@ -82,14 +85,14 @@ export function ChannelSettingsDialog({
     if (!validChannelName(normalized) || nameUnchanged || update.isPending) {
       return;
     }
-    save({ name: normalized }, "Couldn't rename the channel. Try again.");
+    save({ name: normalized }, s.renameFailed);
   };
 
   const submitTopic = (e: FormEvent) => {
     e.preventDefault();
     if (topicUnchanged || update.isPending) return;
     // An empty string clears the topic on the server.
-    save({ topic: topic.trim() }, "Couldn't save the topic. Try again.");
+    save({ topic: topic.trim() }, s.topicFailed);
   };
 
   return (
@@ -98,13 +101,13 @@ export function ChannelSettingsDialog({
         {mode === "rename" && (
           <form onSubmit={submitName} className="flex flex-col gap-4">
             <DialogHeader>
-              <DialogTitle>Rename channel</DialogTitle>
+              <DialogTitle>{s.renameTitle}</DialogTitle>
               <DialogDescription>
-                Links to #{channel.name} keep working under the new name.
+                {s.renameDescription(channel.name ?? "")}
               </DialogDescription>
             </DialogHeader>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="rename-channel-name">Name</Label>
+              <Label htmlFor="rename-channel-name">{t.common.name}</Label>
               <Input
                 id="rename-channel-name"
                 value={name}
@@ -127,7 +130,7 @@ export function ChannelSettingsDialog({
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose}>
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button
                 type="submit"
@@ -137,7 +140,7 @@ export function ChannelSettingsDialog({
                   update.isPending
                 }
               >
-                Rename
+                {s.rename}
               </Button>
             </DialogFooter>
           </form>
@@ -146,31 +149,31 @@ export function ChannelSettingsDialog({
         {mode === "topic" && (
           <form onSubmit={submitTopic} className="flex flex-col gap-4">
             <DialogHeader>
-              <DialogTitle>Edit topic</DialogTitle>
+              <DialogTitle>{s.topicTitle}</DialogTitle>
               <DialogDescription>
-                Shown beside the channel name. Leave it empty to remove it.
+                {s.topicDescription}
               </DialogDescription>
             </DialogHeader>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="channel-topic">Topic</Label>
+              <Label htmlFor="channel-topic">{t.common.topic}</Label>
               <Input
                 id="channel-topic"
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
-                placeholder="What is this channel about?"
+                placeholder={t.common.topicPlaceholder}
                 maxLength={TOPIC_MAX}
                 autoFocus
               />
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose}>
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button
                 type="submit"
                 disabled={topicUnchanged || update.isPending}
               >
-                Save topic
+                {s.saveTopic}
               </Button>
             </DialogFooter>
           </form>
@@ -179,16 +182,14 @@ export function ChannelSettingsDialog({
         {mode === "archive" && (
           <>
             <DialogHeader>
-              <DialogTitle>Archive #{channel.name}?</DialogTitle>
+              <DialogTitle>{s.archiveTitle(channel.name ?? "")}</DialogTitle>
               <DialogDescription>
-                Nobody will be able to post in it. It moves to Archived in the
-                channel list, where everyone who can see it now can still read
-                its history, and it can be unarchived later.
+                {s.archiveDescription}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose}>
-                Cancel
+                {t.common.cancel}
               </Button>
               <Button
                 type="button"
@@ -197,12 +198,12 @@ export function ChannelSettingsDialog({
                 onClick={() =>
                   save(
                     { archived: true },
-                    "Couldn't archive the channel. Try again.",
-                    `Archived #${channel.name}`,
+                    s.archiveFailed,
+                    s.archived(channel.name ?? ""),
                   )
                 }
               >
-                Archive channel
+                {s.archive}
               </Button>
             </DialogFooter>
           </>

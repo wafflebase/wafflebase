@@ -4,6 +4,7 @@ import { IconPlus } from "@tabler/icons-react";
 import { customEmojiKey } from "@wafflebase/core/emoji";
 import { cn } from "@/lib/utils";
 import { CustomEmojiImage, EmojiGlyph } from "./emoji-glyph";
+import { emojiMessages } from "./emoji.messages";
 import { loadSkinTone, saveSkinTone } from "./skin-tone";
 import {
   NO_CUSTOM_EMOJI,
@@ -59,6 +60,7 @@ export default function EmojiPickerPanel({
   custom = NO_CUSTOM_EMOJI,
   onAddEmoji,
 }: EmojiPickerPanelProps) {
+  const t = emojiMessages().picker;
   const [skinTone, setSkinTone] = useState<SkinTone>(loadSkinTone);
   const [search, setSearch] = useState("");
   // Shift held on the pick (Shift+Enter, Shift+click): keep the picker open.
@@ -98,9 +100,9 @@ export default function EmojiPickerPanel({
     >
       <div className="flex items-center gap-2 border-b p-2">
         <EmojiPicker.Search
-          aria-label="Search emoji"
+          aria-label={t.search}
           aria-controls={listId}
-          placeholder="Search emoji"
+          placeholder={t.search}
           autoFocus
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -114,8 +116,8 @@ export default function EmojiPickerPanel({
           {({ skinToneVariations }) => (
             <button
               type="button"
-              aria-label="Skin tone"
-              title="Skin tone"
+              aria-label={t.skinTone}
+              title={t.skinTone}
               className={cn(
                 "inline-flex shrink-0 items-center justify-center rounded-md text-lg outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50",
                 coarse ? "size-11" : "size-8",
@@ -136,9 +138,9 @@ export default function EmojiPickerPanel({
       {usable.length > 0 && search === "" && (
         <div className="border-b px-2 pt-1.5 pb-1">
           <p className="px-1 pb-1 text-xs font-medium text-muted-foreground">
-            Recently used
+            {t.recent}
           </p>
-          <div role="group" aria-label="Recently used" className="flex flex-wrap">
+          <div role="group" aria-label={t.recent} className="flex flex-wrap">
             {usable.slice(0, coarse ? 8 : 9).map((emoji) => (
               <button
                 key={emoji}
@@ -155,12 +157,12 @@ export default function EmojiPickerPanel({
       {showWorkspace && (
         <div className="border-b px-2 pt-1.5 pb-1">
           <p className="px-1 pb-1 text-xs font-medium text-muted-foreground">
-            Workspace
+            {t.workspace}
           </p>
           {/* Two rows, then it scrolls: a workspace can hold hundreds. */}
           <div
             role="group"
-            aria-label="Workspace"
+            aria-label={t.workspace}
             className={cn(
               "flex flex-wrap overflow-y-auto",
               coarse ? "max-h-[5.5rem]" : "max-h-[4.5rem]",
@@ -183,8 +185,8 @@ export default function EmojiPickerPanel({
             {onAddEmoji && (
               <button
                 type="button"
-                aria-label="Add emoji"
-                title="Add emoji"
+                aria-label={t.add}
+                title={t.add}
                 className={cn(cellButton, "text-muted-foreground")}
                 onClick={onAddEmoji}
               >
@@ -196,14 +198,14 @@ export default function EmojiPickerPanel({
       )}
       <EmojiPicker.Viewport className="relative min-h-0 flex-1 outline-none">
         <EmojiPicker.Loading className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
-          Loading emoji…
+          {t.loading}
         </EmojiPicker.Loading>
         <EmojiPicker.Empty className="absolute inset-0 flex items-center justify-center px-4 text-center text-sm text-muted-foreground">
-          {({ search: s }) => <>No emoji match “{s}”</>}
+          {({ search: s }) => <>{t.noMatch(s)}</>}
         </EmojiPicker.Empty>
         <EmojiPicker.List
           id={listId}
-          aria-label="Emoji"
+          aria-label={t.list}
           className="select-none pb-1.5"
           components={{
             CategoryHeader: ({ category, ...props }) => (
@@ -250,7 +252,7 @@ export default function EmojiPickerPanel({
                 <span className="truncate">{emoji.label}</span>
               </>
             ) : (
-              <span>Pick an emoji · Shift to add several</span>
+              <span>{t.footer}</span>
             )}
           </div>
         )}

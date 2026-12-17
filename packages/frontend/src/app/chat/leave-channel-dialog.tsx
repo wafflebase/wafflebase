@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { chatDialogMessages } from "./dialogs.messages";
 
 interface LeaveChannelDialogProps {
   /** The private channel being left; null keeps the dialog closed. */
@@ -35,18 +36,19 @@ export function LeaveChannelDialog({
   const [shown, setShown] = useState(channel);
   if (channel && channel !== shown) setShown(channel);
   const name = (channel ?? shown)?.name ?? "";
+  const t = chatDialogMessages();
   return (
     <Dialog open={channel !== null} onOpenChange={(next) => !next && onCancel()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Leave #{name}?</DialogTitle>
+          <DialogTitle>{t.leave.title(name)}</DialogTitle>
           <DialogDescription>
-            {`You'll need an invite from a member to rejoin #${name}.`}
+            {t.leave.description(name)}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onCancel}>
-            Cancel
+            {t.common.cancel}
           </Button>
           <Button
             type="button"
@@ -54,7 +56,7 @@ export function LeaveChannelDialog({
             disabled={pending}
             onClick={onConfirm}
           >
-            Leave channel
+            {t.leave.leave}
           </Button>
         </DialogFooter>
       </DialogContent>

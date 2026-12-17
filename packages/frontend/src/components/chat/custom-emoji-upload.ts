@@ -5,6 +5,7 @@ import {
   isAnimated,
   type ImageCodec,
 } from "@/app/spreadsheet/image-downscale";
+import { emojiMessages } from "./emoji.messages";
 
 /*
  * What the Add emoji dialog checks and prepares before an upload
@@ -39,9 +40,9 @@ export function emojiNameError(
   taken: ReadonlyMap<string, unknown>,
 ): string | null {
   if (!CUSTOM_EMOJI_NAME.test(name)) {
-    return "Use 2 to 32 lowercase letters, numbers, hyphens or underscores.";
+    return emojiMessages().errors.name;
   }
-  if (taken.has(name)) return `:${name}: is already in this workspace.`;
+  if (taken.has(name)) return emojiMessages().errors.taken(name);
   return null;
 }
 
@@ -49,13 +50,13 @@ export function emojiNameError(
 export function emojiTypeError(file: Blob): string | null {
   return CUSTOM_EMOJI_TYPES.includes(file.type)
     ? null
-    : "Use a PNG, GIF or WebP image.";
+    : emojiMessages().errors.type;
 }
 
 /** Why the prepared image is too heavy to upload, or null. */
 export function emojiSizeError(file: Blob): string | null {
   return file.size > MAX_CUSTOM_EMOJI_BYTES
-    ? "That image is too large. Emoji must be 256 KB or smaller."
+    ? emojiMessages().errors.size
     : null;
 }
 

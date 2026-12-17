@@ -2,13 +2,14 @@ import { IconCopy } from "@tabler/icons-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { messageMessages } from "./message.messages";
 
 async function copyCode(text: string) {
   try {
     await navigator.clipboard.writeText(text);
-    toast.success("Code copied");
+    toast.success(messageMessages().toasts.codeCopied);
   } catch {
-    toast.error("Couldn't copy the code");
+    toast.error(messageMessages().toasts.codeCopyFailed);
   }
 }
 
@@ -37,7 +38,11 @@ export function CodeBlock({
     <div className="group/code relative min-w-0">
       <pre
         tabIndex={tabbable ? 0 : -1}
-        aria-label={lang ? `Code, ${lang}` : "Code"}
+        aria-label={
+          lang
+            ? messageMessages().body.codeIn(lang)
+            : messageMessages().body.code
+        }
         className="overflow-x-auto whitespace-pre rounded-md border border-border bg-muted p-2 pr-9 font-mono text-xs leading-5 text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:pr-12"
       >
         {lang && (
@@ -49,7 +54,7 @@ export function CodeBlock({
         type="button"
         variant="ghost"
         size="icon"
-        aria-label="Copy code"
+        aria-label={messageMessages().body.copyCode}
         tabIndex={tabbable ? undefined : -1}
         onClick={() => void copyCode(code)}
         className="absolute right-0.5 top-0.5 size-7 text-muted-foreground opacity-0 group-hover/code:opacity-100 group-focus-within/code:opacity-100 focus-visible:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"

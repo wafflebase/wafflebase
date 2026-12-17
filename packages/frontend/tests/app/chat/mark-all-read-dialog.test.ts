@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { createElement } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_LOCALE, setLocale } from "@wafflebase/core/i18n";
 import type { ChannelSummary } from "@/api/chat";
 import { MarkAllReadDialog } from "@/app/chat/mark-all-read-dialog";
 import { unreadChannels } from "@/components/chat/chat-cache";
@@ -82,5 +83,24 @@ describe("MarkAllReadDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onClose).toHaveBeenCalled();
     expect(readChannels).not.toHaveBeenCalled();
+  });
+});
+
+describe("MarkAllReadDialog in Korean", () => {
+  afterEach(() => setLocale(DEFAULT_LOCALE));
+
+  it("asks in Korean", () => {
+    setLocale("ko");
+    render(
+      createElement(MarkAllReadDialog, {
+        workspaceId: "w1",
+        channels: [channel("a", { unreadCount: 1 }), channel("b", { unreadCount: 2 })],
+        onClose: vi.fn(),
+      }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "모두 읽음으로 표시하시겠습니까?" }),
+    ).toHaveTextContent("대화 2개에 읽지 않은 메시지가 있습니다.");
+    expect(screen.getByRole("button", { name: "읽음으로 표시" })).toBeTruthy();
   });
 });

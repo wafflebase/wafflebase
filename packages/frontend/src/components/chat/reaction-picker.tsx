@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/sheet';
 import { loadEmojiPicker } from './emoji-picker-loader';
 import type { CustomEmojiSet } from './use-custom-emoji';
+import { emojiMessages } from './emoji.messages';
 
 /*
  * The shell around the emoji picker: a popover on a fine pointer, a bottom
@@ -55,6 +56,7 @@ interface ReactionPickerProps {
  * then a status line.
  */
 function Skeleton() {
+  const t = emojiMessages().picker;
   return (
     <div className="flex h-full flex-col">
       <div className="border-b p-2">
@@ -62,14 +64,14 @@ function Skeleton() {
           aria-hidden
           className="flex h-8 w-full items-center rounded-md border border-input-border px-2 text-sm text-muted-foreground"
         >
-          Search emoji
+          {t.search}
         </div>
       </div>
       <div
         role="status"
         className="flex flex-1 items-center justify-center text-sm text-muted-foreground"
       >
-        Loading emoji…
+        {t.loading}
       </div>
     </div>
   );
@@ -84,9 +86,11 @@ export function ReactionPicker({
   onAddEmoji,
   coarse,
   children,
-  label = 'Add reaction',
+  label: labelProp,
   returnFocus = true,
 }: ReactionPickerProps) {
+  const t = emojiMessages().picker;
+  const label = labelProp ?? t.addReaction;
   // Whatever had focus when the picker opened gets it back on close: the
   // Add-reaction button, the row (R), or the composer (Mod+Shift+\).
   const opener = useRef<HTMLElement | null>(null);
@@ -133,7 +137,7 @@ export function ReactionPicker({
           >
             <SheetTitle className="sr-only">{label}</SheetTitle>
             <SheetDescription className="sr-only">
-              Search or pick an emoji
+              {t.sheetDescription}
             </SheetDescription>
             {panel}
           </SheetContent>

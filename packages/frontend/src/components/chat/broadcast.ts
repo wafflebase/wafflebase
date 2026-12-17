@@ -1,4 +1,5 @@
 import { parseMentionBody } from "@/components/comments/mentions";
+import { chatMessages } from "./messages";
 
 /*
  * Broadcast mentions on the client (docs/design/chat-presence.md §
@@ -65,15 +66,14 @@ export interface BroadcastOption {
 
 /** The rows offered where the server would accept them. */
 export function broadcastOptions(isDefault: boolean): BroadcastOption[] {
+  const t = chatMessages().broadcast;
   return [
     {
       kind: "channel",
-      description: isDefault
-        ? "Notify everyone in the workspace"
-        : "Notify everyone in this channel",
+      description: isDefault ? t.everyoneInWorkspace : t.everyoneInChannel,
       aliases: ["everyone", "all"],
     },
-    { kind: "here", description: "Notify active members", aliases: [] },
+    { kind: "here", description: t.activeMembers, aliases: [] },
   ];
 }
 
@@ -92,13 +92,11 @@ export function broadcastConfirmCopy(
   count: number,
   channelName: string,
 ): { title: string; description: string; action: string } {
-  const people = `${count} ${count === 1 ? "person" : "people"}`;
+  const t = chatMessages().broadcast;
   return {
-    title: `Notify ${people} in #${channelName}?`,
+    title: t.title(count, channelName),
     description:
-      kind === "channel"
-        ? "@channel notifies everyone in this channel, including people who are away."
-        : `@here notifies the ${people} active now.`,
-    action: `Notify ${people}`,
+      kind === "channel" ? t.channelDescription : t.hereDescription(count),
+    action: t.action(count),
   };
 }

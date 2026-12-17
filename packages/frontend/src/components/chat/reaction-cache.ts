@@ -10,6 +10,7 @@ import {
   usableEmoji,
   type CustomEmojiSet,
 } from "./use-custom-emoji";
+import { chatMessages } from "./messages";
 
 /*
  * Pure helpers for message reactions (docs/design/chat-reactions.md): the
@@ -128,17 +129,15 @@ export function toggleReaction(
 
 /** "You", then the named reactors, then "N others" for the rest. */
 function reactorNames(reaction: ChatReactionDto, meId: number): string {
+  const t = chatMessages().reactions;
   const names = [
-    ...(reaction.me ? ["You"] : []),
+    ...(reaction.me ? [t.you] : []),
     ...reaction.users.filter((u) => u.id !== meId).map((u) => u.username),
   ];
   const named = names.slice(0, reaction.count);
   const others = reaction.count - named.length;
-  if (others > 0) {
-    named.push(`${others} ${others === 1 ? "other" : "others"}`);
-  }
-  if (named.length <= 1) return named[0] ?? "";
-  return `${named.slice(0, -1).join(", ")} and ${named.at(-1)}`;
+  if (others > 0) named.push(t.others(others));
+  return t.list(named);
 }
 
 /**
@@ -151,7 +150,10 @@ export function reactionTooltip(
   meId: number,
   custom: CustomEmojiSet = NO_CUSTOM_EMOJI,
 ): string {
-  return `${reactorNames(reaction, meId)} reacted with ${emojiLabel(custom, reaction.emoji)}`;
+  return chatMessages().reactions.tooltip(
+    reactorNames(reaction, meId),
+    emojiLabel(custom, reaction.emoji),
+  );
 }
 
 /**
@@ -162,6 +164,9 @@ export function reactionLabel(
   reaction: ChatReactionDto,
   custom: CustomEmojiSet = NO_CUSTOM_EMOJI,
 ): string {
-  const count = `${reaction.count} ${reaction.count === 1 ? "reaction" : "reactions"}`;
-  return `${emojiLabel(custom, reaction.emoji)}, ${count}${reaction.me ? ", including you" : ""}`;
+  return chatMessages().reactions.label(
+    emojiLabel(custom, reaction.emoji),
+    reaction.count,
+    !!reaction.me,
+  );
 }

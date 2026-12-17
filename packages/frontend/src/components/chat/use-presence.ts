@@ -6,6 +6,7 @@ import {
   type PresenceAggregate,
   type StreamPresenceEvent,
 } from "@/api/chat-live";
+import { chatMessages } from "./messages";
 
 /*
  * Who is around (docs/design/chat-presence.md § Presence). Presence is per
@@ -180,9 +181,10 @@ export function usePresenceLoaded(workspaceId: string | undefined): boolean {
 /** The visible word for a state; nothing for offline or unknown. */
 export function presenceWord(
   state: PresenceAggregate | undefined,
-): "Active" | "Away" | null {
-  if (state === "active") return "Active";
-  if (state === "away") return "Away";
+): string | null {
+  const t = chatMessages().presence;
+  if (state === "active") return t.active;
+  if (state === "away") return t.away;
   return null;
 }
 

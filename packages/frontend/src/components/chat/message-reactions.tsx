@@ -11,6 +11,7 @@ import { ReactionPicker } from './reaction-picker';
 import { ReactionChips, ReactorsPanel } from './reaction-row';
 import { emojiLabel } from './use-custom-emoji';
 import type { LineReactions } from './use-line-reactions';
+import { messageMessages } from './message.messages';
 
 /*
  * Everything a message line needs for reactions (docs/design/
@@ -29,6 +30,7 @@ export function HoverReactionButtons({
   tabIndex?: number;
 }) {
   if (!r.canReact) return null;
+  const t = messageMessages().reactions;
   return (
     <>
       {quickReactions(r.recents, 3, r.custom).map((emoji) => {
@@ -45,8 +47,8 @@ export function HoverReactionButtons({
             )}
             tabIndex={tabIndex}
             aria-pressed={on}
-            aria-label={on ? `Remove ${label} reaction` : `React with ${label}`}
-            title={on ? `Remove ${label}` : `React with ${label}`}
+            aria-label={on ? t.removeReaction(label) : t.reactWith(label)}
+            title={on ? t.remove(label) : t.reactWith(label)}
             onClick={() => r.react(emoji, !on)}
           >
             <EmojiGlyph emoji={emoji} set={r.custom} />
@@ -58,8 +60,8 @@ export function HoverReactionButtons({
         size="icon"
         className="size-7"
         tabIndex={tabIndex}
-        aria-label="Add reaction"
-        title="Add reaction"
+        aria-label={t.add}
+        title={t.add}
         onPointerEnter={warmEmojiPicker}
         onFocus={warmEmojiPicker}
         onClick={() => r.setPickerOpen(true)}
@@ -176,10 +178,11 @@ export function SheetReactionRow({
   onDone: (then: () => void) => void;
 }) {
   if (!r.canReact) return null;
+  const t = messageMessages().reactions;
   return (
     <div
       role="group"
-      aria-label="React"
+      aria-label={t.react}
       className="flex items-center justify-between px-1 pb-1"
     >
       {quickReactions(r.recents, 6, r.custom).map((emoji) => {
@@ -190,7 +193,7 @@ export function SheetReactionRow({
             key={emoji}
             type="button"
             aria-pressed={on}
-            aria-label={on ? `Remove ${label} reaction` : `React with ${label}`}
+            aria-label={on ? t.removeReaction(label) : t.reactWith(label)}
             onClick={() => onDone(() => r.react(emoji, !on))}
             className={cn(
               'inline-flex size-11 items-center justify-center rounded-md text-2xl outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50',
@@ -203,7 +206,7 @@ export function SheetReactionRow({
       })}
       <button
         type="button"
-        aria-label="Add reaction"
+        aria-label={t.add}
         onClick={() => {
           warmEmojiPicker();
           onDone(() => r.setPickerOpen(true));

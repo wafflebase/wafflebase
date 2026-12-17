@@ -86,12 +86,14 @@ import {
   chatTitle,
 } from "./chat-layout";
 import {
-  CHAT_SHORTCUT_CATEGORIES,
-  CHAT_SHORTCUTS,
   chatShortcut,
+  chatShortcutCategories,
+  chatShortcutItems,
   formatChatCombo,
   modalSurfaceOpen,
 } from "./chat-shortcuts";
+import { chatPageMessages } from "./messages";
+import { chatMessages } from "@/components/chat/messages";
 import { adjacentChannelId, channelLabel } from "./group-channels";
 import { DmPresenceLabel } from "@/components/chat/presence-mark";
 import { LeaveChannelDialog } from "./leave-channel-dialog";
@@ -296,7 +298,12 @@ export default function ChatPage() {
     join.mutate(c.id, {
       onSuccess: () => navigate(hrefFor(c.id)),
       onError: (err) =>
-        toast.error(userFacingError(err, `Couldn't rejoin #${c.name}.`)),
+        toast.error(
+          userFacingError(
+            err,
+            chatPageMessages().toasts.rejoinFailed(c.name ?? ""),
+          ),
+        ),
     });
   const leaveChannel = (c: ChannelSummary) =>
     leave.mutate(c.id, {
@@ -304,19 +311,22 @@ export default function ChatPage() {
         setConfirmLeave(null);
         // A public channel is a Join away, so leaving it is undoable; a
         // private one was confirmed first.
+        const tt = chatPageMessages().toasts;
         if (c.kind === "public") {
-          toast.success(`Left #${c.name}`, {
-            action: { label: "Undo", onClick: () => rejoin(c) },
+          toast.success(tt.left(c.name ?? ""), {
+            action: { label: tt.undo, onClick: () => rejoin(c) },
           });
         } else {
-          toast.success(`Left #${c.name}`);
+          toast.success(tt.left(c.name ?? ""));
         }
         // Otherwise the bare page would send you straight back.
         if (workspaceId) forgetLastChannel(workspaceId, c.id);
         navigate(base);
       },
       onError: (err) =>
-        toast.error(userFacingError(err, "Couldn't leave the channel.")),
+        toast.error(
+          userFacingError(err, chatPageMessages().toasts.leaveFailed),
+        ),
     });
   const requestLeave = (c: ChannelSummary) =>
     c.kind === "private" ? setConfirmLeave(c) : leaveChannel(c);
@@ -386,9 +396,12 @@ export default function ChatPage() {
     update.mutate(
       { channelId: c.id, archived: false },
       {
-        onSuccess: () => toast.success(`Unarchived #${c.name}`),
+        onSuccess: () =>
+          toast.success(chatPageMessages().toasts.unarchived(c.name ?? "")),
         onError: (err) =>
-          toast.error(userFacingError(err, "Couldn't unarchive the channel.")),
+          toast.error(
+            userFacingError(err, chatPageMessages().toasts.unarchiveFailed),
+          ),
       },
     );
 
@@ -409,10 +422,11 @@ export default function ChatPage() {
     setPageTitle(chatTitle(channel, label));
   }, [channel, label]);
 
+  const t = chatPageMessages().page;
   if (!workspaceId) {
     return (
       <p className="p-6 text-sm text-muted-foreground">
-        {workspaces ? "This workspace isn't available." : "Loading…"}
+        {workspaces ? t.workspaceUnavailable : chatMessages().common.loading}
       </p>
     );
   }
@@ -471,7 +485,9 @@ export default function ChatPage() {
             onShowShortcuts={() => setHelpOpen(true)}
             onMarkRead={(c) =>
               readChannels([c]).catch((err: unknown) =>
-                toast.error(userFacingError(err, "Couldn't mark it read.")),
+                toast.error(
+                  userFacingError(err, chatPageMessages().toasts.markReadFailed),
+                ),
               )
             }
             onLeave={requestLeave}
@@ -482,45 +498,45 @@ export default function ChatPage() {
       {show.includes("conversation") && (
         <section
           ref={conversationRef}
-          aria-label={label ? `Conversation: ${label}` : "Conversation"}
+          aria-label={label ? t.conversationWith(label) : t.conversation}
           className="flex min-h-0 min-w-0 flex-1 flex-col"
         >
           {!channelId ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
               <p className="text-sm font-medium text-foreground">
-                Pick a channel, or start a conversation
+                {t.pickChannel}
               </p>
               <div className="flex gap-2">
                 <Button
                   variant="outline"
                   onClick={() => openChannelDialog("browse")}
                 >
-                  Browse channels
+                  {t.browseChannels}
                 </Button>
                 <Button variant="outline" onClick={() => setNewDmOpen(true)}>
-                  New message
+                  {t.newMessage}
                 </Button>
               </div>
             </div>
           ) : channelLoadFailed ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
               <p className="text-sm font-medium text-foreground">
-                Couldn't load this channel.
+                {t.loadChannelFailed}
               </p>
               <Button
                 variant="outline"
                 onClick={() => void channelsQuery.refetch()}
               >
-                Retry
+                {chatMessages().common.retry}
               </Button>
             </div>
           ) : unknownChannel ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
               <p className="text-sm font-medium text-foreground">
-                This channel doesn't exist, or you don't have access to it.
+                {t.unknownChannel}
               </p>
               <Button variant="outline" asChild>
-                <Link to={base}>Back to chat</Link>
+                <Link to={base}>{t.backToChat}</Link>
               </Button>
             </div>
           ) : (
@@ -533,7 +549,7 @@ export default function ChatPage() {
                     variant="ghost"
                     size="icon"
                     className="pointer-coarse:size-11"
-                    aria-label="Back to channels"
+                    aria-label={t.backToChannels}
                     onClick={() => navigate(base)}
                   >
                     <IconChevronLeft />
@@ -544,7 +560,7 @@ export default function ChatPage() {
                   // rather than show a header with no name in it.
                   <>
                     <Skeleton aria-hidden className="h-4 w-32" />
-                    <span className="sr-only">Loading channel…</span>
+                    <span className="sr-only">{t.loadingChannel}</span>
                   </>
                 ) : channel.kind === "private" ? (
                   <IconLock className="size-[18px] shrink-0 text-muted-foreground" />
@@ -566,7 +582,7 @@ export default function ChatPage() {
                       <PopoverTrigger asChild>
                         <button
                           type="button"
-                          aria-label={`Topic: ${channel.topic}`}
+                          aria-label={t.topicOf(channel.topic)}
                           className="min-w-0 truncate rounded-sm text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 md:border-l md:pl-2 md:text-sm"
                         >
                           {channel.topic}
@@ -577,7 +593,7 @@ export default function ChatPage() {
                         className="w-80 max-w-[calc(100vw-2rem)] text-sm break-words"
                       >
                         <p className="pb-1 text-xs font-medium text-muted-foreground">
-                          Topic
+                          {t.topic}
                         </p>
                         <p>{channel.topic}</p>
                       </PopoverContent>
@@ -595,7 +611,7 @@ export default function ChatPage() {
                 />
                 {channel?.archived && (
                   <Badge variant="secondary" className="font-normal">
-                    Archived
+                    {t.archived}
                   </Badge>
                 )}
                 {/* Files, members and ⋯ all take the ghost button's
@@ -621,7 +637,7 @@ export default function ChatPage() {
                           variant="ghost"
                           size="icon"
                           className="size-8 pointer-coarse:size-11"
-                          aria-label="Channel actions"
+                          aria-label={t.channelActions}
                         >
                           <IconDots />
                         </Button>
@@ -631,7 +647,7 @@ export default function ChatPage() {
                           onSelect={() => setDatePickerSignal((n) => n + 1)}
                         >
                           <IconCalendarEvent />
-                          Jump to date…
+                          {t.jumpToDate}
                         </DropdownMenuItem>
                         {menu.any && <DropdownMenuSeparator />}
                         {menu.edit && (
@@ -640,20 +656,20 @@ export default function ChatPage() {
                               onSelect={() => setSettingsMode("rename")}
                             >
                               <IconPencil />
-                              Rename channel…
+                              {t.rename}
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               onSelect={() => setSettingsMode("topic")}
                             >
                               <IconTextCaption />
-                              Edit topic…
+                              {t.editTopic}
                             </DropdownMenuItem>
                           </>
                         )}
                         {menu.addPeople && (
                           <DropdownMenuItem onSelect={() => setAddPeopleOpen(true)}>
                             <IconUserPlus />
-                            Add people
+                            {t.addPeople}
                           </DropdownMenuItem>
                         )}
                         {menu.archive &&
@@ -663,14 +679,14 @@ export default function ChatPage() {
                               disabled={update.isPending}
                             >
                               <IconArchiveOff />
-                              Unarchive channel
+                              {t.unarchive}
                             </DropdownMenuItem>
                           ) : (
                             <DropdownMenuItem
                               onSelect={() => setSettingsMode("archive")}
                             >
                               <IconArchive />
-                              Archive channel…
+                              {t.archive}
                             </DropdownMenuItem>
                           ))}
                         {menu.leave && (
@@ -683,8 +699,8 @@ export default function ChatPage() {
                             >
                               <IconLogout />
                               {channel.kind === "private"
-                                ? "Leave channel…"
-                                : "Leave channel"}
+                                ? t.leaveConfirm
+                                : t.leave}
                             </DropdownMenuItem>
                           </>
                         )}
@@ -721,8 +737,8 @@ export default function ChatPage() {
                   !channel
                     ? undefined
                     : channel.kind === "dm"
-                      ? `Message ${label}`
-                      : `Message #${label}`
+                      ? chatMessages().panel.messageDm(label)
+                      : chatMessages().panel.messageChannel(label)
                 }
               />
             </>
@@ -732,7 +748,7 @@ export default function ChatPage() {
 
       {searchOpen && (
         <section
-          aria-label="Message search"
+          aria-label={t.messageSearch}
           className={cn(
             "flex min-h-0 flex-col",
             onePane
@@ -759,7 +775,7 @@ export default function ChatPage() {
 
       {show.includes("thread") && channelId && threadId && (
         <section
-          aria-label="Thread"
+          aria-label={t.thread}
           onKeyDown={onThreadKeyDown}
           className={cn("flex min-h-0 flex-col", sidePaneClass(onePane))}
         >
@@ -769,13 +785,13 @@ export default function ChatPage() {
                 variant="ghost"
                 size="icon"
                 className="pointer-coarse:size-11"
-                aria-label="Back to conversation"
+                aria-label={t.backToConversation}
                 onClick={closeThread}
               >
                 <IconChevronLeft />
               </Button>
             )}
-            <Title className="text-sm font-semibold">Thread</Title>
+            <Title className="text-sm font-semibold">{t.thread}</Title>
             {/* On a phone the thread replaces the conversation, so it says
                 where it is; beside the conversation that is already shown. */}
             {onePane && label && (
@@ -788,7 +804,7 @@ export default function ChatPage() {
                 variant="ghost"
                 size="icon"
                 className="ml-auto size-8 pointer-coarse:size-11"
-                aria-label="Close thread"
+                aria-label={t.closeThread}
                 onClick={() => {
                   restoreFocusTo.current = threadId;
                   closeThread();
@@ -834,9 +850,9 @@ export default function ChatPage() {
       <ShortcutsHelpDialog
         open={helpOpen}
         onOpenChange={setHelpOpen}
-        title="Chat keyboard shortcuts"
-        shortcuts={CHAT_SHORTCUTS}
-        categoryOrder={CHAT_SHORTCUT_CATEGORIES}
+        title={t.shortcutsTitle}
+        shortcuts={chatShortcutItems()}
+        categoryOrder={chatShortcutCategories()}
         formatCombo={formatChatCombo}
       />
       <MarkAllReadDialog

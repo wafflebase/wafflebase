@@ -61,6 +61,8 @@ import {
 import type { MessageGroup } from "./group-messages";
 import { applyFormatKey, enterSends } from "./markdown-keys";
 import { InAppLink, MessageBody } from "./message-body";
+import { messageMessages } from "./message.messages";
+import { chatMessages } from "./messages";
 import { ProfileCard } from "./profile-card";
 import {
   HoverReactionButtons,
@@ -84,8 +86,6 @@ import {
   useReportMessage,
   useSetBlocked,
 } from "@/components/moderation/use-moderation";
-
-const UNKNOWN_AUTHOR = "Deleted user";
 
 async function copyToClipboard(text: string, done: string, failed: string) {
   try {
@@ -180,6 +180,7 @@ interface LineProps {
 
 function MessageLine({ message, showHeader, author, host }: LineProps) {
   const { workspaceId, me, onOpenThread } = host;
+  const t = messageMessages();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   // A log that owns the edit (so ↑ in its composer can open one) passes
   // `onEdit`; a line on its own keeps the state itself.
@@ -246,7 +247,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
     setByGesture(true);
     setSheetOpen(true);
   }, touchActions);
-  const authorName = author?.username ?? UNKNOWN_AUTHOR;
+  const authorName = author?.username ?? chatMessages().common.deletedUser;
   const toggleBlock = (blocked: boolean) =>
     setBlocked.mutate(
       { userId: message.author!.id, blocked },
@@ -254,16 +255,16 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
         onSuccess: () => {
           setConfirmingBlock(false);
           toast.success(
-            blocked ? `Blocked ${authorName}` : `Unblocked ${authorName}`,
+            blocked
+              ? t.toasts.blocked(authorName)
+              : t.toasts.unblocked(authorName),
           );
         },
         onError: (err) =>
           toast.error(
             userFacingError(
               err,
-              blocked
-                ? "Couldn't block them. Try again."
-                : "Couldn't unblock them. Try again.",
+              blocked ? t.toasts.blockFailed : t.toasts.unblockFailed,
             ),
           ),
       },
@@ -272,8 +273,8 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
     ? {
         onReport: () => setReporting(true),
         blockLabel: message.authorBlocked
-          ? `Unblock ${authorName}`
-          : `Block ${authorName}`,
+          ? t.actions.unblock(authorName)
+          : t.actions.block(authorName),
         onBlock: () =>
           message.authorBlocked ? toggleBlock(false) : setConfirmingBlock(true),
       }
@@ -290,7 +291,11 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
   };
   const link = messageLink(workspaceId, message);
   const copyLink = () =>
-    void copyToClipboard(link, "Link copied", "Couldn't copy the link.");
+    void copyToClipboard(
+      link,
+      t.toasts.linkCopied,
+      t.toasts.linkCopyFailed,
+    );
   // T, like Enter: a message's thread, or the thread a reply also sent to
   // the channel belongs to.
   const openThread = canReply
@@ -352,10 +357,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
               },
               onError: (err) =>
                 toast.error(
-                  userFacingError(
-                    err,
-                    "Couldn't delete the message. Try again.",
-                  ),
+                  userFacingError(err, t.toasts.deleteFailed),
                 ),
             })
           }
@@ -458,7 +460,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
                   <button
                     type="button"
                     tabIndex={-1}
-                    aria-label={`${authorName}'s profile`}
+                    aria-label={t.row.profileOf(authorName)}
                     className="rounded-full outline-none"
                   >
                     <ChatAvatar author={author} />
@@ -503,7 +505,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
                 )}
                 {author?.kind === "bot" && (
                   <Badge variant="outline" className="self-center">
-                    Bot
+                    {chatMessages().common.bot}
                   </Badge>
                 )}
                 <MessageTime
@@ -516,7 +518,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
               // A continuation line shows neither name nor (until hover) time;
               // a screen reader landing on it still hears whose and when.
               <span id={`${rowId}-meta`} className="sr-only">
-                {`${authorName}, ${formatTime(message.createdAt)}: `}
+                {t.row.srMeta(authorName, formatTime(message.createdAt))}
               </span>
             )}
             {message.threadRootId && message.alsoInChannel && onOpenThread && (
@@ -526,7 +528,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
                 onClick={() => onOpenThread(message.threadRootId!)}
                 className="rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
-                Replied to a thread
+                {t.row.repliedToThread}
               </button>
             )}
             {mode === "edit" ? (
@@ -538,14 +540,14 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
               />
             ) : message.deleted ? (
               <p id={`${rowId}-body`} className="text-sm italic text-muted-foreground">
-                This message was deleted
+                {t.row.deleted}
               </p>
             ) : collapsed ? (
               <p className="flex flex-wrap items-baseline gap-x-1.5 text-sm text-muted-foreground">
                 <span className="italic">
                   {collapsed === "reported"
-                    ? "You reported this message"
-                    : "Message from a blocked user"}
+                    ? t.row.youReported
+                    : t.row.fromBlocked}
                 </span>
                 <span aria-hidden>·</span>
                 <button
@@ -554,7 +556,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
                   onClick={reveal}
                   className="rounded-sm font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
                 >
-                  Show
+                  {t.row.show}
                 </button>
               </p>
             ) : (
@@ -574,20 +576,26 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
                   workspaceId={workspaceId}
                   suffix={
                     message.editedAt && (
-                      <span className="text-xs text-muted-foreground">(edited)</span>
+                      <span className="text-xs text-muted-foreground">
+                        {t.row.edited}
+                      </span>
                     )
                   }
                 />
-                {local === "pending" && <span className="sr-only">Sending…</span>}
+                {local === "pending" && (
+                  <span className="sr-only">{t.row.sending}</span>
+                )}
               </div>
             )}
             {local === "failed" && message.clientId && (
               <div
                 role="group"
-                aria-label="Message not sent"
+                aria-label={t.row.notSentGroup}
                 className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs"
               >
-                <span className="font-medium text-destructive">Not sent</span>
+                <span className="font-medium text-destructive">
+                  {t.row.notSent}
+                </span>
                 {message.failure?.reason && (
                   <span className="text-muted-foreground">
                     {message.failure.reason}
@@ -605,7 +613,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
                       onClick={() => host.onRetry?.(message.clientId!)}
                       className="rounded-sm font-medium text-foreground underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
                     >
-                      Retry
+                      {chatMessages().common.retry}
                     </button>
                     <span aria-hidden className="text-muted-foreground">
                       ·
@@ -618,7 +626,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
                   onClick={() => host.onDiscard?.(message.clientId!)}
                   className="rounded-sm text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
                 >
-                  Discard
+                  {t.row.discard}
                 </button>
               </div>
             )}
@@ -677,8 +685,8 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
               size="icon"
               className="size-7"
               tabIndex={tabIndex}
-              aria-label="Reply in thread"
-              title="Reply in thread"
+              aria-label={t.actions.replyInThread}
+              title={t.actions.replyInThread}
               onClick={() => onOpenThread!(message.id)}
             >
               <IconMessageReply />
@@ -691,8 +699,8 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
                 size="icon"
                 className="size-7"
                 tabIndex={tabIndex}
-                aria-label="More actions"
-                title="More actions"
+                aria-label={t.actions.more}
+                title={t.actions.more}
               >
                 <IconDots />
               </Button>
@@ -702,22 +710,22 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
                 onSelect={() =>
                   void copyToClipboard(
                     mentionBodyToPlainText(message.body),
-                    "Message copied",
-                    "Couldn't copy the message. Select it and copy instead.",
+                    t.toasts.messageCopied,
+                    t.toasts.messageCopyFailed,
                   )
                 }
               >
                 <IconCopy />
-                Copy text
+                {t.actions.copyText}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={copyLink}>
                 <IconLink />
-                Copy link to message
+                {t.actions.copyLink}
               </DropdownMenuItem>
               {markUnread && (
                 <DropdownMenuItem onSelect={markUnread}>
                   <IconMail />
-                  Mark unread
+                  {t.actions.markUnread}
                 </DropdownMenuItem>
               )}
               {reactions.hasReactions && (
@@ -731,7 +739,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
                   }
                 >
                   <IconMoodSmile />
-                  View reactions
+                  {t.actions.viewReactions}
                 </DropdownMenuItem>
               )}
               {other && (
@@ -743,7 +751,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
                     onSelect={() => setTimeout(() => setReporting(true))}
                   >
                     <IconFlag />
-                    Report message
+                    {t.actions.report}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onSelect={() =>
@@ -761,7 +769,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
                   {canAct && (
                     <DropdownMenuItem onSelect={() => setMode("edit")}>
                       <IconPencil />
-                      Edit message
+                      {t.actions.edit}
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuItem
@@ -769,7 +777,7 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
                     onSelect={() => setMode("confirm-delete")}
                   >
                     <IconTrash />
-                    Delete message
+                    {t.actions.delete}
                   </DropdownMenuItem>
                 </>
               )}
@@ -824,6 +832,8 @@ function ConfirmDelete({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const t = messageMessages().confirmDelete;
+  const common = chatMessages().common;
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     cancel.current?.focus({ preventScroll: true });
@@ -831,7 +841,7 @@ function ConfirmDelete({
   return (
     <div
       role="group"
-      aria-label="Confirm delete"
+      aria-label={t.group}
       onKeyDown={(e) => {
         if (e.key !== "Escape") return;
         e.preventDefault();
@@ -840,17 +850,17 @@ function ConfirmDelete({
       }}
       className="mt-1 flex flex-wrap items-center gap-2 text-sm"
     >
-      <span className="text-muted-foreground">Delete this message?</span>
+      <span className="text-muted-foreground">{t.question}</span>
       <Button
         size="sm"
         variant="destructive"
         disabled={pending}
         onClick={onConfirm}
       >
-        Delete
+        {common.delete}
       </Button>
       <Button ref={cancel} size="sm" variant="ghost" onClick={onCancel}>
-        Cancel
+        {common.cancel}
       </Button>
     </div>
   );
@@ -872,6 +882,7 @@ function ThreadSummary({
   tabIndex?: number;
   onOpen: () => void;
 }) {
+  const t = messageMessages().thread;
   return (
     <button
       type="button"
@@ -882,18 +893,18 @@ function ThreadSummary({
       className="group/thread -mx-1.5 mt-1 flex h-7 w-full max-w-md items-center gap-2 rounded-md border border-transparent px-1.5 text-xs outline-none hover:border-border hover:bg-background focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
     >
       <span className="font-semibold text-primary">
-        {replyCount === 1 ? "1 reply" : `${replyCount} replies`}
+        {t.replies(replyCount)}
       </span>
       {lastReplyAt && (
         <span className="truncate text-muted-foreground group-hover/thread:hidden">
-          Last reply {lastReplyLabel(lastReplyAt)}
+          {t.lastReply(lastReplyLabel(lastReplyAt))}
         </span>
       )}
       <span
         aria-hidden
         className="hidden text-muted-foreground group-hover/thread:inline"
       >
-        View thread
+        {t.view}
       </span>
       <IconChevronRight
         aria-hidden
@@ -954,6 +965,7 @@ function TouchActions({
 }: TouchActionsProps) {
   // Edit focuses its textarea and Reply navigates; the sheet must not hand
   // focus back to its trigger over either.
+  const t = messageMessages();
   const chose = useRef(false);
   const pick = (action: () => void) => () => {
     chose.current = true;
@@ -963,14 +975,14 @@ function TouchActions({
   const copy = () =>
     copyToClipboard(
       mentionBodyToPlainText(message.body),
-      "Message copied",
-      "Couldn't copy the message. Select it and copy instead.",
+      t.toasts.messageCopied,
+      t.toasts.messageCopyFailed,
     );
   const copyLink = () =>
     copyToClipboard(
       messageLink(workspaceId, message),
-      "Link copied",
-      "Couldn't copy the link.",
+      t.toasts.linkCopied,
+      t.toasts.linkCopyFailed,
     );
   const preview = chatPlainText(message.body);
 
@@ -980,7 +992,7 @@ function TouchActions({
         <button
           type="button"
           tabIndex={tabIndex}
-          aria-label="Message actions"
+          aria-label={t.actions.sheet}
           data-touch-actions-trigger
           className={cn(
             "absolute top-0 right-3 inline-flex size-11 -translate-y-1/4 items-center justify-center",
@@ -1006,7 +1018,7 @@ function TouchActions({
         }}
       >
         <div className="min-h-11 py-3 pr-12 pl-3">
-          <SheetTitle className="text-sm">Message actions</SheetTitle>
+          <SheetTitle className="text-sm">{t.actions.sheet}</SheetTitle>
           <SheetDescription className="line-clamp-2 break-words">
             {preview}
           </SheetDescription>
@@ -1018,16 +1030,16 @@ function TouchActions({
           {onReply && (
             <button type="button" className={SHEET_ITEM} onClick={pick(onReply)}>
               <IconMessageReply />
-              Reply in thread
+              {t.actions.replyInThread}
             </button>
           )}
           <button type="button" className={SHEET_ITEM} onClick={pick(copy)}>
             <IconCopy />
-            Copy text
+            {t.actions.copyText}
           </button>
           <button type="button" className={SHEET_ITEM} onClick={pick(copyLink)}>
             <IconLink />
-            Copy link to message
+            {t.actions.copyLink}
           </button>
           {onMarkUnread && (
             <button
@@ -1036,7 +1048,7 @@ function TouchActions({
               onClick={pick(onMarkUnread)}
             >
               <IconMail />
-              Mark unread
+              {t.actions.markUnread}
             </button>
           )}
           {reactions?.hasReactions && message.reactions && (
@@ -1050,19 +1062,19 @@ function TouchActions({
               )}
             >
               <IconMoodSmile />
-              View reactions
+              {t.actions.viewReactions}
             </button>
           )}
           {onEdit && (
             <button type="button" className={SHEET_ITEM} onClick={pick(onEdit)}>
               <IconPencil />
-              Edit message
+              {t.actions.edit}
             </button>
           )}
           {onReport && (
             <button type="button" className={SHEET_ITEM} onClick={pick(() => setTimeout(onReport))}>
               <IconFlag />
-              Report message
+              {t.actions.report}
             </button>
           )}
           {onBlock && (
@@ -1078,7 +1090,7 @@ function TouchActions({
               onClick={pick(onDelete)}
             >
               <IconTrash />
-              Delete message
+              {t.actions.delete}
             </button>
           )}
         </div>
@@ -1105,6 +1117,8 @@ function EditBox({
   members?: MentionMember[];
   onDone: () => void;
 }) {
+  const t = messageMessages();
+  const common = chatMessages().common;
   const [text, setText] = useState(() => mentionBodyToPlainText(message.body));
   const edit = useEditMessage(workspaceId);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -1130,7 +1144,7 @@ function EditBox({
         onSuccess: onDone,
         onError: (err) =>
           toast.error(
-            userFacingError(err, "Couldn't save your edit. Try again."),
+            userFacingError(err, t.toasts.editFailed),
           ),
       },
     );
@@ -1172,7 +1186,7 @@ function EditBox({
         <Textarea
           ref={ref}
           value={text}
-          aria-label="Edit message"
+          aria-label={t.edit.label}
           // The Chat page's channel keys stand down while this is open.
           data-chat-edit=""
           aria-invalid={tooLong || undefined}
@@ -1189,15 +1203,15 @@ function EditBox({
           onClick={save}
           disabled={!trimmed || tooLong || edit.isPending}
         >
-          Save
+          {common.save}
         </Button>
         <Button size="sm" variant="ghost" onClick={onDone}>
-          Cancel
+          {common.cancel}
         </Button>
         {/* Beside Save and Cancel or not at all: in a thread's narrow
             column it would wrap under itself. */}
         <span className="whitespace-nowrap text-xs text-muted-foreground @max-xs/edit:hidden">
-          Enter to save · Esc to cancel
+          {t.edit.hint}
         </span>
         <EmojiInsertButton
           textareaRef={ref}

@@ -1,5 +1,6 @@
 // @vitest-environment dom-free
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { DEFAULT_LOCALE, setLocale } from "@wafflebase/core/i18n";
 import type { ChatMessageDto } from "@/api/chat";
 import {
   dateInputInstant,
@@ -8,6 +9,7 @@ import {
   linkLandingNote,
   presetInstant,
 } from "@/components/chat/jump-to-date";
+import { intlLocale } from "@/lib/i18n/format";
 
 // A fixed zone with DST, so "local midnight" is checked where it is hard:
 // New York springs forward at 02:00 on Sun, Mar 8, 2026.
@@ -72,9 +74,17 @@ describe("dateInputInstant", () => {
 
 // Labels follow the reader's locale, so expectations use the same formatter.
 const short = (d: Date) =>
-  d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  d.toLocaleDateString(intlLocale(), {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
 const long = (d: Date) =>
-  d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
+  d.toLocaleDateString(intlLocale(), {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+  });
 
 describe("dateLandingNote", () => {
   // Built inside each test: the zone is set in `beforeAll`.
@@ -145,6 +155,23 @@ describe("linkLandingNote", () => {
     );
     expect(linkLandingNote({ ...m, systemKind: null }, false)).toMatch(
       /^Showing a message from a deleted user, /,
+    );
+  });
+});
+
+describe("landing notes in Korean", () => {
+  afterEach(() => setLocale(DEFAULT_LOCALE));
+
+  it("says where a jump landed in Korean", () => {
+    setLocale("ko");
+    const now = new Date(2026, 9, 20, 12, 0);
+    expect(dateLandingNote(new Date(0), true, null, now).text).toBe(
+      "아직 메시지가 없습니다.",
+    );
+    const sep30 = new Date(2026, 8, 30);
+    const note = dateLandingNote(sep30, false, null, now);
+    expect(note.text).toBe(
+      `${short(sep30)} 이후 메시지가 없습니다. 최신 메시지를 표시합니다.`,
     );
   });
 });

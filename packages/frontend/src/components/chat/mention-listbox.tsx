@@ -6,6 +6,8 @@ import { AuthorAvatar } from "@/components/comments/components/AuthorAvatar";
 import type { MentionMember } from "@/components/comments/components/CommentComposer";
 import { cn } from "@/lib/utils";
 import type { BroadcastOption } from "./broadcast";
+import { conversationMessages } from "./conversation.messages";
+import { chatMessages } from "./messages";
 import { PresenceMark, PresenceText } from "./presence-mark";
 
 interface MentionListboxProps {
@@ -87,7 +89,9 @@ export function MentionListbox({
           userId={Number(m.userId)}
           kind={m.kind}
         />
-        {m.kind === "bot" && <Badge variant="outline">Bot</Badge>}
+        {m.kind === "bot" && (
+          <Badge variant="outline">{chatMessages().common.bot}</Badge>
+        )}
         {/* Whether the bot will answer the reader, before they ask. */}
         {m.reach && (
           <span
@@ -107,15 +111,13 @@ export function MentionListbox({
   return (
     <>
       <span aria-live="polite" className="sr-only">
-        {count === 0
-          ? ""
-          : `${count} ${count === 1 ? "suggestion" : "suggestions"}`}
+        {count === 0 ? "" : conversationMessages().mentions.count(count)}
       </span>
       {open && (
         <ul
           id={id}
           role="listbox"
-          aria-label="Mention suggestions"
+          aria-label={conversationMessages().mentions.label}
           className="absolute bottom-full left-0 z-50 mb-1 max-h-48 w-64 overflow-auto rounded-md border bg-popover p-1 shadow-md"
         >
           {broadcastsLast && memberRows}

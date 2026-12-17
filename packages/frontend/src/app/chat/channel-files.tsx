@@ -14,13 +14,19 @@ import {
 } from "@/components/ui/popover";
 import { anchorLabel, buildDocumentPath } from "@/components/chat/document-link";
 import { cn } from "@/lib/utils";
+import { intlLocale } from "@/lib/i18n/format";
+import { chatMessages } from "@/components/chat/messages";
+import { chatPageMessages } from "./messages";
 
 const PAGE = 50;
 
-const SHARED_AT = new Intl.DateTimeFormat([], {
-  month: "short",
-  day: "numeric",
-});
+/** The share date, e.g. "Nov 25", in the UI locale. */
+function sharedAtLabel(iso: string): string {
+  return new Date(iso).toLocaleDateString(intlLocale(), {
+    month: "short",
+    day: "numeric",
+  });
+}
 
 /**
  * The Files query, asked only while the popover is open: every viewer of a
@@ -67,10 +73,11 @@ export function ChannelFilesButton({
   const more = files.hasNextPage;
   const count =
     files.data === undefined ? undefined : `${rows.length}${more ? "+" : ""}`;
+  const t = chatPageMessages().files;
   const label =
     count === undefined
-      ? "Files"
-      : `${count} ${rows.length === 1 && !more ? "file" : "files"}`;
+      ? t.files
+      : t.count(count, rows.length === 1 && !more);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -85,31 +92,32 @@ export function ChannelFilesButton({
           {/* By the header's width, not the viewport's: an open thread
               narrows the conversation on a wide screen too, and the word
               would squeeze the channel name out. */}
-          <span className="hidden @md/channel-header:inline">Files</span>
+          <span className="hidden @md/channel-header:inline">{t.files}</span>
           {count !== undefined && <span>{count}</span>}
         </Button>
       </PopoverTrigger>
       <PopoverContent
         align="end"
         className="w-80 max-w-[calc(100vw-2rem)] p-0"
-        aria-label="Files shared in this channel"
+        aria-label={t.popover}
       >
         <p className="border-b px-3 py-2 text-xs font-medium text-muted-foreground">
-          Files
+          {t.files}
         </p>
         {files.isError && rows.length === 0 ? (
           <div className="flex flex-col items-start gap-2 px-3 py-3 text-sm">
-            <p>{userFacingError(files.error, "Couldn't load the files.")}</p>
+            <p>{userFacingError(files.error, t.loadFailed)}</p>
             <Button size="sm" variant="outline" onClick={() => files.refetch()}>
-              Retry
+              {chatMessages().common.retry}
             </Button>
           </div>
         ) : files.data === undefined ? (
-          <p className="px-3 py-3 text-sm text-muted-foreground">Loading…</p>
+          <p className="px-3 py-3 text-sm text-muted-foreground">
+            {chatMessages().common.loading}
+          </p>
         ) : rows.length === 0 ? (
           <p className="px-3 py-3 text-sm text-muted-foreground">
-            No documents shared yet. Paste a document link in a message and it
-            shows up here.
+            {t.empty}
           </p>
         ) : (
           <ul className="py-1">
@@ -133,7 +141,9 @@ export function ChannelFilesButton({
               disabled={files.isFetchingNextPage}
               onClick={() => files.fetchNextPage()}
             >
-              {files.isFetchingNextPage ? "Loading…" : "Show more"}
+              {files.isFetchingNextPage
+                ? chatMessages().common.loading
+                : t.showMore}
             </Button>
           </div>
         )}
@@ -153,7 +163,7 @@ function FileRow({
 }) {
   const { Icon, color } = typeMeta(file.type);
   const label = anchorLabel(file.anchor);
-  const who = file.sharedBy?.username ?? "Deleted user";
+  const who = file.sharedBy?.username ?? chatMessages().common.deletedUser;
   return (
     <Link
       to={buildDocumentPath(
@@ -172,7 +182,7 @@ function FileRow({
         <span className="truncate text-xs text-muted-foreground">
           {who} ·{" "}
           <time dateTime={file.sharedAt}>
-            {SHARED_AT.format(new Date(file.sharedAt))}
+            {sharedAtLabel(file.sharedAt)}
           </time>
         </span>
       </span>

@@ -8,6 +8,7 @@ import { AuthorAvatar } from "@/components/comments/components/AuthorAvatar";
 import { PresenceMark, PresenceText } from "@/components/chat/presence-mark";
 import type { MentionMember } from "@/components/comments/components/CommentComposer";
 import { cn } from "@/lib/utils";
+import { chatDialogMessages } from "./dialogs.messages";
 
 interface MemberPickerProps {
   members: MentionMember[];
@@ -47,6 +48,8 @@ export function MemberPicker({
   onRetry,
   inviteHref,
 }: MemberPickerProps) {
+  const t = chatDialogMessages().picker;
+  const common = chatDialogMessages().common;
   const [query, setQuery] = useState("");
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -67,37 +70,37 @@ export function MemberPicker({
   if (failed) {
     return (
       <p className="py-3 text-sm text-muted-foreground">
-        Couldn't load the people in this workspace.{" "}
+        {t.loadFailed}{" "}
         <button
           type="button"
           onClick={onRetry}
           className="rounded-sm font-medium text-foreground underline underline-offset-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
-          Try again
+          {common.tryAgain}
         </button>
       </p>
     );
   }
   if (loading) {
-    return <p className="py-3 text-sm text-muted-foreground">Loading people…</p>;
+    return (
+      <p className="py-3 text-sm text-muted-foreground">{common.loadingPeople}</p>
+    );
   }
   if (members.length === 0) {
     return (
       <p className="py-3 text-sm text-muted-foreground">
-        You're the only one in this workspace so far.{" "}
-        {inviteHref ? (
-          <>
-            <Link
-              to={inviteHref}
-              className="font-medium text-foreground underline underline-offset-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            >
-              Invite people
-            </Link>{" "}
-            from workspace settings.
-          </>
-        ) : (
-          "Ask a workspace owner to invite people."
-        )}
+        {t.alone}{" "}
+        {inviteHref
+          ? t.inviteFromSettings((text) => (
+              <Link
+                key="invite"
+                to={inviteHref}
+                className="font-medium text-foreground underline underline-offset-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                {text}
+              </Link>
+            ))
+          : t.askOwner}
       </p>
     );
   }
@@ -105,13 +108,13 @@ export function MemberPicker({
   return (
     <div className="flex flex-col gap-3">
       {selected.length > 0 && (
-        <ul className="flex flex-wrap gap-1.5" aria-label="Selected people">
+        <ul className="flex flex-wrap gap-1.5" aria-label={t.selected}>
           {selected.map((id) => (
             <li key={id}>
               <button
                 type="button"
                 onClick={() => toggle(id)}
-                aria-label={`Remove ${byId.get(id)?.username ?? id}`}
+                aria-label={t.remove(byId.get(id)?.username ?? id)}
                 className="inline-flex items-center gap-1 rounded-md bg-selected px-2 py-0.5 text-xs font-medium text-selected-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
               >
                 {byId.get(id)?.username ?? id}
@@ -124,17 +127,17 @@ export function MemberPicker({
       <Input
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search people"
-        aria-label="Search people"
+        placeholder={t.search}
+        aria-label={t.search}
         autoFocus
       />
       <ul
         className="-mx-1 flex max-h-64 flex-col overflow-y-auto"
-        aria-label="Workspace members"
+        aria-label={t.members}
       >
         {shown.length === 0 && (
           <li className="px-2 py-3 text-sm text-muted-foreground">
-            No one matches “{query.trim()}”.
+            {t.noMatch(query.trim())}
           </li>
         )}
         {shown.map((m) => {
@@ -169,11 +172,11 @@ export function MemberPicker({
                   userId={Number(m.userId)}
                   kind={m.kind}
                 />
-                {m.kind === "bot" && <Badge variant="outline">Bot</Badge>}
+                {m.kind === "bot" && <Badge variant="outline">{common.bot}</Badge>}
                 <span className="flex-1" />
                 {isExcluded ? (
                   <span className="text-xs text-muted-foreground">
-                    Already here
+                    {t.alreadyHere}
                   </span>
                 ) : isSelected ? (
                   <IconCheck className="size-4 text-foreground" />
@@ -185,7 +188,7 @@ export function MemberPicker({
       </ul>
       {full && (
         <p className="text-xs text-muted-foreground">
-          A conversation can include up to {max! + 1} people, you included.
+          {t.max(max! + 1)}
         </p>
       )}
     </div>

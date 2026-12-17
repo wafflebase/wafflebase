@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { markRead, markUnread, type ChannelSummary } from "@/api/chat";
 import { userFacingError } from "@/api/http-error";
 import { chatKeys, markChannelRead } from "./chat-cache";
+import { chatMessages } from "./messages";
 
 /**
  * Mark unread from a message (docs/design/chat.md *Mark unread*). The server
@@ -33,7 +34,7 @@ export function useMarkUnread(workspaceId: string, channelId: string) {
         )
         .catch((err: unknown) => {
           setHeldIn(null);
-          toast.error(userFacingError(err, "Couldn't mark the message unread."));
+          toast.error(userFacingError(err, chatMessages().notices.markUnreadFailed));
         });
     },
     [queryClient, workspaceId, channelId],

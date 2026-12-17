@@ -1,4 +1,5 @@
 import type { ChatUserSummary } from "@/api/chat";
+import { chatMessages } from "./messages";
 
 /**
  * Who a chat message reads as from. Wafflebase's own system messages (the
@@ -11,7 +12,7 @@ export function chatAuthorName(
     author: ChatUserSummary | null;
     systemKind?: string | null;
   },
-  deleted = "Deleted user",
+  deleted = chatMessages().common.deletedUser,
 ): string {
   if (message.systemKind) return "Wafflebase";
   return message.author?.username ?? deleted;

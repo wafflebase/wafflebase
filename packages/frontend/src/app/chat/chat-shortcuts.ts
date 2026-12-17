@@ -1,4 +1,5 @@
 import type { ShortcutItem } from "@/components/shortcuts-help-dialog";
+import { chatPageMessages } from "./messages";
 
 export type ChatShortcut =
   | "prev"
@@ -75,43 +76,72 @@ export const CHAT_SHORTCUT_CATEGORIES = [
  * there is no toolbar, so this is where the syntax is discoverable), and the
  * message log's roving keys (`useRovingMessages`).
  */
-export const CHAT_SHORTCUTS: ReadonlyArray<ShortcutItem> = [
-  { category: "Channels", keys: ["Mod+K"], description: "Jump to a channel or person" },
-  { category: "Channels", keys: ["Alt+↑", "Alt+↓"], description: "Previous / next channel" },
-  { category: "Channels", keys: ["Alt+Shift+↑", "Alt+Shift+↓"], description: "Previous / next unread channel" },
-  { category: "Channels", keys: ["Shift+Esc"], description: "Mark every channel read" },
+type ChatShortcutCategory = (typeof CHAT_SHORTCUT_CATEGORIES)[number];
+type ChatShortcutLabel = Exclude<
+  keyof ReturnType<typeof chatPageMessages>["shortcuts"],
+  "categories"
+>;
 
-  { category: "Composer", keys: ["Enter"], description: "Send" },
-  { category: "Composer", keys: ["Shift+Enter"], description: "New line" },
-  { category: "Composer", keys: ["Mod+Enter"], description: "Send, even inside a code block" },
-  { category: "Composer", keys: ["@"], description: "Mention someone" },
-  { category: "Composer", keys: ["↑"], description: "Edit your last message (in an empty box)" },
-  { category: "Composer", keys: ["Mod+Shift+\\"], description: "React to the last message" },
-  { category: "Composer", keys: ["Esc"], description: "Mark the channel read" },
+/** One row of the sheet: its keys, with the label's message id. */
+export interface ChatShortcutDef {
+  category: ChatShortcutCategory;
+  keys: string[];
+  description: ChatShortcutLabel;
+}
 
-  { category: "Formatting", keys: ["Mod+B", "*bold*"], description: "Bold" },
-  { category: "Formatting", keys: ["Mod+I", "_italic_"], description: "Italic" },
-  { category: "Formatting", keys: ["Mod+Shift+X", "~strike~"], description: "Strikethrough" },
-  { category: "Formatting", keys: ["Mod+E", "`code`"], description: "Code" },
-  { category: "Formatting", keys: ["```"], description: "Code block (Enter adds a line inside)" },
-  { category: "Formatting", keys: ["> quote"], description: "Quote" },
-  { category: "Formatting", keys: ["- item", "1. item"], description: "List" },
-  { category: "Formatting", keys: ["[label](url)"], description: "Link with a label" },
+export const CHAT_SHORTCUTS: ReadonlyArray<ChatShortcutDef> = [
+  { category: "Channels", keys: ["Mod+K"], description: "jumpTo" },
+  { category: "Channels", keys: ["Alt+↑", "Alt+↓"], description: "prevNextChannel" },
+  { category: "Channels", keys: ["Alt+Shift+↑", "Alt+Shift+↓"], description: "prevNextUnread" },
+  { category: "Channels", keys: ["Shift+Esc"], description: "markAllRead" },
 
-  { category: "Messages", keys: ["↑", "↓"], description: "Previous / next message" },
-  { category: "Messages", keys: ["Home", "End"], description: "First / last message" },
-  { category: "Messages", keys: ["Enter"], description: "Open the message's thread" },
-  { category: "Messages", keys: ["R"], description: "React to the message" },
-  { category: "Messages", keys: ["Esc"], description: "Back to the composer; close a thread" },
-  { category: "Messages", keys: ["↑", "Home"], description: "Load older messages (from the oldest loaded)" },
-  { category: "Messages", keys: ["E"], description: "Edit your message" },
-  { category: "Messages", keys: ["T"], description: "Open the message's thread" },
-  { category: "Messages", keys: ["Delete"], description: "Delete your message" },
-  { category: "Messages", keys: ["C"], description: "Copy a link to the message" },
-  { category: "Messages", keys: ["U", "Alt+click"], description: "Mark unread from the message" },
+  { category: "Composer", keys: ["Enter"], description: "send" },
+  { category: "Composer", keys: ["Shift+Enter"], description: "newLine" },
+  { category: "Composer", keys: ["Mod+Enter"], description: "sendInCode" },
+  { category: "Composer", keys: ["@"], description: "mention" },
+  { category: "Composer", keys: ["↑"], description: "editLast" },
+  { category: "Composer", keys: ["Mod+Shift+\\"], description: "reactLast" },
+  { category: "Composer", keys: ["Esc"], description: "markChannelRead" },
 
-  { category: "Help", keys: ["Mod+/"], description: "Show keyboard shortcuts" },
+  { category: "Formatting", keys: ["Mod+B", "*bold*"], description: "bold" },
+  { category: "Formatting", keys: ["Mod+I", "_italic_"], description: "italic" },
+  { category: "Formatting", keys: ["Mod+Shift+X", "~strike~"], description: "strike" },
+  { category: "Formatting", keys: ["Mod+E", "`code`"], description: "code" },
+  { category: "Formatting", keys: ["```"], description: "codeBlock" },
+  { category: "Formatting", keys: ["> quote"], description: "quote" },
+  { category: "Formatting", keys: ["- item", "1. item"], description: "list" },
+  { category: "Formatting", keys: ["[label](url)"], description: "link" },
+
+  { category: "Messages", keys: ["↑", "↓"], description: "prevNextMessage" },
+  { category: "Messages", keys: ["Home", "End"], description: "firstLastMessage" },
+  { category: "Messages", keys: ["Enter"], description: "openThread" },
+  { category: "Messages", keys: ["R"], description: "react" },
+  { category: "Messages", keys: ["Esc"], description: "backToComposer" },
+  { category: "Messages", keys: ["↑", "Home"], description: "loadOlder" },
+  { category: "Messages", keys: ["E"], description: "editMessage" },
+  { category: "Messages", keys: ["T"], description: "openThread" },
+  { category: "Messages", keys: ["Delete"], description: "deleteMessage" },
+  { category: "Messages", keys: ["C"], description: "copyLink" },
+  { category: "Messages", keys: ["U", "Alt+click"], description: "markUnread" },
+
+  { category: "Help", keys: ["Mod+/"], description: "showShortcuts" },
 ];
+
+/** The sheet's rows in the UI language, for `ShortcutsHelpDialog`. */
+export function chatShortcutItems(): ShortcutItem[] {
+  const t = chatPageMessages().shortcuts;
+  return CHAT_SHORTCUTS.map((s) => ({
+    category: t.categories[s.category],
+    keys: s.keys,
+    description: t[s.description],
+  }));
+}
+
+/** The sheet's section order in the UI language. */
+export function chatShortcutCategories(): string[] {
+  const t = chatPageMessages().shortcuts;
+  return CHAT_SHORTCUT_CATEGORIES.map((c) => t.categories[c]);
+}
 
 /** "Mod+Shift+K" as the platform writes it: "⌘⇧K" or "Ctrl+Shift+K". */
 export function formatChatCombo(combo: string, isMac: boolean): string {

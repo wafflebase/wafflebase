@@ -1,4 +1,5 @@
 import { HttpError } from "@/api/http-error";
+import { chatMessages } from "./messages";
 
 /** Why a send failed, as its row reports it. */
 export interface SendFailure {
@@ -27,7 +28,7 @@ export function classifySendFailure(err: unknown): SendFailure {
     return { reason: err.message || null, retryable: true };
   }
   return {
-    reason: err.message || "The server refused this message.",
+    reason: err.message || chatMessages().notices.serverRefused,
     retryable: false,
   };
 }

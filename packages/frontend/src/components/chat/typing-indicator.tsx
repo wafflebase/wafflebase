@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useWorkspaceMembers } from "@/components/comments/use-workspace-members";
 import { cn } from "@/lib/utils";
-import { typingCopy, useTypers } from "./use-typing";
+import { typingCopy, typingStartCopy, useTypers } from "./use-typing";
 
 /** A typist announced to screen readers is not announced again for this long. */
 const ANNOUNCE_AGAIN_MS = 60_000;
@@ -90,7 +90,7 @@ function useStartAnnouncement(names: string[], view: string): string {
     });
     if (fresh.length === 0) return;
     for (const name of fresh) announcedAt.current.set(name, now);
-    setAnnouncement(typingCopy(fresh)?.replace("…", "") ?? "");
+    setAnnouncement(typingStartCopy(fresh));
   }, [names]);
   return announcement;
 }

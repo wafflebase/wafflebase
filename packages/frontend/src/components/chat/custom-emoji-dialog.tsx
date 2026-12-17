@@ -28,6 +28,7 @@ import {
   emojiTypeError,
   prepareEmojiImage,
 } from "./custom-emoji-upload";
+import { emojiMessages } from "./emoji.messages";
 import { useCustomEmoji } from "./use-custom-emoji";
 
 /*
@@ -57,6 +58,7 @@ export default function CustomEmojiDialog({
   onOpenChange,
   onAdded,
 }: CustomEmojiDialogProps) {
+  const t = emojiMessages().dialog;
   const queryClient = useQueryClient();
   const custom = useCustomEmoji(workspaceId);
   const ids = useId();
@@ -102,7 +104,7 @@ export default function CustomEmojiDialog({
     onError: (err: Error) => {
       // The login redirect is already under way; this would be noise.
       if (isAuthExpiredError(err)) return;
-      setServerError(userFacingError(err, "Couldn't upload the emoji. Try again."));
+      setServerError(userFacingError(err, t.uploadFailed));
     },
   });
 
@@ -155,9 +157,9 @@ export default function CustomEmojiDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Add emoji</DialogTitle>
+          <DialogTitle>{t.title}</DialogTitle>
           <DialogDescription>
-            Everyone in this workspace can use it in messages and reactions.
+            {t.description}
           </DialogDescription>
         </DialogHeader>
         <form className="space-y-4" onSubmit={submit}>
@@ -185,7 +187,7 @@ export default function CustomEmojiDialog({
                 id={fileId}
                 type="file"
                 accept={CUSTOM_EMOJI_TYPES.join(",")}
-                aria-label="Image"
+                aria-label={t.image}
                 aria-describedby={fileHintId}
                 aria-invalid={!!fileError || undefined}
                 className="sr-only"
@@ -201,7 +203,7 @@ export default function CustomEmojiDialog({
                 size="sm"
                 onClick={() => fileInput.current?.click()}
               >
-                {picked ? "Choose another image" : "Choose image"}
+                {picked ? t.chooseAnother : t.choose}
               </Button>
               <p
                 id={fileHintId}
@@ -210,15 +212,12 @@ export default function CustomEmojiDialog({
                   fileError ? "text-destructive" : "text-muted-foreground",
                 )}
               >
-                {preparing
-                  ? "Preparing the image…"
-                  : (fileError ??
-                    "PNG, GIF or WebP, up to 256 KB. Still images are resized to 128 × 128.")}
+                {preparing ? t.preparing : (fileError ?? t.fileHint)}
               </p>
             </div>
           </div>
           <div className="space-y-2">
-            <Label htmlFor={nameId}>Name</Label>
+            <Label htmlFor={nameId}>{t.name}</Label>
             <div className="flex items-center gap-1">
               <span aria-hidden className="text-muted-foreground">
                 :
@@ -231,7 +230,7 @@ export default function CustomEmojiDialog({
                   setNameEdited(true);
                   setServerError(null);
                 }}
-                placeholder="e.g. shipit"
+                placeholder={t.namePlaceholder}
                 aria-describedby={nameHintId}
                 aria-invalid={!!nameError || undefined}
                 autoComplete="off"
@@ -249,8 +248,7 @@ export default function CustomEmojiDialog({
                 nameError ? "text-destructive" : "text-muted-foreground",
               )}
             >
-              {nameError ??
-                "Lowercase letters, numbers, hyphens and underscores. People type it as :name:."}
+              {nameError ?? t.nameHint}
             </p>
           </div>
           {serverError && (
@@ -267,10 +265,10 @@ export default function CustomEmojiDialog({
                 onOpenChange(false);
               }}
             >
-              Cancel
+              {t.cancel}
             </Button>
             <Button type="submit" disabled={!canSubmit}>
-              {upload.isPending ? "Adding…" : "Add"}
+              {upload.isPending ? t.adding : t.add}
             </Button>
           </DialogFooter>
         </form>

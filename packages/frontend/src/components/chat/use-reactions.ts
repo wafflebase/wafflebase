@@ -16,6 +16,7 @@ import {
 import { userFacingError } from "@/api/http-error";
 import type { User } from "@/types/users";
 import { chatKeys, messageCacheKeys } from "./chat-cache";
+import { chatMessages } from "./messages";
 import { replaceReactions, toggleReaction } from "./reaction-cache";
 import { beginReactionToggle, endReactionToggle } from "./reaction-refresh";
 
@@ -139,8 +140,8 @@ export function toggleMessageReaction(
         userFacingError(
           err,
           t.add
-            ? "Couldn't add the reaction. Try again."
-            : "Couldn't remove the reaction. Try again.",
+            ? chatMessages().reactions.addFailed
+            : chatMessages().reactions.removeFailed,
         ),
       );
       const fresh = await fetchReactions(workspaceId, t.message.id).catch(

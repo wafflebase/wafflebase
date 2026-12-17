@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { fetchShowDocument, setShowDocument } from "@/api/chat-live";
 import { userFacingError } from "@/api/http-error";
 import { DropdownMenuCheckboxItem } from "@/components/ui/dropdown-menu";
+import { chatMessages } from "./messages";
 import { reportPresenceNow } from "./use-presence-reporter";
 
 const SHOW_DOCUMENT_KEY = ["chat", "presence", "show-document"] as const;
@@ -16,6 +17,7 @@ const SHOW_DOCUMENT_KEY = ["chat", "presence", "show-document"] as const;
  * backend without it.
  */
 export function ShowDocumentMenuItem() {
+  const t = chatMessages().presence;
   const queryClient = useQueryClient();
   const { data: show } = useQuery({
     queryKey: SHOW_DOCUMENT_KEY,
@@ -39,7 +41,7 @@ export function ShowDocumentMenuItem() {
     },
     onError: (err, _next, context) => {
       queryClient.setQueryData(SHOW_DOCUMENT_KEY, context?.previous);
-      toast.error(userFacingError(err, "Couldn't change your setting."));
+      toast.error(userFacingError(err, t.settingFailed));
     },
   });
   if (show === undefined || show === null) return null;
@@ -55,9 +57,9 @@ export function ShowDocumentMenuItem() {
       className="cursor-pointer items-start"
     >
       <span className="grid gap-0.5">
-        <span>Show which document I'm in</span>
+        <span>{t.showDocument}</span>
         <span className="text-xs text-muted-foreground">
-          Teammates who can open it see its title.
+          {t.showDocumentHint}
         </span>
       </span>
     </DropdownMenuCheckboxItem>

@@ -17,6 +17,8 @@ import {
   lastOwnMessage,
 } from "./group-messages";
 import { MessageGroupView } from "./message-item";
+import { conversationMessages } from "./conversation.messages";
+import { chatMessages } from "./messages";
 import { useIsWorkspaceOwner } from "@/components/moderation/use-moderation";
 import { useReactToLastShortcut } from "./react-shortcut";
 import { useArrivalAnnouncement } from "./use-arrival-announcement";
@@ -123,7 +125,9 @@ export function ThreadView({
     thread
       .loadOlder()
       .catch((err: unknown) =>
-        toast.error(userFacingError(err, "Couldn't load earlier replies.")),
+        toast.error(
+          userFacingError(err, conversationMessages().thread.loadEarlierFailed),
+        ),
       );
 
   const present =
@@ -169,7 +173,9 @@ export function ThreadView({
   // being thrown back at the composer.
   const reportSendError = useCallback(
     (err: unknown) =>
-      toast.error(userFacingError(err, "Couldn't send your reply.")),
+      toast.error(
+        userFacingError(err, conversationMessages().thread.sendFailed),
+      ),
     [],
   );
   const send = (body: string) => {
@@ -257,6 +263,8 @@ export function ThreadView({
   const joinToReply =
     channel?.kind === "public" && !channel.isMember && !channel.archived;
 
+  const t = conversationMessages().thread;
+  const common = chatMessages().common;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div
@@ -281,27 +289,27 @@ export function ThreadView({
           </ol>
         ) : null}
         {thread.isLoading ? (
-          <p className="p-4 text-sm text-muted-foreground">Loading replies…</p>
+          <p className="p-4 text-sm text-muted-foreground">{t.loading}</p>
         ) : thread.error && !thread.data?.length ? (
           <div className="flex flex-col items-start gap-3 p-4">
             <p role="alert" className="text-sm text-muted-foreground">
-              {userFacingError(thread.error, "Couldn't load this thread.")}
+              {userFacingError(thread.error, t.loadFailed)}
             </p>
             <Button
               variant="outline"
               size="sm"
               onClick={() => void thread.retry()}
             >
-              Retry
+              {common.retry}
             </Button>
           </div>
         ) : display.length === 0 ? (
-          <p className="p-4 text-sm text-muted-foreground">No replies yet.</p>
+          <p className="p-4 text-sm text-muted-foreground">{t.noReplies}</p>
         ) : (
           <>
             {/* A hairline divider like the log's day dividers. */}
             <p className="mx-4 mt-3 flex items-center gap-3 text-xs font-medium text-muted-foreground">
-              {replyCount === 1 ? "1 reply" : `${replyCount} replies`}
+              {t.replies(replyCount)}
               <span aria-hidden className="h-px flex-1 bg-border" />
             </p>
             {thread.hasOlder && (
@@ -315,7 +323,7 @@ export function ThreadView({
                   onClick={() => void loadOlder()}
                   disabled={thread.loadingOlder}
                 >
-                  {thread.loadingOlder ? "Loading…" : "Show earlier replies"}
+                  {thread.loadingOlder ? common.loading : t.showEarlier}
                 </Button>
               </div>
             )}
@@ -336,14 +344,14 @@ export function ThreadView({
           // replacing them with the error state would throw away the
           // reader's place for a background read they never asked for.
           <div className="mx-4 mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-            <span>Couldn't refresh replies.</span>
+            <span>{t.refreshFailed}</span>
             <Button
               variant="link"
               size="sm"
               className="h-auto p-0 text-xs pointer-coarse:min-h-11"
               onClick={() => void thread.retry()}
             >
-              Retry
+              {common.retry}
             </Button>
           </div>
         )}
@@ -356,7 +364,7 @@ export function ThreadView({
         // the composer note in `Conversation`).
         <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3">
           <p className="text-sm text-muted-foreground">
-            Join #{channel.name} to reply.
+            {t.joinToReply(channel.name ?? "")}
           </p>
           {/* Outline: the conversation beside it offers the same join as
               its primary action. */}
@@ -366,13 +374,16 @@ export function ThreadView({
               join.mutate(channelId, {
                 onError: (err) =>
                   toast.error(
-                    userFacingError(err, "Couldn't join the channel."),
+                    userFacingError(
+                      err,
+                      conversationMessages().log.joinFailed,
+                    ),
                   ),
               })
             }
             disabled={join.isPending}
           >
-            Join channel
+            {conversationMessages().log.joinChannel}
           </Button>
         </div>
       )}
@@ -395,14 +406,14 @@ export function ThreadView({
             onArrowUpWhenEmpty={editLast}
             members={members}
             addressedBots={addressedBots}
-            placeholder="Reply…"
+            placeholder={t.replyPlaceholder}
             workspaceId={workspaceId}
             broadcast={broadcast}
             onType={onType}
             autoFocus
             disabledReason={
               channel?.archived
-                ? "This channel is archived. You can read it, but not post."
+                ? conversationMessages().log.archivedReason
                 : undefined
             }
             footer={
@@ -419,8 +430,10 @@ export function ThreadView({
                   className="block min-w-0 truncate text-xs leading-5 font-normal text-muted-foreground"
                 >
                   {channel?.kind === "dm"
-                    ? "Also send to the conversation"
-                    : `Also send to ${channel?.name ? `#${channel.name}` : "the channel"}`}
+                    ? t.alsoToConversation
+                    : channel?.name
+                      ? t.alsoToChannel(channel.name)
+                      : t.alsoToTheChannel}
                 </Label>
               </div>
             }
