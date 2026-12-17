@@ -254,7 +254,10 @@ to `POST /auth/review/login`.
   The 401 challenge asks for `scope="read write"`: hosts like ChatGPT
   request exactly that scope, and with `read` alone the consent screen had
   no read-and-write option, leaving writes to a step-up flow not every host
-  runs. The consent screen still defaults to read-only.
+  runs. ChatGPT still asked for read only after that change, consistent
+  with it sending no `scope`, so an authorize request without `scope` also
+  asks for `read write`. The consent
+  screen still defaults to read-only.
 - **Loopback base URL:** `http://127.0.0.1:${PORT}`, overridable with
   `MCP_V1_BASE_URL`.
 - **Public URL:** `PUBLIC_API_URL`, falling back to `WAFFLEBASE_API_ORIGIN`,

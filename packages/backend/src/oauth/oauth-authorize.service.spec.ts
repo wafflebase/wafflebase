@@ -155,7 +155,9 @@ describe('OAuthAuthorizeService', () => {
       expect(requests.size).toBe(0);
     });
 
-    it('defaults the scope to read and the resource to the MCP server', async () => {
+    // Clients that send no scope (ChatGPT) get the same request our 401
+    // challenge advertises; the consent screen still defaults to read-only.
+    it('defaults the scope to read and write and the resource to the MCP server', async () => {
       const { service, requests } = setup();
       await service.authorize({
         ...baseQuery,
@@ -163,7 +165,7 @@ describe('OAuthAuthorizeService', () => {
         resource: undefined,
       });
       const [request] = [...requests.values()];
-      expect(request.scopes).toEqual(['read']);
+      expect(request.scopes).toEqual(['read', 'write']);
       expect(request.resource).toBe('https://api.example.com/mcp');
     });
   });

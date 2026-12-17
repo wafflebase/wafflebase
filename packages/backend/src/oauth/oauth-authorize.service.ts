@@ -129,7 +129,12 @@ export class OAuthAuthorizeService {
     if (!isValidCodeChallenge(query.code_challenge)) {
       return fail('invalid_request', 'code_challenge is missing or malformed');
     }
-    const scopes = parseScope(query.scope);
+    // No scope (ChatGPT sends none) means what our 401 challenge advertises,
+    // read and write; the consent screen still defaults to read-only.
+    const scopes =
+      query.scope === undefined || query.scope === ''
+        ? (['read', 'write'] as const).slice()
+        : parseScope(query.scope);
     if (!scopes) {
       return fail('invalid_scope', 'scope may only contain read and write');
     }
