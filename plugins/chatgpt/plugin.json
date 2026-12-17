@@ -42,49 +42,31 @@
             {
               "description": "Summarize a document",
               "prompt": "Find my \"Meeting Notes\" doc in Wafflebase and summarize the decisions in three bullets.",
-              "tools_triggered": [
-                "search_documents",
-                "read_document"
-              ],
+              "tools_triggered": "search_documents, read_document",
               "expected_behavior": "Finds Meeting Notes, reads it as Markdown, and lists the three decisions: ship the onboarding checklist, move the beta to January 17, keep the free plan at 5 workspaces."
             },
             {
               "description": "Add a row to a sheet",
               "prompt": "Add a row to my \"Budget\" sheet in Wafflebase: 2026-12-15, Lunch, Food, 12000.",
-              "tools_triggered": [
-                "search_documents",
-                "sheets_read_range",
-                "sheets_write_range"
-              ],
+              "tools_triggered": "search_documents, sheets_read_range, sheets_write_range",
               "expected_behavior": "Reads Budget to find the first empty row below the data, writes the four values there, and notes that the Total formula recalculates when the sheet is next opened."
             },
             {
               "description": "Append a section to a document",
               "prompt": "Append a \"Next steps\" section with two bullet points to the end of my \"Project Plan\" doc in Wafflebase.",
-              "tools_triggered": [
-                "search_documents",
-                "docs_insert_markdown"
-              ],
+              "tools_triggered": "search_documents, docs_insert_markdown",
               "expected_behavior": "Inserts a Next steps heading and two bullets at the end of Project Plan without changing the existing blocks, and reports the new block ids."
             },
             {
               "description": "Change a slide title",
               "prompt": "In my \"Q4 Roadmap\" deck in Wafflebase, change the title on the first slide to \"Q4 Plan\".",
-              "tools_triggered": [
-                "search_documents",
-                "read_document",
-                "slides_list_elements",
-                "slides_set_text"
-              ],
+              "tools_triggered": "search_documents, read_document, slides_list_elements, slides_set_text",
               "expected_behavior": "Reads the deck outline, finds the title element on slide 1, and replaces its text with Q4 Plan."
             },
             {
               "description": "Add to a note",
               "prompt": "Add \"Jeju Olle Trail\" to my \"Trip Ideas\" note in Wafflebase.",
-              "tools_triggered": [
-                "search_documents",
-                "notes_append"
-              ],
+              "tools_triggered": "search_documents, notes_append",
               "expected_behavior": "Appends a Jeju Olle Trail bullet to the end of Trip Ideas and leaves the existing items as they are."
             }
           ],
