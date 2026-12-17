@@ -3,6 +3,8 @@ import {
   FunctionInfo,
   searchFunctions,
   findFunction,
+  localizeFunctionArgName,
+  localizeFunctionDescription,
 } from '../formula/function-catalog';
 
 /**
@@ -246,7 +248,7 @@ export class FormulaAutocomplete {
       descEl.style.fontSize = '11px';
       descEl.style.opacity = '0.7';
       descEl.style.color = textColor;
-      descEl.textContent = info.description;
+      descEl.textContent = localizeFunctionDescription(info);
 
       row.appendChild(nameEl);
       row.appendChild(descEl);
@@ -308,7 +310,7 @@ export class FormulaAutocomplete {
       }
 
       const arg = info.args[i];
-      let label = arg.name;
+      let label = localizeFunctionArgName(arg.name);
       if (arg.repeating) {
         label += ', ...';
       }
@@ -333,7 +335,7 @@ export class FormulaAutocomplete {
     descEl.style.opacity = '0.7';
     descEl.style.color = textColor;
     descEl.style.padding = '2px 10px 4px';
-    descEl.textContent = info.description;
+    descEl.textContent = localizeFunctionDescription(info);
 
     this.container.appendChild(row);
     this.container.appendChild(descEl);

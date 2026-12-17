@@ -5,7 +5,10 @@ import {
   SheetsFunctionCategoryOrder,
   formatSignature,
   listFunctionCategories,
+  localizeFunctionCategory,
+  localizeFunctionDescription,
 } from '../formula/function-catalog';
+import { functionBrowserMessages } from './function-browser.messages';
 import { Theme, getThemeColor } from './theme';
 import { fitTouchInputFont } from './utils/touch-input-font';
 
@@ -33,6 +36,7 @@ export class FunctionBrowser {
 
   constructor(theme: Theme = 'light') {
     this.theme = theme;
+    const t = functionBrowserMessages();
 
     this.container = document.createElement('div');
     this.container.style.position = 'fixed';
@@ -64,13 +68,13 @@ export class FunctionBrowser {
     header.style.borderBottom = `1px solid ${getThemeColor(this.theme, 'cellBorderColor')}`;
 
     const title = document.createElement('div');
-    title.textContent = 'Functions';
+    title.textContent = t.title;
     title.style.font = '600 14px Arial';
     header.appendChild(title);
 
     const closeButton = document.createElement('button');
     closeButton.type = 'button';
-    closeButton.textContent = 'Close';
+    closeButton.textContent = t.close;
     closeButton.style.border = `1px solid ${getThemeColor(this.theme, 'cellBorderColor')}`;
     closeButton.style.borderRadius = '4px';
     closeButton.style.backgroundColor = getThemeColor(this.theme, 'cellBGColor');
@@ -90,7 +94,7 @@ export class FunctionBrowser {
 
     this.searchInput = document.createElement('input');
     this.searchInput.type = 'text';
-    this.searchInput.placeholder = 'Search by name or description';
+    this.searchInput.placeholder = t.searchPlaceholder;
     this.searchInput.style.width = '100%';
     this.searchInput.style.boxSizing = 'border-box';
     this.searchInput.style.padding = '7px 10px';
@@ -253,13 +257,16 @@ export class FunctionBrowser {
       query.length === 0
         ? FunctionCatalog
         : FunctionCatalog.filter((info) => {
-            const name = info.name.toUpperCase();
-            const description = info.description.toUpperCase();
-            const signature = formatSignature(info).toUpperCase();
-            return (
-              name.includes(query) ||
-              description.includes(query) ||
-              signature.includes(query)
+            // Match the English source text as well as what is displayed, so
+            // a Korean UI still finds functions by their English description.
+            const haystacks = [
+              info.name,
+              info.description,
+              localizeFunctionDescription(info),
+              formatSignature(info),
+            ];
+            return haystacks.some((text) =>
+              text.toUpperCase().includes(query),
             );
           });
 
@@ -284,12 +291,13 @@ export class FunctionBrowser {
   private renderList(): void {
     this.list.innerHTML = '';
     this.rows = [];
+    const t = functionBrowserMessages();
     const categories = listFunctionCategories(this.matches);
-    this.status.textContent = `${this.matches.length} functions in ${categories.length} categories`;
+    this.status.textContent = t.summary(this.matches.length, categories.length);
 
     if (this.matches.length === 0) {
       const empty = document.createElement('div');
-      empty.textContent = 'No matching functions';
+      empty.textContent = t.noMatches;
       empty.style.padding = '16px 14px';
       empty.style.font = '13px Arial';
       empty.style.opacity = '0.8';
@@ -308,7 +316,7 @@ export class FunctionBrowser {
       if (info.category !== lastCategory) {
         const heading = document.createElement('div');
         heading.dataset.funcCategoryHeader = info.category;
-        heading.textContent = info.category;
+        heading.textContent = localizeFunctionCategory(info.category);
         heading.style.padding = '8px 14px 4px';
         heading.style.font = '600 11px Arial';
         heading.style.letterSpacing = '0.04em';
@@ -349,7 +357,7 @@ export class FunctionBrowser {
       name.style.flex = '1';
 
       const category = document.createElement('div');
-      category.textContent = info.category;
+      category.textContent = localizeFunctionCategory(info.category);
       category.style.font = '11px Arial';
       category.style.opacity = '0.66';
       category.style.whiteSpace = 'nowrap';
@@ -362,7 +370,7 @@ export class FunctionBrowser {
       signature.style.wordBreak = 'break-word';
 
       const description = document.createElement('div');
-      description.textContent = info.description;
+      description.textContent = localizeFunctionDescription(info);
       description.style.font = '12px Arial';
       description.style.opacity = '0.72';
       description.style.marginTop = '2px';

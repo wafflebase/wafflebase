@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_LOCALE, setLocale } from '@wafflebase/core/i18n';
 import { FunctionCatalog } from '../../src/formula/function-catalog';
 import { FunctionBrowser } from '../../src/view/function-browser';
 
@@ -128,5 +129,63 @@ describe('FunctionBrowser', () => {
     expect(onInsert).toHaveBeenCalledTimes(1);
     expect(onInsert.mock.calls[0][0].name).toBe('SUM');
     expect(browser.isVisible()).toBe(false);
+  });
+});
+
+describe('FunctionBrowser in Korean', () => {
+  let browser: FunctionBrowser;
+
+  beforeEach(() => {
+    setLocale('ko');
+    browser = new FunctionBrowser('light');
+    document.body.appendChild(browser.getContainer());
+  });
+
+  afterEach(() => {
+    browser.cleanup();
+    document.body.innerHTML = '';
+    setLocale(DEFAULT_LOCALE);
+  });
+
+  function search(query: string): string[] {
+    const input = browser.getContainer().querySelector('input')!;
+    input.value = query;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return Array.from(
+      browser.getContainer().querySelectorAll('[data-func-name]'),
+    ).map((row) => (row as HTMLElement).dataset.funcName!);
+  }
+
+  it('renders the dialog chrome and categories in Korean', () => {
+    browser.show();
+    const container = browser.getContainer();
+
+    expect(container.textContent).toContain('함수');
+    expect(container.querySelector('button')!.textContent).toBe('닫기');
+    expect(container.querySelector('input')!.placeholder).toBe(
+      '이름 또는 설명으로 검색',
+    );
+    const mathHeader = container.querySelector(
+      '[data-func-category-header="Math"]',
+    );
+    expect(mathHeader!.textContent).toBe('수학');
+    const sumRow = container.querySelector('[data-func-name="SUM"]');
+    expect(sumRow!.textContent).toContain('일련의 숫자의 합계를 반환합니다');
+  });
+
+  it('matches both Korean and English descriptions', () => {
+    browser.show();
+
+    expect(search('표준편차')).toContain('STDEV');
+    expect(search('standard deviation')).toContain('STDEV');
+  });
+
+  it('shows the Korean empty state', () => {
+    browser.show();
+
+    expect(search('zzzz-no-such-function')).toEqual([]);
+    expect(browser.getContainer().textContent).toContain(
+      '일치하는 함수가 없습니다',
+    );
   });
 });
