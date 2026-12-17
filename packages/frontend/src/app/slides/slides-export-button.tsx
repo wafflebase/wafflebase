@@ -30,6 +30,7 @@ import {
 import { exportSlidesPdfAndDownload } from "./pdf-actions";
 import { exportSlidesPptxAndDownload } from "./pptx-actions";
 import { updateExportToast } from "../docs/export-utils";
+import { slidesMessages } from "./slides.messages";
 
 interface SlidesExportButtonProps {
   store: SlidesStore | null;
@@ -53,6 +54,7 @@ export function SlidesExportButton({
   // Inset in the menu so the rows line up with its checked panel rows.
   const inMenu = placement === "menu";
   const labelId = useId();
+  const msg = slidesMessages();
 
   const runExport = async (
     label: string,
@@ -64,13 +66,13 @@ export function SlidesExportButton({
   ) => {
     if (!store || exporting) return;
     setExporting(true);
-    const t = title || "presentation";
+    const t = title || msg.fallbackTitle;
     let toastId: string | number | undefined;
     try {
       await fn(store.read(), t, (done, total, phase) => {
         toastId = updateExportToast(toastId, t, done, total, phase);
       });
-      const message = `Exported "${t}"`;
+      const message = msg.export.done(t);
       if (toastId !== undefined) toast.success(message, { id: toastId });
       else toast.success(message);
     } catch (err) {
@@ -78,7 +80,7 @@ export function SlidesExportButton({
       // Export runs client-side (pdf-lib, font fetches, the DOCX writer),
       // so its errors are a library's wording, not the reader's: log the
       // detail and toast the recovery.
-      const message = userFacingError(err, `Couldn't export "${t}". Try again.`);
+      const message = userFacingError(err, msg.export.failed(t));
       if (toastId !== undefined) toast.error(message, { id: toastId });
       else toast.error(message);
     } finally {
@@ -122,7 +124,7 @@ export function SlidesExportButton({
             with the rows rather than a bare "PDF (.pdf)". */}
         <DropdownMenuGroup aria-labelledby={labelId}>
           <DropdownMenuLabel inset id={labelId}>
-            Export
+            {msg.export.label}
           </DropdownMenuLabel>
           {formats}
         </DropdownMenuGroup>
@@ -138,7 +140,7 @@ export function SlidesExportButton({
             <button
               type="button"
               disabled={disabled || !store || exporting}
-              aria-label="Export presentation"
+              aria-label={msg.export.button}
               className={`focus-ring inline-flex ${HEADER_CONTROL_SIZE} cursor-pointer items-center justify-center rounded-md border hover:bg-muted disabled:pointer-events-none disabled:opacity-50`}
             >
               {exporting ? (
@@ -149,7 +151,7 @@ export function SlidesExportButton({
             </button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent>Export</TooltipContent>
+        <TooltipContent>{msg.export.label}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="end">{formats}</DropdownMenuContent>
     </DropdownMenu>

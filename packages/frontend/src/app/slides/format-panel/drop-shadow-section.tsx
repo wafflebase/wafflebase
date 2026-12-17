@@ -3,6 +3,7 @@ import type { DropShadow, Element } from '@wafflebase/slides';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
+import { formatPanelMessages } from './messages';
 
 export interface DropShadowSectionProps {
   /** Selected shape / image / text elements (all carry `data.effects`). */
@@ -41,6 +42,8 @@ export function DropShadowSection({
   elements,
   onCommit,
 }: DropShadowSectionProps) {
+  const msg = formatPanelMessages();
+  const t = msg.shadow;
   // Display the first element's shadow (matches the toolbar's multi-select
   // convention); committing writes to every selected element.
   const current = readShadow(elements[0]);
@@ -98,7 +101,7 @@ export function DropShadowSection({
           id="format-drop-shadow-label"
           className="text-xs font-semibold"
         >
-          Drop shadow
+          {t.title}
         </Label>
       </div>
 
@@ -107,9 +110,9 @@ export function DropShadowSection({
         // read as belonging to the toggle that revealed them.
         <div className="mt-3 flex flex-col gap-3 pl-6">
           <label className="flex items-center justify-between text-xs">
-            <span>Color</span>
+            <span>{t.color}</span>
             <input
-              aria-label="Shadow color"
+              aria-label={t.colorLabel}
               type="color"
               value={colorValue}
               onChange={(e) => persist({ color: e.target.value })}
@@ -118,9 +121,9 @@ export function DropShadowSection({
           </label>
 
           <div className="block text-xs">
-            <span className="mb-1 block">Transparency</span>
+            <span className="mb-1 block">{t.transparency}</span>
             <Slider
-              aria-label="Shadow transparency"
+              aria-label={t.transparencyLabel}
               min={0}
               max={100}
               step={1}
@@ -132,9 +135,9 @@ export function DropShadowSection({
           </div>
 
           <div className="block text-xs">
-            <span className="mb-1 block">Angle</span>
+            <span className="mb-1 block">{t.angle}</span>
             <Slider
-              aria-label="Shadow angle"
+              aria-label={t.angleLabel}
               min={0}
               max={359}
               step={1}
@@ -146,9 +149,9 @@ export function DropShadowSection({
           </div>
 
           <div className="block text-xs">
-            <span className="mb-1 block">Distance</span>
+            <span className="mb-1 block">{t.distance}</span>
             <Slider
-              aria-label="Shadow distance"
+              aria-label={t.distanceLabel}
               min={0}
               max={50}
               step={1}
@@ -157,14 +160,14 @@ export function DropShadowSection({
               onValueCommit={([v]) => persist({ distance: v })}
             />
             <span className="text-muted-foreground">
-              {Math.round(shadow?.distance ?? 0)} px
+              {msg.px(Math.round(shadow?.distance ?? 0))}
             </span>
           </div>
 
           <div className="block text-xs">
-            <span className="mb-1 block">Blur</span>
+            <span className="mb-1 block">{t.blur}</span>
             <Slider
-              aria-label="Shadow blur"
+              aria-label={t.blurLabel}
               min={0}
               max={50}
               step={1}
@@ -173,7 +176,7 @@ export function DropShadowSection({
               onValueCommit={([v]) => persist({ blur: v })}
             />
             <span className="text-muted-foreground">
-              {Math.round(shadow?.blur ?? 0)} px
+              {msg.px(Math.round(shadow?.blur ?? 0))}
             </span>
           </div>
         </div>

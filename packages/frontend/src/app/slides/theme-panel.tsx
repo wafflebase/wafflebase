@@ -4,6 +4,7 @@ import { BUILT_IN_THEMES, type SlidesStore } from "@wafflebase/slides";
 import { applyBuiltInTheme, isThemeModified } from "./theme-panel-helpers";
 import { ThemeThumbnail } from "./theme-thumbnail";
 import { ThemeBuilderPanel } from "./theme-builder-panel";
+import { slidesMessages } from "./slides.messages";
 
 interface ThemePanelProps {
   store: SlidesStore;
@@ -42,6 +43,7 @@ export function ThemePanel({
   variant = "drawer",
   onEditLayouts,
 }: ThemePanelProps) {
+  const msg = slidesMessages().theme;
   const [view, setView] = useState<View>("themes");
 
   // Re-render on any store change so the live "In this presentation"
@@ -68,7 +70,7 @@ export function ThemePanel({
   const tabs = (
     <div
       role="tablist"
-      aria-label="Theme view"
+      aria-label={msg.views}
       className="flex gap-1 rounded-md bg-muted p-0.5"
     >
       {(["themes", "customize"] as const).map((v) => (
@@ -78,13 +80,13 @@ export function ThemePanel({
           role="tab"
           aria-selected={view === v}
           onClick={() => setView(v)}
-          className={`focus-ring flex-1 rounded px-2 py-1 text-xs font-medium capitalize transition-colors ${
+          className={`focus-ring flex-1 rounded px-2 py-1 text-xs font-medium transition-colors ${
             view === v
               ? "bg-background shadow-sm"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          {v}
+          {v === "themes" ? msg.themes : msg.customize}
         </button>
       ))}
     </div>
@@ -96,7 +98,7 @@ export function ThemePanel({
         {showInPresentation && active && (
           <section className="flex flex-col gap-2">
             <h3 className="text-xs font-semibold text-muted-foreground">
-              In this presentation
+              {msg.inThisPresentation}
             </h3>
             {/* Already active — clicking jumps to the Customize tab to
                 edit it (reset/switch happens via the built-ins below). */}
@@ -110,7 +112,7 @@ export function ThemePanel({
         <section className="flex flex-col gap-2">
           {showInPresentation && (
             <h3 className="text-xs font-semibold text-muted-foreground">
-              Themes
+              {msg.themes}
             </h3>
           )}
           {BUILT_IN_THEMES.map((t) => (
@@ -142,15 +144,15 @@ export function ThemePanel({
 
   return (
     <aside
-      aria-label="Theme"
+      aria-label={msg.title}
       className="flex w-72 shrink-0 flex-col border-l bg-background"
     >
       <header className="flex items-center justify-between border-b p-2">
-        <h2 className="text-sm font-semibold">Theme</h2>
+        <h2 className="text-sm font-semibold">{msg.title}</h2>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close theme panel"
+          aria-label={msg.close}
           className="focus-ring rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
         >
           <IconX size={16} aria-hidden="true" />

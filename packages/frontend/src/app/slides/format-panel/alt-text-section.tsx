@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Element } from '@wafflebase/slides';
 import { Textarea } from '@/components/ui/textarea';
 import { getCommonValue } from './units';
+import { formatPanelMessages } from './messages';
 
 export interface AltTextSectionProps {
   /** Shape / image / text / table elements (each stores `data.alt`). */
@@ -16,6 +17,7 @@ function readAlt(el: Element): string {
 }
 
 export function AltTextSection({ elements, onCommit }: AltTextSectionProps) {
+  const t = formatPanelMessages().altText;
   const common = getCommonValue(elements, readAlt);
   const [draft, setDraft] = useState<string>(common ?? '');
   // Re-sync when the parent swaps elements or a remote change updates alt.
@@ -26,16 +28,14 @@ export function AltTextSection({ elements, onCommit }: AltTextSectionProps) {
   return (
     <section aria-labelledby="format-alt-text-label">
       <h3 id="format-alt-text-label" className="mb-3 text-xs font-semibold">
-        Alt text
+        {t.title}
       </h3>
       <Textarea
         aria-labelledby="format-alt-text-label"
         rows={3}
         value={draft}
         placeholder={
-          common === undefined
-            ? 'Multiple values'
-            : 'Describe this object for screen readers'
+          common === undefined ? t.mixed : t.placeholder
         }
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => {

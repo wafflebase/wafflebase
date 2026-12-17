@@ -7,6 +7,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { motionPanelMessages } from './messages';
 
 const TRIGGER_CLASS = 'h-7 flex-1 px-2 text-xs';
 
@@ -23,21 +24,13 @@ const TYPES: Array<SlideTransition['type'] | 'none'> = [
 
 const SPEED_MS = { slow: 1000, med: 500, fast: 250 } as const;
 
-const TYPE_LABELS: Record<SlideTransition['type'] | 'none', string> = {
-  none: 'None',
-  fade: 'Fade',
-  dissolve: 'Dissolve',
-  slide: 'Slide',
-  flip: 'Flip',
-  cube: 'Cube',
-  wipe: 'Wipe',
-  push: 'Push',
-};
 
 export function TransitionSection(props: {
   store: SlidesStore;
   slideId: string;
 }) {
+  const m = motionPanelMessages().transition;
+  const typeLabels: Record<SlideTransition['type'] | 'none', string> = m.types;
   const slide = props.store.read().slides.find((s) => s.id === props.slideId);
   const t = slide?.transition;
 
@@ -52,11 +45,11 @@ export function TransitionSection(props: {
         id="motion-transition-label"
         className="mb-3 text-xs font-semibold"
       >
-        Transition
+        {m.title}
       </h3>
       <div className="space-y-2">
         <label className="flex items-center gap-2 text-xs">
-          <span className="w-20 shrink-0">Type</span>
+          <span className="w-20 shrink-0">{m.type}</span>
           <Select
             value={t?.type ?? 'none'}
             onValueChange={(value) => {
@@ -70,7 +63,7 @@ export function TransitionSection(props: {
           >
             <SelectTrigger
               size="sm"
-              aria-label="Transition type"
+              aria-label={m.typeLabel}
               className={TRIGGER_CLASS}
             >
               <SelectValue />
@@ -78,14 +71,14 @@ export function TransitionSection(props: {
             <SelectContent>
               {TYPES.map((ty) => (
                 <SelectItem key={ty} value={ty}>
-                  {TYPE_LABELS[ty]}
+                  {typeLabels[ty]}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </label>
         <label className="flex items-center gap-2 text-xs">
-          <span className="w-20 shrink-0">Speed</span>
+          <span className="w-20 shrink-0">{m.speed}</span>
           <Select
             value={String(t?.durationMs ?? SPEED_MS.med)}
             disabled={!t}
@@ -95,15 +88,15 @@ export function TransitionSection(props: {
           >
             <SelectTrigger
               size="sm"
-              aria-label="Transition speed"
+              aria-label={m.speedLabel}
               className={TRIGGER_CLASS}
             >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={String(SPEED_MS.slow)}>Slow</SelectItem>
-              <SelectItem value={String(SPEED_MS.med)}>Medium</SelectItem>
-              <SelectItem value={String(SPEED_MS.fast)}>Fast</SelectItem>
+              <SelectItem value={String(SPEED_MS.slow)}>{m.slow}</SelectItem>
+              <SelectItem value={String(SPEED_MS.med)}>{m.medium}</SelectItem>
+              <SelectItem value={String(SPEED_MS.fast)}>{m.fast}</SelectItem>
             </SelectContent>
           </Select>
         </label>
@@ -124,7 +117,7 @@ export function TransitionSection(props: {
               })
             }
           >
-            Apply to all slides
+            {m.applyToAll}
           </Button>
         </div>
       </div>

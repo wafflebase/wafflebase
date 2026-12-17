@@ -19,6 +19,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { computeFoldIndex, isHiddenInMenu } from "./toolbar-overflow-layout";
+import { toolbarMessages } from "./messages";
 
 /** Marks the More button while nothing is folded (it is hidden then). */
 const MORE_IDLE_ATTR = "data-toolbar-more-idle";
@@ -80,6 +81,7 @@ export function ToolbarOverflow({
   resetKey,
   keepTextEdit = false,
 }: ToolbarOverflowProps) {
+  const t = toolbarMessages();
   const stripRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const [foldAt, setFoldAt] = useState<number | null>(null);
@@ -171,7 +173,7 @@ export function ToolbarOverflow({
             <PopoverTrigger asChild>
               <ToolbarButton
                 ref={moreRef}
-                aria-label="More toolbar options"
+                aria-label={t.moreOptions}
                 // Visibility is written by `measure()`, never by React: a
                 // className keyed on `foldAt` would lag the fold markers.
                 className="shrink-0 data-[toolbar-more-idle]:!hidden"
@@ -183,7 +185,7 @@ export function ToolbarOverflow({
               </ToolbarButton>
             </PopoverTrigger>
           </TooltipTrigger>
-          <TooltipContent>More</TooltipContent>
+          <TooltipContent>{t.more}</TooltipContent>
         </Tooltip>
         {foldAt !== null && (
           <PopoverContent

@@ -11,7 +11,8 @@ import {
   TooltipTrigger,
   TooltipContent,
 } from "@/components/ui/tooltip";
-import { LINE_PICKER_ENTRIES, type LineToolKind } from "./line-picker-helpers";
+import { linePickerEntries, type LineToolKind } from "./line-picker-helpers";
+import { shapesMessages } from "./shapes.messages";
 
 /**
  * Paint a tiny connector preview onto a 24×24 canvas. The line shape
@@ -202,15 +203,16 @@ export function LinePicker({
   trigger,
   labels,
   exclude,
-  tooltip = "Line",
+  tooltip,
 }: LinePickerProps) {
+  const t = shapesMessages();
   // Controlled open state so we can close the dropdown as soon as the
   // user picks an entry. Mirrors the pattern in `<ShapePicker />`.
   const [open, setOpen] = useState(false);
   const defaultTrigger = (
     <button
       type="button"
-      aria-label="Line"
+      aria-label={t.lineTooltip}
       // data-state mirrors the Toggle component so the pressed
       // visual matches the sibling Shape / Text / Select toggles.
       data-state={activeKind !== null ? "on" : "off"}
@@ -229,7 +231,7 @@ export function LinePicker({
           <TooltipTrigger asChild>
             <DropdownMenuTrigger asChild>{defaultTrigger}</DropdownMenuTrigger>
           </TooltipTrigger>
-          <TooltipContent>{tooltip}</TooltipContent>
+          <TooltipContent>{tooltip ?? t.lineTooltip}</TooltipContent>
         </Tooltip>
       )}
       <DropdownMenuContent
@@ -239,7 +241,7 @@ export function LinePicker({
         className="z-50 w-[200px] p-1"
       >
         <div className="flex flex-col gap-0.5">
-          {LINE_PICKER_ENTRIES.filter((entry) => !exclude?.includes(entry.kind)).map((entry) => (
+          {linePickerEntries().filter((entry) => !exclude?.includes(entry.kind)).map((entry) => (
             <IconButton
               key={entry.kind}
               kind={entry.kind}

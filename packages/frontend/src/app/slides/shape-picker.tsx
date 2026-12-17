@@ -12,9 +12,10 @@ import {
   TooltipContent,
 } from "@/components/ui/tooltip";
 import {
-  SHAPE_PICKER_CATEGORIES,
+  shapePickerCategories,
   type CategoryEntry,
 } from "./shape-picker-helpers";
+import { shapesMessages } from "./shapes.messages";
 
 interface IconButtonProps {
   kind: ShapeKind;
@@ -87,7 +88,7 @@ export interface ShapePickerProps {
    * Omitted: the full catalogue, as Slides shows it.
    */
   featured?: readonly CategoryEntry[];
-  /** The trigger's tooltip. Omitted: "Shape". */
+  /** The trigger's tooltip. Omitted: "Shape" in the UI language. */
   tooltip?: string;
 }
 
@@ -105,8 +106,9 @@ export function ShapePicker({
   disabled,
   trigger,
   featured,
-  tooltip = "Shape",
+  tooltip,
 }: ShapePickerProps) {
+  const t = shapesMessages();
   // Controlled open state so we can close the picker as soon as the
   // user picks a shape. The grid buttons are plain <button>s (not
   // `DropdownMenuItem`), so Radix doesn't auto-close on click —
@@ -123,7 +125,7 @@ export function ShapePicker({
   const defaultTrigger = (
     <button
       type="button"
-      aria-label="Shape"
+      aria-label={t.shapeTooltip}
       // data-state mirrors the Toggle component so the pressed
       // visual (bg-selected / text-selected-foreground) matches the
       // Select / Text Toggles next to it.
@@ -149,7 +151,7 @@ export function ShapePicker({
           <TooltipTrigger asChild>
             <DropdownMenuTrigger asChild>{defaultTrigger}</DropdownMenuTrigger>
           </TooltipTrigger>
-          <TooltipContent>{tooltip}</TooltipContent>
+          <TooltipContent>{tooltip ?? t.shapeTooltip}</TooltipContent>
         </Tooltip>
       )}
       <DropdownMenuContent
@@ -176,11 +178,11 @@ export function ShapePicker({
               onClick={() => setShowAll(true)}
               className="focus-ring mt-2 w-full cursor-pointer rounded px-2 py-1.5 text-left text-sm hover:bg-accent pointer-coarse:min-h-11"
             >
-              More shapes…
+              {t.moreShapes}
             </button>
           </>
         ) : (
-          SHAPE_PICKER_CATEGORIES.map((cat) => (
+          shapePickerCategories().map((cat) => (
             <section key={cat.id} className="mb-2 last:mb-0">
               <h4 className="mb-1 px-1 text-xs font-medium text-muted-foreground">
                 {cat.title}

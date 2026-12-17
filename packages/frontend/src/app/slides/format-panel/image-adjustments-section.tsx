@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ImageElement } from '@wafflebase/slides';
 import { Slider } from '@/components/ui/slider';
 import { getCommonValue } from './units';
+import { formatPanelMessages } from './messages';
 
 /** Patch of the adjustable image data fields committed by this section. */
 export type ImageAdjustmentsPatch = {
@@ -24,6 +25,7 @@ export function ImageAdjustmentsSection({
   elements,
   onCommit,
 }: ImageAdjustmentsSectionProps) {
+  const t = formatPanelMessages().adjustments;
   const ids = elements.map((el) => el.id);
 
   // Transparency 0..100 ⇒ opacity 1 - t/100.
@@ -58,14 +60,14 @@ export function ImageAdjustmentsSection({
   return (
     <section aria-labelledby="format-adjustments-label">
       <h3 id="format-adjustments-label" className="mb-3 text-xs font-semibold">
-        Adjustments
+        {t.title}
       </h3>
 
       <div className="flex flex-col gap-3">
         <div className="block text-xs">
-          <span className="mb-1 block">Transparency</span>
+          <span className="mb-1 block">{t.transparency}</span>
           <Slider
-            aria-label="Transparency"
+            aria-label={t.transparency}
             min={0}
             max={100}
             step={1}
@@ -77,9 +79,9 @@ export function ImageAdjustmentsSection({
         </div>
 
         <div className="block text-xs">
-          <span className="mb-1 block">Brightness</span>
+          <span className="mb-1 block">{t.brightness}</span>
           <Slider
-            aria-label="Brightness"
+            aria-label={t.brightness}
             min={-100}
             max={100}
             step={1}
@@ -91,9 +93,9 @@ export function ImageAdjustmentsSection({
         </div>
 
         <div className="block text-xs">
-          <span className="mb-1 block">Contrast</span>
+          <span className="mb-1 block">{t.contrast}</span>
           <Slider
-            aria-label="Contrast"
+            aria-label={t.contrast}
             min={-100}
             max={100}
             step={1}

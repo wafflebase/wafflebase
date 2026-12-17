@@ -68,6 +68,7 @@ import {
 } from "./slides-zoom";
 import { CollabDocumentProvider } from "@/components/collab-document-provider";
 import { setPageTitle } from "@/lib/page-title";
+import { slidesMessages } from "./slides.messages";
 import {
   workspaceDocumentsPath,
   workspaceHomePath,
@@ -179,7 +180,7 @@ function SlidesLayout({ documentId }: { documentId: string }) {
 
   useEffect(() => {
     if (isDocumentError) {
-      toast.error("Document not found");
+      toast.error(slidesMessages().documentNotFound);
       navigate(
         fallbackSlug ? workspaceDocumentsPath(fallbackSlug) : "/documents",
         { replace: true },
@@ -216,6 +217,7 @@ function SlidesLayout({ documentId }: { documentId: string }) {
  * visual language.
  */
 function DesktopSlidesLayout({ documentId }: { documentId: string }) {
+  const msg = slidesMessages();
   usePresenceUpdater();
   // Below 1280px the app sidebar would leave the slide ~295px between the
   // thumbnail rail and the Format panel; Google Slides has no app sidebar.
@@ -442,7 +444,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
         await insertImageOnSlide({ store, slideId, file, upload: uploadFn });
       } catch (err) {
         console.error("Failed to insert image", err);
-        toast.error("Couldn't insert the image. Try again.");
+        toast.error(slidesMessages().insertImageFailed);
       }
     };
     input.click();
@@ -471,7 +473,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
             document, and neither `PreviewSurface` nor `EditingChrome` reaches
             this half of the header. */}
         <SiteHeader
-          title={documentData?.title ?? "Loading…"}
+          title={documentData?.title ?? msg.loading}
           backTo={documentsPath}
           editable={!previewing}
           syncStatus
@@ -486,7 +488,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
             history: (
               <HeaderPanelToggle
                 icon={IconHistory}
-                label="version history"
+                label={msg.versionHistory}
                 pressed={rightPanel === "history"}
                 onPressedChange={() =>
                   setRightPanel((p) => (p === "history" ? null : "history"))
@@ -499,7 +501,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
             export: (
               <SlidesExportButton
                 store={store}
-                title={documentData?.title ?? "presentation"}
+                title={documentData?.title ?? msg.fallbackTitle}
                 disabled={!store || slideCount === 0}
               />
             ),
@@ -540,15 +542,14 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
             {layoutEditTarget && (
               <div className="flex items-center justify-between gap-2 border-b bg-muted/50 px-4 py-1.5 text-xs">
                 <span className="text-muted-foreground">
-                  Editing layout placeholders. Drag to reposition. Changes
-                  apply to slides using that layout.
+                  {msg.layoutEditing}
                 </span>
                 <button
                   type="button"
                   onClick={() => setLayoutEditTarget(null)}
                   className="focus-ring shrink-0 rounded border bg-background px-2 py-1 font-medium hover:bg-muted"
                 >
-                  Done
+                  {msg.done}
                 </button>
               </div>
             )}
@@ -657,7 +658,7 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
                 // can't ask which — but if the deck is empty right now,
                 // the empty-deck branch of setDocument is what called us.
                 if (store.read().slides.length === 0) {
-                  toast.info("Presentation ended (deck is empty)");
+                  toast.info(msg.presentationEnded);
                 }
                 setPresentingFrom(null);
               }}
@@ -668,26 +669,6 @@ function DesktopSlidesLayout({ documentId }: { documentId: string }) {
     </ChatPanelProvider>
   );
 }
-
-/** Titles + sr-only descriptions for the mobile design/format bottom sheets. */
-const MOBILE_PANEL_META = {
-  theme: {
-    title: "Theme",
-    description: "Pick a built-in theme for the deck.",
-  },
-  format: {
-    title: "Format options",
-    description: "Edit size, position, and effects for the selected object.",
-  },
-  motion: {
-    title: "Motion",
-    description: "Configure slide transitions and object animations.",
-  },
-  background: {
-    title: "Background",
-    description: "Set the slide background color, gradient, or image.",
-  },
-} as const;
 
 /**
  * MobileSlidesLayout — same chrome as `DesktopSlidesLayout` (sidebar
@@ -703,6 +684,7 @@ const MOBILE_PANEL_META = {
  * hook (todo: `docs/tasks/active/20260519-slides-mobile-shell-todo.md`).
  */
 function MobileSlidesLayout({ documentId }: { documentId: string }) {
+  const msg = slidesMessages();
   usePresenceUpdater();
   const [editor, setEditor] = useState<SlidesEditor | null>(null);
   const [store, setStore] = useState<YorkieSlidesStore | null>(null);
@@ -725,7 +707,7 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
     [],
   );
   const panelMeta =
-    rightPanel && rightPanel !== "chat" ? MOBILE_PANEL_META[rightPanel] : null;
+    rightPanel && rightPanel !== "chat" ? msg.mobilePanels[rightPanel] : null;
   // The phone canvas's zoom, shared by `MobileSlidesView` (pinch,
   // double-tap, Fit chip) and the toolbar's ⋮ menu, and remembered per
   // viewer and deck like the desktop one.
@@ -857,7 +839,7 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
         await insertImageOnSlide({ store, slideId, file, upload: uploadFn });
       } catch (err) {
         console.error("Failed to insert image", err);
-        toast.error("Couldn't insert the image. Try again.");
+        toast.error(slidesMessages().insertImageFailed);
       }
     };
     input.click();
@@ -878,7 +860,7 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
             this layout wires no history panel, so no preview can be open
             behind this header. */}
         <SiteHeader
-          title={documentData?.title ?? "Loading…"}
+          title={documentData?.title ?? msg.loading}
           backTo={documentsPath}
           editable
           syncStatus
@@ -893,7 +875,7 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
             export: (
               <SlidesExportButton
                 store={store}
-                title={documentData?.title ?? "presentation"}
+                title={documentData?.title ?? msg.fallbackTitle}
                 disabled={!store || slideCount === 0}
               />
             ),
@@ -1010,7 +992,7 @@ function MobileSlidesLayout({ documentId }: { documentId: string }) {
               startSlideId={startSlideId}
               onExit={() => {
                 if (store.read().slides.length === 0) {
-                  toast.info("Presentation ended (deck is empty)");
+                  toast.info(msg.presentationEnded);
                 }
                 setPresentingFrom(null);
               }}

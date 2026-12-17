@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { IconArrowsMinimize } from "@tabler/icons-react";
 import { cn } from "@/lib/utils";
 import { FIT_ZOOM, type ZoomController } from "@/app/shared/zoom/zoom-controller";
+import { slidesMessages } from "./slides.messages";
 
 export interface SlidesFitChipProps {
   controller: ZoomController | null | undefined;
@@ -26,10 +27,11 @@ export function SlidesFitChip({ controller, hidden = false, className }: SlidesF
     () => controller?.get() ?? FIT_ZOOM,
   );
   if (!controller || hidden || zoom === FIT_ZOOM) return null;
+  const t = slidesMessages();
   return (
     <button
       type="button"
-      aria-label="Zoom to fit"
+      aria-label={t.zoomToFit}
       onClick={() => controller.set(FIT_ZOOM, "menu")}
       className={cn(
         "focus-ring pointer-events-auto absolute right-3 bottom-3 z-20 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border bg-popover px-4 text-sm font-medium text-popover-foreground shadow-md hover:bg-muted",
@@ -37,7 +39,7 @@ export function SlidesFitChip({ controller, hidden = false, className }: SlidesF
       )}
     >
       <IconArrowsMinimize size={16} aria-hidden />
-      Fit
+      {t.fit}
     </button>
   );
 }

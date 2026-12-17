@@ -2,7 +2,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   SHAPE_PICKER_CATEGORIES,
-  type Category,
+  shapePickerCategories,
+  type CatalogueCategory,
 } from "@/app/slides/shape-picker-helpers.ts";
 
 /**
@@ -71,21 +72,21 @@ describe("shape-picker categories", () => {
       stars: "Stars",
       "action-buttons": "Action buttons",
     };
-    for (const cat of SHAPE_PICKER_CATEGORIES) {
+    for (const cat of shapePickerCategories()) {
       expect(cat.title).toBe(expected[cat.id]);
     }
   });
 
   it("contains exactly 137 ShapeKind entries across all categories", () => {
     const total = SHAPE_PICKER_CATEGORIES.reduce(
-      (sum: number, cat: Category) => sum + cat.kinds.length,
+      (sum: number, cat: CatalogueCategory) => sum + cat.kinds.length,
       0,
     );
     expect(total).toBe(137);
   });
 
   it("each entry has a non-empty kind and label", () => {
-    for (const cat of SHAPE_PICKER_CATEGORIES) {
+    for (const cat of shapePickerCategories()) {
       for (const entry of cat.kinds) {
         expect(typeof entry.kind).toBe("string");
         expect(entry.kind.length > 0, `empty kind in ${cat.id}`).toBeTruthy();

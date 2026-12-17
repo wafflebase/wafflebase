@@ -7,6 +7,7 @@ import {
   TooltipTrigger,
   TooltipContent,
 } from "@/components/ui/tooltip";
+import { toolbarMessages } from "./messages";
 
 export interface SlideGroupProps {
   store: SlidesStore | null;
@@ -18,6 +19,7 @@ export interface SlideGroupProps {
  * Primary button adds a blank slide; the chevron opens the layout picker.
  */
 export function SlideGroup({ store, editor }: SlideGroupProps) {
+  const t = toolbarMessages();
   const layoutChevronRef = useRef<HTMLButtonElement | null>(null);
   const pickerCloseRef = useRef<(() => void) | null>(null);
 
@@ -81,13 +83,13 @@ export function SlideGroup({ store, editor }: SlideGroupProps) {
             type="button"
             onClick={onAddBlankSlide}
             disabled={!store}
-            aria-label="Add slide"
+            aria-label={t.addSlide}
             className="inline-flex cursor-pointer h-7 w-7 items-center justify-center rounded-l-md hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
           >
             <IconPlus size={16} />
           </button>
         </TooltipTrigger>
-        <TooltipContent>Add slide</TooltipContent>
+        <TooltipContent>{t.addSlide}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
@@ -96,13 +98,13 @@ export function SlideGroup({ store, editor }: SlideGroupProps) {
             type="button"
             onClick={onOpenLayoutPicker}
             disabled={!store}
-            aria-label="Choose a layout"
+            aria-label={t.chooseLayout}
             className="inline-flex cursor-pointer h-7 w-6 items-center justify-center rounded-r-md border-l hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
           >
             <IconChevronDown size={14} />
           </button>
         </TooltipTrigger>
-        <TooltipContent>Choose a layout</TooltipContent>
+        <TooltipContent>{t.chooseLayout}</TooltipContent>
       </Tooltip>
     </div>
   );

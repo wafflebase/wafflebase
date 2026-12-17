@@ -49,6 +49,7 @@ import {
   type SlidesZoomSurface,
 } from "./slides-zoom-input";
 import { SlidesFitChip } from "./slides-fit-chip";
+import { slidesMessages } from "./slides.messages";
 
 // Default 16:9 aspect for the thumbnail box and as the fit fallback. The
 // actual slide fit uses the deck's own aspect (a 4:3 import is taller).
@@ -651,13 +652,14 @@ export function MobileSlidesView({
     }
   }, [mode, currentSlideId]);
 
+  const msg = slidesMessages();
   if (loading) {
     return <Loader />;
   }
   if (error) {
     return (
       <div role="alert" className="p-4 text-sm text-destructive">
-        Couldn't load deck.
+        {msg.loadDeckFailed}
       </div>
     );
   }
@@ -705,7 +707,7 @@ export function MobileSlidesView({
           <div style={{ position: "relative", flexShrink: 0 }}>
             <canvas
               ref={canvasRef}
-              aria-label={`Slide ${Math.max(currentIndex + 1, 0)} of ${snapshot.slideIds.length}`}
+              aria-label={msg.slideOf(Math.max(currentIndex + 1, 0), snapshot.slideIds.length)}
               style={{ display: "block" }}
             />
             <div
@@ -724,7 +726,7 @@ export function MobileSlidesView({
         ) : (
           <canvas
             ref={canvasRef}
-            aria-label={`Slide ${Math.max(currentIndex + 1, 0)} of ${snapshot.slideIds.length}`}
+            aria-label={msg.slideOf(Math.max(currentIndex + 1, 0), snapshot.slideIds.length)}
             style={{ flexShrink: 0 }}
           />
         )}
@@ -769,6 +771,7 @@ function ThumbnailStrip({
   onSelectSlide,
   onAddSlide,
 }: ThumbnailStripProps) {
+  const msg = slidesMessages();
   const canvasRefs = useRef<Map<string, HTMLCanvasElement>>(new Map());
   const itemRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
@@ -858,7 +861,7 @@ function ThumbnailStrip({
             }}
             type="button"
             onClick={() => onSelectSlide(id)}
-            aria-label={`Slide ${idx + 1}`}
+            aria-label={msg.slideN(idx + 1)}
             aria-current={isActive ? "true" : undefined}
             className={`flex shrink-0 flex-col items-center gap-1 rounded-sm border-2 p-0.5 ${
               isActive ? "border-primary" : "border-transparent"
@@ -883,7 +886,7 @@ function ThumbnailStrip({
           type="button"
           onClick={onAddSlide}
           disabled={!store}
-          aria-label="Add slide"
+          aria-label={msg.addSlide}
           className="flex shrink-0 flex-col items-center gap-1 rounded-sm border-2 border-transparent p-0.5 disabled:opacity-50"
         >
           <div

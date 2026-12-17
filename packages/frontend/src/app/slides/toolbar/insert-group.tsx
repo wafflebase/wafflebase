@@ -12,6 +12,7 @@ import { ShapePicker } from '../shape-picker';
 import { LinePicker } from '../line-picker';
 import { isLineToolKind } from '../line-picker-helpers';
 import { TablePicker } from '../table-picker';
+import { toolbarMessages } from './messages';
 
 export interface InsertGroupProps {
   editor: SlidesEditor | null;
@@ -29,6 +30,7 @@ export interface InsertGroupProps {
  * own file-picker invocation and funnel through `insertImageOnSlide`.
  */
 export function InsertGroup({ editor, onImagePick, disabled }: InsertGroupProps) {
+  const t = toolbarMessages();
   const [insertMode, setInsertMode] = useState<InsertKind | null>(null);
 
   useEffect(() => {
@@ -48,13 +50,13 @@ export function InsertGroup({ editor, onImagePick, disabled }: InsertGroupProps)
             size="sm"
             pressed={insertMode === null}
             onClick={() => editor?.setInsertMode(null)}
-            aria-label="Select"
+            aria-label={t.select}
             disabled={disabled || !editor}
           >
             <IconPointer size={16} />
           </Toggle>
         </TooltipTrigger>
-        <TooltipContent>Select (Esc)</TooltipContent>
+        <TooltipContent>{t.selectTooltip}</TooltipContent>
       </Tooltip>
 
       {/* Text box */}
@@ -66,13 +68,13 @@ export function InsertGroup({ editor, onImagePick, disabled }: InsertGroupProps)
             onPressedChange={(pressed) =>
               editor?.setInsertMode(pressed ? 'text' : null)
             }
-            aria-label="Text box"
+            aria-label={t.textBox}
             disabled={disabled || !editor}
           >
             <IconLetterT size={16} />
           </Toggle>
         </TooltipTrigger>
-        <TooltipContent>Text box</TooltipContent>
+        <TooltipContent>{t.textBox}</TooltipContent>
       </Tooltip>
 
       {/* Insert image — momentary button (not a toggle); no insert-mode state */}
@@ -81,12 +83,12 @@ export function InsertGroup({ editor, onImagePick, disabled }: InsertGroupProps)
           <ToolbarButton
             onClick={onImagePick}
             disabled={disabled || !editor}
-            aria-label="Insert image"
+            aria-label={t.insertImage}
           >
             <IconPhoto size={16} />
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>Insert image</TooltipContent>
+        <TooltipContent>{t.insertImage}</TooltipContent>
       </Tooltip>
 
       {/* Shape ▾ — active when insertMode is a ShapeKind (not text, and

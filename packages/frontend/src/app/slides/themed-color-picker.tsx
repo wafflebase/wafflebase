@@ -12,6 +12,7 @@ import { TEXT_COLORS } from "@/components/formatting-colors";
 import { NoneSwatch } from "@/components/none-swatch";
 import { ColorSwatch } from "@/components/color-swatch";
 import { Slider } from "@/components/ui/slider";
+import { pickersMessages } from "./pickers.messages";
 
 interface ThemedColorPickerProps {
   /**
@@ -88,7 +89,7 @@ export function ThemedColorPicker({
   theme,
   onChange,
   onClear,
-  clearLabel = "No fill",
+  clearLabel,
   allowAlpha = false,
   recentColors,
   hint,
@@ -96,6 +97,8 @@ export function ThemedColorPicker({
   // `useId()` so two pickers (e.g. nested popovers, harness scenarios
   // that render Color and Font side by side) don't generate duplicate
   // DOM ids.
+  const t = pickersMessages();
+  const clearText = clearLabel ?? t.color.noFill;
   const customColorId = useId();
   // The native `<input type="color">` fires `onBlur` whenever focus leaves,
   // even if the OS dialog was opened and cancelled without a pick. Re-applying
@@ -112,7 +115,7 @@ export function ThemedColorPicker({
     value?.kind === "srgb" && value.value.toLowerCase() === hex.toLowerCase();
 
   return (
-    <div role="group" aria-label="Color picker" className="w-[208px]">
+    <div role="group" aria-label={t.color.group} className="w-[208px]">
       {hint && (
         <p className="mb-2 rounded bg-muted/50 px-2 py-1 text-xs text-muted-foreground">
           {hint}
@@ -123,25 +126,25 @@ export function ThemedColorPicker({
         <button
           type="button"
           data-clear-control
-          aria-label={clearLabel}
+          aria-label={clearText}
           aria-pressed={value === undefined}
           onClick={onClear}
           className="focus-ring mb-2 flex w-full cursor-pointer items-center gap-2 rounded px-0.5 py-1 text-xs hover:bg-muted"
         >
           <NoneSwatch selected={value === undefined} />
-          {clearLabel}
+          {clearText}
         </button>
       )}
 
       <p className="mb-1 px-0.5 text-xs font-medium text-muted-foreground">
-        Theme
+        {t.color.theme}
       </p>
       <div className="mb-2 grid grid-cols-8 gap-1">
         {PICKER_THEME_ROLES.map((role) => (
           <ColorSwatch
             key={role}
             color={theme.colors[role]}
-            label={role}
+            label={t.colorRoles[role]}
             selected={isRoleSelected(value, role)}
             onClick={() =>
               onChange(makeRoleColor(role), { commit: true, record: true })
@@ -153,14 +156,14 @@ export function ThemedColorPicker({
       {recentColors && recentColors.length > 0 && (
         <>
           <p className="mb-1 px-0.5 text-xs font-medium text-muted-foreground">
-            Recent
+            {t.color.recent}
           </p>
           <div className="mb-2 grid grid-cols-8 gap-1">
             {recentColors.map((hex) => (
               <ColorSwatch
                 key={hex}
                 color={hex}
-                label={`Recent color ${hex}`}
+                label={t.color.recentColor(hex)}
                 title={hex}
                 selected={isSrgbSelected(hex)}
                 onClick={() =>
@@ -173,14 +176,14 @@ export function ThemedColorPicker({
       )}
 
       <p className="mb-1 px-0.5 text-xs font-medium text-muted-foreground">
-        Standard
+        {t.color.standard}
       </p>
       <div className="mb-2 grid grid-cols-8 gap-1">
         {TEXT_COLORS.map((hex) => (
           <ColorSwatch
             key={hex}
             color={hex}
-            label={`Color ${hex}`}
+            label={t.color.standardColor(hex)}
             title={hex}
             selected={isSrgbSelected(hex)}
             onClick={() =>
@@ -195,7 +198,7 @@ export function ThemedColorPicker({
           htmlFor={customColorId}
           className="mb-1 flex cursor-pointer items-center justify-between px-0.5 text-xs font-medium text-muted-foreground"
         >
-          <span>Custom</span>
+          <span>{t.color.custom}</span>
           {value?.kind === "srgb" && (
             <span className="font-mono text-foreground">
               {value.value.toUpperCase()}
@@ -205,7 +208,7 @@ export function ThemedColorPicker({
         <input
           id={customColorId}
           type="color"
-          aria-label="Custom color"
+          aria-label={t.color.customColor}
           value={value?.kind === "srgb" ? value.value : "#000000"}
           // `onChange` fires continuously while the user drags / types in
           // the native picker — apply it live (no commit, no record) so the
@@ -233,13 +236,13 @@ export function ThemedColorPicker({
         {allowAlpha && (
           <div data-alpha-control className="mt-2 px-0.5 text-xs">
             <div className="mb-1 flex items-center justify-between font-medium text-muted-foreground">
-              <span>Transparency</span>
+              <span>{t.color.transparency}</span>
               <span className="font-mono text-foreground">
                 {dragTransparency ?? colorTransparencyPercent(value)}%
               </span>
             </div>
             <Slider
-              aria-label="Transparency"
+              aria-label={t.color.transparency}
               min={0}
               max={100}
               step={1}

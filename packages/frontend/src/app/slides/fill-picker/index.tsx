@@ -4,6 +4,7 @@ import { representativeColor } from '@wafflebase/slides';
 import { ThemedColorPicker } from '../themed-color-picker';
 import { GradientEditor } from './gradient-editor';
 import { seedGradient } from './gradient-helpers';
+import { fillPickerMessages } from './messages';
 
 export interface FillPickerProps {
   /** Current fill of the first selected shape. */
@@ -37,6 +38,7 @@ export function FillPicker({
   onChangeGradient,
   onClear,
 }: FillPickerProps) {
+  const t = fillPickerMessages();
   const isGradient = fill?.kind === 'gradient';
   const [tab, setTab] = useState<'solid' | 'gradient'>(
     isGradient ? 'gradient' : 'solid',
@@ -66,7 +68,7 @@ export function FillPicker({
           onClick={toSolid}
           className={`focus-ring flex-1 rounded px-2 py-1 text-xs ${tab === 'solid' ? 'bg-background shadow' : ''}`}
         >
-          Solid
+          {t.solid}
         </button>
         <button
           role="tab"
@@ -74,7 +76,7 @@ export function FillPicker({
           onClick={toGradient}
           className={`focus-ring flex-1 rounded px-2 py-1 text-xs ${tab === 'gradient' ? 'bg-background shadow' : ''}`}
         >
-          Gradient
+          {t.gradient}
         </button>
       </div>
 

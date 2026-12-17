@@ -60,6 +60,7 @@ import {
   SlidesMemoryContext,
   useSlidesAnchor,
 } from "./slides-view-memory";
+import { slidesMessages } from "./slides.messages";
 
 export type { SlidesEditor } from "@wafflebase/slides";
 
@@ -344,7 +345,7 @@ export function SlidesView({
           toast.error(
             userFacingError(
               err,
-              "Couldn't load the imported deck. Reload the page to try again.",
+              slidesMessages().importedDeckFailed,
             ),
           );
         }
@@ -436,7 +437,7 @@ export function SlidesView({
     const resizer = document.createElement("div");
     resizer.style.cursor = "col-resize";
     resizer.style.position = "relative";
-    resizer.setAttribute("aria-label", "Resize thumbnail panel");
+    resizer.setAttribute("aria-label", slidesMessages().resizeThumbnails);
     resizer.setAttribute("role", "separator");
     resizer.setAttribute("aria-orientation", "vertical");
     const resizerLine = document.createElement("div");
@@ -712,7 +713,7 @@ export function SlidesView({
     notesResizer.style.position = "relative";
     notesResizer.style.height = "6px";
     notesResizer.style.flexShrink = "0";
-    notesResizer.setAttribute("aria-label", "Resize speaker notes");
+    notesResizer.setAttribute("aria-label", slidesMessages().resizeNotes);
     notesResizer.setAttribute("role", "separator");
     notesResizer.setAttribute("aria-orientation", "horizontal");
     const notesResizerLine = document.createElement("div");

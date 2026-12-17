@@ -2,6 +2,7 @@ import type { SlidesEditor, SlidesStore } from '@wafflebase/slides';
 import { toast } from 'sonner';
 import { isAuthExpiredError } from '@/api/auth';
 import { insertImageOnSlide } from './insert-image';
+import { slidesMessages } from './slides.messages';
 
 /** Subset of `DataTransfer` we read — lets tests pass plain objects. */
 interface TransferLike {
@@ -98,7 +99,7 @@ export function setupSlidesImagePaths(deps: SlidesImagePathDeps): () => void {
       // the way out (matches the app's other mutation error paths).
       if (isAuthExpiredError(err)) return;
       console.error('Failed to insert image', err);
-      toast.error("Couldn't insert the image. Try again.");
+      toast.error(slidesMessages().insertImageFailed);
     });
   };
 

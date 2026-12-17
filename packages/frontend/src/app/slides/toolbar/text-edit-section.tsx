@@ -59,6 +59,7 @@ import {
   clampFontSize,
 } from '@/components/text-formatting';
 import { applySlideFontFamily } from './apply-font-family';
+import { toolbarMessages } from './messages';
 
 export interface TextEditSectionProps {
   state: Extract<ToolbarState, { kind: 'text-edit' }>;
@@ -66,6 +67,7 @@ export interface TextEditSectionProps {
 }
 
 export function TextEditSection({ state, editor }: TextEditSectionProps) {
+  const t = toolbarMessages().text;
   const textEditor = state.textEditor;
   // Three-case font-size / family resolution (uniform / mixed / unset →
   // docs default). Shared with the mobile sheet via the `useResolved*`
@@ -108,13 +110,13 @@ export function TextEditSection({ state, editor }: TextEditSectionProps) {
             variant="menu"
             onClick={() => editor?.exitTextEditing()}
             disabled={!editor}
-            aria-label="Done editing text"
+            aria-label={t.doneEditing}
             className="px-2 font-medium"
           >
-            Done
+            {t.done}
           </ToolbarButton>
         </TooltipTrigger>
-        <TooltipContent>Exit text edit (Esc)</TooltipContent>
+        <TooltipContent>{t.exitTooltip}</TooltipContent>
       </Tooltip>
     </>
   );

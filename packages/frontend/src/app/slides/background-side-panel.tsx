@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import type { SlidesEditor, SlidesStore, Theme } from "@wafflebase/slides";
 import { useSlideBackground } from "./use-slide-background";
 import { FillPicker } from "./fill-picker";
+import { slidesMessages } from "./slides.messages";
 
 export interface BackgroundSidePanelProps {
   store: SlidesStore;
@@ -52,6 +53,7 @@ export function BackgroundSidePanel({
     };
   }, [store, editor]);
 
+  const msg = slidesMessages().background;
   const slideId = editor.getCurrentSlideId();
   const bg = useSlideBackground(store, slideId, theme);
 
@@ -85,7 +87,7 @@ export function BackgroundSidePanel({
     } catch (err) {
       if (requestId !== uploadRequestRef.current) return;
       console.error("Failed to upload background image", err);
-      toast.error("Couldn't upload the image. Try again.");
+      toast.error(msg.uploadFailed);
     }
   };
 
@@ -101,7 +103,7 @@ export function BackgroundSidePanel({
     <div className="space-y-4 p-3">
       <section>
         <div className="mb-1.5 text-xs font-medium text-muted-foreground">
-          Color
+          {msg.color}
         </div>
         <FillPicker
           fill={bg.gradientDraft ?? bg.backgroundFill}
@@ -115,7 +117,7 @@ export function BackgroundSidePanel({
       {upload && (
         <section>
           <div className="mb-1.5 text-xs font-medium text-muted-foreground">
-            Image
+            {msg.image}
           </div>
           <input
             ref={fileRef}
@@ -134,7 +136,7 @@ export function BackgroundSidePanel({
             onClick={() => fileRef.current?.click()}
           >
             <span>
-              {bg.backgroundImage ? "Replace image…" : "Choose image…"}
+              {bg.backgroundImage ? msg.replaceImage : msg.chooseImage}
             </span>
             {bg.backgroundImage && (
               <span
@@ -150,7 +152,7 @@ export function BackgroundSidePanel({
                   htmlFor={opacityId}
                   className="text-xs text-muted-foreground"
                 >
-                  Opacity
+                  {msg.opacity}
                 </label>
                 <input
                   id={opacityId}
@@ -177,7 +179,7 @@ export function BackgroundSidePanel({
                 className="focus-ring mt-1 w-full rounded px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-muted"
                 onClick={bg.onRemoveImage}
               >
-                Remove image
+                {msg.removeImage}
               </button>
             </>
           )}
@@ -189,14 +191,14 @@ export function BackgroundSidePanel({
           className="focus-ring w-full rounded px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-muted"
           onClick={bg.onResetToTheme}
         >
-          Reset to theme
+          {msg.resetToTheme}
         </button>
         <button
           type="button"
           className="focus-ring w-full rounded px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-muted"
           onClick={bg.onApplyToAll}
         >
-          Apply to all slides
+          {msg.applyToAll}
         </button>
       </div>
     </div>
@@ -208,17 +210,17 @@ export function BackgroundSidePanel({
 
   return (
     <aside
-      aria-label="Background"
+      aria-label={msg.title}
       // Narrower than the w-72 Theme/Format/Motion panels: the widest content
       // is the 208px FillPicker, so w-60 (240px) fits it plus the p-3 padding
       // without the empty gutter w-72 left.
       className="flex w-60 shrink-0 flex-col border-l bg-background"
     >
       <header className="flex items-center justify-between border-b p-2">
-        <h2 className="text-sm font-semibold">Background</h2>
+        <h2 className="text-sm font-semibold">{msg.title}</h2>
         <button
           type="button"
-          aria-label="Close background options"
+          aria-label={msg.close}
           onClick={onClose}
           className="focus-ring rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
         >

@@ -5,6 +5,7 @@ import {
   makeFamilyFont,
   makeRoleFont,
 } from "./themed-font-picker-helpers";
+import { pickersMessages } from "./pickers.messages";
 
 interface ThemedFontPickerProps {
   value: ThemeFont | undefined;
@@ -39,13 +40,14 @@ export function ThemedFontPicker({
   // Font preview rows rely on the Google Fonts link injected by
   // `useGoogleFontsLink()` in SlidesView; nothing to do here.
 
+  const t = pickersMessages();
   const headingSelected = isFontRoleSelected(value, "heading");
   const bodySelected = isFontRoleSelected(value, "body");
   const isFamilySelected = (family: string) =>
     value?.kind === "family" && value.family === family;
 
   return (
-    <div role="group" aria-label="Font picker" className="w-[208px]">
+    <div role="group" aria-label={t.font.group} className="w-[208px]">
       {hint && (
         <p className="mb-2 rounded bg-muted/50 px-2 py-1 text-xs text-muted-foreground">
           {hint}
@@ -53,12 +55,12 @@ export function ThemedFontPicker({
       )}
 
       <p className="mb-1 px-0.5 text-xs font-medium text-muted-foreground">
-        Theme fonts
+        {t.font.themeFonts}
       </p>
       <div className="mb-2 flex flex-col gap-1">
         <button
           type="button"
-          aria-label="Heading font"
+          aria-label={t.font.headingFont}
           aria-pressed={headingSelected}
           onClick={() => onChange(makeRoleFont("heading"))}
           className={`focus-ring flex items-center justify-between rounded border px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted ${
@@ -68,14 +70,14 @@ export function ThemedFontPicker({
           }`}
           style={{ fontFamily: theme.fonts.heading }}
         >
-          <span>Heading</span>
+          <span>{t.font.heading}</span>
           <span className="text-xs text-muted-foreground">
             {theme.fonts.heading}
           </span>
         </button>
         <button
           type="button"
-          aria-label="Body font"
+          aria-label={t.font.bodyFont}
           aria-pressed={bodySelected}
           onClick={() => onChange(makeRoleFont("body"))}
           className={`focus-ring flex items-center justify-between rounded border px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted ${
@@ -85,7 +87,7 @@ export function ThemedFontPicker({
           }`}
           style={{ fontFamily: theme.fonts.body }}
         >
-          <span>Body</span>
+          <span>{t.font.body}</span>
           <span className="text-xs text-muted-foreground">
             {theme.fonts.body}
           </span>
@@ -94,7 +96,7 @@ export function ThemedFontPicker({
 
       <div className="border-t pt-2">
         <p className="mb-1 px-0.5 text-xs font-medium text-muted-foreground">
-          System
+          {t.font.system}
         </p>
         {/* Plain list of toggle buttons (NOT a `role="listbox"`).
             A listbox declares arrow-key navigation as the AT contract,

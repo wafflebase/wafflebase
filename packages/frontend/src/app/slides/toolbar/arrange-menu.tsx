@@ -24,6 +24,7 @@ import {
   IconStack2,
 } from '@tabler/icons-react';
 import { modKey } from '@/components/text-formatting/platform';
+import { toolbarMessages } from './messages';
 
 export interface ArrangeMenuProps {
   editor: SlidesEditor | null;
@@ -61,6 +62,7 @@ export function ArrangeMenu({
   onTidyUp,
   tidyUpShortcut,
 }: ArrangeMenuProps) {
+  const t = toolbarMessages().arrange;
   const canAlign = !!editor && selectionSize >= minAlignSelection;
   // Rotation turns the selection about its own centre, so unlike Align it
   // needs no reference rect and stays available for a lone element — a
@@ -74,45 +76,45 @@ export function ArrangeMenu({
       <Tooltip>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild>
-            <ToolbarButton variant="menu" aria-label="Arrange" disabled={!editor}>
+            <ToolbarButton variant="menu" aria-label={t.label} disabled={!editor}>
               <IconStack2 size={16} />
               <IconChevronDown size={12} className="ml-0.5 opacity-50" />
             </ToolbarButton>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent>Arrange</TooltipContent>
+        <TooltipContent>{t.label}</TooltipContent>
       </Tooltip>
 
       <DropdownMenuContent align="start">
         {/* Group / Ungroup */}
         <DropdownMenuItem disabled={!canGroup} onClick={() => editor?.group()}>
-          Group
+          {t.group}
           <Shortcut>{modKey}⌥G</Shortcut>
         </DropdownMenuItem>
         <DropdownMenuItem disabled={!canUngroup} onClick={() => editor?.ungroup()}>
-          Ungroup
+          {t.ungroup}
           <Shortcut>{modKey}⇧⌥G</Shortcut>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
 
         {/* Z-order */}
         <DropdownMenuSub>
-          <DropdownMenuSubTrigger>Order</DropdownMenuSubTrigger>
+          <DropdownMenuSubTrigger>{t.order}</DropdownMenuSubTrigger>
           <DropdownMenuSubContent>
             <DropdownMenuItem onClick={() => editor?.bringToFront()}>
-              Bring to front
+              {t.bringToFront}
               <Shortcut>{modKey}⇧↑</Shortcut>
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => editor?.bringForward()}>
-              Bring forward
+              {t.bringForward}
               <Shortcut>{modKey}↑</Shortcut>
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => editor?.sendBackward()}>
-              Send backward
+              {t.sendBackward}
               <Shortcut>{modKey}↓</Shortcut>
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => editor?.sendToBack()}>
-              Send to back
+              {t.sendToBack}
               <Shortcut>{modKey}⇧↓</Shortcut>
             </DropdownMenuItem>
           </DropdownMenuSubContent>
@@ -120,59 +122,59 @@ export function ArrangeMenu({
 
         {/* Align */}
         <DropdownMenuSub>
-          <DropdownMenuSubTrigger disabled={!canAlign}>Align</DropdownMenuSubTrigger>
+          <DropdownMenuSubTrigger disabled={!canAlign}>{t.align}</DropdownMenuSubTrigger>
           <DropdownMenuSubContent>
             <DropdownMenuItem disabled={!canAlign} onClick={() => editor?.align('left')}>
               <IconLayoutAlignLeft size={16} className="mr-2" />
-              Left
+              {t.left}
             </DropdownMenuItem>
             <DropdownMenuItem disabled={!canAlign} onClick={() => editor?.align('center-h')}>
               <IconLayoutAlignCenter size={16} className="mr-2" />
-              Center
+              {t.center}
             </DropdownMenuItem>
             <DropdownMenuItem disabled={!canAlign} onClick={() => editor?.align('right')}>
               <IconLayoutAlignRight size={16} className="mr-2" />
-              Right
+              {t.right}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem disabled={!canAlign} onClick={() => editor?.align('top')}>
               <IconLayoutAlignTop size={16} className="mr-2" />
-              Top
+              {t.top}
             </DropdownMenuItem>
             <DropdownMenuItem disabled={!canAlign} onClick={() => editor?.align('center-v')}>
               <IconLayoutAlignMiddle size={16} className="mr-2" />
-              Middle
+              {t.middle}
             </DropdownMenuItem>
             <DropdownMenuItem disabled={!canAlign} onClick={() => editor?.align('bottom')}>
               <IconLayoutAlignBottom size={16} className="mr-2" />
-              Bottom
+              {t.bottom}
             </DropdownMenuItem>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
 
         {/* Distribute */}
         <DropdownMenuSub>
-          <DropdownMenuSubTrigger disabled={!canDistribute}>Distribute</DropdownMenuSubTrigger>
+          <DropdownMenuSubTrigger disabled={!canDistribute}>{t.distribute}</DropdownMenuSubTrigger>
           <DropdownMenuSubContent>
             <DropdownMenuItem
               disabled={!canDistribute}
               onClick={() => editor?.distribute('horizontal')}
             >
               <IconLayoutDistributeHorizontal size={16} className="mr-2" />
-              Horizontally
+              {t.horizontally}
             </DropdownMenuItem>
             <DropdownMenuItem
               disabled={!canDistribute}
               onClick={() => editor?.distribute('vertical')}
             >
               <IconLayoutDistributeVertical size={16} className="mr-2" />
-              Vertically
+              {t.vertically}
             </DropdownMenuItem>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         {onTidyUp && (
           <DropdownMenuItem disabled={!canGroup} onClick={onTidyUp}>
-            Tidy up
+            {t.tidyUp}
             {tidyUpShortcut && <Shortcut>{tidyUpShortcut}</Shortcut>}
           </DropdownMenuItem>
         )}
@@ -184,13 +186,13 @@ export function ArrangeMenu({
           disabled={!canRotate}
           onClick={() => editor?.rotateBy(Math.PI / 2)}
         >
-          Rotate 90° clockwise
+          {t.rotateClockwise}
         </DropdownMenuItem>
         <DropdownMenuItem
           disabled={!canRotate}
           onClick={() => editor?.rotateBy(-Math.PI / 2)}
         >
-          Rotate 90° counter-clockwise
+          {t.rotateCounterClockwise}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

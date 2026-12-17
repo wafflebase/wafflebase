@@ -1,4 +1,5 @@
 import { type ConnectorInsertKind } from "@wafflebase/slides";
+import { shapesMessages } from "./shapes.messages";
 
 /**
  * Insert kinds owned by the `<LinePicker />` dropdown: the connectors
@@ -28,14 +29,23 @@ export type LinePickerEntry = {
  *
  * Mirrors Google Slides' top-level "Line" tool. Ordering matches GS:
  * Line, Arrow, Elbow connector, Curved connector, Scribble.
+ *
+ * Holds kinds only; `linePickerEntries()` adds the labels in the UI
+ * language at render time.
  */
-export const LINE_PICKER_ENTRIES: readonly LinePickerEntry[] = [
-  { kind: "connector:line", label: "Line" },
-  { kind: "connector:arrow", label: "Arrow" },
-  { kind: "connector:elbow", label: "Elbow connector" },
-  { kind: "connector:curved", label: "Curved connector" },
-  { kind: "freeform", label: "Scribble" },
+export const LINE_PICKER_ENTRIES: readonly { kind: LineToolKind }[] = [
+  { kind: "connector:line" },
+  { kind: "connector:arrow" },
+  { kind: "connector:elbow" },
+  { kind: "connector:curved" },
+  { kind: "freeform" },
 ];
+
+/** The catalogue with labels in the UI language. */
+export function linePickerEntries(): readonly LinePickerEntry[] {
+  const t = shapesMessages();
+  return LINE_PICKER_ENTRIES.map(({ kind }) => ({ kind, label: t.lines[kind] }));
+}
 
 /**
  * Type guard — true when the given insert mode is one of the line

@@ -74,6 +74,7 @@ import type { Block } from '@wafflebase/docs';
 import { bandBlockNumerics } from '@wafflebase/docs';
 import type { AutofitMode } from '@wafflebase/slides';
 import type { SlidesPresence } from '@/types/users';
+import { slidesMessages } from './slides.messages';
 import type {
   YorkieElement,
   YorkieGroupElement,
@@ -408,7 +409,7 @@ export function ensureSlidesRoot(
     doc.update((r) => {
       if (r.meta == null) {
         r.meta = {
-          title: 'Untitled presentation',
+          title: slidesMessages().untitledPresentation,
           themeId: defaultLight.id,
           masterId: 'default',
         };
