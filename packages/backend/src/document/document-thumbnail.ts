@@ -84,31 +84,57 @@ export function thumbnailRendition(
   size: ThumbnailSize,
   file: ThumbnailUpload | undefined,
 ): ThumbnailRendition {
+  return validatedImage(file, {
+    label: `"${size}" thumbnail`,
+    maxBytes: MAX_THUMBNAIL_BYTES[size],
+    types: ['image/webp', 'image/png', 'image/jpeg'],
+    baseName: `thumbnail-${size}`,
+  });
+}
+
+/**
+ * Validate an uploaded image for storage: present, at most `maxBytes`, and
+ * one of `types` (each a key of the rendition formats) whose magic bytes
+ * agree with the declared type. Shared by thumbnails and share cards.
+ */
+export function validatedImage(
+  file: ThumbnailUpload | undefined,
+  rule: {
+    /** How errors name the upload, e.g. `"sm" thumbnail`. */
+    label: string;
+    maxBytes: number;
+    types: readonly string[];
+    /** Synthetic upload name before the format's extension. */
+    baseName: string;
+  },
+): ThumbnailRendition {
+  const { label, maxBytes, types, baseName } = rule;
   if (!file) {
-    throw new BadRequestException(`Missing "${size}" thumbnail`);
+    throw new BadRequestException(`Missing ${label}`);
   }
-  const cap = MAX_THUMBNAIL_BYTES[size];
-  if (file.buffer.length > cap) {
+  if (file.buffer.length > maxBytes) {
     throw new BadRequestException(
-      `"${size}" thumbnail too large (max ${cap / 1024} KB)`,
+      `${label} too large (max ${maxBytes / 1024} KB)`,
     );
   }
   const mimeType = (file.mimetype ?? '').toLowerCase();
-  const format = THUMBNAIL_FORMATS[mimeType];
+  const format = types.includes(mimeType)
+    ? THUMBNAIL_FORMATS[mimeType]
+    : undefined;
   if (!format) {
-    throw new BadRequestException(
-      `"${size}" thumbnail must be image/webp, image/png or image/jpeg`,
-    );
+    const list =
+      types.length > 1
+        ? `${types.slice(0, -1).join(', ')} or ${types[types.length - 1]}`
+        : types[0];
+    throw new BadRequestException(`${label} must be ${list}`);
   }
   if (!format.matches(file.buffer)) {
-    throw new BadRequestException(
-      `"${size}" thumbnail is not a valid ${mimeType}`,
-    );
+    throw new BadRequestException(`${label} is not a valid ${mimeType}`);
   }
   return {
     buffer: file.buffer,
     mimeType,
-    name: `thumbnail-${size}.${format.ext}`,
+    name: `${baseName}.${format.ext}`,
   };
 }
 
@@ -131,7 +157,13 @@ export function isThumbnailSize(value: unknown): value is ThumbnailSize {
 
 type ThumbnailColumns = Pick<
   Document,
-  'thumbnailSmId' | 'thumbnailLgId' | 'thumbnailHash' | 'thumbnailAt'
+  | 'thumbnailSmId'
+  | 'thumbnailLgId'
+  | 'thumbnailHash'
+  | 'thumbnailAt'
+  | 'shareCardId'
+  | 'shareCardKey'
+  | 'shareCardAt'
 >;
 
 /**
@@ -160,14 +192,23 @@ export function thumbnailBlobId(
  * A document row as the API returns it: the internal thumbnail columns are
  * replaced by the two fields clients use — `thumbnailVersion`, an opaque
  * cache-busting token (the ISO time of the last write; null = no preview),
- * and `thumbnailHash`, the base64 ThumbHash placeholder.
+ * and `thumbnailHash`, the base64 ThumbHash placeholder. The share card
+ * (docs/design/share-link-previews.md) is reduced to `shareCardKey`, so the
+ * client can tell whether its card is current; its blob id never leaves.
  */
 export type WithThumbnail<T extends ThumbnailColumns> = Omit<
   T,
-  'thumbnailSmId' | 'thumbnailLgId' | 'thumbnailHash' | 'thumbnailAt'
+  | 'thumbnailSmId'
+  | 'thumbnailLgId'
+  | 'thumbnailHash'
+  | 'thumbnailAt'
+  | 'shareCardId'
+  | 'shareCardKey'
+  | 'shareCardAt'
 > & {
   thumbnailVersion: string | null;
   thumbnailHash: string | null;
+  shareCardKey: string | null;
 };
 
 export function withThumbnail<T extends ThumbnailColumns>(
@@ -178,12 +219,17 @@ export function withThumbnail<T extends ThumbnailColumns>(
     thumbnailLgId: lgId,
     thumbnailAt,
     thumbnailHash,
+    shareCardId,
+    shareCardKey,
+    shareCardAt,
     ...rest
   } = doc;
   const hasPreview = !!thumbnailAt && !!smId && !!lgId;
+  const hasCard = !!shareCardId && !!shareCardAt;
   return {
     ...rest,
     thumbnailVersion: hasPreview ? thumbnailAt.toISOString() : null,
     thumbnailHash: hasPreview ? thumbnailHash : null,
+    shareCardKey: hasCard ? shareCardKey : null,
   };
 }

@@ -533,6 +533,41 @@ export class DocumentService {
   }
 
   /**
+   * Point a live document at a new share card
+   * (docs/design/share-link-previews.md) with the client's `key` for it, and
+   * stamp `shareCardAt`. Returns the updated row and the blob id it replaced
+   * (to delete), or `null` when the document is missing or trashed, in which
+   * case the caller discards the blob it just stored.
+   *
+   * Locks the row like {@link setThumbnail}, so concurrent uploads serialize
+   * and never orphan a card, and likewise leaves `updatedAt` alone and emits
+   * no webhook event.
+   */
+  async setShareCard(
+    id: string,
+    card: { blobId: string; key: string },
+  ): Promise<{ doc: Document; previous: string[] } | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ shareCardId: string | null }[]>`
+        SELECT "shareCardId"
+        FROM "Document"
+        WHERE id = ${id} AND "deletedAt" IS NULL
+        FOR UPDATE`;
+      if (rows.length === 0) return null;
+      const doc = await tx.document.update({
+        where: { id },
+        data: {
+          shareCardId: card.blobId,
+          shareCardKey: card.key,
+          shareCardAt: new Date(),
+        },
+      });
+      const prev = rows[0].shareCardId;
+      return { doc, previous: prev && prev !== card.blobId ? [prev] : [] };
+    });
+  }
+
+  /**
    * Advance a document's `updatedAt` to `at`, but only if it moves the time
    * forward. Used by the Yorkie `DocumentRootChanged` event webhook, whose
    * delivery is at-least-once, unordered, and retried — so this must be

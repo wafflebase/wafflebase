@@ -15,6 +15,7 @@ import {
   thumbnailBlobId,
   thumbnailContentType,
 } from '../document/document-thumbnail';
+import { shareCardBlobId } from '../document/document-share-card';
 import {
   PREVIEW_PAGE_CSP,
   documentCard,
@@ -65,7 +66,7 @@ export class ShareLinkPreviewController {
     }
 
     // With no configured API origin the card points at the SPA link and uses
-    // the fallback picture: the thumbnail route needs an absolute API URL.
+    // the fallback picture: the image route needs an absolute API URL.
     const apiBase = previewApiBase();
     const url = apiBase ? `${apiBase}/s/${encoded}` : openUrl;
     const fallbackImage = `${frontendUrl()}/og-image.png`;
@@ -75,10 +76,10 @@ export class ShareLinkPreviewController {
       ? documentCard({
           title: link.document.title,
           type: link.document.type,
-          imageUrl:
-            apiBase && hasCardImage(link.document)
-              ? `${url}/image?v=${link.document.thumbnailAt?.getTime() ?? 0}`
-              : fallbackImage,
+          imageUrl: (() => {
+            const image = apiBase ? cardImage(link.document) : null;
+            return image ? `${url}/image?v=${image.version}` : fallbackImage;
+          })(),
           url,
           openUrl,
         })
@@ -90,8 +91,9 @@ export class ShareLinkPreviewController {
   }
 
   /**
-   * The card image: the document's `lg` thumbnail while the link is live,
-   * else a redirect to the site's fallback image — never an error, so a card
+   * The card image while the link is live: the document's share card, or
+   * its `lg` thumbnail for a document shared before it had a card; else a
+   * redirect to the site's fallback image — never an error, so a card
    * a crawler cached before a revocation degrades to the generic picture
    * rather than to a broken one.
    */
@@ -104,9 +106,9 @@ export class ShareLinkPreviewController {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
 
     const link = await this.findLiveLink(token);
-    const blobId = link ? thumbnailBlobId(link.document, 'lg') : null;
-    const contentType = blobId ? thumbnailContentType(blobId) : null;
-    if (blobId && contentType) {
+    const image = link ? cardImage(link.document) : null;
+    if (image) {
+      const { blobId, contentType } = image;
       const body = await this.fileService
         .getObject(blobId)
         .then((object) => object.body)
@@ -146,7 +148,42 @@ export class ShareLinkPreviewController {
   }
 }
 
-function hasCardImage(doc: LiveLink['document']): boolean {
-  const blobId = thumbnailBlobId(doc, 'lg');
-  return Boolean(blobId && thumbnailContentType(blobId));
+/**
+ * The type a stored card is served as, from the extension of the blob id the
+ * upload minted after checking its magic bytes — PNG or JPEG, else null.
+ */
+function shareCardContentType(blobId: string): string | null {
+  const type = thumbnailContentType(blobId);
+  return type === 'image/png' || type === 'image/jpeg' ? type : null;
+}
+
+/**
+ * What `/s/:token/image` serves for a live link: the share card, else the
+ * `lg` thumbnail, so a document shared before cards existed keeps its
+ * picture until a member opens the Share dialog and draws one. `version`
+ * busts unfurler caches when either changes; the prefix keeps a card and a
+ * thumbnail stamped in the same millisecond apart.
+ */
+function cardImage(
+  doc: LiveLink['document'],
+): { blobId: string; contentType: string; version: string } | null {
+  const cardId = shareCardBlobId(doc);
+  const cardType = cardId ? shareCardContentType(cardId) : null;
+  if (cardId && cardType && doc.shareCardAt) {
+    return {
+      blobId: cardId,
+      contentType: cardType,
+      version: `c${doc.shareCardAt.getTime()}`,
+    };
+  }
+  const thumbId = thumbnailBlobId(doc, 'lg');
+  const thumbType = thumbId ? thumbnailContentType(thumbId) : null;
+  if (thumbId && thumbType) {
+    return {
+      blobId: thumbId,
+      contentType: thumbType,
+      version: `t${doc.thumbnailAt?.getTime() ?? 0}`,
+    };
+  }
+  return null;
 }

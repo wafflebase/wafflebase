@@ -53,6 +53,11 @@ import {
   thumbnailRendition,
   withThumbnail,
 } from './document-thumbnail';
+import {
+  MAX_SHARE_CARD_BYTES,
+  shareCardImage,
+  shareCardKey,
+} from './document-share-card';
 import type { DocumentSource } from '../webhook/webhook.types';
 
 // `folderId` is part of the row via the `...d` spread below (the `Document`
@@ -583,6 +588,62 @@ export class DocumentController {
     };
   }
 
+  /**
+   * Replace a document's share card (docs/design/share-link-previews.md):
+   * multipart `card` (PNG or JPEG, ≤ 400 KB) plus a `key` text field naming
+   * what it shows. Gated and throttled like `PUT .../thumbnail`: any
+   * workspace member. Stores the blob, points the row at it, then deletes
+   * the one it replaced. Never advances `updatedAt`.
+   */
+  @Put('documents/:id/share-card')
+  @Throttle(THUMBNAIL_THROTTLE)
+  @UseInterceptors(
+    FileFieldsInterceptor([{ name: 'card', maxCount: 1 }], {
+      limits: { fileSize: MAX_SHARE_CARD_BYTES, files: 1, fields: 1 },
+    }),
+  )
+  async putShareCard(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @UploadedFiles() files: { card?: ThumbnailUpload[] } | undefined,
+    @Body('key') key: string | undefined,
+  ): Promise<{ shareCardKey: string }> {
+    const doc = await this.documentService.document({ id });
+    if (!doc) {
+      throw new NotFoundException('Document not found');
+    }
+    await this.workspaceService.assertMember(
+      doc.workspaceId,
+      Number(req.user.id),
+    );
+    const card = shareCardImage(files?.card?.[0]);
+    const validKey = shareCardKey(key);
+
+    let blobId: string | undefined;
+    let result: Awaited<ReturnType<DocumentService['setShareCard']>>;
+    try {
+      ({ id: blobId } = await this.fileService.upload(
+        card.buffer,
+        card.mimeType,
+        card.name,
+      ));
+      result = await this.documentService.setShareCard(id, {
+        blobId,
+        key: validKey,
+      });
+    } catch (err) {
+      await this.deleteBlobIds(blobId ? [blobId] : []);
+      throw err;
+    }
+    if (!result) {
+      // Trashed or deleted while the card was uploading.
+      await this.deleteBlobIds([blobId]);
+      throw new NotFoundException('Document not found');
+    }
+    await this.deleteBlobIds(result.previous);
+    return { shareCardKey: validKey };
+  }
+
   @Patch('documents/:id')
   async updateDocument(
     @Req() req: AuthenticatedRequest,
@@ -781,7 +842,7 @@ export class DocumentController {
   private async deleteBlobs(
     docs: Array<Pick<
       DocumentModel,
-      'fileId' | 'thumbnailSmId' | 'thumbnailLgId'
+      'fileId' | 'thumbnailSmId' | 'thumbnailLgId' | 'shareCardId'
     > | null>,
   ): Promise<void> {
     for (const doc of docs) {

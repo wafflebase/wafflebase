@@ -18,6 +18,8 @@ const TOKEN = 'bed3dbe8-bdce-46ef-a76e-65fd67178cde';
 const THUMB_AT = new Date('2026-12-01T00:00:00Z');
 const LG_BLOB = '0f8fad5b-d9cb-469f-a165-70867728950e.webp';
 const SM_BLOB = '7c9e6679-7425-40de-944b-e07fc1f90ae7.webp';
+const CARD_AT = new Date('2026-12-05T00:00:00Z');
+const CARD_BLOB = '3b241101-e2bb-4255-8caf-4136c566a962.jpg';
 
 function liveLink(document: Record<string, unknown> = {}) {
   return {
@@ -31,6 +33,9 @@ function liveLink(document: Record<string, unknown> = {}) {
       thumbnailSmId: SM_BLOB,
       thumbnailLgId: LG_BLOB,
       thumbnailAt: THUMB_AT,
+      shareCardId: CARD_BLOB,
+      shareCardKey: 'k1',
+      shareCardAt: CARD_AT,
       ...document,
     },
   };
@@ -104,14 +109,32 @@ describe('ShareLinkPreviewController', () => {
         `<meta property="og:url" content="https://api.example.com/s/${TOKEN}">`,
       );
       expect(html).toContain(
-        `<meta property="og:image" content="https://api.example.com/s/${TOKEN}/image?v=${THUMB_AT.getTime()}">`,
+        `<meta property="og:image" content="https://api.example.com/s/${TOKEN}/image?v=c${CARD_AT.getTime()}">`,
       );
       expect(html).toContain(`href="https://app.example.com/shared/${TOKEN}"`);
     });
 
-    it('uses the fallback image when the document has no thumbnail', async () => {
+    // A document shared before it had a card keeps its thumbnail.
+    it('falls back to the thumbnail when there is no share card', async () => {
       shareLinkService.findByToken.mockResolvedValue(
-        liveLink({ thumbnailLgId: null, thumbnailAt: null }),
+        liveLink({ shareCardId: null, shareCardKey: null, shareCardAt: null }),
+      );
+      const res = await get(`/s/${TOKEN}`, CRAWLER).expect(200);
+      expect(res.text).toContain(
+        `<meta property="og:image" content="https://api.example.com/s/${TOKEN}/image?v=t${THUMB_AT.getTime()}">`,
+      );
+    });
+
+    it('uses the fallback image with neither a card nor a thumbnail', async () => {
+      shareLinkService.findByToken.mockResolvedValue(
+        liveLink({
+          shareCardId: null,
+          shareCardKey: null,
+          shareCardAt: null,
+          thumbnailSmId: null,
+          thumbnailLgId: null,
+          thumbnailAt: null,
+        }),
       );
       const res = await get(`/s/${TOKEN}`, CRAWLER).expect(200);
       expect(res.text).toContain(
@@ -174,15 +197,27 @@ describe('ShareLinkPreviewController', () => {
   });
 
   describe('GET /s/:token/image', () => {
-    it('streams the lg thumbnail for a live link', async () => {
+    it('serves a PNG card as image/png', async () => {
+      shareLinkService.findByToken.mockResolvedValue(
+        liveLink({ shareCardId: '3b241101-e2bb-4255-8caf-4136c566a962.png' }),
+      );
+      fileService.getObject.mockResolvedValue({
+        body: new Uint8Array([1]),
+        contentType: 'image/jpeg',
+      });
+      const res = await get(`/s/${TOKEN}/image`, CRAWLER).expect(200);
+      expect(res.headers['content-type']).toBe('image/png');
+    });
+
+    it('streams the share card for a live link', async () => {
       shareLinkService.findByToken.mockResolvedValue(liveLink());
       fileService.getObject.mockResolvedValue({
         body: new Uint8Array([1, 2, 3]),
         contentType: 'application/octet-stream',
       });
       const res = await get(`/s/${TOKEN}/image?v=1`, CRAWLER).expect(200);
-      expect(fileService.getObject).toHaveBeenCalledWith(LG_BLOB);
-      expect(res.headers['content-type']).toBe('image/webp');
+      expect(fileService.getObject).toHaveBeenCalledWith(CARD_BLOB);
+      expect(res.headers['content-type']).toBe('image/jpeg');
       expect(res.headers['x-content-type-options']).toBe('nosniff');
       expect(res.headers['cache-control']).toBe('private, max-age=300');
     });
@@ -191,8 +226,9 @@ describe('ShareLinkPreviewController', () => {
       ['revoked', () => Promise.reject(new NotFoundException())],
       ['expired', () => Promise.reject(new GoneException())],
       [
-        'without a thumbnail',
-        () => Promise.resolve(liveLink({ thumbnailLgId: null })),
+        'with neither a card nor a thumbnail',
+        () =>
+          Promise.resolve(liveLink({ shareCardId: null, thumbnailLgId: null })),
       ],
     ])('redirects to the fallback image when %s', async (_label, lookup) => {
       shareLinkService.findByToken.mockImplementation(lookup);
@@ -200,6 +236,23 @@ describe('ShareLinkPreviewController', () => {
       expect(res.headers.location).toBe('https://app.example.com/og-image.png');
       expect(res.headers['cache-control']).toBe('no-store');
       expect(fileService.getObject).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['there is no share card', { shareCardId: null }],
+      [
+        'the card blob id is not PNG or JPEG',
+        { shareCardId: '3b241101-e2bb-4255-8caf-4136c566a962.webp' },
+      ],
+    ])('streams the lg thumbnail when %s', async (_label, doc) => {
+      shareLinkService.findByToken.mockResolvedValue(liveLink(doc));
+      fileService.getObject.mockResolvedValue({
+        body: new Uint8Array([1]),
+        contentType: 'application/octet-stream',
+      });
+      const res = await get(`/s/${TOKEN}/image`, CRAWLER).expect(200);
+      expect(fileService.getObject).toHaveBeenCalledWith(LG_BLOB);
+      expect(res.headers['content-type']).toBe('image/webp');
     });
 
     it('redirects to the fallback when the blob vanished', async () => {

@@ -914,6 +914,33 @@ describe('DocumentCopyService thumbnails', () => {
     expect(created).toMatchObject({ id: 'copy-1' });
   });
 
+  // The card shows the title, and a copy's title differs ("… (copy)"): the
+  // copy draws its own the first time its Share dialog opens.
+  it('never carries the share card over to the copy', async () => {
+    const CARD = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeee1.jpg';
+    let n = 0;
+    const copy = jest.fn(() =>
+      Promise.resolve(`cccccccc-cccc-cccc-cccc-ccccccccccc${++n}.webp`),
+    );
+    const { service, documentService } = makeService({ copy });
+    await service.copy(
+      {
+        ...WITH_THUMB,
+        shareCardId: CARD,
+        shareCardKey: 'k1',
+        shareCardAt: new Date(0),
+      } as never,
+      42,
+    );
+    expect(copy.mock.calls).toEqual([[SM], [LG]]);
+    const [data] = documentService.createDocument.mock.calls[0] as [
+      Record<string, unknown>,
+    ];
+    expect(data).not.toHaveProperty('shareCardId');
+    expect(data).not.toHaveProperty('shareCardKey');
+    expect(data).not.toHaveProperty('shareCardAt');
+  });
+
   it('does not touch storage when the source has no preview', async () => {
     const { service, documentService, fileService } = makeService();
     await service.copy(SOURCE as never, 42);

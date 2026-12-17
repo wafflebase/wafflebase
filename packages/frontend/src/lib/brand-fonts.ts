@@ -12,7 +12,10 @@ import { useEffect } from "react";
  *
  * Inside the app, the template gallery is a brand surface too (the
  * workspace Templates tab and the new-from-template dialog), so
- * `TemplateGallery` calls `useBrandFonts()` itself. The other brand-face use
+ * `TemplateGallery` calls `useBrandFonts()` itself. So is the share card
+(`share-card.ts`): it draws brand text onto a canvas, so `brandFontsReady()`
+loads the faces, but only when a member's Share dialog redraws a stale card,
+never on an ordinary app route. The other brand-face use
  * in the app shell is the sidebar wordmark (`font-display`), deliberately not
  * worth a font request on app routes: it renders in the stack's serif
  * fallback (`ui-serif, Georgia`) unless a brand surface already loaded the
@@ -79,6 +82,33 @@ export function loadBrandFonts(doc: Document = document): void {
   stylesheet.rel = "stylesheet";
   stylesheet.href = BRAND_FONTS_HREF;
   doc.head.appendChild(stylesheet);
+}
+
+/**
+ * {@link loadBrandFonts}, resolved once its stylesheet has parsed (or failed,
+ * or `timeoutMs` passed). For canvas drawing (the share card,
+ * `share-card.ts`): `document.fonts.load()` asked before the `@font-face`
+ * rules arrive answers about the faces connected so far, which is none, and
+ * the canvas would paint the fallback. Never rejects.
+ */
+export function brandFontsReady(
+  doc: Document = document,
+  timeoutMs = 4000,
+): Promise<void> {
+  loadBrandFonts(doc);
+  const link = doc.getElementById(STYLESHEET_ID) as HTMLLinkElement | null;
+  if (!link || link.sheet) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      link.removeEventListener("load", done);
+      link.removeEventListener("error", done);
+      resolve();
+    };
+    const timer = setTimeout(done, timeoutMs);
+    link.addEventListener("load", done);
+    link.addEventListener("error", done);
+  });
 }
 
 /**

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { IconShare, IconCopy, IconTrash } from "@tabler/icons-react";
 import {
@@ -71,6 +71,23 @@ function formatExpiration(expiresAt: string | null): string {
   return `Expires in ${diffMinutes}m`;
 }
 
+/** Whether a share link still opens the document. */
+function isLive(link: Pick<ShareLinkListItem, "expiresAt">): boolean {
+  return !link.expiresAt || new Date(link.expiresAt).getTime() > Date.now();
+}
+
+/**
+ * Redraw the document's share card if it is stale
+ * (docs/design/share-link-previews.md § Share cards). Fire-and-forget: the
+ * card is an enhancement, so failures are silent and nothing waits on it.
+ * The drawing code is loaded only here, keeping it out of the editors.
+ */
+function refreshShareCard(documentId: string): void {
+  import("@/lib/share-card-sync")
+    .then(({ syncShareCard }) => syncShareCard(documentId))
+    .catch(() => {});
+}
+
 /**
  * Renders the ShareDialog component.
  */
@@ -83,6 +100,15 @@ export function ShareDialog({ documentId }: { documentId: string }) {
     useState<ShareLinkPermissions>(DEFAULT_PERMISSIONS);
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
+  // At most one share-card refresh per dialog open: on open when a live
+  // link exists, else right after one is created. Members only:
+  // `getShareLinks` answers only a workspace member, as the upload does.
+  const cardRefreshed = useRef(false);
+  const refreshCardOnce = () => {
+    if (cardRefreshed.current) return;
+    cardRefreshed.current = true;
+    refreshShareCard(documentId);
+  };
 
   // Refetch links + capabilities whenever the dialog opens or the document
   // changes, resetting first so stale permissions from a previous document
@@ -92,12 +118,17 @@ export function ShareDialog({ documentId }: { documentId: string }) {
     setLoaded(false);
     setLinks([]);
     setPermissions(DEFAULT_PERMISSIONS);
+    cardRefreshed.current = false;
     let cancelled = false;
     getShareLinks(documentId)
       .then((res) => {
         if (cancelled) return;
         setLinks(res.links);
         setPermissions(res.permissions);
+        if (res.links.some(isLive)) {
+          cardRefreshed.current = true;
+          refreshShareCard(documentId);
+        }
       })
       .catch((error) => {
         if (cancelled || isAuthExpiredError(error)) return;
@@ -151,6 +182,7 @@ export function ShareDialog({ documentId }: { documentId: string }) {
       // The creator can always revoke a link they just made.
       setLinks((prev) => [{ ...link, canDelete: true }, ...prev]);
       url = shareLinkUrl(link.token);
+      refreshCardOnce();
     } catch (error) {
       if (!isAuthExpiredError(error)) {
         toast.error(

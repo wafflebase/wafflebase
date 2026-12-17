@@ -4,14 +4,15 @@ import { documentBlobIds, lockWorkspaceBlobIds } from './document-blobs';
 const BLOB = '11111111-1111-1111-1111-111111111111';
 
 describe('documentBlobIds', () => {
-  it('lists the file and both renditions, dropping malformed ids', () => {
+  it('lists the file, both renditions and the share card, dropping malformed ids', () => {
     expect(
       documentBlobIds({
         fileId: `${BLOB}.pdf`,
         thumbnailSmId: `${BLOB}.webp`,
         thumbnailLgId: '../escape',
+        shareCardId: `${BLOB}.jpg`,
       }),
-    ).toEqual([`${BLOB}.pdf`, `${BLOB}.webp`]);
+    ).toEqual([`${BLOB}.pdf`, `${BLOB}.webp`, `${BLOB}.jpg`]);
     expect(documentBlobIds({ fileId: null })).toEqual([]);
   });
 });
@@ -28,8 +29,14 @@ describe('lockWorkspaceBlobIds', () => {
               fileId: `${BLOB}.pdf`,
               thumbnailSmId: `${BLOB}.webp`,
               thumbnailLgId: null,
+              shareCardId: `${BLOB}.jpg`,
             },
-            { fileId: null, thumbnailSmId: null, thumbnailLgId: `${BLOB}.png` },
+            {
+              fileId: null,
+              thumbnailSmId: null,
+              thumbnailLgId: `${BLOB}.png`,
+              shareCardId: null,
+            },
           ]);
         },
       ),
@@ -38,10 +45,12 @@ describe('lockWorkspaceBlobIds', () => {
     await expect(lockWorkspaceBlobIds(tx, ['ws-a', 'ws-b'])).resolves.toEqual([
       `${BLOB}.pdf`,
       `${BLOB}.webp`,
+      `${BLOB}.jpg`,
       `${BLOB}.png`,
     ]);
     expect(query!.sql.replace(/\s+/g, ' ').trim()).toBe(
-      'SELECT "fileId", "thumbnailSmId", "thumbnailLgId" FROM "Document" ' +
+      'SELECT "fileId", "thumbnailSmId", "thumbnailLgId", "shareCardId" ' +
+        'FROM "Document" ' +
         'WHERE "workspaceId" IN (?,?) FOR UPDATE',
     );
     expect(query!.values).toEqual(['ws-a', 'ws-b']);

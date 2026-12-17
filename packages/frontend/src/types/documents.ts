@@ -61,6 +61,11 @@ export type Document = {
   // `thumbnailHash` is a base64 ThumbHash painted while the image loads.
   thumbnailVersion?: string | null;
   thumbnailHash?: string | null;
+  // Key of the stored share card (docs/design/share-link-previews.md § Share
+  // cards): `shareCardKey()` of the title, type and thumbnail it was drawn
+  // from, or null when none is stored. Absent from a backend that predates
+  // share cards, which the Share dialog reads as "do not upload one".
+  shareCardKey?: string | null;
 };
 
 /**

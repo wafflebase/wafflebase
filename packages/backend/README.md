@@ -667,6 +667,7 @@ All document endpoints require JWT authentication.
 | `GET` | `/workspaces/:wid/trash` | Trashed documents of a workspace, most recent first (member); rows carry `canManage` + `deletedAt` |
 | `PUT` | `/documents/:id/thumbnail` | Replace the document's preview (any member): multipart `sm` (≤64 KB) and `lg` (≤512 KB) image files (`image/webp`/`png`/`jpeg`, bytes must match) and a `hash` text field (base64 ThumbHash, ≤64 chars). Deletes the replaced blobs; never advances `updatedAt`. Returns `{ thumbnailVersion, thumbnailHash }` |
 | `GET` | `/documents/:id/thumbnail` | `?size=sm\|lg&v=<thumbnailVersion>`; same access as `/documents/:id/file` (member JWT or `?token=` share link). `Cache-Control: private, max-age=31536000, immutable`; `404` when there is none |
+| `PUT` | `/documents/:id/share-card` | Replace the document's share card, the 1200×630 `og:image` for its share links (any member; thumbnail throttle): multipart `card` (`image/png`/`jpeg`, bytes must match, ≤400 KB) and a `key` text field (1–64 chars of `A-Za-z0-9_-`, the client's key for what the card shows). Deletes the replaced blob; never advances `updatedAt`. Returns `{ shareCardKey }` |
 
 **Previews.** Every document the API returns (lists, search results, single
 documents, and the create/copy/update/trash/restore responses, `/api/v1`
@@ -674,7 +675,10 @@ included) carries `thumbnailVersion` (ISO time of the last preview
 upload, used as the cache-busting `v`; `null` = no preview) and
 `thumbnailHash` (base64 ThumbHash placeholder). Clients render and upload the
 renditions; a copy duplicates them, and a permanent delete or a workspace
-delete removes them. The internal blob ids are never returned.
+delete removes them. They also carry `shareCardKey` (the `key` of the last
+share card upload; `null` = no card). A copy gets no share card; a permanent
+delete or a workspace delete removes it. The internal blob ids are never
+returned.
 Design: [`docs/design/document-thumbnails.md`](../../docs/design/document-thumbnails.md).
 
 **Trash.** Deleting a document moves it to the trash (`Document.deletedAt`)
@@ -694,11 +698,14 @@ KakaoTalk unfurls into a card. No auth; global throttle bucket.
 | Method | Route | Description |
 |--------|-------|-------------|
 | `GET` | `/s/:token` | A browser `User-Agent` gets `302` to `FRONTEND_URL/shared/:token` with no lookup. A preview crawler, or any UA not starting with `Mozilla/`, gets a `200` HTML page with Open Graph / Twitter tags: the document title, type and `/s/:token/image` for a live link; a generic Wafflebase card of the same shape for an unknown, revoked, expired or trashed one. `Cache-Control: no-store`, `Vary: User-Agent` |
-| `GET` | `/s/:token/image` | The document's `lg` thumbnail while the link is live (`Cache-Control: private, max-age=300`); otherwise `302` to `FRONTEND_URL/og-image.png` |
+| `GET` | `/s/:token/image` | While the link is live, the document's share card (PNG or JPEG), else its `lg` thumbnail (`Cache-Control: private, max-age=300`); `302` to `FRONTEND_URL/og-image.png` when the link is dead or the document has neither |
 
-`og:url` and `og:image` use `PUBLIC_API_URL` / `WAFFLEBASE_API_ORIGIN` /
-`GITHUB_CALLBACK_URL` when one is set, else the request's own origin. No new
-env var. Design:
+`og:image` is `/s/:token/image?v=c<shareCardAt>` when the document has a share
+card, `?v=t<thumbnailAt>` when it has only a thumbnail, else
+`FRONTEND_URL/og-image.png`. `og:url` and `og:image` use
+`PUBLIC_API_URL` / `WAFFLEBASE_API_ORIGIN` / `GITHUB_CALLBACK_URL` when one is
+set; with none, `og:url` is the SPA link and `og:image` the fallback (never the
+request's `Host`). No new env var. Design:
 [`docs/design/share-link-previews.md`](../../docs/design/share-link-previews.md).
 
 ### Folders (`/workspaces/:workspaceId/folders`)
