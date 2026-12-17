@@ -25,11 +25,18 @@ export function applyLocaleChoice(
 ): boolean {
   if (!setLocalePreference(locale)) return false;
   // Give the account save a moment (it may refresh an expired session
-  // first) so the reload does not cut it off, but never hold the page.
+  // first) so the reload does not cut it off, but never hold the page. A
+  // save slower than that is lost to the reload; the browser's own copy
+  // still applies, and the account catches up on the next change.
+  let timer: ReturnType<typeof setTimeout> | undefined;
   void Promise.race([
     saveUserLocale(locale),
-    new Promise((resolve) => setTimeout(resolve, SAVE_WAIT_MS)),
-  ]).then(reload);
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, SAVE_WAIT_MS);
+    }),
+  ])
+    .finally(() => clearTimeout(timer))
+    .then(reload);
   return true;
 }
 

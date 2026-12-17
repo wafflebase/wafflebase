@@ -39,6 +39,11 @@ describe("Settings language", () => {
     await userEvent.click(screen.getByRole("option", { name: "한국어" }));
     expect(localStorage.getItem(STORAGE_KEY)).toBe("ko");
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    // Locked on the new pick until the reload, so a second pick cannot race
+    // the first one's account save.
+    const combobox = screen.getByRole("combobox", { name: "Display language" });
+    expect(combobox).toHaveTextContent("한국어");
+    expect(combobox).toBeDisabled();
   });
 
   it("renders in Korean when the locale is Korean", () => {

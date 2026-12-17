@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 import {
   LOCALES,
@@ -36,7 +36,10 @@ export function LanguageSection({
 }) {
   const t = settingsMessages();
   const selectId = `${useId()}-language`;
-  const value = getLocalePreference() ?? SYSTEM;
+  // Set once a pick is stored, while the page waits to reload into it; a
+  // second pick in that window would race the first one's account save.
+  const [pending, setPending] = useState<string | null>(null);
+  const value = pending ?? getLocalePreference() ?? SYSTEM;
   const browserLocale = resolveLocale(browserLanguages());
 
   const change = (next: string) => {
@@ -44,7 +47,9 @@ export function LanguageSection({
     const locale = next === SYSTEM ? null : (next as Locale);
     // Stored here and saved on the account, so other browsers and pushes
     // follow it; the account save is best-effort.
-    if (!applyLocaleChoice(locale, reload)) {
+    if (applyLocaleChoice(locale, reload)) {
+      setPending(next);
+    } else {
       toast.error(t.language.saveFailed);
     }
   };
@@ -59,7 +64,7 @@ export function LanguageSection({
           </label>
           <p className="text-xs text-muted-foreground">{t.language.hint}</p>
         </div>
-        <Select value={value} onValueChange={change}>
+        <Select value={value} onValueChange={change} disabled={pending !== null}>
           <SelectTrigger id={selectId} className="w-full shrink-0 sm:w-[220px]">
             <SelectValue />
           </SelectTrigger>

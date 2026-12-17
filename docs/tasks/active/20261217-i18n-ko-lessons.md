@@ -41,3 +41,8 @@
   search by English argument names). Deferred: pivot `unnamedColumn` label
   uses the editor locale while generated headers use the pinned pivot
   locale; no direct test for `withCreatorLocale`.
+- Round 2 (independent review of the fix commit): no critical findings;
+  3 minor. Fixed: the Language select locks on the new pick while it waits
+  to reload (a second pick raced the first save); the wait's timer is
+  cleared once the save wins. Accepted as best-effort: a refresh + retry
+  slower than the 1.5 s wait is lost to the reload. Loop ends here.
