@@ -122,6 +122,8 @@ export const boardMessages = defineMessages({
       following: (name: string) => `Following ${name} — Esc to stop`,
       stopFollowing: (name: string) => `Stop following ${name}`,
       stop: "Stop",
+      /** Stands in for a peer whose presence has not arrived yet. */
+      someone: "a collaborator",
     },
   },
   ko: {
@@ -237,6 +239,7 @@ export const boardMessages = defineMessages({
       following: (name: string) => `${name} 님을 따라가는 중 — Esc 키로 중지`,
       stopFollowing: (name: string) => `${name} 님 따라가기 중지`,
       stop: "중지",
+      someone: "공동 작업자",
     },
   },
 });

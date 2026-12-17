@@ -19,3 +19,25 @@
 - Message keys that exist only to be fed into another component's English
   template ("Show {label}") are a smell; pass an id and let the component own
   whole sentences.
+
+## Self-review log
+
+- Round 1 (panel): docs lens clean; the five code lenses failed with
+  UPSTREAM_ERROR HTTP 400 — the 2.3 MB diff exceeds what a lens can ingest.
+  Not counted as a pass. Replaced by an independent sliced review (8
+  fresh-context reviewers by area, each blocking finding adversarially
+  verified). UI check: `/impeccable clarify` on Settings → Language — made the
+  storage-failure toast say how to recover.
+- Round 1 (independent sliced review): 2 major findings, both confirmed by an
+  adversarial verifier, both fixed — (1) "follow the browser" was stored as
+  an absent key, so the reloaded page could re-adopt a stale account locale;
+  now stored as an explicit marker, and the language change waits (bounded,
+  1.5 s) for the account save, which refreshes an expired session once;
+  (2) the template seed script and the before/after capture script ran
+  Playwright without a locale while selecting English UI text; both now pin
+  `en-US` (the visual/interaction/hunt/webkit lanes already did). Fixed ~17
+  minor findings (Korean wording, honorific/particle misuse, English
+  fragments inside Korean sentences, localized duplicate-tab name, function
+  search by English argument names). Deferred: pivot `unnamedColumn` label
+  uses the editor locale while generated headers use the pinned pivot
+  locale; no direct test for `withCreatorLocale`.

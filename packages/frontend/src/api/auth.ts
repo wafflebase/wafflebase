@@ -286,6 +286,15 @@ export async function fetchAuthProviders(): Promise<AuthProviders> {
 }
 
 /**
+ * Refreshes an expired access token without signing out or redirecting on
+ * failure, for best-effort calls that must not end the session themselves.
+ * Shares the single in-flight refresh with every other caller.
+ */
+export function refreshAuthSession(): Promise<boolean> {
+  return refreshSession();
+}
+
+/**
  * Performs an authenticated fetch and redirects to login on 401 responses.
  */
 export async function fetchWithAuth(

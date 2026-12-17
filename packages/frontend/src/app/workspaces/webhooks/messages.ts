@@ -261,7 +261,9 @@ export const webhooksMessages = defineMessages({
       leaveDescription:
         "이 워크스페이스와 문서에 더 이상 액세스할 수 없게 됩니다.",
       removeDescription: (username: string | null) =>
-        `${username ?? "이 멤버"} 님은 이 워크스페이스와 문서에 더 이상 액세스할 수 없게 됩니다.`,
+        username
+          ? `${username} 님은 이 워크스페이스와 문서에 더 이상 액세스할 수 없게 됩니다.`
+          : "이 멤버는 이 워크스페이스와 문서에 더 이상 액세스할 수 없게 됩니다.",
       checking: "영향을 받는 항목 확인 중",
       checkFailed: (isSelf: boolean): string =>
         isSelf

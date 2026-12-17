@@ -1,7 +1,7 @@
 // Shared XLSX part helpers used by the workbook importer, the style-table
-import { sheetsImportMessages } from './messages';
 // parser and the drawing reader. XLSX parts are namespaced; we match by local
 // name so the same code works regardless of prefix.
+import { sheetsImportMessages } from './messages';
 
 export function childrenByLocalName(
   parent: Element | Document,

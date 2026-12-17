@@ -147,7 +147,7 @@ export const boardToolsMessages = defineMessages({
     },
     section: {
       section: "섹션",
-      sections: "섹션",
+      sections: "섹션 목록",
       none: "아직 섹션이 없습니다",
       locked: "잠김",
       hidden: "숨김",

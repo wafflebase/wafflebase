@@ -192,7 +192,7 @@ export const chatMessages = defineMessages({
       showingDay: (day: string) => `${day}의 메시지를 표시합니다.`,
       deletedUser: "삭제된 사용자",
       linkLanded: (who: string, day: string, time: string) =>
-        `${who} 님이 ${day} ${time}에 보낸 메시지를 표시합니다.`,
+        `${day} ${time}에 보낸 메시지를 표시합니다 (${who}).`,
       linkDetached: (where: string) =>
         `${where} 최근 메시지는 불러오지 않았습니다. 최신 메시지로 이동하면 현재로 돌아갑니다.`,
     },
@@ -233,7 +233,7 @@ export const chatMessages = defineMessages({
       you: "나",
       others: (n: number) => `외 ${n}명`,
       list: (names: string[]) => names.join(", "),
-      tooltip: (who: string, emoji: string) => `${who} 님이 ${emoji}(으)로 반응함`,
+      tooltip: (who: string, emoji: string) => `${emoji} 반응: ${who}`,
       label: (emoji: string, count: number, me: boolean) =>
         `${emoji}, 반응 ${count}개${me ? ", 나 포함" : ""}`,
       addFailed: "반응을 추가하지 못했습니다. 다시 시도하세요.",

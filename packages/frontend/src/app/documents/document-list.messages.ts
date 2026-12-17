@@ -246,7 +246,7 @@ export const documentListMessages = defineMessages({
       noResultsInFolder: (name: string) => `“${name}”에 결과가 없습니다`,
       noResultsInFolderHint: "다른 폴더에 있을 수 있습니다.",
       searchEverywhere: "전체에서 검색",
-      noMatch: (query: string) => `“${query}”와 일치하는 문서가 없습니다`,
+      noMatch: (query: string) => `“${query}” 검색 결과가 없습니다`,
       clearTypeHint: "유형 필터를 지워 보세요.",
       spellingHint: "맞춤법을 확인하거나 제목의 일부로 검색해 보세요.",
       clearSearch: "검색어 지우기",

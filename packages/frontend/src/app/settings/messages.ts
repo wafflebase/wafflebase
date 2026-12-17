@@ -110,7 +110,8 @@ export const settingsMessages = defineMessages({
       label: "Display language",
       hint: "The language of menus, buttons and messages. Changing it reloads the page.",
       system: (name: string) => `Match browser (${name})`,
-      saveFailed: "Couldn't save the language on this browser.",
+      saveFailed:
+        "Couldn't save the language: this browser is blocking site data. Allow site data for this site and try again.",
     },
     dates: {
       label: "Date display format",
@@ -188,7 +189,7 @@ export const settingsMessages = defineMessages({
     },
     footer: {
       label: "도움말 및 약관",
-      documentation: "문서",
+      documentation: "도움말",
       support: "지원",
       privacy: "개인정보처리방침",
       terms: "이용약관",
@@ -224,7 +225,8 @@ export const settingsMessages = defineMessages({
       label: "표시 언어",
       hint: "메뉴, 버튼, 메시지에 쓰이는 언어입니다. 바꾸면 페이지를 다시 불러옵니다.",
       system: (name: string) => `브라우저 설정 따르기 (${name})`,
-      saveFailed: "이 브라우저에 언어 설정을 저장하지 못했습니다.",
+      saveFailed:
+        "이 브라우저가 사이트 데이터 저장을 막고 있어 언어를 저장하지 못했습니다. 사이트 데이터를 허용한 뒤 다시 시도하세요.",
     },
     dates: {
       label: "날짜 표시 형식",

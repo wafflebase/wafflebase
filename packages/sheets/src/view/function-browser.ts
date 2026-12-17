@@ -264,6 +264,9 @@ export class FunctionBrowser {
               info.description,
               localizeFunctionDescription(info),
               formatSignature(info),
+              // The English argument names, which the localized signature
+              // above no longer carries.
+              ...info.args.map((a) => a.name),
             ];
             return haystacks.some((text) =>
               text.toUpperCase().includes(query),

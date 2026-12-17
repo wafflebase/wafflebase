@@ -261,8 +261,12 @@ async function main(): Promise<void> {
     const { chromium } = await loadPlaywright();
     const browser = await chromium.launch();
     try {
+      // English UI, whatever the machine's language: the steps below find
+      // controls by their English accessible names ("Share", "Publish as
+      // template"), and the seed account has no language of its own.
       const context = await browser.newContext({
         viewport: { width: 1440, height: 900 },
+        locale: 'en-US',
       });
       // The same cookie the OAuth callback writes. Minting it here is the one
       // step of the real flow this cannot reproduce — GitHub's consent screen

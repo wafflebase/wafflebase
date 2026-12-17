@@ -44,9 +44,9 @@ export function describeSkip(type: string, count: number): string | null {
   const t = miroMessages().summary;
   switch (type) {
     case "connector-free-end":
-      return t.freeEnd(pluralizeSkipLabel("connector", count));
+      return t.freeEnd(t.connectors(count));
     case "connector":
-      return t.targetMissing(pluralizeSkipLabel("connector", count));
+      return t.targetMissing(t.connectors(count));
     default:
       return null;
   }
@@ -180,7 +180,7 @@ export function summarizeImport(input: ImportSummaryInput): string | null {
   }
   if (droppedConnectors > 0) {
     parts.push(
-      t.droppedConnectors(pluralizeSkipLabel("connector", droppedConnectors)),
+      t.droppedConnectors(t.connectors(droppedConnectors)),
     );
   }
   for (const note of notes) {

@@ -224,7 +224,7 @@ export function ShareDialog({ documentId }: { documentId: string }) {
           screen-reader-only and the 32px icon button stays, which keeps
           the mobile headers' fit.
           `aria-label` stays too: the template seed script clicks
-          `[aria-label={t.share}]`.
+          `[aria-label="Share"]` in an English (en-US) browser.
           It wears the header's one bordered treatment (a 1px rule,
           transparent, the zinc wash on hover) like More, Export and
           Slideshow beside it, not the outline button's fill and lift. */}

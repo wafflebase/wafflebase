@@ -239,7 +239,7 @@ export const analyticsMessages = defineMessages({
       recentlyEdited: "최근 30분 동안 수정된 문서",
       noneEdited: "최근 30분 동안 수정된 문서가 없습니다.",
       showingRecent: (n: number) => `최근 ${n}개를 표시합니다.`,
-      pollNote: "20초마다 업데이트됩니다. 나는 집계에서 제외됩니다.",
+      pollNote: "20초마다 업데이트됩니다. 내 방문은 집계되지 않습니다.",
     },
     sharing: {
       loadFailed: "공유 링크를 불러오지 못했습니다.",

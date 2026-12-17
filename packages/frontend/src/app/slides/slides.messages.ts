@@ -220,7 +220,7 @@ export const slidesMessages = defineMessages({
       background: "배경",
       masterFill: "마스터 배경 채우기",
       themeBackground: "테마 배경",
-      matchTheme: "테마와 일치",
+      matchTheme: "테마에 맞추기",
       backgroundHint: "자체 배경을 설정하지 않은 슬라이드에 적용됩니다.",
       layouts: "레이아웃",
       editLayouts: "레이아웃 위치 편집",

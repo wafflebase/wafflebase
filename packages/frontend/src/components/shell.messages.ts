@@ -10,10 +10,6 @@ function byHint<T>(
 }
 
 /**
- * Korean names for the header panel toggles. Callers pass the English panel
- * name ("comments"), which doubles as the key.
- */
-/**
  * The app shell around every page: sidebar, account menu, site header,
  * presence, sign-in form, and the loading / offline / crash screens.
  */
@@ -177,7 +173,7 @@ export const shellMessages = defineMessages({
     },
     account: {
       settings: "계정 설정",
-      documentation: "문서",
+      documentation: "도움말",
       signOut: "로그아웃",
       changeServer: "서버 변경…",
       recordViews: "내 문서 조회 기록",

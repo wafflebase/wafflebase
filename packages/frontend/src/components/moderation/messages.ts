@@ -47,7 +47,7 @@ export const moderationMessages = defineMessages({
       title: (noun: "message" | "comment") =>
         noun === "message" ? "메시지 신고" : "댓글 신고",
       description: (noun: "message" | "comment") =>
-        `운영진이 이 ${noun === "message" ? "메시지" : "댓글"}와(과) 신고 사유를 확인합니다. 작성자는 누가 신고했는지 알 수 없으며, 내게는 숨겨집니다.`,
+        `운영진이 이 ${noun === "message" ? "메시지와" : "댓글과"} 신고 사유를 확인합니다. 작성자는 누가 신고했는지 알 수 없으며, 내게는 숨겨집니다.`,
       reason: "사유",
       note: "추가로 알릴 내용이 있나요? (선택사항)",
       cancel: "취소",

@@ -39,6 +39,7 @@ export const miroMessages = defineMessages({
           : type.endsWith("s")
             ? `${count} ${type}`
             : `${count} ${type}s`,
+      connectors: (n: number) => (n === 1 ? "1 connector" : `${n} connectors`),
       freeEnd: (connectors: string) =>
         `${connectors} skipped: not attached at both ends in Miro`,
       targetMissing: (connectors: string) =>
@@ -95,6 +96,7 @@ export const miroMessages = defineMessages({
     },
     summary: {
       count: (type: string, count: number) => `${type} ${count}개`,
+      connectors: (n: number) => `연결선 ${n}개`,
       freeEnd: (connectors: string) =>
         `${connectors} 건너뜀: Miro에서 양쪽 끝이 연결되지 않았습니다`,
       targetMissing: (connectors: string) =>

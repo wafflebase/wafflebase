@@ -44,13 +44,10 @@ export function duplicateTab(
   requestedName?: string,
 ): { id: string; name: string; type: TabType } {
   const source = root.tabs[tabId];
+  const t = sheetsModelMessages().tabs;
   const preferred =
-    normalizeTabName(requestedName ?? '') || `${source.name} (copy)`;
-  const name = getUniqueTabName(
-    root.tabs,
-    preferred,
-    sheetsModelMessages().tabs.sheetFallback,
-  );
+    normalizeTabName(requestedName ?? '') || t.copyOf(source.name);
+  const name = getUniqueTabName(root.tabs, preferred, t.sheetFallback);
   const newTabId = generateTabId();
   const type = source.type;
 

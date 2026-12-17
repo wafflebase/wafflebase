@@ -1,6 +1,6 @@
 import { getLocale, isLocale, type Locale } from "@wafflebase/core/i18n";
 import { saveUserLocale } from "@/api/user-locale";
-import { getLocalePreference, setLocalePreference } from "./locale-preference";
+import { hasLocaleChoice, setLocalePreference } from "./locale-preference";
 
 /**
  * Keeps the browser's language setting and the account's (`User.locale`) in
@@ -8,10 +8,13 @@ import { getLocalePreference, setLocalePreference } from "./locale-preference";
  * account's travels to new browsers and decides the language of pushes.
  */
 
+/** The longest a language change waits for its account save before reloading. */
+const SAVE_WAIT_MS = 1500;
+
 /**
  * Applies a pick from Settings → Language: stores it in this browser, saves
- * it on the account without waiting (a signed-out visitor simply has no
- * account to save it on), and reloads into it.
+ * it on the account (best-effort: a signed-out visitor simply has no account
+ * to save it on), and reloads into it once the save lands or times out.
  *
  * Returns false, without reloading, when this browser cannot store it — a
  * reload would silently undo the choice.
@@ -21,14 +24,20 @@ export function applyLocaleChoice(
   reload: () => void,
 ): boolean {
   if (!setLocalePreference(locale)) return false;
-  void saveUserLocale(locale);
-  reload();
+  // Give the account save a moment (it may refresh an expired session
+  // first) so the reload does not cut it off, but never hold the page.
+  void Promise.race([
+    saveUserLocale(locale),
+    new Promise((resolve) => setTimeout(resolve, SAVE_WAIT_MS)),
+  ]).then(reload);
   return true;
 }
 
 /**
  * Adopts the account's language in a browser that has no setting of its
- * own — the first sign-in on a new device. Called with the signed-in user's
+ * own — the first sign-in on a new device. An explicit "follow the browser"
+ * counts as a setting, so that choice is never overridden by an account
+ * value its save has not reached yet. Called with the signed-in user's
  * `locale` whenever the app fetches it.
  *
  * Reloads at most once: the locale is stored before the reload, so the next
@@ -44,7 +53,7 @@ export function adoptAccountLocale(
   reload: () => void = () => window.location.reload(),
 ): boolean {
   if (!isLocale(accountLocale)) return false;
-  if (getLocalePreference() !== null) return false;
+  if (hasLocaleChoice()) return false;
   if (!setLocalePreference(accountLocale)) return false;
   if (accountLocale === getLocale()) return false;
   reload();

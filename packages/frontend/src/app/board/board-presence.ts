@@ -178,7 +178,7 @@ export function attachBoardPresence(deps: BoardPresenceDeps): BoardPresenceContr
     } else {
       const peer = readPeers().find((p) => p.clientID === target.clientID);
       layer.setFollowBanner({
-        label: peer ? labelOf(peer.presence) : "a collaborator",
+        label: peer ? labelOf(peer.presence) : boardMessages().peers.someone,
         color: colorOf(target.clientID),
         spotlight: target.reason === "spotlight",
         onStop: () => follow!.stop(),

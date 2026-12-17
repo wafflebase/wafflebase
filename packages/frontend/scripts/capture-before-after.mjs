@@ -171,6 +171,9 @@ export async function shoot(args) {
           }),
       ...(scale !== undefined ? { deviceScaleFactor: scale } : {}),
       ...(theme ? { colorScheme: theme } : {}),
+      // Before and After must render in the same UI language; the app
+      // follows the browser's, which would otherwise be the machine's.
+      locale: "en-US",
     });
     if (theme) {
       // The theme provider's own key (`App.tsx`): a stored choice beats the

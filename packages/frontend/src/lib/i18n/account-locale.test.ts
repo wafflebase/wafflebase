@@ -19,12 +19,27 @@ afterEach(() => {
 });
 
 describe("applyLocaleChoice", () => {
-  it("stores the pick, saves it on the account and reloads", () => {
+  it("stores the pick, saves it on the account, then reloads", async () => {
     const reload = vi.fn();
     expect(applyLocaleChoice("ko", reload)).toBe(true);
     expect(getLocalePreference()).toBe("ko");
     expect(saveUserLocale).toHaveBeenCalledWith("ko");
-    expect(reload).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  });
+
+  it("reloads after a bounded wait when the save hangs", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(saveUserLocale).mockReturnValueOnce(new Promise(() => {}));
+      const reload = vi.fn();
+      applyLocaleChoice("ko", reload);
+      await vi.advanceTimersByTimeAsync(1499);
+      expect(reload).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(reload).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("saves null on the account when the pick is to follow the browser", () => {
@@ -34,11 +49,11 @@ describe("applyLocaleChoice", () => {
     expect(saveUserLocale).toHaveBeenCalledWith(null);
   });
 
-  it("still reloads when the account save fails (signed out)", () => {
+  it("still reloads when the account save fails (signed out)", async () => {
     vi.mocked(saveUserLocale).mockResolvedValueOnce(false);
     const reload = vi.fn();
     expect(applyLocaleChoice("ko", reload)).toBe(true);
-    expect(reload).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
   });
 
   it("neither saves nor reloads when this browser cannot store it", () => {
@@ -64,6 +79,16 @@ describe("adoptAccountLocale", () => {
     setLocale("ko");
     expect(adoptAccountLocale("ko", reload)).toBe(false);
     expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("keeps an explicit follow-the-browser pick over a stale account value", () => {
+    // The account save of `null` may not have landed before the reloaded
+    // page reads `/auth/me`; the pick must survive that.
+    applyLocaleChoice(null, vi.fn());
+    const reload = vi.fn();
+    expect(adoptAccountLocale("ko", reload)).toBe(false);
+    expect(getLocalePreference()).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it("keeps this browser's own setting over the account's", () => {

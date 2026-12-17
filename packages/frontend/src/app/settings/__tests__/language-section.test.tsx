@@ -38,7 +38,7 @@ describe("Settings language", () => {
     await userEvent.click(screen.getByRole("combobox", { name: "Display language" }));
     await userEvent.click(screen.getByRole("option", { name: "한국어" }));
     expect(localStorage.getItem(STORAGE_KEY)).toBe("ko");
-    expect(reload).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
   });
 
   it("renders in Korean when the locale is Korean", () => {

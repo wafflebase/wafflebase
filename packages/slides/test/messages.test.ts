@@ -74,7 +74,7 @@ describe('Korean UI', () => {
         ],
         [1, 0],
       ),
-    ).toBe('머리: 1 / 꼬리: 0');
+    ).toBe('화살촉: 1 / 꼬리: 0');
   });
 
   it('creates a new deck with Korean defaults, leaving English decks alone', () => {

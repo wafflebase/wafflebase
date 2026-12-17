@@ -11,6 +11,7 @@ export const sheetsModelMessages = defineMessages({
     tabs: {
       sheet: (n: number) => `Sheet${n}`,
       sheetFallback: 'Sheet',
+      copyOf: (name: string) => `${name} (copy)`,
       dataSourceFallback: 'DataSource',
       lakehouseFallback: 'Lakehouse',
     },
@@ -73,6 +74,7 @@ export const sheetsModelMessages = defineMessages({
     tabs: {
       sheet: (n: number) => `시트${n}`,
       sheetFallback: '시트',
+      copyOf: (name: string) => `${name} 사본`,
       dataSourceFallback: '데이터 소스',
       lakehouseFallback: '레이크하우스',
     },

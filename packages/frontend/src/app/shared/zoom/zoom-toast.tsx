@@ -36,7 +36,7 @@ export interface ZoomToastProps {
  * its content is often not read). Pointer-transparent, and the fade is
  * `motion-safe` only.
  */
-export function ZoomToast({ controller, fitLabel = "Fit", className }: ZoomToastProps) {
+export function ZoomToast({ controller, fitLabel, className }: ZoomToastProps) {
   const [text, setText] = useState("");
 
   useEffect(() => {
