@@ -18,22 +18,17 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
-| og link previews (2026-12-17) | [20261217-og-link-previews-todo.md](./active/20261217-og-link-previews-todo.md) | [20261217-og-link-previews-lessons.md](./active/20261217-og-link-previews-lessons.md) |
-| review login (2026-12-16) | [20261216-review-login-todo.md](./active/20261216-review-login-todo.md) | [20261216-review-login-lessons.md](./active/20261216-review-login-lessons.md) |
 | release v0.6.27 (2026-12-14) | [20261214-release-v0.6.27-todo.md](./active/20261214-release-v0.6.27-todo.md) | [20261214-release-v0.6.27-lessons.md](./active/20261214-release-v0.6.27-lessons.md) |
-| chat custom emoji (2026-12-12) | [20261212-chat-custom-emoji-todo.md](./active/20261212-chat-custom-emoji-todo.md) | [20261212-chat-custom-emoji-lessons.md](./active/20261212-chat-custom-emoji-lessons.md) |
 | ci parallel verify (2026-12-11) | [20261211-ci-parallel-verify-todo.md](./active/20261211-ci-parallel-verify-todo.md) | [20261211-ci-parallel-verify-lessons.md](./active/20261211-ci-parallel-verify-lessons.md) |
 | document search (2026-12-05) | [20261205-document-search-todo.md](./active/20261205-document-search-todo.md) | [20261205-document-search-lessons.md](./active/20261205-document-search-lessons.md) |
 | notes preview cursors (2026-12-05) | [20261205-notes-preview-cursors-todo.md](./active/20261205-notes-preview-cursors-todo.md) | [20261205-notes-preview-cursors-lessons.md](./active/20261205-notes-preview-cursors-lessons.md) |
 | chat first workspace (2026-12-04) | [20261204-chat-first-workspace-todo.md](./active/20261204-chat-first-workspace-todo.md) | [20261204-chat-first-workspace-lessons.md](./active/20261204-chat-first-workspace-lessons.md) |
-| chat user docs (2026-12-04) | [20261204-chat-user-docs-todo.md](./active/20261204-chat-user-docs-todo.md) | [20261204-chat-user-docs-lessons.md](./active/20261204-chat-user-docs-lessons.md) |
 | ios launch logo (2026-12-04) | [20261204-ios-launch-logo-todo.md](./active/20261204-ios-launch-logo-todo.md) | [20261204-ios-launch-logo-lessons.md](./active/20261204-ios-launch-logo-lessons.md) |
 | template catalog scaling (2026-11-25) | [20261125-template-catalog-scaling-todo.md](./active/20261125-template-catalog-scaling-todo.md) | [20261125-template-catalog-scaling-lessons.md](./active/20261125-template-catalog-scaling-lessons.md) |
 | font relative leading (2026-11-21) | [20261121-font-relative-leading-todo.md](./active/20261121-font-relative-leading-todo.md) | [20261121-font-relative-leading-lessons.md](./active/20261121-font-relative-leading-lessons.md) |
 | template design polish (2026-11-21) | [20261121-template-design-polish-todo.md](./active/20261121-template-design-polish-todo.md) | [20261121-template-design-polish-lessons.md](./active/20261121-template-design-polish-lessons.md) |
 | chat p1 (2026-11-20) | [20261120-chat-p1-todo.md](./active/20261120-chat-p1-todo.md) | [20261120-chat-p1-lessons.md](./active/20261120-chat-p1-lessons.md) |
 | deck critic lane (2026-11-10) | [20261110-deck-critic-lane-todo.md](./active/20261110-deck-critic-lane-todo.md) | [20261110-deck-critic-lane-lessons.md](./active/20261110-deck-critic-lane-lessons.md) |
-| slides lint density (2026-11-10) | [20261110-slides-lint-density-todo.md](./active/20261110-slides-lint-density-todo.md) | [20261110-slides-lint-density-lessons.md](./active/20261110-slides-lint-density-lessons.md) |
 | slides lint (2026-10-13) | [20261013-slides-lint-todo.md](./active/20261013-slides-lint-todo.md) | [20261013-slides-lint-lessons.md](./active/20261013-slides-lint-lessons.md) |
 | harness convergence port (2026-10-01) | [20261001-harness-convergence-port-todo.md](./active/20261001-harness-convergence-port-todo.md) | [20261001-harness-convergence-port-lessons.md](./active/20261001-harness-convergence-port-lessons.md) |
 | audit followup code defects (2026-09-04) | [20260904-audit-followup-code-defects-todo.md](./active/20260904-audit-followup-code-defects-todo.md) | [20260904-audit-followup-code-defects-lessons.md](./active/20260904-audit-followup-code-defects-lessons.md) |
@@ -62,7 +57,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 743
+- Archived task count: 748
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: og link previews (2026-12-17)
+Latest active task: release v0.6.27 (2026-12-14)
