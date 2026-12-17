@@ -18,7 +18,6 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
-| i18n ko (2026-12-17) | [20261217-i18n-ko-todo.md](./active/20261217-i18n-ko-todo.md) | [20261217-i18n-ko-lessons.md](./active/20261217-i18n-ko-lessons.md) |
 | release v0.6.27 (2026-12-14) | [20261214-release-v0.6.27-todo.md](./active/20261214-release-v0.6.27-todo.md) | [20261214-release-v0.6.27-lessons.md](./active/20261214-release-v0.6.27-lessons.md) |
 | ci parallel verify (2026-12-11) | [20261211-ci-parallel-verify-todo.md](./active/20261211-ci-parallel-verify-todo.md) | [20261211-ci-parallel-verify-lessons.md](./active/20261211-ci-parallel-verify-lessons.md) |
 | document search (2026-12-05) | [20261205-document-search-todo.md](./active/20261205-document-search-todo.md) | [20261205-document-search-lessons.md](./active/20261205-document-search-lessons.md) |
@@ -58,7 +57,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 749
+- Archived task count: 750
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: i18n ko (2026-12-17)
+Latest active task: release v0.6.27 (2026-12-14)
