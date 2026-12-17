@@ -181,9 +181,12 @@ browser whether that proxy forwards `/s/`. It also keeps the `/shared/`
 link whenever `VITE_FRONTEND_BASENAME` is set: the backend redirects to
 `FRONTEND_URL/shared/:token`, which on a sub-path deployment is a 404.
 
-The frontend's Sentry scrubber (`lib/redact-url.ts`) treats `s` as a
-capability prefix next to `shared`, as the backend's access-log redaction
-does.
+The frontend's Sentry scrubber (`lib/redact-url.ts`) does **not** treat `s`
+as a capability prefix. On the SPA's origin `/s/:id` is the sheet editor
+route (`App.tsx`), whose ids are not capabilities, and the SPA never loads
+the backend's `/s/:token`: a browser is redirected to `/shared/:token`,
+which is already scrubbed. The backend redacts `/s/` in its access logs and
+Sentry events instead.
 
 The SPA route `/shared/:token` is unchanged, so every link already handed
 out keeps opening the document. No SPA route for `/s/` is added; the
@@ -193,6 +196,11 @@ backend never sends a browser there.
 
 `/s/<token>` and `/s/<token>/image` join `SECRET_PATH_SEGMENTS` in
 `logging/log-safe-url.ts`, so the access log records `/s/<redacted>`.
+Sentry gets the same redaction: `sendDefaultPii: false` does not touch
+URLs, so `scrubEvent` in `instrument.ts` (both `beforeSend` and
+`beforeSendTransaction`) runs `logSafeUrl` over the request URL and query
+string, unparameterized transaction names, span URL attributes and
+breadcrumb URLs.
 
 ### Alternatives considered
 

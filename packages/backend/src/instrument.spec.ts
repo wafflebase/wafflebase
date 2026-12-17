@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Event } from '@sentry/nestjs';
 
 jest.mock('@sentry/nestjs', () => ({ init: jest.fn() }));
 
@@ -16,6 +17,8 @@ type InitOptions = {
   release?: string;
   tracesSampleRate?: number;
   sendDefaultPii?: boolean;
+  beforeSend?: (event: Event) => Event | null;
+  beforeSendTransaction?: (event: Event) => Event | null;
 };
 
 /**
@@ -154,5 +157,99 @@ describe('instrument', () => {
       SENTRY_TRACES_SAMPLE_RATE: raw,
     });
     expect(options?.tracesSampleRate).toBe(expected);
+  });
+});
+
+describe('scrubEvent', () => {
+  const TOKEN = 'b7cTqk2Hn0rWx9vLzA';
+  let scrubEvent: (event: Event) => Event;
+
+  beforeAll(async () => {
+    jest.resetModules();
+    ({ scrubEvent } = await import('./instrument'));
+  });
+
+  /**
+   * `sendDefaultPii: false` leaves URLs alone, so without the hooks a 5xx on
+   * a share route would hand Sentry the share token itself.
+   */
+  it('is installed for both errors and transactions', async () => {
+    const options = await loadWith({ SENTRY_DSN: DSN });
+    expect(options?.beforeSend).toBeDefined();
+    expect(options?.beforeSendTransaction).toBe(options?.beforeSend);
+  });
+
+  it.each([
+    [`/s/${TOKEN}`, '/s/<redacted>'],
+    [`/s/${TOKEN}/image?v=3`, '/s/<redacted>/image?v=3'],
+    [`/share-links/${TOKEN}/resolve`, '/share-links/<redacted>/resolve'],
+    [`/invites/${TOKEN}/accept`, '/invites/<redacted>/accept'],
+    [
+      `/documents/d1/file?token=${TOKEN}&x=1`,
+      '/documents/d1/file?token=<redacted>&x=1',
+    ],
+  ])('redacts the token in the request URL of %s', (path, expected) => {
+    const event = scrubEvent({
+      request: {
+        url: `https://api.example.com${path}`,
+        query_string: path.split('?')[1],
+      },
+    });
+    expect(event.request?.url).toBe(`https://api.example.com${expected}`);
+    expect(event.request?.query_string).toBe(expected.split('?')[1]);
+    expect(JSON.stringify(event)).not.toContain(TOKEN);
+  });
+
+  it('redacts transaction names, span data and breadcrumbs', () => {
+    const event = scrubEvent({
+      type: 'transaction',
+      transaction: `GET /s/${TOKEN}`,
+      contexts: {
+        trace: {
+          trace_id: 't',
+          span_id: 's',
+          data: {
+            'http.url': `http://localhost:3000/s/${TOKEN}`,
+            'http.target': `/share-links/${TOKEN}/resolve`,
+            'url.query': `?token=${TOKEN}`,
+            'http.method': 'GET',
+          },
+        },
+      },
+      spans: [
+        {
+          span_id: 's2',
+          trace_id: 't',
+          start_timestamp: 0,
+          description: `GET /s/${TOKEN}/image`,
+          data: { 'url.full': `https://api.example.com/s/${TOKEN}/image` },
+        },
+      ],
+      breadcrumbs: [
+        { category: 'http', data: { url: `/share-links/${TOKEN}/resolve` } },
+      ],
+    });
+    expect(event.transaction).toBe('GET /s/<redacted>');
+    expect(event.contexts?.trace?.data).toEqual({
+      'http.url': 'http://localhost:3000/s/<redacted>',
+      'http.target': '/share-links/<redacted>/resolve',
+      'url.query': 'token=<redacted>',
+      'http.method': 'GET',
+    });
+    expect(event.spans?.[0].description).toBe('GET /s/<redacted>/image');
+    expect(JSON.stringify(event)).not.toContain(TOKEN);
+  });
+
+  it('leaves an ordinary URL and a parameterized route name untouched', () => {
+    const original: Event = {
+      transaction: 'GET /s/:token',
+      request: {
+        url: 'https://api.example.com/documents/d1/file?download=1',
+        query_string: 'download=1',
+      },
+      breadcrumbs: [{ data: { url: 'https://yorkie.example.com/api' } }],
+    };
+    const event = scrubEvent(structuredClone(original));
+    expect(event).toEqual(original);
   });
 });

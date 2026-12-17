@@ -1,8 +1,7 @@
 /**
  * Removing capability tokens from URLs before they leave the browser.
  *
- * Several of this app's URLs *are* credentials: `/shared/:token` (and the
- * backend's `/s/:token` preview route that leads to it) and
+ * Several of this app's URLs *are* credentials: `/shared/:token` and
  * `/invite/:token` grant access to anyone holding them, and an `unlisted`
  * template id is 122 bits of capability for the same reason
  * (`docs/design/sharing.md`, `docs/design/template-gallery.md`). Sentry's
@@ -23,7 +22,7 @@
  * by default, so `/Shared/<token>` renders the share route and works; a
  * case-sensitive check here would render it and still ship the token.
  */
-const CAPABILITY_PREFIXES = ["shared", "s", "invite", "t"];
+const CAPABILITY_PREFIXES = ["shared", "invite", "t"];
 
 /** Query parameters that carry a capability rather than a preference. */
 const CAPABILITY_PARAMS = ["token", "confirm", "state", "code"];

@@ -33,40 +33,42 @@ const TYPE_LABELS: Record<string, string> = {
  * chosen so in-app browsers stay browsers: KakaoTalk's in-app browser says
  * `KAKAOTALK` (its scraper says `kakaotalk-scrap`), Facebook's says `FBAN`,
  * LINE's says `Line/`, X's says `Twitter for iPhone`.
+ *
+ * Exported so the tests can check every token decides on its own, behind a
+ * `Mozilla/` prefix — without one, `servesPreviewPage` never reaches the list.
  */
-const CRAWLER_PATTERN = new RegExp(
-  [
-    'facebookexternalhit',
-    'facebot',
-    'twitterbot',
-    'slackbot',
-    'slack-imgproxy',
-    'kakaotalk-scrap',
-    'discordbot',
-    'linkedinbot',
-    'telegrambot',
-    'whatsapp',
-    'pinterest',
-    'redditbot',
-    'embedly',
-    'iframely',
-    'skypeuripreview',
-    'google-pagerenderer',
-    'googlebot',
-    'bingbot',
-    'yeti/',
-    'daumoa',
-    'line-poker',
-    'applebot',
-    'mastodon',
-    'bluesky',
-    'bot/',
-    'crawler',
-    'spider',
-    'preview',
-  ].join('|'),
-  'i',
-);
+export const CRAWLER_TOKENS: readonly string[] = [
+  'facebookexternalhit',
+  'facebot',
+  'twitterbot',
+  'slackbot',
+  'slack-imgproxy',
+  'kakaotalk-scrap',
+  'discordbot',
+  'linkedinbot',
+  'telegrambot',
+  'whatsapp',
+  'pinterest',
+  'redditbot',
+  'embedly',
+  'iframely',
+  'skypeuripreview',
+  'google-pagerenderer',
+  'googlebot',
+  'bingbot',
+  'yeti/',
+  'daumoa',
+  'line-poker',
+  'applebot',
+  'mastodon',
+  'bluesky',
+  'bot/',
+  'crawler',
+  'spider',
+  'preview',
+];
+
+const CRAWLER_PATTERN = new RegExp(CRAWLER_TOKENS.join('|'), 'i');
 
 /**
  * Should `GET /s/:token` answer with the preview page rather than a redirect?

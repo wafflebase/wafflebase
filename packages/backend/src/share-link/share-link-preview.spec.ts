@@ -1,4 +1,5 @@
 import {
+  CRAWLER_TOKENS,
   documentCard,
   escapeHtml,
   genericCard,
@@ -32,6 +33,29 @@ describe('servesPreviewPage', () => {
   ])('serves the page to %p', (ua) => {
     expect(servesPreviewPage(ua)).toBe(true);
   });
+
+  /**
+   * The table above mostly exercises the non-`Mozilla/` branch, which serves
+   * the page before the token list is consulted. Here every token rides on a
+   * browser UA that is itself redirected (asserted below), so the token alone
+   * decides — and a token added to the list is tested with no edit here.
+   */
+  const browserCarrying = (token: string) =>
+    `Mozilla/5.0 (compatible; ${token}1.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36`;
+
+  it('redirects the carrier UA when it carries no token', () => {
+    expect(servesPreviewPage(browserCarrying(''))).toBe(false);
+  });
+
+  // Upper-cased: real UAs spell these `Twitterbot`, `LinkedInBot`, `Yeti/`.
+  it.each(CRAWLER_TOKENS.map((token) => [token]))(
+    'serves the page to a Mozilla/ UA carrying %p',
+    (token) => {
+      expect(servesPreviewPage(browserCarrying(token.toUpperCase()))).toBe(
+        true,
+      );
+    },
+  );
 
   it('serves the page when there is no User-Agent at all', () => {
     expect(servesPreviewPage(undefined)).toBe(true);

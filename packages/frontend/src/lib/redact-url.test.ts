@@ -10,11 +10,6 @@ describe("redactCapabilityTokens", () => {
       "https://wafflebase.io/shared/__redacted__",
     ],
     [
-      "a share link's preview route",
-      "https://api.wafflebase.io/s/3f8a9c2b1d",
-      "https://api.wafflebase.io/s/__redacted__",
-    ],
-    [
       "an invite link",
       "https://wafflebase.io/invite/abc123",
       "https://wafflebase.io/invite/__redacted__",
