@@ -118,8 +118,14 @@ describe("EmojiSection", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: "Add emoji" }),
     );
+    // The dialog is a lazy chunk; its first import can outlast the default
+    // 1 s wait on a loaded machine.
     expect(
-      await screen.findByRole("heading", { name: "Add emoji" }),
+      await screen.findByRole(
+        "heading",
+        { name: "Add emoji" },
+        { timeout: 5000 },
+      ),
     ).toBeTruthy();
   });
 

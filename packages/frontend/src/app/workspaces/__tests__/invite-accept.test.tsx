@@ -3,6 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { DEFAULT_LOCALE, setLocale } from "@wafflebase/core/i18n";
 
 vi.mock("@/api/workspaces", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/workspaces")>()),
@@ -37,6 +38,7 @@ function renderAt(token: string) {
 afterEach(() => {
   cleanup();
   vi.mocked(acceptInvite).mockReset();
+  setLocale(DEFAULT_LOCALE);
 });
 
 describe("InviteAccept", () => {
@@ -97,5 +99,18 @@ describe("InviteAccept", () => {
       await screen.findByText(/couldn't be reached/),
     ).toBeTruthy();
     expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+  });
+
+  it("asks in Korean when the UI is Korean", async () => {
+    setLocale("ko");
+    renderAt("tok");
+    expect(
+      await screen.findByRole("heading", {
+        name: "이 워크스페이스에 참여하시겠습니까?",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "워크스페이스 참여" }),
+    ).toBeTruthy();
   });
 });

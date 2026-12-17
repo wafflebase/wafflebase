@@ -6,6 +6,7 @@ import {
   eventsFromSelection,
   selectionFromEvents,
 } from "./webhook-events";
+import { webhooksMessages } from "./messages";
 
 /**
  * The webhook form's state and its pure conversions, apart from the
@@ -64,11 +65,12 @@ export function toWebhookInput(
 
 /** Why the form cannot be submitted yet, or null when it can. */
 export function formProblem(values: WebhookFormValues): string | null {
-  if (!values.name.trim()) return "Give the webhook a name.";
-  if (!values.url.trim()) return "Enter the URL to send events to.";
-  if (values.selected.size === 0) return "Pick at least one event.";
+  const t = webhooksMessages().formProblem;
+  if (!values.name.trim()) return t.name;
+  if (!values.url.trim()) return t.url;
+  if (values.selected.size === 0) return t.events;
   if (values.limitFolders && values.folderIds.length === 0) {
-    return "Pick at least one folder, or send events from every folder.";
+    return t.folders;
   }
   return null;
 }
@@ -88,10 +90,10 @@ export function localUrlProblem(url: string): string | null {
   try {
     parsed = new URL(trimmed);
   } catch {
-    return "That isn't a complete URL. It should look like https://example.com/hooks/wafflebase.";
+    return webhooksMessages().urlError.invalidUrl;
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    return "Webhook URLs must use https://.";
+    return webhooksMessages().urlError.schemeHttpsOnly;
   }
   return null;
 }

@@ -14,6 +14,7 @@ import { OverviewTab } from "@/app/analytics/overview-tab";
 import { DEFAULT_PRESET, type RangePreset } from "@/app/analytics/presets";
 import { RealtimeTab } from "@/app/analytics/realtime-tab";
 import { SharingTab } from "@/app/analytics/sharing-tab";
+import { workspaceAnalyticsMessages } from "./analytics.messages";
 
 const TABS = ["overview", "realtime", "content", "sharing"] as const;
 type AnalyticsTab = (typeof TABS)[number];
@@ -33,6 +34,7 @@ function parseTab(raw: string | null): AnalyticsTab {
 export function WorkspaceAnalyticsPage() {
   const { workspaceId: workspaceParam } = useParams<{ workspaceId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
+  const t = workspaceAnalyticsMessages();
   // Overview and Content share one range, so switching tabs keeps it.
   const [preset, setPreset] = useState<RangePreset>(DEFAULT_PRESET);
 
@@ -88,11 +90,11 @@ export function WorkspaceAnalyticsPage() {
     <Loader />
   ) : isAuthExpiredError(workspacesError) ? null : (
     <LoadErrorState
-      title="Couldn't find this workspace."
+      title={t.notFound}
       error={workspacesError ?? new HttpError("Workspace not found", 404)}
       onRetry={() => void refetchWorkspaces()}
       isRetrying={workspacesFetching}
-      noAccessMessage="This workspace doesn't exist, or you no longer have access to it."
+      noAccessMessage={t.noAccess}
     />
   );
 
@@ -101,11 +103,11 @@ export function WorkspaceAnalyticsPage() {
     // chart stretched across a wide monitor flattens every trend.
     <div className="max-w-5xl p-4 lg:p-6">
       <Tabs value={tab} onValueChange={selectTab} className="gap-6">
-        <TabsList aria-label="Analytics">
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="realtime">Realtime</TabsTrigger>
-          <TabsTrigger value="content">Content</TabsTrigger>
-          {isOwner && <TabsTrigger value="sharing">Sharing</TabsTrigger>}
+        <TabsList aria-label={t.label}>
+          <TabsTrigger value="overview">{t.overview}</TabsTrigger>
+          <TabsTrigger value="realtime">{t.realtime}</TabsTrigger>
+          <TabsTrigger value="content">{t.content}</TabsTrigger>
+          {isOwner && <TabsTrigger value="sharing">{t.sharing}</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="overview">

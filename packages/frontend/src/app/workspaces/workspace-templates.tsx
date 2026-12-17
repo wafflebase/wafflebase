@@ -1,6 +1,7 @@
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TemplateGallery } from "@/app/templates/template-gallery";
+import { workspaceTemplatesMessages } from "./templates.messages";
 
 /**
  * The workspace Templates tab — the Brand Templates / Google org-gallery tier
@@ -20,6 +21,7 @@ import { TemplateGallery } from "@/app/templates/template-gallery";
 export default function WorkspaceTemplates() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
   const navigate = useNavigate();
+  const t = workspaceTemplatesMessages();
   // `?tab=public&type=board` is how the empty board's "Start from a
   // template" lands on board templates (`board-empty-hint.tsx`).
   const [params] = useSearchParams();
@@ -35,8 +37,8 @@ export default function WorkspaceTemplates() {
     <div className="space-y-4 p-4 lg:p-6">
       <Tabs defaultValue={params.get("tab") === "public" ? "public" : "workspace"}>
         <TabsList>
-          <TabsTrigger value="workspace">This workspace</TabsTrigger>
-          <TabsTrigger value="public">Public gallery</TabsTrigger>
+          <TabsTrigger value="workspace">{t.thisWorkspace}</TabsTrigger>
+          <TabsTrigger value="public">{t.publicGallery}</TabsTrigger>
         </TabsList>
 
         {/* Each pane mounts its own gallery, so the filters you set on one
@@ -47,20 +49,20 @@ export default function WorkspaceTemplates() {
           <TemplateGallery
             scope="workspace"
             workspaceId={workspaceId}
-            selectLabel="Open"
+            selectLabel={t.open}
             onSelect={(card) => navigate(`/t/${card.id}`)}
             initialType={initialType}
-            emptyHint="Open a document, choose Share, and publish it as a template with Workspace visibility."
+            emptyHint={t.workspaceEmpty}
           />
         </TabsContent>
 
         <TabsContent value="public" className="mt-4">
           <TemplateGallery
             scope="public"
-            selectLabel="Open"
+            selectLabel={t.open}
             onSelect={(card) => navigate(`/t/${card.id}`)}
             initialType={initialType}
-            emptyHint="No templates have been published to the public gallery yet."
+            emptyHint={t.publicEmpty}
           />
         </TabsContent>
       </Tabs>

@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import type { WebhookTestResult } from "@/api/webhooks";
 import { cn } from "@/lib/utils";
 import { testResultLine } from "./webhook-copy";
+import { webhooksMessages } from "./messages";
 
 /**
  * The outcome of a `webhook.test` ping, shown in place after a save or a
@@ -16,6 +17,7 @@ export function WebhookTestResultView({
   result: WebhookTestResult;
   className?: string;
 }) {
+  const t = webhooksMessages().testResult;
   return (
     <div
       role="status"
@@ -37,16 +39,11 @@ export function WebhookTestResultView({
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
         )}
         <span className="font-medium">
-          {result.ok ? "Test event delivered" : "Test event not delivered"}
+          {result.ok ? t.delivered : t.notDelivered}
         </span>
       </p>
       <p className="text-foreground">{testResultLine(result)}</p>
-      {!result.ok && (
-        <p className="text-muted-foreground">
-          The webhook is saved and active. Deliveries are retried for about a
-          day, so you can finish the receiver first.
-        </p>
-      )}
+      {!result.ok && <p className="text-muted-foreground">{t.savedAnyway}</p>}
       {result.responseExcerpt && (
         <pre className="max-h-32 overflow-auto rounded bg-muted p-2 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
           {result.responseExcerpt}

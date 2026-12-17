@@ -43,6 +43,7 @@ import {
   hostStatus,
 } from './bot-status';
 import { ConnectBotDialog } from './connect-bot-dialog';
+import { botsMessages } from './messages';
 import { SettingsEmptyState, SettingsSectionHeader } from '../settings-section';
 import {
   BOTS_REFRESH_MS,
@@ -56,7 +57,10 @@ function hostLine(
   now: number,
 ): { text: string; listening: boolean } {
   if (!host.lastUsedAt)
-    return { text: 'Paired, not listening yet', listening: false };
+    return {
+      text: botsMessages().status.pairedNotListening,
+      listening: false,
+    };
   const status = hostStatus(host.lastUsedAt, now);
   return { text: status.text, listening: status.state === 'listening' };
 }
@@ -87,6 +91,7 @@ export function BotsSection({
 }) {
   const queryClient = useQueryClient();
   const queryKey = botsQueryKey(workspaceId);
+  const t = botsMessages().section;
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState('');
   const [connectingId, setConnectingId] = useState<number | null>(null);
@@ -129,7 +134,7 @@ export function BotsSection({
     onError: (err: Error) => {
       // The login redirect is already under way; this would be noise.
       if (isAuthExpiredError(err)) return;
-      toast.error(userFacingError(err, "Couldn't create the bot"));
+      toast.error(userFacingError(err, t.createFailed));
     },
   });
 
@@ -139,12 +144,12 @@ export function BotsSection({
       void queryClient.invalidateQueries({ queryKey });
       onMembersChanged?.();
       setBotToDelete(null);
-      toast.success('Bot deleted');
+      toast.success(t.deleted);
     },
     onError: (err: Error) => {
       // The login redirect is already under way; this would be noise.
       if (isAuthExpiredError(err)) return;
-      toast.error(userFacingError(err, "Couldn't delete the bot"));
+      toast.error(userFacingError(err, t.deleteFailed));
     },
   });
 
@@ -154,12 +159,12 @@ export function BotsSection({
     onSuccess: (_void, { bot, host }) => {
       void queryClient.invalidateQueries({ queryKey });
       setHostToDisconnect(null);
-      toast.success(`${host.name} disconnected from ${bot.username}`);
+      toast.success(t.disconnected(host.name, bot.username));
     },
     onError: (err: Error) => {
       // The login redirect is already under way; this would be noise.
       if (isAuthExpiredError(err)) return;
-      toast.error(userFacingError(err, "Couldn't disconnect the host"));
+      toast.error(userFacingError(err, t.disconnectFailed));
     },
   });
 
@@ -169,8 +174,8 @@ export function BotsSection({
   return (
     <section id={BOTS_SECTION_ID} className="scroll-mt-16 space-y-3">
       <SettingsSectionHeader
-        title="Bots"
-        description="Members that answer when you mention them in chat, run by a Claude Code session or a server you connect."
+        title={t.title}
+        description={t.description}
         action={
           // Outline, like Data sources: "Create invite link" stays the
           // page's one primary action (DESIGN.md, the One Accent Rule).
@@ -181,7 +186,7 @@ export function BotsSection({
             className="flex shrink-0 items-center gap-2"
           >
             <Plus className="h-4 w-4" />
-            New bot
+            {t.newBot}
           </Button>
         }
       />
@@ -193,7 +198,7 @@ export function BotsSection({
         </div>
       ) : isError ? (
         <p className="text-sm text-muted-foreground">
-          Couldn't load bots.{' '}
+          {t.loadFailed}{' '}
           <Button
             variant="link"
             size="sm"
@@ -201,7 +206,7 @@ export function BotsSection({
             disabled={isFetching}
             onClick={() => void refetch()}
           >
-            Try again
+            {t.tryAgain}
           </Button>
         </p>
       ) : bots.length > 0 ? (
@@ -209,10 +214,10 @@ export function BotsSection({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Owner</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>{t.name}</TableHead>
+                <TableHead>{t.owner}</TableHead>
+                <TableHead>{t.status}</TableHead>
+                <TableHead className="text-right">{t.actions}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -224,14 +229,14 @@ export function BotsSection({
                       <TableCell>
                         <span className="inline-flex items-center gap-2">
                           {bot.username}
-                          <Badge variant="outline">Bot</Badge>
+                          <Badge variant="outline">{t.botBadge}</Badge>
                         </span>
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">
                         {!bot.owner
                           ? '—'
                           : bot.owner.id === meId
-                            ? 'You'
+                            ? t.you
                             : bot.owner.username}
                       </TableCell>
                       <TableCell
@@ -251,16 +256,16 @@ export function BotsSection({
                             <Button
                               variant="ghost"
                               size="sm"
-                              aria-label={`Connect ${bot.username}`}
+                              aria-label={t.connectLabel(bot.username)}
                               onClick={() => setConnectingId(bot.id)}
                             >
-                              Connect
+                              {t.connect}
                             </Button>
                             <Button
                               variant="ghost"
                               size="sm"
                               className="text-destructive hover:text-destructive"
-                              aria-label={`Delete ${bot.username}`}
+                              aria-label={t.deleteLabel(bot.username)}
                               onClick={() => setBotToDelete(bot)}
                             >
                               <Trash2 className="h-4 w-4" />
@@ -284,7 +289,7 @@ export function BotsSection({
                                 className="h-3.5 w-3.5 shrink-0"
                                 aria-hidden="true"
                               />
-                              <span className="sr-only">Host </span>
+                              <span className="sr-only">{t.hostPrefix}</span>
                               {host.name}
                             </span>
                           </TableCell>
@@ -304,12 +309,15 @@ export function BotsSection({
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                aria-label={`Disconnect ${host.name} from ${bot.username}`}
+                                aria-label={t.disconnectLabel(
+                                  host.name,
+                                  bot.username,
+                                )}
                                 onClick={() =>
                                   setHostToDisconnect({ bot, host })
                                 }
                               >
-                                Disconnect
+                                {t.disconnect}
                               </Button>
                             )}
                           </TableCell>
@@ -323,9 +331,7 @@ export function BotsSection({
           </Table>
         </div>
       ) : (
-        <SettingsEmptyState>
-          No bots yet. Create one, connect it, and mention it in a channel.
-        </SettingsEmptyState>
+        <SettingsEmptyState>{t.empty}</SettingsEmptyState>
       )}
 
       {/* New bot */}
@@ -338,11 +344,8 @@ export function BotsSection({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>New bot</DialogTitle>
-            <DialogDescription>
-              A bot is a member of this workspace with your access. You manage
-              it; workspace owners can too.
-            </DialogDescription>
+            <DialogTitle>{t.newBot}</DialogTitle>
+            <DialogDescription>{t.createDescription}</DialogDescription>
           </DialogHeader>
           <form
             className="space-y-4"
@@ -352,30 +355,27 @@ export function BotsSection({
             }}
           >
             <div className="space-y-2">
-              <Label htmlFor="bot-name">Bot name</Label>
+              <Label htmlFor="bot-name">{t.botName}</Label>
               <Input
                 id="bot-name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. helper"
+                placeholder={t.botNamePlaceholder}
                 aria-describedby="bot-name-hint"
                 autoComplete="off"
                 autoFocus
               />
               <p id="bot-name-hint" className="text-xs text-muted-foreground">
-                Lowercase letters, numbers and hyphens, 2 to 32 characters.
-                People mention it as @name.
+                {t.botNameHint}
               </p>
             </div>
             <fieldset className="space-y-2">
-              <legend className="text-sm font-medium">
-                Who will mention this bot?
-              </legend>
-              <RadioGroup value="owner" aria-label="Who will mention this bot?">
+              <legend className="text-sm font-medium">{t.invokers}</legend>
+              <RadioGroup value="owner" aria-label={t.invokers}>
                 <div className="flex items-center gap-2">
                   <RadioGroupItem value="owner" id="bot-invokers-owner" />
                   <Label htmlFor="bot-invokers-owner" className="font-normal">
-                    Just me
+                    {t.justMe}
                   </Label>
                 </div>
                 <div className="flex items-start gap-2">
@@ -391,13 +391,13 @@ export function BotsSection({
                       htmlFor="bot-invokers-members"
                       className="font-normal"
                     >
-                      Any member
+                      {t.anyMember}
                     </Label>
                     <p
                       id="bot-invokers-members-hint"
                       className="text-xs text-muted-foreground"
                     >
-                      Available with team bots
+                      {t.anyMemberHint}
                     </p>
                   </div>
                 </div>
@@ -412,13 +412,13 @@ export function BotsSection({
                   setName('');
                 }}
               >
-                Cancel
+                {t.cancel}
               </Button>
               <Button
                 type="submit"
                 disabled={!nameValid || createMutation.isPending}
               >
-                Create
+                {t.create}
               </Button>
             </DialogFooter>
           </form>
@@ -441,13 +441,10 @@ export function BotsSection({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              Disconnect {hostToDisconnect?.host.name ?? ''}
+              {t.disconnectTitle(hostToDisconnect?.host.name ?? '')}
             </DialogTitle>
             <DialogDescription>
-              Its key stops working right away, and it can no longer answer as{' '}
-              {hostToDisconnect?.bot.username ?? 'the bot'}. The bot and its
-              other hosts keep running. To use this machine again, connect it
-              with a new code.
+              {t.disconnectDescription(hostToDisconnect?.bot.username ?? null)}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -456,7 +453,7 @@ export function BotsSection({
               variant="outline"
               onClick={() => setHostToDisconnect(null)}
             >
-              Cancel
+              {t.cancel}
             </Button>
             <Button
               type="button"
@@ -466,7 +463,7 @@ export function BotsSection({
                 hostToDisconnect && disconnectMutation.mutate(hostToDisconnect)
               }
             >
-              Disconnect
+              {t.disconnect}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -481,12 +478,10 @@ export function BotsSection({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete {botToDelete?.username ?? ''}</DialogTitle>
-            <DialogDescription>
-              The bot leaves the workspace and every connected host stops
-              working right away. Its messages stay, under its name. This can't
-              be undone.
-            </DialogDescription>
+            <DialogTitle>
+              {t.deleteTitle(botToDelete?.username ?? '')}
+            </DialogTitle>
+            <DialogDescription>{t.deleteDescription}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button
@@ -494,7 +489,7 @@ export function BotsSection({
               variant="outline"
               onClick={() => setBotToDelete(null)}
             >
-              Cancel
+              {t.cancel}
             </Button>
             <Button
               type="button"
@@ -504,7 +499,7 @@ export function BotsSection({
                 botToDelete && deleteMutation.mutate(botToDelete.id)
               }
             >
-              Delete
+              {t.delete}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Toolbar } from "@/components/ui/toolbar";
 import { toggleVariants } from "@/components/ui/toggle";
 import { cn } from "@/lib/utils";
+import { workspaceSettingsMessages } from "./settings.messages";
 
 export type IndexedSection = { id: string; label: string };
 
@@ -71,7 +72,7 @@ export function SectionIndex({ sections }: { sections: IndexedSection[] }) {
 
   return (
     <nav
-      aria-label="Settings sections"
+      aria-label={workspaceSettingsMessages().indexLabel}
       // Flush with the top of the page and its side padding (p-4 lg:p-6),
       // so it pins as one bar rather than a floating chip row.
       className="sticky top-0 z-10 -mx-4 -mt-4 border-b bg-background lg:-mx-6 lg:-mt-6"
