@@ -27,8 +27,9 @@ export function SettingsSectionHeader({
         <h2 className="text-lg font-semibold">{title}</h2>
         {action}
       </div>
+      {/* The page is wide for its tables; prose keeps a reading measure. */}
       {description && (
-        <p className="text-sm text-muted-foreground">{description}</p>
+        <p className="max-w-2xl text-sm text-muted-foreground">{description}</p>
       )}
     </div>
   );

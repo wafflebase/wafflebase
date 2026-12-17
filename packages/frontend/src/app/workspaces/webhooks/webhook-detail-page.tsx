@@ -106,7 +106,7 @@ export default function WebhookDetailPage() {
   const webhook = webhookQuery.data;
   if (!webhook || !workspaceId) {
     return (
-      <div className="max-w-3xl space-y-6 p-4 lg:p-6">
+      <div className="max-w-4xl space-y-6 p-4 lg:p-6">
         <Skeleton className="h-4 w-32" />
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-48 w-full" />
@@ -190,7 +190,7 @@ function WebhookDetailView({
   });
 
   return (
-    <div className="max-w-3xl space-y-8 p-4 lg:p-6">
+    <div className="max-w-4xl space-y-8 p-4 lg:p-6">
       <div className="space-y-3">
         <Link
           to={backHref}

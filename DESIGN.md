@@ -382,6 +382,8 @@ Section labels inside popovers and panels (Theme / Recent / Standard in the colo
 
 The app shell is a collapsible left sidebar, a header row (title, sync chip, presence, share), a single-row toolbar, and the document canvas filling the rest. Editors are dense: toolbars are 36px tall with 28px buttons and 2px gaps, grouped by thin vertical separators (20px high). On coarse pointers, toolbar targets grow to 44px and the toolbar scrolls horizontally rather than wrapping.
 
+Workspace pages sit left-aligned in the pane with its gutter (16px, 24px from `lg`) and pick a measure by content: lists (Documents, Templates, Trash) take the full width, analytics caps at 1024px so trends do not flatten, and settings (workspace settings, a webhook's page) cap at 896px for their four-column tables while inputs (384px) and section descriptions (672px) keep their own narrower measures. A strip pinned above a page (the workspace settings' section index) spans the whole pane, outside the measure, so its rule meets the header's.
+
 Spacing follows a 4px base (`xs` 4, `sm` 8, `md` 12, `lg` 16, `xl` 24). Cards and dialogs pad at 24px; cards put 24px between header, content and footer, dialogs 16px.
 
 Brand surfaces are single-column scrolls centred at ~920px for the hero and wider for feature grids (3 columns at ≥640px, 1 below), with 64–80px vertical section padding.

@@ -302,7 +302,7 @@ export default function WorkspaceSettings() {
 
   if (isLoading) {
     return (
-      <div className="p-4 lg:p-6 max-w-2xl space-y-8">
+      <div className="p-4 lg:p-6 max-w-4xl space-y-8">
         <div className="space-y-2">
           <Skeleton className="h-6 w-40" />
           <Skeleton className="h-9 w-64" />
@@ -355,386 +355,391 @@ export default function WorkspaceSettings() {
   const hasChanges = Object.keys(changes).length > 0;
 
   return (
-    // The bottom padding lets the last sections scroll up under the index,
-    // so following its last links lands on them and marks them current.
-    <div className="p-4 lg:p-6 pb-[60dvh] lg:pb-[60dvh] max-w-2xl space-y-8">
+    // The index spans the whole pane, as one bar like the header above it;
+    // the sections take a measure wide enough for the four-column tables
+    // (inputs and descriptions cap themselves narrower). The bottom padding
+    // lets the last sections scroll up under the index, so following its
+    // last links lands on them and marks them current.
+    <div className="pb-[60dvh]">
       <SectionIndex
         sections={indexedSections(
           isOwner ? [...SECTION_INDEX, DANGER_SECTION_ID] : SECTION_INDEX,
         )}
       />
+      <div className="max-w-4xl space-y-8 p-4 lg:p-6">
 
-      {/* One form for the name and the URL, with a Save that is always
-          there (disabled until something changes): a Save that appeared on
-          the first keystroke shrank the field beside it, and as a second
-          filled button it competed with "Create invite link". Outline keeps
-          that the page's one primary (DESIGN.md, the One Accent Rule). */}
-      <section id={GENERAL_SECTION_ID} className="scroll-mt-16 space-y-3">
-        <SettingsSectionHeader title={t.index.general} />
-        <form
-          className="space-y-4"
-          onSubmit={(e: FormEvent) => {
-            e.preventDefault();
-            if (hasChanges) updateMutation.mutate(changes);
-          }}
-        >
-          <div className="space-y-1.5">
-            <label htmlFor={`${fieldId}-name`} className="text-sm font-medium">
-              {t.general.name}
-            </label>
-            <Input
-              id={`${fieldId}-name`}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="sm:max-w-sm"
-              aria-describedby={`${fieldId}-name-help`}
-            />
-            <p id={`${fieldId}-name-help`} className="text-sm text-muted-foreground">
-              {t.general.nameHelp}
-            </p>
-          </div>
-          <div className="space-y-1.5">
-            <label htmlFor={`${fieldId}-slug`} className="text-sm font-medium">
-              {t.general.url}
-            </label>
-            <div className="flex items-center gap-2 sm:max-w-sm">
-              <span className="text-sm text-muted-foreground">/w/</span>
-              <Input
-                id={`${fieldId}-slug`}
-                value={slug}
-                onChange={(e) => setSlug(e.target.value)}
-                aria-describedby={`${fieldId}-slug-help`}
-              />
-            </div>
-            <p id={`${fieldId}-slug-help`} className="text-sm text-muted-foreground">
-              {t.general.urlHelp}
-            </p>
-          </div>
-          <Button
-            type="submit"
-            variant="outline"
-            disabled={!hasChanges || updateMutation.isPending}
+        {/* One form for the name and the URL, with a Save that is always
+            there (disabled until something changes): a Save that appeared on
+            the first keystroke shrank the field beside it, and as a second
+            filled button it competed with "Create invite link". Outline keeps
+            that the page's one primary (DESIGN.md, the One Accent Rule). */}
+        <section id={GENERAL_SECTION_ID} className="scroll-mt-16 space-y-3">
+          <SettingsSectionHeader title={t.index.general} />
+          <form
+            className="space-y-4"
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              if (hasChanges) updateMutation.mutate(changes);
+            }}
           >
-            {t.general.save}
-          </Button>
-        </form>
-      </section>
-
-      <Separator />
-
-      {/* Members */}
-      <section id={MEMBERS_SECTION_ID} className="scroll-mt-16 space-y-3">
-        <SettingsSectionHeader
-          title={t.index.members}
-          description={
-            <>
-              {t.members.description}
-              {botCount > 0 && (
-                <>
-                  {" "}
-                  {t.members.botsBefore(botCount)}{" "}
-                  <a
-                    href={`#${BOTS_SECTION_ID}`}
-                    className="underline underline-offset-4"
-                  >
-                    {t.members.botsLink}
-                  </a>
-                  {t.members.botsAfter}
-                </>
-              )}
-            </>
-          }
-        />
-        <div className="rounded-md border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t.members.username}</TableHead>
-                <TableHead className="max-sm:hidden">
-                  {t.members.email}
-                </TableHead>
-                <TableHead>{t.members.role}</TableHead>
-                <TableHead className="text-right">
-                  <span className="max-sm:sr-only">{t.actions}</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {people.map((member) => (
-                <TableRow key={member.id}>
-                  {/* Below sm the email moves under the name as one
-                      truncated line: four columns at phone width broke
-                      addresses mid-word. `max-w-0 w-full` lets the cell
-                      take the leftover width and no more, which is what
-                      gives `truncate` an edge to cut at. */}
-                  <TableCell className="max-sm:w-full max-sm:max-w-0">
-                    <div className="truncate">{member.user.username}</div>
-                    <div className="truncate text-xs text-muted-foreground sm:hidden">
-                      {member.user.email}
-                    </div>
-                  </TableCell>
-                  <TableCell className="text-muted-foreground max-sm:hidden">
-                    {member.user.email}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">{t.role(member.role)}</Badge>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {member.role !== "owner" &&
-                      (isOwner || member.user.id === me?.id) && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-destructive hover:text-destructive"
-                          aria-label={t.members.remove}
-                          onClick={() =>
-                            setMemberToRemove({
-                              userId: member.user.id,
-                              username: member.user.username,
-                            })
-                          }
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      )}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </section>
-
-      {/* Invites — owner-only: listing invites is owner-gated too. */}
-      {isOwner && (
-        <>
-          <Separator />
-
-          <section className="space-y-3">
-            <SettingsSectionHeader
-              title={t.invites.title}
-              description={t.invites.description}
-              action={
-                <Button
-                  size="sm"
-                  onClick={() => createInviteMutation.mutate()}
-                  disabled={createInviteMutation.isPending}
-                  className="flex shrink-0 items-center gap-2"
-                >
-                  <Plus className="w-4 h-4" />
-                  {t.invites.create}
-                </Button>
-              }
-            />
-            {invites.length > 0 ? (
-              <div className="rounded-md border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t.invites.role}</TableHead>
-                      <TableHead>{t.invites.expires}</TableHead>
-                      <TableHead className="text-right">{t.actions}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {invites.map((invite) => (
-                      <TableRow key={invite.id}>
-                        <TableCell>
-                          <Badge variant="secondary">{t.role(invite.role)}</Badge>
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {invite.expiresAt
-                            ? formatDate(invite.expiresAt)
-                            : t.never}
-                        </TableCell>
-                        <TableCell className="text-right space-x-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label={t.invites.copy}
-                            onClick={() => copyInviteLink(invite.token)}
-                          >
-                            <Copy className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="text-destructive hover:text-destructive"
-                            aria-label={t.invites.revoke}
-                            onClick={() =>
-                              revokeInviteMutation.mutate(invite.id)
-                            }
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+            <div className="space-y-1.5">
+              <label htmlFor={`${fieldId}-name`} className="text-sm font-medium">
+                {t.general.name}
+              </label>
+              <Input
+                id={`${fieldId}-name`}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="sm:max-w-sm"
+                aria-describedby={`${fieldId}-name-help`}
+              />
+              <p id={`${fieldId}-name-help`} className="text-sm text-muted-foreground">
+                {t.general.nameHelp}
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor={`${fieldId}-slug`} className="text-sm font-medium">
+                {t.general.url}
+              </label>
+              <div className="flex items-center gap-2 sm:max-w-sm">
+                <span className="text-sm text-muted-foreground">/w/</span>
+                <Input
+                  id={`${fieldId}-slug`}
+                  value={slug}
+                  onChange={(e) => setSlug(e.target.value)}
+                  aria-describedby={`${fieldId}-slug-help`}
+                />
               </div>
-            ) : (
-              <SettingsEmptyState>{t.invites.empty}</SettingsEmptyState>
-            )}
-          </section>
-        </>
-      )}
-
-      {/* API Keys */}
-      <Separator />
-      <section id={API_KEYS_SECTION_ID} className="scroll-mt-16 space-y-3">
-        <SettingsSectionHeader
-          title={t.index["api-keys"]}
-          description={
-            isOwner ? t.apiKeys.descriptionOwner : t.apiKeys.descriptionMember
-          }
-          action={
-            // One primary per screen (DESIGN.md, the One Accent Rule): an
-            // owner also sees "Create invite link", which is the page's
-            // main action, so this one steps down to outline beside it.
+              <p id={`${fieldId}-slug-help`} className="text-sm text-muted-foreground">
+                {t.general.urlHelp}
+              </p>
+            </div>
             <Button
-              size="sm"
-              variant={isOwner ? "outline" : "default"}
-              onClick={() => setCreateKeyDialogOpen(true)}
-              className="flex shrink-0 items-center gap-2"
+              type="submit"
+              variant="outline"
+              disabled={!hasChanges || updateMutation.isPending}
             >
-              <Plus className="w-4 h-4" />
-              {t.apiKeys.create}
+              {t.general.save}
             </Button>
-          }
-        />
-        {apiKeys.length > 0 ? (
+          </form>
+        </section>
+
+        <Separator />
+
+        {/* Members */}
+        <section id={MEMBERS_SECTION_ID} className="scroll-mt-16 space-y-3">
+          <SettingsSectionHeader
+            title={t.index.members}
+            description={
+              <>
+                {t.members.description}
+                {botCount > 0 && (
+                  <>
+                    {" "}
+                    {t.members.botsBefore(botCount)}{" "}
+                    <a
+                      href={`#${BOTS_SECTION_ID}`}
+                      className="underline underline-offset-4"
+                    >
+                      {t.members.botsLink}
+                    </a>
+                    {t.members.botsAfter}
+                  </>
+                )}
+              </>
+            }
+          />
           <div className="rounded-md border">
             <Table>
               <TableHeader>
-                {/* Below sm only the name and the revoke button keep their
-                    columns; the key prefix and last use ride under the
-                    name, and who made it and when wait for a wider screen. */}
                 <TableRow>
-                  <TableHead>{t.apiKeys.name}</TableHead>
+                  <TableHead>{t.members.username}</TableHead>
                   <TableHead className="max-sm:hidden">
-                    {t.apiKeys.key}
+                    {t.members.email}
                   </TableHead>
-                  {isOwner && (
-                    <TableHead className="max-sm:hidden">
-                      {t.apiKeys.createdBy}
-                    </TableHead>
-                  )}
-                  <TableHead className="max-sm:hidden">
-                    {t.apiKeys.created}
-                  </TableHead>
-                  <TableHead className="max-sm:hidden">
-                    {t.apiKeys.lastUsed}
-                  </TableHead>
+                  <TableHead>{t.members.role}</TableHead>
                   <TableHead className="text-right">
                     <span className="max-sm:sr-only">{t.actions}</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {apiKeys.map((apiKey) => (
-                  <TableRow key={apiKey.id}>
+                {people.map((member) => (
+                  <TableRow key={member.id}>
+                    {/* Below sm the email moves under the name as one
+                        truncated line: four columns at phone width broke
+                        addresses mid-word. `max-w-0 w-full` lets the cell
+                        take the leftover width and no more, which is what
+                        gives `truncate` an edge to cut at. */}
                     <TableCell className="max-sm:w-full max-sm:max-w-0">
-                      <div className="truncate">{apiKey.name}</div>
+                      <div className="truncate">{member.user.username}</div>
                       <div className="truncate text-xs text-muted-foreground sm:hidden">
-                        <span className="font-mono">{apiKey.prefix}…</span>
-                        {" · "}
-                        {apiKey.lastUsedAt
-                          ? t.apiKeys.lastUsedOn(formatDate(apiKey.lastUsedAt))
-                          : t.apiKeys.neverUsed}
+                        {member.user.email}
                       </div>
                     </TableCell>
-                    <TableCell className="font-mono text-sm text-muted-foreground max-sm:hidden">
-                      {apiKey.prefix}…
+                    <TableCell className="text-muted-foreground max-sm:hidden">
+                      {member.user.email}
                     </TableCell>
-                    {isOwner && (
-                      <TableCell className="text-sm text-muted-foreground max-sm:hidden">
-                        {creatorName(apiKey.createdBy)}
-                      </TableCell>
-                    )}
-                    <TableCell className="text-sm text-muted-foreground max-sm:hidden">
-                      {formatDate(apiKey.createdAt)}
-                    </TableCell>
-                    <TableCell className="text-sm text-muted-foreground max-sm:hidden">
-                      {apiKey.lastUsedAt
-                        ? formatDate(apiKey.lastUsedAt)
-                        : t.never}
+                    <TableCell>
+                      <Badge variant="secondary">{t.role(member.role)}</Badge>
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-destructive hover:text-destructive"
-                        aria-label={t.apiKeys.revokeLabel(apiKey.name)}
-                        onClick={() => setKeyToRevoke(apiKey)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      {member.role !== "owner" &&
+                        (isOwner || member.user.id === me?.id) && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-destructive hover:text-destructive"
+                            aria-label={t.members.remove}
+                            onClick={() =>
+                              setMemberToRemove({
+                                userId: member.user.id,
+                                username: member.user.username,
+                              })
+                            }
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           </div>
-        ) : (
-          <SettingsEmptyState>{t.apiKeys.empty}</SettingsEmptyState>
-        )}
-      </section>
+        </section>
 
-      <Separator />
-      <BotsSection
-        workspaceId={workspace.id}
-        meId={me?.id}
-        isOwner={!!isOwner}
-        onMembersChanged={() =>
-          void queryClient.invalidateQueries({
-            queryKey: ["workspaces", workspaceId],
-            exact: true,
-          })
-        }
-      />
+        {/* Invites — owner-only: listing invites is owner-gated too. */}
+        {isOwner && (
+          <>
+            <Separator />
 
-      <Separator />
-      <EmojiSection
-        workspaceId={workspace.id}
-        meId={me?.id}
-        isOwner={!!isOwner}
-      />
-
-      <Separator />
-      <WorkspaceDataSourcesSection workspaceId={workspaceId!} />
-
-      <Separator />
-      <WorkspaceWebhooksSection
-        workspaceId={workspace.id}
-        workspaceRef={workspaceId!}
-      />
-
-      {/* Delete workspace. The heading stays neutral: the red-edged box
-          and the destructive button already say what kind of place this is,
-          and a red heading would make a third. */}
-      {isOwner && <Separator />}
-      {isOwner && (
-          <section id={DANGER_SECTION_ID} className="scroll-mt-16 space-y-3">
-            <SettingsSectionHeader title={t.index["danger-zone"]} />
-            <div className="rounded-md border border-destructive/30 p-4">
-              <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="text-sm font-medium">{t.danger.deleteThis}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {t.danger.deleteThisHint}
-                  </p>
+            <section className="space-y-3">
+              <SettingsSectionHeader
+                title={t.invites.title}
+                description={t.invites.description}
+                action={
+                  <Button
+                    size="sm"
+                    onClick={() => createInviteMutation.mutate()}
+                    disabled={createInviteMutation.isPending}
+                    className="flex shrink-0 items-center gap-2"
+                  >
+                    <Plus className="w-4 h-4" />
+                    {t.invites.create}
+                  </Button>
+                }
+              />
+              {invites.length > 0 ? (
+                <div className="rounded-md border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t.invites.role}</TableHead>
+                        <TableHead>{t.invites.expires}</TableHead>
+                        <TableHead className="text-right">{t.actions}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {invites.map((invite) => (
+                        <TableRow key={invite.id}>
+                          <TableCell>
+                            <Badge variant="secondary">{t.role(invite.role)}</Badge>
+                          </TableCell>
+                          <TableCell className="text-sm text-muted-foreground">
+                            {invite.expiresAt
+                              ? formatDate(invite.expiresAt)
+                              : t.never}
+                          </TableCell>
+                          <TableCell className="text-right space-x-1">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={t.invites.copy}
+                              onClick={() => copyInviteLink(invite.token)}
+                            >
+                              <Copy className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="text-destructive hover:text-destructive"
+                              aria-label={t.invites.revoke}
+                              onClick={() =>
+                                revokeInviteMutation.mutate(invite.id)
+                              }
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
                 </div>
-                <Button
-                  variant="destructive"
-                  onClick={() => setDeleteDialogOpen(true)}
-                >
-                  {t.danger.deleteThis}
-                </Button>
-              </div>
-            </div>
-          </section>
+              ) : (
+                <SettingsEmptyState>{t.invites.empty}</SettingsEmptyState>
+              )}
+            </section>
+          </>
         )}
+
+        {/* API Keys */}
+        <Separator />
+        <section id={API_KEYS_SECTION_ID} className="scroll-mt-16 space-y-3">
+          <SettingsSectionHeader
+            title={t.index["api-keys"]}
+            description={
+              isOwner ? t.apiKeys.descriptionOwner : t.apiKeys.descriptionMember
+            }
+            action={
+              // One primary per screen (DESIGN.md, the One Accent Rule): an
+              // owner also sees "Create invite link", which is the page's
+              // main action, so this one steps down to outline beside it.
+              <Button
+                size="sm"
+                variant={isOwner ? "outline" : "default"}
+                onClick={() => setCreateKeyDialogOpen(true)}
+                className="flex shrink-0 items-center gap-2"
+              >
+                <Plus className="w-4 h-4" />
+                {t.apiKeys.create}
+              </Button>
+            }
+          />
+          {apiKeys.length > 0 ? (
+            <div className="rounded-md border">
+              <Table>
+                <TableHeader>
+                  {/* Below sm only the name and the revoke button keep their
+                      columns; the key prefix and last use ride under the
+                      name, and who made it and when wait for a wider screen. */}
+                  <TableRow>
+                    <TableHead>{t.apiKeys.name}</TableHead>
+                    <TableHead className="max-sm:hidden">
+                      {t.apiKeys.key}
+                    </TableHead>
+                    {isOwner && (
+                      <TableHead className="max-sm:hidden">
+                        {t.apiKeys.createdBy}
+                      </TableHead>
+                    )}
+                    <TableHead className="max-sm:hidden">
+                      {t.apiKeys.created}
+                    </TableHead>
+                    <TableHead className="max-sm:hidden">
+                      {t.apiKeys.lastUsed}
+                    </TableHead>
+                    <TableHead className="text-right">
+                      <span className="max-sm:sr-only">{t.actions}</span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {apiKeys.map((apiKey) => (
+                    <TableRow key={apiKey.id}>
+                      <TableCell className="max-sm:w-full max-sm:max-w-0">
+                        <div className="truncate">{apiKey.name}</div>
+                        <div className="truncate text-xs text-muted-foreground sm:hidden">
+                          <span className="font-mono">{apiKey.prefix}…</span>
+                          {" · "}
+                          {apiKey.lastUsedAt
+                            ? t.apiKeys.lastUsedOn(formatDate(apiKey.lastUsedAt))
+                            : t.apiKeys.neverUsed}
+                        </div>
+                      </TableCell>
+                      <TableCell className="font-mono text-sm text-muted-foreground max-sm:hidden">
+                        {apiKey.prefix}…
+                      </TableCell>
+                      {isOwner && (
+                        <TableCell className="text-sm text-muted-foreground max-sm:hidden">
+                          {creatorName(apiKey.createdBy)}
+                        </TableCell>
+                      )}
+                      <TableCell className="text-sm text-muted-foreground max-sm:hidden">
+                        {formatDate(apiKey.createdAt)}
+                      </TableCell>
+                      <TableCell className="text-sm text-muted-foreground max-sm:hidden">
+                        {apiKey.lastUsedAt
+                          ? formatDate(apiKey.lastUsedAt)
+                          : t.never}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-destructive hover:text-destructive"
+                          aria-label={t.apiKeys.revokeLabel(apiKey.name)}
+                          onClick={() => setKeyToRevoke(apiKey)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          ) : (
+            <SettingsEmptyState>{t.apiKeys.empty}</SettingsEmptyState>
+          )}
+        </section>
+
+        <Separator />
+        <BotsSection
+          workspaceId={workspace.id}
+          meId={me?.id}
+          isOwner={!!isOwner}
+          onMembersChanged={() =>
+            void queryClient.invalidateQueries({
+              queryKey: ["workspaces", workspaceId],
+              exact: true,
+            })
+          }
+        />
+
+        <Separator />
+        <EmojiSection
+          workspaceId={workspace.id}
+          meId={me?.id}
+          isOwner={!!isOwner}
+        />
+
+        <Separator />
+        <WorkspaceDataSourcesSection workspaceId={workspaceId!} />
+
+        <Separator />
+        <WorkspaceWebhooksSection
+          workspaceId={workspace.id}
+          workspaceRef={workspaceId!}
+        />
+
+        {/* Delete workspace. The heading stays neutral: the red-edged box
+            and the destructive button already say what kind of place this is,
+            and a red heading would make a third. */}
+        {isOwner && <Separator />}
+        {isOwner && (
+            <section id={DANGER_SECTION_ID} className="scroll-mt-16 space-y-3">
+              <SettingsSectionHeader title={t.index["danger-zone"]} />
+              <div className="rounded-md border border-destructive/30 p-4">
+                <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-sm font-medium">{t.danger.deleteThis}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {t.danger.deleteThisHint}
+                    </p>
+                  </div>
+                  <Button
+                    variant="destructive"
+                    onClick={() => setDeleteDialogOpen(true)}
+                  >
+                    {t.danger.deleteThis}
+                  </Button>
+                </div>
+              </div>
+            </section>
+          )}
+      </div>
 
       <Dialog
         open={!!keyToRevoke}
