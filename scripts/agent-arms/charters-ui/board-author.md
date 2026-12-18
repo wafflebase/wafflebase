@@ -21,8 +21,8 @@ selected the top bar offers the view controls (`Grid: None`) and the insert tool
 dock at the bottom of the canvas (`Select`, `Selection tools`, `Draw`, `Sticky note`, `Shape`,
 `Text box`, `More tools`; `Section` is disabled here). A tool with variants shows them in a
 tray just above the dock while it is live: `Shape` arms a rectangle and raises the shapes and
-lines (`Line`, `Arrow`, `Connector`, …), `Draw` raises `Marker`, `Eraser` and the colours.
-Read `dom.controls` again after arming one. Select an element and
+lines (`Line`, `Arrow`, `Connector`, …). Read `dom.controls` again after arming it. `Draw` is
+disabled here: the harness gives the dock no ink tool, so its tray never opens. Select an element and
 `Arrange`, `Border color`, `Border dash`, `Border weight` and `Fill color` appear in the top
 bar. Every object control you actually want is in the second list, so a run that reads
 `dom.controls` once at rest concludes the surface has no formatting controls at all.

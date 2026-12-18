@@ -12,6 +12,7 @@ import {
   TooltipContent,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { useTheme } from "@/components/theme-provider";
 import { linePickerEntries, type LineToolKind } from "./line-picker-helpers";
 import { shapesMessages } from "./shapes.messages";
 
@@ -115,6 +116,7 @@ interface IconButtonProps {
   onSelect: (kind: LineToolKind) => void;
   /** The preview alone, the label kept for the tooltip and the name. */
   iconOnly?: boolean;
+  disabled?: boolean;
 }
 
 /**
@@ -129,8 +131,12 @@ export function LineIconButton({
   active,
   onSelect,
   iconOnly,
+  disabled,
 }: IconButtonProps) {
   const ref = useRef<HTMLCanvasElement>(null);
+  // Repainted on a theme change too: the stroke is read from the cascaded
+  // colour, and the board's tray stays mounted across one.
+  const { resolvedTheme, colorTheme } = useTheme();
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
@@ -148,16 +154,17 @@ export function LineIconButton({
     ctx.strokeStyle = window.getComputedStyle(canvas).color || "#000";
     if (kind === "freeform") drawScribbleIcon(ctx, { w: 24, h: 24 });
     else drawConnectorIcon(ctx, kind, { w: 24, h: 24 });
-  }, [kind]);
+  }, [kind, resolvedTheme, colorTheme]);
   return (
     <button
       type="button"
       aria-label={label}
       title={label}
       data-active={active || undefined}
+      disabled={disabled}
       onClick={() => onSelect(kind)}
       className={cn(
-        "focus-ring flex h-8 cursor-pointer items-center gap-2 rounded text-foreground hover:bg-accent data-[active=true]:bg-selected",
+        "focus-ring flex h-8 cursor-pointer items-center gap-2 rounded text-foreground hover:bg-accent data-[active=true]:bg-selected disabled:pointer-events-none disabled:opacity-50",
         iconOnly ? "w-8 justify-center" : "px-2",
       )}
     >

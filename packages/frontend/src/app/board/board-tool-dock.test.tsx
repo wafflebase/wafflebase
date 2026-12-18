@@ -80,7 +80,8 @@ describe("BoardToolDock", () => {
   it("is a labelled toolbar that fits avoid and focus release covers", () => {
     renderDock();
     const dock = screen.getByRole("toolbar", { name: "Board tools" });
-    expect(dock.hasAttribute(BOARD_OVERLAY_ATTR)).toBe(true);
+    // On the wrapper, so a fit avoids the tray above the dock too.
+    expect(dock.parentElement!.hasAttribute(BOARD_OVERLAY_ATTR)).toBe(true);
     expect(dock.hasAttribute("data-canvas-toolbar")).toBe(true);
     expect(dock.getAttribute("aria-orientation")).toBe("horizontal");
   });
@@ -235,6 +236,17 @@ describe("BoardToolDock shape tray", () => {
     }
   });
 
+  it("disables the shape and line choices while the dock is", () => {
+    const editor = fakeEditor();
+    renderDock(editor, { disabled: true });
+    // A key (R) can arm a shape before the workspace resolves.
+    act(() => editor.setInsertMode("rect"));
+    const shapeTray = tray("Shapes and lines")!;
+    for (const b of within(shapeTray).getAllByRole("button")) {
+      expect((b as HTMLButtonElement).disabled).toBe(true);
+    }
+  });
+
   it("keeps the shape tray up while a line is armed, and offers the full catalogue", async () => {
     const editor = fakeEditor();
     renderDock(editor);
@@ -264,6 +276,16 @@ describe("BoardToolDock sticky tray", () => {
     // Not a popup trigger: an `aria-expanded` button keeps focus from the
     // canvas (issue #882).
     expect(button("Sticky note").hasAttribute("aria-expanded")).toBe(false);
+  });
+
+  it("ends Lasso and Laser when a sticky is dropped", async () => {
+    const { drawingTools } = renderDock();
+    act(() => drawingTools.lasso.set(true));
+    act(() => drawingTools.laser.set(true));
+    await userEvent.click(button("Sticky note"));
+    expect(drawingTools.lasso.get()).toBe(false);
+    expect(drawingTools.laser.get()).toBe(false);
+    expect(tray("Sticky note color")).toBeTruthy();
   });
 
   it("recolours the sticky just dropped rather than dropping another", async () => {

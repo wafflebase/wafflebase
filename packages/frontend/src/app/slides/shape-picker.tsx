@@ -11,6 +11,7 @@ import {
   TooltipTrigger,
   TooltipContent,
 } from "@/components/ui/tooltip";
+import { useTheme } from "@/components/theme-provider";
 import {
   shapePickerCategories,
   type CategoryEntry,
@@ -22,6 +23,7 @@ interface IconButtonProps {
   label: string;
   active: boolean;
   onSelect: (kind: ShapeKind) => void;
+  disabled?: boolean;
 }
 
 /**
@@ -31,8 +33,11 @@ interface IconButtonProps {
  * from the geometry the user gets after dragging on the slide. Exported
  * for the board's shape tray.
  */
-export function ShapeIconButton({ kind, label, active, onSelect }: IconButtonProps) {
+export function ShapeIconButton({ kind, label, active, onSelect, disabled }: IconButtonProps) {
   const ref = useRef<HTMLCanvasElement>(null);
+  // Repainted on a theme change too: the stroke is read from the cascaded
+  // colour, and the board's tray stays mounted across one.
+  const { resolvedTheme, colorTheme } = useTheme();
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
@@ -49,15 +54,16 @@ export function ShapeIconButton({ kind, label, active, onSelect }: IconButtonPro
     // the stroke follows `text-foreground` for both light and dark modes.
     ctx.strokeStyle = window.getComputedStyle(canvas).color || "#000";
     renderShapeIcon(kind, ctx, { w: 24, h: 24 });
-  }, [kind]);
+  }, [kind, resolvedTheme, colorTheme]);
   return (
     <button
       type="button"
       aria-label={label}
       title={label}
       data-active={active || undefined}
+      disabled={disabled}
       onClick={() => onSelect(kind)}
-      className="focus-ring flex size-8 cursor-pointer items-center justify-center rounded text-foreground hover:bg-accent data-[active=true]:bg-selected"
+      className="focus-ring flex size-8 cursor-pointer items-center justify-center rounded text-foreground hover:bg-accent data-[active=true]:bg-selected disabled:pointer-events-none disabled:opacity-50"
     >
       <canvas ref={ref} className="size-6" />
     </button>

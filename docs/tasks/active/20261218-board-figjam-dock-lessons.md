@@ -31,3 +31,11 @@
   floors buttons at 44px there, so a dock that fits at 32px (jsdom, a
   desktop window narrowed) overflows on a real phone. The Before→After
   capture at 393px is what caught it.
+- Never `git add -A` a directory that holds someone else's untracked
+  files: `docs/tasks/active` had the user's Android task docs, and they rode
+  into the PR. Stage this task's files by name.
+- PR review (CodeRabbit, 6 board findings, all fixed): Sticky left Lasso /
+  Laser armed; stamp tray did not wrap; the overlay marker missed the tray;
+  tray shape/line buttons ignored `disabled`; canvas previews did not
+  repaint on a theme change; the charter pointed the hunter at a Draw tray
+  the harness cannot open.

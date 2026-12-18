@@ -205,9 +205,9 @@ function onStripKeyDown(e: KeyboardEvent<HTMLDivElement>) {
  * the minimap toggle: `[Select][Draw][Sticky][Shape][+]`, no separators.
  * Lasso, Hand, Text, Section and Stamp join `+`.
  *
- * Marked `data-board-overlay` so a fit keeps content out from under it,
- * and `data-canvas-toolbar` so a click hands the keyboard back to the
- * canvas (issue #882).
+ * The wrapper (dock and tray) is marked `data-board-overlay` so a fit
+ * keeps content out from under it; each strip is `data-canvas-toolbar`
+ * so a click hands the keyboard back to the canvas (issue #882).
  */
 export function BoardToolDock({
   editor,
@@ -423,6 +423,9 @@ export function BoardToolDock({
           data-state={tray === "sticky" ? "on" : "off"}
           disabled={off}
           onClick={() => {
+            // A sticky ends Lasso and Laser too, which the drop itself
+            // leaves alone; `armPointer` closes the tray, reopened below.
+            armPointer("select");
             onInsertSticky?.(stickyColor);
             setStickyTrayOpen(true);
           }}
@@ -549,6 +552,9 @@ export function BoardToolDock({
   return (
     <div
       ref={wrapRef}
+      // The overlay a fit keeps content out from under: the dock AND the
+      // tray above it.
+      {...{ [BOARD_OVERLAY_ATTR]: "" }}
       className={cn(
         "absolute bottom-3 z-20 flex flex-col gap-2",
         layout.align === "center"
@@ -599,7 +605,6 @@ export function BoardToolDock({
         aria-orientation="horizontal"
         data-canvas-toolbar=""
         data-compact={layout.compact ? "true" : "false"}
-        {...{ [BOARD_OVERLAY_ATTR]: "" }}
         onKeyDown={onStripKeyDown}
         className="max-w-full rounded-lg border bg-background px-1 shadow-md"
       >
@@ -718,6 +723,7 @@ function ShapeTray({
             label={entry.label}
             active={entry.kind === active}
             onSelect={onPick}
+            disabled={disabled}
           />
         ))}
         <ShapePicker
@@ -748,6 +754,7 @@ function ShapeTray({
               label={labels[entry.kind] ?? entry.label}
               active={entry.kind === active}
               onSelect={onPick}
+              disabled={disabled}
               iconOnly
             />
           ))}

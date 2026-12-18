@@ -94,7 +94,7 @@ export function BoardStampTray({ store, disabled }: RitualToolProps) {
   const { tool, state } = r;
   const t = boardRitualsMessages();
   return (
-    <div role="group" aria-label={t.stamps.label} className="flex items-center gap-0.5">
+    <div role="group" aria-label={t.stamps.label} className="flex flex-wrap items-center gap-0.5">
       {STAMP_KINDS.map((s) => (
         <Tooltip key={s.kind}>
           <TooltipTrigger asChild>
