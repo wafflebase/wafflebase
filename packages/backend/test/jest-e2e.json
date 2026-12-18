@@ -15,5 +15,6 @@
     "^@wafflebase/core/(.*)$": "<rootDir>/../core/src/$1/index.ts",
     "^(\\.{1,2}/.*)\\.js$": "$1"
   },
-  "maxWorkers": 1
+  "maxWorkers": 1,
+  "workerIdleMemoryLimit": "3GB"
 }
