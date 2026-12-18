@@ -8,9 +8,9 @@ own, no `/s/` prefix. Design: `docs/design/share-link-previews.md`.
 
 - [x] ACM certificate for `share.wafflebase.io` (DNS validation)
 - [x] iwantmyname: ACM validation CNAME + `share` CNAME → the ALB
-- [ ] yorkie-team/devops `k8s/wafflebase`: ingress host rule + cert ARN,
-      `PUBLIC_SHARE_URL` on the backend deployment
-- [ ] GitHub repo variable `VITE_SHARE_LINK_URL`
+- [x] yorkie-team/devops `k8s/wafflebase`: ingress host rule + cert ARN,
+      `PUBLIC_SHARE_URL` on the backend deployment (devops#436, v0.6.29)
+- [x] GitHub repo variable `VITE_SHARE_LINK_URL`; frontend republished
 
 ## Code
 
