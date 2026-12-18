@@ -70,45 +70,32 @@ type FormSettingsTabProps = {
 
 function Section({
   title,
+  caption,
   action,
   children,
 }: {
   title: string;
+  /** Under the heading: when the group's settings reach respondents. */
+  caption?: string;
   /** Beside the heading (a Learn more link). */
   action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section className="flex flex-col gap-4 border-b py-8 first:pt-0 last:border-b-0">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 className="text-lg font-semibold">{title}</h2>
-        {action}
+      <div className="flex flex-col gap-1">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 className="text-lg font-semibold">{title}</h2>
+          {action}
+        </div>
+        {caption && (
+          <p data-when-caption className="text-xs text-muted-foreground">
+            {caption}
+          </p>
+        )}
       </div>
       {children}
     </section>
-  );
-}
-
-/**
- * When a setting reaches respondents: right away on the live form, or with
- * the next publish. Sits beside the setting's label, outside it, so the
- * control's name stays the setting's.
- */
-function WhenBadge({ when }: { when: "now" | "publish" }) {
-  const t = formsMessages().settings;
-  return (
-    <span
-      title={when === "now" ? t.appliesNowHint : t.onPublishHint}
-      data-when={when}
-      className={cn(
-        "inline-flex shrink-0 items-center rounded-sm border px-2 py-0.5 text-xs leading-4 font-medium whitespace-nowrap",
-        when === "now"
-          ? "border-transparent bg-selected text-selected-foreground"
-          : "text-muted-foreground",
-      )}
-    >
-      {when === "now" ? t.appliesNow : t.onPublish}
-    </span>
   );
 }
 
@@ -118,47 +105,44 @@ function SwitchField({
   label,
   hint,
   disabled,
-  badge,
+  dimmed,
 }: {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   label: string;
   hint?: string;
   disabled?: boolean;
-  badge?: ReactNode;
+  /**
+   * The setting doesn't apply (not just read-only or saving): the label and
+   * hint fade with the switch, so the row doesn't read as available.
+   */
+  dimmed?: boolean;
 }) {
   const id = useId();
   return (
-    <div className="flex items-start gap-3">
+    <div aria-disabled={dimmed || undefined} className="group/field flex items-start gap-3">
       <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} disabled={disabled} className="mt-0.5" />
-      <div className="flex flex-col gap-0.5">
-        <span className="flex flex-wrap items-center gap-2">
-          <label htmlFor={id} className="text-sm font-medium">
-            {label}
-          </label>
-          {badge}
-        </span>
+      <div className="flex flex-col gap-0.5 group-aria-disabled/field:opacity-50">
+        <label htmlFor={id} className="text-sm font-medium group-aria-disabled/field:cursor-not-allowed">
+          {label}
+        </label>
         {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
       </div>
     </div>
   );
 }
 
-/** A field's label with its when-it-applies badge. */
-function FieldLabel({ htmlFor, id, children, badge }: {
+/** A field's label, above its control. */
+function FieldLabel({ htmlFor, id, children }: {
   htmlFor?: string;
   id?: string;
   children: string;
-  badge: ReactNode;
 }) {
   const LabelTag = htmlFor ? "label" : "span";
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-2">
-      <LabelTag htmlFor={htmlFor} id={id} className="text-xs font-medium text-muted-foreground">
-        {children}
-      </LabelTag>
-      {badge}
-    </div>
+    <LabelTag htmlFor={htmlFor} id={id} className="mb-2 block text-xs font-medium text-muted-foreground">
+      {children}
+    </LabelTag>
   );
 }
 
@@ -537,8 +521,8 @@ export function FormSettingsTab({
   const linkedTab = status?.link?.tabId ?? null;
   const changing = !status?.link || (changingFor !== null && changingFor === linkedTab);
   // Accepting, the closed message, notify and the time zone apply to a live
-  // form at once; before the first publish, everything waits for it.
-  const responsesWhen = publication ? "now" : "publish";
+  // form at once; the rest wait for Publish. Before the first publish
+  // nothing is live, so the groups carry no caption.
 
   const requestLink = (sheetId?: string) => {
     if (status?.link) setRelink({ sheetId });
@@ -562,6 +546,7 @@ export function FormSettingsTab({
             link and the sheet. */}
         <Section
           title={t.responses}
+          caption={publication ? t.responsesCaption : undefined}
           action={
             <LearnMoreLink topic="publishing" label={t.learnMoreLabel}>
               {t.learnMore}
@@ -574,10 +559,9 @@ export function FormSettingsTab({
             label={t.accepting}
             hint={t.acceptingHint}
             disabled={readOnly || pending("accepting")}
-            badge={<WhenBadge when={responsesWhen} />}
           />
           <div>
-            <FieldLabel htmlFor={closedId} badge={<WhenBadge when={responsesWhen} />}>
+            <FieldLabel htmlFor={closedId}>
               {t.closedMessage}
             </FieldLabel>
             <Textarea
@@ -596,10 +580,9 @@ export function FormSettingsTab({
             label={t.notify}
             hint={t.notifyHint}
             disabled={readOnly || pending("notify")}
-            badge={<WhenBadge when={responsesWhen} />}
           />
           <div>
-            <FieldLabel htmlFor={timeZoneId} badge={<WhenBadge when={responsesWhen} />}>
+            <FieldLabel htmlFor={timeZoneId}>
               {t.timeZone}
             </FieldLabel>
             <TimeZoneCombobox
@@ -616,9 +599,9 @@ export function FormSettingsTab({
           </div>
         </Section>
 
-        <Section title={t.respondents}>
+        <Section title={t.respondents} caption={publication ? t.respondentsCaption : undefined}>
           <div>
-            <FieldLabel id={audienceId} badge={<WhenBadge when="publish" />}>
+            <FieldLabel id={audienceId}>
               {t.audience}
             </FieldLabel>
             <RadioGroup
@@ -655,10 +638,10 @@ export function FormSettingsTab({
             label={t.onePerMember}
             hint={t.onePerMemberHint}
             disabled={readOnly || settings.audience !== "members"}
-            badge={<WhenBadge when="publish" />}
+            dimmed={settings.audience !== "members"}
           />
           <div>
-            <FieldLabel htmlFor={confirmId} badge={<WhenBadge when="publish" />}>
+            <FieldLabel htmlFor={confirmId}>
               {t.confirmationMessage}
             </FieldLabel>
             <Textarea

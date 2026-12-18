@@ -218,10 +218,15 @@ describe("FormResponsesTab", () => {
     expect(screen.getByText("Rice")).toBeInTheDocument();
     expect(jump()).toHaveValue(1);
 
-    // Out of range clamps to the last response.
+    // Out of range lands on the nearest response and says why.
     await user.clear(jump());
     await user.type(jump(), "9{Enter}");
     expect(screen.getByText("Kimchi")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "There are 3 responses. Showing response 3.",
+    );
+    expect(jump()).toHaveAccessibleDescription("There are 3 responses. Showing response 3.");
+    expect(jump()).toHaveClass("border-input-border");
 
     // Arrows move only when focus is outside a field.
     await user.keyboard("{ArrowLeft}");
@@ -229,6 +234,15 @@ describe("FormResponsesTab", () => {
     jump().blur();
     await user.keyboard("{ArrowLeft}");
     expect(screen.getByText("Soup")).toBeInTheDocument();
+    // Moving on clears the range note.
+    expect(screen.queryByText(/There are 3 responses/)).not.toBeInTheDocument();
+    // The arrows are hinted on the pager itself, not only in a tooltip.
+    expect(
+      screen.getByRole("button", { name: "Previous response" }).querySelector("kbd"),
+    ).toHaveTextContent("←");
+    expect(screen.getByRole("button", { name: "Next response" }).querySelector("kbd")).toHaveTextContent(
+      "→",
+    );
     await user.keyboard("{ArrowRight}");
     expect(screen.getByText("Kimchi")).toBeInTheDocument();
   });

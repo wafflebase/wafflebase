@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { DEFAULT_LOCALE, setLocale } from "@wafflebase/core/i18n";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { FormStore } from "./form-store";
@@ -13,6 +13,7 @@ afterEach(() => {
 function setup() {
   const store = { setTheme: vi.fn(), applyPreset: vi.fn() } as unknown as FormStore & {
     setTheme: ReturnType<typeof vi.fn>;
+    applyPreset: ReturnType<typeof vi.fn>;
   };
   render(
     <TooltipProvider>
@@ -27,16 +28,16 @@ describe("FormThemePanel", () => {
     setup();
     const customize = screen.getByRole("region", { name: "Customize" });
     expect(within(customize).getByText("Header image")).toBeInTheDocument();
-    expect(within(customize).getByRole("group", { name: "Accent" })).toBeInTheDocument();
+    expect(within(customize).getByRole("radiogroup", { name: "Accent" })).toBeInTheDocument();
     expect(within(customize).getByText("Fonts")).toBeInTheDocument();
-    expect(within(customize).getByRole("group", { name: "Background" })).toBeInTheDocument();
+    expect(within(customize).getByRole("radiogroup", { name: "Background" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { expanded: false })).not.toBeInTheDocument();
   });
 
   it("names accent swatches by color, not hex", () => {
     const store = setup();
     const names = screen
-      .getAllByRole("button", { name: /^Accent / })
+      .getAllByRole("radio", { name: /^Accent / })
       .map((b) => b.getAttribute("aria-label"));
     expect(names).toEqual([
       "Accent Syrup",
@@ -46,14 +47,39 @@ describe("FormThemePanel", () => {
       "Accent Teal",
       "Accent Charcoal",
     ]);
-    fireEvent.click(screen.getByRole("button", { name: "Accent Teal" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Accent Teal" }));
     expect(store.setTheme).toHaveBeenCalledWith({ accent: "#1F6F6B" });
   });
 
   it("speaks Korean", () => {
     setLocale("ko");
     setup();
-    expect(screen.getByRole("button", { name: "강조 색상 틸" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "연한 색" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "강조 색상 틸" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "연한 색" })).toBeInTheDocument();
+  });
+
+  it("makes preset, accent and background single-choice radio groups", async () => {
+    const store = setup();
+    const presets = screen.getByRole("radiogroup", { name: "Preset" });
+    const radios = within(presets).getAllByRole("radio");
+    expect(radios).toHaveLength(6);
+    expect(within(presets).getByRole("radio", { name: "Maple" })).toHaveAttribute("aria-checked", "true");
+    // One tab stop per group; arrow keys move to the next choice and pick it.
+    expect(radios.every((r) => r.tabIndex === -1)).toBe(true);
+    act(() => radios[0].focus());
+    fireEvent.keyDown(radios[0], { key: "ArrowRight" });
+    // Radix moves focus on the next tick.
+    await waitFor(() => expect(document.activeElement).toBe(radios[1]));
+    expect(store.applyPreset).toHaveBeenCalledWith("denim");
+    store.applyPreset.mockClear();
+    // With no override, the preset accent is the checked one.
+    expect(screen.getByRole("radio", { name: "Preset accent" })).toHaveAttribute("aria-checked", "true");
+    const background = screen.getByRole("radiogroup", { name: "Background" });
+    expect(within(background).getByRole("radio", { name: "Plain" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("radio", { name: "Preset accent" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Tinted" }));
+    expect(store.setTheme).toHaveBeenCalledWith({ background: "tinted" });
+    fireEvent.click(within(presets).getByRole("radio", { name: "Leaf" }));
+    expect(store.applyPreset).toHaveBeenCalledWith("leaf");
   });
 });

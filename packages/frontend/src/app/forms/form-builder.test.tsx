@@ -125,6 +125,11 @@ function renderOutline(overrides: Partial<Parameters<typeof FormOutline>[0]> = {
   return props;
 }
 
+/** Opens the outline's folded warning panel. */
+function openIssues(summary: string | RegExp = /branching issue/) {
+  fireEvent.click(screen.getByRole("button", { name: summary }));
+}
+
 describe("FormOutline", () => {
   it("draws numbered sections, question rows and branch badges", () => {
     renderOutline();
@@ -143,8 +148,15 @@ describe("FormOutline", () => {
     expect(screen.getByRole("option", { name: "Short answer: Name, required" })).toBeInTheDocument();
     // Laptop's branch and Device's implicit continuation.
     expect(screen.getAllByText("→ 3")).toHaveLength(2);
-    // (dnd-kit adds its own live region, so look the warning up by text.)
-    expect(screen.getByText(/A branch points to a deleted section/)).toHaveAttribute("role", "status");
+    // One summary row; only its count is announced. (dnd-kit adds its own
+    // live region, so look the status up by text.)
+    expect(screen.getByText("1 branching issue", { selector: "[role=status]" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "1 branching issue" }));
+    expect(
+      screen.getByRole("button", {
+        name: "Respondents skip to the next section: Which device? · Other goes to a deleted section",
+      }),
+    ).toBeInTheDocument();
     // The collapse control is not inside the listbox.
     const listbox = screen.getByRole("listbox");
     expect(listbox).not.toContainElement(screen.getByRole("button", { name: "Collapse outline" }));
@@ -172,7 +184,7 @@ describe("FormOutline", () => {
         name: "Multiple choice: Which device?, Laptop: Submits the form, Monitor: Continues to section 2 · Laptop details",
       }),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/A branch points to a deleted section/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /branching issue/ })).not.toBeInTheDocument();
   });
 
   it("reads Submit on the end badge and names the target on keyboard focus", () => {
@@ -196,6 +208,8 @@ describe("FormOutline", () => {
     expect(screen.getAllByText("Submit")).toHaveLength(2);
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
     const row = screen.getByRole("option", { name: /^Multiple choice: Which device\?/ });
+    // Focus from the keyboard (:focus-visible), even after a click elsewhere.
+    fireEvent.keyDown(document.body, { key: "Tab" });
     act(() => row.focus());
     const tips = screen.getAllByRole("tooltip").map((t) => t.textContent);
     expect(tips).toEqual(["Submits the form", "Goes to section 2 · Laptop details"]);
@@ -207,10 +221,13 @@ describe("FormOutline", () => {
     const onEndSection = vi.fn();
     const onSelect = vi.fn();
     renderOutline({ definition: fallthroughDefinition(), onEndSection, onSelect });
-    const warning = screen.getByRole("button", { name: "Laptop details continues into Software details" });
+    openIssues();
+    const warning = screen.getByRole("button", {
+      name: "Respondents sent to Laptop details also answer Software details",
+    });
     expect(
       screen.getByRole("option", {
-        name: "Section 2 Laptop details, Laptop details continues into Software details",
+        name: "Section 2 Laptop details, Respondents sent to Laptop details also answer Software details",
       }),
     ).toBeInTheDocument();
     fireEvent.click(warning);
@@ -224,6 +241,7 @@ describe("FormOutline", () => {
   it("continues an intended fall-through on request", () => {
     const onContinueSection = vi.fn();
     renderOutline({ definition: fallthroughDefinition(), onContinueSection });
+    openIssues();
     const button = screen.getByRole("button", { name: "Continue Laptop details to Software details" });
     expect(button).toHaveTextContent("Continue to Section 3");
     fireEvent.click(button);
@@ -237,35 +255,90 @@ describe("FormOutline", () => {
       onEndSection: vi.fn(),
       onContinueSection: vi.fn(),
     });
+    openIssues();
     expect(
-      screen.getByRole("button", { name: "Laptop details continues into Software details" }),
+      screen.getByRole("button", { name: "Respondents sent to Laptop details also answer Software details" }),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/also answer the next section/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/branch paths run together/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "End Laptop details with Submit" })).not.toBeInTheDocument();
   });
 
-  it("warns on a branch back to an answered section", () => {
+  it("warns on a branch back to its own section and fixes it on request", () => {
     const onSelect = vi.fn();
-    renderOutline({ definition: loopDefinition(), onSelect, selectedId: null });
+    const onSetOptionTarget = vi.fn();
+    renderOutline({ definition: loopDefinition(), onSelect, onSetOptionTarget, selectedId: null });
     expect(
       screen.getByRole("option", {
         name: "Multiple choice: Which device?, Again: Respondents who already answered Device submit here instead, On: Goes to section 2 · Laptop details",
       }),
     ).toBeInTheDocument();
+    openIssues("2 branching issues");
     const link = screen.getByRole("button", {
-      name: "Which device? · Again: respondents who already answered Device submit here instead",
+      name: "Respondents end the form at Which device? · Again, which goes back to its own section",
     });
     expect(screen.getByText(/never sees a section twice/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Which device? · Again: submit instead" }));
+    expect(onSetOptionTarget).toHaveBeenCalledWith("q", "again", { kind: "submit" });
+    const goTo = screen.getByRole("button", { name: "Which device? · Again: go to Section 2" });
+    expect(goTo).toHaveTextContent("Go to Section 2");
+    fireEvent.click(goTo);
+    expect(onSetOptionTarget).toHaveBeenCalledWith("q", "again", { kind: "section", sectionId: "s2" });
     fireEvent.click(link);
     expect(onSelect).toHaveBeenCalledWith("q");
+  });
+
+  it("merges a two-section loop into one warning and fixes the path back", () => {
+    const def = fallthroughDefinition();
+    // Laptop goes on to Software and Software back to Laptop; Shipping last.
+    def.items = def.items.map((i) =>
+      i.id === "laptop"
+        ? { ...(i as FormSection), next: { kind: "section", sectionId: "software" } }
+        : i.id === "software"
+          ? { ...(i as FormSection), next: { kind: "section", sectionId: "laptop" } }
+          : i,
+    );
+    def.items.push({ id: "ship", kind: "section", title: "Shipping" });
+    const onEndSection = vi.fn();
+    const onContinueSection = vi.fn();
+    renderOutline({ definition: def, onEndSection, onContinueSection, selectedId: null });
+    openIssues("1 branching issue");
+    expect(
+      screen.getByRole("button", {
+        name: "Respondents end the form when the Laptop details ↔ Software details loop comes back",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/which goes back to/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Software details: submit instead" }));
+    expect(onEndSection).toHaveBeenCalledWith("software");
+    fireEvent.click(screen.getByRole("button", { name: "Software details: go to Section 4" }));
+    expect(onContinueSection).toHaveBeenCalledWith("software", "ship");
+  });
+
+  it("folds the issues behind a summary row and caps the open list", () => {
+    renderOutline({ definition: loopDefinition(), selectedId: null });
+    const summary = screen.getByRole("button", { name: "2 branching issues" });
+    expect(summary).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText(/never sees a section twice/)).not.toBeInTheDocument();
+    fireEvent.click(summary);
+    expect(summary).toHaveAttribute("aria-expanded", "true");
+    const list = document.getElementById(summary.getAttribute("aria-controls")!)!;
+    expect(list.className).toMatch(/max-h-/);
+    expect(list.className).toMatch(/overflow-y-auto/);
+    // The status region holds only the count, not the panel.
+    expect(list.closest("[role=status]")).toBeNull();
+  });
+
+  it("hints at shortcuts beside the move hint", () => {
+    renderOutline();
+    expect(screen.getByText(/Alt\+↑\/↓ moves the selected item · \? for shortcuts/)).toBeInTheDocument();
   });
 
   it("puts lint dots, a warning button and Add section on the rail", () => {
     // Device loops to itself and, as a branch target, runs into Laptop details.
     const props = renderOutline({ definition: loopDefinition(), collapsed: true });
-    expect(screen.getByRole("option", { name: "Section 1, has a branching warning" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Section 1, has a branching issue" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Section 2" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "2 branching warnings. Show outline" }));
+    fireEvent.click(screen.getByRole("button", { name: "2 branching issues. Show outline" }));
     expect(props.onCollapsedChange).toHaveBeenCalledWith(false);
     fireEvent.click(screen.getByRole("button", { name: "Add section" }));
     expect(props.onAddSection).toHaveBeenCalled();
@@ -427,11 +500,12 @@ describe("FormInspector", () => {
 
   it("warns on a section that falls into a sibling target and ends it with Submit", () => {
     const { doc, rerender } = renderInspector("laptop", fallthroughDefinition());
-    expect(screen.getByText("Laptop details continues into Software details")).toBeInTheDocument();
+    const text = "Respondents sent to Laptop details also answer Software details";
+    expect(screen.getByText(text)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "End here (Submit)" }));
     expect(read(doc).items.find((i) => i.id === "laptop")).toMatchObject({ next: { kind: "submit" } });
     act(() => rerender());
-    expect(screen.queryByText("Laptop details continues into Software details")).not.toBeInTheDocument();
+    expect(screen.queryByText(text)).not.toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "After this section" })).toHaveTextContent("Submit form");
   });
 
@@ -443,16 +517,22 @@ describe("FormInspector", () => {
       next: { kind: "section", sectionId: "software" },
     });
     act(() => rerender());
-    expect(screen.queryByText("Laptop details continues into Software details")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Respondents sent to Laptop details also answer Software details"),
+    ).not.toBeInTheDocument();
   });
 
   it("warns on a section that goes back and leaves itself out of its targets", () => {
     const seed = loopDefinition();
     seed.items[2] = { ...(seed.items[2] as FormSection), next: { kind: "section", sectionId: "s1" } };
-    renderInspector("s2", seed);
+    const { doc } = renderInspector("s2", seed);
     expect(
       screen.getByText("Respondents who already answered Device submit here instead"),
     ).toBeInTheDocument();
+    // No later section is left, so Submit is the only fix.
+    expect(screen.queryByRole("button", { name: /go to Section/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Laptop details: submit instead" }));
+    expect(read(doc).items.find((i) => i.id === "s2")).toMatchObject({ next: { kind: "submit" } });
     fireEvent.click(screen.getByRole("combobox", { name: "After this section" }));
     const choices = screen.getAllByRole("option").map((o) => o.textContent);
     expect(choices).toContain("Section 1 Device");
@@ -460,10 +540,13 @@ describe("FormInspector", () => {
   });
 
   it("warns under an option that goes back and links branching help", () => {
-    renderInspector("q", loopDefinition());
+    const { doc } = renderInspector("q", loopDefinition());
     expect(
-      screen.getByText("Respondents who already answered Device submit here instead"),
+      screen.getByText("Respondents end the form here: this goes back to its own section"),
     ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Which device? · Again: go to Section 2" }));
+    const q = read(doc).items.find((i) => i.id === "q") as FormQuestion;
+    expect(q.options!.find((o) => o.id === "again")!.goTo).toEqual({ kind: "section", sectionId: "s2" });
     const learn = screen.getByRole("link", {
       name: "Learn more about going to a section based on answers",
     });

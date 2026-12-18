@@ -102,7 +102,19 @@ describe("FormHeaderActions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
     expect(props.onPublish).toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Send" }).className).not.toContain("bg-primary");
+    // The status chip stays and says a draft waits.
     expect(screen.queryByText("Published · Live")).toBeNull();
+    expect(screen.getByText("Live · unpublished changes")).toBeTruthy();
+  });
+
+  it("counts the changes on the publish button", () => {
+    renderActions("changes", { extra: { changesCount: 3 } });
+    expect(screen.getByRole("button", { name: "Publish 3 changes" }).textContent).toBe(
+      "Publish 3 changes",
+    );
+    cleanup();
+    renderActions("changes", { extra: { changesCount: 1 } });
+    expect(screen.getByRole("button", { name: "Publish 1 change" })).toBeTruthy();
   });
 
   it("offers Discard changes from the publish menu while there are changes", async () => {
@@ -130,7 +142,7 @@ describe("FormHeaderActions", () => {
     expect(screen.getByText("Published · Closed")).toBeTruthy();
     cleanup();
     renderActions("changes", { accepting: false });
-    expect(screen.getByText("Closed")).toBeTruthy();
+    expect(screen.getByText("Closed · unpublished changes")).toBeTruthy();
   });
 
   it("shows the form link, audience, state and sheet in Send", () => {
@@ -194,6 +206,18 @@ describe("FormHeaderActions", () => {
       renderActions("changes", { placement: "compact" });
       expect(screen.getByRole("button", { name: "Publish changes" })).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    });
+
+    it("shows the change count as a badge on the shortened Publish", () => {
+      renderActions("changes", { placement: "compact", extra: { changesCount: 3 } });
+      const button = screen.getByRole("button", { name: "Publish 3 changes" });
+      expect(button.textContent).toBe("Publish3");
+    });
+
+    it("heads the More menu with the published state", () => {
+      renderActions("changes", { placement: "menu" });
+      const menu = screen.getByRole("menu");
+      expect(menu.firstElementChild?.textContent).toBe("Live · unpublished changes");
     });
 
     it("moves the published state and Publish again into the More menu", () => {

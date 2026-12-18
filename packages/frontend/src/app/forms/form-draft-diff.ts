@@ -84,3 +84,13 @@ export function describeFormDraftDiff(
   if (diff.settings) parts.push(labels.settings);
   return parts.length > 0 ? labels.summary(parts) : null;
 }
+
+/**
+ * How many changes the Publish button names ("Publish 3 changes"): each
+ * changed question or section, plus one for each other group touched. The
+ * same groups the summary lists, so the count and the tooltip agree.
+ */
+export function countFormDraftChanges(diff: FormDraftDiff): number {
+  const flags = [diff.title, diff.description, diff.order, diff.theme, diff.settings];
+  return diff.questions + diff.sections + flags.filter(Boolean).length;
+}

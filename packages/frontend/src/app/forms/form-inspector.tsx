@@ -53,9 +53,14 @@ import {
 } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { LearnMoreLink, QuestionTypeGlyph } from "./form-glyphs";
-import { QUESTION_TYPE_ORDER, buildOutline, sectionNumbers } from "./form-outline-model";
+import {
+  QUESTION_TYPE_ORDER,
+  buildOutline,
+  sectionNumbers,
+  type SectionRef,
+} from "./form-outline-model";
 import type { FormStore } from "./form-store";
-import { FORM_ROW_ID } from "./form-outline";
+import { FORM_ROW_ID, RevisitFixButtons } from "./form-outline";
 import { formsMessages } from "./messages";
 
 type FormInspectorProps = {
@@ -570,12 +575,19 @@ function OptionsTable({
       s.questions.some((q) => q.question.id === question.id),
     );
     const entry = page?.questions.find((q) => q.question.id === question.id);
-    // Options whose target goes back to an answered section, with its name.
-    const back = new Map<string, string>();
+    // Options whose target goes back to an answered (or its own) section:
+    // the warning's words and the later section to go to instead.
+    const back = new Map<string, { text: string; fix: SectionRef | null }>();
     const outlineT = formsMessages().outline;
     for (const b of entry?.branches ?? []) {
       if (b.revisit && b.target.kind === "section") {
-        back.set(b.optionId, b.target.title.trim() || outlineT.section(b.target.number));
+        const self = b.target.sectionId === page?.section?.id;
+        back.set(b.optionId, {
+          text: self
+            ? outlineT.revisitSelfShort
+            : outlineT.revisit(b.target.title.trim() || outlineT.section(b.target.number)),
+          fix: b.revisitFix,
+        });
       }
     }
     return { implicitSubmit: page?.defaultTarget.kind === "submit", revisits: back };
@@ -703,12 +715,27 @@ function OptionsTable({
                         </div>
                       )}
                       {showGoTo && revisits.has(option.id) && (
-                        <p className="flex items-start gap-1.5 pr-10 pb-1 pl-16 text-xs">
-                          <IconAlertTriangle size={14} className="mt-px shrink-0 text-warning" aria-hidden />
-                          <span>
-                            {formsMessages().outline.revisit(revisits.get(option.id)!)}
-                          </span>
-                        </p>
+                        <div className="flex flex-col gap-1.5 pr-10 pb-1 pl-16 text-xs">
+                          <p className="flex items-start gap-1.5">
+                            <IconAlertTriangle size={14} className="mt-px shrink-0 text-warning" aria-hidden />
+                            <span>{revisits.get(option.id)!.text}</span>
+                          </p>
+                          {!readOnly && (
+                            <div className="pl-5">
+                              <RevisitFixButtons
+                                from={`${question.title.trim() || formsMessages().outline.untitledQuestion} · ${label}`}
+                                fix={revisits.get(option.id)!.fix}
+                                onSubmit={() =>
+                                  store.setOptionGoTo(question.id, option.id, { kind: "submit" })
+                                }
+                                onGoTo={(sectionId) =>
+                                  store.setOptionGoTo(question.id, option.id, { kind: "section", sectionId })
+                                }
+                                compact
+                              />
+                            </div>
+                          )}
+                        </div>
                       )}
                     </>
                   )}
@@ -1116,18 +1143,34 @@ function SectionFields({
         </div>
       )}
       {revisitTo && (
-        <p
+        <div
           role="status"
-          className="mt-6 flex items-start gap-2 rounded-md border border-warning/60 bg-background p-3 text-sm"
+          className="mt-6 flex flex-col gap-3 rounded-md border border-warning/60 bg-background p-3 text-sm"
         >
-          <IconAlertTriangle size={16} className="mt-0.5 shrink-0 text-warning" aria-hidden />
-          <span className="flex flex-col gap-0.5">
-            <span className="font-medium">
-              {outlineT.revisit(revisitTo.title.trim() || outlineT.section(revisitTo.number))}
+          <p className="flex items-start gap-2">
+            <IconAlertTriangle size={16} className="mt-0.5 shrink-0 text-warning" aria-hidden />
+            <span className="flex flex-col gap-0.5">
+              <span className="font-medium">
+                {revisitTo.sectionId === section.id
+                  ? outlineT.revisitSelfShort
+                  : outlineT.revisit(revisitTo.title.trim() || outlineT.section(revisitTo.number))}
+              </span>
+              <span className="text-xs text-muted-foreground">{outlineT.revisitHint}</span>
             </span>
-            <span className="text-xs text-muted-foreground">{outlineT.revisitHint}</span>
-          </span>
-        </p>
+          </p>
+          {!readOnly && (
+            <div className="pl-6">
+              <RevisitFixButtons
+                from={name}
+                fix={page?.revisitFix ?? null}
+                onSubmit={() => store.updateSection(section.id, { next: { kind: "submit" } })}
+                onGoTo={(sectionId) =>
+                  store.updateSection(section.id, { next: { kind: "section", sectionId } })
+                }
+              />
+            </div>
+          )}
+        </div>
       )}
       <div className="mt-6 w-full sm:w-72">
         <span className={LABEL}>{t.afterSection}</span>

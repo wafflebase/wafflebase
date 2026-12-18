@@ -152,9 +152,11 @@ export function FormRenderer({
     onHistoryChangeRef.current?.(history);
   }, [history]);
 
-  // Preview: follow the builder's selection to its page, but only when the
-  // selection moves to another page, so testing a branch in the preview is
-  // not undone by every keystroke in the inspector.
+  // Preview: every new selection in the builder resets the preview to the
+  // selected item's page, even after the author clicked through a branch to
+  // another page. So does an edit that moves the selected item to another
+  // page. Other edits (typing in the inspector) leave the page walk alone, so
+  // a branch the author is testing survives them.
   const activePage = activeQuestionId
     ? pages.findIndex(
         (p) =>
@@ -168,12 +170,11 @@ export function FormRenderer({
   useEffect(() => {
     if (activePage === -1) return;
     setStatus("filling");
-    setHistory((prev) =>
-      prev[prev.length - 1] === activePage
-        ? prev
-        : historyTo(definition, answersRef.current, activePage),
-    );
-    // `definition` is read for the walk only; a page move is what matters.
+    setErrors({});
+    setNotice(null);
+    setHistory(historyTo(definition, answersRef.current, activePage));
+    // `definition` is read for the walk only: a new selection, or the
+    // selection moving page, is what resets it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeQuestionId, activePage]);
 
@@ -366,9 +367,14 @@ export function FormRenderer({
   const path = formPath(definition, answers);
   const position = path.indexOf(pageIndex);
   const step = position === -1 ? history.length : position + 1;
-  const total = Math.max(path.length, step);
-  // Pages behind the respondent, so page 1 starts empty rather than half full.
-  const completed = step - 1;
+  // The label is "Page n" with no total: a branch can add pages ahead, and a
+  // total that grows mid-form reads as a broken promise. The bar estimates
+  // the rest from the path the answers so far take: page 1 starts empty and
+  // the last page of the respondent's own path is full.
+  const remaining = Math.max(path.length - step, 0);
+  const percent = isLast
+    ? 100
+    : Math.round(((step - 1) / (step - 1 + Math.max(remaining, 1))) * 100);
   const showProgress = pages.length > 1;
   const isFirst = history.length <= 1;
   const hasRequired = page?.questions.some((q) => q.required) ?? false;
@@ -405,20 +411,20 @@ export function FormRenderer({
           {showProgress && (
             <div className="px-1">
               <div className="mb-1.5 text-sm text-(--form-sub) tabular-nums">
-                {t.pageOf(step, total)}
+                {t.page(step)}
               </div>
               <div
                 role="progressbar"
                 aria-label={t.progress}
                 aria-valuemin={0}
-                aria-valuemax={total}
-                aria-valuenow={completed}
-                aria-valuetext={t.pageOf(step, total)}
+                aria-valuemax={100}
+                aria-valuenow={percent}
+                aria-valuetext={t.progressText(step, percent)}
                 className="h-1 overflow-hidden rounded-full bg-(--form-rule)"
               >
                 <div
                   className="h-full rounded-full bg-(--form-accent) transition-[width] duration-300 ease-out motion-reduce:transition-none"
-                  style={{ width: `${(completed / total) * 100}%` }}
+                  style={{ width: `${percent}%` }}
                 />
               </div>
             </div>

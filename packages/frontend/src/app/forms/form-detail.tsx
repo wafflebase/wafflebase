@@ -13,7 +13,7 @@ import {
 import { usePresences } from "@yorkie-js/react";
 import { toast } from "sonner";
 import { IconChevronLeft, IconHistory } from "@tabler/icons-react";
-import type { FormQuestion } from "@wafflebase/core/forms";
+import type { FormDefinition, FormQuestion, SectionTarget } from "@wafflebase/core/forms";
 import { fetchMe } from "@/api/auth";
 import { fetchDocument } from "@/api/documents";
 import { fetchWorkspaces, type Workspace } from "@/api/workspaces";
@@ -70,8 +70,18 @@ import { AddEditors, type AddEditorsHandle } from "./add-editors";
 import { DiscardChangesDialog } from "./discard-changes-dialog";
 import { formPublishMessages } from "./publish.messages";
 import type { SendFormInfo } from "./send-form-popover";
-import { canonicalJson } from "./form-outline-model";
-import { describeFormDraftDiff, diffFormDefinitions } from "./form-draft-diff";
+import { BranchWarningsDialog } from "./branch-warnings-dialog";
+import {
+  buildOutline,
+  canonicalJson,
+  countBranchWarnings,
+  pageHasLint,
+} from "./form-outline-model";
+import {
+  countFormDraftChanges,
+  describeFormDraftDiff,
+  diffFormDefinitions,
+} from "./form-draft-diff";
 import { FormShortcutsHelp } from "./form-shortcuts-help";
 import { isShortcutSheetKey } from "./form-shortcut-key";
 import { formsMessages } from "./messages";
@@ -97,14 +107,13 @@ function tabFromParam(value: string | null): FormTab {
 }
 
 const OUTLINE_COLLAPSED_KEY = "wafflebase:forms:outline-collapsed";
-/** From here the preview docks at full width beside an open outline. */
-const PREVIEW_DOCK_QUERY = "(min-width: 1280px)";
 /**
- * From here to 1279px the preview still docks, narrowed, and the outline
- * folds to its icon rail to make room. Below it the preview leaves the row
- * and becomes the header's Preview.
+ * From here the preview docks beside the outline and inspector. Below it the
+ * preview leaves the row for the header's Preview (a sheet), so the outline
+ * keeps its labels: titles and branch badges matter more while building
+ * than a live preview does.
  */
-const PREVIEW_NARROW_QUERY = "(min-width: 1024px)";
+const PREVIEW_DOCK_QUERY = "(min-width: 1280px)";
 
 function readCollapsed(): boolean {
   try {
@@ -176,13 +185,8 @@ function FormLayout({ documentId }: { documentId: string }) {
 
   const isMobile = useIsMobile();
   const docked = usePanelsDocked();
-  const previewWide = useMediaQuery(PREVIEW_DOCK_QUERY);
-  const previewNarrow = useMediaQuery(PREVIEW_NARROW_QUERY) && !previewWide;
+  const previewDocked = useMediaQuery(PREVIEW_DOCK_QUERY) && docked;
   const { historyOpen, setHistoryOpen, chatOpen, setChatOpen } = useRightPanels(isMobile);
-  // Between 1024 and 1279px a docked history or chat panel takes the room the
-  // narrowed preview would need, so the preview yields to it.
-  const previewDocked =
-    docked && (previewWide || (previewNarrow && !historyOpen && !chatOpen));
   const [historyResetToken, setHistoryResetToken] = useState(0);
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -216,11 +220,9 @@ function FormLayout({ documentId }: { documentId: string }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusToken, setFocusToken] = useState(0);
   const [collapsed, setCollapsed] = useState(readCollapsed);
-  // Between 1024 and 1279px the outline folds to its rail for the preview;
-  // expanding it there lasts for the session and leaves the stored choice.
-  const [narrowExpanded, setNarrowExpanded] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [branchConfirmOpen, setBranchConfirmOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const addEditors = useRef<AddEditorsHandle>(null);
   const [device, setDevice] = useState<PreviewDevice>("phone");
@@ -299,10 +301,12 @@ function FormLayout({ documentId }: { documentId: string }) {
   }, [publication, normalizedPublished, definition]);
   // "2 questions and the theme changed since the last publish", for the
   // Publish changes tooltip.
-  const changesSummary = useMemo(() => {
+  // and how many there are, for "Publish 3 changes".
+  const changes = useMemo(() => {
     if (!draft || !definition || !normalizedPublished) return null;
     const t = formPublishMessages();
-    return describeFormDraftDiff(diffFormDefinitions(definition, normalizedPublished), {
+    const diff = diffFormDefinitions(definition, normalizedPublished);
+    const summary = describeFormDraftDiff(diff, {
       questions: t.changedQuestions,
       sections: t.changedSections,
       title: t.changedTitle,
@@ -312,7 +316,13 @@ function FormLayout({ documentId }: { documentId: string }) {
       settings: t.changedSettings,
       summary: t.changedSummary,
     });
+    return { summary, count: countFormDraftChanges(diff) };
   }, [draft, definition, normalizedPublished]);
+  // Publish asks first while the outline carries branching warnings.
+  const branchWarnings = useMemo(
+    () => (definition ? countBranchWarnings(definition) : 0),
+    [definition],
+  );
 
   // A new form's respondents should see its document title, not "Untitled":
   // seed the definition title once, only while it is still empty.
@@ -603,18 +613,18 @@ function FormLayout({ documentId }: { documentId: string }) {
     [store],
   );
 
-  const handleCollapsedChange = useCallback(
-    (value: boolean) => {
-      if (previewNarrow && previewDocked) {
-        setNarrowExpanded(!value);
-        return;
-      }
-      setCollapsed(value);
-      writeCollapsed(value);
-    },
-    [previewNarrow, previewDocked],
+  // Its backward-target warning: point the option somewhere a respondent
+  // has not been yet (a later section or Submit).
+  const handleSetOptionTarget = useCallback(
+    (questionId: string, optionId: string, target: SectionTarget) =>
+      store?.setOptionGoTo(questionId, optionId, target),
+    [store],
   );
-  const outlineCollapsed = previewNarrow && previewDocked ? !narrowExpanded : collapsed;
+
+  const handleCollapsedChange = useCallback((value: boolean) => {
+    setCollapsed(value);
+    writeCollapsed(value);
+  }, []);
 
   // Builder shortcuts. Every field is bound to the Yorkie root, so undo is
   // Yorkie's (the browser's own input undo would fight the CRDT).
@@ -658,7 +668,17 @@ function FormLayout({ documentId }: { documentId: string }) {
 
   const ready = !!doc && !!definition && !!store && !docLoading;
   // The header's Publish and the Responses tab's empty state share it.
-  const publish = () => publishMutation.mutate();
+  // Branching warnings get a Review / Publish anyway prompt first.
+  const publish = () => {
+    if (branchWarnings > 0) setBranchConfirmOpen(true);
+    else publishMutation.mutate();
+  };
+  // Review: back to Questions, on the first item that carries a warning.
+  const reviewBranchWarnings = () => {
+    setTab("questions");
+    const id = definition ? firstBranchWarningId(definition) : null;
+    if (id) activate(id);
+  };
   const publishState: PublishState = !publication
     ? "unpublished"
     : draft
@@ -765,6 +785,7 @@ function FormLayout({ documentId }: { documentId: string }) {
         onMove={handleMove}
         onEndSection={handleEndSection}
         onContinueSection={handleContinueSection}
+        onSetOptionTarget={handleSetOptionTarget}
         collapsed={false}
         onCollapsedChange={handleCollapsedChange}
         fullWidth
@@ -784,7 +805,8 @@ function FormLayout({ documentId }: { documentId: string }) {
           onMove={handleMove}
           onEndSection={handleEndSection}
           onContinueSection={handleContinueSection}
-          collapsed={outlineCollapsed}
+          onSetOptionTarget={handleSetOptionTarget}
+          collapsed={collapsed}
           onCollapsedChange={handleCollapsedChange}
         />
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
@@ -817,7 +839,7 @@ function FormLayout({ documentId }: { documentId: string }) {
             workspaceName={currentWorkspace?.name}
             themeOpen={themeOpen}
             onThemeToggle={() => setThemeOpen((open) => !open)}
-            className={cn("shrink-0 border-l", previewWide ? "w-[420px]" : "w-[360px]")}
+            className="w-[420px] shrink-0 border-l"
           />
         )}
       </div>
@@ -859,7 +881,8 @@ function FormLayout({ documentId }: { documentId: string }) {
                     setSendOpen(false);
                     setTab("settings");
                   }}
-                  changesSummary={changesSummary}
+                  changesSummary={changes?.summary}
+                  changesCount={changes?.count}
                   onShortcuts={isMobile ? undefined : () => setShortcutsOpen(true)}
                   onDiscard={
                     draft && ready && !discardMutation.isPending
@@ -914,6 +937,13 @@ function FormLayout({ documentId }: { documentId: string }) {
             onOpenChange={setDiscardOpen}
             onConfirm={() => discardMutation.mutate()}
           />
+          <BranchWarningsDialog
+            open={branchConfirmOpen}
+            count={branchWarnings}
+            onOpenChange={setBranchConfirmOpen}
+            onReview={reviewBranchWarnings}
+            onPublish={() => publishMutation.mutate()}
+          />
           {ready && (
             <Sheet open={previewOverlay} onOpenChange={setPreviewOverlay}>
               <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-[460px]">
@@ -935,6 +965,23 @@ function FormLayout({ documentId }: { documentId: string }) {
       </SidebarProvider>
     </ChatPanelProvider>
   );
+}
+
+/**
+ * The first item the outline flags with a branching warning, in outline
+ * order: a section whose own target loops back, is deleted or runs on into
+ * a sibling target, else the question whose option does. Null when nothing
+ * is flagged.
+ */
+function firstBranchWarningId(definition: FormDefinition): string | null {
+  const page = buildOutline(definition).find(pageHasLint);
+  if (!page) return null;
+  const sectionLint = page.next?.kind === "missing" || !!page.fallsInto || page.revisit;
+  if (sectionLint && page.section) return page.section.id;
+  const question = page.questions.find((q) =>
+    q.branches.some((b) => b.revisit || b.target.kind === "missing"),
+  );
+  return question?.question.id ?? page.section?.id ?? null;
 }
 
 function FormTabs({

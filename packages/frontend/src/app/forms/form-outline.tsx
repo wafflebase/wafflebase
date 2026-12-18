@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -24,23 +25,30 @@ import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { CSS as DndCSS } from "@dnd-kit/utilities";
 import {
   IconAlertTriangle,
+  IconChevronDown,
   IconForms,
   IconLayoutSidebarLeftCollapse,
   IconLayoutSidebarLeftExpand,
   IconPlus,
   IconSeparatorHorizontal,
 } from "@tabler/icons-react";
-import type { FormDefinition, FormQuestion, FormSection } from "@wafflebase/core/forms";
+import type {
+  FormDefinition,
+  FormQuestion,
+  FormSection,
+  SectionTarget,
+} from "@wafflebase/core/forms";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { QuestionTypeGlyph } from "./form-glyphs";
 import {
+  branchIssues,
   buildOutline,
   pageHasLint,
-  sectionFallthroughs,
-  sectionRevisits,
+  type BranchIssue,
   type OutlineBranch,
+  type OutlineRevisit,
   type OutlineQuestion,
   type OutlineSection,
   type ResolvedTarget,
@@ -81,6 +89,13 @@ type FormOutlineProps = {
    * lint). Without it, only "End here" shows; the inspector has both.
    */
   onContinueSection?: (sectionId: string, intoSectionId: string) => void;
+  /**
+   * "Submit instead" / "Go to Section n" on an option that goes back to an
+   * answered section. Without it, that warning only selects the question,
+   * whose inspector carries the same fixes. (A section's own path back uses
+   * `onEndSection` / `onContinueSection`.)
+   */
+  onSetOptionTarget?: (questionId: string, optionId: string, target: SectionTarget) => void;
   /** Phone: the outline fills the screen and tapping opens the inspector. */
   fullWidth?: boolean;
   readOnly?: boolean;
@@ -229,6 +244,7 @@ export function FormOutline({
   peers,
   onEndSection,
   onContinueSection,
+  onSetOptionTarget,
   fullWidth = false,
   readOnly = false,
 }: FormOutlineProps) {
@@ -317,27 +333,12 @@ export function FormOutline({
   });
 
   const formTitle = definition.title.trim() || t.untitledForm;
-  const fallthroughs = sectionFallthroughs(outline);
-  const revisits = sectionRevisits(outline);
-  const missing = outline.reduce(
-    (n, s) =>
-      n +
-      (s.next?.kind === "missing" ? 1 : 0) +
-      s.questions.reduce(
-        (m, q) => m + q.branches.filter((b) => b.target.kind === "missing").length,
-        0,
-      ),
-    0,
-  );
-  const broken = missing > 0;
-  const lintCount = missing + fallthroughs.length + revisits.length;
-  const sectionName = (title: string, n: number) => title.trim() || t.section(n);
+  const issues = branchIssues(outline);
+  const lintCount = issues.length;
   const selectAndOpen = (id: string) => {
     onSelect(id);
     onActivate?.(id);
   };
-  const LINT_LINK =
-    "rounded-sm text-left font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
   if (collapsed && !fullWidth) {
     return (
@@ -483,83 +484,20 @@ export function FormOutline({
           </SortableContext>
         </DndContext>
       </div>
-      {broken && (
-        <p
-          role="status"
-          className="mx-2 mb-2 flex items-start gap-2 rounded-md border border-warning/60 bg-background p-2 text-xs text-foreground"
-        >
-          <IconAlertTriangle size={14} className="mt-px shrink-0 text-warning" aria-hidden />
-          {t.brokenBranches}
-        </p>
-      )}
-      {(fallthroughs.length > 0 || revisits.length > 0) && (
-        <div
-          role="status"
-          className="mx-2 mb-2 flex flex-col gap-2 rounded-md border border-warning/60 bg-background p-2 text-xs text-foreground"
-        >
-          {fallthroughs.map(({ section, number, into }) => {
-            const from = sectionName(section.title, number);
-            const intoName = sectionName(into.title, into.number);
-            // Selected: the inspector shows the full card, so this is just
-            // the link back to it.
-            const brief = selectedId === section.id;
-            return (
-              <div key={section.id} className="flex items-start gap-2">
-                <IconAlertTriangle size={14} className="mt-px shrink-0 text-warning" aria-hidden />
-                <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-                  <button type="button" className={LINT_LINK} onClick={() => selectAndOpen(section.id)}>
-                    {t.fallsInto(from, intoName)}
-                  </button>
-                  {!brief && <span className="text-muted-foreground">{t.fallsIntoHint}</span>}
-                  {!brief && !readOnly && (onEndSection || onContinueSection) && (
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      {onEndSection && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-7 text-xs"
-                          aria-label={t.endHereLabel(from)}
-                          onClick={() => onEndSection(section.id)}
-                        >
-                          {t.endHere}
-                        </Button>
-                      )}
-                      {onContinueSection && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-7 text-xs"
-                          aria-label={t.continueToLabel(from, intoName)}
-                          onClick={() => onContinueSection(section.id, into.sectionId)}
-                        >
-                          {t.continueTo(into.number)}
-                        </Button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-          {revisits.map(({ page, target, branch }) => {
-            const owner = branch ? branch.question.id : page.section!.id;
-            const from = branch
-              ? `${branch.question.title.trim() || t.untitledQuestion} · ${branch.label || "—"}`
-              : sectionName(page.section!.title, page.number);
-            const brief = selectedId === owner;
-            return (
-              <div key={`${owner}:${branch?.label ?? ""}:${target.sectionId}`} className="flex items-start gap-2">
-                <IconAlertTriangle size={14} className="mt-px shrink-0 text-warning" aria-hidden />
-                <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-                  <button type="button" className={LINT_LINK} onClick={() => selectAndOpen(owner)}>
-                    {t.revisitFrom(from, sectionName(target.title, target.number))}
-                  </button>
-                  {!brief && <span className="text-muted-foreground">{t.revisitHint}</span>}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+      {/* Only the count is announced, not the panel's contents. */}
+      <span role="status" className="sr-only">
+        {issues.length > 0 ? t.issues(issues.length) : ""}
+      </span>
+      {issues.length > 0 && (
+        <BranchIssuesPanel
+          issues={issues}
+          selectedId={selectedId}
+          readOnly={readOnly}
+          onOpen={selectAndOpen}
+          onEndSection={onEndSection}
+          onContinueSection={onContinueSection}
+          onSetOptionTarget={onSetOptionTarget}
+        />
       )}
       {!readOnly && (
         <div className="flex gap-1 border-t px-2 py-2">
@@ -586,9 +524,247 @@ export function FormOutline({
         </div>
       )}
       {!readOnly && !fullWidth && (
-        <p className="px-4 pb-2 text-xs text-muted-foreground">{t.moveHint}</p>
+        <p className="px-4 pb-2 text-xs text-muted-foreground">
+          {t.moveHint} · {t.shortcutsHint}
+        </p>
       )}
     </nav>
+  );
+}
+
+const LINT_LINK =
+  "rounded-sm text-left font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50";
+
+/** A section's name for warnings: its title, else "Section n". */
+function sectionName(title: string, n: number): string {
+  return title.trim() || formsMessages().outline.section(n);
+}
+
+/** Where a path leaves from, in words: "Question · Option", or the section. */
+function edgeFrom(
+  page: OutlineSection,
+  branch: { question: FormQuestion; label: string } | null,
+): string {
+  const t = formsMessages().outline;
+  return branch
+    ? `${branch.question.title.trim() || t.untitledQuestion} · ${branch.label || "—"}`
+    : sectionName(page.section?.title ?? "", page.number);
+}
+
+/** The item whose inspector holds a path's settings. */
+function edgeOwner(page: OutlineSection, branch: { question: FormQuestion } | null): string {
+  return branch ? branch.question.id : page.section!.id;
+}
+
+/**
+ * The fixes for a path back to an answered (or its own) section: end there,
+ * or go on to the first later section not answered yet on that path. Shared
+ * by the outline's warning panel and the inspector's cards.
+ */
+export function RevisitFixButtons({
+  from,
+  fix,
+  onSubmit,
+  onGoTo,
+  compact = false,
+}: {
+  /** Where the path leaves from, for the buttons' accessible names. */
+  from: string;
+  fix: OutlineRevisit["fix"];
+  onSubmit?: () => void;
+  onGoTo?: (sectionId: string) => void;
+  /** The outline's dense panel: smaller buttons, tighter gaps. */
+  compact?: boolean;
+}) {
+  const t = formsMessages().outline;
+  if (!onSubmit && !(fix && onGoTo)) return null;
+  const size = compact ? "h-7 text-xs" : undefined;
+  return (
+    <div className={cn("flex flex-wrap", compact ? "mt-1 gap-1" : "gap-2")}>
+      {onSubmit && (
+        <Button
+          variant="outline"
+          size="sm"
+          className={size}
+          aria-label={t.submitInsteadLabel(from)}
+          onClick={onSubmit}
+        >
+          {t.submitInstead}
+        </Button>
+      )}
+      {fix && onGoTo && (
+        <Button
+          variant="outline"
+          size="sm"
+          className={size}
+          aria-label={t.goToInsteadLabel(from, fix.number)}
+          onClick={() => onGoTo(fix.sectionId)}
+        >
+          {t.goToInstead(fix.number)}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+type IssueActions = {
+  selectedId: string | null;
+  readOnly: boolean;
+  onOpen: (id: string) => void;
+  onEndSection?: (sectionId: string) => void;
+  onContinueSection?: (sectionId: string, intoSectionId: string) => void;
+  onSetOptionTarget?: (questionId: string, optionId: string, target: SectionTarget) => void;
+};
+
+/**
+ * Every branching problem behind one summary row ("2 branching issues"),
+ * folded by default so a form with several never pushes the outline's own
+ * rows away; open, the list scrolls within a capped height.
+ */
+function BranchIssuesPanel({ issues, ...actions }: { issues: BranchIssue[] } & IssueActions) {
+  const t = formsMessages().outline;
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  return (
+    <div className="mx-2 mb-2 rounded-md border border-warning/60 bg-background text-xs text-foreground">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-center gap-2 rounded-md p-2 text-left font-medium outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11"
+      >
+        <IconAlertTriangle size={14} className="shrink-0 text-warning" aria-hidden />
+        <span className="flex-1">{t.issues(issues.length)}</span>
+        <IconChevronDown
+          size={14}
+          className={cn("shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
+          aria-hidden
+        />
+      </button>
+      {open && (
+        <ul id={listId} className="flex max-h-56 flex-col gap-3 overflow-y-auto border-t p-2">
+          {issues.map((issue, index) => (
+            <li key={`${issue.kind}:${index}`} className="flex items-start gap-2">
+              <IconAlertTriangle size={14} className="mt-px shrink-0 text-warning" aria-hidden />
+              <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+                <IssueBody issue={issue} {...actions} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function IssueBody({
+  issue,
+  selectedId,
+  readOnly,
+  onOpen,
+  onEndSection,
+  onContinueSection,
+  onSetOptionTarget,
+}: { issue: BranchIssue } & IssueActions) {
+  const t = formsMessages().outline;
+  // A path back's fixes, through whichever callback writes that target.
+  const edgeFixes = (edge: OutlineRevisit) => {
+    const from = edgeFrom(edge.page, edge.branch);
+    let onSubmit: (() => void) | undefined;
+    let onGoTo: ((id: string) => void) | undefined;
+    if (edge.branch) {
+      const { question, optionId } = edge.branch;
+      if (onSetOptionTarget) {
+        onSubmit = () => onSetOptionTarget(question.id, optionId, { kind: "submit" });
+        onGoTo = (id) => onSetOptionTarget(question.id, optionId, { kind: "section", sectionId: id });
+      }
+    } else {
+      const id = edge.page.section!.id;
+      if (onEndSection) onSubmit = () => onEndSection(id);
+      if (onContinueSection) onGoTo = (to) => onContinueSection(id, to);
+    }
+    return (
+      <RevisitFixButtons key={edgeOwner(edge.page, edge.branch) + from} from={from} fix={edge.fix} onSubmit={onSubmit} onGoTo={onGoTo} compact />
+    );
+  };
+
+  let owner: string;
+  let text: string;
+  let hint: string | null = null;
+  let fixes: ReactNode = null;
+  switch (issue.kind) {
+    case "missing":
+      owner = edgeOwner(issue.page, issue.branch);
+      text = t.missingFrom(edgeFrom(issue.page, issue.branch));
+      break;
+    case "fallsInto": {
+      const from = sectionName(issue.section.title, issue.number);
+      const into = issue.into;
+      owner = issue.section.id;
+      text = t.fallsInto(from, sectionName(into.title, into.number));
+      hint = t.fallsIntoHint;
+      if (onEndSection || onContinueSection) {
+        fixes = (
+          <div className="mt-1 flex flex-wrap gap-1">
+            {onEndSection && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs"
+                aria-label={t.endHereLabel(from)}
+                onClick={() => onEndSection(issue.section.id)}
+              >
+                {t.endHere}
+              </Button>
+            )}
+            {onContinueSection && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs"
+                aria-label={t.continueToLabel(from, sectionName(into.title, into.number))}
+                onClick={() => onContinueSection(issue.section.id, into.sectionId)}
+              >
+                {t.continueTo(into.number)}
+              </Button>
+            )}
+          </div>
+        );
+      }
+      break;
+    }
+    case "revisit": {
+      const { edge } = issue;
+      const from = edgeFrom(edge.page, edge.branch);
+      owner = edgeOwner(edge.page, edge.branch);
+      text = edge.self
+        ? t.revisitSelf(from)
+        : t.revisitFrom(from, sectionName(edge.target.title, edge.target.number));
+      hint = t.revisitHint;
+      fixes = edgeFixes(edge);
+      break;
+    }
+    case "loop": {
+      const lead = issue.back[0] ?? issue.edges[0];
+      owner = edgeOwner(lead.page, lead.branch);
+      text = t.loop(sectionName(issue.a.title, issue.a.number), sectionName(issue.b.title, issue.b.number));
+      hint = t.revisitHint;
+      fixes = issue.back.map(edgeFixes);
+      break;
+    }
+  }
+  // Selected: the inspector shows the full card, so this is just the link
+  // back to it.
+  const brief = selectedId === owner;
+  return (
+    <>
+      <button type="button" className={LINT_LINK} onClick={() => onOpen(owner)}>
+        {text}
+      </button>
+      {!brief && hint && <span className="text-muted-foreground">{hint}</span>}
+      {!brief && !readOnly && fixes}
+    </>
   );
 }
 

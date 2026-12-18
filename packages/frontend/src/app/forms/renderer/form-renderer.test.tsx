@@ -68,7 +68,7 @@ describe("FormRenderer", () => {
     expect(name).not.toHaveAttribute("aria-invalid");
     await user.click(screen.getByRole("button", { name: "Next" }));
     expect(screen.getByRole("heading", { name: "Device" })).toBeInTheDocument();
-    expect(screen.getByText("Page 2 of 3")).toBeInTheDocument();
+    expect(screen.getByText("Page 2")).toBeInTheDocument();
   });
 
   it("fills the progress bar by pages completed, so page 1 starts empty", async () => {
@@ -77,14 +77,59 @@ describe("FormRenderer", () => {
 
     const bar = screen.getByRole("progressbar", { name: "Form progress" });
     expect(bar).toHaveAttribute("aria-valuenow", "0");
-    expect(bar).toHaveAttribute("aria-valuemax", "3");
-    expect(bar).toHaveAttribute("aria-valuetext", "Page 1 of 3");
+    expect(bar).toHaveAttribute("aria-valuemax", "100");
+    expect(bar).toHaveAttribute("aria-valuetext", "Page 1, 0% done");
     expect(bar.firstElementChild).toHaveStyle({ width: "0%" });
 
     await user.type(screen.getByRole("textbox", { name: /^Name/ }), "Ada");
     await user.click(screen.getByRole("button", { name: "Next" }));
-    expect(bar).toHaveAttribute("aria-valuenow", "1");
-    expect(bar).toHaveAttribute("aria-valuetext", "Page 2 of 3");
+    expect(bar).toHaveAttribute("aria-valuenow", "50");
+    expect(bar).toHaveAttribute("aria-valuetext", "Page 2, 50% done");
+  });
+
+  it("labels pages without a total a branch could grow, and fills the bar on the path's last page", async () => {
+    const user = userEvent.setup();
+    // Page 2 ends the form unless "More" branches on to page 3.
+    const definition: FormDefinition = {
+      ...createFormDefinition("Feedback"),
+      items: [
+        { id: "q-name", kind: "question", type: "short", title: "Name", required: false },
+        { id: "s-rate", kind: "section", title: "Rate", next: { kind: "submit" } },
+        {
+          id: "q-more",
+          kind: "question",
+          type: "choice",
+          title: "Tell us more?",
+          required: false,
+          options: [
+            { id: "o-more", label: "More", goTo: { kind: "section", sectionId: "s-more" } },
+            { id: "o-done", label: "Done" },
+          ],
+        },
+        { id: "s-more", kind: "section", title: "More" },
+        { id: "q-note", kind: "question", type: "short", title: "Note", required: false },
+      ],
+    };
+    render(<FormRenderer definition={definition} mode="live" onSubmit={vi.fn()} />);
+    const bar = screen.getByRole("progressbar", { name: "Form progress" });
+
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Page 2")).toBeInTheDocument();
+    // The path ends here, so the bar is full and the button submits.
+    expect(bar).toHaveAttribute("aria-valuenow", "100");
+    expect(screen.getByRole("button", { name: "Submit" })).toBeInTheDocument();
+
+    // A branch adds a page: the label stays "Page 2", the bar makes room.
+    await user.click(screen.getByRole("radio", { name: "More" }));
+    expect(screen.getByText("Page 2")).toBeInTheDocument();
+    expect(screen.queryByText(/ of /)).not.toBeInTheDocument();
+    expect(bar).toHaveAttribute("aria-valuenow", "50");
+    expect(bar.firstElementChild).toHaveStyle({ width: "50%" });
+
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Page 3")).toBeInTheDocument();
+    expect(bar).toHaveAttribute("aria-valuenow", "100");
+    expect(bar).toHaveAttribute("aria-valuetext", "Page 3, 100% done");
   });
 
   it("ends on a confirmation saying the response went, the next step and the workspace", async () => {
@@ -281,6 +326,41 @@ describe("FormRenderer", () => {
     rerender(<FormRenderer definition={definition} mode="preview" activeQuestionId="s-monitor" />);
     expect(await screen.findByRole("heading", { name: "Monitor" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /^Size in inches/ })).toBeInTheDocument();
+  });
+
+  it("resets the preview to a newly selected item's page after a branch click-through", async () => {
+    const user = userEvent.setup();
+    const definition = deviceForm();
+    const { rerender } = render(
+      <FormRenderer definition={definition} mode="preview" activeQuestionId="q-device" />,
+    );
+    expect(screen.getByRole("heading", { name: "Device" })).toBeInTheDocument();
+    // The author tests the Laptop branch in the preview.
+    await user.click(screen.getByRole("radio", { name: "Laptop" }));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("heading", { name: "Laptop" })).toBeInTheDocument();
+
+    // Typing in the inspector for the same item keeps the branch being tested.
+    const renamed: FormDefinition = {
+      ...definition,
+      items: definition.items.map((item) =>
+        item.id === "q-device" ? { ...item, title: "Which device do you need?" } : item,
+      ),
+    };
+    rerender(<FormRenderer definition={renamed} mode="preview" activeQuestionId="q-device" />);
+    expect(screen.getByRole("heading", { name: "Laptop" })).toBeInTheDocument();
+
+    // Selecting another item turns the preview back to that item's page.
+    rerender(<FormRenderer definition={renamed} mode="preview" activeQuestionId="s-device" />);
+    expect(await screen.findByRole("heading", { name: "Device" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Laptop" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
+
+    // Even when the preview was already past it on the same walk.
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("heading", { name: "Laptop" })).toBeInTheDocument();
+    rerender(<FormRenderer definition={renamed} mode="preview" activeQuestionId="q-name" />);
+    expect(await screen.findByRole("textbox", { name: /^Name/ })).toBeInTheDocument();
   });
 
   it("previews without onSubmit and follows the builder's selected question", async () => {

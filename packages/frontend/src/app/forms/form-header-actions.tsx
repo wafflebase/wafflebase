@@ -66,6 +66,11 @@ type FormHeaderActionsProps = {
    * absent falls back to the generic hint.
    */
   changesSummary?: string | null;
+  /**
+   * How many changes wait to be published, for "Publish 3 changes" (and the
+   * phone's numeral badge); 0 or absent falls back to "Publish changes".
+   */
+  changesCount?: number;
   /** Opens the keyboard-shortcut sheet from the More options menu. */
   onShortcuts?: () => void;
   /**
@@ -89,10 +94,11 @@ type FormHeaderActionsProps = {
  * quiet status chip ("Published · Live" or "· Closed") sits first, beside
  * the save state, and Send is the one primary button; a small More options
  * menu after it holds Publish again and Keyboard shortcuts. With draft
- * changes the chip shrinks to "Closed" (only while closed), Publish changes
- * takes the primary role, Send turns outline, and the menu offers Discard
- * changes instead. While the form is closed Send is outline too: sending a
- * link to a closed form is not the next step, Reopen (inside Send) is.
+ * changes the chip stays and says so ("Live · unpublished changes"),
+ * "Publish 3 changes" takes the primary role, Send turns outline, and the
+ * menu offers Discard changes instead. While the form is closed Send is
+ * outline too: sending a link to a closed form is not the next step, Reopen
+ * (inside Send) is. Below 1280px Preview, Theme and Send go icon-only.
  *
  * Preview always opens the in-app preview of the draft; the live page is
  * one step away in Send ("Open the form in a new tab").
@@ -105,7 +111,8 @@ type FormHeaderActionsProps = {
  * there is something to publish, else Send. The rest (Preview, Theme, Send
  * when it is not in the row, Add editors, the published state, Publish
  * again, Discard changes) moves to the header's More menu, and Send opens as
- * a bottom sheet rather than a popover.
+ * a bottom sheet rather than a popover. The published state heads that
+ * menu, and the form's rows indent to the panels' icon column below them.
  */
 export function FormHeaderActions({
   publishState,
@@ -121,6 +128,7 @@ export function FormHeaderActions({
   reopening = false,
   onChangeAudience,
   changesSummary,
+  changesCount = 0,
   onShortcuts,
   onDiscard,
   onAddEditors,
@@ -139,20 +147,29 @@ export function FormHeaderActions({
   const sendPrimary = inSync && !closed;
 
   if (placement === "menu") {
+    // `inset` puts every icon in the column the panel rows below use (they
+    // keep a check mark's place before theirs).
     return (
       <>
-        <DropdownMenuItem className="cursor-pointer" onSelect={afterMenuCloses(onPreview)}>
+        {published && (
+          <>
+            <PublishedStatus closed={closed} changes={!inSync} variant="menu" />
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <DropdownMenuItem inset className="cursor-pointer" onSelect={afterMenuCloses(onPreview)}>
           <IconEye aria-hidden />
           {header.preview}
         </DropdownMenuItem>
         {onTheme && (
-          <DropdownMenuItem className="cursor-pointer" onSelect={onTheme}>
+          <DropdownMenuItem inset className="cursor-pointer" onSelect={onTheme}>
             <IconPalette aria-hidden />
             {formsMessages().preview.theme}
           </DropdownMenuItem>
         )}
         {sendInfo && !sendInRow && (
           <DropdownMenuItem
+            inset
             className="cursor-pointer"
             onSelect={afterMenuCloses(() => onSendOpenChange(true))}
           >
@@ -161,22 +178,19 @@ export function FormHeaderActions({
           </DropdownMenuItem>
         )}
         {onAddEditors && (
-          <DropdownMenuItem className="cursor-pointer" onSelect={afterMenuCloses(onAddEditors)}>
+          <DropdownMenuItem inset className="cursor-pointer" onSelect={afterMenuCloses(onAddEditors)}>
             <IconUserPlus aria-hidden />
             {t.addEditors}
           </DropdownMenuItem>
         )}
         {published && (
-          <>
-            <DropdownMenuSeparator />
-            <PublishedStatus closed={closed} variant="menu" />
-            <PublishMenuItems
-              inSync={inSync}
-              disabled={!canPublish || publishing}
-              onPublish={onPublish}
-              onDiscard={onDiscard}
-            />
-          </>
+          <PublishMenuItems
+            inset
+            inSync={inSync}
+            disabled={!canPublish || publishing}
+            onPublish={onPublish}
+            onDiscard={onDiscard}
+          />
         )}
       </>
     );
@@ -204,6 +218,7 @@ export function FormHeaderActions({
       compact={compact}
       onPublish={onPublish}
       changesSummary={changesSummary}
+      changesCount={changesCount}
     />
   );
 
@@ -239,9 +254,7 @@ export function FormHeaderActions({
 
   return (
     <div className="flex items-center gap-1">
-      {published && (inSync || closed) && (
-        <PublishedStatus closed={closed} variant={inSync ? "full" : "closed"} />
-      )}
+      {published && <PublishedStatus closed={closed} changes={!inSync} variant="chip" />}
       {/* Labels give way to icons below 1280px so the document title keeps
           its room; the accessible name stays the label. */}
       <Button variant="ghost" size="sm" onClick={onPreview} aria-label={header.preview} title={header.preview}>
@@ -263,9 +276,15 @@ export function FormHeaderActions({
       {sendInfo && (
         <Popover open={sendOpen} onOpenChange={onSendOpenChange}>
           <PopoverTrigger asChild>
-            <Button variant={sendPrimary ? "default" : "outline"} size="sm" className="ml-1">
+            <Button
+              variant={sendPrimary ? "default" : "outline"}
+              size="sm"
+              className="ml-1"
+              aria-label={t.send}
+              title={t.send}
+            >
               <IconSend aria-hidden />
-              {t.send}
+              <span className="hidden xl:inline">{t.send}</span>
             </Button>
           </PopoverTrigger>
           <PopoverContent
@@ -325,11 +344,13 @@ export function FormHeaderActions({
  * draft, Discard changes while it does not.
  */
 function PublishMenuItems({
+  inset,
   inSync,
   disabled,
   onPublish,
   onDiscard,
 }: {
+  inset?: boolean;
   inSync: boolean;
   disabled: boolean;
   onPublish: () => void;
@@ -338,7 +359,12 @@ function PublishMenuItems({
   const t = formPublishMessages();
   if (inSync) {
     return (
-      <DropdownMenuItem className="cursor-pointer" disabled={disabled} onSelect={onPublish}>
+      <DropdownMenuItem
+        inset={inset}
+        className="cursor-pointer"
+        disabled={disabled}
+        onSelect={onPublish}
+      >
         <IconRefresh aria-hidden />
         {t.publishAgain}
       </DropdownMenuItem>
@@ -347,6 +373,7 @@ function PublishMenuItems({
   if (!onDiscard) return null;
   return (
     <DropdownMenuItem
+      inset={inset}
       className="cursor-pointer"
       disabled={disabled}
       onSelect={afterMenuCloses(onDiscard)}
@@ -359,37 +386,55 @@ function PublishMenuItems({
 
 /**
  * Where the live form stands, as quiet text rather than a control: the
- * header's "Published · Live" / "Published · Closed" chip beside the save
- * state, a bare "Closed" while draft changes wait, or a menu label on a
- * phone. Styled after the sync chip, and focusable like it so the tooltip
- * is reachable from the keyboard.
+ * header's chip beside the save state ("Published · Live", "Published ·
+ * Closed", or "Live · unpublished changes" while a draft waits, just "Live"
+ * below 1440px), or the phone More menu's heading. Styled after the sync
+ * chip, and focusable like it so the tooltip is reachable from the keyboard.
  */
 function PublishedStatus({
   closed,
+  changes,
   variant,
 }: {
   closed: boolean;
-  variant: "full" | "closed" | "menu";
+  /** Draft changes wait to be published. */
+  changes: boolean;
+  variant: "chip" | "menu";
 }) {
   const t = formPublishMessages();
-  const label = variant === "closed" ? t.closed : closed ? t.statusClosed : t.statusLive;
+  const label = changes
+    ? closed
+      ? t.statusClosedChanges
+      : t.statusLiveChanges
+    : closed
+      ? t.statusClosed
+      : t.statusLive;
   const dot = (
     <span
       aria-hidden
       className={cn(
         "size-2 shrink-0 rounded-full",
-        closed ? "border border-warning" : "bg-primary",
+        closed ? "border border-warning" : "bg-success",
       )}
     />
   );
   if (variant === "menu") {
+    // The dot sits in the rows' icon column and the label in their text
+    // column, so the heading reads as one more row of the same grid.
     return (
-      <DropdownMenuLabel className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
-        <span className="flex size-4 items-center justify-center">{dot}</span>
+      <DropdownMenuLabel className="relative pl-14 text-xs font-normal text-muted-foreground">
+        <span className="absolute top-1/2 left-8 flex size-4 -translate-y-1/2 items-center justify-center">
+          {dot}
+        </span>
         {label}
       </DropdownMenuLabel>
     );
   }
+  const hint = changes
+    ? `${label}. ${t.changesHint}`
+    : closed
+      ? t.closedHint
+      : t.publishedHint;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -401,21 +446,34 @@ function PublishedStatus({
           )}
         >
           {dot}
-          {label}
+          {changes ? (
+            <>
+              {/* Below 1440px the header has no room for the whole label
+                  beside "Publish 3 changes", which says the rest; the
+                  status word stays and the tooltip and name keep it all. */}
+              <span aria-hidden className="min-[1440px]:hidden">
+                {closed ? t.closed : t.live}
+              </span>
+              <span className="max-[1439.98px]:sr-only">{label}</span>
+            </>
+          ) : (
+            label
+          )}
         </span>
       </TooltipTrigger>
-      <TooltipContent>{closed ? t.closedHint : t.publishedHint}</TooltipContent>
+      <TooltipContent className="max-w-72">{hint}</TooltipContent>
     </Tooltip>
   );
 }
 
 /**
  * The publish control while there is something to publish: Publish before
- * the first publish, Publish changes after. Once the live form matches the
- * draft the header drops it for the status chip and Send.
+ * the first publish, "Publish 3 changes" after (or "Publish changes" when
+ * the diff names nothing countable). Once the live form matches the draft
+ * the header drops it for the status chip and Send.
  *
- * On a phone "Publish changes" shortens to Publish with a dot, so the title
- * keeps its room.
+ * On a phone it shortens to Publish with the count as a small ink badge, so
+ * the title keeps its room; the accessible name keeps the full label.
  */
 function PublishButton({
   state,
@@ -424,6 +482,7 @@ function PublishButton({
   compact,
   onPublish,
   changesSummary,
+  changesCount,
 }: {
   state: PublishState;
   publishing: boolean;
@@ -431,6 +490,7 @@ function PublishButton({
   compact: boolean;
   onPublish: () => void;
   changesSummary?: string | null;
+  changesCount: number;
 }) {
   const t = formPublishMessages();
   const header = formsMessages().header;
@@ -445,20 +505,27 @@ function PublishButton({
   }
 
   const changes = state === "changes";
+  const label = !changes ? t.publish : changesCount > 0 ? t.publishCount(changesCount) : t.publishChanges;
+  const badge = changesCount > 99 ? "99+" : String(changesCount);
   const button = (
     <Button
       size="sm"
       onClick={onPublish}
       disabled={disabled}
-      aria-label={changes ? t.publishChanges : undefined}
+      aria-label={changes && compact ? label : undefined}
       className={cn("relative", compact && "pointer-coarse:h-11")}
     >
-      {changes && !compact ? t.publishChanges : t.publish}
+      {compact ? t.publish : label}
       {changes && compact && (
         <span
           aria-hidden
-          className="absolute -top-1 -right-1 size-3 rounded-full border-2 border-background bg-wb-butter"
-        />
+          className={cn(
+            "absolute -top-1.5 -right-1.5 flex items-center justify-center rounded-full border-2 border-background bg-foreground text-background",
+            changesCount > 0 ? "h-5 min-w-5 px-1 text-[11px] leading-none font-medium tabular-nums" : "size-3",
+          )}
+        >
+          {changesCount > 0 ? badge : null}
+        </span>
       )}
     </Button>
   );

@@ -177,7 +177,7 @@ export function SendFormPanel({
         {info.accepting && (
           <li className="flex items-center gap-2">
             <span className="flex size-3.5 shrink-0 items-center justify-center" aria-hidden>
-              <span className="size-2 rounded-full bg-primary" />
+              <span className="size-2 rounded-full bg-success" />
             </span>
             <span className="text-foreground">{t.accepting}</span>
           </li>

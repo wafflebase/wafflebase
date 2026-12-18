@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import type { FormDefinition, FormItem, SectionTarget } from '@wafflebase/core/forms';
 import { createFormDefinition } from '@wafflebase/core/forms';
 import {
+  branchIssues,
   buildOutline,
   canonicalJson,
+  countBranchWarnings,
   hasBrokenBranches,
   pageHasLint,
   resolveTarget,
@@ -59,8 +61,16 @@ describe('buildOutline', () => {
         target: { kind: 'section', sectionId: 's2', number: 3, title: 'Laptop' },
         implicit: false,
         revisit: false,
+        revisitFix: null,
       },
-      { optionId: 'o2', label: 'Monitor', target: { kind: 'submit' }, implicit: false, revisit: false },
+      {
+        optionId: 'o2',
+        label: 'Monitor',
+        target: { kind: 'submit' },
+        implicit: false,
+        revisit: false,
+        revisitFix: null,
+      },
       // No goTo of its own: continues to the next section.
       {
         optionId: 'o3',
@@ -68,6 +78,7 @@ describe('buildOutline', () => {
         target: { kind: 'section', sectionId: 's2', number: 3, title: 'Laptop' },
         implicit: true,
         revisit: false,
+        revisitFix: null,
       },
     ]);
     expect(laptop.next).toEqual({ kind: 'missing' });
@@ -342,6 +353,85 @@ describe('sectionRevisits', () => {
     ]);
     const outline = buildOutline(def);
     expect(outline.map((p) => p.revisit)).toEqual([false, false, true, true]);
+  });
+});
+
+describe('branchIssues', () => {
+  /**
+   * Intro sends respondents to Laptop or Software; the two go to each other,
+   * then Shipping. Both paths back are flagged: one cycle.
+   */
+  const loop = form([
+    {
+      id: 'q0',
+      kind: 'question',
+      type: 'choice',
+      title: 'Need?',
+      required: true,
+      options: [
+        { id: 'x', label: 'Laptop', goTo: { kind: 'section', sectionId: 'lap' } },
+        { id: 'y', label: 'Software', goTo: { kind: 'section', sectionId: 'sw' } },
+      ],
+    },
+    { id: 'lap', kind: 'section', title: 'Laptop details', next: { kind: 'section', sectionId: 'sw' } },
+    { id: 'sw', kind: 'section', title: 'Software details', next: { kind: 'section', sectionId: 'lap' } },
+    { id: 'ship', kind: 'section', title: 'Shipping' },
+  ]);
+
+  it('merges two mirrored paths back into one loop', () => {
+    const outline = buildOutline(loop);
+    expect(sectionRevisits(outline)).toHaveLength(2);
+    const issues = branchIssues(outline);
+    expect(issues).toHaveLength(1);
+    const [issue] = issues;
+    if (issue.kind !== 'loop') throw new Error(issue.kind);
+    expect([issue.a.title, issue.b.title]).toEqual(['Laptop details', 'Software details']);
+    expect(issue.edges).toHaveLength(2);
+    // The fix that breaks it is on the path from the later section back.
+    expect(issue.back.map((e) => [e.page.section?.id, e.target.sectionId])).toEqual([['sw', 'lap']]);
+    // Going on to Shipping is a section neither path has answered.
+    expect(issue.back[0].fix?.sectionId).toBe('ship');
+    expect(countBranchWarnings(loop)).toBe(1);
+  });
+
+  it('offers no Go to fix when no later section is left', () => {
+    const def = { ...loop, items: loop.items.filter((i) => i.id !== 'ship') };
+    const [issue] = branchIssues(buildOutline(def));
+    if (issue.kind !== 'loop') throw new Error(issue.kind);
+    expect(issue.back[0].fix).toBeNull();
+  });
+
+  it('keeps a self target as its own issue, with a later section to go to', () => {
+    const def = form([
+      { id: 'q0', kind: 'question', type: 'short', title: 'Name', required: false },
+      { id: 'a', kind: 'section', title: 'A' },
+      {
+        id: 'qa',
+        kind: 'question',
+        type: 'choice',
+        title: 'Pick',
+        required: false,
+        options: [
+          { id: 'self', label: 'Again', goTo: { kind: 'section', sectionId: 'a' } },
+          { id: 'fwd', label: 'On', goTo: { kind: 'submit' } },
+        ],
+      },
+      { id: 'b', kind: 'section', title: 'B' },
+    ]);
+    const issues = branchIssues(buildOutline(def));
+    expect(issues).toHaveLength(1);
+    const [issue] = issues;
+    if (issue.kind !== 'revisit') throw new Error(issue.kind);
+    expect(issue.edge.self).toBe(true);
+    expect(issue.edge.branch).toMatchObject({ optionId: 'self', label: 'Again' });
+    expect(issue.edge.fix?.sectionId).toBe('b');
+  });
+
+  it('counts each deleted target, run-on and path back', () => {
+    // items: s2 points at a deleted section.
+    expect(branchIssues(buildOutline(form(items))).map((i) => i.kind)).toEqual(['missing']);
+    expect(countBranchWarnings(form(items))).toBe(1);
+    expect(countBranchWarnings(form([]))).toBe(0);
   });
 });
 

@@ -53,8 +53,11 @@ export const formResponsesMessages = defineMessages({
     responseLabel: "Response",
     goTo: "Go to response",
     ofTotal: (total: number) => `of ${total}`,
-    goToHint: (total: number) =>
-      `Go to response 1 to ${total}: type a number and press Enter. ← and → move between responses.`,
+    goToHint: (total: number) => `Go to response 1 to ${total}: type a number and press Enter.`,
+    outOfRange: (total: number, shown: number) =>
+      total === 1
+        ? "There is 1 response."
+        : `There are ${total} responses. Showing response ${shown}.`,
     responseOf: (n: number, total: number) => `Response ${n} of ${total}`,
     submitted: "Submitted",
     noAnswer: "No answer",
@@ -110,7 +113,9 @@ export const formResponsesMessages = defineMessages({
     goTo: "응답으로 이동",
     ofTotal: (total: number) => `/ ${total}`,
     goToHint: (total: number) =>
-      `1~${total} 사이의 번호를 입력하고 Enter를 누르면 해당 응답으로 이동합니다. ←/→ 키로 응답을 넘길 수 있습니다.`,
+      `1~${total} 사이의 번호를 입력하고 Enter를 누르면 해당 응답으로 이동합니다.`,
+    outOfRange: (total: number, shown: number) =>
+      total === 1 ? "응답은 1개입니다." : `응답은 ${total}개입니다. ${shown}번 응답을 표시합니다.`,
     responseOf: (n: number, total: number) => `응답 ${n} / ${total}`,
     submitted: "제출 시각",
     noAnswer: "응답 없음",

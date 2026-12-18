@@ -144,20 +144,19 @@ describe("FormSettingsTab", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Accepting responses" }));
     expect(store.setSettings).toHaveBeenCalledWith({ accepting: false });
     expect(setFormLiveSettings).not.toHaveBeenCalled();
-    // Nothing is live yet, so every setting says it waits for Publish.
-    expect(screen.queryByText("Applies now")).not.toBeInTheDocument();
-    expect(screen.getAllByText("On publish")).toHaveLength(7);
+    // Nothing is live yet, so no group says when its settings apply.
+    expect(document.querySelectorAll("[data-when-caption]")).toHaveLength(0);
   });
 
-  it("badges live settings Applies now and the rest On publish", () => {
+  it("captions each group with when its settings reach respondents once published", () => {
     setup(published);
-    const badge = (heading: string) =>
-      Array.from(
-        screen.getByRole("heading", { name: heading }).closest("section")!.querySelectorAll("[data-when]"),
-      ).map((b) => b.textContent);
-    expect(badge("Responses")).toEqual(Array(4).fill("Applies now"));
-    expect(badge("Respondents")).toEqual(Array(3).fill("On publish"));
-    // The badge sits beside the label, not in the control's name.
+    const caption = (heading: string) =>
+      screen.getByRole("heading", { name: heading }).closest("section")!.querySelector("[data-when-caption]")
+        ?.textContent;
+    expect(caption("Responses")).toBe("Changes the live form right away");
+    expect(caption("Respondents")).toBe("Reaches respondents when you publish");
+    // One neutral caption per group, no per-row chips.
+    expect(document.querySelectorAll("[data-when]")).toHaveLength(0);
     expect(screen.getByRole("switch", { name: "Accepting responses" })).toBeInTheDocument();
     expect(screen.getByRole("radiogroup", { name: "Who can respond" })).toBeInTheDocument();
     const learn = screen.getByRole("link", {
@@ -165,6 +164,21 @@ describe("FormSettingsTab", () => {
     });
     expect(learn).toHaveAttribute("href", expect.stringMatching(/^https:\/\/wafflebase\.io\/docs\//));
     expect(learn).toHaveAttribute("target", "_blank");
+  });
+
+  it("fades the one-response row while anyone with the link can respond", () => {
+    const def = createFormDefinition("IT");
+    def.settings = { ...def.settings, audience: "link" };
+    setup(published, def);
+    const toggle = screen.getByRole("switch", { name: "Limit to one response per member" });
+    expect(toggle).toBeDisabled();
+    // The label and hint fade with the switch, not just the switch.
+    expect(toggle.closest("[aria-disabled]")).toHaveAttribute("aria-disabled", "true");
+    cleanup();
+    setup(published);
+    expect(
+      screen.getByRole("switch", { name: "Limit to one response per member" }).closest("[aria-disabled]"),
+    ).toBeNull();
   });
 
   it("opens the linked sheet in a new tab", () => {

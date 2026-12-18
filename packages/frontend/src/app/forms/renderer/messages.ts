@@ -23,7 +23,8 @@ export const formRendererMessages = defineMessages({
     submit: "Submit",
     submitting: "Submitting…",
     progress: "Form progress",
-    pageOf: (n: number, total: number) => `Page ${n} of ${total}`,
+    page: (n: number) => `Page ${n}`,
+    progressText: (n: number, percent: number) => `Page ${n}, ${percent}% done`,
     checkErrors: "Some answers need attention. Check the highlighted questions.",
     submitFailed:
       "Couldn't send your response. Check your connection and submit again; your answers are still here.",
@@ -71,7 +72,8 @@ export const formRendererMessages = defineMessages({
     submit: "제출",
     submitting: "제출 중…",
     progress: "진행률",
-    pageOf: (n: number, total: number) => `${total}페이지 중 ${n}페이지`,
+    page: (n: number) => `${n}페이지`,
+    progressText: (n: number, percent: number) => `${n}페이지, ${percent}% 완료`,
     checkErrors: "확인이 필요한 답변이 있습니다. 표시된 질문을 확인해 주세요.",
     submitFailed:
       "응답을 보내지 못했습니다. 연결을 확인한 뒤 다시 제출해 주세요. 입력한 답변은 그대로 남아 있습니다.",

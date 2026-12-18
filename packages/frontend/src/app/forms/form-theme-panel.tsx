@@ -9,9 +9,10 @@ import {
   type FormFontPairing,
   type FormTheme,
 } from "@wafflebase/core/forms";
+import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Toggle } from "@/components/ui/toggle";
+import { toggleVariants } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Select,
@@ -28,6 +29,8 @@ import { formsMessages } from "./messages";
 
 const LABEL = "mb-2 block text-xs font-medium text-muted-foreground";
 const FONT_PAIRINGS: readonly FormFontPairing[] = ["sans", "serif-title", "serif"];
+/** The accent radio's value for "use the preset's accent" (no override). */
+const PRESET_ACCENT = "preset";
 
 type AccentName = keyof ReturnType<typeof formsMessages>["theme"]["accentNames"];
 /** A name per `FORM_ACCENTS` entry, for labels and tooltips; hex means nothing to people. */
@@ -70,6 +73,9 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }:
   const [uploading, setUploading] = useState(false);
   const fontsId = useId();
   const customizeId = useId();
+  const presetsId = useId();
+  const accentId = useId();
+  const backgroundId = useId();
 
   const handleFile = async (file: File | undefined) => {
     if (!file || !workspaceId) return;
@@ -102,18 +108,26 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }:
         )}
       </div>
 
-      <fieldset disabled={readOnly}>
-        <legend className={LABEL}>{t.presets}</legend>
-        <div className="grid grid-cols-3 gap-3">
+      {/* Preset, accent and background are each one choice of several: radio
+          groups (one tab stop, arrow keys move and pick), not toggles. */}
+      <div>
+        <span id={presetsId} className={LABEL}>
+          {t.presets}
+        </span>
+        <RadioGroupPrimitive.Root
+          aria-labelledby={presetsId}
+          value={resolved.preset}
+          disabled={readOnly}
+          onValueChange={(id) => store.applyPreset(id as (typeof FORM_THEME_PRESET_IDS)[number])}
+          className="grid grid-cols-3 gap-3"
+        >
           {FORM_THEME_PRESET_IDS.map((id) => {
             const preset = FORM_THEME_PRESETS[id];
             const selected = resolved.preset === id;
             return (
-              <button
+              <RadioGroupPrimitive.Item
                 key={id}
-                type="button"
-                aria-pressed={selected}
-                onClick={() => store.applyPreset(id)}
+                value={id}
                 className={cn(
                   "group flex flex-col overflow-hidden rounded-lg border text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                   selected ? "border-ring bg-selected" : "hover:bg-muted",
@@ -137,11 +151,11 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }:
                   {t.presetNames[id]}
                   {selected && <IconCheck size={14} className="ml-auto" aria-hidden />}
                 </span>
-              </button>
+              </RadioGroupPrimitive.Item>
             );
           })}
-        </div>
-      </fieldset>
+        </RadioGroupPrimitive.Root>
+      </div>
       <section aria-labelledby={customizeId} className="flex flex-col gap-6 border-t pt-6">
         <h3 id={customizeId} className="text-sm font-semibold">
           {t.customize}
@@ -186,31 +200,35 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }:
           />
         </div>
 
-        <fieldset disabled={readOnly}>
-          <legend className={LABEL}>{t.accent}</legend>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              aria-pressed={!theme.accent}
-              onClick={() => store.setTheme({ accent: null })}
+        <div>
+          <span id={accentId} className={LABEL}>
+            {t.accent}
+          </span>
+          <RadioGroupPrimitive.Root
+            aria-labelledby={accentId}
+            value={theme.accent ? theme.accent.toUpperCase() : PRESET_ACCENT}
+            disabled={readOnly}
+            onValueChange={(v) => store.setTheme({ accent: v === PRESET_ACCENT ? null : v })}
+            className="flex flex-wrap items-center gap-2"
+          >
+            <RadioGroupPrimitive.Item
+              value={PRESET_ACCENT}
               className={cn(
                 "h-8 rounded-md border px-2.5 text-xs font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                 !theme.accent ? "border-ring bg-selected text-selected-foreground" : "hover:bg-muted",
               )}
             >
               {t.accentDefault}
-            </button>
+            </RadioGroupPrimitive.Item>
             {FORM_ACCENTS.map((hex) => {
               const selected = theme.accent?.toUpperCase() === hex;
               const name = accentName(hex);
               return (
                 <Tooltip key={hex}>
                   <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      aria-pressed={selected}
+                    <RadioGroupPrimitive.Item
+                      value={hex}
                       aria-label={t.accentSwatch(name)}
-                      onClick={() => store.setTheme({ accent: hex })}
                       className={cn(
                         "grid size-8 place-items-center rounded-full outline-none ring-offset-2 ring-offset-background focus-visible:ring-[3px] focus-visible:ring-ring/50",
                         selected && "ring-2 ring-ring",
@@ -218,14 +236,14 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }:
                       style={{ backgroundColor: hex }}
                     >
                       {selected && <IconCheck size={14} color="#FFFFFF" aria-hidden />}
-                    </button>
+                    </RadioGroupPrimitive.Item>
                   </TooltipTrigger>
                   <TooltipContent>{name}</TooltipContent>
                 </Tooltip>
               );
             })}
-          </div>
-        </fieldset>
+          </RadioGroupPrimitive.Root>
+        </div>
 
         {/* Fonts gets the full row: beside Background, "Serif title, sans
             body" truncates in a half-width trigger. */}
@@ -252,25 +270,30 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }:
             </Select>
           </div>
           <div>
-            <span className={LABEL}>{t.background}</span>
-            <div role="group" aria-label={t.background} className="flex gap-1">
-              <Toggle
-                variant="outline"
-                pressed={theme.background !== "tinted"}
-                disabled={readOnly}
-                onPressedChange={() => store.setTheme({ background: null })}
-              >
-                {t.backgroundPlain}
-              </Toggle>
-              <Toggle
-                variant="outline"
-                pressed={theme.background === "tinted"}
-                disabled={readOnly}
-                onPressedChange={() => store.setTheme({ background: "tinted" })}
-              >
-                {t.backgroundTinted}
-              </Toggle>
-            </div>
+            <span id={backgroundId} className={LABEL}>
+              {t.background}
+            </span>
+            <RadioGroupPrimitive.Root
+              aria-labelledby={backgroundId}
+              value={theme.background === "tinted" ? "tinted" : "plain"}
+              disabled={readOnly}
+              onValueChange={(v) => store.setTheme({ background: v === "tinted" ? "tinted" : null })}
+              className="flex gap-1"
+            >
+              {(
+                [
+                  ["plain", t.backgroundPlain],
+                  ["tinted", t.backgroundTinted],
+                ] as const
+              ).map(([value, label]) => (
+                <RadioGroupPrimitive.Item key={value} value={value} className={cn(
+                    toggleVariants({ variant: "outline" }),
+                    "data-[state=checked]:bg-selected data-[state=checked]:text-selected-foreground",
+                  )}>
+                  {label}
+                </RadioGroupPrimitive.Item>
+              ))}
+            </RadioGroupPrimitive.Root>
           </div>
         </div>
       </section>

@@ -19,6 +19,7 @@ import {
 } from "@/api/forms";
 import { userFacingError } from "@/api/http-error";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { formResponsesMessages } from "./messages";
@@ -31,6 +32,13 @@ import {
   timestampColumn,
   type QuestionSummary,
 } from "./summarize";
+
+/**
+ * The ←/→ hint inside the pager buttons. Touch has no arrow keys, so it
+ * shows only on a fine pointer.
+ */
+const PAGER_KBD =
+  "rounded border bg-muted px-1 font-sans text-xs leading-4 text-muted-foreground pointer-coarse:hidden";
 
 /** Responses the summary reads in one request. */
 export const SUMMARY_LIMIT = 1000;
@@ -351,6 +359,8 @@ function IndividualView({
   const [chosen, setChosen] = useState<number | null>(null);
   /** The jump field's text while the user edits it. */
   const [draft, setDraft] = useState<string | null>(null);
+  /** Why the last typed jump landed elsewhere, until the pager moves again. */
+  const [rangeNote, setRangeNote] = useState<string | null>(null);
   const position = Math.min(chosen ?? total - 1, total - 1);
   const order = useMemo(
     () => (page.rows.length >= total ? chronologicalRows(page) : null),
@@ -379,6 +389,11 @@ function IndividualView({
     .filter(({ i }) => i !== timestampIndex && !matchedIndexes.has(i));
 
   const jumpId = useId();
+  const noteId = useId();
+  const go = (next: number) => {
+    setRangeNote(null);
+    setChosen(next);
+  };
   // ←/→ page through responses from anywhere on the tab, except where the
   // arrows already mean something: text entry, the view tabs, menus, dialogs.
   useEffect(() => {
@@ -391,6 +406,7 @@ function IndividualView({
       const next = position + (event.key === "ArrowLeft" ? -1 : 1);
       if (next < 0 || next > total - 1) return;
       event.preventDefault();
+      setRangeNote(null);
       setChosen(next);
     };
     document.addEventListener("keydown", onKeyDown);
@@ -401,63 +417,84 @@ function IndividualView({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-2">
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={t.previous}
-          aria-keyshortcuts="ArrowLeft"
-          disabled={position <= 0}
-          onClick={() => setChosen(position - 1)}
-        >
-          <ChevronLeft aria-hidden="true" />
-          {t.previousShort}
-        </Button>
-        <div className="flex items-center gap-1.5 text-sm font-medium tabular-nums">
-          <label htmlFor={jumpId}>{t.responseLabel}</label>
-          <input
-            id={jumpId}
-            aria-label={t.goTo}
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={total}
-            // Shows where the pager is, unless the user is mid-edit.
-            value={draft ?? String(position + 1)}
-            title={t.goToHint(total)}
-            className="h-8 w-16 rounded-md border bg-transparent px-2 text-center text-sm tabular-nums [appearance:textfield] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-            onChange={(event) => setDraft(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={t.previous}
+            aria-keyshortcuts="ArrowLeft"
+            disabled={position <= 0}
+            onClick={() => go(position - 1)}
+          >
+            <ChevronLeft aria-hidden="true" />
+            {t.previousShort}
+            <kbd aria-hidden="true" className={PAGER_KBD}>
+              ←
+            </kbd>
+          </Button>
+          <div className="flex items-center gap-1.5 text-sm font-medium tabular-nums">
+            <label htmlFor={jumpId}>{t.responseLabel}</label>
+            <Input
+              id={jumpId}
+              aria-label={t.goTo}
+              aria-describedby={rangeNote ? noteId : undefined}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={total}
+              // Shows where the pager is, unless the user is mid-edit.
+              value={draft ?? String(position + 1)}
+              title={t.goToHint(total)}
+              className="h-8 w-16 px-2 text-center tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              onChange={(event) => {
+                setDraft(event.currentTarget.value);
+                setRangeNote(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  setDraft(null);
+                  return;
+                }
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                const n = Number(draft);
+                if (draft !== null && draft.trim() !== "" && Number.isFinite(n)) {
+                  // Out of range still lands on the nearest response, and says so.
+                  const wanted = Math.round(n);
+                  const landed = Math.min(total, Math.max(1, wanted));
+                  setChosen(landed - 1);
+                  setRangeNote(wanted === landed ? null : t.outOfRange(total, landed));
+                }
                 setDraft(null);
-                return;
-              }
-              if (event.key !== "Enter") return;
-              event.preventDefault();
-              const n = Number(draft);
-              if (draft !== null && draft.trim() !== "" && Number.isFinite(n)) {
-                setChosen(Math.min(total, Math.max(1, Math.round(n))) - 1);
-              }
-              setDraft(null);
-            }}
-            onBlur={() => setDraft(null)}
-          />
-          <span>{t.ofTotal(total)}</span>
-          <span className="sr-only" aria-live="polite">
-            {t.responseOf(position + 1, total)}
-          </span>
+              }}
+              onBlur={() => setDraft(null)}
+            />
+            <span>{t.ofTotal(total)}</span>
+            <span className="sr-only" aria-live="polite">
+              {t.responseOf(position + 1, total)}
+            </span>
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={t.next}
+            aria-keyshortcuts="ArrowRight"
+            disabled={position >= total - 1}
+            onClick={() => go(position + 1)}
+          >
+            <kbd aria-hidden="true" className={PAGER_KBD}>
+              →
+            </kbd>
+            {t.nextShort}
+            <ChevronRight aria-hidden="true" />
+          </Button>
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={t.next}
-          aria-keyshortcuts="ArrowRight"
-          disabled={position >= total - 1}
-          onClick={() => setChosen(position + 1)}
-        >
-          {t.nextShort}
-          <ChevronRight aria-hidden="true" />
-        </Button>
+        {rangeNote && (
+          <p id={noteId} role="status" className="text-center text-xs text-muted-foreground">
+            {rangeNote}
+          </p>
+        )}
       </div>
       {!row ? (
         <p className="py-8 text-center text-sm text-muted-foreground">

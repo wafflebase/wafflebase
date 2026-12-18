@@ -47,6 +47,11 @@ export type OutlineBranch = {
    * never shows a page twice, so such a respondent submits instead.
    */
   revisit: boolean;
+  /**
+   * For a revisit: the first later section a respondent on this path can't
+   * have answered yet, the "Go to" fix; null when none is left (Submit is).
+   */
+  revisitFix: SectionRef | null;
 };
 
 export type OutlineQuestion = {
@@ -92,6 +97,8 @@ export type OutlineSection = {
    * respondent reaching it submits instead of going there.
    */
   revisit: boolean;
+  /** For a revisit: the "Go to" fix, as on `OutlineBranch`. */
+  revisitFix: SectionRef | null;
 };
 
 /** Page number (1-based) of every section, keyed by id. */
@@ -148,6 +155,7 @@ export function buildOutline(definition: FormDefinition): OutlineSection[] {
       implicitTarget: null,
       fallsInto: null,
       revisit: false,
+      revisitFix: null,
       questions: page.questions.map((question) => {
         questionNumber += 1;
         const options = questionBranches(question) ? question.options ?? [] : [];
@@ -161,6 +169,7 @@ export function buildOutline(definition: FormDefinition): OutlineSection[] {
                 target: explicit ? resolveTarget(definition, o.goTo, numbers) : pageDefault,
                 implicit: !explicit,
                 revisit: false,
+                revisitFix: null,
               };
             })
           : [];
@@ -263,9 +272,28 @@ function markRevisits(pages: ReturnType<typeof formPages>, outline: OutlineSecti
       const t = target.number - 1;
       return t === index || (before.has(t) && reach[t].has(index));
     };
+    // The fix for a path back: the first later section not answered yet on
+    // the way here.
+    let fix: SectionRef | null | undefined;
+    const fixTarget = (): SectionRef | null => {
+      if (fix !== undefined) return fix;
+      fix = null;
+      for (let t = index + 1; t < pages.length; t++) {
+        const section = pages[t].section;
+        if (section && !(before.has(t) && reach[t].has(index))) {
+          fix = { kind: 'section', sectionId: section.id, number: t + 1, title: section.title };
+          break;
+        }
+      }
+      return fix;
+    };
     page.revisit = !!page.section && goesBack(page.defaultTarget);
+    if (page.revisit) page.revisitFix = fixTarget();
     for (const { branches } of page.questions) {
-      for (const branch of branches) branch.revisit = !branch.implicit && goesBack(branch.target);
+      for (const branch of branches) {
+        branch.revisit = !branch.implicit && goesBack(branch.target);
+        if (branch.revisit) branch.revisitFix = fixTarget();
+      }
     }
   });
 }
@@ -276,7 +304,11 @@ export type OutlineRevisit = {
   /** The section it goes back to. */
   target: SectionRef;
   /** The branching option, or null for the page's own "after" target. */
-  branch: { question: FormQuestion; label: string } | null;
+  branch: { question: FormQuestion; optionId: string; label: string } | null;
+  /** The target is the page's own section. */
+  self: boolean;
+  /** The "Go to" fix: a later section not answered yet, or null. */
+  fix: SectionRef | null;
 };
 
 /** Every target that goes back to a section already answered, in outline order. */
@@ -286,12 +318,24 @@ export function sectionRevisits(outline: OutlineSection[]): OutlineRevisit[] {
     for (const { question, branches } of page.questions) {
       for (const branch of branches) {
         if (branch.revisit && branch.target.kind === 'section') {
-          found.push({ page, target: branch.target, branch: { question, label: branch.label } });
+          found.push({
+            page,
+            target: branch.target,
+            branch: { question, optionId: branch.optionId, label: branch.label },
+            self: branch.target.sectionId === page.section?.id,
+            fix: branch.revisitFix,
+          });
         }
       }
     }
     if (page.revisit && page.defaultTarget.kind === 'section') {
-      found.push({ page, target: page.defaultTarget, branch: null });
+      found.push({
+        page,
+        target: page.defaultTarget,
+        branch: null,
+        self: page.defaultTarget.sectionId === page.section?.id,
+        fix: page.revisitFix,
+      });
     }
     return found;
   });
@@ -306,6 +350,91 @@ export function sectionFallthroughs(
       ? [{ section: page.section, number: page.number, into: page.fallsInto }]
       : [],
   );
+}
+
+/** One problem the outline's warning panel lists, in outline order. */
+export type BranchIssue =
+  /** A target to a deleted section: respondents continue to the next one. */
+  | {
+      kind: 'missing';
+      page: OutlineSection;
+      /** The option, or null for the section's own "after" target. */
+      branch: { question: FormQuestion; label: string } | null;
+    }
+  /** A branch target that runs on into a sibling target. */
+  | { kind: 'fallsInto'; section: FormSection; number: number; into: SectionRef }
+  /** One path back to an answered (or its own) section. */
+  | { kind: 'revisit'; edge: OutlineRevisit }
+  /**
+   * Two sections that go back to each other, each flagged: one issue, not
+   * two mirrored ones. `a` comes first in the form; `back` are the edges
+   * from `b` to `a`, the ones whose fix breaks the loop.
+   */
+  | { kind: 'loop'; a: SectionRef; b: SectionRef; edges: OutlineRevisit[]; back: OutlineRevisit[] };
+
+function pageRef(page: OutlineSection): SectionRef | null {
+  return page.section
+    ? { kind: 'section', sectionId: page.section.id, number: page.number, title: page.section.title }
+    : null;
+}
+
+/**
+ * Every branching problem as one entry each: deleted targets, run-ons, then
+ * paths back in outline order, with a mirrored pair of paths back between
+ * two sections merged into one loop.
+ */
+export function branchIssues(outline: OutlineSection[]): BranchIssue[] {
+  const issues: BranchIssue[] = [];
+  for (const page of outline) {
+    if (page.next?.kind === 'missing') issues.push({ kind: 'missing', page, branch: null });
+    for (const { question, branches } of page.questions) {
+      for (const b of branches) {
+        if (b.target.kind === 'missing') {
+          issues.push({ kind: 'missing', page, branch: { question, label: b.label } });
+        }
+      }
+    }
+  }
+  for (const f of sectionFallthroughs(outline)) issues.push({ kind: 'fallsInto', ...f });
+
+  const revisits = sectionRevisits(outline);
+  const pairKey = (x: string, y: string) => (x < y ? `${x}|${y}` : `${y}|${x}`);
+  // Section pairs with a flagged path back in each direction.
+  const directions = new Map<string, Set<string>>();
+  for (const r of revisits) {
+    if (r.self || !r.page.section) continue;
+    const key = pairKey(r.page.section.id, r.target.sectionId);
+    const set = directions.get(key) ?? new Set<string>();
+    set.add(r.page.section.id);
+    directions.set(key, set);
+  }
+  const loops = new Map<string, Extract<BranchIssue, { kind: 'loop' }>>();
+  for (const r of revisits) {
+    const key = !r.self && r.page.section ? pairKey(r.page.section.id, r.target.sectionId) : null;
+    if (!key || (directions.get(key)?.size ?? 0) < 2) {
+      issues.push({ kind: 'revisit', edge: r });
+      continue;
+    }
+    let loop = loops.get(key);
+    if (!loop) {
+      const from = pageRef(r.page)!;
+      const [a, b] = from.number < r.target.number ? [from, r.target] : [r.target, from];
+      loop = { kind: 'loop', a, b, edges: [], back: [] };
+      loops.set(key, loop);
+      issues.push(loop);
+    }
+    loop.edges.push(r);
+    if (r.target.sectionId === loop.a.sectionId) loop.back.push(r);
+  }
+  return issues;
+}
+
+/**
+ * How many branching problems the form has, counted as the outline lists
+ * them (a loop between two sections is one). For a publish confirmation.
+ */
+export function countBranchWarnings(definition: FormDefinition): number {
+  return branchIssues(buildOutline(definition)).length;
 }
 
 /** Whether any branch or section target points at a deleted section. */
