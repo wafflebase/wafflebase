@@ -24,6 +24,8 @@ import {
   renderPreviewPage,
   servesPreviewPage,
 } from './share-link-preview';
+import { shareLinkBase } from './share-host';
+import { isShareToken } from './share-token';
 
 type LiveLink = Awaited<ReturnType<ShareLinkService['findByToken']>>;
 
@@ -65,10 +67,19 @@ export class ShareLinkPreviewController {
       return;
     }
 
-    // With no configured API origin the card points at the SPA link and uses
-    // the fallback picture: the image route needs an absolute API URL.
+    // The card's own URL is the one the Share dialog handed out: the share
+    // host's `/<token>` when configured and the token has the shape that host
+    // serves, else this API's `/s/<token>`. With neither, it points at the
+    // SPA link and uses the fallback picture: the image route needs an
+    // absolute URL.
+    const shareBase = isShareToken(token) ? shareLinkBase() : null;
     const apiBase = previewApiBase();
-    const url = apiBase ? `${apiBase}/s/${encoded}` : openUrl;
+    const routeUrl = shareBase
+      ? `${shareBase}/${encoded}`
+      : apiBase
+        ? `${apiBase}/s/${encoded}`
+        : null;
+    const url = routeUrl ?? openUrl;
     const fallbackImage = `${frontendUrl()}/og-image.png`;
 
     const link = await this.findLiveLink(token);
@@ -77,7 +88,7 @@ export class ShareLinkPreviewController {
           title: link.document.title,
           type: link.document.type,
           imageUrl: (() => {
-            const image = apiBase ? cardImage(link.document) : null;
+            const image = routeUrl ? cardImage(link.document) : null;
             return image ? `${url}/image?v=${image.version}` : fallbackImage;
           })(),
           url,

@@ -14,6 +14,7 @@ import type { IncomingMessage } from 'http';
 import { Logger } from 'nestjs-pino';
 import { corsOptionsDelegate } from './common/cors-options';
 import { AppModule } from './app.module';
+import { shareHostMiddleware } from './share-link/share-host';
 
 /**
  * JSON body cap. The default Express limit (100kB) is too small for the
@@ -49,6 +50,11 @@ async function bootstrap() {
   if (Number.isFinite(trustProxy) && trustProxy > 0) {
     app.getHttpAdapter().getInstance().set('trust proxy', trustProxy);
   }
+  // `PUBLIC_SHARE_URL`'s host answers `/<token>` as `/s/<token>`
+  // (`share-link/share-host.ts`). Before the router, so the rewritten path is
+  // the one Nest matches. Logs keep the original path (`originalUrl`), which
+  // `logSafeUrl` redacts at the root too.
+  app.use(shareHostMiddleware());
   // Stash the raw request bytes so the Yorkie event-webhook guard can verify
   // its HMAC signature over the exact payload (a re-serialized object would
   // not match). Scoped to the webhook path only: retaining the buffer on every

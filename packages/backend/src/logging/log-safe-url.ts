@@ -1,3 +1,5 @@
+import { SHARE_TOKEN_PATTERN } from '../share-link/share-token';
+
 /**
  * Whether a raw request path is routed by the `/auth` controller.
  *
@@ -56,6 +58,9 @@ const SENSITIVE_PARAMS = new Set([
 
 const REDACTED = '<redacted>';
 
+/** A share token's shape, shared with the share host's rewrite. */
+const UUID = new RegExp(`^${SHARE_TOKEN_PATTERN}$`);
+
 /**
  * Routes that carry a credential as a path *segment* rather than a query
  * parameter, and which segment it is (0-based).
@@ -87,8 +92,11 @@ const REDACTED = '<redacted>';
  * <token>/RESOLVE` reaches the same handler.
  */
 const SECRET_PATH_SEGMENTS: ReadonlyArray<{
-  /** Literal segments; `'*'` matches (and marks) the credential. */
-  shape: readonly string[];
+  /**
+   * Literal segments; `'*'` matches any segment and {@link UUID} only a UUID.
+   * The one at `index` is the credential.
+   */
+  shape: readonly (string | RegExp)[];
   index: number;
 }> = [
   { shape: ['share-links', '*', 'resolve'], index: 1 },
@@ -97,6 +105,13 @@ const SECRET_PATH_SEGMENTS: ReadonlyArray<{
   // Share dialog hands out, and its card image.
   { shape: ['s', '*'], index: 1 },
   { shape: ['s', '*', 'image'], index: 1 },
+  // The same routes on `PUBLIC_SHARE_URL`'s host (share-link/share-host.ts),
+  // which serves them at the root. Both the access log (pino reads
+  // `req.originalUrl`) and Sentry's HTTP instrumentation record the path as it
+  // arrived, not the rewritten `/s/` one, so this rule is what keeps the token
+  // out of both. Only the token's shape, so no other root path is blanked.
+  { shape: [UUID], index: 0 },
+  { shape: [UUID, 'image'], index: 0 },
 ];
 
 /** The path with any credential segment replaced; unchanged if there is none. */
@@ -114,8 +129,12 @@ function redactPathSecrets(path: string): string {
 
   for (const rule of SECRET_PATH_SEGMENTS) {
     if (rule.shape.length !== normalized.length) continue;
-    const matches = rule.shape.every(
-      (want, i) => want === '*' || want === normalized[i],
+    const matches = rule.shape.every((want, i) =>
+      want === '*'
+        ? true
+        : want instanceof RegExp
+          ? want.test(normalized[i])
+          : want === normalized[i],
     );
     if (!matches) continue;
     const redacted = [...segments];

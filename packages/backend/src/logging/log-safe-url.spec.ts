@@ -126,6 +126,18 @@ describe('logSafeUrl', () => {
     expect(logSafeUrl('/s/a/other')).toBe('/s/a/other');
   });
 
+  // The share host serves the same routes at the root (share-host.ts); Sentry
+  // sees that path, not the rewritten one. Only a UUID-shaped segment.
+  it('redacts a share token at the root of the path', () => {
+    const token = 'bed3dbe8-bdce-46ef-a76e-65fd67178cde';
+    expect(logSafeUrl(`/${token}`)).toBe('/<redacted>');
+    expect(logSafeUrl(`/${token.toUpperCase()}/image?v=1`)).toBe(
+      '/<redacted>/image?v=1',
+    );
+    expect(logSafeUrl('/health')).toBe('/health');
+    expect(logSafeUrl(`/${token}/other`)).toBe(`/${token}/other`);
+  });
+
   // Only that shape. `DELETE /workspaces/:id/invites/:inviteId` carries a row
   // id, not a credential, and over-matching would blind the log to which
   // invite was revoked.
