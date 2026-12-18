@@ -278,12 +278,13 @@ PUBLIC_API_URL=                         # Optional, this backend's public base
                                         # http://localhost:$PORT.
 PUBLIC_SHARE_URL=                       # Optional, a host of its own for share
                                         # links (e.g. https://share.example.com)
-                                        # pointed at this backend. Requests on
-                                        # that host answer `/<token>` and
-                                        # `/<token>/image` as `/s/...`, redirect
-                                        # `/` to FRONTEND_URL and 404 the rest;
-                                        # cards use it for og:url/og:image. Pair
-                                        # with the frontend's VITE_SHARE_LINK_URL.
+                                        # pointed at this backend. On that host
+                                        # `/<token>` and `/<token>/image` are
+                                        # answered as `/s/...`; other paths
+                                        # reach the API as usual (an alias, not
+                                        # a boundary). Cards use it for
+                                        # og:url/og:image. Pair with the
+                                        # frontend's VITE_SHARE_LINK_URL.
 MUSE_DOMAIN_CHALLENGES=                 # Optional, comma-separated Muse (Meta)
                                         # host-ownership challenge tokens.
                                         # GET /.well-known/muse-challenge/<token>

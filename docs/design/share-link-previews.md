@@ -157,19 +157,19 @@ the same backend, nothing else.
 
 `shareHostMiddleware` (`share-link/share-host.ts`), mounted with
 `app.use` before the router in `main.ts`, compares the raw `Host` header
-(port included, default port dropped) with the share host. Not
-`req.hostname`: under `BACKEND_TRUST_PROXY` it reads the client's
-`X-Forwarded-Host`, which would let a header move requests across the
-gate. A `PUBLIC_SHARE_URL` naming the API or frontend host is ignored,
-since it would 404 every API route. On
-the share host it rewrites `/<token>` and `/<token>/image` (a UUID token,
-case-insensitive) to the `/s/`
-routes (query kept), redirects `/` to `FRONTEND_URL` and answers `404`
-for everything else, so the host never exposes the rest of the API. On
-any other host it does nothing, and `/s/<token>` keeps working on the API
-host for every link already handed out. The `Host` header only picks the
-route; the card's `og:url` and `og:image` come from `PUBLIC_SHARE_URL`,
-never from the request.
+(port included, default port dropped) with the share host and, on a match,
+rewrites `/<token>` and `/<token>/image` (a UUID token,
+case-insensitive) to the `/s/` routes, query kept. Not `req.hostname`:
+under `BACKEND_TRUST_PROXY` it also reads `X-Forwarded-Host`.
+
+The share host is an alias of the API, not a boundary. Every other path
+goes on to the router exactly as on the API host: `Host` is the client's
+to choose, so no gate keyed on it could keep the API off this host, and
+passing through means a `PUBLIC_SHARE_URL` that names the API's own host
+breaks nothing. `/s/<token>` keeps working on the API host for every link
+already handed out. The `Host` header only picks the rewrite; the card's
+`og:url` and `og:image` come from `PUBLIC_SHARE_URL`, never from the
+request.
 
 The path is mapped in the backend rather than at the load balancer:
 wafflebase.io's ALB is run by AWS Load Balancer Controller v2.5.2, which

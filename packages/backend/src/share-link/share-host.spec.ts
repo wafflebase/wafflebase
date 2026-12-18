@@ -2,7 +2,7 @@ import * as express from 'express';
 import * as request from 'supertest';
 import {
   shareHostMiddleware,
-  shareHostTarget,
+  shareHostRewrite,
   shareLinkBase,
 } from './share-host';
 
@@ -15,29 +15,6 @@ describe('shareLinkBase', () => {
     ).toBe('https://share.example.com');
   });
 
-  // Equal hosts would 404 every API route (shareHostMiddleware).
-  it('is null when it names the API or the frontend host', () => {
-    expect(
-      shareLinkBase({
-        PUBLIC_SHARE_URL: 'https://api.example.com',
-        PUBLIC_API_URL: 'https://api.example.com/v1',
-      }),
-    ).toBeNull();
-    expect(
-      shareLinkBase({
-        PUBLIC_SHARE_URL: 'https://app.example.com',
-        FRONTEND_URL: 'https://app.example.com',
-      }),
-    ).toBeNull();
-    // Same name, another port: a different host.
-    expect(
-      shareLinkBase({
-        PUBLIC_SHARE_URL: 'https://api.example.com:8443',
-        PUBLIC_API_URL: 'https://api.example.com',
-      }),
-    ).toBe('https://api.example.com:8443');
-  });
-
   it('is null when unset, empty or not an http(s) URL', () => {
     for (const value of [undefined, '', 'share.example.com', 'ftp://a.b']) {
       expect(shareLinkBase({ PUBLIC_SHARE_URL: value })).toBeNull();
@@ -45,43 +22,35 @@ describe('shareLinkBase', () => {
   });
 });
 
-describe('shareHostTarget', () => {
+describe('shareHostRewrite', () => {
   it('maps a token and its image onto the /s/ routes', () => {
-    expect(shareHostTarget(`/${TOKEN}`)).toEqual({ rewrite: `/s/${TOKEN}` });
-    expect(shareHostTarget(`/${TOKEN}/`)).toEqual({ rewrite: `/s/${TOKEN}` });
-    expect(shareHostTarget(`/${TOKEN}/image`)).toEqual({
-      rewrite: `/s/${TOKEN}/image`,
-    });
-  });
-
-  it('sends the bare host to the frontend', () => {
-    expect(shareHostTarget('/')).toEqual({ redirect: true });
+    expect(shareHostRewrite(`/${TOKEN}`)).toBe(`/s/${TOKEN}`);
+    expect(shareHostRewrite(`/${TOKEN}/`)).toBe(`/s/${TOKEN}`);
+    expect(shareHostRewrite(`/${TOKEN}/image`)).toBe(`/s/${TOKEN}/image`);
   });
 
   it('matches the token case-insensitively, as Express routes do', () => {
-    expect(shareHostTarget(`/${TOKEN.toUpperCase()}/IMAGE`)).toEqual({
-      rewrite: `/s/${TOKEN.toUpperCase()}/IMAGE`,
-    });
+    expect(shareHostRewrite(`/${TOKEN.toUpperCase()}/IMAGE`)).toBe(
+      `/s/${TOKEN.toUpperCase()}/IMAGE`,
+    );
   });
 
-  it('reaches nothing else', () => {
+  it('leaves every other path alone', () => {
     for (const path of [
-      '/a/b',
+      '/',
       '/health',
       '/favicon.ico',
+      `/s/${TOKEN}`,
       `/${TOKEN}/resolve`,
       '/workspaces/1/x',
     ]) {
-      expect(shareHostTarget(path)).toBeNull();
+      expect(shareHostRewrite(path)).toBeNull();
     }
   });
 });
 
 describe('shareHostMiddleware', () => {
-  const env = {
-    PUBLIC_SHARE_URL: 'https://share.example.com',
-    FRONTEND_URL: 'https://app.example.com/',
-  };
+  const env = { PUBLIC_SHARE_URL: 'https://share.example.com' };
 
   function app(middlewareEnv: Record<string, string | undefined>) {
     const server = express();
@@ -118,22 +87,13 @@ describe('shareHostMiddleware', () => {
     expect(res.body).toEqual({ route: 'image', token: TOKEN });
   });
 
-  it('redirects the bare share host to the frontend', async () => {
+  // An alias, not a gate: a share host equal to the API host breaks nothing.
+  it('passes every other path on the share host to the router', async () => {
     const res = await request(app(env))
-      .get('/')
+      .get('/health')
       .set('Host', 'share.example.com')
-      .expect(302);
-    expect(res.headers.location).toBe('https://app.example.com');
-  });
-
-  // Routes the app does serve, so the 404 can only come from the gate.
-  it('answers 404 for every other path on the share host', async () => {
-    for (const path of [`/s/${TOKEN}`, `/s/${TOKEN}/image`]) {
-      await request(app(env))
-        .get(path)
-        .set('Host', 'share.example.com')
-        .expect(404);
-    }
+      .expect(200);
+    expect(res.body).toEqual({ route: 'health' });
   });
 
   it('matches the default port but not another one', async () => {
@@ -142,9 +102,9 @@ describe('shareHostMiddleware', () => {
       .set('Host', 'share.example.com:443')
       .expect(200);
     await request(app(env))
-      .get(`/s/${TOKEN}`)
+      .get(`/${TOKEN}`)
       .set('Host', 'share.example.com:8443')
-      .expect(200);
+      .expect(404);
   });
 
   // `req.hostname` would read X-Forwarded-Host under `trust proxy`.
@@ -152,23 +112,17 @@ describe('shareHostMiddleware', () => {
     const server = app(env);
     server.set('trust proxy', 1);
     await request(server)
-      .get(`/s/${TOKEN}`)
+      .get(`/${TOKEN}`)
       .set('Host', 'api.example.com')
       .set('X-Forwarded-Host', 'share.example.com')
-      .expect(200);
-    await request(server)
-      .get(`/${TOKEN}`)
-      .set('Host', 'share.example.com')
-      .set('X-Forwarded-Host', 'api.example.com')
-      .expect(200);
+      .expect(404);
   });
 
-  it('leaves other hosts alone', async () => {
-    const res = await request(app(env))
-      .get('/health')
+  it('leaves token paths on other hosts alone', async () => {
+    await request(app(env))
+      .get(`/${TOKEN}`)
       .set('Host', 'api.example.com')
-      .expect(200);
-    expect(res.body).toEqual({ route: 'health' });
+      .expect(404);
   });
 
   it('does nothing when PUBLIC_SHARE_URL is unset', async () => {
@@ -176,9 +130,5 @@ describe('shareHostMiddleware', () => {
       .get(`/${TOKEN}`)
       .set('Host', 'share.example.com')
       .expect(404);
-    await request(app({}))
-      .get(`/s/${TOKEN}`)
-      .set('Host', 'share.example.com')
-      .expect(200);
   });
 });

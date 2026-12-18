@@ -50,8 +50,8 @@ async function bootstrap() {
   if (Number.isFinite(trustProxy) && trustProxy > 0) {
     app.getHttpAdapter().getInstance().set('trust proxy', trustProxy);
   }
-  // `PUBLIC_SHARE_URL`'s host answers `/<token>` as `/s/<token>` and nothing
-  // else (`share-link/share-host.ts`). Before the router, so the rewritten
+  // `PUBLIC_SHARE_URL`'s host answers `/<token>` as `/s/<token>`
+  // (`share-link/share-host.ts`). Before the router, so the rewritten
   // path is the one Nest matches and the access log redacts.
   app.use(shareHostMiddleware());
   // Stash the raw request bytes so the Yorkie event-webhook guard can verify

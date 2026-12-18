@@ -15,8 +15,7 @@ own, no `/s/` prefix. Design: `docs/design/share-link-previews.md`.
 ## Code
 
 - [x] Backend `PUBLIC_SHARE_URL`: requests on that host map `/<token>` and
-      `/<token>/image` onto `/s/...`; `/` redirects to the frontend; the
-      rest is 404
+      `/<token>/image` onto `/s/...`; everything else passes through
 - [x] Card `og:url` / `og:image` use the share base when set
 - [x] Log and Sentry redaction cover `/<uuid>` and `/<uuid>/image`
 - [x] Frontend `VITE_SHARE_LINK_URL` in `shareLinkUrl`; publish workflow
@@ -31,6 +30,7 @@ own, no `/s/` prefix. Design: `docs/design/share-link-previews.md`.
   `trust proxy`, `share-link.service.spec.ts`).
 - Rollout order: merge → new image → devops PR (image digest, ingress
   host + cert, `PUBLIC_SHARE_URL`) → set `VITE_SHARE_LINK_URL` and
-  republish the frontend. Before the image ships, the share host would
-  reach the whole API, so the ingress change waits for the image.
+  republish the frontend. The share host is an alias of the API (every
+  path reaches it), so the ingress change only needs the image for the
+  short `/<token>` paths to work.
 
