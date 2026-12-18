@@ -146,7 +146,9 @@ export function yorkieDocBytes(doc: {
  */
 function setColumnWidths(ws: Worksheet, colIds: string[], width: number) {
   ws.colWidths ??= {};
-  const order = ws.colOrder ?? [];
+  // Detached: `indexOf` through a Yorkie array proxy is not a reliable
+  // lookup (see comments.controller.ts).
+  const order = Array.from(ws.colOrder ?? []);
   for (const colId of colIds) {
     const index = order.indexOf(colId);
     if (index >= 0) ws.colWidths[String(index + 1)] = width;
@@ -161,7 +163,7 @@ function setColumnWidths(ws: Worksheet, colIds: string[], width: number) {
 export function repairColumnWidthKeys(ws: Worksheet): number {
   const widths = ws.colWidths;
   if (!widths) return 0;
-  const order = ws.colOrder ?? [];
+  const order = Array.from(ws.colOrder ?? []);
   let repaired = 0;
   for (const key of safeWorksheetRecordKeys(widths)) {
     if (/^[1-9]\d*$/.test(key)) continue;

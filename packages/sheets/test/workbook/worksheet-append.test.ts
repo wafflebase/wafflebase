@@ -223,3 +223,38 @@ describe('readWorksheetRowEntriesByColumnIds', () => {
     expect(readWorksheetRowEntriesByColumnIds(ws, [], 1)).toEqual([]);
   });
 });
+
+describe('append keeps position-keyed sizes and styles on their axis', () => {
+  // `colWidths`/`colStyles`/`rowHeights`/`rowStyles` are keyed by 1-based
+  // position. A splice before trailing columns or rows must move theirs.
+  it('shifts widths and column styles past the inserted columns', () => {
+    const ws = {
+      ...grid([['h1', 'h2']]),
+      colWidths: { '1': 80, '4': 300 } as Record<string, number>,
+      colStyles: { '3': { b: true } } as Record<string, { b: boolean }>,
+    };
+    writeWorksheetCell(ws, { r: 1, c: 4 }, { s: { i: true } });
+    const ids = appendWorksheetColumns(ws, 2);
+    expect(ws.colOrder!.indexOf(ids[0])).toBe(2);
+    expect(ws.colWidths).toEqual({ '1': 80, '6': 300 });
+    expect(ws.colStyles).toEqual({ '5': { b: true } });
+  });
+
+  it('shifts heights and row styles past the inserted rows', () => {
+    const ws = {
+      ...grid([['h'], ['a']]),
+      rowHeights: { '2': 30, '3': 50 } as Record<string, number>,
+      rowStyles: { '4': { b: true } } as Record<string, { b: boolean }>,
+    };
+    writeWorksheetCell(ws, { r: 4, c: 1 }, { s: { i: true } });
+    appendWorksheetRows(ws, [{}]);
+    expect(ws.rowHeights).toEqual({ '2': 30, '4': 50 });
+    expect(ws.rowStyles).toEqual({ '5': { b: true } });
+  });
+
+  it('leaves records alone when the append lands past every axis id', () => {
+    const ws = { ...grid([['h']]), colWidths: { '1': 80 } };
+    appendWorksheetColumns(ws, 1);
+    expect(ws.colWidths).toEqual({ '1': 80 });
+  });
+});

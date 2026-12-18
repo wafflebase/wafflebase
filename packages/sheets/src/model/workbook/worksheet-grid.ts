@@ -335,10 +335,57 @@ function mintWorksheetAxisIds(
   return created;
 }
 
+/** The per-row or per-column records keyed by 1-based position. */
+type PositionKeyedShape = {
+  rowHeights?: Record<string, number>;
+  colWidths?: Record<string, number>;
+  rowStyles?: Record<string, CellStyle>;
+  colStyles?: Record<string, CellStyle>;
+};
+
+/**
+ * Moves every position key at or after `from` (1-based) up by `count`, so a
+ * size or style stays on the row or column it was set on after `count` new
+ * ones are spliced in at `from`, as an insert from the grid does.
+ */
+function shiftPositionKeys(
+  record: Record<string, unknown> | undefined,
+  from: number,
+  count: number,
+): void {
+  if (!record) return;
+  const moved: Array<[number, unknown]> = [];
+  for (const [key, value] of safeWorksheetRecordEntries(record)) {
+    const index = Number(key);
+    if (Number.isInteger(index) && index >= from) {
+      moved.push([index + count, value]);
+      delete record[key];
+    }
+  }
+  for (const [index, value] of moved) record[String(index)] = value;
+}
+
+function shiftAxisRecords(
+  ws: WorksheetGridShape,
+  axis: 'row' | 'column',
+  from: number,
+  count: number,
+): void {
+  const records = ws as PositionKeyedShape;
+  if (axis === 'row') {
+    shiftPositionKeys(records.rowHeights, from, count);
+    shiftPositionKeys(records.rowStyles, from, count);
+  } else {
+    shiftPositionKeys(records.colWidths, from, count);
+    shiftPositionKeys(records.colStyles, from, count);
+  }
+}
+
 /**
  * `appendWorksheetColumns` mints `count` fresh column ids placed right after
  * the last column that holds data (or at the first column when none does) and
- * returns them in order.
+ * returns them in order. Widths and column styles past that point move along,
+ * since they are keyed by position.
  */
 export function appendWorksheetColumns(
   ws: WorksheetGridShape,
@@ -351,6 +398,7 @@ export function appendWorksheetColumns(
   const { index, existing } = findAppendPosition(ws, 'column');
   const created = mintWorksheetAxisIds('c', existing, count);
   ws.colOrder!.splice(index, 0, ...created);
+  shiftAxisRecords(ws, 'column', index + 1, count);
   return created;
 }
 
@@ -358,6 +406,7 @@ export function appendWorksheetColumns(
  * `appendWorksheetRows` inserts one fresh row id per entry right after the
  * last row that holds data (or at the first row when none does), writes each
  * entry's cells keyed `rowId|colId`, and returns the new row ids in order.
+ * Heights and row styles past that point move along, as for columns.
  *
  * Unlike `writeWorksheetCell`, it never resolves a numeric index to a row id,
  * so a writer working from a stale snapshot cannot land on an existing row.
@@ -377,6 +426,7 @@ export function appendWorksheetRows(
   const { index, existing } = findAppendPosition(ws, 'row');
   const created = mintWorksheetAxisIds('r', existing, rows.length);
   ws.rowOrder!.splice(index, 0, ...created);
+  shiftAxisRecords(ws, 'row', index + 1, rows.length);
 
   const cells = ws.cells!;
   rows.forEach((row, i) => {
