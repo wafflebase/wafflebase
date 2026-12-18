@@ -47,6 +47,7 @@ import {
   dropStickyAt,
   dropStickyAtViewportCenter,
   isStickyElement,
+  recolorSelectedStickies,
   visibleWorldRect,
 } from "./sticky";
 import { attachStickyFlow } from "./sticky-flow";
@@ -130,7 +131,11 @@ import {
   type BoardGridKind,
 } from "./board-grid";
 import { BoardRituals, type RitualMenus } from "./rituals/board-rituals";
-import { BoardRitualTools } from "./rituals/board-ritual-controls";
+import {
+  BoardCommentTool,
+  BoardStampTool,
+  BoardStampTray,
+} from "./rituals/board-ritual-controls";
 import { useRitualToolState } from "./rituals/use-ritual-tool-state";
 import { useBoardCollab } from "./rituals/board-collab-hook";
 import { boardShapeInsertStyle } from "./board-shape-style";
@@ -1513,8 +1518,11 @@ export function BoardView({
             disabled={!workspaceId}
             onInsertSticky={(color) => stickyInserterRef.current?.(color)}
             onInsertImage={(file) => imageInserterRef.current?.(file)}
-            extraTools={<BoardRitualTools store={store} disabled={!workspaceId} />}
-            extraToolArmed={(ritualTool?.mode ?? "none") !== "none"}
+            recolorSelectedStickies={(color) => recolorSelectedStickies(editor, store, color)}
+            stampTool={<BoardStampTool store={store} disabled={!workspaceId} />}
+            stampTray={<BoardStampTray store={store} disabled={!workspaceId} />}
+            commentTool={<BoardCommentTool disabled={!workspaceId} />}
+            ritualMode={ritualTool?.mode ?? "none"}
             disarmExtraTools={() => collab?.tool.setMode("none")}
           />
         )}

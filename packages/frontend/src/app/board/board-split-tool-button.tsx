@@ -11,19 +11,17 @@ import { PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
 /**
- * The dock's split tools (`[Sticky][▾]`, `[Marker][▾]`, `[Stamp][▾]`):
- * the main half places or arms the tool, the chevron opens its options.
- * They used to be built three ways — a 20px dimmed chevron, a ~36px one
- * (Button's `has-[>svg]:px-2.5` beat the call site's `px-0.5`) and a
- * full-opacity one with no tooltip — so the pieces live here.
+ * The dock's split tool (`[Select][▾]`, FigJam's Move tool): the main half
+ * arms the tool, the chevron opens its options. Every other dock tool
+ * shows its variants in a tray above the dock instead.
  *
  * ```tsx
  * <SplitTool>
- *   <Tooltip>…<Toggle aria-label="Marker" …/>…</Tooltip>
- *   <Popover>
- *     <SplitToolChevron menu="popover" label="Pen, colour and width" />
- *     <PopoverContent>…</PopoverContent>
- *   </Popover>
+ *   <Tooltip>…<Toggle aria-label="Select" …/>…</Tooltip>
+ *   <DropdownMenu>
+ *     <SplitToolChevron label="Selection tools" />
+ *     <DropdownMenuContent>…</DropdownMenuContent>
+ *   </DropdownMenu>
  * </SplitTool>
  * ```
  */
@@ -38,7 +36,7 @@ export function SplitTool({ children }: { children: ReactNode }) {
  *
  * Coarse pointers take the same floors a `Toggle` does: 44px tall, and at
  * least the 32px a `sm` Toggle keeps when it is rendered outside a
- * `Toolbar` (the More popover); inside the dock the strip's own
+ * `Toolbar` (a popover); inside the dock the strip's own
  * `pointer-coarse:min-w-11` rule widens it to 44 like its neighbours.
  *
  * Must sit inside the `DropdownMenu` or `Popover` named by `menu`.
@@ -49,7 +47,7 @@ export function SplitToolChevron({
   menu = "dropdown",
   disabled,
 }: {
-  /** The trigger's accessible name, e.g. "Sticky note color". */
+  /** The trigger's accessible name, e.g. "Selection tools". */
   label: string;
   /** Omitted: the label. */
   tooltip?: ReactNode;
@@ -101,29 +99,3 @@ export const ToolCommandButton = forwardRef<HTMLButtonElement, ComponentProps<"b
   ),
 );
 ToolCommandButton.displayName = "ToolCommandButton";
-
-/**
- * Marks a control that opens a menu with a small triangle in its
- * bottom-right corner (FigJam, Figma), so Shape and Line read as pickers
- * rather than as one-shot tools. A wrapper rather than a class on the
- * trigger, because the triggers are the Slides pickers' own buttons.
- *
- * The triangle sits outside the button, so it neither changes the
- * button's box nor joins its accessible name; it follows the button's
- * coarse-pointer growth because it is pinned to the wrapper's corner.
- */
-export function MenuCaret({ children }: { children: ReactNode }) {
-  return (
-    <span className="group/caret relative inline-flex shrink-0">
-      {children}
-      <svg
-        aria-hidden="true"
-        data-menu-caret=""
-        viewBox="0 0 4 4"
-        className="pointer-events-none absolute right-[3px] bottom-[3px] size-[5px] opacity-50 group-has-[:disabled]/caret:opacity-25"
-      >
-        <path d="M4 0V4H0Z" fill="currentColor" />
-      </svg>
-    </span>
-  );
-}

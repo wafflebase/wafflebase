@@ -24,7 +24,12 @@ vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("./board-voting-panel", () => ({ BoardVotingPanel: () => null }));
 
 import { BoardRituals, type RitualMenus } from "./board-rituals";
-import { BoardRitualTools } from "./board-ritual-controls";
+import { STAMP_KINDS } from "./stamps";
+import {
+  BoardCommentTool,
+  BoardStampTool,
+  BoardStampTray,
+} from "./board-ritual-controls";
 import { BoardFacilitateControls } from "../board-facilitate-controls";
 import { BoardCollabContext, type BoardCollabValue } from "./board-collab-hook";
 import { createRitualTool, type RitualTool } from "./ritual-tool";
@@ -107,7 +112,9 @@ function mount(readOnly: boolean) {
   const ui = (): ReactNode => (
     <TooltipProvider>
       <BoardCollabContext.Provider value={collab}>
-        <BoardRitualTools store={store as unknown as YorkieBoardStore} />
+        <BoardStampTool store={store as unknown as YorkieBoardStore} />
+        <BoardStampTray store={store as unknown as YorkieBoardStore} />
+        <BoardCommentTool />
         <BoardFacilitateControls
           store={store as unknown as YorkieBoardStore}
           editor={fakeEditor()}
@@ -161,7 +168,7 @@ describe("BoardRituals on a read-only mount", () => {
   });
 });
 
-describe("BoardRitualTools stamp button", () => {
+describe("BoardStampTool", () => {
   it("shows a monochrome glyph while idle and the coloured sticker once armed", () => {
     const { tool } = mount(false);
     const stamp = screen.getByRole("button", { name: "Stamp" });
@@ -173,11 +180,12 @@ describe("BoardRitualTools stamp button", () => {
     expect(stamp.querySelector("[data-stamp-glyph]")).toBeNull();
   });
 
-  it("builds its chevron from the dock's shared split-tool primitive", () => {
-    mount(false);
-    // The primitive's tooltip is asserted in board-tool-dock.test.tsx.
-    const chevron = screen.getByRole("button", { name: "Stamps" });
-    expect(chevron.hasAttribute("data-split-chevron")).toBe(true);
+  it("offers the stamp kinds in its tray, and a pick arms that stamp", async () => {
+    const { tool } = mount(false);
+    const tray = screen.getByRole("group", { name: "Stamps" });
+    expect(tray.querySelectorAll("button")).toHaveLength(STAMP_KINDS.length);
+    await userEvent.click(screen.getByRole("button", { name: "Heart" }));
+    expect(tool.get()).toMatchObject({ mode: "stamp", stampKind: "heart" });
   });
 });
 
@@ -213,13 +221,12 @@ describe("BoardRituals on an editable mount", () => {
     expect(yorkie.root.stamps).toEqual({});
   });
 
-  it("keeps Start voting out of the stamp menu", async () => {
+  it("keeps Start voting out of the stamp tray", () => {
     mount(false);
-    await userEvent.click(screen.getByRole("button", { name: "Stamps" }));
-    expect(await screen.findByRole("menuitemradio", { name: /\+1/ })).toBeTruthy();
-    expect(screen.queryByRole("menuitem", { name: /Start voting/ })).toBeNull();
-    await userEvent.keyboard("{Escape}");
+    const tray = screen.getByRole("group", { name: "Stamps" });
+    expect(tray.textContent).not.toMatch(/Start voting/);
   });
+
 
   it("picks the vote tool back up from the Facilitate group while a vote is open", async () => {
     yorkie.voting = createVoting({

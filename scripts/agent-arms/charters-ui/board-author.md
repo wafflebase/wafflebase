@@ -18,8 +18,11 @@ the exact `{role, name}` pairs a click target takes, so you never have to guess 
 
 **THEN READ IT AGAIN AFTER YOU SELECT SOMETHING.** This toolbar MORPHS. With nothing
 selected the top bar offers the view controls (`Grid: None`) and the insert tools sit in a
-dock at the bottom of the canvas (`Select`, `Sticky note`, `Sticky note color`, `Text box`,
-`Shape`, `Line`, `Eraser`; the dock's other tools are disabled here). Select an element and
+dock at the bottom of the canvas (`Select`, `Selection tools`, `Draw`, `Sticky note`, `Shape`,
+`Text box`, `More tools`; `Section` is disabled here). A tool with variants shows them in a
+tray just above the dock while it is live: `Shape` arms a rectangle and raises the shapes and
+lines (`Line`, `Arrow`, `Connector`, …). Read `dom.controls` again after arming it. `Draw` is
+disabled here: the harness gives the dock no ink tool, so its tray never opens. Select an element and
 `Arrange`, `Border color`, `Border dash`, `Border weight` and `Fill color` appear in the top
 bar. Every object control you actually want is in the second list, so a run that reads
 `dom.controls` once at rest concludes the surface has no formatting controls at all.
@@ -91,10 +94,11 @@ window could have changed it.
   layouts, animations, guides or tables on a board — the store throws for every one of them
   (`"…" is not supported on a board`). That is the product's contract, not a harness
   limitation, and a refusal there is not a finding.
-- **`Sticky note` AND `Sticky note color` DO NOTHING HERE.** They reach the toolbar through an
+- **`Sticky note` AND ITS COLOUR TRAY DO NOTHING HERE.** They reach the toolbar through an
   optional callback this harness does not supply. Measured: clicking `Sticky note`, with and
-  without a following drag, leaves `board.elementCount` unchanged. They are unwired here only,
-  not broken. `Insert image` is disabled in the dock for the same reason.
+  without a following drag, leaves `board.elementCount` unchanged, and so does a colour in the
+  tray it raises. They are unwired here only, not broken. `Insert image` (under `More tools`)
+  is disabled for the same reason.
 - **`Shape` AND `Text box` DO WORK, and they need a drag.** Measured: either one, then a drag
   across empty space, adds exactly one element. A click alone adds nothing.
 - **THE GRID CONTROLS ARE REAL.** `Grid` and its snap checkbox are wired to actual state here,

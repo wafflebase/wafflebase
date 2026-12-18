@@ -9,8 +9,11 @@ import {
   dropStickyAtViewportCenter,
   freeStickyCenter,
   isStickyElement,
+  recolorSelectedStickies,
   visibleWorldRect,
 } from './sticky';
+import type { Element } from '@wafflebase/slides';
+import { SYNTHETIC_SLIDE_ID } from '@wafflebase/board';
 
 describe('buildStickyInit', () => {
   it('builds a roundRect shape centered on the given world point', () => {
@@ -300,5 +303,49 @@ describe('isStickyElement', () => {
       isStickyElement({ id: 't', type: 'text' } as unknown as import('@wafflebase/slides').Element),
     ).toBe(false);
     expect(isStickyElement(undefined)).toBe(false);
+  });
+});
+
+describe('recolorSelectedStickies', () => {
+  const sticky = (id: string) =>
+    ({ id, ...buildStickyInit('#FFF8B8', { x: 0, y: 0 }) }) as unknown as Element;
+  const rect = (id: string) =>
+    ({ id, type: 'shape', frame: { x: 0, y: 0, w: 10, h: 10, rotation: 0 }, data: { kind: 'rect' } }) as unknown as Element;
+
+  function setup(elements: Element[], selection: string[]) {
+    const updateElementData = vi.fn();
+    const batch = vi.fn((fn: () => void) => fn());
+    const store = {
+      read: () => ({ slides: [{ elements }] }),
+      batch,
+      updateElementData,
+    } as unknown as Parameters<typeof recolorSelectedStickies>[1];
+    const editor = { getSelection: () => selection };
+    return { store, editor, batch, updateElementData };
+  }
+
+  it('recolours every selected sticky in one batch', () => {
+    const { store, editor, batch, updateElementData } = setup(
+      [sticky('a'), sticky('b'), sticky('c')],
+      ['a', 'b'],
+    );
+    expect(recolorSelectedStickies(editor, store, '#C7E5FF')).toBe(true);
+    expect(batch).toHaveBeenCalledTimes(1);
+    expect(updateElementData.mock.calls.map((c) => c[1])).toEqual(['a', 'b']);
+    expect(updateElementData).toHaveBeenCalledWith(SYNTHETIC_SLIDE_ID, 'a', {
+      fill: { kind: 'srgb', value: '#C7E5FF' },
+    });
+  });
+
+  it('writes nothing when the selection is empty or holds a non-sticky', () => {
+    for (const selection of [[], ['a', 'r'], ['missing']]) {
+      const { store, editor, batch } = setup([sticky('a'), rect('r')], selection);
+      expect(recolorSelectedStickies(editor, store, '#C7E5FF')).toBe(false);
+      expect(batch).not.toHaveBeenCalled();
+    }
+  });
+
+  it('does nothing before the editor and store exist', () => {
+    expect(recolorSelectedStickies(null, null, '#C7E5FF')).toBe(false);
   });
 });

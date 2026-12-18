@@ -11,6 +11,8 @@ import {
   TooltipTrigger,
   TooltipContent,
 } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
+import { useTheme } from "@/components/theme-provider";
 import { linePickerEntries, type LineToolKind } from "./line-picker-helpers";
 import { shapesMessages } from "./shapes.messages";
 
@@ -112,16 +114,29 @@ interface IconButtonProps {
   label: string;
   active: boolean;
   onSelect: (kind: LineToolKind) => void;
+  /** The preview alone, the label kept for the tooltip and the name. */
+  iconOnly?: boolean;
+  disabled?: boolean;
 }
 
 /**
  * One canvas-rendered connector preview button. The 24×24 canvas is
  * painted inline by `drawConnectorIcon` — connectors don't live in
  * the shape `PATH_BUILDERS` registry, so they have their own preview
- * path.
+ * path. Exported, icon-only, for the board's shape tray.
  */
-function IconButton({ kind, label, active, onSelect }: IconButtonProps) {
+export function LineIconButton({
+  kind,
+  label,
+  active,
+  onSelect,
+  iconOnly,
+  disabled,
+}: IconButtonProps) {
   const ref = useRef<HTMLCanvasElement>(null);
+  // Repainted on a theme change too: the stroke is read from the cascaded
+  // colour, and the board's tray stays mounted across one.
+  const { resolvedTheme, colorTheme } = useTheme();
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
@@ -139,18 +154,22 @@ function IconButton({ kind, label, active, onSelect }: IconButtonProps) {
     ctx.strokeStyle = window.getComputedStyle(canvas).color || "#000";
     if (kind === "freeform") drawScribbleIcon(ctx, { w: 24, h: 24 });
     else drawConnectorIcon(ctx, kind, { w: 24, h: 24 });
-  }, [kind]);
+  }, [kind, resolvedTheme, colorTheme]);
   return (
     <button
       type="button"
       aria-label={label}
       title={label}
       data-active={active || undefined}
+      disabled={disabled}
       onClick={() => onSelect(kind)}
-      className="focus-ring flex h-8 cursor-pointer items-center gap-2 rounded px-2 text-foreground hover:bg-accent data-[active=true]:bg-selected"
+      className={cn(
+        "focus-ring flex h-8 cursor-pointer items-center gap-2 rounded text-foreground hover:bg-accent data-[active=true]:bg-selected disabled:pointer-events-none disabled:opacity-50",
+        iconOnly ? "w-8 justify-center" : "px-2",
+      )}
     >
       <canvas ref={ref} className="size-6 shrink-0" />
-      <span className="text-sm whitespace-nowrap">{label}</span>
+      {!iconOnly && <span className="text-sm whitespace-nowrap">{label}</span>}
     </button>
   );
 }
@@ -242,7 +261,7 @@ export function LinePicker({
       >
         <div className="flex flex-col gap-0.5">
           {linePickerEntries().filter((entry) => !exclude?.includes(entry.kind)).map((entry) => (
-            <IconButton
+            <LineIconButton
               key={entry.kind}
               kind={entry.kind}
               label={labels?.[entry.kind] ?? entry.label}

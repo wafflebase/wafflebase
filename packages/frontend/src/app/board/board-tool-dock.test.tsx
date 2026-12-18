@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { InsertKind, SlidesEditor } from "@wafflebase/slides";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SHAPE_PICKER_CATEGORIES } from "../slides/shape-picker-helpers";
-import { BoardToolDock } from "./board-tool-dock";
+import { BoardToolDock, type BoardToolDockProps } from "./board-tool-dock";
+import { DEFAULT_INK_STATE, createInkTool } from "./board-ink";
+import { STICKY_COLORS } from "./sticky";
 import { createHandTool } from "./board-hand";
 import { createDrawingTools } from "./board-drawing-extras";
 import { boardShapes } from "./board-shapes";
@@ -37,90 +39,108 @@ function renderDock(
     hand = createHandTool(),
     drawingTools = createDrawingTools(),
     hostWidth,
+    ...props
   }: {
     hand?: ReturnType<typeof createHandTool>;
     drawingTools?: ReturnType<typeof createDrawingTools>;
     hostWidth?: number;
-  } = {},
+  } & Partial<BoardToolDockProps> = {},
 ) {
   const host = document.createElement("div");
   if (hostWidth !== undefined) {
     Object.defineProperty(host, "clientWidth", { value: hostWidth });
   }
   document.body.appendChild(host);
-  render(
+  const ui = (extra: Partial<BoardToolDockProps> = {}) => (
     <TooltipProvider>
-      <BoardToolDock editor={editor} hand={hand} drawingTools={drawingTools} />
-    </TooltipProvider>,
-    { container: host },
+      <BoardToolDock
+        editor={editor}
+        hand={hand}
+        drawingTools={drawingTools}
+        ink={createInkTool(DEFAULT_INK_STATE)}
+        {...props}
+        {...extra}
+      />
+    </TooltipProvider>
   );
-  return { editor, hand, drawingTools };
+  const view = render(ui(), { container: host });
+  return {
+    editor,
+    hand,
+    drawingTools,
+    rerender: (extra: Partial<BoardToolDockProps>) => view.rerender(ui(extra)),
+  };
 }
 
-const pressed = (name: string) =>
-  screen.getByRole("button", { name }).getAttribute("aria-pressed");
+const button = (name: string) => screen.getByRole("button", { name });
+const pressed = (name: string) => button(name).getAttribute("aria-pressed");
+const tray = (name: string) => screen.queryByRole("toolbar", { name });
 
 describe("BoardToolDock", () => {
   it("is a labelled toolbar that fits avoid and focus release covers", () => {
     renderDock();
     const dock = screen.getByRole("toolbar", { name: "Board tools" });
-    expect(dock.hasAttribute(BOARD_OVERLAY_ATTR)).toBe(true);
+    // On the wrapper, so a fit avoids the tray above the dock too.
+    expect(dock.parentElement!.hasAttribute(BOARD_OVERLAY_ATTR)).toBe(true);
     expect(dock.hasAttribute("data-canvas-toolbar")).toBe(true);
     expect(dock.getAttribute("aria-orientation")).toBe("horizontal");
   });
 
-  it("holds the insert tools", () => {
+  it("holds one button per tool, FigJam's arrangement", () => {
     renderDock();
-    for (const name of [
+    const dock = screen.getByRole("toolbar", { name: "Board tools" });
+    const names = Array.from(dock.querySelectorAll("button")).map((b) =>
+      b.getAttribute("aria-label"),
+    );
+    expect(names).toEqual([
       "Select",
-      "Lasso select",
-      "Hand",
+      "Selection tools",
+      "Draw",
       "Sticky note",
-      "Sticky note color",
-      "Text box",
       "Shape",
-      "Line",
-      "Marker",
-      "Eraser",
+      "Text box",
       "Section",
-      "Insert image",
-    ]) {
-      expect(screen.getByRole("button", { name })).toBeTruthy();
-    }
+      "More tools",
+    ]);
   });
 
   it("names the shortcut in a tool's tooltip", async () => {
     renderDock();
-    await userEvent.hover(screen.getByRole("button", { name: "Text box" }));
+    await userEvent.hover(button("Text box"));
     expect((await screen.findByRole("tooltip")).textContent).toContain("Text box (T)");
   });
 
   it("moves focus between tools with the arrow keys", async () => {
     renderDock();
-    const select = screen.getByRole("button", { name: "Select" });
     // Tab in, as a keyboard user would: focus that arrives without a Tab is
     // handed back to the canvas (issue #882), which is the point of it.
     await userEvent.tab();
-    expect(document.activeElement).toBe(select);
+    expect(document.activeElement).toBe(button("Select"));
     await userEvent.keyboard("{ArrowRight}");
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Lasso select" }));
+    expect(document.activeElement).toBe(button("Selection tools"));
     await userEvent.keyboard("{ArrowLeft}");
-    expect(document.activeElement).toBe(select);
-    // The last ENABLED tool: this dock has no image inserter or sections,
-    // so Insert image and Section are disabled and skipped.
+    expect(document.activeElement).toBe(button("Select"));
+    // The last ENABLED tool: this dock has no sections, so Section is
+    // disabled and skipped.
     await userEvent.keyboard("{End}");
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Eraser" }));
+    expect(document.activeElement).toBe(button("More tools"));
+  });
+
+  it("shows no tray while nothing with choices is live", () => {
+    renderDock();
+    expect(document.querySelector("[data-dock-tray]")).toBeNull();
   });
 });
 
-describe("BoardToolDock hand toggle", () => {
-  it("arms the hand and takes Select's pressed state", async () => {
+describe("BoardToolDock pointer tools", () => {
+  it("switches to the hand from the Select menu, and the button becomes it", async () => {
     const { hand } = renderDock();
     expect(pressed("Select")).toBe("true");
-    await userEvent.click(screen.getByRole("button", { name: "Hand" }));
+    await userEvent.click(button("Selection tools"));
+    await userEvent.click(screen.getByRole("menuitemradio", { name: /Hand/ }));
     expect(hand.get()).toBe(true);
     expect(pressed("Hand")).toBe("true");
-    expect(pressed("Select")).toBe("false");
+    expect(screen.queryByRole("button", { name: "Select" })).toBeNull();
   });
 
   it("follows hand state changed elsewhere (the H key, Esc)", () => {
@@ -128,166 +148,254 @@ describe("BoardToolDock hand toggle", () => {
     act(() => hand.set(true));
     expect(pressed("Hand")).toBe("true");
     act(() => hand.set(false));
-    expect(pressed("Hand")).toBe("false");
     expect(pressed("Select")).toBe("true");
   });
 
-  it("disarms the hand when Select is clicked", async () => {
+  it("arms the lasso from the menu", async () => {
+    const { drawingTools } = renderDock();
+    await userEvent.click(button("Selection tools"));
+    await userEvent.click(screen.getByRole("menuitemradio", { name: /Lasso select/ }));
+    expect(drawingTools.lasso.get()).toBe(true);
+    expect(pressed("Lasso select")).toBe("true");
+  });
+
+  it("goes back to Select from the menu, disarming the hand and insert tools", async () => {
     const editor = fakeEditor();
     const { hand } = renderDock(editor);
     act(() => hand.set(true));
-    await userEvent.click(screen.getByRole("button", { name: "Select" }));
+    await userEvent.click(button("Selection tools"));
+    await userEvent.click(screen.getByRole("menuitemradio", { name: /^Select/ }));
     expect(hand.get()).toBe(false);
     expect(editor.setInsertMode).toHaveBeenCalledWith(null);
-  });
-});
-
-describe("BoardToolDock lasso and laser", () => {
-  it("puts the lasso right after Select", () => {
-    renderDock();
-    const buttons = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
-    expect(buttons.indexOf("Lasso select")).toBe(buttons.indexOf("Select") + 1);
-  });
-
-  it("arms the lasso, and either drawing tool takes Select's pressed state", async () => {
-    const { drawingTools } = renderDock();
-    await userEvent.click(screen.getByRole("button", { name: "Lasso select" }));
-    expect(drawingTools.lasso.get()).toBe(true);
-    expect(pressed("Select")).toBe("false");
-    act(() => drawingTools.lasso.set(false));
     expect(pressed("Select")).toBe("true");
-    act(() => drawingTools.laser.set(true));
-    expect(pressed("Select")).toBe("false");
   });
 
-  it("disarms the laser and the lasso when Select is clicked", async () => {
+  it("is not live while the laser is, and Select disarms it", async () => {
     const { drawingTools } = renderDock();
     act(() => drawingTools.laser.set(true));
-    await userEvent.click(screen.getByRole("button", { name: "Select" }));
+    expect(pressed("Select")).toBe("false");
+    await userEvent.click(button("Select"));
     expect(drawingTools.laser.get()).toBe(false);
-    act(() => drawingTools.lasso.set(true));
-    await userEvent.click(screen.getByRole("button", { name: "Select" }));
-    expect(drawingTools.lasso.get()).toBe(false);
+    expect(pressed("Select")).toBe("true");
+  });
+
+  it("disarms the ritual tools when Select is clicked", async () => {
+    const disarmExtraTools = vi.fn();
+    renderDock(fakeEditor(), { ritualMode: "comment", disarmExtraTools });
+    expect(pressed("Select")).toBe("false");
+    await userEvent.click(button("Select"));
+    expect(disarmExtraTools).toHaveBeenCalled();
   });
 });
 
-describe("BoardToolDock pickers", () => {
-  it("names the line tools in whiteboard words", async () => {
-    renderDock();
-    await userEvent.click(screen.getByRole("button", { name: "Line" }));
-    for (const name of ["Line", "Arrow", "Connector", "Curved"]) {
-      expect(screen.getByRole("button", { name })).toBeTruthy();
-    }
-    // No freehand entry: the dedicated Marker tool (M) is the board's one
-    // way to draw.
-    for (const name of ["Scribble", "Elbow connector", "Curved connector"]) {
-      expect(screen.queryByRole("button", { name })).toBeNull();
-    }
-  });
-
-  it("opens the shape picker on the curated board shapes, with the rest one click in", async () => {
+describe("BoardToolDock draw tray", () => {
+  it("arms the pen from Draw and shows its tray while any ink tool is live", async () => {
     const editor = fakeEditor();
     renderDock(editor);
-    await userEvent.click(screen.getByRole("button", { name: "Shape" }));
-    for (const { label } of boardShapes()) {
-      expect(screen.getByRole("button", { name: label })).toBeTruthy();
+    await userEvent.click(button("Draw"));
+    expect(editor.setInsertMode).toHaveBeenCalledWith("freeform");
+    const drawTray = tray("Drawing tools");
+    expect(drawTray).toBeTruthy();
+    for (const name of ["Marker", "Highlighter", "Eraser", "Thin", "Smart shapes"]) {
+      expect(within(drawTray!).getByRole(name === "Smart shapes" ? "switch" : "button", { name })).toBeTruthy();
     }
-    // A full-catalogue-only shape is not offered until "More shapes…".
+    await userEvent.click(button("Eraser"));
+    expect(tray("Drawing tools")).toBeTruthy();
+    act(() => editor.setInsertMode(null));
+    expect(tray("Drawing tools")).toBeNull();
+  });
+});
+
+describe("BoardToolDock shape tray", () => {
+  it("arms a rectangle first, then whichever shape was used last", async () => {
+    const editor = fakeEditor();
+    renderDock(editor);
+    await userEvent.click(button("Shape"));
+    expect(editor.setInsertMode).toHaveBeenLastCalledWith("rect");
+    await userEvent.click(button("Speech bubble"));
+    expect(editor.setInsertMode).toHaveBeenLastCalledWith("wedgeRoundRectCallout");
+    act(() => editor.setInsertMode(null));
+    await userEvent.click(button("Shape"));
+    expect(editor.setInsertMode).toHaveBeenLastCalledWith("wedgeRoundRectCallout");
+  });
+
+  it("holds the curated shapes and the lines, in whiteboard words", () => {
+    const editor = fakeEditor();
+    renderDock(editor);
+    act(() => editor.setInsertMode("rect"));
+    const shapeTray = tray("Shapes and lines")!;
+    for (const { label } of boardShapes()) {
+      expect(within(shapeTray).getByRole("button", { name: label })).toBeTruthy();
+    }
+    for (const name of ["Line", "Arrow", "Connector", "Curved"]) {
+      expect(within(shapeTray).getByRole("button", { name })).toBeTruthy();
+    }
+    // No freehand entry: the Draw tool is the board's one way to draw.
+    for (const name of ["Scribble", "Elbow connector", "Curved connector"]) {
+      expect(within(shapeTray).queryByRole("button", { name })).toBeNull();
+    }
+  });
+
+  it("disables the shape and line choices while the dock is", () => {
+    const editor = fakeEditor();
+    renderDock(editor, { disabled: true });
+    // A key (R) can arm a shape before the workspace resolves.
+    act(() => editor.setInsertMode("rect"));
+    const shapeTray = tray("Shapes and lines")!;
+    for (const b of within(shapeTray).getAllByRole("button")) {
+      expect((b as HTMLButtonElement).disabled).toBe(true);
+    }
+  });
+
+  it("keeps the shape tray up while a line is armed, and offers the full catalogue", async () => {
+    const editor = fakeEditor();
+    renderDock(editor);
+    act(() => editor.setInsertMode("connector:arrow"));
+    expect(pressed("Shape")).toBe("true");
     expect(screen.queryByRole("button", { name: "Heptagon" })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "More shapes…" }));
-    expect(screen.getByRole("button", { name: "Heptagon" })).toBeTruthy();
+    await userEvent.click(button("More shapes…"));
+    await userEvent.click(button("Heptagon"));
+    expect(editor.setInsertMode).toHaveBeenLastCalledWith("heptagon");
     const total = SHAPE_PICKER_CATEGORIES.reduce((n, c) => n + c.kinds.length, 0);
     expect(total).toBeGreaterThan(boardShapes().length);
-
-    await userEvent.click(screen.getByRole("button", { name: "Heptagon" }));
-    expect(editor.setInsertMode).toHaveBeenCalledWith("heptagon");
-  });
-
-  it("arms a curated shape", async () => {
-    const editor = fakeEditor();
-    renderDock(editor);
-    await userEvent.click(screen.getByRole("button", { name: "Shape" }));
-    await userEvent.click(screen.getByRole("button", { name: "Speech bubble" }));
-    expect(editor.setInsertMode).toHaveBeenCalledWith("wedgeRoundRectCallout");
   });
 });
 
-describe("BoardToolDock split tools and commands", () => {
-  it("builds the Sticky and Marker chevrons from one primitive, each with a tooltip", async () => {
-    renderDock();
-    for (const name of ["Sticky note color", "Pen, colour and width"]) {
-      const chevron = screen.getByRole("button", { name });
-      expect(chevron.hasAttribute("data-split-chevron")).toBe(true);
-      expect(chevron.className).toContain("w-5");
-    }
-    await userEvent.hover(screen.getByRole("button", { name: "Sticky note color" }));
-    expect((await screen.findByRole("tooltip")).textContent).toContain("Sticky note color");
-  });
-
-  it("gives one-shot commands no pressed state", () => {
-    renderDock();
-    // A sticky is dropped at once and an image is picked from a dialog;
-    // neither has an armed state for a screen reader to announce.
+describe("BoardToolDock sticky tray", () => {
+  it("drops a sticky at once and raises the colour tray", async () => {
+    const onInsertSticky = vi.fn();
+    renderDock(fakeEditor(), { onInsertSticky });
+    // A command: nothing armed for a screen reader to announce.
     expect(pressed("Sticky note")).toBeNull();
-    expect(pressed("Insert image")).toBeNull();
+    await userEvent.click(button("Sticky note"));
+    expect(onInsertSticky).toHaveBeenCalledWith(STICKY_COLORS[0].value);
+    expect(tray("Sticky note color")).toBeTruthy();
+    expect(pressed("Yellow")).toBe("true");
+    // One live tool at a time: Select lets go while the tray is up.
+    expect(pressed("Select")).toBe("false");
+    // Not a popup trigger: an `aria-expanded` button keeps focus from the
+    // canvas (issue #882).
+    expect(button("Sticky note").hasAttribute("aria-expanded")).toBe(false);
   });
 
-  it("marks the menu-opening Shape and Line with a corner caret", () => {
+  it("ends Lasso and Laser when a sticky is dropped", async () => {
+    const { drawingTools } = renderDock();
+    act(() => drawingTools.lasso.set(true));
+    act(() => drawingTools.laser.set(true));
+    await userEvent.click(button("Sticky note"));
+    expect(drawingTools.lasso.get()).toBe(false);
+    expect(drawingTools.laser.get()).toBe(false);
+    expect(tray("Sticky note color")).toBeTruthy();
+  });
+
+  it("recolours the sticky just dropped rather than dropping another", async () => {
+    const onInsertSticky = vi.fn();
+    const recolorSelectedStickies = vi.fn(() => true);
+    renderDock(fakeEditor(), { onInsertSticky, recolorSelectedStickies });
+    await userEvent.click(button("Sticky note"));
+    await userEvent.click(button("Blue"));
+    expect(recolorSelectedStickies).toHaveBeenCalledWith("#C7E5FF");
+    expect(onInsertSticky).toHaveBeenCalledTimes(1);
+    // The next sticky takes the colour picked.
+    await userEvent.click(button("Sticky note"));
+    expect(onInsertSticky).toHaveBeenLastCalledWith("#C7E5FF");
+  });
+
+  it("drops a sticky of the colour when no sticky is selected", async () => {
+    const onInsertSticky = vi.fn();
+    renderDock(fakeEditor(), { onInsertSticky, recolorSelectedStickies: () => false });
+    await userEvent.click(button("Sticky note"));
+    await userEvent.click(button("Green"));
+    expect(onInsertSticky).toHaveBeenLastCalledWith("#CDEFC4");
+  });
+
+  it("closes on a press outside the dock, on Escape, or when another tool goes live", async () => {
+    const editor = fakeEditor();
+    renderDock(editor);
+    await userEvent.click(button("Sticky note"));
+    fireEvent.pointerDown(document.body);
+    expect(tray("Sticky note color")).toBeNull();
+
+    await userEvent.click(button("Sticky note"));
+    await userEvent.keyboard("{Escape}");
+    expect(tray("Sticky note color")).toBeNull();
+
+    await userEvent.click(button("Sticky note"));
+    act(() => editor.setInsertMode("text"));
+    expect(tray("Sticky note color")).toBeNull();
+  });
+
+  it("closes when Select is picked, and Select reads as live again", async () => {
     renderDock();
-    const caretOf = (name: string) =>
-      screen.getByRole("button", { name }).nextElementSibling?.hasAttribute("data-menu-caret");
-    expect(caretOf("Shape")).toBe(true);
-    expect(caretOf("Line")).toBe(true);
-    // A plain tool does not get one.
-    expect(caretOf("Text box")).toBeFalsy();
+    await userEvent.click(button("Sticky note"));
+    expect(pressed("Select")).toBe("false");
+    await userEvent.click(button("Select"));
+    expect(tray("Sticky note color")).toBeNull();
+    expect(pressed("Select")).toBe("true");
+  });
+});
+
+describe("BoardToolDock stamp and more", () => {
+  it("shows the stamp tray while the Stamp tool is armed", () => {
+    const stampTray = <div role="group" aria-label="Stamp kinds" />;
+    const { rerender } = renderDock(fakeEditor(), { stampTray });
+    expect(tray("Stamps")).toBeNull();
+    rerender({ stampTray, ritualMode: "stamp" });
+    expect(tray("Stamps")).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Stamp kinds" })).toBeTruthy();
+  });
+
+  it("keeps Insert image and Comment under +, and marks + live while Comment is", async () => {
+    const commentTool = <button type="button" aria-label="Comment" />;
+    const { rerender } = renderDock(fakeEditor(), { commentTool });
+    expect(screen.queryByRole("button", { name: "Insert image" })).toBeNull();
+    await userEvent.click(button("More tools"));
+    expect(button("Insert image")).toBeTruthy();
+    expect(button("Comment")).toBeTruthy();
+    rerender({ commentTool, ritualMode: "comment" });
+    expect(button("More tools").className).toContain("bg-selected");
   });
 });
 
 describe("BoardToolDock on a narrow board", () => {
-  it("keeps the dock's group separators inside More", async () => {
-    renderDock(fakeEditor(), { hostWidth: 375 });
-    await userEvent.click(screen.getByRole("button", { name: "More tools" }));
-    const more = screen.getByRole("dialog", { name: "More tools" });
-    // lasso hand | line | eraser | section image
-    expect(more.querySelectorAll('[data-slot="separator"]')).toHaveLength(3);
-  });
-
-  it("folds the rarer tools under More", async () => {
-    renderDock(fakeEditor(), { hostWidth: 375 });
-    for (const name of ["Select", "Sticky note", "Text box", "Shape", "Marker"]) {
-      expect(screen.getByRole("button", { name })).toBeTruthy();
+  it("keeps four create tools on the dock and folds the rest under +", async () => {
+    const stampTool = <button type="button" aria-label="Stamp" />;
+    const { hand } = renderDock(fakeEditor(), { hostWidth: 375, stampTool });
+    const dock = screen.getByRole("toolbar", { name: "Board tools" });
+    const names = Array.from(dock.querySelectorAll("button")).map((b) =>
+      b.getAttribute("aria-label"),
+    );
+    // 44px each on a finger, in the ~285px left of the minimap toggle.
+    expect(names).toEqual(["Select", "Draw", "Sticky note", "Shape", "More tools"]);
+    expect(dock.querySelectorAll('[data-slot="separator"]')).toHaveLength(0);
+    await userEvent.click(button("More tools"));
+    for (const name of ["Lasso select", "Hand", "Text box", "Section", "Stamp", "Insert image"]) {
+      expect(button(name)).toBeTruthy();
     }
-    const folded = ["Lasso select", "Hand", "Line", "Eraser", "Section", "Insert image"];
-    for (const name of folded) {
-      expect(screen.queryByRole("button", { name })).toBeNull();
-    }
-    await userEvent.click(screen.getByRole("button", { name: "More tools" }));
-    for (const name of folded) {
-      expect(screen.getByRole("button", { name })).toBeTruthy();
-    }
-  });
-
-  it("closes More once a tool in it is armed, and marks More as live", async () => {
-    const { hand } = renderDock(fakeEditor(), { hostWidth: 375 });
-    await userEvent.click(screen.getByRole("button", { name: "More tools" }));
-    await userEvent.click(screen.getByRole("button", { name: "Hand" }));
+    await userEvent.click(button("Hand"));
     expect(hand.get()).toBe(true);
-    expect(screen.queryByRole("button", { name: "Hand" })).toBeNull();
-    expect(screen.getByRole("button", { name: "More tools" }).className).toContain("bg-selected");
+    // The dock's Select button becomes the live pointer tool.
+    expect(pressed("Hand")).toBe("true");
   });
 
-  it("marks More as live while the folded lasso is armed", () => {
-    const { drawingTools } = renderDock(fakeEditor(), { hostWidth: 375 });
-    act(() => drawingTools.lasso.set(true));
-    expect(screen.getByRole("button", { name: "More tools" }).className).toContain("bg-selected");
+  it("marks + live while the folded Text tool is armed", () => {
+    const editor = fakeEditor();
+    renderDock(editor, { hostWidth: 375 });
+    act(() => editor.setInsertMode("text"));
+    expect(button("More tools").className).toContain("bg-selected");
+  });
+
+  it("marks + live while the folded stamp is armed", () => {
+    renderDock(fakeEditor(), { hostWidth: 375, ritualMode: "stamp" });
+    expect(button("More tools").className).toContain("bg-selected");
   });
 
   it("pins itself bottom-left, clear of the minimap toggle", () => {
     renderDock(fakeEditor(), { hostWidth: 375 });
-    const dock = screen.getByRole("toolbar", { name: "Board tools" });
-    expect(dock.className).toContain("left-3");
+    const wrap = screen.getByRole("toolbar", { name: "Board tools" }).parentElement!;
+    expect(wrap.className).toContain("left-3");
     // 12px edge + 96px for the collapsed "Map ⌄" toggle (73px wide on a
     // coarse pointer) and its gap.
-    expect(dock.style.maxWidth).toBe("calc(100% - 108px)");
+    expect(wrap.style.maxWidth).toBe("calc(100% - 108px)");
   });
 });
