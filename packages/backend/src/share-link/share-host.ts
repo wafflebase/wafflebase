@@ -40,6 +40,15 @@ function hostOf(raw: string): string | null {
 }
 
 /**
+ * `/<token>` or `/<token>/image`. Only a UUID, the token's shape
+ * (`@default(uuid())`), so `/favicon.ico` or `/health` is a 404 here rather
+ * than a preview lookup — the same shape the log redaction blanks. `i`, as
+ * Express routes `/s/:token/IMAGE` too.
+ */
+const SHARE_PATH =
+  /^\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/image)?\/?$/i;
+
+/**
  * Where a request on the share host goes: the `/s/` route it stands for, the
  * frontend for the bare host, or nowhere. Only the preview routes are
  * reachable there, so the host never serves the rest of the API.
@@ -48,7 +57,7 @@ export function shareHostTarget(
   path: string,
 ): { rewrite: string } | { redirect: true } | null {
   if (path === '/' || path === '') return { redirect: true };
-  const match = /^\/([^/]+)(\/image)?\/?$/.exec(path);
+  const match = SHARE_PATH.exec(path);
   return match ? { rewrite: `/s/${match[1]}${match[2] ?? ''}` } : null;
 }
 

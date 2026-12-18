@@ -58,8 +58,20 @@ describe('shareHostTarget', () => {
     expect(shareHostTarget('/')).toEqual({ redirect: true });
   });
 
+  it('matches the token case-insensitively, as Express routes do', () => {
+    expect(shareHostTarget(`/${TOKEN.toUpperCase()}/IMAGE`)).toEqual({
+      rewrite: `/s/${TOKEN.toUpperCase()}/IMAGE`,
+    });
+  });
+
   it('reaches nothing else', () => {
-    for (const path of ['/a/b', `/${TOKEN}/resolve`, '/workspaces/1/x']) {
+    for (const path of [
+      '/a/b',
+      '/health',
+      '/favicon.ico',
+      `/${TOKEN}/resolve`,
+      '/workspaces/1/x',
+    ]) {
       expect(shareHostTarget(path)).toBeNull();
     }
   });

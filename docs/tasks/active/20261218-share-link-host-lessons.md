@@ -16,3 +16,7 @@
   app really serves.
 - Lesson: in Express, `req.hostname` is proxy-influenced; gate on
   `req.headers.host` when the host decides what is reachable.
+- Round 2: correctness re-raised round 1's same-host finding (its own
+  verifier refuted it as already guarded in `shareLinkBase`); disputed in
+  a rebuttal. Also fixed its minor/nit: the share host now accepts only a
+  UUID token, case-insensitively, so `/health` and `/favicon.ico` 404.

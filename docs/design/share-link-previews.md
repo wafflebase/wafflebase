@@ -162,7 +162,8 @@ the same backend, nothing else.
 `X-Forwarded-Host`, which would let a header move requests across the
 gate. A `PUBLIC_SHARE_URL` naming the API or frontend host is ignored,
 since it would 404 every API route. On
-the share host it rewrites `/<token>` and `/<token>/image` to the `/s/`
+the share host it rewrites `/<token>` and `/<token>/image` (a UUID token,
+case-insensitive) to the `/s/`
 routes (query kept), redirects `/` to `FRONTEND_URL` and answers `404`
 for everything else, so the host never exposes the rest of the API. On
 any other host it does nothing, and `/s/<token>` keeps working on the API
