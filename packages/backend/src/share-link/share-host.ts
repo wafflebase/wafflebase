@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { SHARE_TOKEN_PATTERN } from './share-token';
 
 /**
  * A host of its own for share links (docs/design/share-link-previews.md):
@@ -33,13 +34,11 @@ export function shareLinkBase(env: Env = process.env): string | null {
 }
 
 /**
- * `/<token>` or `/<token>/image`. Only a UUID, the token's shape
- * (`@default(uuid())`), so `/favicon.ico` or `/health` is left to the router
- * rather than turned into a preview lookup — the same shape the log redaction
- * blanks. `i`, as Express routes `/s/:token/IMAGE` too.
+ * `/<token>` or `/<token>/image`. Only the token's shape (`share-token.ts`),
+ * so `/favicon.ico` or `/health` is left to the router rather than turned
+ * into a preview lookup. `i`, as Express routes `/s/:token/IMAGE` too.
  */
-const SHARE_PATH =
-  /^\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/image)?\/?$/i;
+const SHARE_PATH = new RegExp(`^/(${SHARE_TOKEN_PATTERN})(/image)?/?$`, 'i');
 
 /** The `/s/` route a share-host path stands for, or null for any other path. */
 export function shareHostRewrite(path: string): string | null {
@@ -49,8 +48,8 @@ export function shareHostRewrite(path: string): string | null {
 
 /**
  * Express middleware, mounted before the router in `main.ts`. Rewrites a token
- * path when `PUBLIC_SHARE_URL` is set and the request's `Host` is that host,
- * port included; passes everything else through untouched.
+ * path when `PUBLIC_SHARE_URL` is set and the request's `Host` is that host;
+ * passes everything else through untouched.
  *
  * The raw `Host` header, not `req.hostname`: with `trust proxy` on
  * (`BACKEND_TRUST_PROXY`), that also reads `X-Forwarded-Host`.
@@ -59,7 +58,7 @@ export function shareHostMiddleware(env: Env = process.env) {
   const base = shareLinkBase(env);
   const share = base ? new URL(base) : null;
   return (req: Request, _res: Response, next: NextFunction): void => {
-    if (share && requestHost(req.headers.host, share.protocol) === share.host) {
+    if (share && isHost(req.headers.host, share)) {
       const query = req.url.indexOf('?');
       const path = query === -1 ? req.url : req.url.slice(0, query);
       const rewrite = shareHostRewrite(path);
@@ -72,18 +71,21 @@ export function shareHostMiddleware(env: Env = process.env) {
 }
 
 /**
- * A `Host` header normalized the way `URL#host` is: lowercased, with the
- * protocol's default port dropped, so `Share.Example.com:443` matches
- * `https://share.example.com`.
+ * Whether a `Host` header names the share host: case-insensitive, a trailing
+ * dot ignored, and either default port (80 or 443, since a proxy hop may be
+ * http) standing for no port — unless `PUBLIC_SHARE_URL` names a port, which
+ * must then match.
  */
-function requestHost(
-  header: string | undefined,
-  protocol: string,
-): string | null {
-  if (!header) return null;
+function isHost(header: string | undefined, share: URL): boolean {
+  if (!header) return false;
+  let url: URL;
   try {
-    return new URL(`${protocol}//${header}`).host;
+    url = new URL(`http://${header}`);
   } catch {
-    return null;
+    return false;
   }
+  const port = url.port === '443' ? '' : url.port;
+  return (
+    url.hostname.replace(/\.$/, '') === share.hostname && port === share.port
+  );
 }

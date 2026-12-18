@@ -249,6 +249,8 @@ jobs:
           cleartext=""
           case "$VITE_BACKEND_API_URL" in https://?*) ;; *) cleartext="$cleartext VITE_BACKEND_API_URL" ;; esac
           case "$VITE_YORKIE_RPC_ADDR" in https://?*) ;; *) cleartext="$cleartext VITE_YORKIE_RPC_ADDR" ;; esac
+          # Optional, but a cleartext share link is refused all the same.
+          case "$VITE_SHARE_LINK_URL" in ""|https://?*) ;; *) cleartext="$cleartext VITE_SHARE_LINK_URL" ;; esac
           if [ -n "$cleartext" ]; then
             echo "::error::Cannot build the site: repository variable(s)$cleartext must be https:// URLs."
             echo "This site is published to GitHub Pages, which is https-only, so a cleartext endpoint is blocked as mixed content in the browser and the app cannot work at all."
@@ -259,6 +261,7 @@ jobs:
           echo "  VITE_FRONTEND_BASENAME=$VITE_FRONTEND_BASENAME"
           echo "  VITE_FRONTEND_URL=$VITE_FRONTEND_URL"
           echo "  VITE_BACKEND_API_URL=$VITE_BACKEND_API_URL"
+          echo "  VITE_SHARE_LINK_URL=${VITE_SHARE_LINK_URL:-(unset: <backend>/s/<token>)}"
           echo "  VITE_YORKIE_RPC_ADDR=$VITE_YORKIE_RPC_ADDR"
           echo "  VITE_YORKIE_PUBLIC_KEY=$VITE_YORKIE_PUBLIC_KEY"
           echo "  VITE_GA_ID=${VITE_GA_ID:-<unset — no analytics snippet>}"

@@ -1,3 +1,5 @@
+import { SHARE_TOKEN_PATTERN } from '../share-link/share-token';
+
 /**
  * Whether a raw request path is routed by the `/auth` controller.
  *
@@ -56,8 +58,8 @@ const SENSITIVE_PARAMS = new Set([
 
 const REDACTED = '<redacted>';
 
-/** Matches a share token's shape (`@default(uuid())` in the schema). */
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** A share token's shape, shared with the share host's rewrite. */
+const UUID = new RegExp(`^${SHARE_TOKEN_PATTERN}$`);
 
 /**
  * Routes that carry a credential as a path *segment* rather than a query
@@ -104,9 +106,10 @@ const SECRET_PATH_SEGMENTS: ReadonlyArray<{
   { shape: ['s', '*'], index: 1 },
   { shape: ['s', '*', 'image'], index: 1 },
   // The same routes on `PUBLIC_SHARE_URL`'s host (share-link/share-host.ts),
-  // which serves them at the root. The access log sees the rewritten `/s/`
-  // path, but Sentry's HTTP instrumentation records the one that arrived.
-  // Only a UUID, the token's shape, so no other root path is blanked.
+  // which serves them at the root. Both the access log (pino reads
+  // `req.originalUrl`) and Sentry's HTTP instrumentation record the path as it
+  // arrived, not the rewritten `/s/` one, so this rule is what keeps the token
+  // out of both. Only the token's shape, so no other root path is blanked.
   { shape: [UUID], index: 0 },
   { shape: [UUID, 'image'], index: 0 },
 ];

@@ -208,6 +208,16 @@ describe('ShareLinkPreviewController', () => {
         `<meta property="og:image" content="https://share.example.com/${TOKEN}/image?v=c${CARD_AT.getTime()}">`,
       );
     });
+    // The share host serves only token-shaped paths; another token's card
+    // keeps the `/s/` URL, which serves it.
+    it('keeps the API URL for a token the share host does not serve', async () => {
+      process.env.PUBLIC_SHARE_URL = 'https://share.example.com';
+      shareLinkService.findByToken.mockResolvedValue(null);
+      const res = await get('/s/not-a-uuid', CRAWLER).expect(200);
+      expect(res.text).toContain(
+        '<meta property="og:url" content="https://api.example.com/s/not-a-uuid">',
+      );
+    });
   });
 
   describe('GET /s/:token/image', () => {

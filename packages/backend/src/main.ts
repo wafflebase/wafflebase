@@ -51,8 +51,9 @@ async function bootstrap() {
     app.getHttpAdapter().getInstance().set('trust proxy', trustProxy);
   }
   // `PUBLIC_SHARE_URL`'s host answers `/<token>` as `/s/<token>`
-  // (`share-link/share-host.ts`). Before the router, so the rewritten
-  // path is the one Nest matches and the access log redacts.
+  // (`share-link/share-host.ts`). Before the router, so the rewritten path is
+  // the one Nest matches. Logs keep the original path (`originalUrl`), which
+  // `logSafeUrl` redacts at the root too.
   app.use(shareHostMiddleware());
   // Stash the raw request bytes so the Yorkie event-webhook guard can verify
   // its HMAC signature over the exact payload (a re-serialized object would

@@ -96,11 +96,15 @@ describe('shareHostMiddleware', () => {
     expect(res.body).toEqual({ route: 'health' });
   });
 
-  it('matches the default port but not another one', async () => {
-    await request(app(env))
-      .get(`/${TOKEN}`)
-      .set('Host', 'share.example.com:443')
-      .expect(200);
+  // A proxy hop may be http (`:80`), and a resolver may keep the root dot.
+  it('matches either default port and a trailing dot, but not another port', async () => {
+    for (const host of [
+      'share.example.com:443',
+      'share.example.com:80',
+      'share.example.com.',
+    ]) {
+      await request(app(env)).get(`/${TOKEN}`).set('Host', host).expect(200);
+    }
     await request(app(env))
       .get(`/${TOKEN}`)
       .set('Host', 'share.example.com:8443')

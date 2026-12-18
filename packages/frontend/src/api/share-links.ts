@@ -31,7 +31,9 @@ export function shareLinkUrl(
   const encoded = encodeURIComponent(token);
   const prefix = basename.replace(/\/$/, "");
   const shareOrigin = httpOrigin(shareUrl);
-  if (shareOrigin && !prefix) {
+  // This page's own origin serves no `/<token>` route (the SPA would 404), so
+  // a share URL naming it is a misconfiguration; fall through.
+  if (shareOrigin && shareOrigin !== window.location.origin && !prefix) {
     return `${shareOrigin}/${encoded}`;
   }
   const backend = backendUrl.trim();

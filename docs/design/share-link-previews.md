@@ -157,7 +157,7 @@ the same backend, nothing else.
 
 `shareHostMiddleware` (`share-link/share-host.ts`), mounted with
 `app.use` before the router in `main.ts`, compares the raw `Host` header
-(port included, default port dropped) with the share host and, on a match,
+with the share host (case, a trailing dot and a default port ignored) and, on a match,
 rewrites `/<token>` and `/<token>/image` (a UUID token,
 case-insensitive) to the `/s/` routes, query kept. Not `req.hostname`:
 under `BACKEND_TRUST_PROXY` it also reads `X-Forwarded-Host`.
@@ -224,10 +224,12 @@ backend never sends a browser there.
 
 `/s/<token>` and `/s/<token>/image` join `SECRET_PATH_SEGMENTS` in
 `logging/log-safe-url.ts`, so the access log records `/s/<redacted>`.
-The share host's `/<uuid>` and `/<uuid>/image` are there too: the access
-log reads the rewritten `req.url`, but Sentry's HTTP instrumentation
-records the path as it arrived. Only a UUID-shaped root segment (the
-token's `@default(uuid())`) is blanked, so `/health` stays readable.
+The share host's `/<uuid>` and `/<uuid>/image` are there too: both the
+access log (pino reads `req.originalUrl`) and Sentry's HTTP
+instrumentation record the path as it arrived, not the rewritten `/s/`
+one. Only a token-shaped root segment is blanked, so `/health` stays
+readable; the shape lives in `share-link/share-token.ts`, shared with the
+rewrite, so a token the share host serves is always one the logs blank.
 Sentry gets the same redaction: `sendDefaultPii: false` does not touch
 URLs, so `scrubEvent` in `instrument.ts` (both `beforeSend` and
 `beforeSendTransaction`) runs `logSafeUrl` over the request URL and query

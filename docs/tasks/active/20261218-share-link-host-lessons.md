@@ -27,3 +27,16 @@
   alias, the guard is gone, and a misconfiguration cannot 404 the API.
 - Lesson: don't build a "wall" on a client-controlled header. If the
   feature only needs an extra route, add the route and let the rest pass.
+
+## Code review (high, PR #1314)
+
+- pino-std-serializers logs `req.originalUrl`, so the access log never saw
+  the rewritten `/s/` path; three comments said it did. The root UUID rule
+  was what redacted it all along. Fixed the comments.
+- Shared the token shape (`share-token.ts`) between rewrite and redaction;
+  card `og:url` uses the share host only for token-shaped tokens; Host
+  matching ignores a trailing dot and either default port; frontend skips
+  a share URL equal to its own origin; publish workflow checks https and
+  prints the value.
+- Lesson: before writing "the log sees X", read the serializer — Express
+  middleware rewriting `req.url` leaves `originalUrl` untouched.

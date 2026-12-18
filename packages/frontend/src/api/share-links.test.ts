@@ -161,6 +161,12 @@ describe("shareLinkUrl", () => {
       }
     });
 
+    it("ignores a share URL naming this page's own origin", () => {
+      expect(
+        shareLinkUrl("abc", "", "https://api.example.com", window.location.origin),
+      ).toBe("https://api.example.com/s/abc");
+    });
+
     it("keeps the SPA link under a router basename", () => {
       expect(shareLinkUrl("abc", "/app", "", "https://share.example.com")).toBe(
         `${window.location.origin}/app/shared/abc`,
