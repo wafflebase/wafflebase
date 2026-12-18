@@ -346,13 +346,16 @@ export default function FormRespondPage() {
       extraFields={
         // Honeypot: off-screen rather than `display: none` (some bots skip
         // hidden inputs), out of the tab order and hidden from assistive tech.
+        // The input name is deliberately meaningless: autofill heuristics key
+        // on names like "website" or "url", and an autofilled honeypot would
+        // silently drop a real respondent's answers.
         <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
           <label>
             {t.honeypot}
             <input
               ref={honeypotRef}
               type="text"
-              name="website"
+              name="wb-confirm-ref"
               tabIndex={-1}
               autoComplete="off"
               defaultValue=""

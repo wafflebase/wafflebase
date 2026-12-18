@@ -121,7 +121,9 @@ export function FormRenderer({
   const nextIndex = nextPageIndex(pages, pageIndex, answers);
   // A branch back to a page already visited ends the walk (as `formPath`
   // does), so the respondent submits instead of looping.
-  const isLast = nextIndex >= pages.length || history.slice(0, -1).includes(nextIndex);
+  // The current page counts as visited too: a section that targets itself
+  // would otherwise keep Next forever and never offer Submit.
+  const isLast = nextIndex >= pages.length || history.includes(nextIndex);
 
   const onAnswersChangeRef = useRef(onAnswersChange);
   onAnswersChangeRef.current = onAnswersChange;

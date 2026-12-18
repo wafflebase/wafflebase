@@ -4,12 +4,16 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import type { FormAnswers, FormDefinition } from '@wafflebase/core/forms';
+import type { FormDefinition } from '@wafflebase/core/forms';
 import type { SpreadsheetDocument } from '@wafflebase/sheets';
 import { PrismaService } from '../database/prisma.service';
 import { LIVE_DOCUMENT } from '../document/live-document';
 import { YorkieService } from '../yorkie/yorkie.service';
-import { applySubmissions, formTabMeta } from './form-sheet';
+import {
+  applySubmissions,
+  formTabMeta,
+  type FormDisplayEntry,
+} from './form-sheet';
 
 /** How often the inbox is polled. */
 export const MATERIALIZE_INTERVAL_MS = 3_000;
@@ -35,7 +39,7 @@ type PendingRow = {
   id: string;
   formId: string;
   seq: number;
-  answers: unknown;
+  display: unknown;
   submittedAt: Date;
 };
 
@@ -220,7 +224,7 @@ export class FormMaterializerService implements OnModuleInit, OnModuleDestroy {
                 id: true,
                 formId: true,
                 seq: true,
-                answers: true,
+                display: true,
                 submittedAt: true,
               },
             })),
@@ -267,7 +271,7 @@ export class FormMaterializerService implements OnModuleInit, OnModuleDestroy {
                   definitions.get(link.formId)!,
                   byForm.get(link.formId)!.map((s) => ({
                     seq: s.seq,
-                    answers: s.answers as FormAnswers,
+                    display: s.display as FormDisplayEntry[],
                     submittedAt: s.submittedAt,
                   })),
                 );

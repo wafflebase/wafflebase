@@ -156,12 +156,30 @@ describe('FormSubmitService', () => {
           version: 3,
           // The unknown question id is dropped by validateFormAnswers.
           answers: { q1: 'Ann' },
+          display: [{ questionId: 'q1', title: 'Name', value: 'Ann' }],
           respondentUserId: null,
         },
       });
       // A link form records no respondent, even for a signed-in caller.
       expect(tx.formRespondent.create).not.toHaveBeenCalled();
       expect(tx.formRespondent.createMany).not.toHaveBeenCalled();
+    });
+
+    it('freezes the display with option labels from the published version', async () => {
+      await service.submit(
+        PUBLIC_ID,
+        { answers: { q2: 'm', q1: 'Ann' } },
+        undefined,
+        'ip',
+      );
+      const [arg] = tx.formSubmission.create.mock.calls[0] as [
+        { data: { display: unknown } },
+      ];
+      // Question order, labels not ids.
+      expect(arg.data.display).toEqual([
+        { questionId: 'q1', title: 'Name', value: 'Ann' },
+        { questionId: 'q2', title: 'Size', value: 'M' },
+      ]);
     });
 
     it('answers 422 with per-question errors against the published definition', async () => {

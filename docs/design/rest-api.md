@@ -722,7 +722,11 @@ publications, the response link and the submission inbox live in Postgres
 - **Materializer** (`FormMaterializerService`, every 3 s) drains the inbox.
   For each sheet it takes an advisory lock, then does one attach and one
   `doc.update` for every form linked to that sheet:
-  - It writes rows with `appendWorksheetRows`.
+  - It writes rows with `appendWorksheetRows`. Cell values come from
+    `FormSubmission.display`, frozen at submit with `formatFormAnswer`
+    against the version the answers were validated with. An option deleted
+    before apply still shows its label. A question deleted before apply gets
+    its own column at the right, headed with its frozen title.
   - It adds a column for each new question and re-syncs header titles.
   - It advances the tab's `lastAppliedSeq`, so a replay after a crash never
     duplicates a row.

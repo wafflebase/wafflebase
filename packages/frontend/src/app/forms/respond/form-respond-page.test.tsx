@@ -133,7 +133,7 @@ describe("FormRespondPage", () => {
     fetchMock.mockResolvedValue(view());
     const { container } = renderPage();
     await screen.findByRole("textbox", { name: /^Dish/ });
-    const honeypot = container.querySelector<HTMLInputElement>('input[name="website"]');
+    const honeypot = container.querySelector<HTMLInputElement>('input[name="wb-confirm-ref"]');
     expect(honeypot).not.toBeNull();
     expect(honeypot).toHaveAttribute("tabindex", "-1");
     expect(honeypot?.closest('[aria-hidden="true"]')).not.toBeNull();

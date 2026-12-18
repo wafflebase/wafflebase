@@ -18,6 +18,7 @@ import type {
 } from '@wafflebase/core/forms';
 import { validateFormAnswers } from '@wafflebase/core/forms';
 import { PrismaService } from '../database/prisma.service';
+import { buildDisplay } from './form-sheet';
 
 /** Largest accepted submit body, serialized. Answers cap at 10k chars each. */
 export const MAX_SUBMIT_BYTES = 64 * 1024;
@@ -285,6 +286,10 @@ export class FormSubmitService {
           seq: locked.lastSeq,
           version: publication.version,
           answers: result.answers as Prisma.InputJsonValue,
+          display: buildDisplay(
+            definition,
+            result.answers,
+          ) as unknown as Prisma.InputJsonValue,
           respondentUserId: memberId,
         },
       });

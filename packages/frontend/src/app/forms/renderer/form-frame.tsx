@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { FormTheme } from "@wafflebase/core/forms";
 import { cn } from "@/lib/utils";
 import { formThemeStyle } from "./form-theme-style";
-import { resolveBackendPath } from "@/api/images";
+import { resolveImageUrl } from "@/app/spreadsheet/image-upload";
 
 /** Card surface the form's blocks sit on. */
 export const FORM_CARD =
@@ -63,7 +63,7 @@ export function FormFrame({
         <header className="overflow-hidden @xl:rounded-t-lg">
           {headerImage && (
             <img
-              src={resolveBackendPath(headerImage)}
+              src={resolveImageUrl(headerImage)}
               alt=""
               className="block aspect-[4/1] w-full bg-(--form-header) object-cover"
             />

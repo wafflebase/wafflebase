@@ -1,5 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
-import type { FormDefinition, FormQuestion } from '@wafflebase/core/forms';
+import type {
+  FormAnswers,
+  FormDefinition,
+  FormQuestion,
+} from '@wafflebase/core/forms';
 import {
   createSpreadsheetDocument,
   createWorksheetCellKey,
@@ -9,12 +13,32 @@ import { MAX_VALIDATION_PATTERN } from '@wafflebase/core/forms';
 import { isServedImageUrl, parseFormDefinition } from './form-definition';
 import {
   applySubmissions,
+  buildDisplay,
   createResponseTab,
   formatTimestamp,
   formTabMeta,
   readResponses,
   syncHeaderTitles,
 } from './form-sheet';
+
+/** `applySubmissions` with displays frozen from `def`, as submit does. */
+function apply(
+  meta: Parameters<typeof applySubmissions>[0],
+  ws: Parameters<typeof applySubmissions>[1],
+  def: FormDefinition,
+  subs: Array<{ seq: number; answers: FormAnswers; submittedAt: Date }>,
+) {
+  return applySubmissions(
+    meta,
+    ws,
+    def,
+    subs.map((s) => ({
+      seq: s.seq,
+      submittedAt: s.submittedAt,
+      display: buildDisplay(def, s.answers),
+    })),
+  );
+}
 
 const FORM = 'form-1';
 
@@ -220,7 +244,7 @@ describe('response tab', () => {
     const { tabId } = createResponseTab(root, FORM, [NAME, COLOR]);
     const { meta, ws } = formTabMeta(root, tabId, FORM)!;
     const at = new Date('2026-12-18T09:30:05.123Z');
-    const result = applySubmissions(meta, ws, definition([NAME, COLOR]), [
+    const result = apply(meta, ws, definition([NAME, COLOR]), [
       {
         seq: 1,
         answers: { qname: 'Ann', qcolor: ['r', 'b'] },
@@ -242,11 +266,11 @@ describe('response tab', () => {
     const { meta, ws } = formTabMeta(root, tabId, FORM)!;
     const def = definition([NAME]);
     const at = new Date();
-    applySubmissions(meta, ws, def, [
+    apply(meta, ws, def, [
       { seq: 1, answers: { qname: 'A' }, submittedAt: at },
     ]);
     // The same batch again, plus one new submission: only seq 2 is written.
-    const again = applySubmissions(meta, ws, def, [
+    const again = apply(meta, ws, def, [
       { seq: 1, answers: { qname: 'A' }, submittedAt: at },
       { seq: 2, answers: { qname: 'B' }, submittedAt: at },
     ]);
@@ -254,7 +278,7 @@ describe('response tab', () => {
     expect(grid(ws).map((r) => r[1])).toEqual(['Name', 'A', 'B']);
     // Nothing new: no write, seq unchanged.
     expect(
-      applySubmissions(meta, ws, def, [
+      apply(meta, ws, def, [
         { seq: 2, answers: { qname: 'B' }, submittedAt: at },
       ]),
     ).toEqual({ lastAppliedSeq: 2, appended: 0 });
@@ -264,7 +288,7 @@ describe('response tab', () => {
   it('adds a column with a header for a question published after linking', () => {
     const { tabId } = createResponseTab(root, FORM, [NAME]);
     const { meta, ws } = formTabMeta(root, tabId, FORM)!;
-    applySubmissions(meta, ws, definition([NAME, COLOR]), [
+    apply(meta, ws, definition([NAME, COLOR]), [
       {
         seq: 1,
         answers: { qname: 'A', qcolor: ['b'] },
@@ -284,7 +308,7 @@ describe('response tab', () => {
     ws.colOrder = ws.colOrder.filter(
       (c) => c !== nameCol && c !== meta.timestampColId,
     );
-    applySubmissions(meta, ws, definition([NAME, COLOR]), [
+    apply(meta, ws, definition([NAME, COLOR]), [
       {
         seq: 1,
         answers: { qname: 'Ann', qcolor: ['r'] },
@@ -302,7 +326,7 @@ describe('response tab', () => {
     const { tabId } = createResponseTab(root, FORM, [NAME, COLOR]);
     const { meta, ws } = formTabMeta(root, tabId, FORM)!;
     const def = definition([NAME, COLOR]);
-    applySubmissions(meta, ws, def, [
+    apply(meta, ws, def, [
       { seq: 1, answers: { qname: 'A' }, submittedAt: new Date(0) },
       {
         seq: 2,
@@ -332,6 +356,71 @@ describe('response tab', () => {
   });
 });
 
+describe('frozen display', () => {
+  let root: SpreadsheetDocument;
+
+  beforeEach(() => {
+    root = createSpreadsheetDocument();
+  });
+
+  it('shows the label of an option deleted between submit and apply', () => {
+    const { tabId } = createResponseTab(root, FORM, [NAME, COLOR]);
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    // Frozen against the version the answer was validated with...
+    const display = buildDisplay(definition([NAME, COLOR]), {
+      qname: 'Ann',
+      qcolor: ['r', 'b'],
+    });
+    // ...then the author deletes the Red option and republishes.
+    const current = definition([
+      NAME,
+      { ...COLOR, options: [{ id: 'b', label: 'Blue' }] },
+    ]);
+    applySubmissions(meta, ws, current, [
+      { seq: 1, display, submittedAt: new Date(0) },
+    ]);
+    expect(grid(ws)[1]).toEqual(['1970-01-01 00:00:00', 'Ann', 'Red, Blue']);
+  });
+
+  it('gives a question deleted between submit and apply its own column', () => {
+    // The tab was linked before the question existed, so nothing is bound.
+    const { tabId } = createResponseTab(root, FORM, [NAME]);
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    const display = buildDisplay(definition([NAME, COLOR]), {
+      qname: 'Ann',
+      qcolor: ['b'],
+    });
+    // Applied after the author deleted Colors from the definition.
+    applySubmissions(meta, ws, definition([NAME]), [
+      { seq: 1, display, submittedAt: new Date(0) },
+      { seq: 2, display, submittedAt: new Date(0) },
+    ]);
+    expect(meta.columns.qcolor).toBeDefined();
+    expect(grid(ws)).toEqual([
+      ['Timestamp', 'Name', 'Colors'],
+      ['1970-01-01 00:00:00', 'Ann', 'Blue'],
+      ['1970-01-01 00:00:00', 'Ann', 'Blue'],
+    ]);
+  });
+
+  it('rebinds a deleted question whose column the user also deleted', () => {
+    const { tabId } = createResponseTab(root, FORM, [NAME, COLOR]);
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    const display = buildDisplay(definition([NAME, COLOR]), {
+      qname: 'Ann',
+      qcolor: ['r'],
+    });
+    ws.colOrder = ws.colOrder.filter((c) => c !== meta.columns.qcolor);
+    applySubmissions(meta, ws, definition([NAME]), [
+      { seq: 1, display, submittedAt: new Date(0) },
+    ]);
+    expect(grid(ws)).toEqual([
+      ['Timestamp', 'Name', 'Colors'],
+      ['1970-01-01 00:00:00', 'Ann', 'Red'],
+    ]);
+  });
+});
+
 describe('header sync', () => {
   let root: SpreadsheetDocument;
   let tabId: string;
@@ -355,18 +444,13 @@ describe('header sync', () => {
 
   it('syncs headers on every apply, even with no new rows', () => {
     const { meta, ws } = formTabMeta(root, tabId, FORM)!;
-    applySubmissions(
-      meta,
-      ws,
-      definition([{ ...NAME, title: 'Who' }, COLOR]),
-      [],
-    );
+    apply(meta, ws, definition([{ ...NAME, title: 'Who' }, COLOR]), []);
     expect(grid(ws)[0]).toEqual(['Timestamp', 'Who', 'Colors']);
   });
 
   it('never writes headers once the header row is deleted', () => {
     const { meta, ws } = formTabMeta(root, tabId, FORM)!;
-    applySubmissions(meta, ws, definition([NAME, COLOR]), [
+    apply(meta, ws, definition([NAME, COLOR]), [
       { seq: 1, answers: { qname: 'Ann' }, submittedAt: new Date(0) },
     ]);
     ws.rowOrder.shift(); // the user deletes row 1

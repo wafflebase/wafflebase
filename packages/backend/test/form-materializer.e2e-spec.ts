@@ -95,6 +95,7 @@ describeDb('FormMaterializerService advisory lock', () => {
         seq: i + 1,
         version: 1,
         answers: { qname: `R${i + 1}` },
+        display: [{ questionId: 'qname', title: 'Name', value: `R${i + 1}` }],
       })),
     });
   });
@@ -168,6 +169,7 @@ describeDb('FormMaterializerService advisory lock', () => {
         seq,
         version: 1,
         answers: { qname: `R${seq}` },
+        display: [{ questionId: 'qname', title: 'Name', value: `R${seq}` }],
       })),
     });
     const yorkie = {

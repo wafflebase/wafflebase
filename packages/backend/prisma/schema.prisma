@@ -1209,6 +1209,11 @@ model FormSubmission {
   version          Int
   /// Normalized answers (`validateFormAnswers`), keyed by question id.
   answers          Json
+  /// What the sheet shows, frozen at submit time against the same publication:
+  /// `[{ questionId, title, value }]` in question order (`formatFormAnswer`).
+  /// The materializer writes these values, so an option or question deleted
+  /// before the row is applied still lands as the respondent saw it.
+  display          Json
   /// Set for `members` forms only; anonymous `link` responses carry none.
   respondentUserId Int?
   submittedAt      DateTime        @default(now())

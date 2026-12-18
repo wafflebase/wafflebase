@@ -138,6 +138,19 @@ describe("FormRenderer", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Check the highlighted questions");
   });
 
+  it("offers Submit when a section targets itself instead of looping forever", () => {
+    const definition: FormDefinition = {
+      ...createFormDefinition("Self loop"),
+      items: [
+        { id: "s1", kind: "section", title: "Only", next: { kind: "section", sectionId: "s1" } },
+        { id: "q", kind: "question", type: "short", title: "Name", required: false },
+      ],
+    };
+    render(<FormRenderer definition={definition} mode="live" onSubmit={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Submit" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
+  });
+
   it("keeps the answers and offers a retry when the submit request fails", async () => {
     const user = userEvent.setup();
     const onSubmit = vi

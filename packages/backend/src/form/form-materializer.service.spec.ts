@@ -40,7 +40,7 @@ type Row = {
   id: string;
   formId: string;
   seq: number;
-  answers: Record<string, string>;
+  display: Array<{ questionId: string; title: string; value: string }>;
   submittedAt: Date;
   appliedAt: Date | null;
 };
@@ -71,7 +71,7 @@ describe('FormMaterializerService', () => {
       id: `s${seq}`,
       formId: FORM,
       seq,
-      answers: { qname: `R${seq}` },
+      display: [{ questionId: 'qname', title: 'Name', value: `R${seq}` }],
       submittedAt: new Date('2026-12-18T00:00:00Z'),
       appliedAt: null,
     }));
@@ -152,7 +152,7 @@ describe('FormMaterializerService', () => {
       id: 's4',
       formId: FORM,
       seq: 4,
-      answers: { qname: 'R4' },
+      display: [{ questionId: 'qname', title: 'Name', value: 'R4' }],
       submittedAt: new Date(),
       appliedAt: null,
     });
@@ -242,7 +242,7 @@ describe('FormMaterializerService', () => {
         id: `s${seq}`,
         formId: FORM,
         seq,
-        answers: { qname: `R${seq}` },
+        display: [{ questionId: 'qname', title: 'Name', value: `R${seq}` }],
         submittedAt: new Date(),
         appliedAt: null,
       });
@@ -251,7 +251,7 @@ describe('FormMaterializerService', () => {
       id: 'o1',
       formId: OTHER,
       seq: 1,
-      answers: { qname: 'Other' },
+      display: [{ questionId: 'qname', title: 'Name', value: 'Other' }],
       submittedAt: new Date(),
       appliedAt: null,
     });

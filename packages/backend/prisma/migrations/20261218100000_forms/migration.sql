@@ -32,6 +32,7 @@ CREATE TABLE "FormSubmission" (
     "seq" INTEGER NOT NULL,
     "version" INTEGER NOT NULL,
     "answers" JSONB NOT NULL,
+    "display" JSONB NOT NULL,
     "respondentUserId" INTEGER,
     "submittedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "appliedAt" TIMESTAMP(3),

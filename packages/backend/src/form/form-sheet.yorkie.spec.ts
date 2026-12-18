@@ -1,5 +1,9 @@
 import yorkie from '@yorkie-js/sdk';
-import type { FormDefinition, FormQuestion } from '@wafflebase/core/forms';
+import type {
+  FormAnswers,
+  FormDefinition,
+  FormQuestion,
+} from '@wafflebase/core/forms';
 import {
   createSpreadsheetDocument,
   createWorksheetCellKey,
@@ -7,12 +11,32 @@ import {
 } from '@wafflebase/sheets';
 import {
   applySubmissions,
+  buildDisplay,
   createResponseTab,
   formTabMeta,
   readResponses,
   syncHeaderTitles,
   type FormTabMeta,
 } from './form-sheet';
+
+/** `applySubmissions` with displays frozen from `def`, as submit does. */
+function apply(
+  meta: Parameters<typeof applySubmissions>[0],
+  ws: Parameters<typeof applySubmissions>[1],
+  def: FormDefinition,
+  subs: Array<{ seq: number; answers: FormAnswers; submittedAt: Date }>,
+) {
+  return applySubmissions(
+    meta,
+    ws,
+    def,
+    subs.map((s) => ({
+      seq: s.seq,
+      submittedAt: s.submittedAt,
+      display: buildDisplay(def, s.answers),
+    })),
+  );
+}
 
 /**
  * The response-tab functions against a live Yorkie CRDT root — the only shape
@@ -89,7 +113,7 @@ describe('response tab on a Yorkie root', () => {
       const bound = formTabMeta(root, tabId, FORM);
       expect(bound).not.toBeNull();
       expect(formTabMeta(root, 'toJSON', FORM)).toBeNull();
-      const result = applySubmissions(
+      const result = apply(
         bound!.meta,
         bound!.ws,
         definition([{ ...NAME, title: 'Full name' }, COLOR]),
@@ -134,7 +158,7 @@ describe('response tab on a Yorkie root', () => {
     for (let i = 0; i < 2; i++) {
       doc.update((root) => {
         const bound = formTabMeta(root, tabId, FORM)!;
-        applySubmissions(bound.meta, bound.ws, definition([NAME]), batch);
+        apply(bound.meta, bound.ws, definition([NAME]), batch);
       });
     }
     let written = -1;

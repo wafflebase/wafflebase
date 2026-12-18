@@ -20,7 +20,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { isAuthExpiredError } from "@/api/auth";
-import { postSharedImage, resolveBackendPath } from "@/api/images";
+import { postSharedImage } from "@/api/images";
+import { resolveImageUrl } from "@/app/spreadsheet/image-upload";
 import type { FormStore } from "./form-store";
 import { formsMessages } from "./messages";
 
@@ -125,7 +126,7 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }:
         {theme.headerImage ? (
           <div className="flex items-center gap-3">
             <img
-              src={resolveBackendPath(theme.headerImage)}
+              src={resolveImageUrl(theme.headerImage)}
               alt=""
               className="h-16 w-40 rounded-md border object-cover"
             />

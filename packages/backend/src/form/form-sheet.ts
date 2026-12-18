@@ -199,12 +199,80 @@ function bindMissingColumns(
   });
 }
 
+/**
+ * One answer as the sheet will show it, frozen at submit time against the
+ * publication it was validated with (`FormSubmission.display`). Applying it
+ * later never consults the then-current definition, so an option or question
+ * deleted in between still lands as the respondent saw it.
+ */
+export type FormDisplayEntry = {
+  questionId: string;
+  /** The question's header title at submit time. */
+  title: string;
+  /** `formatFormAnswer` output: option labels, not ids. */
+  value: string;
+};
+
+/** The frozen display of `answers`, in question order, blanks omitted. */
+export function buildDisplay(
+  definition: FormDefinition,
+  answers: FormAnswers,
+): FormDisplayEntry[] {
+  const display: FormDisplayEntry[] = [];
+  for (const question of formQuestions(definition)) {
+    if (!Object.prototype.hasOwnProperty.call(answers, question.id)) continue;
+    const value = formatFormAnswer(question, answers[question.id]);
+    if (value === '') continue;
+    display.push({
+      questionId: question.id,
+      title: headerTitle(question),
+      value,
+    });
+  }
+  return display;
+}
+
 /** A pending submission as the materializer hands it over. */
 export type PendingSubmission = {
   seq: number;
-  answers: FormAnswers;
+  display: FormDisplayEntry[];
   submittedAt: Date;
 };
+
+/**
+ * Binds a fresh column, at the right, to every answered question that has no
+ * live column after `bindMissingColumns` — a question deleted from the
+ * definition before its answers were applied, or whose column was deleted
+ * after it left the definition — with the frozen title as its header. Without
+ * it, those accepted answers would be dropped.
+ */
+function bindOrphanColumns(
+  meta: FormTabMeta,
+  ws: Worksheet,
+  submissions: PendingSubmission[],
+): void {
+  const live = new Set(ws.colOrder ?? []);
+  const orphans = new Map<string, string>();
+  for (const submission of submissions) {
+    for (const entry of submission.display) {
+      const colId = meta.columns[entry.questionId];
+      if ((colId && live.has(colId)) || orphans.has(entry.questionId)) continue;
+      orphans.set(entry.questionId, entry.title);
+    }
+  }
+  if (orphans.size === 0) return;
+  const colIds = appendWorksheetColumns(ws, orphans.size);
+  const rowId = liveHeaderRow(meta, ws);
+  [...orphans].forEach(([questionId, title], i) => {
+    meta.columns[questionId] = colIds[i];
+    if (rowId) {
+      ws.cells[createWorksheetCellKey(rowId, colIds[i])] = {
+        v: title,
+        s: HEADER_STYLE,
+      };
+    }
+  });
+}
 
 /**
  * `YYYY-MM-DD HH:MM:SS` in UTC: a form the sheet's date parsing reads as a
@@ -218,8 +286,10 @@ export function formatTimestamp(at: Date): string {
 /**
  * Appends the submissions above the tab's `lastAppliedSeq` as rows, then
  * advances `lastAppliedSeq`. First it binds a column to any question that has
- * none and syncs every bound header to its current title. `submissions` must
- * be in seq order.
+ * none and syncs every bound header to its current title; then it binds a
+ * column, titled from the frozen display, to any answered question that has
+ * no live column (deleted since submit). Cell values are the frozen display,
+ * never re-formatted. `submissions` must be in seq order.
  *
  * Returns the seq the tab now records: every submission at or below it is in
  * the sheet, including ones a crashed earlier run wrote before it could mark
@@ -238,24 +308,15 @@ export function applySubmissions(
     return { lastAppliedSeq: meta.lastAppliedSeq, appended: 0 };
   }
 
-  const byId = new Map(formQuestions(definition).map((q) => [q.id, q]));
+  bindOrphanColumns(meta, ws, fresh);
 
   const rows = fresh.map((submission) => {
     const row: Record<string, Cell> = {
       [meta.timestampColId]: { v: formatTimestamp(submission.submittedAt) },
     };
-    for (const [questionId, value] of Object.entries(submission.answers)) {
+    for (const { questionId, value } of submission.display) {
       const colId = meta.columns[questionId];
-      if (!colId) continue;
-      const question = byId.get(questionId);
-      // A question deleted since this response keeps its column; its answer
-      // is written raw (option ids stay ids) rather than dropped.
-      const v = question
-        ? formatFormAnswer(question, value)
-        : Array.isArray(value)
-          ? value.join(', ')
-          : String(value);
-      if (v !== '') row[colId] = { v };
+      if (colId && value !== '') row[colId] = { v: value };
     }
     return row;
   });
