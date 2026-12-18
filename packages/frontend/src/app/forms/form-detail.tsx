@@ -71,6 +71,9 @@ import { DiscardChangesDialog } from "./discard-changes-dialog";
 import { formPublishMessages } from "./publish.messages";
 import type { SendFormInfo } from "./send-form-popover";
 import { canonicalJson } from "./form-outline-model";
+import { describeFormDraftDiff, diffFormDefinitions } from "./form-draft-diff";
+import { FormShortcutsHelp } from "./form-shortcuts-help";
+import { isShortcutSheetKey } from "./form-shortcut-key";
 import { formsMessages } from "./messages";
 
 // Lazy: the Responses tab (WP5) draws charts and pages through rows, none of
@@ -85,7 +88,10 @@ type FormTab = "questions" | "responses" | "settings";
 
 const FORM_TABS: readonly FormTab[] = ["questions", "responses", "settings"];
 
-/** `?tab=` as a builder tab; a response notification links `?tab=responses`. */
+/**
+ * `?tab=` as a builder tab; a response notification links `?tab=responses`.
+ * The URL is the tab's only state, so reload, Back and Forward keep it.
+ */
 function tabFromParam(value: string | null): FormTab {
   return FORM_TABS.includes(value as FormTab) ? (value as FormTab) : "questions";
 }
@@ -179,8 +185,34 @@ function FormLayout({ documentId }: { documentId: string }) {
     docked && (previewWide || (previewNarrow && !historyOpen && !chatOpen));
   const [historyResetToken, setHistoryResetToken] = useState(0);
 
-  const [searchParams] = useSearchParams();
-  const [tab, setTab] = useState<FormTab>(() => tabFromParam(searchParams.get("tab")));
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const tab = tabFromParam(tabParam);
+  // A user's tab change is a history entry, so Back returns to the last tab.
+  const setTab = useCallback(
+    (next: FormTab) => {
+      if (next === tab) return;
+      setSearchParams((prev) => {
+        const params = new URLSearchParams(prev);
+        params.set("tab", next);
+        return params;
+      });
+    },
+    [tab, setSearchParams],
+  );
+  // Landing without a valid `?tab=` writes the shown tab in place, so the
+  // first Back leaves the form instead of stepping to the same tab.
+  useEffect(() => {
+    if (tabParam === tab) return;
+    setSearchParams(
+      (prev) => {
+        const params = new URLSearchParams(prev);
+        params.set("tab", tab);
+        return params;
+      },
+      { replace: true },
+    );
+  }, [tabParam, tab, setSearchParams]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusToken, setFocusToken] = useState(0);
   const [collapsed, setCollapsed] = useState(readCollapsed);
@@ -189,12 +221,13 @@ function FormLayout({ documentId }: { documentId: string }) {
   const [narrowExpanded, setNarrowExpanded] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const addEditors = useRef<AddEditorsHandle>(null);
   const [device, setDevice] = useState<PreviewDevice>("phone");
   const [themeOpen, setThemeOpen] = useState(false);
   const [previewOverlay, setPreviewOverlay] = useState(false);
   const [mobileInspector, setMobileInspector] = useState(false);
-  const mainRef = useRef<HTMLElement>(null);
+  const mainRef = useRef<HTMLDivElement>(null);
   const tabIdPrefix = `form-tab${useId().replace(/:/g, "")}`;
 
   const { data: documentData, isError: isDocumentError } = useQuery({
@@ -256,10 +289,30 @@ function FormLayout({ documentId }: { documentId: string }) {
     staleTime: Infinity,
   });
 
+  const normalizedPublished = useMemo(
+    () => (publishedDefinition ? normalizeFormRoot(publishedDefinition) : null),
+    [publishedDefinition],
+  );
   const draft = useMemo(() => {
-    if (!publication || !publishedDefinition || !definition) return false;
-    return canonicalJson(definition) !== canonicalJson(normalizeFormRoot(publishedDefinition));
-  }, [publication, publishedDefinition, definition]);
+    if (!publication || !normalizedPublished || !definition) return false;
+    return canonicalJson(definition) !== canonicalJson(normalizedPublished);
+  }, [publication, normalizedPublished, definition]);
+  // "2 questions and the theme changed since the last publish", for the
+  // Publish changes tooltip.
+  const changesSummary = useMemo(() => {
+    if (!draft || !definition || !normalizedPublished) return null;
+    const t = formPublishMessages();
+    return describeFormDraftDiff(diffFormDefinitions(definition, normalizedPublished), {
+      questions: t.changedQuestions,
+      sections: t.changedSections,
+      title: t.changedTitle,
+      description: t.changedDescription,
+      order: t.changedOrder,
+      theme: t.changedTheme,
+      settings: t.changedSettings,
+      summary: t.changedSummary,
+    });
+  }, [draft, definition, normalizedPublished]);
 
   // A new form's respondents should see its document title, not "Untitled":
   // seed the definition title once, only while it is still empty.
@@ -389,6 +442,9 @@ function FormLayout({ documentId }: { documentId: string }) {
 
   // Discard changes reads the published definition fresh rather than from
   // the cache: a live Accepting toggle changes it without a new version.
+  // The draft it replaces is kept for the toast's Undo, which writes it back
+  // whole (`store.undo()` would revert this author's last edit, not
+  // necessarily the discard).
   const discardMutation = useMutation({
     mutationFn: () =>
       queryClient.fetchQuery({
@@ -397,9 +453,13 @@ function FormLayout({ documentId }: { documentId: string }) {
         staleTime: 0,
       }),
     onSuccess: (published) => {
-      if (!store) return;
+      if (!store || !doc) return;
+      const t = formPublishMessages();
+      const snapshot = normalizeFormRoot(JSON.parse(doc.getRoot().toJSON()));
       store.replaceDefinition(normalizeFormRoot(published));
-      toast.success(formPublishMessages().discarded);
+      toast.success(t.discarded, {
+        action: { label: t.undo, onClick: () => store.replaceDefinition(snapshot) },
+      });
     },
     onError: (err) => toast.error(userFacingError(err, formPublishMessages().discardFailed)),
   });
@@ -410,21 +470,16 @@ function FormLayout({ documentId }: { documentId: string }) {
         await navigator.clipboard.writeText(formRespondUrl(publicId));
         toast.success(formsMessages().header.linkCopied);
       } catch {
-        toast.error(formsMessages().header.copyFailed);
+        // Send holds the link in a field that selects itself on focus.
+        toast.error(formPublishMessages().copyFailed);
+        setSendOpen(true);
       }
     },
     [],
   );
 
-  const handlePreview = useCallback(() => {
-    // The published page shows the published version; with no publication
-    // or unpublished edits, the in-app preview shows the draft.
-    if (publication && !draft && !isMobile) {
-      window.open(formRespondUrl(publication.publicId), "_blank", "noopener,noreferrer");
-      return;
-    }
-    setPreviewOverlay(true);
-  }, [publication, draft, isMobile]);
+  // Preview is always the draft, in app; the live page opens from Send.
+  const handlePreview = useCallback(() => setPreviewOverlay(true), []);
 
   // Selection alone (arrow keys) never opens the phone inspector; a click,
   // tap or Enter does (`activate`).
@@ -541,6 +596,13 @@ function FormLayout({ documentId }: { documentId: string }) {
     [store],
   );
 
+  // Or let it run on into the target on purpose, made explicit.
+  const handleContinueSection = useCallback(
+    (id: string, intoId: string) =>
+      store?.updateSection(id, { next: { kind: "section", sectionId: intoId } }),
+    [store],
+  );
+
   const handleCollapsedChange = useCallback(
     (value: boolean) => {
       if (previewNarrow && previewDocked) {
@@ -583,7 +645,20 @@ function FormLayout({ documentId }: { documentId: string }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [tab, store, selectedId, handleDuplicate]);
 
+  // ? outside a text field opens the shortcut sheet, on any tab.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isShortcutSheetKey(event)) return;
+      event.preventDefault();
+      setShortcutsOpen(true);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   const ready = !!doc && !!definition && !!store && !docLoading;
+  // The header's Publish and the Responses tab's empty state share it.
+  const publish = () => publishMutation.mutate();
   const publishState: PublishState = !publication
     ? "unpublished"
     : draft
@@ -592,9 +667,11 @@ function FormLayout({ documentId }: { documentId: string }) {
   const sendInfo: SendFormInfo | null = publication
     ? {
         respondUrl: formRespondUrl(publication.publicId),
+        title: definition?.title || documentData?.title || "",
         audience: publication.audience,
         accepting: publication.accepting,
         sheetTitle: status?.link?.sheetTitle ?? null,
+        sheetHref: status?.link ? `/s/${encodeURIComponent(status.link.sheetId)}` : null,
       }
     : null;
   const responseCount = status ? status.counts.applied + status.counts.pending : undefined;
@@ -623,7 +700,12 @@ function FormLayout({ documentId }: { documentId: string }) {
   } else if (tab === "responses") {
     body = workspaceId ? (
       <ChunkBoundary fallback={<Loader />}>
-        <FormResponsesTab workspaceId={workspaceId} documentId={documentId} definition={definition} />
+        <FormResponsesTab
+          workspaceId={workspaceId}
+          documentId={documentId}
+          definition={definition}
+          onPublish={publishMutation.isPending ? undefined : publish}
+        />
       </ChunkBoundary>
     ) : (
       <Loader />
@@ -682,6 +764,7 @@ function FormLayout({ documentId }: { documentId: string }) {
         onDelete={handleDelete}
         onMove={handleMove}
         onEndSection={handleEndSection}
+        onContinueSection={handleContinueSection}
         collapsed={false}
         onCollapsedChange={handleCollapsedChange}
         fullWidth
@@ -700,6 +783,7 @@ function FormLayout({ documentId }: { documentId: string }) {
           onDelete={handleDelete}
           onMove={handleMove}
           onEndSection={handleEndSection}
+          onContinueSection={handleContinueSection}
           collapsed={outlineCollapsed}
           onCollapsedChange={handleCollapsedChange}
         />
@@ -763,7 +847,7 @@ function FormLayout({ documentId }: { documentId: string }) {
                   publishState={publishState}
                   publishing={publishMutation.isPending}
                   canPublish={!!workspaceId && ready}
-                  onPublish={() => publishMutation.mutate()}
+                  onPublish={publish}
                   onPreview={handlePreview}
                   sendInfo={sendInfo}
                   sendOpen={sendOpen && !!sendInfo}
@@ -771,6 +855,12 @@ function FormLayout({ documentId }: { documentId: string }) {
                   onCopyLink={() => publication && void copyLink(publication.publicId)}
                   onReopen={workspaceId ? () => reopenMutation.mutate() : undefined}
                   reopening={reopenMutation.isPending}
+                  onChangeAudience={() => {
+                    setSendOpen(false);
+                    setTab("settings");
+                  }}
+                  changesSummary={changesSummary}
+                  onShortcuts={isMobile ? undefined : () => setShortcutsOpen(true)}
                   onDiscard={
                     draft && ready && !discardMutation.isPending
                       ? () => setDiscardOpen(true)
@@ -795,7 +885,8 @@ function FormLayout({ documentId }: { documentId: string }) {
           />
           <FormTabs idPrefix={tabIdPrefix} tab={tab} onTabChange={setTab} responseCount={responseCount} />
           <div className="flex min-h-0 flex-1 overflow-hidden">
-            <main
+            {/* A div: SidebarInset is already the page's main landmark. */}
+            <div
               ref={mainRef}
               key={historyResetToken}
               id={`${tabIdPrefix}-panel`}
@@ -804,7 +895,7 @@ function FormLayout({ documentId }: { documentId: string }) {
               className={cn("flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden", tab !== "questions" && "overflow-y-auto")}
             >
               {body}
-            </main>
+            </div>
             {historyOpen && currentUser && (
               <HistoryPanel
                 userId={currentUser.id}
@@ -817,6 +908,7 @@ function FormLayout({ documentId }: { documentId: string }) {
               <LazyChatPanel workspaceId={workspaceId} documentId={documentId} />
             )}
           </div>
+          <FormShortcutsHelp open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
           <DiscardChangesDialog
             open={discardOpen}
             onOpenChange={setDiscardOpen}

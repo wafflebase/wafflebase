@@ -3,6 +3,7 @@ import {
   IconArrowBackUp,
   IconChevronDown,
   IconEye,
+  IconKeyboard,
   IconLoader2,
   IconPalette,
   IconRefresh,
@@ -26,6 +27,20 @@ import { cn } from "@/lib/utils";
 import { formsMessages } from "./messages";
 import { formPublishMessages } from "./publish.messages";
 import { SendFormPanel, type SendFormInfo } from "./send-form-popover";
+import { formShortcutsMessages } from "./form-shortcuts.messages";
+
+/**
+ * Wraps a menu row's action that opens a dialog or sheet so it runs once the
+ * menu has closed. A Radix menu and a dialog opened from its row in the same
+ * tick both lock `body`'s pointer events; the dialog then records the menu's
+ * lock as the state to restore and leaves the page unclickable after it
+ * closes (the Discard toast's Undo could not be pressed).
+ */
+function afterMenuCloses(action: () => void): () => void {
+  return () => {
+    window.setTimeout(action, 0);
+  };
+}
 
 /** Where the form stands against its publication. */
 export type PublishState = "unpublished" | "changes" | "published";
@@ -44,6 +59,15 @@ type FormHeaderActionsProps = {
   /** Opens a closed live form again, from the Send popover's warning. */
   onReopen?: () => void;
   reopening?: boolean;
+  /** Takes the author from Send's audience line to the Settings tab. */
+  onChangeAudience?: () => void;
+  /**
+   * What changed since the last publish, for the Publish changes tooltip;
+   * absent falls back to the generic hint.
+   */
+  changesSummary?: string | null;
+  /** Opens the keyboard-shortcut sheet from the More options menu. */
+  onShortcuts?: () => void;
   /**
    * Asks to throw the draft away for the published version; passed while
    * there are draft changes. The caller confirms first.
@@ -63,10 +87,15 @@ type FormHeaderActionsProps = {
  *
  * Before the first publish: Preview, Theme and Publish. Once published, a
  * quiet status chip ("Published · Live" or "· Closed") sits first, beside
- * the save state, and Send is the one primary button; a small menu after it
- * holds Publish again. With draft changes the chip shrinks to "Closed" (only
- * while closed), Publish changes takes the primary role, Send turns outline,
- * and the menu offers Discard changes instead.
+ * the save state, and Send is the one primary button; a small More options
+ * menu after it holds Publish again and Keyboard shortcuts. With draft
+ * changes the chip shrinks to "Closed" (only while closed), Publish changes
+ * takes the primary role, Send turns outline, and the menu offers Discard
+ * changes instead. While the form is closed Send is outline too: sending a
+ * link to a closed form is not the next step, Reopen (inside Send) is.
+ *
+ * Preview always opens the in-app preview of the draft; the live page is
+ * one step away in Send ("Open the form in a new tab").
  *
  * Unpublishing is deliberately absent: turning off Accepting responses
  * (Settings, or Reopen's inverse) closes the live form without losing its
@@ -90,6 +119,9 @@ export function FormHeaderActions({
   onCopyLink,
   onReopen,
   reopening = false,
+  onChangeAudience,
+  changesSummary,
+  onShortcuts,
   onDiscard,
   onAddEditors,
   onTheme,
@@ -103,11 +135,13 @@ export function FormHeaderActions({
   const inSync = publishState === "published";
   // Phone: Send takes the row once nothing waits to be published.
   const sendInRow = inSync && !publishing;
+  // Send leads only while the live form matches the draft and takes answers.
+  const sendPrimary = inSync && !closed;
 
   if (placement === "menu") {
     return (
       <>
-        <DropdownMenuItem className="cursor-pointer" onSelect={onPreview}>
+        <DropdownMenuItem className="cursor-pointer" onSelect={afterMenuCloses(onPreview)}>
           <IconEye aria-hidden />
           {header.preview}
         </DropdownMenuItem>
@@ -118,13 +152,16 @@ export function FormHeaderActions({
           </DropdownMenuItem>
         )}
         {sendInfo && !sendInRow && (
-          <DropdownMenuItem className="cursor-pointer" onSelect={() => onSendOpenChange(true)}>
+          <DropdownMenuItem
+            className="cursor-pointer"
+            onSelect={afterMenuCloses(() => onSendOpenChange(true))}
+          >
             <IconSend aria-hidden />
             {t.send}
           </DropdownMenuItem>
         )}
         {onAddEditors && (
-          <DropdownMenuItem className="cursor-pointer" onSelect={onAddEditors}>
+          <DropdownMenuItem className="cursor-pointer" onSelect={afterMenuCloses(onAddEditors)}>
             <IconUserPlus aria-hidden />
             {t.addEditors}
           </DropdownMenuItem>
@@ -153,6 +190,7 @@ export function FormHeaderActions({
         onCopy={onCopyLink}
         onReopen={onReopen}
         reopening={reopening}
+        onChangeAudience={onChangeAudience}
         titleId={titleId}
         renderTitle={renderTitle}
       />
@@ -165,6 +203,7 @@ export function FormHeaderActions({
       disabled={!canPublish}
       compact={compact}
       onPublish={onPublish}
+      changesSummary={changesSummary}
     />
   );
 
@@ -174,6 +213,7 @@ export function FormHeaderActions({
         {sendInfo && sendInRow ? (
           <Button
             size="sm"
+            variant={sendPrimary ? "default" : "outline"}
             className="pointer-coarse:h-11"
             onClick={() => onSendOpenChange(true)}
             aria-haspopup="dialog"
@@ -223,7 +263,7 @@ export function FormHeaderActions({
       {sendInfo && (
         <Popover open={sendOpen} onOpenChange={onSendOpenChange}>
           <PopoverTrigger asChild>
-            <Button variant={inSync ? "default" : "outline"} size="sm" className="ml-1">
+            <Button variant={sendPrimary ? "default" : "outline"} size="sm" className="ml-1">
               <IconSend aria-hidden />
               {t.send}
             </Button>
@@ -238,7 +278,7 @@ export function FormHeaderActions({
         </Popover>
       )}
       {(!inSync || publishing) && <span className="ml-1">{publishControl}</span>}
-      {published && (
+      {(published || onShortcuts) && (
         <DropdownMenu>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -247,21 +287,32 @@ export function FormHeaderActions({
                   variant="ghost"
                   size="icon"
                   className="h-8 w-6 text-muted-foreground"
-                  aria-label={t.publishMenu}
+                  aria-label={t.moreMenu}
                 >
                   <IconChevronDown aria-hidden />
                 </Button>
               </DropdownMenuTrigger>
             </TooltipTrigger>
-            <TooltipContent>{t.publishMenu}</TooltipContent>
+            <TooltipContent>{t.moreMenu}</TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="end" className="min-w-48">
-            <PublishMenuItems
-              inSync={inSync}
-              disabled={!canPublish || publishing}
-              onPublish={onPublish}
-              onDiscard={onDiscard}
-            />
+            {published && (
+              <PublishMenuItems
+                inSync={inSync}
+                disabled={!canPublish || publishing}
+                onPublish={onPublish}
+                onDiscard={onDiscard}
+              />
+            )}
+            {onShortcuts && (
+              <>
+                {published && <DropdownMenuSeparator className="first:hidden" />}
+                <DropdownMenuItem className="cursor-pointer" onSelect={afterMenuCloses(onShortcuts)}>
+                  <IconKeyboard aria-hidden />
+                  {formShortcutsMessages().menuItem}
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       )}
@@ -295,7 +346,11 @@ function PublishMenuItems({
   }
   if (!onDiscard) return null;
   return (
-    <DropdownMenuItem className="cursor-pointer" disabled={disabled} onSelect={onDiscard}>
+    <DropdownMenuItem
+      className="cursor-pointer"
+      disabled={disabled}
+      onSelect={afterMenuCloses(onDiscard)}
+    >
       <IconArrowBackUp aria-hidden />
       {t.discardChanges}
     </DropdownMenuItem>
@@ -368,12 +423,14 @@ function PublishButton({
   disabled,
   compact,
   onPublish,
+  changesSummary,
 }: {
   state: PublishState;
   publishing: boolean;
   disabled: boolean;
   compact: boolean;
   onPublish: () => void;
+  changesSummary?: string | null;
 }) {
   const t = formPublishMessages();
   const header = formsMessages().header;
@@ -409,7 +466,9 @@ function PublishButton({
   return (
     <Tooltip>
       <TooltipTrigger asChild>{button}</TooltipTrigger>
-      <TooltipContent>{t.changesHint}</TooltipContent>
+      <TooltipContent className="max-w-72">
+        {changesSummary ? `${changesSummary} ${t.changesHint}` : t.changesHint}
+      </TooltipContent>
     </Tooltip>
   );
 }

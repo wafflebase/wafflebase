@@ -1,11 +1,5 @@
 import { useId, useRef, useState } from "react";
-import {
-  IconArrowLeft,
-  IconCheck,
-  IconChevronDown,
-  IconPhoto,
-  IconUpload,
-} from "@tabler/icons-react";
+import { IconArrowLeft, IconCheck, IconPhoto, IconUpload } from "@tabler/icons-react";
 import { toast } from "sonner";
 import {
   FORM_ACCENTS,
@@ -18,6 +12,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Toggle } from "@/components/ui/toggle";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Select,
   SelectContent,
@@ -34,6 +29,22 @@ import { formsMessages } from "./messages";
 const LABEL = "mb-2 block text-xs font-medium text-muted-foreground";
 const FONT_PAIRINGS: readonly FormFontPairing[] = ["sans", "serif-title", "serif"];
 
+type AccentName = keyof ReturnType<typeof formsMessages>["theme"]["accentNames"];
+/** A name per `FORM_ACCENTS` entry, for labels and tooltips; hex means nothing to people. */
+const ACCENT_NAMES: Record<string, AccentName> = {
+  "#9E5614": "syrup",
+  "#2F5D8A": "denim",
+  "#4A6830": "leaf",
+  "#A63B40": "berry",
+  "#1F6F6B": "teal",
+  "#27272A": "charcoal",
+};
+
+function accentName(hex: string): string {
+  const key = ACCENT_NAMES[hex.toUpperCase()];
+  return key ? formsMessages().theme.accentNames[key] : hex;
+}
+
 type FormThemePanelProps = {
   theme: FormTheme;
   store: FormStore;
@@ -47,6 +58,10 @@ type FormThemePanelProps = {
  * Presets plus the overrides the contract allows (header image, accent from
  * the contrast-checked list, font pairing, background). The swatches show
  * form-theme colors as content; the panel itself stays editor chrome.
+ *
+ * Every override sits in plain view under one "Customize" heading below the
+ * presets, with no disclosure: the panel is short, and a fold that hid only
+ * some overrides made the others look like part of the preset.
  */
 export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }: FormThemePanelProps) {
   const t = formsMessages().theme;
@@ -54,10 +69,7 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }:
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const fontsId = useId();
-  const accentId = useId();
-  // The preset carries an accent, so the swatches wait behind Customize; a
-  // form with a custom accent opens with them shown.
-  const [accentOpen, setAccentOpen] = useState(() => !!theme.accent);
+  const customizeId = useId();
 
   const handleFile = async (file: File | undefined) => {
     if (!file || !workspaceId) return;
@@ -130,156 +142,138 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }:
           })}
         </div>
       </fieldset>
-      <div className="-mt-4">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="-ml-2 text-muted-foreground"
-          aria-expanded={accentOpen}
-          aria-controls={accentOpen ? accentId : undefined}
-          onClick={() => setAccentOpen((open) => !open)}
-        >
-          <IconChevronDown
-            aria-hidden
-            className={cn("transition-transform motion-reduce:transition-none", !accentOpen && "-rotate-90")}
-          />
+      <section aria-labelledby={customizeId} className="flex flex-col gap-6 border-t pt-6">
+        <h3 id={customizeId} className="text-sm font-semibold">
           {t.customize}
-          {/* Collapsed over a custom accent: show it is in force. */}
-          {!accentOpen && theme.accent && (
-            <span
-              className="size-3 rounded-full"
-              style={{ backgroundColor: theme.accent }}
-              aria-label={t.accentSwatch(theme.accent)}
-              role="img"
-            />
-          )}
-        </Button>
-        {accentOpen && (
-          <fieldset id={accentId} disabled={readOnly} className="mt-3">
-            <legend className={LABEL}>{t.accent}</legend>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                aria-pressed={!theme.accent}
-                onClick={() => store.setTheme({ accent: null })}
-                className={cn(
-                  "h-8 rounded-md border px-2.5 text-xs font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                  !theme.accent ? "border-ring bg-selected text-selected-foreground" : "hover:bg-muted",
-                )}
-              >
-                {t.accentDefault}
-              </button>
-              {FORM_ACCENTS.map((hex) => {
-                const selected = theme.accent?.toUpperCase() === hex;
-                return (
-                  <button
-                    key={hex}
-                    type="button"
-                    aria-pressed={selected}
-                    aria-label={t.accentSwatch(hex)}
-                    title={hex}
-                    onClick={() => store.setTheme({ accent: hex })}
-                    className={cn(
-                      "grid size-8 place-items-center rounded-full outline-none ring-offset-2 ring-offset-background focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                      selected && "ring-2 ring-ring",
-                    )}
-                    style={{ backgroundColor: hex }}
-                  >
-                    {selected && <IconCheck size={14} color="#FFFFFF" aria-hidden />}
-                  </button>
-                );
-              })}
-            </div>
-          </fieldset>
-        )}
-      </div>
-
-      <div>
-        <span className={LABEL}>{t.headerImage}</span>
-        {theme.headerImage ? (
-          <div className="flex items-center gap-3">
-            <img
-              src={resolveImageUrl(theme.headerImage)}
-              alt=""
-              className="h-16 w-40 rounded-md border object-cover"
-            />
-            {!readOnly && (
-              <div className="flex gap-2">
-                <Button variant="outline" size="sm" disabled={uploading} onClick={() => fileRef.current?.click()}>
-                  {uploading ? t.uploading : t.replaceImage}
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => store.setTheme({ headerImage: null })}>
-                  {t.removeImage}
-                </Button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={readOnly || uploading || !workspaceId}
-            onClick={() => fileRef.current?.click()}
-          >
-            {uploading ? <IconPhoto aria-hidden /> : <IconUpload aria-hidden />}
-            {uploading ? t.uploading : t.uploadImage}
-          </Button>
-        )}
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/png,image/jpeg,image/gif,image/webp"
-          className="hidden"
-          onChange={(e) => void handleFile(e.target.files?.[0])}
-        />
-      </div>
-
-      {/* Fonts gets the full row: beside Background, "Serif title, sans
-          body" truncates in a half-width trigger. */}
-      <div className="flex flex-col gap-6">
-        <div className="w-full sm:w-72">
-          <label htmlFor={fontsId} className={LABEL}>
-            {t.fonts}
-          </label>
-          <Select
-            value={resolved.fonts}
-            disabled={readOnly}
-            onValueChange={(v) => store.setTheme({ fonts: v as FormFontPairing })}
-          >
-            <SelectTrigger id={fontsId} className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {FONT_PAIRINGS.map((f) => (
-                <SelectItem key={f} value={f}>
-                  {t.fontNames[f]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        </h3>
         <div>
-          <span className={LABEL}>{t.background}</span>
-          <div role="group" aria-label={t.background} className="flex gap-1">
-            <Toggle
+          <span className={LABEL}>{t.headerImage}</span>
+          {theme.headerImage ? (
+            <div className="flex items-center gap-3">
+              <img
+                src={resolveImageUrl(theme.headerImage)}
+                alt=""
+                className="h-16 w-40 rounded-md border object-cover"
+              />
+              {!readOnly && (
+                <div className="flex gap-2">
+                  <Button variant="outline" size="sm" disabled={uploading} onClick={() => fileRef.current?.click()}>
+                    {uploading ? t.uploading : t.replaceImage}
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => store.setTheme({ headerImage: null })}>
+                    {t.removeImage}
+                  </Button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <Button
               variant="outline"
-              pressed={theme.background !== "tinted"}
-              disabled={readOnly}
-              onPressedChange={() => store.setTheme({ background: null })}
+              size="sm"
+              disabled={readOnly || uploading || !workspaceId}
+              onClick={() => fileRef.current?.click()}
             >
-              {t.backgroundPlain}
-            </Toggle>
-            <Toggle
-              variant="outline"
-              pressed={theme.background === "tinted"}
-              disabled={readOnly}
-              onPressedChange={() => store.setTheme({ background: "tinted" })}
+              {uploading ? <IconPhoto aria-hidden /> : <IconUpload aria-hidden />}
+              {uploading ? t.uploading : t.uploadImage}
+            </Button>
+          )}
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/png,image/jpeg,image/gif,image/webp"
+            className="hidden"
+            onChange={(e) => void handleFile(e.target.files?.[0])}
+          />
+        </div>
+
+        <fieldset disabled={readOnly}>
+          <legend className={LABEL}>{t.accent}</legend>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              aria-pressed={!theme.accent}
+              onClick={() => store.setTheme({ accent: null })}
+              className={cn(
+                "h-8 rounded-md border px-2.5 text-xs font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                !theme.accent ? "border-ring bg-selected text-selected-foreground" : "hover:bg-muted",
+              )}
             >
-              {t.backgroundTinted}
-            </Toggle>
+              {t.accentDefault}
+            </button>
+            {FORM_ACCENTS.map((hex) => {
+              const selected = theme.accent?.toUpperCase() === hex;
+              const name = accentName(hex);
+              return (
+                <Tooltip key={hex}>
+                  <TooltipTrigger asChild>
+                    <button
+                      type="button"
+                      aria-pressed={selected}
+                      aria-label={t.accentSwatch(name)}
+                      onClick={() => store.setTheme({ accent: hex })}
+                      className={cn(
+                        "grid size-8 place-items-center rounded-full outline-none ring-offset-2 ring-offset-background focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                        selected && "ring-2 ring-ring",
+                      )}
+                      style={{ backgroundColor: hex }}
+                    >
+                      {selected && <IconCheck size={14} color="#FFFFFF" aria-hidden />}
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent>{name}</TooltipContent>
+                </Tooltip>
+              );
+            })}
+          </div>
+        </fieldset>
+
+        {/* Fonts gets the full row: beside Background, "Serif title, sans
+            body" truncates in a half-width trigger. */}
+        <div className="flex flex-col gap-6">
+          <div className="w-full sm:w-72">
+            <label htmlFor={fontsId} className={LABEL}>
+              {t.fonts}
+            </label>
+            <Select
+              value={resolved.fonts}
+              disabled={readOnly}
+              onValueChange={(v) => store.setTheme({ fonts: v as FormFontPairing })}
+            >
+              <SelectTrigger id={fontsId} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {FONT_PAIRINGS.map((f) => (
+                  <SelectItem key={f} value={f}>
+                    {t.fontNames[f]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div>
+            <span className={LABEL}>{t.background}</span>
+            <div role="group" aria-label={t.background} className="flex gap-1">
+              <Toggle
+                variant="outline"
+                pressed={theme.background !== "tinted"}
+                disabled={readOnly}
+                onPressedChange={() => store.setTheme({ background: null })}
+              >
+                {t.backgroundPlain}
+              </Toggle>
+              <Toggle
+                variant="outline"
+                pressed={theme.background === "tinted"}
+                disabled={readOnly}
+                onPressedChange={() => store.setTheme({ background: "tinted" })}
+              >
+                {t.backgroundTinted}
+              </Toggle>
+            </div>
           </div>
         </div>
-      </div>
+      </section>
 
       <p className="text-xs text-muted-foreground">{t.liveNote}</p>
     </div>

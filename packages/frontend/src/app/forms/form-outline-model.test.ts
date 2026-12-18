@@ -1,13 +1,15 @@
 // @vitest-environment dom-free
 import { describe, expect, it } from 'vitest';
-import type { FormDefinition, FormItem } from '@wafflebase/core/forms';
+import type { FormDefinition, FormItem, SectionTarget } from '@wafflebase/core/forms';
 import { createFormDefinition } from '@wafflebase/core/forms';
 import {
   buildOutline,
   canonicalJson,
   hasBrokenBranches,
+  pageHasLint,
   resolveTarget,
   sectionFallthroughs,
+  sectionRevisits,
 } from './form-outline-model';
 
 function form(items: FormItem[]): FormDefinition {
@@ -56,14 +58,16 @@ describe('buildOutline', () => {
         label: 'Laptop',
         target: { kind: 'section', sectionId: 's2', number: 3, title: 'Laptop' },
         implicit: false,
+        revisit: false,
       },
-      { optionId: 'o2', label: 'Monitor', target: { kind: 'submit' }, implicit: false },
+      { optionId: 'o2', label: 'Monitor', target: { kind: 'submit' }, implicit: false, revisit: false },
       // No goTo of its own: continues to the next section.
       {
         optionId: 'o3',
         label: 'Other',
         target: { kind: 'section', sectionId: 's2', number: 3, title: 'Laptop' },
         implicit: true,
+        revisit: false,
       },
     ]);
     expect(laptop.next).toEqual({ kind: 'missing' });
@@ -231,6 +235,113 @@ describe('sectionFallthroughs', () => {
     if (q.kind !== 'question') throw new Error('question');
     q.branching = false;
     expect(sectionFallthroughs(buildOutline(def))).toEqual([]);
+  });
+});
+
+describe('sectionRevisits', () => {
+  /** Intro, then A and B; `aNext` / `bNext` set where each section goes. */
+  function loopForm(aNext?: SectionTarget, bNext?: SectionTarget): FormDefinition {
+    return form([
+      { id: 'q0', kind: 'question', type: 'short', title: 'Name', required: false },
+      { id: 'a', kind: 'section', title: 'A', next: aNext },
+      {
+        id: 'qa',
+        kind: 'question',
+        type: 'choice',
+        title: 'Pick',
+        required: false,
+        options: [
+          { id: 'self', label: 'Again', goTo: { kind: 'section', sectionId: 'a' } },
+          { id: 'fwd', label: 'On', goTo: { kind: 'section', sectionId: 'b' } },
+        ],
+      },
+      { id: 'b', kind: 'section', title: 'B', next: bNext },
+      { id: 'qb', kind: 'question', type: 'short', title: 'More', required: false },
+    ]);
+  }
+
+  it("flags an option that targets its own section", () => {
+    const outline = buildOutline(loopForm());
+    const branches = outline[1].questions[0].branches;
+    expect(branches.map((b) => [b.optionId, b.revisit])).toEqual([
+      ['self', true],
+      ['fwd', false],
+    ]);
+    expect(sectionRevisits(outline).map((r) => [r.page.section?.id, r.target.sectionId, r.branch?.label])).toEqual([
+      ['a', 'a', 'Again'],
+    ]);
+    expect(pageHasLint(outline[1])).toBe(true);
+    expect(pageHasLint(outline[2])).toBe(false);
+  });
+
+  it("flags a section's after target that goes back", () => {
+    const outline = buildOutline(loopForm(undefined, { kind: 'section', sectionId: 'a' }));
+    expect(outline[2].revisit).toBe(true);
+    expect(
+      sectionRevisits(outline).map((r) => [r.page.section?.id, r.target.sectionId, r.branch?.label ?? null]),
+    ).toEqual([
+      ['a', 'a', 'Again'],
+      ['b', 'a', null],
+    ]);
+  });
+
+  it('flags nothing forward from the first page', () => {
+    const def = loopForm();
+    def.items = def.items.filter((i) => i.id !== 'q0');
+    const outline = buildOutline(def);
+    expect(outline[0].revisit).toBe(false);
+    expect(sectionRevisits(outline).map((r) => r.branch?.label)).toEqual(['Again']);
+  });
+
+  it("flags a section whose after target is itself", () => {
+    const def = loopForm({ kind: 'section', sectionId: 'a' });
+    expect(buildOutline(def)[1].revisit).toBe(true);
+  });
+
+  it('leaves forward targets and an earlier section no path passes alone', () => {
+    // Intro branches to A or B; A submits; B goes to A, which no path to B
+    // has visited, so it is a real continuation.
+    const def = form([
+      {
+        id: 'q0',
+        kind: 'question',
+        type: 'choice',
+        title: 'Which?',
+        required: true,
+        options: [
+          { id: 'x', label: 'A', goTo: { kind: 'section', sectionId: 'a' } },
+          { id: 'y', label: 'B', goTo: { kind: 'section', sectionId: 'b' } },
+        ],
+      },
+      { id: 'a', kind: 'section', title: 'A', next: { kind: 'submit' } },
+      { id: 'qa', kind: 'question', type: 'short', title: 'More', required: false },
+      { id: 'b', kind: 'section', title: 'B', next: { kind: 'section', sectionId: 'a' } },
+      { id: 'qb', kind: 'question', type: 'short', title: 'Else', required: false },
+    ]);
+    const outline = buildOutline(def);
+    expect(sectionRevisits(outline)).toEqual([]);
+    expect(outline.every((p) => !p.revisit)).toBe(true);
+  });
+
+  it('flags a fall-through into a section an earlier path already answered', () => {
+    // Intro jumps to C; C goes back to A (not yet seen) and on into B, then
+    // falls into C again, which that respondent already answered. A into B
+    // is fine: no path reaches B before A.
+    const def = form([
+      {
+        id: 'q0',
+        kind: 'question',
+        type: 'choice',
+        title: 'Skip?',
+        required: true,
+        options: [{ id: 'x', label: 'Skip', goTo: { kind: 'section', sectionId: 'c' } }],
+      },
+      { id: 'a', kind: 'section', title: 'A' },
+      { id: 'b', kind: 'section', title: 'B' },
+      { id: 'c', kind: 'section', title: 'C', next: { kind: 'section', sectionId: 'a' } },
+    ]);
+    const outline = buildOutline(def);
+    expect(outline.map((p) => p.revisit)).toEqual([false, false, true, true]);
   });
 });
 

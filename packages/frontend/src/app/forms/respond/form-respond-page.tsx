@@ -376,6 +376,10 @@ export default function FormRespondPage() {
       definition={definition}
       mode="live"
       workspaceName={workspaceName}
+      // A `link` form never asks who is responding, so say so up front.
+      // The public view carries no member name, so a `members` form shows
+      // nothing here rather than a guess.
+      respondentNote={definition.settings.audience === "link" ? t.anonymous : undefined}
       initialAnswers={initialAnswers}
       initialHistory={initialHistory}
       onHistoryChange={(history) => writeSavedPages(state.view, history)}

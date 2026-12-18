@@ -37,7 +37,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { QuestionTypeGlyph } from "./form-glyphs";
 import {
   buildOutline,
+  pageHasLint,
   sectionFallthroughs,
+  sectionRevisits,
   type OutlineBranch,
   type OutlineQuestion,
   type OutlineSection,
@@ -73,6 +75,12 @@ type FormOutlineProps = {
    * inspector carries the same action.
    */
   onEndSection?: (sectionId: string) => void;
+  /**
+   * "Continue to Section n" on the same warning: the run-on is intended, so
+   * write it as the section's explicit "after" target (which silences the
+   * lint). Without it, only "End here" shows; the inspector has both.
+   */
+  onContinueSection?: (sectionId: string, intoSectionId: string) => void;
   /** Phone: the outline fills the screen and tapping opens the inspector. */
   fullWidth?: boolean;
   readOnly?: boolean;
@@ -220,6 +228,7 @@ export function FormOutline({
   onCollapsedChange,
   peers,
   onEndSection,
+  onContinueSection,
   fullWidth = false,
   readOnly = false,
 }: FormOutlineProps) {
@@ -309,11 +318,26 @@ export function FormOutline({
 
   const formTitle = definition.title.trim() || t.untitledForm;
   const fallthroughs = sectionFallthroughs(outline);
-  const broken = outline.some(
-    (s) =>
-      s.next?.kind === "missing" ||
-      s.questions.some((q) => q.branches.some((b) => b.target.kind === "missing")),
+  const revisits = sectionRevisits(outline);
+  const missing = outline.reduce(
+    (n, s) =>
+      n +
+      (s.next?.kind === "missing" ? 1 : 0) +
+      s.questions.reduce(
+        (m, q) => m + q.branches.filter((b) => b.target.kind === "missing").length,
+        0,
+      ),
+    0,
   );
+  const broken = missing > 0;
+  const lintCount = missing + fallthroughs.length + revisits.length;
+  const sectionName = (title: string, n: number) => title.trim() || t.section(n);
+  const selectAndOpen = (id: string) => {
+    onSelect(id);
+    onActivate?.(id);
+  };
+  const LINT_LINK =
+    "rounded-sm text-left font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
   if (collapsed && !fullWidth) {
     return (
@@ -324,6 +348,14 @@ export function FormOutline({
         <RailButton label={t.expand} onClick={() => onCollapsedChange(false)}>
           <IconLayoutSidebarLeftExpand size={16} aria-hidden />
         </RailButton>
+        {/* The rail has no room for badges or warnings: this opens the
+            outline (for the session, where the preview folds it) to show
+            them. */}
+        {lintCount > 0 && (
+          <RailButton label={t.lints(lintCount)} onClick={() => onCollapsedChange(false)}>
+            <IconAlertTriangle size={16} className="text-warning" aria-hidden />
+          </RailButton>
+        )}
         <div
           ref={listRef}
           role="listbox"
@@ -342,9 +374,14 @@ export function FormOutline({
           ))}
         </div>
         {!readOnly && (
-          <RailButton label={t.addQuestionLabel} onClick={onAddQuestion}>
-            <IconPlus size={16} aria-hidden />
-          </RailButton>
+          <>
+            <RailButton label={t.addQuestionLabel} onClick={onAddQuestion}>
+              <IconPlus size={16} aria-hidden />
+            </RailButton>
+            <RailButton label={t.addSectionLabel} onClick={onAddSection}>
+              <IconSeparatorHorizontal size={16} aria-hidden />
+            </RailButton>
+          </>
         )}
       </nav>
     );
@@ -455,39 +492,69 @@ export function FormOutline({
           {t.brokenBranches}
         </p>
       )}
-      {fallthroughs.length > 0 && (
+      {(fallthroughs.length > 0 || revisits.length > 0) && (
         <div
           role="status"
           className="mx-2 mb-2 flex flex-col gap-2 rounded-md border border-warning/60 bg-background p-2 text-xs text-foreground"
         >
           {fallthroughs.map(({ section, number, into }) => {
-            const from = section.title.trim() || t.section(number);
+            const from = sectionName(section.title, number);
+            const intoName = sectionName(into.title, into.number);
+            // Selected: the inspector shows the full card, so this is just
+            // the link back to it.
+            const brief = selectedId === section.id;
             return (
               <div key={section.id} className="flex items-start gap-2">
                 <IconAlertTriangle size={14} className="mt-px shrink-0 text-warning" aria-hidden />
                 <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-                  <button
-                    type="button"
-                    className="rounded-sm text-left font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                    onClick={() => {
-                      onSelect(section.id);
-                      onActivate?.(section.id);
-                    }}
-                  >
-                    {t.fallsInto(from, into.title.trim() || t.section(into.number))}
+                  <button type="button" className={LINT_LINK} onClick={() => selectAndOpen(section.id)}>
+                    {t.fallsInto(from, intoName)}
                   </button>
-                  <span className="text-muted-foreground">{t.fallsIntoHint}</span>
-                  {onEndSection && !readOnly && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="mt-1 h-7 text-xs"
-                      aria-label={t.endHereLabel(from)}
-                      onClick={() => onEndSection(section.id)}
-                    >
-                      {t.endHere}
-                    </Button>
+                  {!brief && <span className="text-muted-foreground">{t.fallsIntoHint}</span>}
+                  {!brief && !readOnly && (onEndSection || onContinueSection) && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {onEndSection && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-7 text-xs"
+                          aria-label={t.endHereLabel(from)}
+                          onClick={() => onEndSection(section.id)}
+                        >
+                          {t.endHere}
+                        </Button>
+                      )}
+                      {onContinueSection && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-7 text-xs"
+                          aria-label={t.continueToLabel(from, intoName)}
+                          onClick={() => onContinueSection(section.id, into.sectionId)}
+                        >
+                          {t.continueTo(into.number)}
+                        </Button>
+                      )}
+                    </div>
                   )}
+                </div>
+              </div>
+            );
+          })}
+          {revisits.map(({ page, target, branch }) => {
+            const owner = branch ? branch.question.id : page.section!.id;
+            const from = branch
+              ? `${branch.question.title.trim() || t.untitledQuestion} · ${branch.label || "—"}`
+              : sectionName(page.section!.title, page.number);
+            const brief = selectedId === owner;
+            return (
+              <div key={`${owner}:${branch?.label ?? ""}:${target.sectionId}`} className="flex items-start gap-2">
+                <IconAlertTriangle size={14} className="mt-px shrink-0 text-warning" aria-hidden />
+                <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+                  <button type="button" className={LINT_LINK} onClick={() => selectAndOpen(owner)}>
+                    {t.revisitFrom(from, sectionName(target.title, target.number))}
+                  </button>
+                  {!brief && <span className="text-muted-foreground">{t.revisitHint}</span>}
                 </div>
               </div>
             );
@@ -573,12 +640,16 @@ function SectionRow({
 }) {
   const t = formsMessages().outline;
   const title = section.title.trim() || t.untitledSection;
+  const revisit =
+    outline.revisit && outline.defaultTarget.kind === "section"
+      ? t.revisit(outline.defaultTarget.title.trim() || t.section(outline.defaultTarget.number))
+      : undefined;
   const warning = outline.fallsInto
     ? t.fallsInto(
         section.title.trim() || t.section(outline.number),
         outline.fallsInto.title.trim() || t.section(outline.fallsInto.number),
       )
-    : undefined;
+    : revisit;
   return (
     <button
       type="button"
@@ -586,7 +657,7 @@ function SectionRow({
         section.id,
         [
           `${t.section(outline.number)} ${title}`,
-          ...(outline.next ? [targetText(outline.next, false)] : []),
+          ...(outline.next ? [(outline.revisit && revisit) || targetText(outline.next, false)] : []),
           ...(outline.implicitTarget ? [warning ?? targetText(outline.implicitTarget, true)] : []),
           ...peersText(peers),
         ]
@@ -598,7 +669,13 @@ function SectionRow({
       <SectionNumber n={outline.number} />
       <span className="truncate">{title}</span>
       <PeerDots peers={peers} />
-      {outline.next && <BranchBadge target={outline.next} rowFocused={keyboardFocused} />}
+      {outline.next && (
+        <BranchBadge
+          target={outline.next}
+          warning={outline.revisit ? revisit : undefined}
+          rowFocused={keyboardFocused}
+        />
+      )}
       {outline.implicitTarget && (
         <BranchBadge
           target={outline.implicitTarget}
@@ -641,7 +718,7 @@ function QuestionRow({
             `${typeName}: ${title || t.untitledQuestion}`,
             ...(question.required ? [t.a11yRequired] : []),
             ...entry.branches.map((b) =>
-              t.a11yBranch(b.label || "—", targetText(b.target, b.implicit)),
+              t.a11yBranch(b.label || "—", branchWarning(b) ?? targetText(b.target, b.implicit)),
             ),
             ...peersText(peers),
           ].join(", "),
@@ -669,6 +746,13 @@ function QuestionRow({
   );
 }
 
+/** The lint on a branch that goes back to an answered section, if any. */
+function branchWarning(branch: OutlineBranch): string | undefined {
+  if (!branch.revisit || branch.target.kind !== "section") return undefined;
+  const t = formsMessages().outline;
+  return t.revisit(branch.target.title.trim() || t.section(branch.target.number));
+}
+
 function BranchRow({
   branch,
   indent,
@@ -687,7 +771,12 @@ function BranchRow({
       )}
     >
       <span className="truncate">{branch.label || "—"}</span>
-      <BranchBadge target={branch.target} implicit={branch.implicit} rowFocused={rowFocused} />
+      <BranchBadge
+        target={branch.target}
+        implicit={branch.implicit}
+        warning={branchWarning(branch)}
+        rowFocused={rowFocused}
+      />
     </div>
   );
 }
@@ -733,19 +822,30 @@ function RailSection({
   typeNames: Record<FormQuestion["type"], string>;
 }) {
   const t = formsMessages().outline;
+  const lint = pageHasLint(section);
   return (
     <>
       {section.section && (
         <button
           type="button"
-          {...rowProps(section.section.id, t.section(section.number))}
+          {...rowProps(
+            section.section.id,
+            [t.section(section.number), ...(lint ? [t.a11yLint] : [])].join(", "),
+          )}
           className={cn(
-            "mt-1 grid size-8 place-items-center rounded-md text-xs font-semibold tabular-nums outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+            "relative mt-1 grid size-8 place-items-center rounded-md text-xs font-semibold tabular-nums outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
             selectedId === section.section.id ? ROW_SELECTED : "text-muted-foreground hover:bg-muted",
           )}
           title={section.section.title || t.section(section.number)}
         >
           {section.number}
+          {lint && (
+            <span
+              aria-hidden
+              data-lint-dot
+              className="absolute top-1 right-1 size-1.5 rounded-full bg-warning ring-2 ring-sidebar"
+            />
+          )}
         </button>
       )}
       {section.questions.map(({ question }) => (

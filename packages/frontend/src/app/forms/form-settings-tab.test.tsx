@@ -124,7 +124,6 @@ describe("FormSettingsTab", () => {
     await waitFor(() =>
       expect(toastSuccess).toHaveBeenCalledWith("Closed. Respondents now see your message."),
     );
-    expect(screen.queryByText(/Changes to settings reach respondents when you publish/)).not.toBeInTheDocument();
   });
 
   it("saves a changed closed message to the live form on blur", async () => {
@@ -145,7 +144,48 @@ describe("FormSettingsTab", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Accepting responses" }));
     expect(store.setSettings).toHaveBeenCalledWith({ accepting: false });
     expect(setFormLiveSettings).not.toHaveBeenCalled();
-    expect(screen.getByText("Changes to settings reach respondents when you publish.")).toBeInTheDocument();
+    // Nothing is live yet, so every setting says it waits for Publish.
+    expect(screen.queryByText("Applies now")).not.toBeInTheDocument();
+    expect(screen.getAllByText("On publish")).toHaveLength(7);
+  });
+
+  it("badges live settings Applies now and the rest On publish", () => {
+    setup(published);
+    const badge = (heading: string) =>
+      Array.from(
+        screen.getByRole("heading", { name: heading }).closest("section")!.querySelectorAll("[data-when]"),
+      ).map((b) => b.textContent);
+    expect(badge("Responses")).toEqual(Array(4).fill("Applies now"));
+    expect(badge("Respondents")).toEqual(Array(3).fill("On publish"));
+    // The badge sits beside the label, not in the control's name.
+    expect(screen.getByRole("switch", { name: "Accepting responses" })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "Who can respond" })).toBeInTheDocument();
+    const learn = screen.getByRole("link", {
+      name: "Learn more about settings that apply now and on publish",
+    });
+    expect(learn).toHaveAttribute("href", expect.stringMatching(/^https:\/\/wafflebase\.io\/docs\//));
+    expect(learn).toHaveAttribute("target", "_blank");
+  });
+
+  it("opens the linked sheet in a new tab", () => {
+    setup(published);
+    const open = screen.getByRole("link", { name: "Open in sheet" });
+    expect(open).toHaveAttribute("href", "/s/s1");
+    expect(open).toHaveAttribute("target", "_blank");
+    expect(open).toHaveAttribute("rel", expect.stringContaining("noopener"));
+  });
+
+  it("says publishing creates the sheet and folds the existing-sheet picker", () => {
+    setup({ ...published, publication: null, link: null });
+    expect(screen.getByText("A response sheet is created when you publish.")).toBeInTheDocument();
+    expect(screen.queryByText(/in the sheet/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Link a new sheet" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Choose sheet" })).not.toBeInTheDocument();
+    const disclosure = screen.getByRole("button", { name: "Use an existing sheet…" });
+    expect(disclosure).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(disclosure);
+    expect(disclosure).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("combobox", { name: "Choose sheet" })).toBeInTheDocument();
   });
 
   it("keeps the draft equal to the publication after a live change", async () => {
@@ -226,12 +266,12 @@ describe("FormSettingsTab", () => {
     expect(screen.getByText("No time zone matches “atlantis”")).toBeInTheDocument();
   });
 
-  it("orders sections from audience to the response sheet", () => {
+  it("orders live settings, publish-gated ones, then the link and the sheet", () => {
     setup(published);
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-      "Who can respond",
-      "Publishing",
       "Responses",
+      "Respondents",
+      "Publishing",
       "Response sheet",
     ]);
   });

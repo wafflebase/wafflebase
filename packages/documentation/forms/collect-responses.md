@@ -26,22 +26,27 @@ People outside your workspace can't be limited to one response each, because the
 ## Publish the form
 
 1. Click **Publish** in the top right of the builder.
-2. Copy the respondent link and share it. It looks like `https://<your-server>/r/<public-id>`.
+2. The **Send** panel opens with the form link, who can respond, and the response sheet. Copy the link and share it. It looks like `https://<your-server>/r/<public-id>`.
 
-Respondents always see the version you last published. Edits you make afterward, including theme changes, stay private until you click **Publish** again. A **Draft changes** marker beside **Publish** tells you there are unpublished edits. The respondent link stays the same when you publish again.
+The first publish also creates a response sheet named after the form, such as "Survey (Responses)", in the same folder, unless you already linked one.
 
-To stop taking responses, turn off accepting responses in **Settings** and publish. Respondents then see your closed message.
+Respondents see the version you last published. Question, theme and audience edits stay private until you publish again: the button reads **Publish changes** while there are unpublished edits, and **Discard changes** in its menu returns the draft to the published version. The form link stays the same when you publish again.
+
+Some settings apply to the live form at once, without publishing. In **Settings**, each row is marked **Applies now** or **On publish**:
+
+- **Applies now:** accepting responses, the closed message, notifications and the time zone
+- **On publish:** who can respond, one response per member, and the confirmation message
+
+To stop taking responses, turn off accepting responses in **Settings** or use **Reopen** in the **Send** panel to open again. Respondents see your closed message right away.
 
 ## Link a sheet for responses
 
-Responses go into a sheet tab named **Form responses**. You can create a new sheet for it or add the tab to a sheet you already have.
+Responses go into a sheet tab named **Form responses**. Publishing links a new sheet automatically; to keep responses with other data instead, choose an existing sheet:
 
-1. Open the form and click the **Responses** tab.
-2. Link a sheet:
-   - To start fresh, link a new sheet. Wafflebase creates a sheet named after the form, such as "Survey (Responses)", in the same folder as the form.
-   - To keep responses with other data, pick an existing sheet.
+1. Open the form and click the **Settings** tab.
+2. Under **Response sheet**, choose **Change sheet…** (or **Use an existing sheet…** before the first publish) and pick a sheet. New responses go to a tab added to it; rows already written stay where they are.
 
-The tab's first row is a header: **Timestamp**, then one column per question in form order. Each new response is added as a row below the last one, usually within a few seconds of being submitted. The **Responses** tab shows how many responses are still waiting to be written to the sheet.
+The tab's first row is a header: **Timestamp**, then one column per question in form order. Each new response is added as a row below the last one, usually within a few seconds of being submitted. The **Timestamp** is written in the form's time zone (or UTC, labeled as such). The **Responses** tab shows how many responses are on the way to the sheet.
 
 ## Work with the response sheet
 

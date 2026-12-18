@@ -42,6 +42,8 @@ export type FormRendererProps = {
   definition: FormDefinition;
   mode: "preview" | "live";
   workspaceName?: string;
+  /** A quiet line under the workspace name, e.g. who the respondent is. */
+  respondentNote?: string;
   /**
    * Preview: the builder's selected item. A question is shown, scrolled to
    * and marked; a section turns the preview to its page.
@@ -90,6 +92,7 @@ export function FormRenderer({
   definition,
   mode,
   workspaceName,
+  respondentNote,
   activeQuestionId = null,
   device,
   onSubmit,
@@ -311,6 +314,7 @@ export function FormRenderer({
         theme={definition.theme}
         title={title}
         workspaceName={workspaceName}
+        respondentNote={respondentNote}
         footer={footer}
         className={className}
         device={device}
@@ -375,6 +379,7 @@ export function FormRenderer({
       theme={definition.theme}
       title={title}
       workspaceName={workspaceName}
+      respondentNote={respondentNote}
       footer={footer}
       className={className}
       device={device}

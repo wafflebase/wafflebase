@@ -2,7 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Document } from "@yorkie-js/sdk";
 import { DEFAULT_LOCALE, setLocale } from "@wafflebase/core/i18n";
-import type { FormDefinition, FormItem, FormQuestion } from "@wafflebase/core/forms";
+import type { FormDefinition, FormItem, FormQuestion, FormSection } from "@wafflebase/core/forms";
 import { createFormDefinition } from "@wafflebase/core/forms";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
@@ -77,6 +77,28 @@ function fallthroughDefinition(): FormDefinition {
       { id: "lq", kind: "question", type: "short", title: "Model", required: false },
       { id: "software", kind: "section", title: "Software details" },
       { id: "sq", kind: "question", type: "short", title: "App", required: false },
+    ],
+  };
+}
+
+/** Device's "Again" option sends respondents back to Device itself. */
+function loopDefinition(): FormDefinition {
+  return {
+    ...createFormDefinition("IT request"),
+    items: [
+      { id: "s1", kind: "section", title: "Device" },
+      {
+        id: "q",
+        kind: "question",
+        type: "choice",
+        title: "Which device?",
+        required: false,
+        options: [
+          { id: "again", label: "Again", goTo: { kind: "section", sectionId: "s1" } },
+          { id: "on", label: "On", goTo: { kind: "section", sectionId: "s2" } },
+        ],
+      },
+      { id: "s2", kind: "section", title: "Laptop details" },
     ],
   };
 }
@@ -195,6 +217,58 @@ describe("FormOutline", () => {
     expect(onSelect).toHaveBeenCalledWith("laptop");
     fireEvent.click(screen.getByRole("button", { name: "End Laptop details with Submit" }));
     expect(onEndSection).toHaveBeenCalledWith("laptop");
+    // No continue handler, no Continue button.
+    expect(screen.queryByRole("button", { name: /^Continue / })).not.toBeInTheDocument();
+  });
+
+  it("continues an intended fall-through on request", () => {
+    const onContinueSection = vi.fn();
+    renderOutline({ definition: fallthroughDefinition(), onContinueSection });
+    const button = screen.getByRole("button", { name: "Continue Laptop details to Software details" });
+    expect(button).toHaveTextContent("Continue to Section 3");
+    fireEvent.click(button);
+    expect(onContinueSection).toHaveBeenCalledWith("laptop", "software");
+  });
+
+  it("shortens the warning to a link while its section is selected", () => {
+    renderOutline({
+      definition: fallthroughDefinition(),
+      selectedId: "laptop",
+      onEndSection: vi.fn(),
+      onContinueSection: vi.fn(),
+    });
+    expect(
+      screen.getByRole("button", { name: "Laptop details continues into Software details" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/also answer the next section/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "End Laptop details with Submit" })).not.toBeInTheDocument();
+  });
+
+  it("warns on a branch back to an answered section", () => {
+    const onSelect = vi.fn();
+    renderOutline({ definition: loopDefinition(), onSelect, selectedId: null });
+    expect(
+      screen.getByRole("option", {
+        name: "Multiple choice: Which device?, Again: Respondents who already answered Device submit here instead, On: Goes to section 2 · Laptop details",
+      }),
+    ).toBeInTheDocument();
+    const link = screen.getByRole("button", {
+      name: "Which device? · Again: respondents who already answered Device submit here instead",
+    });
+    expect(screen.getByText(/never sees a section twice/)).toBeInTheDocument();
+    fireEvent.click(link);
+    expect(onSelect).toHaveBeenCalledWith("q");
+  });
+
+  it("puts lint dots, a warning button and Add section on the rail", () => {
+    // Device loops to itself and, as a branch target, runs into Laptop details.
+    const props = renderOutline({ definition: loopDefinition(), collapsed: true });
+    expect(screen.getByRole("option", { name: "Section 1, has a branching warning" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Section 2" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "2 branching warnings. Show outline" }));
+    expect(props.onCollapsedChange).toHaveBeenCalledWith(false);
+    fireEvent.click(screen.getByRole("button", { name: "Add section" }));
+    expect(props.onAddSection).toHaveBeenCalled();
   });
 
   it("shows implicit section badges only once the form branches", () => {
@@ -359,6 +433,53 @@ describe("FormInspector", () => {
     act(() => rerender());
     expect(screen.queryByText("Laptop details continues into Software details")).not.toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "After this section" })).toHaveTextContent("Submit form");
+  });
+
+  it("continues an intended fall-through to the next section", () => {
+    const { doc, rerender } = renderInspector("laptop", fallthroughDefinition());
+    expect(screen.getByText(/End here to submit, or continue to it/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continue Laptop details to Software details" }));
+    expect(read(doc).items.find((i) => i.id === "laptop")).toMatchObject({
+      next: { kind: "section", sectionId: "software" },
+    });
+    act(() => rerender());
+    expect(screen.queryByText("Laptop details continues into Software details")).not.toBeInTheDocument();
+  });
+
+  it("warns on a section that goes back and leaves itself out of its targets", () => {
+    const seed = loopDefinition();
+    seed.items[2] = { ...(seed.items[2] as FormSection), next: { kind: "section", sectionId: "s1" } };
+    renderInspector("s2", seed);
+    expect(
+      screen.getByText("Respondents who already answered Device submit here instead"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("combobox", { name: "After this section" }));
+    const choices = screen.getAllByRole("option").map((o) => o.textContent);
+    expect(choices).toContain("Section 1 Device");
+    expect(choices).not.toContain("Section 2 Laptop details");
+  });
+
+  it("warns under an option that goes back and links branching help", () => {
+    renderInspector("q", loopDefinition());
+    expect(
+      screen.getByText("Respondents who already answered Device submit here instead"),
+    ).toBeInTheDocument();
+    const learn = screen.getByRole("link", {
+      name: "Learn more about going to a section based on answers",
+    });
+    expect(learn).toHaveAttribute("href", "https://wafflebase.io/docs/forms/#send-respondents-to-a-section");
+    expect(learn).toHaveAttribute("target", "_blank");
+  });
+
+  it("links pattern validation help", () => {
+    const seed = definition();
+    seed.items = seed.items.map((i) =>
+      i.id === "q1" ? { ...(i as FormQuestion), validation: { kind: "regex", pattern: "" } } : i,
+    );
+    renderInspector("q1", seed);
+    expect(
+      screen.getByRole("link", { name: "Learn more about pattern validation" }),
+    ).toHaveAttribute("href", "https://wafflebase.io/docs/forms/#check-answers");
   });
 
   it("offers no branching switch on a text question", () => {

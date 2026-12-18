@@ -22,7 +22,6 @@ export const formsMessages = defineMessages({
       published: "Form published",
       publishFailed: "Couldn't publish the form. Try again.",
       linkCopied: "Form link copied",
-      copyFailed: "Couldn't copy the link. Select it in Settings instead.",
     },
     types: {
       short: "Short answer",
@@ -59,9 +58,20 @@ export const formsMessages = defineMessages({
       submitBadge: "Submit",
       brokenBranches: "A branch points to a deleted section. Respondents continue to the next section instead.",
       fallsInto: (from: string, into: string) => `${from} continues into ${into}`,
-      fallsIntoHint: "Respondents sent there by a branch also answer the next section.",
+      fallsIntoHint:
+        "Respondents sent there by a branch also answer the next section. End here to submit, or continue to it if that's intended.",
       endHere: "End here (Submit)",
       endHereLabel: (section: string) => `End ${section} with Submit`,
+      continueTo: (n: number) => `Continue to Section ${n}`,
+      continueToLabel: (section: string, into: string) => `Continue ${section} to ${into}`,
+      revisit: (target: string) => `Respondents who already answered ${target} submit here instead`,
+      revisitFrom: (from: string, target: string) =>
+        `${from}: respondents who already answered ${target} submit here instead`,
+      revisitHint:
+        "A respondent never sees a section twice, so a path back ends the form. Pick a later section or Submit.",
+      lints: (n: number) =>
+        n === 1 ? "1 branching warning. Show outline" : `${n} branching warnings. Show outline`,
+      a11yLint: "has a branching warning",
       editing: (name: string) => `${name} is editing`,
       deleted: "Item deleted",
       undo: "Undo",
@@ -91,6 +101,9 @@ export const formsMessages = defineMessages({
       branching: "Go to section based on answer",
       branchingHint: "Each option picks the section that comes next.",
       branchingNeedsSection: "Add a section to branch",
+      learnMore: "Learn more",
+      learnBranching: "Learn more about going to a section based on answers",
+      learnValidation: "Learn more about pattern validation",
       typeMenu: "Question type",
       required: "Required",
       requiredHint: "Respondents must answer before they can continue",
@@ -154,7 +167,15 @@ export const formsMessages = defineMessages({
       accent: "Accent",
       customize: "Customize",
       accentDefault: "Preset accent",
-      accentSwatch: (hex: string) => `Accent ${hex}`,
+      accentSwatch: (name: string) => `Accent ${name}`,
+      accentNames: {
+        syrup: "Syrup",
+        denim: "Denim",
+        leaf: "Leaf",
+        berry: "Berry",
+        teal: "Teal",
+        charcoal: "Charcoal",
+      },
       fonts: "Fonts",
       fontNames: {
         sans: "Sans",
@@ -174,10 +195,14 @@ export const formsMessages = defineMessages({
       respondLink: "Form link",
       copy: "Copy",
       openLink: "Open",
-      liveNote: "Changes to settings reach respondents when you publish.",
-      liveNotePublished:
-        "Accepting, closed message, notifications and time zone change the live form right away; questions, theme and audience wait for Publish.",
       responses: "Responses",
+      respondents: "Respondents",
+      appliesNow: "Applies now",
+      appliesNowHint: "Changes the live form as soon as you make it",
+      onPublish: "On publish",
+      onPublishHint: "Reaches respondents the next time you publish",
+      learnMore: "Learn more",
+      learnMoreLabel: "Learn more about settings that apply now and on publish",
       accepting: "Accepting responses",
       acceptingHint: "When off, respondents see your closed message.",
       acceptingClosed: "Closed. Respondents now see your message.",
@@ -201,7 +226,9 @@ export const formsMessages = defineMessages({
       onePerMemberHint: "Only for workspace members; anonymous respondents can't be counted.",
       sheet: "Response sheet",
       sheetLinked: (sheet: string) => `Responses go to ${sheet}`,
-      sheetNone: "No sheet linked. Responses wait to be written to the sheet until you link one.",
+      sheetNone: "No sheet linked. Responses are kept and go to the sheet once you link one.",
+      sheetOnPublish: "A response sheet is created when you publish.",
+      useExistingSheet: "Use an existing sheet…",
       openInSheet: "Open in sheet",
       linkNewSheet: "Link a new sheet",
       chooseSheet: "Choose sheet",
@@ -226,7 +253,7 @@ export const formsMessages = defineMessages({
       linkFailed: "Couldn't link the sheet. Try again.",
       counts: (applied: number, pending: number) =>
         pending > 0
-          ? `${applied} in the sheet, ${pending} waiting to be written to the sheet`
+          ? `${applied} in the sheet, ${pending} on the way to the sheet`
           : `${applied} in the sheet`,
     },
   },
@@ -249,7 +276,6 @@ export const formsMessages = defineMessages({
       published: "설문지를 게시했습니다",
       publishFailed: "설문지를 게시하지 못했습니다. 다시 시도하세요.",
       linkCopied: "응답 링크를 복사했습니다",
-      copyFailed: "링크를 복사하지 못했습니다. 설정에서 직접 선택하세요.",
     },
     types: {
       short: "단답형",
@@ -286,9 +312,19 @@ export const formsMessages = defineMessages({
       submitBadge: "제출",
       brokenBranches: "삭제된 섹션으로 가는 분기가 있습니다. 응답자는 대신 다음 섹션으로 이동합니다.",
       fallsInto: (from: string, into: string) => `${from} 다음에 ${into}(으)로 이어집니다`,
-      fallsIntoHint: "분기로 이곳에 온 응답자는 다음 섹션에도 답하게 됩니다.",
+      fallsIntoHint:
+        "분기로 이곳에 온 응답자는 다음 섹션에도 답하게 됩니다. 여기서 제출로 끝내거나, 의도한 흐름이면 계속 이어지게 하세요.",
       endHere: "여기서 끝내기(제출)",
       endHereLabel: (section: string) => `${section}을(를) 제출로 끝내기`,
+      continueTo: (n: number) => `섹션 ${n}(으)로 계속`,
+      continueToLabel: (section: string, into: string) => `${section} 다음에 ${into}(으)로 계속`,
+      revisit: (target: string) => `${target}에 이미 답한 응답자는 여기서 바로 제출하게 됩니다`,
+      revisitFrom: (from: string, target: string) =>
+        `${from}: ${target}에 이미 답한 응답자는 여기서 바로 제출하게 됩니다`,
+      revisitHint:
+        "응답자는 같은 섹션을 두 번 보지 않으므로, 앞으로 되돌아가는 경로는 설문을 끝냅니다. 뒤에 오는 섹션이나 제출을 고르세요.",
+      lints: (n: number) => `분기 경고 ${n}개. 개요 펼치기`,
+      a11yLint: "분기 경고 있음",
       editing: (name: string) => `${name} 님이 편집 중`,
       deleted: "항목을 삭제했습니다",
       undo: "실행 취소",
@@ -318,6 +354,9 @@ export const formsMessages = defineMessages({
       branching: "답변에 따라 섹션으로 이동",
       branchingHint: "옵션마다 다음에 이동할 섹션을 고릅니다.",
       branchingNeedsSection: "섹션을 추가하면 분기할 수 있습니다",
+      learnMore: "자세히 알아보기",
+      learnBranching: "답변에 따른 섹션 이동 자세히 알아보기",
+      learnValidation: "패턴 검증 자세히 알아보기",
       typeMenu: "질문 유형",
       required: "필수",
       requiredHint: "응답자는 이 질문에 답해야 다음으로 넘어갈 수 있습니다",
@@ -381,7 +420,15 @@ export const formsMessages = defineMessages({
       accent: "강조 색상",
       customize: "사용자 지정",
       accentDefault: "프리셋 강조 색상",
-      accentSwatch: (hex: string) => `강조 색상 ${hex}`,
+      accentSwatch: (name: string) => `강조 색상 ${name}`,
+      accentNames: {
+        syrup: "시럽",
+        denim: "데님",
+        leaf: "리프",
+        berry: "베리",
+        teal: "틸",
+        charcoal: "차콜",
+      },
       fonts: "글꼴",
       fontNames: {
         sans: "산세리프",
@@ -390,7 +437,7 @@ export const formsMessages = defineMessages({
       },
       background: "배경",
       backgroundPlain: "단색",
-      backgroundTinted: "색조",
+      backgroundTinted: "연한 색",
       liveNote: "테마 변경은 게시하면 응답자에게 반영됩니다.",
     },
     settings: {
@@ -401,10 +448,14 @@ export const formsMessages = defineMessages({
       respondLink: "응답 링크",
       copy: "복사",
       openLink: "열기",
-      liveNote: "설정 변경은 게시하면 응답자에게 반영됩니다.",
-      liveNotePublished:
-        "응답 받기, 마감 메시지, 알림, 시간대는 게시된 설문지에 바로 반영되고, 질문, 테마, 응답 대상은 게시해야 반영됩니다.",
       responses: "응답",
+      respondents: "응답자",
+      appliesNow: "바로 적용",
+      appliesNowHint: "바꾸는 즉시 게시된 설문지에 반영됩니다",
+      onPublish: "게시 시 적용",
+      onPublishHint: "다음에 게시할 때 응답자에게 반영됩니다",
+      learnMore: "자세히 알아보기",
+      learnMoreLabel: "바로 적용되는 설정과 게시 시 적용되는 설정 자세히 알아보기",
       accepting: "응답 받기",
       acceptingHint: "끄면 응답자에게 마감 메시지가 표시됩니다.",
       acceptingClosed: "마감했습니다. 응답자에게 마감 메시지가 표시됩니다.",
@@ -428,7 +479,9 @@ export const formsMessages = defineMessages({
       onePerMemberHint: "워크스페이스 멤버에게만 적용됩니다. 익명 응답자는 셀 수 없습니다.",
       sheet: "응답 시트",
       sheetLinked: (sheet: string) => `응답이 ${sheet}에 기록됩니다`,
-      sheetNone: "연결된 시트가 없습니다. 시트를 연결할 때까지 응답은 시트에 기록되기를 기다립니다.",
+      sheetNone: "연결된 시트가 없습니다. 응답은 보관되었다가 시트를 연결하면 시트로 옮겨집니다.",
+      sheetOnPublish: "게시하면 응답 시트가 만들어집니다.",
+      useExistingSheet: "기존 시트 사용…",
       openInSheet: "시트에서 열기",
       linkNewSheet: "새 시트 연결",
       chooseSheet: "시트 선택",
@@ -453,7 +506,7 @@ export const formsMessages = defineMessages({
       linkFailed: "시트를 연결하지 못했습니다. 다시 시도하세요.",
       counts: (applied: number, pending: number) =>
         pending > 0
-          ? `시트에 ${applied}건, 시트 기록 대기 ${pending}건`
+          ? `시트에 ${applied}건, 시트로 옮기는 중 ${pending}건`
           : `시트에 ${applied}건`,
     },
   },

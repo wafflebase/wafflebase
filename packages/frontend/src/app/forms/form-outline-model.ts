@@ -41,6 +41,12 @@ export type OutlineBranch = {
    * only once a sibling option branches, so every path is visible.
    */
   implicit: boolean;
+  /**
+   * Lint: the explicit target is this option's own section or one a
+   * respondent may already have answered on the way here. The renderer
+   * never shows a page twice, so such a respondent submits instead.
+   */
+  revisit: boolean;
 };
 
 export type OutlineQuestion = {
@@ -80,6 +86,12 @@ export type OutlineSection = {
    * silently; the builder warns and offers "End here".
    */
   fallsInto: SectionRef | null;
+  /**
+   * Lint: the page's default target (`defaultTarget`) is this section or
+   * one a respondent may already have answered on some path here, so a
+   * respondent reaching it submits instead of going there.
+   */
+  revisit: boolean;
 };
 
 /** Page number (1-based) of every section, keyed by id. */
@@ -135,6 +147,7 @@ export function buildOutline(definition: FormDefinition): OutlineSection[] {
       defaultTarget: pageDefault,
       implicitTarget: null,
       fallsInto: null,
+      revisit: false,
       questions: page.questions.map((question) => {
         questionNumber += 1;
         const options = questionBranches(question) ? question.options ?? [] : [];
@@ -147,6 +160,7 @@ export function buildOutline(definition: FormDefinition): OutlineSection[] {
                 label: o.label,
                 target: explicit ? resolveTarget(definition, o.goTo, numbers) : pageDefault,
                 implicit: !explicit,
+                revisit: false,
               };
             })
           : [];
@@ -184,7 +198,103 @@ export function buildOutline(definition: FormDefinition): OutlineSection[] {
       }
     }
   }
+  markRevisits(pages, outline);
   return outline;
+}
+
+/**
+ * Page indices a respondent may move to from each page, as `nextPageIndex`
+ * resolves them for any answer: the page's own target plus every branching
+ * option's. `pages.length` (submit) is left out.
+ */
+function pageEdges(pages: ReturnType<typeof formPages>): number[][] {
+  const indexOf = (id: string) => pages.findIndex((p) => p.section?.id === id);
+  const resolve = (from: number, target: SectionTarget | undefined): number => {
+    if (!target || target.kind === 'next') return from + 1;
+    if (target.kind === 'submit') return pages.length;
+    const index = indexOf(target.sectionId);
+    return index === -1 ? from + 1 : index;
+  };
+  return pages.map((page, index) => {
+    const targets = new Set<number>([resolve(index, page.section?.next)]);
+    for (const question of page.questions) {
+      if (!questionBranches(question)) continue;
+      for (const option of question.options ?? []) {
+        if (option.goTo) targets.add(resolve(index, option.goTo));
+      }
+    }
+    return [...targets].filter((t) => t < pages.length);
+  });
+}
+
+/** Every page reachable from `from` (itself included) without entering `avoid`. */
+function reachable(edges: number[][], from: number, avoid = -1): Set<number> {
+  const seen = new Set<number>([from]);
+  const stack = [from];
+  while (stack.length > 0) {
+    for (const next of edges[stack.pop()!]) {
+      if (next !== avoid && !seen.has(next)) {
+        seen.add(next);
+        stack.push(next);
+      }
+    }
+  }
+  return seen;
+}
+
+/**
+ * Flags targets that go back: to the page itself, or to a page some path
+ * from the start passes before reaching this one. `formPath` and the
+ * renderer end the walk at a repeated page, so those respondents submit.
+ *
+ * "Passes before" is the start reaching the target without going through
+ * this page, and the target reaching this page: exact for the forms people
+ * build (an exact test, a simple path through a given page, is NP-hard).
+ */
+function markRevisits(pages: ReturnType<typeof formPages>, outline: OutlineSection[]): void {
+  const edges = pageEdges(pages);
+  const reach = pages.map((_, i) => reachable(edges, i));
+  outline.forEach((page, index) => {
+    if (!reach[0].has(index)) return; // No respondent gets here.
+    // Nothing precedes the first page.
+    const before = index === 0 ? new Set<number>() : reachable(edges, 0, index);
+    const goesBack = (target: ResolvedTarget) => {
+      if (target.kind !== 'section') return false;
+      const t = target.number - 1;
+      return t === index || (before.has(t) && reach[t].has(index));
+    };
+    page.revisit = !!page.section && goesBack(page.defaultTarget);
+    for (const { branches } of page.questions) {
+      for (const branch of branches) branch.revisit = !branch.implicit && goesBack(branch.target);
+    }
+  });
+}
+
+export type OutlineRevisit = {
+  /** The page the path leaves from. */
+  page: OutlineSection;
+  /** The section it goes back to. */
+  target: SectionRef;
+  /** The branching option, or null for the page's own "after" target. */
+  branch: { question: FormQuestion; label: string } | null;
+};
+
+/** Every target that goes back to a section already answered, in outline order. */
+export function sectionRevisits(outline: OutlineSection[]): OutlineRevisit[] {
+  return outline.flatMap((page) => {
+    const found: OutlineRevisit[] = [];
+    for (const { question, branches } of page.questions) {
+      for (const branch of branches) {
+        if (branch.revisit && branch.target.kind === 'section') {
+          found.push({ page, target: branch.target, branch: { question, label: branch.label } });
+        }
+      }
+    }
+    if (page.revisit && page.defaultTarget.kind === 'section') {
+      found.push({ page, target: page.defaultTarget, branch: null });
+    }
+    return found;
+  });
 }
 
 /** Every section that falls through into a sibling branch target, in outline order. */
@@ -228,4 +338,14 @@ export function canonicalJson(value: unknown): string {
     return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
   }
   return JSON.stringify(value);
+}
+
+/** Whether a page carries any branch lint: a deleted, looping or run-on target. */
+export function pageHasLint(page: OutlineSection): boolean {
+  return (
+    page.next?.kind === 'missing' ||
+    !!page.fallsInto ||
+    page.revisit ||
+    page.questions.some((q) => q.branches.some((b) => b.revisit || b.target.kind === 'missing'))
+  );
 }

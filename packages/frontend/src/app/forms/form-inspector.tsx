@@ -52,7 +52,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { QuestionTypeGlyph } from "./form-glyphs";
+import { LearnMoreLink, QuestionTypeGlyph } from "./form-glyphs";
 import { QUESTION_TYPE_ORDER, buildOutline, sectionNumbers } from "./form-outline-model";
 import type { FormStore } from "./form-store";
 import { FORM_ROW_ID } from "./form-outline";
@@ -201,12 +201,15 @@ function SwitchRow({
   label,
   hint,
   disabled,
+  extra,
 }: {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   label: string;
   hint?: string;
   disabled?: boolean;
+  /** Under the hint, outside its description (a Learn more link). */
+  extra?: ReactNode;
 }) {
   const id = useId();
   const hintId = useId();
@@ -229,6 +232,7 @@ function SwitchRow({
             {hint}
           </span>
         )}
+        {extra}
       </div>
     </div>
   );
@@ -479,6 +483,11 @@ function QuestionFields({
           label={t.branching}
           hint={canBranch ? t.branchingHint : t.branchingNeedsSection}
           disabled={readOnly || !canBranch}
+          extra={
+            <LearnMoreLink topic="branching" label={t.learnBranching}>
+              {t.learnMore}
+            </LearnMoreLink>
+          }
         />
       )}
       {isText && (
@@ -556,12 +565,21 @@ function OptionsTable({
   );
   // Where an option without a target goes: on the last section that is
   // submitting, so the default entry says so instead of "Next section".
-  const implicitSubmit = useMemo(
-    () =>
-      buildOutline(definition).find((s) => s.questions.some((q) => q.question.id === question.id))
-        ?.defaultTarget.kind === "submit",
-    [definition, question.id],
-  );
+  const { implicitSubmit, revisits } = useMemo(() => {
+    const page = buildOutline(definition).find((s) =>
+      s.questions.some((q) => q.question.id === question.id),
+    );
+    const entry = page?.questions.find((q) => q.question.id === question.id);
+    // Options whose target goes back to an answered section, with its name.
+    const back = new Map<string, string>();
+    const outlineT = formsMessages().outline;
+    for (const b of entry?.branches ?? []) {
+      if (b.revisit && b.target.kind === "section") {
+        back.set(b.optionId, b.target.title.trim() || outlineT.section(b.target.number));
+      }
+    }
+    return { implicitSubmit: page?.defaultTarget.kind === "submit", revisits: back };
+  }, [definition, question.id]);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -684,6 +702,14 @@ function OptionsTable({
                         </Select>
                         </div>
                       )}
+                      {showGoTo && revisits.has(option.id) && (
+                        <p className="flex items-start gap-1.5 pr-10 pb-1 pl-16 text-xs">
+                          <IconAlertTriangle size={14} className="mt-px shrink-0 text-warning" aria-hidden />
+                          <span>
+                            {formsMessages().outline.revisit(revisits.get(option.id)!)}
+                          </span>
+                        </p>
+                      )}
                     </>
                   )}
                 </SortableOption>
@@ -716,18 +742,21 @@ function TargetItems({
   numbers,
   dangling,
   implicitSubmit,
+  exclude,
 }: {
   sections: FormSection[];
   numbers: ReadonlyMap<string, number>;
   dangling: boolean;
   implicitSubmit: boolean;
+  /** A section left out of the list (a section's own "after" target). */
+  exclude?: string;
 }) {
   const t = formsMessages().inspector;
   return (
     <>
       <SelectItem value="next">{implicitSubmit ? t.submit : t.next}</SelectItem>
       <SelectSeparator />
-      {sections.map((section) => (
+      {sections.filter((section) => section.id !== exclude).map((section) => (
         <SelectItem key={section.id} value={`section:${section.id}`}>
           {t.sectionTarget(
             numbers.get(section.id) ?? 0,
@@ -877,6 +906,9 @@ function ValidationFields({
               {t.invalidPattern}
             </p>
           )}
+          <LearnMoreLink topic="validation" label={t.learnValidation} className="mt-2">
+            {t.learnMore}
+          </LearnMoreLink>
         </div>
       )}
     </div>
@@ -1004,11 +1036,14 @@ function SectionFields({
   // The last section's "next" is submitting.
   const last = sections[sections.length - 1]?.id === section.id;
   const value = targetValue(section.next, numbers, last);
-  const fallsInto = useMemo(
-    () => buildOutline(definition).find((p) => p.section?.id === section.id)?.fallsInto ?? null,
+  const page = useMemo(
+    () => buildOutline(definition).find((p) => p.section?.id === section.id),
     [definition, section.id],
   );
+  const fallsInto = page?.fallsInto ?? null;
+  const revisitTo = page?.revisit && page.defaultTarget.kind === "section" ? page.defaultTarget : null;
   const outlineT = formsMessages().outline;
+  const name = section.title.trim() || outlineT.section(number);
 
   return (
     <>
@@ -1047,16 +1082,13 @@ function SectionFields({
             <IconAlertTriangle size={16} className="mt-0.5 shrink-0 text-warning" aria-hidden />
             <span className="flex flex-col gap-0.5">
               <span className="font-medium">
-                {outlineT.fallsInto(
-                  section.title.trim() || outlineT.section(number),
-                  fallsInto.title.trim() || outlineT.section(fallsInto.number),
-                )}
+                {outlineT.fallsInto(name, fallsInto.title.trim() || outlineT.section(fallsInto.number))}
               </span>
               <span className="text-xs text-muted-foreground">{outlineT.fallsIntoHint}</span>
             </span>
           </p>
           {!readOnly && (
-            <div className="pl-6">
+            <div className="flex flex-wrap gap-2 pl-6">
               <Button
                 variant="outline"
                 size="sm"
@@ -1064,9 +1096,38 @@ function SectionFields({
               >
                 {outlineT.endHere}
               </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={outlineT.continueToLabel(
+                  name,
+                  fallsInto.title.trim() || outlineT.section(fallsInto.number),
+                )}
+                onClick={() =>
+                  store.updateSection(section.id, {
+                    next: { kind: "section", sectionId: fallsInto.sectionId },
+                  })
+                }
+              >
+                {outlineT.continueTo(fallsInto.number)}
+              </Button>
             </div>
           )}
         </div>
+      )}
+      {revisitTo && (
+        <p
+          role="status"
+          className="mt-6 flex items-start gap-2 rounded-md border border-warning/60 bg-background p-3 text-sm"
+        >
+          <IconAlertTriangle size={16} className="mt-0.5 shrink-0 text-warning" aria-hidden />
+          <span className="flex flex-col gap-0.5">
+            <span className="font-medium">
+              {outlineT.revisit(revisitTo.title.trim() || outlineT.section(revisitTo.number))}
+            </span>
+            <span className="text-xs text-muted-foreground">{outlineT.revisitHint}</span>
+          </span>
+        </p>
       )}
       <div className="mt-6 w-full sm:w-72">
         <span className={LABEL}>{t.afterSection}</span>
@@ -1084,6 +1145,9 @@ function SectionFields({
               numbers={numbers}
               dangling={value === "missing"}
               implicitSubmit={last}
+              // Going to itself only ends the form; keep it listed only while
+              // it is the saved value, so the select still shows it.
+              exclude={value === `section:${section.id}` ? undefined : section.id}
             />
           </SelectContent>
         </Select>

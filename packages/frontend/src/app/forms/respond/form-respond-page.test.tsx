@@ -83,6 +83,21 @@ describe("FormRespondPage", () => {
     expect(await screen.findByRole("heading", { name: "You've already responded" })).toBeInTheDocument();
   });
 
+  it("says up front that a link form is anonymous, and stays quiet for members", async () => {
+    const link = view();
+    link.definition.settings.audience = "link";
+    fetchMock.mockResolvedValue(link);
+    const { unmount } = renderPage();
+    expect(await screen.findByText("Anonymous · no sign-in needed")).toBeInTheDocument();
+    unmount();
+
+    // The public view names no member, so a members form invents nothing.
+    fetchMock.mockResolvedValue(view());
+    renderPage();
+    await screen.findByRole("textbox");
+    expect(screen.queryByText(/Anonymous/)).not.toBeInTheDocument();
+  });
+
   it("retries a load that never reached the server", async () => {
     const user = userEvent.setup();
     fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce(view());

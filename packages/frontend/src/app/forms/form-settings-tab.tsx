@@ -10,7 +10,13 @@ import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
-import { IconCopy, IconExternalLink, IconFileSpreadsheet, IconSearch } from "@tabler/icons-react";
+import {
+  IconChevronDown,
+  IconCopy,
+  IconExternalLink,
+  IconFileSpreadsheet,
+  IconSearch,
+} from "@tabler/icons-react";
 import type { FormDefinition, FormStatus } from "@wafflebase/core/forms";
 import { Button } from "@/components/ui/button";
 import {
@@ -46,6 +52,7 @@ import {
   type FormLiveSettings,
 } from "@/types/form-document";
 import type { FormStore } from "./form-store";
+import { LearnMoreLink } from "./form-glyphs";
 import { formsMessages } from "./messages";
 
 type FormSettingsTabProps = {
@@ -61,12 +68,47 @@ type FormSettingsTabProps = {
   readOnly?: boolean;
 };
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+  title,
+  action,
+  children,
+}: {
+  title: string;
+  /** Beside the heading (a Learn more link). */
+  action?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section className="flex flex-col gap-4 border-b py-8 first:pt-0 last:border-b-0">
-      <h2 className="text-lg font-semibold">{title}</h2>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 className="text-lg font-semibold">{title}</h2>
+        {action}
+      </div>
       {children}
     </section>
+  );
+}
+
+/**
+ * When a setting reaches respondents: right away on the live form, or with
+ * the next publish. Sits beside the setting's label, outside it, so the
+ * control's name stays the setting's.
+ */
+function WhenBadge({ when }: { when: "now" | "publish" }) {
+  const t = formsMessages().settings;
+  return (
+    <span
+      title={when === "now" ? t.appliesNowHint : t.onPublishHint}
+      data-when={when}
+      className={cn(
+        "inline-flex shrink-0 items-center rounded-sm border px-2 py-0.5 text-xs leading-4 font-medium whitespace-nowrap",
+        when === "now"
+          ? "border-transparent bg-selected text-selected-foreground"
+          : "text-muted-foreground",
+      )}
+    >
+      {when === "now" ? t.appliesNow : t.onPublish}
+    </span>
   );
 }
 
@@ -76,23 +118,46 @@ function SwitchField({
   label,
   hint,
   disabled,
+  badge,
 }: {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   label: string;
   hint?: string;
   disabled?: boolean;
+  badge?: ReactNode;
 }) {
   const id = useId();
   return (
     <div className="flex items-start gap-3">
       <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} disabled={disabled} className="mt-0.5" />
       <div className="flex flex-col gap-0.5">
-        <label htmlFor={id} className="text-sm font-medium">
-          {label}
-        </label>
+        <span className="flex flex-wrap items-center gap-2">
+          <label htmlFor={id} className="text-sm font-medium">
+            {label}
+          </label>
+          {badge}
+        </span>
         {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
       </div>
+    </div>
+  );
+}
+
+/** A field's label with its when-it-applies badge. */
+function FieldLabel({ htmlFor, id, children, badge }: {
+  htmlFor?: string;
+  id?: string;
+  children: string;
+  badge: ReactNode;
+}) {
+  const LabelTag = htmlFor ? "label" : "span";
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-2">
+      <LabelTag htmlFor={htmlFor} id={id} className="text-xs font-medium text-muted-foreground">
+        {children}
+      </LabelTag>
+      {badge}
     </div>
   );
 }
@@ -395,6 +460,10 @@ export function FormSettingsTab({
   const linkId = useId();
   const timeZoneId = useId();
   const timeZoneHintId = useId();
+  const audienceId = useId();
+  // Before the first publish, picking an existing sheet waits behind a
+  // disclosure: publishing links a new one by itself.
+  const [pickExisting, setPickExisting] = useState(false);
   const routeId = useParams().id;
   const documentId = documentIdProp ?? routeId;
   const queryClient = useQueryClient();
@@ -467,6 +536,9 @@ export function FormSettingsTab({
   };
   const linkedTab = status?.link?.tabId ?? null;
   const changing = !status?.link || (changingFor !== null && changingFor === linkedTab);
+  // Accepting, the closed message, notify and the time zone apply to a live
+  // form at once; before the first publish, everything waits for it.
+  const responsesWhen = publication ? "now" : "publish";
 
   const requestLink = (sheetId?: string) => {
     if (status?.link) setRelink({ sheetId });
@@ -486,41 +558,117 @@ export function FormSettingsTab({
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex w-full max-w-2xl flex-col px-6 py-8 md:px-12">
-        {/* Who, then how it goes out, then what happens to responses. */}
-        <Section title={t.audience}>
-          <RadioGroup
-            value={settings.audience}
-            disabled={readOnly}
-            onValueChange={(audience) =>
-              store.setSettings({
-                audience: audience as FormDefinition["settings"]["audience"],
-                ...(audience === "link" ? { oneResponsePerMember: false } : {}),
-              })
-            }
-            className="gap-3"
-          >
-            {(
-              [
-                ["members", t.audienceMembers, t.audienceMembersHint],
-                ["link", t.audienceLink, t.audienceLinkHint],
-              ] as const
-            ).map(([value, label, hint]) => (
-              <label key={value} className="flex cursor-pointer items-start gap-3">
-                <RadioGroupItem value={value} className="mt-0.5" />
-                <span className="flex flex-col gap-0.5">
-                  <span className="text-sm font-medium">{label}</span>
-                  <span className="text-xs text-muted-foreground">{hint}</span>
-                </span>
-              </label>
-            ))}
-          </RadioGroup>
+        {/* What applies right away, then what waits for Publish, then the
+            link and the sheet. */}
+        <Section
+          title={t.responses}
+          action={
+            <LearnMoreLink topic="publishing" label={t.learnMoreLabel}>
+              {t.learnMore}
+            </LearnMoreLink>
+          }
+        >
+          <SwitchField
+            checked={settings.accepting}
+            onCheckedChange={setAccepting}
+            label={t.accepting}
+            hint={t.acceptingHint}
+            disabled={readOnly || pending("accepting")}
+            badge={<WhenBadge when={responsesWhen} />}
+          />
+          <div>
+            <FieldLabel htmlFor={closedId} badge={<WhenBadge when={responsesWhen} />}>
+              {t.closedMessage}
+            </FieldLabel>
+            <Textarea
+              id={closedId}
+              value={settings.closedMessage}
+              placeholder={t.closedPlaceholder}
+              readOnly={readOnly}
+              onFocus={(e) => setClosedAtFocus(e.currentTarget.value)}
+              onBlur={(e) => saveClosedMessage(e.currentTarget.value)}
+              onChange={(e) => store.setSettings({ closedMessage: e.target.value })}
+            />
+          </div>
+          <SwitchField
+            checked={settings.notify ?? false}
+            onCheckedChange={setNotify}
+            label={t.notify}
+            hint={t.notifyHint}
+            disabled={readOnly || pending("notify")}
+            badge={<WhenBadge when={responsesWhen} />}
+          />
+          <div>
+            <FieldLabel htmlFor={timeZoneId} badge={<WhenBadge when={responsesWhen} />}>
+              {t.timeZone}
+            </FieldLabel>
+            <TimeZoneCombobox
+              id={timeZoneId}
+              value={timeZone}
+              browserZone={browserZone}
+              onChange={setTimeZone}
+              disabled={readOnly || pending("timeZone")}
+              describedBy={timeZoneHintId}
+            />
+            <p id={timeZoneHintId} className="mt-2 text-xs text-muted-foreground">
+              {t.timeZoneHint}
+            </p>
+          </div>
+        </Section>
+
+        <Section title={t.respondents}>
+          <div>
+            <FieldLabel id={audienceId} badge={<WhenBadge when="publish" />}>
+              {t.audience}
+            </FieldLabel>
+            <RadioGroup
+              aria-labelledby={audienceId}
+              value={settings.audience}
+              disabled={readOnly}
+              onValueChange={(audience) =>
+                store.setSettings({
+                  audience: audience as FormDefinition["settings"]["audience"],
+                  ...(audience === "link" ? { oneResponsePerMember: false } : {}),
+                })
+              }
+              className="gap-3"
+            >
+              {(
+                [
+                  ["members", t.audienceMembers, t.audienceMembersHint],
+                  ["link", t.audienceLink, t.audienceLinkHint],
+                ] as const
+              ).map(([value, label, hint]) => (
+                <label key={value} className="flex cursor-pointer items-start gap-3">
+                  <RadioGroupItem value={value} className="mt-0.5" />
+                  <span className="flex flex-col gap-0.5">
+                    <span className="text-sm font-medium">{label}</span>
+                    <span className="text-xs text-muted-foreground">{hint}</span>
+                  </span>
+                </label>
+              ))}
+            </RadioGroup>
+          </div>
           <SwitchField
             checked={settings.audience === "members" && settings.oneResponsePerMember}
             onCheckedChange={(oneResponsePerMember) => store.setSettings({ oneResponsePerMember })}
             label={t.onePerMember}
             hint={t.onePerMemberHint}
             disabled={readOnly || settings.audience !== "members"}
+            badge={<WhenBadge when="publish" />}
           />
+          <div>
+            <FieldLabel htmlFor={confirmId} badge={<WhenBadge when="publish" />}>
+              {t.confirmationMessage}
+            </FieldLabel>
+            <Textarea
+              id={confirmId}
+              value={settings.confirmationMessage}
+              placeholder={t.confirmationPlaceholder}
+              readOnly={readOnly}
+              onChange={(e) => store.setSettings({ confirmationMessage: e.target.value })}
+            />
+          </div>
         </Section>
 
         <Section title={t.publishing}>
@@ -564,68 +712,6 @@ export function FormSettingsTab({
           ) : (
             <p className="text-sm text-muted-foreground">{t.notPublished}</p>
           )}
-          <p className="text-xs text-muted-foreground">
-            {publication ? t.liveNotePublished : t.liveNote}
-          </p>
-          <SwitchField
-            checked={settings.accepting}
-            onCheckedChange={setAccepting}
-            label={t.accepting}
-            hint={t.acceptingHint}
-            disabled={readOnly || pending("accepting")}
-          />
-          <div>
-            <label htmlFor={closedId} className="mb-2 block text-xs font-medium text-muted-foreground">
-              {t.closedMessage}
-            </label>
-            <Textarea
-              id={closedId}
-              value={settings.closedMessage}
-              placeholder={t.closedPlaceholder}
-              readOnly={readOnly}
-              onFocus={(e) => setClosedAtFocus(e.currentTarget.value)}
-              onBlur={(e) => saveClosedMessage(e.currentTarget.value)}
-              onChange={(e) => store.setSettings({ closedMessage: e.target.value })}
-            />
-          </div>
-          <div>
-            <label htmlFor={confirmId} className="mb-2 block text-xs font-medium text-muted-foreground">
-              {t.confirmationMessage}
-            </label>
-            <Textarea
-              id={confirmId}
-              value={settings.confirmationMessage}
-              placeholder={t.confirmationPlaceholder}
-              readOnly={readOnly}
-              onChange={(e) => store.setSettings({ confirmationMessage: e.target.value })}
-            />
-          </div>
-        </Section>
-
-        <Section title={t.responses}>
-          <SwitchField
-            checked={settings.notify ?? false}
-            onCheckedChange={setNotify}
-            label={t.notify}
-            hint={t.notifyHint}
-            disabled={readOnly || pending("notify")}
-          />
-          <div>
-            <label htmlFor={timeZoneId} className="mb-2 block text-xs font-medium text-muted-foreground">
-              {t.timeZone}
-            </label>
-            <TimeZoneCombobox
-              id={timeZoneId}
-              value={timeZone}
-              browserZone={browserZone}
-              onChange={setTimeZone}
-              disabled={readOnly || pending("timeZone")}
-              describedBy={timeZoneHintId}
-            />
-            <p id={timeZoneHintId} className="mt-2 text-xs text-muted-foreground">
-              {t.timeZoneHint}
-            </p>
-          </div>
         </Section>
 
         <Section title={t.sheet}>
@@ -634,16 +720,23 @@ export function FormSettingsTab({
               <IconFileSpreadsheet size={20} className="shrink-0 text-type-sheet" aria-hidden />
               <span className="text-sm">{t.sheetLinked(status.link.sheetTitle)}</span>
               <Button variant="outline" size="sm" asChild className="ml-auto">
-                <Link to={`/s/${encodeURIComponent(status.link.sheetId)}`}>
+                <Link
+                  to={`/s/${encodeURIComponent(status.link.sheetId)}`}
+                  target="_blank"
+                  rel="noopener"
+                >
                   <IconExternalLink aria-hidden />
                   {t.openInSheet}
                 </Link>
               </Button>
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">{t.sheetNone}</p>
+            <p className="text-sm text-muted-foreground">
+              {publication ? t.sheetNone : t.sheetOnPublish}
+            </p>
           )}
-          {status && (
+          {/* Counts only once responses can arrive. */}
+          {status && publication && (
             <p className="text-xs text-muted-foreground tabular-nums">
               {t.counts(status.counts.applied, status.counts.pending)}
             </p>
@@ -655,11 +748,33 @@ export function FormSettingsTab({
               </Button>
             </div>
           )}
-          {!readOnly && changing && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" disabled={linking || !workspaceId} onClick={() => requestLink()}>
-                {linking ? t.linking : t.linkNewSheet}
+          {!readOnly && changing && !publication && !status?.link && (
+            <div>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="-ml-2 text-muted-foreground"
+                aria-expanded={pickExisting}
+                onClick={() => setPickExisting((open) => !open)}
+              >
+                <IconChevronDown
+                  aria-hidden
+                  className={cn(
+                    "transition-transform motion-reduce:transition-none",
+                    !pickExisting && "-rotate-90",
+                  )}
+                />
+                {t.useExistingSheet}
               </Button>
+            </div>
+          )}
+          {!readOnly && changing && (publication || status?.link || pickExisting) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {(publication || status?.link) && (
+                <Button variant="outline" disabled={linking || !workspaceId} onClick={() => requestLink()}>
+                  {linking ? t.linking : t.linkNewSheet}
+                </Button>
+              )}
               <Select value={chosenSheet} onValueChange={setChosenSheet}>
                 <SelectTrigger className="w-56" aria-label={t.chooseSheet}>
                   <SelectValue placeholder={t.chooseSheetPlaceholder} />

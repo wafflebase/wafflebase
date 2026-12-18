@@ -75,24 +75,43 @@ const EMPTY: FormResponsesPage = {
   total: 0,
 };
 
-function renderTab(next: FormStatus, page: FormResponsesPage = EMPTY, definition = lunchForm()) {
+function renderTab(
+  next: FormStatus,
+  page: FormResponsesPage = EMPTY,
+  definition = lunchForm(),
+  onPublish?: () => void,
+) {
   fetchFormStatus.mockResolvedValue(next);
   fetchFormResponses.mockResolvedValue(page);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <FormResponsesTab workspaceId="w1" documentId="d1" definition={definition} />
+        <FormResponsesTab
+          workspaceId="w1"
+          documentId="d1"
+          definition={definition}
+          onPublish={onPublish}
+        />
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
 describe("FormResponsesTab", () => {
-  it("points an unpublished form at Publish without a second primary button", async () => {
-    renderTab(status({ publication: null, respondUrl: null, link: null }));
+  it("points an unpublished form at Publish, with an inline button when it can publish", async () => {
+    const unpublished = status({ publication: null, respondUrl: null, link: null });
+    const { unmount } = renderTab(unpublished);
     expect(await screen.findByText(/Publish the form to start collecting/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Publish/ })).not.toBeInTheDocument();
+    unmount();
+
+    const user = userEvent.setup();
+    const onPublish = vi.fn();
+    renderTab(unpublished, EMPTY, lunchForm(), onPublish);
+    expect(await screen.findByText(/Publish the form to start collecting/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Publish" }));
+    expect(onPublish).toHaveBeenCalledOnce();
   });
 
   it("offers the live link from an empty published form", async () => {
@@ -104,11 +123,17 @@ describe("FormResponsesTab", () => {
     );
   });
 
-  it("shows how full the sheet is, and warns from 80%", async () => {
-    const { unmount } = renderTab(status({ capacity: { used: 3_360_000, budget: 8_000_000 } }));
-    expect(await screen.findByText("Sheet 42% full")).toBeInTheDocument();
+  it("shows how full the sheet is from half full, and warns from 80%", async () => {
+    let view = renderTab(status({ capacity: { used: 3_360_000, budget: 8_000_000 } }));
+    await screen.findByText("Lunch responses");
+    // 42%: a mostly empty sheet needs no meter.
+    expect(screen.queryByText(/% full/)).not.toBeInTheDocument();
+    view.unmount();
+
+    view = renderTab(status({ capacity: { used: 4_400_000, budget: 8_000_000 } }));
+    expect(await screen.findByText("Sheet 55% full")).toBeInTheDocument();
     expect(screen.queryByText(/before it fills/)).not.toBeInTheDocument();
-    unmount();
+    view.unmount();
 
     renderTab(status({ capacity: { used: 6_800_000, budget: 8_000_000 } }));
     expect(await screen.findByText("Sheet 85% full")).toBeInTheDocument();
@@ -152,11 +177,78 @@ describe("FormResponsesTab", () => {
       kind: "row",
     });
 
+    // The sheet opens beside the responses, as its external-link icon says.
+    expect(screen.getByRole("link", { name: "Open row in sheet" })).toHaveAttribute(
+      "target",
+      "_blank",
+    );
+
     await user.click(screen.getByRole("button", { name: "Previous response" }));
     const previous = screen.getByRole("link", { name: "Open row in sheet" }).getAttribute("href");
     expect(decodeAnchor(new URLSearchParams(previous?.split("?")[1]).get("at"), "sheet")).toMatchObject(
       { rowId: "row-a" },
     );
+  });
+
+  it("jumps to a response by number and pages with the arrow keys", async () => {
+    const user = userEvent.setup();
+    const page: FormResponsesPage = {
+      columns: [
+        { key: "timestamp", title: "Timestamp (UTC)" },
+        { key: "q-side", title: "Sides" },
+      ],
+      rows: [
+        ["2026-12-18 09:00", "Rice"],
+        ["2026-12-18 09:05", "Soup"],
+        ["2026-12-18 09:10", "Kimchi"],
+      ],
+      rowIds: [],
+      anchorColId: null,
+      total: 3,
+    };
+    renderTab(status({ counts: { pending: 0, applied: 3 } }), page);
+    await user.click(await screen.findByRole("tab", { name: "Individual" }));
+    const jump = () => screen.getByRole("spinbutton", { name: "Go to response" });
+    expect(jump()).toHaveValue(3);
+    expect(screen.getByText("Kimchi")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous response" })).toHaveTextContent("Previous");
+
+    await user.clear(jump());
+    await user.type(jump(), "1{Enter}");
+    expect(screen.getByText("Rice")).toBeInTheDocument();
+    expect(jump()).toHaveValue(1);
+
+    // Out of range clamps to the last response.
+    await user.clear(jump());
+    await user.type(jump(), "9{Enter}");
+    expect(screen.getByText("Kimchi")).toBeInTheDocument();
+
+    // Arrows move only when focus is outside a field.
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByText("Kimchi")).toBeInTheDocument();
+    jump().blur();
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByText("Soup")).toBeInTheDocument();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByText("Kimchi")).toBeInTheDocument();
+  });
+
+  it("lists the latest text answers without boxing them like fields", async () => {
+    const definition: FormDefinition = {
+      ...createFormDefinition("Lunch"),
+      items: [{ id: "q-note", kind: "question", type: "short", title: "Note", required: false }],
+    };
+    const page: FormResponsesPage = {
+      columns: [{ key: "q-note", title: "Note" }],
+      rows: [["Less salt"], ["More rice"]],
+      rowIds: [],
+      anchorColId: null,
+      total: 2,
+    };
+    renderTab(status({ counts: { pending: 0, applied: 2 } }), page, definition);
+    const list = within(await screen.findByRole("region", { name: "Note" })).getByRole("list");
+    expect(list).not.toHaveClass("border");
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
   });
 
   it("links a response past the summary page to the row its own fetch names", async () => {
@@ -223,6 +315,9 @@ describe("FormResponsesTab", () => {
     await user.click(screen.getByRole("tab", { name: "Individual" }));
     const links = screen.getAllByRole("link", { name: "Open in sheet" });
     expect(links).toHaveLength(2);
-    for (const link of links) expect(link).toHaveAttribute("href", "/s/s1");
+    for (const link of links) {
+      expect(link).toHaveAttribute("href", "/s/s1");
+      expect(link).toHaveAttribute("target", "_blank");
+    }
   });
 });

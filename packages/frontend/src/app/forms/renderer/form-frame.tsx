@@ -20,6 +20,11 @@ type FormFrameProps = {
   theme: FormTheme | undefined;
   title: string;
   workspaceName?: string;
+  /**
+   * A quiet line under the workspace name: how the respondent takes part
+   * ("Anonymous · no sign-in needed"). Set on the respondent page only.
+   */
+  respondentNote?: string;
   /** Labels the title for the page heading; set on the respondent page. */
   titleId?: string;
   children: ReactNode;
@@ -42,6 +47,7 @@ export function FormFrame({
   theme,
   title,
   workspaceName,
+  respondentNote,
   titleId,
   children,
   footer,
@@ -78,6 +84,11 @@ export function FormFrame({
             </h1>
             {workspaceName && (
               <p className="mt-1.5 text-sm opacity-90">{workspaceName}</p>
+            )}
+            {respondentNote && (
+              <p className={cn("text-xs opacity-90", workspaceName ? "mt-0.5" : "mt-1.5")}>
+                {respondentNote}
+              </p>
             )}
           </div>
         </header>

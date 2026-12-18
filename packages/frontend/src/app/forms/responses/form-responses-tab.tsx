@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -39,11 +39,16 @@ type FormResponsesTabProps = {
   workspaceId: string;
   documentId: string;
   definition: FormDefinition;
+  /** Publishes the form; the empty state offers it inline when given. */
+  onPublish?: () => void;
 };
 
 function percent(count: number, of: number): number {
   return of > 0 ? Math.round((count / of) * 100) : 0;
 }
+
+/** Below this share of the sheet's budget the meter stays out of the way. */
+export const CAPACITY_SHOW_PERCENT = 50;
 
 /** From this share of the sheet's budget on, the strip warns. */
 export const CAPACITY_WARN_PERCENT = 80;
@@ -84,6 +89,9 @@ function responseRowPath(
 function CapacityMeter({ capacity }: { capacity: NonNullable<FormStatus["capacity"]> }) {
   const t = formResponsesMessages();
   const pct = Math.min(100, percent(capacity.used, capacity.budget));
+  // A nearly empty sheet needs no reading; the meter earns its place once
+  // the sheet is half full.
+  if (pct < CAPACITY_SHOW_PERCENT) return null;
   const warn = pct >= CAPACITY_WARN_PERCENT;
   return (
     <div className="flex w-full flex-col gap-1 sm:w-auto sm:min-w-40">
@@ -147,7 +155,7 @@ function LinkStrip({
       )}
       {status.capacity && <CapacityMeter capacity={status.capacity} />}
       <Button asChild variant="outline" size="sm">
-        <Link to={sheetPath(link.sheetId)}>
+        <Link to={sheetPath(link.sheetId)} target="_blank" rel="noopener">
           <ExternalLink aria-hidden="true" />
           {t.openInSheet}
         </Link>
@@ -285,11 +293,11 @@ function SummaryView({
                   <div className="mb-1.5 text-xs font-medium text-muted-foreground">
                     {t.latestAnswers}
                   </div>
-                  <ul className="flex flex-col divide-y rounded-md border">
+                  <ul className="flex max-w-prose flex-col divide-y">
                     {summary.latest.map((answer, i) => (
                       <li
                         key={i}
-                        className="px-3 py-2 text-sm whitespace-pre-line [overflow-wrap:anywhere]"
+                        className="py-2 text-sm whitespace-pre-line [overflow-wrap:anywhere]"
                       >
                         {answer}
                       </li>
@@ -302,6 +310,19 @@ function SummaryView({
         </section>
       ))}
     </div>
+  );
+}
+
+/**
+ * Whether the arrow keys already belong to the focused element: text entry,
+ * a tab list, a menu, a slider, or anything inside a dialog.
+ */
+function arrowsTaken(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  if (target.closest("input, textarea, select")) return true;
+  return !!target.closest(
+    '[role="tablist"], [role="menu"], [role="menubar"], [role="listbox"], [role="slider"], [role="radiogroup"], [role="dialog"], [role="alertdialog"], [role="grid"]',
   );
 }
 
@@ -328,6 +349,8 @@ function IndividualView({
   // that order comes from the Timestamp column; past the summary's page it
   // falls back to sheet row order.
   const [chosen, setChosen] = useState<number | null>(null);
+  /** The jump field's text while the user edits it. */
+  const [draft, setDraft] = useState<string | null>(null);
   const position = Math.min(chosen ?? total - 1, total - 1);
   const order = useMemo(
     () => (page.rows.length >= total ? chronologicalRows(page) : null),
@@ -355,6 +378,25 @@ function IndividualView({
     .map((column, i) => ({ column, i }))
     .filter(({ i }) => i !== timestampIndex && !matchedIndexes.has(i));
 
+  const jumpId = useId();
+  // ←/→ page through responses from anywhere on the tab, except where the
+  // arrows already mean something: text entry, the view tabs, menus, dialogs.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+      if (arrowsTaken(event.target)) return;
+      const next = position + (event.key === "ArrowLeft" ? -1 : 1);
+      if (next < 0 || next > total - 1) return;
+      event.preventDefault();
+      setChosen(next);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [position, total]);
+
   const cell = (i: number | undefined) => (i === undefined ? "" : (row?.[i] ?? "").trim());
 
   return (
@@ -362,23 +404,58 @@ function IndividualView({
       <div className="flex items-center justify-between gap-2">
         <Button
           variant="ghost"
-          size="icon"
+          size="sm"
           aria-label={t.previous}
+          aria-keyshortcuts="ArrowLeft"
           disabled={position <= 0}
           onClick={() => setChosen(position - 1)}
         >
           <ChevronLeft aria-hidden="true" />
+          {t.previousShort}
         </Button>
-        <div className="text-sm font-medium tabular-nums" aria-live="polite">
-          {t.responseOf(position + 1, total)}
+        <div className="flex items-center gap-1.5 text-sm font-medium tabular-nums">
+          <label htmlFor={jumpId}>{t.responseLabel}</label>
+          <input
+            id={jumpId}
+            aria-label={t.goTo}
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={total}
+            // Shows where the pager is, unless the user is mid-edit.
+            value={draft ?? String(position + 1)}
+            title={t.goToHint(total)}
+            className="h-8 w-16 rounded-md border bg-transparent px-2 text-center text-sm tabular-nums [appearance:textfield] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            onChange={(event) => setDraft(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setDraft(null);
+                return;
+              }
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              const n = Number(draft);
+              if (draft !== null && draft.trim() !== "" && Number.isFinite(n)) {
+                setChosen(Math.min(total, Math.max(1, Math.round(n))) - 1);
+              }
+              setDraft(null);
+            }}
+            onBlur={() => setDraft(null)}
+          />
+          <span>{t.ofTotal(total)}</span>
+          <span className="sr-only" aria-live="polite">
+            {t.responseOf(position + 1, total)}
+          </span>
         </div>
         <Button
           variant="ghost"
-          size="icon"
+          size="sm"
           aria-label={t.next}
+          aria-keyshortcuts="ArrowRight"
           disabled={position >= total - 1}
           onClick={() => setChosen(position + 1)}
         >
+          {t.nextShort}
           <ChevronRight aria-hidden="true" />
         </Button>
       </div>
@@ -431,7 +508,11 @@ function IndividualView({
       {row && link && (
         <div className="flex justify-end">
           <Button asChild variant="ghost" size="sm">
-            <Link to={responseRowPath(link, rowId, anchorColId)}>
+            <Link
+              to={responseRowPath(link, rowId, anchorColId)}
+              target="_blank"
+              rel="noopener"
+            >
               <ExternalLink aria-hidden="true" />
               {rowId && anchorColId ? t.openRowInSheet : t.openInSheet}
             </Link>
@@ -444,18 +525,28 @@ function IndividualView({
 
 /**
  * Nothing to show yet, with the step that gets responses coming: publish
- * (the header's button; no second primary here), or share the live link.
+ * (an outline button beside the copy, so the header keeps the only primary),
+ * or share the live link.
  */
-function EmptyResponses({ status }: { status: FormStatus }) {
+function EmptyResponses({
+  status,
+  onPublish,
+}: {
+  status: FormStatus;
+  onPublish?: () => void;
+}) {
   const t = formResponsesMessages();
   const publication = status.publication;
   if (!publication) {
     return (
-      <div className="py-12 text-center">
+      <div className="flex flex-col items-center py-12 text-center">
         <h2 className="text-base font-semibold">{t.emptyTitle}</h2>
-        <p className="mx-auto mt-1 max-w-prose text-sm text-muted-foreground">
-          {t.emptyUnpublished}
-        </p>
+        <p className="mt-1 max-w-prose text-sm text-muted-foreground">{t.emptyUnpublished}</p>
+        {onPublish && (
+          <Button variant="outline" className="mt-4" onClick={onPublish}>
+            {t.publish}
+          </Button>
+        )}
       </div>
     );
   }
@@ -494,7 +585,12 @@ function EmptyResponses({ status }: { status: FormStatus }) {
  * per-question Summary and an Individual pager. Editor chrome: zinc tokens
  * and the chart palette, never the form's theme.
  */
-export function FormResponsesTab({ workspaceId, documentId, definition }: FormResponsesTabProps) {
+export function FormResponsesTab({
+  workspaceId,
+  documentId,
+  definition,
+  onPublish,
+}: FormResponsesTabProps) {
   const t = formResponsesMessages();
   const status = useQuery({
     queryKey: ["form-status", workspaceId, documentId],
@@ -582,7 +678,7 @@ export function FormResponsesTab({ workspaceId, documentId, definition }: FormRe
         </Tabs>
       ) : status.data && (linked || !status.data.publication) ? (
         // Unlinked and published, the strip's link prompt is the next step.
-        <EmptyResponses status={status.data} />
+        <EmptyResponses status={status.data} onPublish={onPublish} />
       ) : null}
     </div>
   );

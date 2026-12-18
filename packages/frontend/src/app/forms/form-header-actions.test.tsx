@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { HeaderPlacementContext, type HeaderPlacement } from "@/components/header-placement";
 import { DropdownMenu, DropdownMenuContent } from "@/components/ui/dropdown-menu";
@@ -10,9 +10,11 @@ afterEach(cleanup);
 
 const info: SendFormInfo = {
   respondUrl: "https://example.test/r/abc",
+  title: "IT request",
   audience: "link",
   accepting: true,
   sheetTitle: "IT request (Responses)",
+  sheetHref: "/s/sheet-1",
 };
 
 function renderActions(
@@ -21,7 +23,13 @@ function renderActions(
     sendOpen = false,
     accepting = true,
     placement = "bar",
-  }: { sendOpen?: boolean; accepting?: boolean; placement?: HeaderPlacement } = {},
+    extra = {},
+  }: {
+    sendOpen?: boolean;
+    accepting?: boolean;
+    placement?: HeaderPlacement;
+    extra?: Partial<Parameters<typeof FormHeaderActions>[0]>;
+  } = {},
 ) {
   const props = {
     publishState,
@@ -35,6 +43,7 @@ function renderActions(
     onCopyLink: vi.fn(),
     onReopen: vi.fn(),
     onDiscard: publishState === "changes" ? vi.fn() : undefined,
+    ...extra,
   };
   const actions = <FormHeaderActions {...props} />;
   render(
@@ -54,7 +63,7 @@ function renderActions(
 }
 
 async function openPublishMenu() {
-  const trigger = screen.getByRole("button", { name: "More publish options" });
+  const trigger = screen.getByRole("button", { name: "More options" });
   fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
   return screen.findByRole("menu");
 }
@@ -65,7 +74,27 @@ describe("FormHeaderActions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     expect(props.onPublish).toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "More publish options" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More options" })).toBeNull();
+  });
+
+  it("opens the keyboard-shortcut sheet from More options, even before publishing", async () => {
+    const onShortcuts = vi.fn();
+    renderActions("unpublished", { extra: { onShortcuts } });
+    await openPublishMenu();
+    expect(screen.queryByRole("menuitem", { name: "Publish again" })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Keyboard shortcuts" }));
+    await waitFor(() => expect(onShortcuts).toHaveBeenCalled());
+  });
+
+  it("says what changed in the Publish changes tooltip", async () => {
+    renderActions("changes", {
+      extra: { changesSummary: "2 questions and the theme changed since the last publish." },
+    });
+    fireEvent.focus(screen.getByRole("button", { name: "Publish changes" }));
+    expect(
+      (await screen.findAllByText(/2 questions and the theme changed since the last publish\./))
+        .length,
+    ).toBeGreaterThan(0);
   });
 
   it("names unpublished changes and keeps Send secondary", () => {
@@ -80,7 +109,8 @@ describe("FormHeaderActions", () => {
     const props = renderActions("changes");
     const menu = await openPublishMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "Discard changes" }));
-    expect(props.onDiscard).toHaveBeenCalled();
+    // After the menu has closed, so the dialog does not inherit its lock.
+    await waitFor(() => expect(props.onDiscard).toHaveBeenCalled());
     expect(menu).toBeTruthy();
   });
 
@@ -109,14 +139,46 @@ describe("FormHeaderActions", () => {
     expect(screen.getByDisplayValue(info.respondUrl)).toBeTruthy();
     expect(screen.getByText("Anyone with the link · anonymous")).toBeTruthy();
     expect(screen.getByText("Accepting responses")).toBeTruthy();
-    expect(screen.getByText("Responses go to IT request (Responses)")).toBeTruthy();
+    const sheet = screen.getByRole("link", { name: "Saved to sheet: IT request (Responses)" });
+    expect(sheet.getAttribute("href")).toBe("/s/sheet-1");
+    expect(sheet.getAttribute("target")).toBe("_blank");
+  });
+
+  it("links Send's audience to Settings", () => {
+    const onChangeAudience = vi.fn();
+    renderActions("published", { sendOpen: true, extra: { onChangeAudience } });
+    fireEvent.click(screen.getByRole("button", { name: "Change who can respond" }));
+    expect(onChangeAudience).toHaveBeenCalled();
+  });
+
+  it("offers the native share sheet only on a coarse pointer", () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    const matchMedia = window.matchMedia;
+    Object.defineProperty(navigator, "share", { value: share, configurable: true });
+    window.matchMedia = ((query: string) =>
+      ({ matches: query === "(pointer: coarse)", addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList);
+    try {
+      renderActions("published", { sendOpen: true });
+      fireEvent.click(screen.getByRole("button", { name: "Share" }));
+      expect(share).toHaveBeenCalledWith({ url: info.respondUrl, title: "IT request" });
+    } finally {
+      window.matchMedia = matchMedia;
+      delete (navigator as { share?: unknown }).share;
+    }
+    cleanup();
+    renderActions("published", { sendOpen: true });
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
   });
 
   it("warns in Send when the form is closed and reopens it", () => {
     const props = renderActions("published", { sendOpen: true, accepting: false });
     expect(screen.getByText("Closed — respondents see your closed message")).toBeTruthy();
     expect(screen.queryByText("Accepting responses")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Reopen" }));
+    // Reopen leads; Send itself steps back to outline.
+    const reopen = screen.getByRole("button", { name: "Reopen" });
+    expect(reopen.className).toContain("bg-primary");
+    expect(screen.getByRole("button", { name: "Send" }).className).not.toContain("bg-primary");
+    fireEvent.click(reopen);
     expect(props.onReopen).toHaveBeenCalled();
   });
 
