@@ -396,13 +396,16 @@ describe('response tab', () => {
       '3': QUESTION_COLUMN_WIDTH,
     });
     const timestampCol = meta.timestampColId;
+    // The user deletes the Timestamp column (the grid shifts the width keys
+    // down with it) and narrows Name.
     ws.colOrder = ws.colOrder.filter((c) => c !== timestampCol);
-    ws.colWidths = { '1': 80 };
+    ws.colWidths = { '1': 80, '2': QUESTION_COLUMN_WIDTH };
     // A width the user set survives an apply; only new columns get one.
     apply(meta, ws, definition([NAME, COLOR, { ...NAME, id: 'qnew' }]), [
       { seq: 1, answers: { qname: 'A' }, submittedAt: new Date() },
     ]);
     expect(widthOf(ws, meta.columns.qname)).toBe(80);
+    expect(widthOf(ws, meta.columns.qcolor)).toBe(QUESTION_COLUMN_WIDTH);
     expect(widthOf(ws, meta.columns.qnew)).toBe(QUESTION_COLUMN_WIDTH);
     expect(meta.timestampColId).not.toBe(timestampCol);
     expect(widthOf(ws, meta.timestampColId)).toBe(TIMESTAMP_COLUMN_WIDTH);

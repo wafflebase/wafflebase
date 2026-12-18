@@ -738,8 +738,9 @@ publications, the response link and the submission inbox live in Postgres
   member's locale, or Korean for a Hangul title when none is set, and are
   stored as `tabs[tid].form.locale`. Columns are bound by axis id in
   the tab meta `tabs[tid].form`. New columns are widened (Timestamp 160px,
-  questions 200px, in `colWidths` by column id) so the values are not
-  clipped; a width the user set is never overwritten.
+  questions 200px, in `colWidths` by 1-based column position, as the grid
+  reads it) so the values are not clipped; a width the user set is never
+  overwritten.
 - **Responses** reads the linked tab below the header. `rowIds` holds each
   row's sheet row id, parallel to `rows`, so a client can open that row in
   the sheet; it is empty, like `rows`, with no link or a missing tab.
