@@ -143,6 +143,48 @@ typography:
     fontSize: "11.5px"
     fontWeight: 400
     letterSpacing: "0.1em"
+  form-title:
+    fontFamily: "Pretendard Variable, Pretendard, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "26px"
+    fontWeight: 700
+    lineHeight: 1.3
+    letterSpacing: "-0.01em"
+  form-title-wide:
+    fontFamily: "Pretendard Variable, Pretendard, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "32px"
+    fontWeight: 700
+    lineHeight: 1.3
+  form-section-title:
+    fontFamily: "Pretendard Variable, Pretendard, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "20px"
+    fontWeight: 600
+    lineHeight: 1.35
+  form-section-title-wide:
+    fontFamily: "Pretendard Variable, Pretendard, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "22px"
+    fontWeight: 600
+    lineHeight: 1.35
+  form-question:
+    fontFamily: "Pretendard Variable, Pretendard, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "17px"
+    fontWeight: 600
+    lineHeight: 1.45
+  form-question-wide:
+    fontFamily: "Pretendard Variable, Pretendard, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "18px"
+    fontWeight: 600
+    lineHeight: 1.45
+  form-help:
+    fontFamily: "Pretendard Variable, Pretendard, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "15px"
+    lineHeight: 1.55
+  form-title-editorial:
+    fontFamily: "Newsreader Variable, Gowun Batang, ui-serif, Georgia, serif"
+    fontSize: "26px"
+    fontWeight: 700
+  form-body-friendly:
+    fontFamily: "Nunito Variable, Gowun Dodum, Pretendard Variable, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "16px"
 rounded:
   xs: "2px"
   sm: "2.4px"
@@ -374,6 +416,15 @@ Section labels inside popovers and panels (Theme / Recent / Standard in the colo
 **Brand scale.** Brand surfaces (homepage, sign-in, template gallery and landing) set their own pixel sizes rather than the app ramp: 11, 11.5, 12, 12.5, 13, 13.5, 14, 14.5, 15, 16, 17, 19 and 28px, plus the fluid `clamp(15px,1.2vw,17px)`, `clamp(17px,1.4vw,19px)`, `clamp(28px,3.5vw,40px)` and Display. Reuse one of these before adding a new value; app chrome uses only `text-2xs` / `text-xs` / `text-sm` / `text-base` and the Section title, except the paragraph-style menu, whose items preview the sizes of the styles they apply.
 
 **Loading.** The brand faces (Fraunces, Inter, JetBrains Mono) load only on brand routes (`/`, `/login`, `/templates`, `/t/:id`) through `src/lib/brand-fonts.ts`, inserted from script with `display=swap`, so they never block first paint and a self-hosted editor session makes no third-party font request. App routes draw in the system stack. Inter also loads eagerly with the document font catalog, because built-in slide themes set it.
+
+
+**Form themes.** A form's respondent page and its builder preview are the one place a document's own typefaces appear, scoped to the form frame and never leaking into chrome. Three pairings, all OFL webfonts bundled with the app and served from its own origin (no runtime CDN, so an air-gapped install renders identically):
+
+- **Modern** (`sans`, the default): Pretendard throughout, from its official variable dynamic subset, so a page fetches only the slices its text uses.
+- **Editorial** (`serif-title`): titles in Newsreader for Latin and Gowun Batang for Hangul; question labels, body and inputs stay in Pretendard for legibility.
+- **Friendly** (`rounded`): Nunito for Latin and Gowun Dodum for Hangul throughout.
+
+Faces load lazily per pairing (`src/app/forms/fonts/`), Latin face before Korean face before a system fallback, with `font-display: swap`; the Korean serif and rounded faces carry a Hangul `unicode-range`, so an English-only form never downloads them. The respondent scale is mobile-first, desktop at the frame's `@xl` container width: form title 26 / 32px 700 at 1.3, section title 20 / 22px 600 at 1.35 and balanced, question label 17 / 18px 600 at 1.45, help text 15px at 1.55, body and inputs 16px (never smaller, which also stops iOS zoom-on-focus), meta and errors 14px. Pretendard headings take −0.01em tracking, numeric UI uses lining tabular figures, and Korean line breaking (`keep-all`) follows the form's content, not the respondent's UI language.
 
 ### Named Rules
 **The Serif Is a Signature Rule.** Fraunces never appears inside an editor or on a control. It is the brand's voice, used for wordmarks and brand-surface headings only.

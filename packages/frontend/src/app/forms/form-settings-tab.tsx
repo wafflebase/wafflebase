@@ -89,7 +89,7 @@ function Section({
           {action}
         </div>
         {caption && (
-          <p data-when-caption className="text-xs text-muted-foreground">
+          <p data-when-caption className="text-sm text-muted-foreground">
             {caption}
           </p>
         )}

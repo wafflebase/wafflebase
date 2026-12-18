@@ -44,9 +44,21 @@ describe("formThemeStyle", () => {
     expect(style.colorScheme).toBeUndefined();
   });
 
-  it("gives Hangul a serif fallback in the serif stack", () => {
-    const style = formThemeStyle({ preset: "maple", fonts: "serif" }) as Record<string, string>;
-    expect(style["--form-title-font"]).toContain('"Noto Serif KR"');
-    expect(style["--form-title-font"]).not.toContain("Gothic");
+  it("sets the pairing's bundled stacks and tracks Pretendard headings in", () => {
+    const modern = formThemeStyle({ preset: "maple" }) as Record<string, string>;
+    expect(modern["--form-title-font"]).toMatch(/^"Pretendard Variable"/);
+    expect(modern["--form-title-tracking"]).toBe("-0.01em");
+    expect(modern["--form-label-tracking"]).toBe("-0.01em");
+
+    // The legacy all-serif pairing reads as Editorial: serif titles only.
+    const editorial = formThemeStyle({ preset: "maple", fonts: "serif" }) as Record<string, string>;
+    expect(editorial["--form-title-font"]).toMatch(/^"Newsreader Variable", "Gowun Batang"/);
+    expect(editorial["--form-body-font"]).toMatch(/^"Pretendard Variable"/);
+    expect(editorial["--form-title-tracking"]).toBe("0em");
+    expect(editorial["--form-label-tracking"]).toBe("-0.01em");
+
+    const friendly = formThemeStyle({ preset: "maple", fonts: "rounded" }) as Record<string, string>;
+    expect(friendly["--form-body-font"]).toMatch(/^"Nunito Variable", "Gowun Dodum"/);
+    expect(friendly["--form-label-tracking"]).toBe("0em");
   });
 });

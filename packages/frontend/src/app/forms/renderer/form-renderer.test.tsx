@@ -277,6 +277,22 @@ describe("FormRenderer", () => {
     expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
   });
 
+  it("keeps Korean words whole when the form's own content is Korean", () => {
+    const english = render(<FormRenderer definition={deviceForm()} mode="live" />);
+    expect(english.container.firstElementChild).not.toHaveClass("break-keep");
+    english.unmount();
+
+    // Read from the content, not the UI locale: an English title over a
+    // Korean question still breaks as Korean.
+    const korean = deviceForm();
+    korean.items = [
+      { id: "q-name", kind: "question", type: "short", title: "성함을 알려 주세요", required: true },
+    ];
+    const { container } = render(<FormRenderer definition={korean} mode="live" />);
+    expect(container.firstElementChild).toHaveClass("break-keep");
+    expect(screen.getByRole("heading", { level: 1 })).not.toHaveClass("[overflow-wrap:anywhere]");
+  });
+
   it("keeps the required note muted and only its asterisk in the error color", () => {
     render(<FormRenderer definition={deviceForm()} mode="live" onSubmit={vi.fn()} />);
     const note = screen.getByText("Indicates a required question", { exact: false });

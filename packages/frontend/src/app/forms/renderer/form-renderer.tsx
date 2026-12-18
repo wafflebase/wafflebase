@@ -29,6 +29,8 @@ import {
   FORM_PRIMARY_BUTTON,
   FormFrame,
 } from "./form-frame";
+import { FORM_TYPE } from "./form-type";
+import { formHasHangul } from "./form-content-lang";
 import { FormQuestionField } from "./form-question-field";
 import { formRendererMessages } from "./messages";
 
@@ -304,6 +306,7 @@ export function FormRenderer({
   };
 
   const title = definition.title.trim() || t.untitledForm;
+  const hangul = useMemo(() => formHasHangul(definition), [definition]);
   const onePerMember =
     definition.settings.audience === "members" && definition.settings.oneResponsePerMember;
 
@@ -320,6 +323,7 @@ export function FormRenderer({
         className={className}
         device={device}
         landmark={mode === "live"}
+        hangul={hangul}
       >
         <form ref={rootRef} className="contents" onSubmit={(e) => e.preventDefault()}>
           <div
@@ -335,13 +339,9 @@ export function FormRenderer({
               <Check className="size-5" strokeWidth={2.5} />
             </span>
             {/* The frame's header already names the form. */}
-            <h2 className="mt-4 text-lg leading-snug font-semibold text-balance [font-family:var(--form-title-font)]">
-              {t.responseSent}
-            </h2>
-            <p className="mt-1 text-base leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]">
-              {message}
-            </p>
-            <p className="mt-3 text-sm text-(--form-sub)">
+            <h2 className={`mt-4 ${FORM_TYPE.sectionTitle}`}>{t.responseSent}</h2>
+            <p className="mt-1 whitespace-pre-line text-pretty">{message}</p>
+            <p className={`mt-3 ${FORM_TYPE.meta} text-(--form-sub)`}>
               {live ? t.closePage : t.previewConfirmation}
             </p>
             {(mode === "preview" || !onePerMember) && (
@@ -354,7 +354,7 @@ export function FormRenderer({
               </button>
             )}
             {live && workspaceName && (
-              <p className="mt-4 border-t border-(--form-rule) pt-4 text-sm text-(--form-sub) [overflow-wrap:anywhere]">
+              <p className={`mt-4 border-t border-(--form-rule) pt-4 ${FORM_TYPE.meta} text-(--form-sub)`}>
                 {t.answersGoTo(workspaceName)}
               </p>
             )}
@@ -390,6 +390,7 @@ export function FormRenderer({
       className={className}
       device={device}
       landmark={mode === "live"}
+      hangul={hangul}
     >
       <form
         ref={rootRef}
@@ -402,7 +403,7 @@ export function FormRenderer({
           {pageNotice && (
             <p
               role="status"
-              className="flex items-start gap-2 rounded-lg border border-(--form-accent) bg-(--form-wash) px-4 py-3 text-sm text-(--form-ink)"
+              className={`flex items-start gap-2 rounded-lg border border-(--form-accent) bg-(--form-wash) px-4 py-3 ${FORM_TYPE.meta} text-(--form-ink)`}
             >
               <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-(--form-accent)" />
               <span>{pageNotice}</span>
@@ -410,7 +411,7 @@ export function FormRenderer({
           )}
           {showProgress && (
             <div className="px-1">
-              <div className="mb-1.5 text-sm text-(--form-sub) tabular-nums">
+              <div className={`mb-1.5 ${FORM_TYPE.meta} ${FORM_TYPE.figures} text-(--form-sub)`}>
                 {t.page(step)}
               </div>
               <div
@@ -433,13 +434,13 @@ export function FormRenderer({
           {isFirst && (definition.description.trim() || hasRequired) && (
             <div className={FORM_CARD}>
               {definition.description.trim() && (
-                <p className="text-base leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]">
+                <p className="whitespace-pre-line text-pretty">
                   {definition.description}
                 </p>
               )}
               {hasRequired && (
                 <p
-                  className={`text-sm text-(--form-sub) ${definition.description.trim() ? "mt-3" : ""}`}
+                  className={`${FORM_TYPE.meta} text-(--form-sub) ${definition.description.trim() ? "mt-3" : ""}`}
                 >
                   <span className="text-(--form-error)">*</span> {t.requiredNote}
                 </p>
@@ -450,12 +451,10 @@ export function FormRenderer({
           {page?.section && (page.section.title.trim() || page.section.description) && (
             <div className={FORM_CARD}>
               {page.section.title.trim() && (
-                <h2 className="text-lg leading-snug font-semibold [overflow-wrap:anywhere] [font-family:var(--form-title-font)]">
-                  {page.section.title}
-                </h2>
+                <h2 className={FORM_TYPE.sectionTitle}>{page.section.title}</h2>
               )}
               {page.section.description && (
-                <p className="mt-1 text-sm whitespace-pre-line text-(--form-sub)">
+                <p className={`mt-1 whitespace-pre-line ${FORM_TYPE.help}`}>
                   {page.section.description}
                 </p>
               )}
@@ -486,7 +485,7 @@ export function FormRenderer({
         {notice && (
           <p
             role="alert"
-            className="flex items-start gap-1.5 px-1 text-sm text-(--form-error)"
+            className={`flex items-start gap-1.5 px-1 ${FORM_TYPE.error}`}
           >
             <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
             <span>

@@ -247,6 +247,11 @@ describe('resolveFormTheme', () => {
     expect(theme.background).toBe('#FAFAFA');
   });
 
+  it('accepts the rounded pairing and maps legacy serif to editorial', () => {
+    expect(resolveFormTheme({ preset: 'maple', fonts: 'rounded' }).fonts).toBe('rounded');
+    expect(resolveFormTheme({ preset: 'maple', fonts: 'serif' }).fonts).toBe('serif-title');
+  });
+
   it('defaults to maple', () => {
     expect(resolveFormTheme(undefined).preset).toBe('maple');
   });

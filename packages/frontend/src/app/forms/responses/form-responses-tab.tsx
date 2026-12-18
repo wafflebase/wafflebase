@@ -577,7 +577,7 @@ function EmptyResponses({
   if (!publication) {
     return (
       <div className="flex flex-col items-center py-12 text-center">
-        <h2 className="text-base font-semibold">{t.emptyTitle}</h2>
+        <h2 className="text-lg font-semibold">{t.emptyTitle}</h2>
         <p className="mt-1 max-w-prose text-sm text-muted-foreground">{t.emptyUnpublished}</p>
         {onPublish && (
           <Button variant="outline" className="mt-4" onClick={onPublish}>
@@ -598,7 +598,7 @@ function EmptyResponses({
   };
   return (
     <div className="flex flex-col items-center py-12 text-center">
-      <h2 className="text-base font-semibold">{t.emptyTitle}</h2>
+      <h2 className="text-lg font-semibold">{t.emptyTitle}</h2>
       <p className="mt-1 max-w-prose text-sm text-muted-foreground">{t.emptyPublished}</p>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
         <Button variant="outline" onClick={() => void copy()}>

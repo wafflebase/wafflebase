@@ -80,7 +80,13 @@ export type FormThemePresetId =
   | 'charcoal'
   | 'plain';
 
-export type FormFontPairing = 'sans' | 'serif-title' | 'serif';
+/**
+ * Theme type pairings, all bundled webfonts (no runtime CDN):
+ * `sans` Modern (Pretendard), `serif-title` Editorial (serif titles over
+ * Pretendard body), `rounded` Friendly (rounded sans throughout). `serif`
+ * is a legacy value from before bundled fonts and resolves to Editorial.
+ */
+export type FormFontPairing = 'sans' | 'serif-title' | 'rounded' | 'serif';
 
 export type FormTheme = {
   preset: FormThemePresetId;

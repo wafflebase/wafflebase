@@ -61,7 +61,7 @@ import {
 import { registerThumbnailSource } from "@/lib/thumbnail-capture";
 import { useThumbnailAutoCapture } from "@/hooks/use-thumbnail-auto-capture";
 import { FormStore } from "./form-store";
-import { renderFormThumbnail } from "./form-thumbnail";
+import { loadFormThumbnailFonts, renderFormThumbnail } from "./form-thumbnail";
 import { useFormDefinition, useFormDocSelector } from "./use-form-document";
 import { FORM_ROW_ID, FormOutline, type OutlinePeer } from "./form-outline";
 import { FormInspector } from "./form-inspector";
@@ -191,9 +191,13 @@ function FormLayout({ documentId }: { documentId: string }) {
   // offline template renderer makes. Read at capture time, never cached.
   useEffect(() => {
     if (!doc) return;
-    return registerThumbnailSource(documentId, () =>
-      renderFormThumbnail(normalizeFormRoot(JSON.parse(doc.getRoot().toJSON()))),
-    );
+    // Waits for the bundled faces first, so the card never falls back to
+    // whatever fonts this machine has; a failed load still draws.
+    return registerThumbnailSource(documentId, async () => {
+      const definition = normalizeFormRoot(JSON.parse(doc.getRoot().toJSON()));
+      await loadFormThumbnailFonts(definition).catch(() => undefined);
+      return renderFormThumbnail(definition);
+    });
   }, [doc, documentId]);
   useThumbnailAutoCapture(documentId, { doc, enabled: true });
 

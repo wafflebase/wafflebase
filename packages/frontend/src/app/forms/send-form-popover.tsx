@@ -89,7 +89,7 @@ export function SendFormPanel({
       {renderTitle ? (
         renderTitle(t.sendTitle)
       ) : (
-        <h2 id={titleId} className="text-sm font-medium">
+        <h2 id={titleId} className="text-base font-semibold">
           {t.sendTitle}
         </h2>
       )}

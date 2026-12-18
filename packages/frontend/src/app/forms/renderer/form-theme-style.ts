@@ -5,6 +5,7 @@ import {
   type FormTheme,
   type ResolvedFormTheme,
 } from "@wafflebase/core/forms";
+import { formFontStacks, pretendardBody, type FormFontStacks } from "../fonts";
 
 /**
  * Text color on every light form surface. The presets' surfaces are all
@@ -20,26 +21,12 @@ const DARK_BG = "#18181B";
 const DARK_SURFACE = "#27272A";
 const DARK_INK = "#FAFAFA";
 
-const SANS =
-  'ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif';
 /**
- * Latin serifs first, then installed Korean serifs (myeongjo), so Hangul
- * keeps a serif voice instead of dropping to a sans fallback. System fonts
- * only: the respondent page never fetches a webfont.
+ * The title and body font stacks a pairing uses: the bundled faces in
+ * `../fonts`, loaded by `loadFormFonts`.
  */
-const SERIF =
-  'ui-serif, Georgia, "Times New Roman", "Noto Serif KR", "Nanum Myeongjo", AppleMyungjo, Batang, serif';
-
-/** The title and body font stacks a pairing uses. */
-export function formFonts(pairing: FormFontPairing): { title: string; body: string } {
-  switch (pairing) {
-    case "serif":
-      return { title: SERIF, body: SERIF };
-    case "serif-title":
-      return { title: SERIF, body: SANS };
-    default:
-      return { title: SANS, body: SANS };
-  }
+export function formFonts(pairing: FormFontPairing): FormFontStacks {
+  return formFontStacks(pairing);
 }
 
 type Rgb = [number, number, number];
@@ -220,5 +207,9 @@ export function formThemeStyle(theme: FormTheme | undefined): CSSProperties {
   }
   style["--form-title-font"] = pair.title;
   style["--form-body-font"] = pair.body;
+  // Pretendard headings track in slightly; Newsreader and Nunito keep the
+  // spacing they were drawn with.
+  style["--form-title-tracking"] = resolved.fonts === "sans" ? "-0.01em" : "0em";
+  style["--form-label-tracking"] = pretendardBody(resolved.fonts) ? "-0.01em" : "0em";
   return style as CSSProperties;
 }

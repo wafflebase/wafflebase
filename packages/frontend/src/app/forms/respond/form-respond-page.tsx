@@ -16,6 +16,7 @@ import {
   FORM_PRIMARY_BUTTON,
   FormFrame,
 } from "@/app/forms/renderer/form-frame";
+import { FORM_TYPE } from "@/app/forms/renderer/form-type";
 import { FormRenderer, type FormSubmitResult } from "@/app/forms/renderer/form-renderer";
 import { formRendererMessages } from "@/app/forms/renderer/messages";
 import { formRespondMessages } from "./messages";
@@ -158,13 +159,9 @@ function NoticePage({
     >
       <div className={FORM_CARD}>
         {heading && (
-          <h2 className="mb-1 text-lg leading-snug font-semibold [font-family:var(--form-title-font)]">
-            {heading}
-          </h2>
+          <h2 className={`mb-1 ${FORM_TYPE.sectionTitle}`}>{heading}</h2>
         )}
-        <p className="text-base leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]">
-          {body}
-        </p>
+        <p className="whitespace-pre-line text-pretty">{body}</p>
         {action && <div className="mt-4 flex flex-wrap gap-2">{action}</div>}
       </div>
     </FormFrame>

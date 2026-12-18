@@ -9,6 +9,7 @@ import {
 } from "@wafflebase/core/forms";
 import { cn } from "@/lib/utils";
 import { formErrorMessage } from "./form-errors";
+import { FORM_TYPE } from "./form-type";
 import { formRendererMessages } from "./messages";
 
 type FieldProps = {
@@ -33,7 +34,7 @@ const NATIVE_MARK =
   "size-5 shrink-0 cursor-pointer accent-(--form-accent) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--form-accent) aria-invalid:focus-visible:outline-(--form-error)";
 
 const TEXT_LINK =
-  "inline-flex min-h-11 items-center rounded-md px-2 -mx-2 text-sm font-medium text-(--form-accent) underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--form-accent)";
+  "inline-flex min-h-11 items-center rounded-md px-2 -mx-2 text-sm leading-[1.4] font-medium text-(--form-accent) underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--form-accent)";
 
 function optionLabel(label: string, index: number): string {
   return label.trim() || formRendererMessages().optionN(index + 1);
@@ -83,7 +84,7 @@ export const FormQuestionField = forwardRef<HTMLDivElement, FieldProps>(
 
     const heading = (
       <>
-        <span className="[font-family:var(--form-title-font)]">{title}</span>
+        {title}
         {question.required && (
           <>
             <span aria-hidden="true" className="ml-1 text-(--form-error)">
@@ -94,15 +95,14 @@ export const FormQuestionField = forwardRef<HTMLDivElement, FieldProps>(
         )}
       </>
     );
-    const headingClass =
-      "block text-base font-semibold leading-snug text-(--form-ink) [overflow-wrap:anywhere]";
+    const headingClass = cn("block text-(--form-ink)", FORM_TYPE.label);
     const description = question.description ? (
-      <p id={descId} className="mt-1 whitespace-pre-line text-sm text-(--form-sub)">
+      <p id={descId} className={cn("mt-1 whitespace-pre-line", FORM_TYPE.help)}>
         {question.description}
       </p>
     ) : null;
     const errorLine = error ? (
-      <p id={errId} className="mt-2 flex items-start gap-1.5 text-sm text-(--form-error)">
+      <p id={errId} className={cn("mt-2 flex items-start gap-1.5", FORM_TYPE.error)}>
         <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
         <span>{formErrorMessage(question, error)}</span>
       </p>
@@ -130,7 +130,7 @@ export const FormQuestionField = forwardRef<HTMLDivElement, FieldProps>(
         control = (
           <textarea
             id={controlId}
-            className={cn(TEXT_CONTROL, "min-h-28 resize-y leading-relaxed")}
+            className={cn(TEXT_CONTROL, "min-h-28 resize-y")}
             rows={4}
             value={textValue(value)}
             maxLength={MAX_PARAGRAPH_ANSWER}
@@ -148,7 +148,7 @@ export const FormQuestionField = forwardRef<HTMLDivElement, FieldProps>(
           <input
             id={controlId}
             type={question.type}
-            className={cn(TEXT_CONTROL, "w-auto min-w-44")}
+            className={cn(TEXT_CONTROL, FORM_TYPE.figures, "w-auto min-w-44")}
             value={textValue(value)}
             aria-invalid={invalid}
             aria-required={question.required || undefined}
@@ -197,7 +197,7 @@ export const FormQuestionField = forwardRef<HTMLDivElement, FieldProps>(
                   aria-invalid={invalid}
                   onChange={() => onChange(option.id)}
                 />
-                <span className="[overflow-wrap:anywhere]">{optionLabel(option.label, i)}</span>
+                <span className="min-w-0">{optionLabel(option.label, i)}</span>
               </label>
             ))}
           </div>
@@ -226,7 +226,7 @@ export const FormQuestionField = forwardRef<HTMLDivElement, FieldProps>(
                     onChange(ids.length > 0 ? ids : undefined);
                   }}
                 />
-                <span className="[overflow-wrap:anywhere]">{optionLabel(option.label, i)}</span>
+                <span className="min-w-0">{optionLabel(option.label, i)}</span>
               </label>
             ))}
           </div>
@@ -245,7 +245,7 @@ export const FormQuestionField = forwardRef<HTMLDivElement, FieldProps>(
                   key={n}
                   className="flex min-h-11 cursor-pointer flex-col items-center gap-1.5 rounded-md py-2 hover:bg-(--form-wash)"
                 >
-                  <span className="text-sm tabular-nums text-(--form-ink)">{n}</span>
+                  <span className={cn("text-(--form-ink)", FORM_TYPE.figures)}>{n}</span>
                   <input
                     type="radio"
                     className={NATIVE_MARK}
@@ -259,7 +259,7 @@ export const FormQuestionField = forwardRef<HTMLDivElement, FieldProps>(
               ))}
             </div>
             {(minLabel || maxLabel) && (
-              <div className="mt-1 flex justify-between gap-4 text-sm text-(--form-sub)">
+              <div className={cn("mt-1 flex justify-between gap-4 text-(--form-sub)", FORM_TYPE.meta)}>
                 <span>{minLabel ? `${min}: ${minLabel}` : ""}</span>
                 <span className="text-right">{maxLabel ? `${max}: ${maxLabel}` : ""}</span>
               </div>

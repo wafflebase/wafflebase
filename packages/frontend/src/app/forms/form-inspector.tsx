@@ -148,7 +148,7 @@ function FormHeaderFields({ definition, store, readOnly }: FormInspectorProps) {
         placeholder={formsMessages().outline.untitledForm}
         readOnly={readOnly}
         onChange={(e) => store.setTitle(e.target.value)}
-        className="h-10 text-base font-semibold md:pointer-fine:text-base"
+        className="h-10 text-base font-medium md:pointer-fine:text-base"
       />
       <label htmlFor={descId} className={cn(LABEL, "mt-6")}>
         {t.formDescription}
@@ -327,7 +327,7 @@ function QuestionTitleInput({
             onAddAfter(question);
           }
         }}
-        className="h-10 text-base font-semibold md:pointer-fine:text-base"
+        className="h-10 text-base font-medium md:pointer-fine:text-base"
       />
       {open && (
         <div
@@ -1088,7 +1088,7 @@ function SectionFields({
         placeholder={t.sectionTitlePlaceholder}
         readOnly={readOnly}
         onChange={(e) => store.updateSection(section.id, { title: e.target.value })}
-        className="h-10 text-base font-semibold md:pointer-fine:text-base"
+        className="h-10 text-base font-medium md:pointer-fine:text-base"
       />
       {section.description !== undefined && (
         <Textarea

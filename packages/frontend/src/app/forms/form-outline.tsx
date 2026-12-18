@@ -142,14 +142,14 @@ function BranchBadge({
   let badge: ReactNode;
   if (warning && target.kind === "section") {
     badge = (
-      <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-sm border border-warning/60 bg-background px-1.5 text-xs leading-[18px] text-foreground tabular-nums">
+      <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-sm border border-warning/60 bg-background px-1.5 py-px text-xs text-foreground tabular-nums">
         <IconAlertTriangle size={12} className="text-warning" aria-hidden />
         {`→ ${target.number}`}
       </span>
     );
   } else if (target.kind === "missing") {
     badge = (
-      <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-sm border border-warning/60 bg-background px-1.5 text-xs leading-[18px] text-foreground">
+      <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-sm border border-warning/60 bg-background px-1.5 py-px text-xs text-foreground">
         <IconAlertTriangle size={12} className="text-warning" aria-hidden />
       </span>
     );
@@ -160,7 +160,7 @@ function BranchBadge({
     badge = (
       <span
         className={cn(
-          "ml-auto shrink-0 rounded-sm border px-1.5 text-xs leading-[18px] text-muted-foreground tabular-nums",
+          "ml-auto shrink-0 rounded-sm border px-1.5 py-px text-xs text-muted-foreground tabular-nums",
           // An implicit target is where the option goes anyway: quieter than a
           // branch the author set.
           implicit ? "border-transparent" : "bg-background",
@@ -459,7 +459,7 @@ export function FormOutline({
                   hasSections && (
                     <div
                       aria-hidden
-                      className="flex h-7 items-center gap-2 px-2 text-xs font-semibold text-muted-foreground"
+                      className="flex h-7 items-center gap-2 px-2 text-sm font-semibold text-foreground"
                     >
                       <SectionNumber n={section.number} />
                       {t.section(section.number)}
@@ -840,7 +840,7 @@ function SectionRow({
           .filter(Boolean)
           .join(", "),
       )}
-      className={cn(ROW, "h-8 px-2 text-xs font-semibold", selected ? ROW_SELECTED : ROW_IDLE)}
+      className={cn(ROW, selected ? ROW_SELECTED : ROW_IDLE, "h-8 px-2 font-semibold", !selected && "text-foreground")}
     >
       <SectionNumber n={outline.number} />
       <span className="truncate">{title}</span>

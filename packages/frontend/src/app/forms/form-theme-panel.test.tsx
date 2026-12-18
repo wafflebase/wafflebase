@@ -5,19 +5,30 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import type { FormStore } from "./form-store";
 import { FormThemePanel } from "./form-theme-panel";
 
+const fonts = vi.hoisted(() => ({
+  loadFormFonts: vi.fn<(pairing: string) => Promise<void>>(() => Promise.resolve()),
+  formFontStacks: vi.fn((pairing: string) => ({ title: `title-${pairing}`, body: `body-${pairing}` })),
+}));
+vi.mock("./fonts", () => fonts);
+
 afterEach(() => {
   cleanup();
+  vi.clearAllMocks();
   setLocale(DEFAULT_LOCALE);
 });
 
-function setup() {
+function setup(fontsValue?: "sans" | "serif-title" | "rounded" | "serif") {
   const store = { setTheme: vi.fn(), applyPreset: vi.fn() } as unknown as FormStore & {
     setTheme: ReturnType<typeof vi.fn>;
     applyPreset: ReturnType<typeof vi.fn>;
   };
   render(
     <TooltipProvider>
-      <FormThemePanel theme={{ preset: "maple" }} store={store} workspaceId="w1" />
+      <FormThemePanel
+        theme={{ preset: "maple", ...(fontsValue && { fonts: fontsValue }) }}
+        store={store}
+        workspaceId="w1"
+      />
     </TooltipProvider>,
   );
   return store;
@@ -29,7 +40,7 @@ describe("FormThemePanel", () => {
     const customize = screen.getByRole("region", { name: "Customize" });
     expect(within(customize).getByText("Header image")).toBeInTheDocument();
     expect(within(customize).getByRole("radiogroup", { name: "Accent" })).toBeInTheDocument();
-    expect(within(customize).getByText("Fonts")).toBeInTheDocument();
+    expect(within(customize).getByRole("radiogroup", { name: "Fonts" })).toBeInTheDocument();
     expect(within(customize).getByRole("radiogroup", { name: "Background" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { expanded: false })).not.toBeInTheDocument();
   });
@@ -81,5 +92,44 @@ describe("FormThemePanel", () => {
     expect(store.setTheme).toHaveBeenCalledWith({ background: "tinted" });
     fireEvent.click(within(presets).getByRole("radio", { name: "Leaf" }));
     expect(store.applyPreset).toHaveBeenCalledWith("leaf");
+  });
+
+  it("offers three font pairings as sample tiles, each drawn in its own fonts", async () => {
+    const store = setup();
+    const group = screen.getByRole("radiogroup", { name: "Fonts" });
+    const radios = within(group).getAllByRole("radio");
+    // The sample glyphs are decoration; each tile is named by its pairing.
+    expect(radios.map((r) => r.textContent)).toEqual(["Aa 가나Modern", "Aa 가나Editorial", "Aa 가나Friendly"]);
+    expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    expect(fonts.loadFormFonts.mock.calls.map(([p]) => p)).toEqual(["sans", "serif-title", "rounded"]);
+    const sample = within(radios[2]).getByText("Aa 가나");
+    expect(sample).toHaveAttribute("aria-hidden", "true");
+    expect(sample.style.fontFamily).toBe("title-rounded");
+    // The tile's own label stays on the UI stack.
+    expect(within(radios[2]).getByText("Friendly").style.fontFamily).toBe("");
+    // Same roving radio group as the presets.
+    expect(radios.every((r) => r.tabIndex === -1)).toBe(true);
+    act(() => radios[0].focus());
+    fireEvent.keyDown(radios[0], { key: "ArrowRight" });
+    await waitFor(() => expect(document.activeElement).toBe(radios[1]));
+    expect(store.setTheme).toHaveBeenCalledWith({ fonts: "serif-title" });
+  });
+
+  it("shows a legacy serif theme as Editorial and never offers serif", () => {
+    setup("serif");
+    const group = screen.getByRole("radiogroup", { name: "Fonts" });
+    expect(within(group).getAllByRole("radio")).toHaveLength(3);
+    expect(within(group).getByRole("radio", { name: "Editorial" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("names the pairings in Korean", () => {
+    setLocale("ko");
+    setup();
+    const group = screen.getByRole("radiogroup", { name: "글꼴" });
+    expect(within(group).getAllByRole("radio").map((r) => r.textContent)).toEqual([
+      "Aa 가나모던",
+      "Aa 가나에디토리얼",
+      "Aa 가나친근",
+    ]);
   });
 });

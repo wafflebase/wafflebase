@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFormDefinition, type FormDefinition } from "@wafflebase/core/forms";
-import { renderFormThumbnail } from "./form-thumbnail";
+import { loadFormThumbnailFonts, renderFormThumbnail } from "./form-thumbnail";
+
+const fonts = vi.hoisted(() => ({ loadFormFonts: vi.fn<(pairing: string, text?: string) => Promise<void>>(() => Promise.resolve()) }));
+vi.mock("./fonts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./fonts")>()),
+  loadFormFonts: fonts.loadFormFonts,
+}));
 
 /**
  * jsdom has no 2D context, so a recording stub stands in: the drawing itself
@@ -75,5 +81,15 @@ describe("renderFormThumbnail", () => {
 
   it("draws nothing for a blank form", () => {
     expect(renderFormThumbnail(createFormDefinition())).toBeNull();
+  });
+
+  it("loads the theme's faces for the text it draws before drawing", async () => {
+    await loadFormThumbnailFonts({ ...FORM, theme: { preset: "berry", fonts: "serif-title" } });
+    const [pairing, text] = fonts.loadFormFonts.mock.calls[0];
+    expect(pairing).toBe("serif-title");
+    expect(text).toContain("Event registration");
+    expect(text).toContain("Will you attend?");
+    expect(text).toContain("Yes");
+    expect(text).not.toContain("Second page question");
   });
 });

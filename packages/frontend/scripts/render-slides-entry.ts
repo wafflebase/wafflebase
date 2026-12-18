@@ -26,7 +26,10 @@ import {
   NOTE_THUMBNAIL_THEMES,
   renderNoteThumbnail,
 } from "../src/app/notes/notes-thumbnail";
-import { renderFormThumbnail } from "../src/app/forms/form-thumbnail";
+import {
+  loadFormThumbnailFonts,
+  renderFormThumbnail,
+} from "../src/app/forms/form-thumbnail";
 import { encodeThumbnail } from "../src/lib/thumbnail-capture";
 
 /** A seed's content, as `pnpm backend template:dump` writes it. */
@@ -101,9 +104,15 @@ window.__renderThumbnail = async (content) => {
       NOTE_THUMBNAIL_THEMES.light,
     );
   } else if (content.kind === "form" && "definition" in content) {
-    // The same drawing the form builder registers as its source.
-    await document.fonts.ready;
-    canvas = renderFormThumbnail(content.definition as FormDefinition);
+    // The same drawing the form builder registers as its source, in the
+    // bundled faces the respondent page uses, never the machine's own.
+    const definition = content.definition as FormDefinition;
+    try {
+      await loadFormThumbnailFonts(definition);
+    } catch {
+      return { ok: false, unsupported: false, reason: "a web font did not finish loading" };
+    }
+    canvas = renderFormThumbnail(definition);
   } else {
     return {
       ok: false,

@@ -120,10 +120,14 @@ export function resolveFormTheme(theme: FormTheme | undefined): ResolvedFormThem
     theme?.accent && FORM_ACCENTS.includes(theme.accent.toUpperCase())
       ? theme.accent.toUpperCase()
       : preset.accent;
+  // `serif` (body in serif too) predates bundled fonts; it now reads as
+  // Editorial, which keeps body and inputs in the sans for legibility.
   const fonts: FormFontPairing =
-    theme?.fonts === 'sans' || theme?.fonts === 'serif' || theme?.fonts === 'serif-title'
-      ? theme.fonts
-      : preset.fonts;
+    theme?.fonts === 'serif'
+      ? 'serif-title'
+      : theme?.fonts === 'sans' || theme?.fonts === 'serif-title' || theme?.fonts === 'rounded'
+        ? theme.fonts
+        : preset.fonts;
   return {
     preset: presetId,
     header: preset.header,

@@ -243,7 +243,7 @@ export function FormHeaderActions({
           <Sheet open={sendOpen} onOpenChange={onSendOpenChange}>
             <SheetContent side="bottom" className="gap-0 rounded-t-xl p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
               {panel((text) => (
-                <SheetTitle className="text-sm font-medium">{text}</SheetTitle>
+                <SheetTitle className="text-base font-semibold">{text}</SheetTitle>
               ))}
             </SheetContent>
           </Sheet>
@@ -521,7 +521,7 @@ function PublishButton({
           aria-hidden
           className={cn(
             "absolute -top-1.5 -right-1.5 flex items-center justify-center rounded-full border-2 border-background bg-foreground text-background",
-            changesCount > 0 ? "h-5 min-w-5 px-1 text-[11px] leading-none font-medium tabular-nums" : "size-3",
+            changesCount > 0 ? "h-5 min-w-5 px-1 text-2xs leading-none font-medium tabular-nums" : "size-3",
           )}
         >
           {changesCount > 0 ? badge : null}

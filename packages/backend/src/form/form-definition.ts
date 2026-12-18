@@ -54,6 +54,7 @@ const PRESETS: ReadonlySet<FormThemePresetId> = new Set([
 const FONTS: ReadonlySet<FormFontPairing> = new Set([
   'sans',
   'serif-title',
+  'rounded',
   'serif',
 ]);
 

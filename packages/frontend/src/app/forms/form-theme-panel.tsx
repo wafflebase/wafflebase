@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { IconArrowLeft, IconCheck, IconPhoto, IconUpload } from "@tabler/icons-react";
 import { toast } from "sonner";
 import {
@@ -14,21 +14,19 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { toggleVariants } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { isAuthExpiredError } from "@/api/auth";
 import { postSharedImage } from "@/api/images";
 import { resolveImageUrl } from "@/app/spreadsheet/image-upload";
 import type { FormStore } from "./form-store";
 import { formsMessages } from "./messages";
+import { formFontStacks, loadFormFonts } from "./fonts";
 
 const LABEL = "mb-2 block text-xs font-medium text-muted-foreground";
-const FONT_PAIRINGS: readonly FormFontPairing[] = ["sans", "serif-title", "serif"];
+/** The pairings on offer; legacy `serif` resolves to Editorial and is never offered. */
+const FONT_PAIRINGS = ["sans", "serif-title", "rounded"] as const satisfies readonly FormFontPairing[];
+type OfferedPairing = (typeof FONT_PAIRINGS)[number];
+/** Latin and Hangul glyphs, so each tile shows both scripts in its own fonts. */
+const FONT_SAMPLE = "Aa 가나";
 /** The accent radio's value for "use the preset's accent" (no override). */
 const PRESET_ACCENT = "preset";
 
@@ -72,6 +70,13 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }:
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const fontsId = useId();
+  // Load every pairing's faces while the panel is open, so each tile's sample
+  // draws in its own fonts; until one arrives its sample shows the fallback.
+  useEffect(() => {
+    for (const pairing of FONT_PAIRINGS) {
+      loadFormFonts(pairing).catch(() => {});
+    }
+  }, []);
   const customizeId = useId();
   const presetsId = useId();
   const accentId = useId();
@@ -99,7 +104,7 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }:
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-8 px-6 py-8 md:px-12">
       <div className="flex items-center gap-2">
-        <h2 className="text-base font-semibold">{t.title}</h2>
+        <h2 className="text-lg font-semibold">{t.title}</h2>
         {onClose && (
           <Button variant="ghost" size="sm" className="ml-auto" onClick={onClose}>
             <IconArrowLeft aria-hidden />
@@ -245,29 +250,46 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }:
           </RadioGroupPrimitive.Root>
         </div>
 
-        {/* Fonts gets the full row: beside Background, "Serif title, sans
-            body" truncates in a half-width trigger. */}
         <div className="flex flex-col gap-6">
-          <div className="w-full sm:w-72">
-            <label htmlFor={fontsId} className={LABEL}>
+          <div>
+            <span id={fontsId} className={LABEL}>
               {t.fonts}
-            </label>
-            <Select
+            </span>
+            {/* Only the sample glyphs take the theme fonts; the tile's border,
+                name and focus ring stay editor chrome on the UI stack. */}
+            <RadioGroupPrimitive.Root
+              aria-labelledby={fontsId}
               value={resolved.fonts}
               disabled={readOnly}
-              onValueChange={(v) => store.setTheme({ fonts: v as FormFontPairing })}
+              onValueChange={(v) => store.setTheme({ fonts: v as OfferedPairing })}
+              className="grid grid-cols-3 gap-3"
             >
-              <SelectTrigger id={fontsId} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {FONT_PAIRINGS.map((f) => (
-                  <SelectItem key={f} value={f}>
-                    {t.fontNames[f]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              {FONT_PAIRINGS.map((pairing) => {
+                const selected = resolved.fonts === pairing;
+                return (
+                  <RadioGroupPrimitive.Item
+                    key={pairing}
+                    value={pairing}
+                    className={cn(
+                      "flex flex-col gap-1 rounded-lg border px-3 py-2.5 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                      selected ? "border-ring bg-selected text-selected-foreground" : "hover:bg-muted",
+                    )}
+                  >
+                    <span
+                      aria-hidden
+                      className="truncate text-xl leading-tight"
+                      style={{ fontFamily: formFontStacks(pairing).title }}
+                    >
+                      {FONT_SAMPLE}
+                    </span>
+                    <span className="flex items-center gap-1 text-xs font-medium">
+                      {t.fontNames[pairing]}
+                      {selected && <IconCheck size={14} className="ml-auto" aria-hidden />}
+                    </span>
+                  </RadioGroupPrimitive.Item>
+                );
+              })}
+            </RadioGroupPrimitive.Root>
           </div>
           <div>
             <span id={backgroundId} className={LABEL}>

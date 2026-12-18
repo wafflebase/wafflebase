@@ -10,6 +10,9 @@
  * runs out of room. Colors and fonts come from the same resolved theme the
  * page uses (`resolveFormTheme` → `lightPalette`, `formFonts`), always the
  * light appearance: a thumbnail is the form's picture for every visitor.
+ * The faces are the page's bundled webfonts; a canvas never waits for a
+ * font, so a caller awaits `loadFormThumbnailFonts` before drawing, or the
+ * card falls back to whatever the machine has installed.
  *
  * Model-driven, so the offline renderer (`scripts/render-slides-entry.ts`)
  * and the builder's registered source draw the same picture. A header image
@@ -22,6 +25,7 @@ import {
   type FormDefinition,
   type FormQuestion,
 } from "@wafflebase/core/forms";
+import { loadFormFonts } from "./fonts";
 import { formFonts, lightPalette } from "./renderer/form-theme-style";
 
 /** The encoder's ceiling at 16:10, like every other thumbnail. */
@@ -106,7 +110,6 @@ type Paint = {
   edge: string;
   error: string;
   surface: string;
-  titleFont: string;
   bodyFont: string;
 };
 
@@ -117,7 +120,7 @@ function questionCard(
 ): { height: number; draw: (y: number) => void } {
   const { ctx } = p;
   const inner = COLUMN - CARD_PAD * 2;
-  ctx.font = `600 24px ${p.titleFont}`;
+  ctx.font = `600 24px ${p.bodyFont}`;
   const titleLines = wrap(ctx, question.title.trim() || " ", inner - 24, 2);
   const titleHeight = titleLines.length * 32;
   const descHeight = question.description?.trim() ? 30 : 0;
@@ -152,7 +155,7 @@ function questionCard(
     const x = LEFT + CARD_PAD;
     let y = top + CARD_PAD;
     ctx.textBaseline = "top";
-    ctx.font = `600 24px ${p.titleFont}`;
+    ctx.font = `600 24px ${p.bodyFont}`;
     ctx.fillStyle = p.ink;
     titleLines.forEach((line, i) => {
       ctx.fillText(line, x, y + i * 32);
@@ -251,6 +254,29 @@ function star(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number) 
   ctx.stroke();
 }
 
+/** What the thumbnail draws: the first page's titled questions. */
+function firstPage(definition: FormDefinition): FormQuestion[] {
+  return (formPages(definition)[0]?.questions ?? []).filter((q) => q.title.trim());
+}
+
+/**
+ * Loads the faces `renderFormThumbnail` draws `definition` in, for the text
+ * it draws, so the Hangul slices it needs are in before the canvas paints.
+ */
+export function loadFormThumbnailFonts(definition: FormDefinition): Promise<void> {
+  const text = [
+    definition.title,
+    definition.description,
+    ...firstPage(definition).flatMap((q) => [
+      q.title,
+      q.description ?? "",
+      ...(q.options ?? []).map((o) => o.label),
+    ]),
+    "0123456789 *…",
+  ].join(" ");
+  return loadFormFonts(resolveFormTheme(definition.theme).fonts, text);
+}
+
 /**
  * Draw `definition`'s first page as a 1280×800 card, or `null` for a form
  * with no title and no titled question — a blank form has nothing to show,
@@ -260,8 +286,7 @@ export function renderFormThumbnail(
   definition: FormDefinition,
 ): HTMLCanvasElement | null {
   const title = definition.title.trim();
-  const page = formPages(definition)[0];
-  const questions = (page?.questions ?? []).filter((q) => q.title.trim());
+  const questions = firstPage(definition);
   if (!title && questions.length === 0) return null;
 
   const canvas = document.createElement("canvas");
@@ -281,7 +306,6 @@ export function renderFormThumbnail(
     edge: alpha(palette.ink, 0.45),
     error: palette.error,
     surface: palette.surface,
-    titleFont: fonts.title,
     bodyFont: fonts.body,
   };
 
@@ -290,7 +314,7 @@ export function renderFormThumbnail(
   ctx.textBaseline = "top";
 
   // Header band: the theme's color with the title on it.
-  ctx.font = `600 44px ${fonts.title}`;
+  ctx.font = `700 44px ${fonts.title}`;
   const titleLines = wrap(ctx, title || " ", COLUMN - 96, 2);
   const bandHeight = 48 * 2 + titleLines.length * 54;
   roundRect(ctx, LEFT, TOP, COLUMN, bandHeight, [RADIUS, RADIUS, 0, 0]);
