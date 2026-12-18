@@ -566,6 +566,95 @@ const registry: CommandSchema[] = [
     aliases: ['boards.add-text', 'board.text.add'],
   },
 
+  // Forms (docs/design/forms/forms.md): the definition (read and replaced
+  // whole), publication, the linked response sheet, responses, submitting.
+  {
+    name: 'forms.create',
+    description: 'Create a form document; with --from-json, also store its definition (the file is read before anything is created)',
+    safety: 'write',
+    parameters: {
+      '--title': { type: 'string', required: true, description: 'Form title; also the definition title when the file has none' },
+      '--from-json': { type: 'string', required: false, description: 'Form definition JSON file (the shape `forms get` prints)' },
+    },
+    response: { id: 'string', title: 'string', type: "'form'", definition: 'FormDefinition (with --from-json)' },
+    aliases: ['form.create'],
+  },
+  {
+    name: 'forms.get',
+    description: 'Print the form definition: title, description, items (questions and sections with ids), theme, settings',
+    safety: 'read-only',
+    parameters: {
+      'document-id': { type: 'string', required: true, description: 'Form document ID' },
+    },
+    response: { title: 'string', description: 'string', items: 'Array<question | section>', theme: '{ preset, headerImage?, accent?, fonts?, background? }', settings: '{ audience, oneResponsePerMember, accepting, confirmationMessage, closedMessage }' },
+    aliases: ['form.get'],
+  },
+  {
+    name: 'forms.set',
+    description: 'Replace the form definition from a JSON file (400 names the invalid path); respondents see it after the next publish. Keep question ids to keep their response columns',
+    safety: 'destructive',
+    parameters: {
+      'document-id': { type: 'string', required: true, description: 'Form document ID' },
+      '--from-json': { type: 'string', required: true, description: 'Form definition JSON file (the shape `forms get` prints)' },
+    },
+    response: { title: 'string', description: 'string', items: 'Array<question | section>', theme: 'object', settings: 'object' },
+    aliases: ['form.set'],
+  },
+  {
+    name: 'forms.status',
+    description: 'Show a form’s publication, linked sheet, and pending/applied response counts',
+    safety: 'read-only',
+    parameters: {
+      'document-id': { type: 'string', required: true, description: 'Form document ID' },
+    },
+    response: { documentId: 'string', publication: '{ publicId, version, publishedAt, accepting, audience } | null', link: '{ sheetId, tabId, sheetTitle } | null', respondUrl: 'string | null', counts: '{ pending, applied }' },
+    aliases: ['form.status'],
+  },
+  {
+    name: 'forms.publish',
+    description: 'Publish the form’s current definition (re-publishing bumps the version); prints the respondent URL',
+    safety: 'write',
+    parameters: {
+      'document-id': { type: 'string', required: true, description: 'Form document ID' },
+    },
+    response: { documentId: 'string', publication: '{ publicId, version, publishedAt, accepting, audience }', link: '{ sheetId, tabId, sheetTitle } | null', respondUrl: 'string | null (null without FRONTEND_URL on the server)', counts: '{ pending, applied }' },
+    aliases: ['form.publish'],
+  },
+  {
+    name: 'forms.link',
+    description: 'Link a sheet for responses: adds a "Form responses" tab, in a new "<title> (Responses)" sheet unless --sheet is given',
+    safety: 'write',
+    parameters: {
+      'document-id': { type: 'string', required: true, description: 'Form document ID' },
+      '--sheet': { type: 'string', required: false, description: 'Existing sheet document ID', default: 'a new sheet' },
+    },
+    response: { documentId: 'string', publication: 'object | null', link: '{ sheetId, tabId, sheetTitle }', respondUrl: 'string | null', counts: '{ pending, applied }' },
+    aliases: ['form.link'],
+  },
+  {
+    name: 'forms.responses',
+    description: 'Read responses from the linked response tab, oldest first (table/csv: one row per response keyed by column title)',
+    safety: 'read-only',
+    parameters: {
+      'document-id': { type: 'string', required: true, description: 'Form document ID' },
+      '--limit': { type: 'number', required: false, description: 'Responses per page' },
+      '--offset': { type: 'number', required: false, description: 'Responses to skip', default: '0' },
+    },
+    response: { columns: 'Array<{ key, title }> (Timestamp first)', rows: 'string[][]', total: 'number' },
+    aliases: ['form.responses'],
+  },
+  {
+    name: 'forms.submit',
+    description: 'Submit one response to a published form by its public id (422 answers are reported as INVALID_ANSWERS)',
+    safety: 'write',
+    parameters: {
+      'public-id': { type: 'string', required: true, description: 'Publication public ID (from forms status)' },
+      '--answers': { type: 'string', required: true, description: 'JSON object of question id → answer (option ids for choices; an array for checkboxes), or a path to a JSON file' },
+    },
+    response: { accepted: 'true', seq: 'number' },
+    aliases: ['form.submit'],
+  },
+
   // Comments — threads live in the CRDT, so these routes are the only way to
   // reach them without an editor session.
   {

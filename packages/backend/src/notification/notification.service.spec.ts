@@ -2,7 +2,10 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from 'src/database/prisma.service';
 import { NotificationHub } from './notification-hub';
-import { NotificationService } from './notification.service';
+import {
+  FORM_RESPONSE_COALESCE_MS,
+  NotificationService,
+} from './notification.service';
 import { PushService } from '../push/push.service';
 
 const WORKSPACE = 'ws-1';
@@ -33,6 +36,8 @@ function createMockPrisma() {
       updateMany: jest.fn(),
       deleteMany: jest.fn(),
       upsert: jest.fn(),
+      findUnique: jest.fn(),
+      create: jest.fn(),
     },
     $executeRaw: jest.fn(),
   };
@@ -1109,6 +1114,220 @@ describe('NotificationService', () => {
       expect(result).toEqual({ created: 0 });
       expect(prisma.notification.upsert).not.toHaveBeenCalled();
       expect(push.notifyCreated).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('createFormResponse', () => {
+    const FORM = 'form-1';
+    const AUTHOR = 2;
+    const KEY = {
+      recipientId_type_dedupeKey: {
+        recipientId: AUTHOR,
+        type: 'form_response',
+        dedupeKey: FORM,
+      },
+    };
+
+    beforeEach(() => {
+      prisma.document.findUnique.mockResolvedValue({
+        workspaceId: WORKSPACE,
+        authorID: AUTHOR,
+        title: 'Laptop\nrequest',
+      });
+      prisma.notification.findUnique.mockResolvedValue(null);
+      prisma.notification.create.mockResolvedValue({ id: 'n-form' });
+      prisma.notification.updateMany.mockResolvedValue({ count: 1 });
+    });
+
+    function existing(over: Record<string, unknown> = {}) {
+      return {
+        id: 'n-form',
+        readAt: null,
+        createdAt: new Date(),
+        threadId: '3',
+        commentId: '5',
+        ...over,
+      };
+    }
+
+    it('creates one row for the author, keyed on the form, and pushes', async () => {
+      await expect(
+        service.createFormResponse({
+          formId: FORM,
+          seq: 4,
+          respondentId: null,
+        }),
+      ).resolves.toEqual({ created: 1 });
+      expect(prisma.document.findUnique).toHaveBeenCalledWith({
+        where: { id: FORM, deletedAt: null },
+        select: { workspaceId: true, authorID: true, title: true },
+      });
+      expect(prisma.notification.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: KEY }),
+      );
+      expect(prisma.notification.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          type: 'form_response',
+          recipientId: AUTHOR,
+          actorId: null,
+          workspaceId: WORKSPACE,
+          documentId: FORM,
+          dedupeKey: FORM,
+          threadId: '4',
+          commentId: '4',
+          preview: 'Laptop request',
+        }) as unknown,
+        select: { id: true },
+      });
+      expect(push.notifyCreated).toHaveBeenCalledWith(['n-form']);
+    });
+
+    it('folds a burst into the unread row quietly within the window', async () => {
+      prisma.notification.findUnique.mockResolvedValue(existing());
+      await expect(
+        service.createFormResponse({ formId: FORM, seq: 6, respondentId: 9 }),
+      ).resolves.toEqual({ created: 0 });
+      expect(prisma.notification.create).not.toHaveBeenCalled();
+      expect(prisma.notification.updateMany).toHaveBeenCalledWith({
+        where: { id: 'n-form', readAt: null, threadId: '3', commentId: '5' },
+        data: {
+          actorId: 9,
+          threadId: '3',
+          commentId: '6',
+          preview: 'Laptop request',
+        },
+      });
+      expect(push.notifyCreated).not.toHaveBeenCalled();
+    });
+
+    it('moves the unread row to the top and pushes past the window', async () => {
+      prisma.notification.findUnique.mockResolvedValue(
+        existing({
+          createdAt: new Date(Date.now() - FORM_RESPONSE_COALESCE_MS - 1),
+        }),
+      );
+      await expect(
+        service.createFormResponse({
+          formId: FORM,
+          seq: 6,
+          respondentId: null,
+        }),
+      ).resolves.toEqual({ created: 1 });
+      const [arg] = prisma.notification.updateMany.mock.calls[0] as [
+        { data: Record<string, unknown> },
+      ];
+      expect(arg.data).toMatchObject({ threadId: '3', commentId: '6' });
+      expect(arg.data.createdAt).toBeInstanceOf(Date);
+      expect(push.notifyCreated).toHaveBeenCalledWith(['n-form']);
+    });
+
+    it('restarts the run on a read row', async () => {
+      prisma.notification.findUnique.mockResolvedValue(
+        existing({ readAt: new Date() }),
+      );
+      await expect(
+        service.createFormResponse({
+          formId: FORM,
+          seq: 8,
+          respondentId: null,
+        }),
+      ).resolves.toEqual({ created: 1 });
+      expect(prisma.notification.updateMany).toHaveBeenCalledWith({
+        where: { id: 'n-form', readAt: { not: null } },
+        data: expect.objectContaining({
+          threadId: '8',
+          commentId: '8',
+          readAt: null,
+          createdAt: expect.any(Date) as Date,
+        }) as unknown,
+      });
+      expect(push.notifyCreated).toHaveBeenCalledWith(['n-form']);
+    });
+
+    it('retries when a concurrent response changed the row first', async () => {
+      prisma.notification.findUnique
+        .mockResolvedValueOnce(existing())
+        .mockResolvedValueOnce(existing({ commentId: '6' }));
+      prisma.notification.updateMany
+        .mockResolvedValueOnce({ count: 0 })
+        .mockResolvedValueOnce({ count: 1 });
+      await service.createFormResponse({
+        formId: FORM,
+        seq: 7,
+        respondentId: null,
+      });
+      expect(prisma.notification.updateMany).toHaveBeenCalledTimes(2);
+      const [second] = prisma.notification.updateMany.mock.calls[1] as [
+        { where: Record<string, unknown>; data: Record<string, unknown> },
+      ];
+      expect(second.where).toMatchObject({ commentId: '6' });
+      expect(second.data).toMatchObject({ commentId: '7' });
+    });
+
+    it('falls into the fold when a concurrent first response created the row', async () => {
+      prisma.notification.create.mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError('dup', {
+          code: 'P2002',
+          clientVersion: 'x',
+        }),
+      );
+      prisma.notification.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(existing({ threadId: '1', commentId: '1' }));
+      await service.createFormResponse({
+        formId: FORM,
+        seq: 2,
+        respondentId: null,
+      });
+      expect(prisma.notification.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            threadId: '1',
+            commentId: '2',
+          }) as never,
+        }),
+      );
+    });
+
+    it.each([
+      [
+        'a trashed or missing form',
+        () => prisma.document.findUnique.mockResolvedValue(null),
+      ],
+      [
+        'a form with no author',
+        () =>
+          prisma.document.findUnique.mockResolvedValue({
+            workspaceId: WORKSPACE,
+            authorID: null,
+            title: 'x',
+          }),
+      ],
+      [
+        'an author who left',
+        () => prisma.workspaceMember.findMany.mockResolvedValue(members(1)),
+      ],
+    ])('skips %s', async (_label, arrange) => {
+      arrange();
+      await expect(
+        service.createFormResponse({
+          formId: FORM,
+          seq: 1,
+          respondentId: null,
+        }),
+      ).resolves.toEqual({ created: 0 });
+      expect(prisma.notification.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('skips the author answering their own form', async () => {
+      await expect(
+        service.createFormResponse({
+          formId: FORM,
+          seq: 1,
+          respondentId: AUTHOR,
+        }),
+      ).resolves.toEqual({ created: 0 });
+      expect(prisma.notification.create).not.toHaveBeenCalled();
     });
   });
 

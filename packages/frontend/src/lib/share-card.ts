@@ -97,6 +97,16 @@ export const SHARE_CARD_TYPES: Record<
     bg: "#F2EED3",
     icon: ["M22 6H2M22 18H2M6 2v20M18 2v20"],
   },
+  form: {
+    label: "FORM",
+    fg: "#1D6A8F",
+    bg: "#E2F0F7",
+    icon: [
+      "M9 2h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z",
+      "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2",
+      "M12 11h4M12 16h4M8 11h.01M8 16h.01",
+    ],
+  },
   pdf: {
     label: "PDF",
     fg: "#B03A3E",

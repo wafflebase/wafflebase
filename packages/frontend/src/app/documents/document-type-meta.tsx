@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import {
+  ClipboardList,
   File as FileIcon,
   FileText,
   Frame,
@@ -51,6 +52,7 @@ export const TYPE_META: Record<DocumentType, TypeMeta> = {
   pdf: meta("pdf", IconFileTypePdf, "text-type-pdf"),
   image: meta("image", ImageIcon, "text-type-image"),
   board: meta("board", Frame, "text-type-board"),
+  form: meta("form", ClipboardList, "text-type-form"),
   file: meta("file", FileIcon, "text-type-file"),
 };
 
@@ -63,6 +65,7 @@ export const TYPE_OPTIONS: ReadonlyArray<DocumentType> = [
   "pdf",
   "image",
   "board",
+  "form",
   "file",
 ];
 

@@ -665,6 +665,130 @@ thing; a self-hosted deployment depends on no AI vendor). Implemented by
   candidate lattice with a 2D difference array, O(boxes + candidates), where
   it used to test every candidate against every box.
 
+#### 5.11 Forms
+
+A `form` document's definition lives in its `form-<id>` Yorkie document;
+publications, the response link and the submission inbox live in Postgres
+(docs/design/forms/forms.md). Implemented by `src/form/`.
+
+| Method | Route | Body | Response |
+|--------|-------|------|----------|
+| `GET` | `.../forms/:did` | — | `FormStatus` |
+| `GET` | `.../forms/:did/definition` | — | `FormDefinition` (the draft, sanitized) |
+| `PUT` | `.../forms/:did/definition` | `FormDefinition` | `FormDefinition` (as saved) |
+| `POST` | `.../forms/:did/publish` | — | `FormStatus` |
+| `PUT` | `.../forms/:did/live-settings` | `{ accepting?, closedMessage?, notify?, timeZone? }` | `FormStatus` |
+| `PUT` | `.../forms/:did/accepting` | `{ accepting, closedMessage? }` (alias) | `FormStatus` |
+| `POST` | `.../forms/:did/link` | `{ sheetId? }` | `FormStatus` |
+| `GET` | `.../forms/:did/responses?offset&limit` | — | `FormResponsesPage` |
+| `GET` | `/api/v1/public/forms/:publicId` | — | `PublicFormView` |
+| `POST` | `/api/v1/public/forms/:publicId/responses` | `FormSubmitRequest` | `202 { accepted, seq }` |
+
+`.../` is `/api/v1/workspaces/:wid`. Shapes are `@wafflebase/core/forms`.
+
+- **Authorization**: the author routes use the v1 stack (write scope on
+  `PUT`/`POST`). Another workspace's form, or a trashed one, is `404`; a
+  non-form document is `400`. The public routes take an optional session.
+  A `members` form answers `401 { code: 'sign-in-required' }` without one,
+  and `404` to a non-member.
+- **Definition**: every read and write goes through `form-definition.ts`,
+  which rebuilds the definition from known fields and answers `400` naming
+  the first bad path. `PUT` replaces the root in one `doc.update`. A form may
+  have no questions until publish, which requires one.
+  - A regex validation `pattern` is capped at `MAX_VALIDATION_PATTERN` (200)
+    characters. The server never runs author patterns; the browser does.
+  - `settings.timeZone`, when set, must be an IANA zone the server's `Intl`
+    knows (`400 settings.timeZone`); an empty string means unset.
+    `settings.notify` and a choice/dropdown question's `branching` are
+    booleans.
+  - `theme.headerImage` must be an image this deployment serves:
+    `/api/v1/workspaces/<this workspace>/images/<id>` or `/images/<id>`,
+    root-relative or under `PUBLIC_API_URL`. The respondent page renders it
+    as `<img src>`, so any other URL (another origin, `javascript:`,
+    `data:`) is a `400`. `GET` drops a bad one instead of failing.
+- **Publish** snapshots the draft into `FormPublication`. The first publish
+  mints `publicId`; later ones bump `version` and keep it.
+  `FormStatus.respondUrl` is `<FRONTEND_URL origin>/r/<publicId>`. When a
+  link exists, publish also renames the tab's bound header cells to the new
+  question titles.
+- **Live settings** change the live form at once, without a publish:
+  `accepting` (and its `closedMessage`), `notify` and `timeZone`. Each one
+  given is written into the publication's stored `definition.settings`;
+  `accepting` also sets `FormPublication.accepting`, which the respondent
+  page and submit read. `version` stays and the questions are not re-read
+  from the draft. The row is locked (`FOR UPDATE`) before the snapshot is
+  rewritten, so a concurrent publish or submit serializes with it.
+  - The body needs at least one field (`400`). `accepting` and `notify` are
+    booleans, `closedMessage` a string of at most 10,000 characters, and
+    `timeZone` an IANA zone the server's `Intl` knows, or `null` to clear
+    it (UTC).
+  - Before the first publish it is `409 { code: 'not-published' }`.
+  - A linked tab's Timestamp header follows a zone change on the
+    materializer's next apply.
+  - `PUT .../accepting` is the older route, an alias with the same
+    behavior.
+  - The builder mirrors each change into the draft, since publish snapshots
+    the settings from it.
+- **Link** adds a "Form responses" tab (bold, frozen header: the Timestamp
+  and one column per question). The Timestamp header reads `Timestamp` when
+  the form names a `settings.timeZone` (the published one, else the
+  draft's) and `Timestamp (UTC)` otherwise. It goes into `sheetId`, or into a new sheet
+  "<title> (Responses)" in the form's folder. The server-written labels (sheet
+  suffix, tab name, Timestamp, "Untitled question") follow the linking
+  member's locale, or Korean for a Hangul title when none is set, and are
+  stored as `tabs[tid].form.locale`. Columns are bound by axis id in
+  the tab meta `tabs[tid].form`. New columns are widened (Timestamp 160px,
+  questions 200px, in `colWidths` by column id) so the values are not
+  clipped; a width the user set is never overwritten.
+- **Responses** reads the linked tab below the header. `rowIds` holds each
+  row's sheet row id, parallel to `rows`, so a client can open that row in
+  the sheet; it is empty, like `rows`, with no link or a missing tab.
+- **Capacity**: `FormStatus.capacity` is `{ used, budget }`, the linked
+  sheet's Yorkie document size against an 8,000,000-byte working budget
+  (the CSV importer's, under Yorkie's 10 MiB cap). `used` is the size
+  (live + gc, data + meta, as Yorkie's cap counts it) recorded in
+  `FormLink.sheetBytes` at link time and after each materializer apply, so
+  a status read never attaches Yorkie. It is `null` with no link or before
+  the first measurement.
+- **Submit** checks, in order: size (64 KB, `413`), audience, rate limit
+  (per form: 10/min per member, 60/min per IP for anonymous respondents,
+  since one IP is often a whole office behind NAT; `429`), honeypot
+  `website` (fake `202`, nothing stored), closed (`409 { code: 'closed' }`),
+  a stale `version` (`409 { code: 'form-updated', version }`; the page
+  reloads the definition and keeps answers keyed by question id), answers
+  against the published version (`422 { errors }`), and one response per
+  member
+  (`409 { code: 'already-responded' }`). `seq` is allocated under the
+  publication row lock. With `settings.notify`, the form's author then gets
+  a `form_response` notification ([notifications.md](notifications.md));
+  the honeypot's fake `202` never notifies.
+- **Materializer** (`FormMaterializerService`, every 3 s) drains the inbox.
+  For each sheet it takes an advisory lock, then does one attach and one
+  `doc.update` for every form linked to that sheet:
+  - It writes rows with `appendWorksheetRows`. Cell values come from
+    `FormSubmission.display`, frozen at submit with `formatFormAnswer`
+    against the version the answers were validated with. An option deleted
+    before apply still shows its label. A question deleted before apply gets
+    its own column at the right, headed with its frozen title.
+  - It writes the Timestamp as `YYYY-MM-DD HH:MM:SS` in the published
+    `settings.timeZone`, or in UTC without a valid one.
+  - It adds a column for each new question and re-syncs header titles,
+    including the Timestamp header (`Timestamp` / `Timestamp (UTC)`) when
+    the zone was set or cleared. A Timestamp header the user renamed to
+    anything else is left alone.
+  - It advances the tab's `lastAppliedSeq`, so a replay after a crash never
+    duplicates a row.
+  - It records the sheet's size on every link to it, for
+    `FormStatus.capacity`.
+  - It deletes submissions applied more than 30 days ago.
+  - Each form gets its own batch quota (500 rows). A form whose tab is gone
+    keeps its rows pending without starving the sheet's other forms. A sheet
+    where nothing could apply is retried after a minute; the scan excludes
+    it in the query itself.
+  - A link whose form or sheet is in the trash is skipped. Its pending rows
+    stay pending and apply on restore, because the 30-day sweep deletes only
+    applied rows. A permanent delete cascades them away.
+
 ### 6. Module Structure
 
 ```

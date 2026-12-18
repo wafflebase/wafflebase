@@ -204,6 +204,11 @@ model Document {
   templateSeedRecord TemplateSeedRecord?
   webhookContentPending WebhookContentPending?
   chatRefs  ChatDocumentRef[]
+  /// Forms (docs/design/forms/forms.md): a `form` document's publication and
+  /// response link, and the links of forms whose responses land in this sheet.
+  formPublication FormPublication?
+  formLink        FormLink?  @relation("FormLinkForm")
+  formLinksAsSheet FormLink[] @relation("FormLinkSheet")
 
   // Trash. Null = live; set = moved to the trash at that time. A trashed
   // document is invisible everywhere a live one is visible — reads go through
@@ -377,7 +382,8 @@ model Notification {
   /// workspace_member_joined | template_approved | template_rejected |
   /// template_removed | template_needs_review | template_review_queued |
   /// chat_mention | chat_thread_reply | chat_dm | webhook_failing |
-  /// webhook_disabled
+  /// webhook_disabled | content_reported | content_report_queued |
+  /// form_response
   type        String
 
   recipientId Int
@@ -1146,4 +1152,91 @@ model OAuthToken {
   @@index([grantId])
   @@index([familyId])
   @@index([expiresAt])
+}
+
+// ---------------------------------------------------------------------------
+// Forms (docs/design/forms/forms.md). The definition lives in the
+// `form-<id>` Yorkie document; responses land as rows of a linked sheet tab.
+// These tables hold the published snapshot, the link, and the durable inbox
+// the materializer drains into the sheet.
+// ---------------------------------------------------------------------------
+
+/// The published snapshot of a `form` document. One per form: re-publishing
+/// bumps `version` and replaces `definition`; `publicId` never changes, so a
+/// shared `/r/:publicId` link survives every publish.
+model FormPublication {
+  formId      String   @id
+  form        Document @relation(fields: [formId], references: [id], onDelete: Cascade)
+  publicId    String   @unique @default(uuid())
+  version     Int
+  /// The `FormDefinition` as validated at publish time.
+  definition  Json
+  /// members | link — copied from `definition.settings` for the submit path.
+  audience    String
+  accepting   Boolean
+  publishedAt DateTime
+  /// The last allocated `FormSubmission.seq`. Bumped under the row lock inside
+  /// the submit transaction (chat's `lastSeq` pattern), so seq is gapless and
+  /// total per form, and it doubles as the count of accepted submissions.
+  lastSeq     Int      @default(0)
+  submissions FormSubmission[]
+  respondents FormRespondent[]
+}
+
+/// Where a form's responses land: one tab of one sheet. Re-linking replaces
+/// the row; the old tab keeps its rows and stops receiving new ones.
+model FormLink {
+  formId    String   @id
+  form      Document @relation("FormLinkForm", fields: [formId], references: [id], onDelete: Cascade)
+  sheetId   String
+  sheet     Document @relation("FormLinkSheet", fields: [sheetId], references: [id], onDelete: Cascade)
+  tabId     String
+  createdAt DateTime @default(now())
+  /// The sheet's Yorkie document size (live + gc, data + meta) after the last
+  /// form write to it — link or materializer apply; null until measured.
+  /// `FormStatus.capacity` reads it so a status read never attaches Yorkie.
+  sheetBytes   Int?
+  sheetBytesAt DateTime?
+
+  @@index([sheetId])
+}
+
+/// The inbox: an accepted submission waiting to be written to the linked
+/// sheet tab (`appliedAt` null), or written (kept 30 days for recovery).
+model FormSubmission {
+  id               String          @id @default(uuid())
+  formId           String
+  publication      FormPublication @relation(fields: [formId], references: [formId], onDelete: Cascade)
+  /// Per-form, allocated from `FormPublication.lastSeq`. The response tab's
+  /// `lastAppliedSeq` compares against it, so a crash between the Yorkie
+  /// write and `appliedAt` never duplicates a row.
+  seq              Int
+  /// The publication version the answers were validated against.
+  version          Int
+  /// Normalized answers (`validateFormAnswers`), keyed by question id.
+  answers          Json
+  /// What the sheet shows, frozen at submit time against the same publication:
+  /// `[{ questionId, title, value }]` in question order (`formatFormAnswer`).
+  /// The materializer writes these values, so an option or question deleted
+  /// before the row is applied still lands as the respondent saw it.
+  display          Json
+  /// Set for `members` forms only; anonymous `link` responses carry none.
+  respondentUserId Int?
+  submittedAt      DateTime        @default(now())
+  appliedAt        DateTime?
+
+  @@unique([formId, seq])
+  @@index([formId, appliedAt])
+}
+
+/// Members who responded to a `members` form. Separate from the inbox so
+/// "one response per member" outlives the inbox's 30-day retention, and so
+/// the primary key, not a read-then-write, is what refuses a second response.
+model FormRespondent {
+  formId      String
+  publication FormPublication @relation(fields: [formId], references: [formId], onDelete: Cascade)
+  userId      Int
+  createdAt   DateTime        @default(now())
+
+  @@id([formId, userId])
 }

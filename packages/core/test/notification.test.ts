@@ -5,6 +5,7 @@ import {
   setLocale,
 } from '../src/i18n/index.ts';
 import {
+  formResponseCount,
   notificationHref,
   notificationMessages,
   notificationSentence,
@@ -362,5 +363,23 @@ describe('notificationSentence in Korean', () => {
     }
     const { en, ko } = notificationMessages.tables;
     expect(findUntranslated(en, ko)).toEqual([]);
+  });
+});
+
+describe('form_response', () => {
+  const row = {
+    type: 'form_response',
+    actor: null,
+    document: { id: 'f1', title: 'IT request', type: 'form' },
+    workspace: { id: 'w1', name: 'Team' },
+    threadId: '3',
+    commentId: '5',
+  };
+
+  it('counts the folded run and opens the Responses tab', () => {
+    expect(notificationSentence(row, 'en')).toBe('3 new form responses');
+    expect(notificationSentence({ ...row, commentId: '3' }, 'ko')).toBe('새 설문 응답이 있습니다');
+    expect(notificationHref(row)).toBe('/q/f1?tab=responses');
+    expect(formResponseCount({ threadId: 'x', commentId: null })).toBe(1);
   });
 });

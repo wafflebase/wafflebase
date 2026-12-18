@@ -15,10 +15,10 @@
  * Every non-loopback request is blocked: the browser is a rasterizer holding
  * no session, and a thumbnail must not depend on the network.
  *
- * Covered today: slides and note. Sheet, board and doc seeds are listed under
- * `skipped` (their renderers are Phase 2), and `sync:templates` does not
- * publish them rather than publish an icon-only card. A slides or note seed
- * that fails to render is listed under `failed` and fails the run.
+ * Covered today: slides, note and form. Sheet, board and doc seeds are listed
+ * under `skipped` (their renderers are Phase 2), and `sync:templates` does not
+ * publish them rather than publish an icon-only card. A slides, note or form
+ * seed that fails to render is listed under `failed` and fails the run.
  *
  * Fonts: Chromium paints with the fonts installed on this machine. Render in
  * the same image every time if thumbnail bytes are to stay stable.

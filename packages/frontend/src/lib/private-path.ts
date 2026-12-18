@@ -17,6 +17,7 @@ const PRIVATE_SEGMENTS = new Set([
   "f",
   "n",
   "b",
+  "q",
 ]);
 
 /**

@@ -116,6 +116,7 @@
   --color-type-pdf: var(--type-pdf);
   --color-type-image: var(--type-image);
   --color-type-board: var(--type-board);
+  --color-type-form: var(--type-form);
   --color-type-file: var(--type-file);
   --color-wb-bg: var(--wb-bg);
   --color-wb-paper: var(--wb-paper);

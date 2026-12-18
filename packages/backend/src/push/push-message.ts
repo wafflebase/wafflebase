@@ -55,7 +55,8 @@ function threadIdFor(n: PushNotificationRow): string {
  * `apns-collapse-id` makes a later push *replace* an earlier one, so it is
  * set only where the later one makes the earlier one stale: a webhook that was
  * failing and is now off, a template whose latest review state is the only
- * one that matters, a DM whose newest message is the one its bell row quotes.
+ * one that matters, a DM whose newest message is the one its bell row quotes,
+ * a form whose response row folds a burst into one.
  * Mentions, replies and joins are separate events and each stays on screen.
  */
 function collapseIdFor(n: PushNotificationRow): string | null {
@@ -71,6 +72,9 @@ function collapseIdFor(n: PushNotificationRow): string | null {
     // A DM's bell row folds every message into one, so its pushes do too.
     case 'chat_dm':
       return n.threadId ? `chat-dm:${n.threadId}` : null;
+    // So does a form's response row: the newest push says how many.
+    case 'form_response':
+      return n.documentId ? `form-response:${n.documentId}` : null;
     default:
       return null;
   }

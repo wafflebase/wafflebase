@@ -152,7 +152,7 @@ describe('McpController (HTTP)', () => {
       title?: string;
       annotations?: Record<string, unknown>;
     }>;
-    expect(tools).toHaveLength(23);
+    expect(tools).toHaveLength(27);
     const byName = new Map(tools.map((t) => [t.name, t]));
     expect(byName.get('read_document')?.annotations).toMatchObject({
       readOnlyHint: true,
@@ -185,7 +185,7 @@ describe('McpController (HTTP)', () => {
     });
     expect(list.status).toBe(200);
     const tools = rpc(list).result!.tools as unknown[];
-    expect(tools).toHaveLength(23);
+    expect(tools).toHaveLength(27);
   });
 
   it('calls /api/v1 over loopback with the caller token for a tool call', async () => {

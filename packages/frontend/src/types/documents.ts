@@ -6,6 +6,7 @@ export type DocumentType =
   | "note"
   | "image"
   | "board"
+  | "form"
   | "file";
 
 /**

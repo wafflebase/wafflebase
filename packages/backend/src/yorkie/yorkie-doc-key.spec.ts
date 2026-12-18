@@ -78,9 +78,24 @@ describe('yorkie-doc-key board prefix', () => {
   });
 });
 
+describe('yorkie-doc-key form prefix', () => {
+  it('maps form → form- and round-trips', () => {
+    expect(yorkieDocKeyPrefix('form')).toBe('form-');
+    expect(parseYorkieDocKey('form-abc')).toEqual({ type: 'form', id: 'abc' });
+  });
+});
+
 describe('isAttachedYorkieDocKey', () => {
   it('accepts every type whose editor attaches a Yorkie document', () => {
-    for (const type of ['sheet', 'doc', 'slides', 'pdf', 'note', 'board']) {
+    for (const type of [
+      'sheet',
+      'doc',
+      'slides',
+      'pdf',
+      'note',
+      'board',
+      'form',
+    ]) {
       expect(isAttachedYorkieDocKey(yorkieDocKey(type, 'abc'))).toBe(true);
     }
   });

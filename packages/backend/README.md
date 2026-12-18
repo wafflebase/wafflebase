@@ -212,6 +212,13 @@ WAFFLEBASE_WEBHOOKS_ENABLED=            # Optional. The literal `true` turns on
                                         # event rows, no outbound requests,
                                         # and every webhook route but the list
                                         # answers 404.
+FORMS_MATERIALIZER_ENABLED=             # Optional. `false` stops this replica's
+                                        # forms materializer, which writes
+                                        # accepted form responses into their
+                                        # linked sheet tab every 3 s.
+                                        # Submissions keep queueing in the
+                                        # inbox meanwhile. It is always off
+                                        # under NODE_ENV=test.
 WAFFLEBASE_WEBHOOK_ALLOWED_CIDRS=       # Optional, comma-separated exact CIDRs
                                         # (`10.0.4.0/24,fd00::/8`) the SSRF
                                         # guard lets through although they are
@@ -854,11 +861,11 @@ pnpm backend register:templates:build --author <userId> [--frontend URL] [--rese
 ```
 
 **Two publishing commands until the Phase 2 renderers land.**
-`sync:templates` publishes slides and note seeds; sheet, doc and board seeds
-have no offline thumbnail yet, so sync skips them (its message says to use
-`register:templates`) and the Playwright `register:templates` publishes them
-through the real Share dialog instead — refusing slides and note, which are
-sync's. It needs Chromium
+`sync:templates` publishes slides, note and form seeds; sheet, doc and board
+seeds have no offline thumbnail yet, so sync skips them (its message says to
+use `register:templates`) and the Playwright `register:templates` publishes
+them through the real Share dialog instead — refusing slides, note and form,
+which are sync's. `register:templates` needs Chromium
 (`pnpm --filter @wafflebase/frontend exec playwright install chromium`) and a
 running frontend and API. It approves in-process through
 `TemplateService.review()` by the id of the listing it just published (the
@@ -1599,6 +1606,30 @@ locked section, or anything in one, a `409` on move. A board past 50,000
 top-level elements, or with sections stacked so deep over its elements that
 membership would cost more than 2,000,000 checks, is a `400`. See
 [`docs/design/rest-api.md`](../../docs/design/rest-api.md) §5.10.
+
+#### Forms
+
+| Method | Route | Description |
+|--------|-------|-------------|
+| `GET` | `/api/v1/workspaces/:wid/forms/:did` | `FormStatus`: publication, link, `respondUrl`, pending/applied counts, `capacity` (`{ used, budget }`: the linked sheet's Yorkie size, recorded at link and after each apply, against 8,000,000 bytes; `null` until measured) |
+| `GET` | `/api/v1/workspaces/:wid/forms/:did/definition` | The draft `FormDefinition` from the `form-<id>` Yorkie document, sanitized |
+| `PUT` | `/api/v1/workspaces/:wid/forms/:did/definition` | Replace the draft with a `FormDefinition` (`400` names a bad path, including a regex `pattern` over 200 characters or a `theme.headerImage` that is not an image this backend serves for this workspace) → the definition as saved |
+| `POST` | `/api/v1/workspaces/:wid/forms/:did/publish` | Snapshot the draft (needs a question); renames linked headers → `FormStatus` |
+| `PUT` | `/api/v1/workspaces/:wid/forms/:did/live-settings` | `{ accepting?: boolean, closedMessage?: string, notify?: boolean, timeZone?: string \| null }` (at least one): change the live form now, without a publish or a version bump; each field goes into the published settings, `accepting` also into its column; `timeZone: null` clears it → `FormStatus`; `409 { code: 'not-published' }` before the first publish |
+| `PUT` | `/api/v1/workspaces/:wid/forms/:did/accepting` | Alias of `live-settings`, kept for `{ accepting: boolean, closedMessage?: string }` callers |
+| `POST` | `/api/v1/workspaces/:wid/forms/:did/link` | `{ sheetId? }`: add a "Form responses" tab to that sheet, or to a new "<title> (Responses)" sheet → `FormStatus` |
+| `GET` | `/api/v1/workspaces/:wid/forms/:did/responses` | `?offset&limit` (≤1000) → `FormResponsesPage` read from the linked tab, with each row's sheet row id in `rowIds` (parallel to `rows`; empty when unlinked) |
+| `GET` | `/api/v1/public/forms/:publicId` | Optional session. `PublicFormView`; `401 { code: 'sign-in-required' }` for a `members` form without a session, `404` for a non-member |
+| `POST` | `/api/v1/public/forms/:publicId/responses` | Optional session. `FormSubmitRequest` → `202 { accepted, seq }`; `413`, `422 { errors }`, `409 { code: 'closed' \| 'already-responded' }`, `409 { code: 'form-updated', version }` when the optional `version` is stale (checked before validation), `429` (per form: 10/min per member, 60/min per IP for anonymous respondents) |
+
+Accepted responses queue in the `FormSubmission` inbox. Every 3 s
+`FormMaterializerService` writes them to the linked tab, with one Yorkie
+write per sheet (`FORMS_MATERIALIZER_ENABLED`). The Timestamp column is written in the
+form's `settings.timeZone` (header `Timestamp`), or in UTC (header
+`Timestamp (UTC)`). With `settings.notify`, each accepted response notifies
+the form's author in-app (`form_response`, one folded row per form). See
+[`docs/design/rest-api.md`](../../docs/design/rest-api.md) §5.11 and
+[`docs/design/forms/forms.md`](../../docs/design/forms/forms.md).
 
 ## Auth Flow
 

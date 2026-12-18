@@ -38,6 +38,7 @@ items and labels. Keep `Wafflebase` and other brand names in Latin script.
 | Board | 보드 |
 | Sticky note | 스티커 메모 |
 | Section (board) | 섹션 |
+| Form (doc type) | 설문 |
 | File / Upload | 파일 / 업로드 |
 | Folder | 폴더 |
 | Template | 템플릿 |

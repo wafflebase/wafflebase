@@ -102,13 +102,16 @@ Each tool is marked for the client as read-only, a write, or a sensitive write. 
 |---|---|---|
 | `list_documents` | List documents, most recently updated first, optionally of one type | Read |
 | `search_documents` | Find documents by title, optionally of some types | Read |
-| `read_document` | Read a document as text: docs and notes as Markdown, decks as an outline with slide IDs, a sheet tab's cells, a board's elements. Narrow it with a tab, range, or slide | Read |
+| `read_document` | Read a document as text: docs and notes as Markdown, decks as an outline with slide IDs, a sheet tab's cells, a board's elements, a form's definition and status. Narrow it with a tab, range, or slide | Read |
 | `sheets_read_range` | Read an A1 range of a sheet tab as a grid of values, plus formulas | Read |
 | `docs_list_blocks` | List a doc's blocks with their IDs and plain text | Read |
 | `slides_list_elements` | List the elements of one slide with their IDs, kind, and text | Read |
 | `list_chat_channels` | List the workspace chat channels you can read | Read |
 | `list_revisions` | List a document's saved versions, newest first | Read |
-| `create_document` | Create an empty sheet, doc, deck, note, or board | Write |
+| `forms_status` | Show a form's publication and respondent URL, linked sheet, and response counts | Read |
+| `forms_responses` | Read a form's responses from its linked sheet, with paging | Read |
+| `create_document` | Create an empty sheet, doc, deck, note, board, or form | Write |
+| `forms_publish` | Publish a form's current questions and theme, and return the respondent URL | Write |
 | `sheets_write_range` | Write a grid of values or formulas into a sheet tab from an anchor cell | Write (overwrites) |
 | `docs_insert_markdown` | Insert Markdown as new blocks into a doc, after a block or at the start or end | Write |
 | `docs_replace_text` | Find and replace plain text in a doc, keeping its formatting | Write (overwrites) |
@@ -123,8 +126,9 @@ Each tool is marked for the client as read-only, a write, or a sensitive write. 
 | `slides_delete_slide` | Delete one slide from a deck | Sensitive |
 | `restore_revision` | Restore a document to a saved version | Sensitive |
 | `chat_send_message` | Post a message to a chat channel as you | Sensitive |
+| `forms_set_definition` | Replace a form's questions, sections, theme, and settings | Sensitive |
 
-There is no tool that replaces a whole document. Use the [REST API](/developers/api/content#replace-content) for that.
+Apart from `forms_set_definition`, which replaces a form's definition, there is no tool that replaces a whole document. Use the [REST API](/developers/api/content#replace-content) for that.
 
 ## Know how agent edits behave
 

@@ -17,7 +17,7 @@ export { decodeAnchor, encodeAnchor };
 /*
  * Document links as chat carries them (`docs/design/chat.md` § Document
  * Cards and Anchors): today's editor routes (`/s/:id`, `/d/:id`, `/p/:id`,
- * `/n/:id`, `/b/:id`, `/f/:id`) plus two optional query parameters —
+ * `/n/:id`, `/b/:id`, `/q/:id`, `/f/:id`) plus two optional query parameters —
  * `?chat=<channelId>` opens the editor's chat panel on that channel, and
  * `?at=<anchor>` is base64url (no padding) of the anchor's compact JSON.
  * The route grammar and the anchor codec are `@wafflebase/core/document-link`,

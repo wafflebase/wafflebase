@@ -172,11 +172,17 @@ Writes that replace existing content (`sheets_write_range`,
 
 | Tool | Class |
 |---|---|
-| `list_documents`, `search_documents`, `read_document`, `sheets_read_range`, `docs_list_blocks`, `slides_list_elements`, `list_chat_channels`, `list_revisions` | Read |
-| `create_document`, `sheets_write_range`, `docs_insert_markdown`, `docs_replace_text`, `notes_append`, `notes_replace_text`, `slides_add_slide`, `slides_set_text`, `board_add_stickies`, `comment_add`, `snapshot_document` | Write |
-| `docs_delete_block`, `slides_delete_slide`, `restore_revision`, `chat_send_message` | Sensitive write (`destructiveHint: true` / externally visible) |
+| `list_documents`, `search_documents`, `read_document`, `sheets_read_range`, `docs_list_blocks`, `slides_list_elements`, `list_chat_channels`, `list_revisions`, `forms_status`, `forms_responses` | Read |
+| `create_document`, `sheets_write_range`, `docs_insert_markdown`, `docs_replace_text`, `notes_append`, `notes_replace_text`, `slides_add_slide`, `slides_set_text`, `board_add_stickies`, `comment_add`, `snapshot_document`, `forms_publish` | Write |
+| `docs_delete_block`, `slides_delete_slide`, `restore_revision`, `chat_send_message`, `forms_set_definition` | Sensitive write (`destructiveHint: true` / externally visible) |
 
 Whole-content `PUT /content` is deliberately **not** exposed as a tool.
+The one whole-replace tool is `forms_set_definition`
+(`PUT /forms/:id/definition`, [forms.md](forms/forms.md)): a form has no
+granular edit routes and its definition is small, so it is classed
+Sensitive and tells agents to read first and keep item ids. `read_document`
+on a form returns the definition (`GET /forms/:id/definition`) and the
+`FormStatus`, whose `respondUrl` the server builds from `FRONTEND_URL`.
 
 ### Risks and Mitigation
 

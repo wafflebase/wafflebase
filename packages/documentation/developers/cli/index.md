@@ -187,6 +187,7 @@ Commands are grouped by what they act on. Singular forms work as aliases, so `wa
 | `sheets` | `sheet`, `spreadsheet`, `spreadsheets` | Tabs, cells, rows and columns, formatting, charts | [Sheets](/developers/cli/sheets) |
 | `slides` | `slide`, `deck` | Decks, slides, import and export, lint and render | [Slides and boards](/developers/cli/slides-and-board) |
 | `board` | `boards` | Board elements, stickies, sections | [Slides and boards](/developers/cli/slides-and-board#boards) |
+| `forms` | `form` | Create, edit, and publish forms, link a response sheet, read and submit responses | [Publish a form and collect responses](/forms/collect-responses#use-forms-from-the-cli) |
 | `files` | `file` | Store any file as a document | [Files and images](/developers/cli/files-and-images) |
 | `images` | `image` | Workspace images that documents embed | [Files and images](/developers/cli/files-and-images#workspace-images) |
 | `api-keys` | `api-key` | Create, list, and revoke API keys | [Automation and agents](/developers/cli/automation#create-and-revoke-api-keys) |

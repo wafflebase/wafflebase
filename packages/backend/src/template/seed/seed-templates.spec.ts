@@ -1,5 +1,9 @@
 import yorkieSdk from '@yorkie-js/sdk';
-import type { YorkieService } from '../../yorkie/yorkie.service';
+import type {
+  WithDocumentOptions,
+  YorkieService,
+} from '../../yorkie/yorkie.service';
+import { TEMPLATE_CATALOG } from './catalog';
 import { expectedRootHash, hashRootJson, writeContent } from './seed-templates';
 import type { SeedContent } from './types';
 
@@ -241,5 +245,32 @@ describe('writeContent', () => {
       expectedRootHash(content),
     );
     expect(doc.hasLocalChanges()).toBe(true);
+  });
+
+  it('writes a form seed as the definition itself, under form-', async () => {
+    const form = TEMPLATE_CATALOG.find((s) => s.content.kind === 'form');
+    if (!form || form.content.kind !== 'form') throw new Error('no form seed');
+    // Seeded over a stale root, which the write has to clear, not merge.
+    const doc = new yorkieSdk.Document<Record<string, unknown>>(
+      'seed-form-test',
+    );
+    doc.update((root) => {
+      root.stale = true;
+    });
+    let options: WithDocumentOptions | undefined;
+    const yorkie = {
+      withDocument: (
+        _id: string,
+        cb: (d: unknown) => unknown,
+        opts: WithDocumentOptions,
+      ) => {
+        options = opts;
+        return cb(doc);
+      },
+    } as unknown as YorkieService;
+
+    await writeContent(yorkie, 'doc-id', form.content);
+    expect(options?.docKeyPrefix).toBe('form-');
+    expect(JSON.parse(doc.toSortedJSON())).toEqual(form.content.definition);
   });
 });

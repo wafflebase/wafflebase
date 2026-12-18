@@ -27,6 +27,15 @@ export const MAX_RECIPIENTS = 20;
 export const MAX_PREVIEW_LENGTH = 200;
 /** Page size of the dropdown. */
 export const LIST_PAGE_SIZE = 20;
+/**
+ * How long an unread `form_response` row folds new responses in quietly.
+ * Past it, the next response moves the row back to the top and pushes again,
+ * so a busy form is one line in the bell and one push per window, not one per
+ * response.
+ */
+export const FORM_RESPONSE_COALESCE_MS = 10 * 60_000;
+/** Optimistic retries when two responses fold into the same row at once. */
+const FORM_RESPONSE_ATTEMPTS = 3;
 /** Rows per `createManyAndReturn`, so a broadcast's insert stays a bounded statement. */
 const INSERT_CHUNK = 500;
 
@@ -764,6 +773,143 @@ export class NotificationService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * A form with `settings.notify` accepted a response: tell the form
+   * document's author (docs/design/forms/forms.md). Created server-side by
+   * the submit path after the response commits; the honeypot's fake success
+   * never reaches here.
+   *
+   * **One row per form per recipient**, keyed on the form id, like `chat_dm`:
+   * `threadId` holds the first seq of the unread run and `commentId` the
+   * latest, so the client reads the count as `latest - first + 1` (seqs are
+   * gapless per form). While the row is unread a response folds into it —
+   * silently within {@link FORM_RESPONSE_COALESCE_MS} of the row's
+   * `createdAt`, and past it by moving the row to the top and pushing again.
+   * A read row restarts the run at this response. Each fold is an
+   * optimistic `updateMany` guarded on the values it read, retried when a
+   * concurrent response or a mark-read got there first.
+   *
+   * Skipped when the author is gone, has left the workspace, the form is
+   * trashed, or the respondent is the author. Never throws for those: a
+   * response must not fail over its notification.
+   */
+  async createFormResponse(input: {
+    formId: string;
+    seq: number;
+    /** The signed-in respondent of a `members` form; null for a link form. */
+    respondentId: number | null;
+  }): Promise<{ created: number }> {
+    const form = await this.prisma.document.findUnique({
+      where: { id: input.formId, ...LIVE_DOCUMENT },
+      select: { workspaceId: true, authorID: true, title: true },
+    });
+    const recipientId = form?.authorID ?? null;
+    if (!form || recipientId === null) return { created: 0 };
+    if (recipientId === input.respondentId) return { created: 0 };
+    const members = await this.memberIdsAmong(form.workspaceId, [recipientId]);
+    if (!members.has(recipientId)) return { created: 0 };
+
+    const seq = String(input.seq);
+    const preview = sanitizePreview(form.title);
+    const key = {
+      recipientId,
+      type: 'form_response',
+      dedupeKey: input.formId,
+    };
+    for (let attempt = 0; attempt < FORM_RESPONSE_ATTEMPTS; attempt++) {
+      const now = new Date();
+      const existing = await this.prisma.notification.findUnique({
+        where: { recipientId_type_dedupeKey: key },
+        select: {
+          id: true,
+          readAt: true,
+          createdAt: true,
+          threadId: true,
+          commentId: true,
+        },
+      });
+
+      if (!existing) {
+        try {
+          const row = await this.prisma.notification.create({
+            data: {
+              ...key,
+              actorId: input.respondentId,
+              workspaceId: form.workspaceId,
+              documentId: input.formId,
+              threadId: seq,
+              commentId: seq,
+              preview,
+              createdAt: now,
+            },
+            select: { id: true },
+          });
+          await this.surfaced(recipientId, row.id);
+          return { created: 1 };
+        } catch (err) {
+          if (isUniqueViolation(err)) continue;
+          throw err;
+        }
+      }
+
+      if (existing.readAt === null) {
+        const first = Math.min(
+          Number(existing.threadId) || input.seq,
+          input.seq,
+        );
+        const latest = Math.max(Number(existing.commentId) || 0, input.seq);
+        const resurface =
+          now.getTime() - existing.createdAt.getTime() >=
+          FORM_RESPONSE_COALESCE_MS;
+        const { count } = await this.prisma.notification.updateMany({
+          where: {
+            id: existing.id,
+            readAt: null,
+            threadId: existing.threadId,
+            commentId: existing.commentId,
+          },
+          data: {
+            actorId: input.respondentId,
+            threadId: String(first),
+            commentId: String(latest),
+            preview,
+            ...(resurface && { createdAt: now }),
+          },
+        });
+        if (count === 0) continue;
+        if (!resurface) return { created: 0 };
+        await this.surfaced(recipientId, existing.id);
+        return { created: 1 };
+      }
+
+      const { count } = await this.prisma.notification.updateMany({
+        where: { id: existing.id, readAt: { not: null } },
+        data: {
+          actorId: input.respondentId,
+          threadId: seq,
+          commentId: seq,
+          preview,
+          readAt: null,
+          createdAt: now,
+        },
+      });
+      if (count === 0) continue;
+      await this.surfaced(recipientId, existing.id);
+      return { created: 1 };
+    }
+    this.logger.warn(
+      `form_response for form ${input.formId} lost ${FORM_RESPONSE_ATTEMPTS} races`,
+    );
+    return { created: 0 };
+  }
+
+  /** A row became (or returned as) a new unread one: badge, then push. */
+  private async surfaced(recipientId: number, id: string): Promise<void> {
+    await this.publishAll([recipientId]);
+    // Not awaited, as in `insert`.
+    void this.push.notifyCreated([id]);
+  }
+
+  /**
    * The reader moved their read position in a DM: its `chat_dm` row is read
    * once that position reaches the message the row quotes. A message that
    * arrived since keeps it unread, as the channel's own badge does.
@@ -915,6 +1061,12 @@ export class NotificationService implements OnModuleInit, OnModuleDestroy {
     });
     return new Set(rows.map((r) => r.userId));
   }
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  return (
+    err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002'
+  );
 }
 
 function unique<T>(items: T[]): T[] {

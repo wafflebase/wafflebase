@@ -3,6 +3,7 @@ import {
   assertValidNoteBody,
   assertValidSlidesBody,
 } from '../../api/v1/docs-content.controller';
+import { parseFormDefinition } from '../../form/form-definition';
 import { TEMPLATE_CATALOG } from './catalog';
 import { expectedRootHash, seedDocumentId } from './seed-templates';
 
@@ -160,6 +161,16 @@ describe('template seed catalogue', () => {
           expect(el.frame.w).toBeGreaterThan(0);
           expect(el.frame.h).toBeGreaterThan(0);
         }
+        return;
+      }
+      if (content.kind === 'form') {
+        // The publish path's sanitizer, with the publish-only rule on. It
+        // rebuilds the definition from known fields, so equality also proves
+        // nothing in the seed is a field it would drop or a value it would
+        // default away.
+        expect(
+          parseFormDefinition(content.definition, { requireQuestion: true }),
+        ).toEqual(content.definition);
         return;
       }
       // sheet
@@ -343,7 +354,7 @@ describe('template seed catalogue', () => {
     // catalogue. `updateWorksheetCell` per cell would leave anything a
     // revision *removed* sitting there, so the sheet on screen would match no
     // version of the catalogue while the run still reported `rewritten`.
-    // The other four kinds go through whole-root writers that replace; this
+    // The other kinds go through whole-root writers that replace; this
     // pins that sheets do too.
     const ws = createWorksheet();
     replaceWorksheetCells(ws, [[parseRef('A1'), { v: 'stale' }]]);

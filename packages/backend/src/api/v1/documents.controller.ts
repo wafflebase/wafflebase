@@ -138,7 +138,8 @@ export class ApiV1DocumentsController {
           body.type === 'doc' ||
           body.type === 'slides' ||
           body.type === 'note' ||
-          body.type === 'board'
+          body.type === 'board' ||
+          body.type === 'form'
             ? body.type
             : 'sheet',
         workspace: { connect: { id: workspaceId } },

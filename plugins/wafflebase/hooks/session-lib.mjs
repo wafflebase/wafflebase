@@ -51,6 +51,7 @@ export const ROUTES = {
   slides: 'p',
   note: 'n',
   board: 'b',
+  form: 'q',
   pdf: 'f',
   image: 'f',
   file: 'f',

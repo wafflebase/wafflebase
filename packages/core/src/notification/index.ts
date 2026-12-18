@@ -93,6 +93,11 @@ export function notificationSentence(
     // Moderator-facing, like `template_review_queued`: it names the queue.
     case 'content_report_queued':
       return t.content_report_queued;
+    // Author-facing, one row per form folding a burst of responses. No actor
+    // (most respondents are anonymous) and no form name: the preview line
+    // carries the form's title.
+    case 'form_response':
+      return t.form_response(formResponseCount(n));
     default:
       return t.unknown(w);
   }
@@ -147,12 +152,32 @@ export function notificationHref(n: NotificationTextInput): string | null {
     case 'chat_thread_reply':
     case 'chat_dm':
       return chatHref(n);
+    // A form's responses open on its Responses tab.
+    case 'form_response':
+      return n.document
+        ? `/${documentRoute(n.document.type) ?? 'q'}/${encodeURIComponent(n.document.id)}?tab=responses`
+        : null;
     default:
       // Null when a document was deleted since — the row cascades away, but a
       // stale list in an open dropdown can still hold one.
       if (!n.document) return null;
       return `/${documentRoute(n.document.type) ?? 's'}/${n.document.id}`;
   }
+}
+
+/**
+ * How many responses a `form_response` row stands for. The backend folds a
+ * burst into one row, keeping the run's first seq in `threadId` and its
+ * latest in `commentId`; seqs are gapless per form, so the difference is the
+ * count. A row that does not parse reads as one.
+ */
+export function formResponseCount(
+  n: Pick<NotificationTextInput, 'threadId' | 'commentId'>,
+): number {
+  const first = Number(n.threadId);
+  const latest = Number(n.commentId);
+  if (!Number.isInteger(first) || !Number.isInteger(latest)) return 1;
+  return Math.max(1, latest - first + 1);
 }
 
 /**

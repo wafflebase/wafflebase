@@ -41,6 +41,8 @@ function fakeV1(routes: Record<string, unknown>) {
     post: respond('POST'),
     patch: respond('PATCH'),
     delete: respond('DELETE'),
+    request: (method: string, path: string, opts?: { body?: unknown }) =>
+      respond(method)(path, opts?.body),
   } as unknown as V1Client;
   return { v1, calls };
 }
@@ -59,6 +61,8 @@ describe('tool catalog', () => {
     'slides_list_elements',
     'list_chat_channels',
     'list_revisions',
+    'forms_status',
+    'forms_responses',
   ];
   const WRITE = [
     'create_document',
@@ -72,12 +76,14 @@ describe('tool catalog', () => {
     'board_add_stickies',
     'comment_add',
     'snapshot_document',
+    'forms_publish',
   ];
   const SENSITIVE = [
     'docs_delete_block',
     'slides_delete_slide',
     'restore_revision',
     'chat_send_message',
+    'forms_set_definition',
   ];
 
   // Write tools that replace existing content: hard to reverse without a
@@ -505,5 +511,144 @@ describe('read_document sheet range cap', () => {
     expect(result.isError).toBe(true);
     expect(text(result)).toMatch(/more than 10000 cells/);
     expect(calls.some((c) => c.path.endsWith('/cells'))).toBe(false);
+  });
+});
+
+describe('form tools', () => {
+  const STATUS = {
+    documentId: 'f1',
+    publication: {
+      publicId: 'pub1',
+      version: 3,
+      publishedAt: '2026-12-18T00:00:00.000Z',
+      accepting: true,
+      audience: 'link',
+    },
+    link: null,
+    respondUrl: 'https://app.example.com/r/pub1',
+    counts: { pending: 0, applied: 2 },
+  };
+  const DEFINITION = {
+    title: 'Survey',
+    description: '',
+    items: [
+      {
+        id: 'q1',
+        kind: 'question',
+        type: 'short',
+        title: 'Name',
+        required: true,
+      },
+    ],
+    theme: { preset: 'maple' },
+    settings: {
+      audience: 'link',
+      oneResponsePerMember: false,
+      accepting: true,
+      confirmationMessage: '',
+      closedMessage: '',
+    },
+  };
+
+  it('forms_publish posts to the publish route and returns the server status', async () => {
+    const { v1, calls } = fakeV1({ 'POST forms/f1/publish': STATUS });
+    const result = await runTool(
+      def('forms_publish'),
+      { document_id: 'f1' },
+      { v1 },
+    );
+    expect(result.isError).toBeUndefined();
+    expect(calls).toEqual([
+      { method: 'POST', path: 'forms/f1/publish', arg: undefined },
+    ]);
+    expect(result.structuredContent).toEqual(STATUS);
+  });
+
+  it('forms_status returns the status as the server sent it', async () => {
+    const unpublished = { ...STATUS, publication: null, respondUrl: null };
+    const { v1 } = fakeV1({ 'GET forms/f1': unpublished });
+    const result = await runTool(
+      def('forms_status'),
+      { document_id: 'f1' },
+      { v1 },
+    );
+    expect(result.structuredContent).toEqual(unpublished);
+  });
+
+  it('forms_responses pages with offset and limit', async () => {
+    const page = {
+      columns: [
+        { key: 'ts', title: 'Timestamp' },
+        { key: 'q1', title: 'Name' },
+      ],
+      rows: [['2026-12-18 09:00', 'Ada']],
+      total: 1,
+    };
+    const { v1, calls } = fakeV1({ 'GET forms/f1/responses': page });
+    const result = await runTool(
+      def('forms_responses'),
+      { document_id: 'f1', offset: 10, limit: 5 },
+      { v1 },
+    );
+    expect(calls[0].arg).toEqual({ offset: 10, limit: 5 });
+    expect(result.structuredContent).toEqual(page);
+  });
+
+  it('read_document returns a form definition and its status', async () => {
+    const { v1 } = fakeV1({
+      'GET documents/f1': { id: 'f1', title: 'Survey', type: 'form' },
+      'GET forms/f1/definition': DEFINITION,
+      'GET forms/f1': STATUS,
+    });
+    const out = text(
+      await runTool(def('read_document'), { document_id: 'f1' }, { v1 }),
+    );
+    expect(out).toContain('# Survey');
+    expect(out).toContain('"id": "q1"');
+    expect(out).toContain('"applied": 2');
+    expect(out).toContain('https://app.example.com/r/pub1');
+  });
+
+  it('forms_set_definition puts the definition and returns the saved one', async () => {
+    const { v1, calls } = fakeV1({ 'PUT forms/f1/definition': DEFINITION });
+    const result = await runTool(
+      def('forms_set_definition'),
+      { document_id: 'f1', definition: DEFINITION },
+      { v1 },
+    );
+    expect(result.isError).toBeUndefined();
+    expect(calls).toEqual([
+      { method: 'PUT', path: 'forms/f1/definition', arg: DEFINITION },
+    ]);
+    expect(result.structuredContent).toEqual(DEFINITION);
+  });
+
+  it('forms_set_definition relays the server 400 as a tool error', async () => {
+    const { v1 } = fakeV1({
+      'PUT forms/f1/definition': new V1Error(
+        400,
+        'Invalid form definition: items[0].type unknown type',
+      ),
+    });
+    const result = await runTool(
+      def('forms_set_definition'),
+      { document_id: 'f1', definition: { items: [] } },
+      { v1 },
+    );
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain('Invalid form definition');
+  });
+
+  it('create_document accepts the form type', async () => {
+    const { v1, calls } = fakeV1({
+      'POST documents': { id: 'f2', title: 'Intake', type: 'form' },
+    });
+    const result = await runTool(
+      def('create_document'),
+      { title: 'Intake', type: 'form' },
+      { v1 },
+    );
+    expect(result.isError).toBeUndefined();
+    expect(calls[0].arg).toEqual({ title: 'Intake', type: 'form' });
   });
 });

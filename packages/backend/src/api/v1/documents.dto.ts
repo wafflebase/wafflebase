@@ -43,7 +43,7 @@ export class ApiV1CreateDocumentDto {
    *
    * `@IsOptional()` is also deliberate, and is *not* the update DTO's bug.
    * `null` does skip `@IsString()` here, but the handler never forwards this
-   * value — it matches it against the four accepted types and passes `sheet`
+   * value — it matches it against the accepted types and passes `sheet`
    * otherwise — so `null` lands on the same fallback any unrecognized string
    * does. Rejecting it would make `null` a 400 while `"nonsense"` still
    * becomes a sheet, which contradicts the coercion contract above rather

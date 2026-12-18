@@ -274,3 +274,165 @@ export function normalizeStoredCell(cell: Cell): Cell | null {
 
   return normalized;
 }
+
+/**
+ * A cell holds data when it carries a value or a formula. Style-only cells
+ * (a formatted but empty row) do not count, so formatting the rows below a
+ * table does not push appended rows further down.
+ */
+function holdsData(cell: Cell | undefined): boolean {
+  return (
+    !!cell &&
+    ((cell.v !== undefined && cell.v !== '') ||
+      (cell.f !== undefined && cell.f !== ''))
+  );
+}
+
+/**
+ * `findAppendPosition` returns the axis index right after the last row (or
+ * column) that holds data, or 0 when none does, together with every axis id
+ * already in use — the ones in the order plus any that still key a cell — so
+ * freshly minted ids never revive orphaned cells.
+ */
+function findAppendPosition(
+  ws: WorksheetGridShape,
+  axis: Axis,
+): { index: number; existing: Set<string> } {
+  const order = (axis === 'row' ? ws.rowOrder : ws.colOrder) ?? [];
+  const existing = new Set<string>();
+  const withData = new Set<string>();
+
+  for (const [key, cell] of safeWorksheetRecordEntries(ws.cells)) {
+    const { rowId, colId } = parseWorksheetCellKey(key);
+    const id = axis === 'row' ? rowId : colId;
+    existing.add(id);
+    if (holdsData(cell)) {
+      withData.add(id);
+    }
+  }
+
+  let index = 0;
+  order.forEach((id, i) => {
+    existing.add(id);
+    if (withData.has(id)) {
+      index = i + 1;
+    }
+  });
+  return { index, existing };
+}
+
+function mintWorksheetAxisIds(
+  prefix: 'r' | 'c',
+  existing: Set<string>,
+  count: number,
+): string[] {
+  const created: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const id = createWorksheetAxisId(prefix, existing);
+    existing.add(id);
+    created.push(id);
+  }
+  return created;
+}
+
+/**
+ * `appendWorksheetColumns` mints `count` fresh column ids placed right after
+ * the last column that holds data (or at the first column when none does) and
+ * returns them in order.
+ */
+export function appendWorksheetColumns(
+  ws: WorksheetGridShape,
+  count: number,
+): string[] {
+  ensureWorksheetGrid(ws);
+  if (count <= 0) {
+    return [];
+  }
+  const { index, existing } = findAppendPosition(ws, 'column');
+  const created = mintWorksheetAxisIds('c', existing, count);
+  ws.colOrder!.splice(index, 0, ...created);
+  return created;
+}
+
+/**
+ * `appendWorksheetRows` inserts one fresh row id per entry right after the
+ * last row that holds data (or at the first row when none does), writes each
+ * entry's cells keyed `rowId|colId`, and returns the new row ids in order.
+ *
+ * Unlike `writeWorksheetCell`, it never resolves a numeric index to a row id,
+ * so a writer working from a stale snapshot cannot land on an existing row.
+ * On a Yorkie array the splice is an insert-after the last data row's id:
+ * two concurrent appends after the same row both survive, and a concurrent
+ * sort, which rewrites only the row ids it has seen, cannot touch the new
+ * ones.
+ */
+export function appendWorksheetRows(
+  ws: WorksheetGridShape,
+  rows: Array<Record<string, Cell>>,
+): string[] {
+  ensureWorksheetGrid(ws);
+  if (rows.length === 0) {
+    return [];
+  }
+  const { index, existing } = findAppendPosition(ws, 'row');
+  const created = mintWorksheetAxisIds('r', existing, rows.length);
+  ws.rowOrder!.splice(index, 0, ...created);
+
+  const cells = ws.cells!;
+  rows.forEach((row, i) => {
+    for (const [colId, cell] of Object.entries(row)) {
+      const stored = normalizeStoredCell(cell);
+      if (stored) {
+        cells[createWorksheetCellKey(created[i], colId)] = stored;
+      }
+    }
+  });
+  return created;
+}
+
+/**
+ * `readWorksheetRowsByColumnIds` reads the given columns for every row, in
+ * `rowOrder` order, starting at `fromRow` (1-based). Rows where every given
+ * column is empty are skipped. Values are each cell's display string `v`
+ * (`''` when absent).
+ */
+export function readWorksheetRowsByColumnIds(
+  ws: WorksheetGridShape,
+  colIds: string[],
+  fromRow = 1,
+): string[][] {
+  return readWorksheetRowEntriesByColumnIds(ws, colIds, fromRow).map(
+    (entry) => entry.values,
+  );
+}
+
+/**
+ * `readWorksheetRowEntriesByColumnIds` is {@link readWorksheetRowsByColumnIds}
+ * with each row's axis id alongside its values, so a caller can point back at
+ * the row (e.g. open it in the sheet) whatever has moved since.
+ */
+export function readWorksheetRowEntriesByColumnIds(
+  ws: WorksheetGridShape,
+  colIds: string[],
+  fromRow = 1,
+): Array<{ rowId: string; values: string[] }> {
+  const cells = ws.cells;
+  const rows: Array<{ rowId: string; values: string[] }> = [];
+  if (!cells || colIds.length === 0) {
+    return rows;
+  }
+
+  const start = Math.max(0, fromRow - 1);
+  (ws.rowOrder ?? []).forEach((rowId, i) => {
+    if (i < start) {
+      return;
+    }
+    const values = colIds.map(
+      (colId) => cells[createWorksheetCellKey(rowId, colId)]?.v ?? '',
+    );
+    if (values.some((value) => value !== '')) {
+      rows.push({ rowId, values });
+    }
+  });
+  return rows;
+}

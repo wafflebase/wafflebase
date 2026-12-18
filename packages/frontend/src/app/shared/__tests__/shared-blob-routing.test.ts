@@ -14,6 +14,12 @@ describe("sharedBlobKind", () => {
     expect(sharedBlobKind("file")).toBe("blob");
   });
 
+  it("routes a form away from any Yorkie document", () => {
+    // A form is answered at its `/r/` link; a share link must not fall
+    // through to the `sheet-<id>` fallback either.
+    expect(sharedBlobKind("form")).toBe("form");
+  });
+
   it("leaves the CRDT types alone", () => {
     for (const type of ["sheet", "doc", "slides", "note", "board"]) {
       expect(sharedBlobKind(type)).toBe("crdt");
