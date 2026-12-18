@@ -1,7 +1,7 @@
 # TODO — Forms design
 
 Design doc: [forms.md](../../design/forms/forms.md) · Yorkie-side work:
-second-brain `03_projects/docs/design/yorkie-large-document-performance.md`
+the second-brain design "큰 문서를 위한 Yorkie 개선" (yorkie-team/second-brain#127)
 
 Design-stage task: settle the open decisions and measure before any
 implementation PR.

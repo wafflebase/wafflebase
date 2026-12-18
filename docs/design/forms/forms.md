@@ -17,8 +17,8 @@ notes) next to the answers.
 Responses live in Yorkie, not in a separate response store. The limits
 that come with that (document size, server write cost) are addressed in
 two places: Wafflebase-side write discipline (this doc) and Yorkie-side
-performance work, tracked in second-brain
-(`03_projects/docs/design/yorkie-large-document-performance.md`).
+performance work, tracked in the second-brain design "큰 문서를 위한
+Yorkie 개선" (yorkie-team/second-brain#127).
 
 ### Who it is for
 
