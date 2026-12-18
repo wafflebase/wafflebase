@@ -50,6 +50,7 @@ export const notificationMessages = defineMessages<{
   comment_reported: Sentence;
   message_reported: Sentence;
   content_report_queued: string;
+  form_response: (count: number) => string;
   unknown: Sentence;
 }>({
   en: {
@@ -78,6 +79,8 @@ export const notificationMessages = defineMessages<{
     comment_reported: (w) => `A comment in ${enDocument(w)} was reported`,
     message_reported: (w) => `A message in ${enWorkspace(w)} was reported`,
     content_report_queued: 'A report is waiting in the moderation queue',
+    form_response: (count) =>
+      count === 1 ? 'New form response' : `${count} new form responses`,
     unknown: (w) => `${enActor(w)} sent you a notification`,
   },
   // Titles are followed by a fixed noun ("템플릿이", "문서에서") or a particle
@@ -112,6 +115,8 @@ export const notificationMessages = defineMessages<{
     comment_reported: (w) => `${koDocument(w)}의 댓글이 신고되었습니다`,
     message_reported: (w) => `${koWorkspace(w)}의 메시지가 신고되었습니다`,
     content_report_queued: '신고가 검토 대기열에서 기다리고 있습니다',
+    form_response: (count) =>
+      count === 1 ? '새 설문 응답이 있습니다' : `새 설문 응답 ${count}개`,
     unknown: (w) => `${koActor(w)} 알림을 보냈습니다`,
   },
 });

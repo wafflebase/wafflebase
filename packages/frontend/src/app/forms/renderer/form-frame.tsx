@@ -10,7 +10,7 @@ export const FORM_CARD =
 
 /** The filled accent button: Next, Submit, Sign in. */
 export const FORM_PRIMARY_BUTTON =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-(--form-accent) px-6 text-base font-medium text-(--form-on-accent) shadow-xs transition-colors hover:bg-[color-mix(in_srgb,var(--form-accent),black_14%)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--form-accent) disabled:cursor-default disabled:opacity-60";
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-(--form-accent) px-6 text-base font-medium text-(--form-on-accent) shadow-xs transition-colors hover:bg-(--form-accent-hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--form-accent) disabled:cursor-default disabled:opacity-60";
 
 /** The quiet accent button: Back, Submit another response, Try again. */
 export const FORM_GHOST_BUTTON =
@@ -35,7 +35,8 @@ type FormFrameProps = {
  * Everything inside reads the `--form-*` variables, so the form's theme
  * never reaches the editor chrome around a preview. Layout keys off the
  * frame's own width (a container query), so a phone-width builder preview
- * and a phone browser get the same layout.
+ * and a phone browser get the same layout. Light or dark follows the app
+ * theme through the inherited `color-scheme` (see `formThemeStyle`).
  */
 export function FormFrame({
   theme,

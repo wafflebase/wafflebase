@@ -8,7 +8,6 @@ export const formResponsesMessages = defineMessages({
     retry: "Try again",
     linkedSheet: "Linked sheet",
     openInSheet: "Open in sheet",
-    inSheet: (n: number) => (n === 1 ? "1 response in the sheet" : `${n} responses in the sheet`),
     pending: (n: number) => `${n} waiting to be written`,
     noLinkTitle: "No response sheet yet",
     noLinkBody:
@@ -50,7 +49,6 @@ export const formResponsesMessages = defineMessages({
     retry: "다시 시도",
     linkedSheet: "연결된 시트",
     openInSheet: "시트에서 열기",
-    inSheet: (n: number) => `시트에 응답 ${n}개`,
     pending: (n: number) => `${n}개 기록 대기 중`,
     noLinkTitle: "응답 시트가 없습니다",
     noLinkBody:

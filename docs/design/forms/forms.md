@@ -140,6 +140,22 @@ The respondent page carries the author's theme; builder chrome never does
 - Stored in `FormRoot.theme` and snapshotted into the publication, so a
   theme change goes live only on publish.
 
+### Live settings and notifications
+
+- **Accepting responses** and the **closed message** take effect at once on
+  a published form: the Settings toggle calls `PUT .../accepting`, which
+  updates the publication without bumping its version, and also writes the
+  draft so the next publish snapshots the same value. Every other setting
+  and every question edit still waits for Publish.
+- **Time zone** (`settings.timeZone`, IANA, seeded from the creator's
+  browser) sets the zone the sheet's Timestamp column is written in; with
+  none it is UTC and the header reads "Timestamp (UTC)".
+- **Notify me** (`settings.notify`) sends the form's author one in-app
+  notification per form, folding a burst of responses into a single unread
+  row ("3 new form responses") that opens the Responses tab.
+- **Branching** is a per-question toggle ("Go to section based on answer",
+  `branching`); off keeps option targets but ignores them.
+
 ### Publishing
 
 Respondents never attach a Yorkie document: any share-link token today
@@ -244,8 +260,12 @@ with sections and branching), where seeing the whole structure matters
 more than typing speed.
 
 **Shell.** The standard editor header (back, form icon, editable title,
-save state, collaborator avatars, Preview ghost, Share outline, **Publish**
-as the only primary button), then tabs Questions · Responses *n* ·
+save state, collaborator avatars, Preview, **Add editors** for collaborator
+sharing, and a state-aware publish control: **Publish** → **✓ Published**
+→ **Publish changes**). Once published, a labeled **Send** popover carries
+the respond link, the audience and the response sheet; it opens by itself
+after the first publish, which also links a new response sheet when none
+is linked. Only one primary button shows at a time, then tabs Questions · Responses *n* ·
 Settings. Editor chrome stays zinc with syrup as the one accent; the form's
 theme appears only inside the preview.
 

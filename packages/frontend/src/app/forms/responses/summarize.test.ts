@@ -6,7 +6,9 @@ import {
   type FormResponsesPage,
 } from "@wafflebase/core/forms";
 import {
+  chronologicalRows,
   formatSubmittedAt,
+  formatTimestampCell,
   matchColumns,
   splitCheckboxCell,
   summarizeResponses,
@@ -134,6 +136,47 @@ describe("summarizeResponses", () => {
   });
 });
 
+describe("latest answers by submission time", () => {
+  // The owner sorted the tab by Note, so row order is not arrival order.
+  const sorted: FormResponsesPage = {
+    columns: [
+      { key: "q-note", title: "Note" },
+      { key: "timestamp", title: "Timestamp (UTC)" },
+    ],
+    rows: [
+      ["apple", "2026-12-18 09:05:00"],
+      ["banana", "2026-12-18 11:00:00"],
+      ["cherry", "2026-12-17 23:59:59"],
+      ["edited", "last week"],
+    ],
+    total: 4,
+  };
+
+  it("orders rows by the Timestamp column, unreadable cells first", () => {
+    expect(chronologicalRows(sorted)).toEqual([3, 2, 0, 1]);
+  });
+
+  it("finds the column by its header when the key is missing", () => {
+    const untitled = {
+      ...sorted,
+      columns: [
+        { key: "q-note", title: "Note" },
+        { key: "", title: "Timestamp" },
+      ],
+    };
+    expect(chronologicalRows(untitled)).toEqual([3, 2, 0, 1]);
+  });
+
+  it("keeps row order without a Timestamp column", () => {
+    expect(chronologicalRows({ ...sorted, columns: [sorted.columns[0]] })).toEqual([0, 1, 2, 3]);
+  });
+
+  it("lists the newest answers first", () => {
+    const note = summarizeResponses(definition, sorted).find((s) => s.question.id === "q-note");
+    expect(note).toMatchObject({ latest: ["banana", "apple", "cherry", "edited"] });
+  });
+});
+
 describe("splitCheckboxCell", () => {
   it("prefers the longest known label", () => {
     expect(splitCheckboxCell("Red, white, Red", ["Red", "Red, white"])).toEqual([
@@ -173,6 +216,15 @@ describe("formatSubmittedAt", () => {
       "Dec 18, 2026, 6:05 PM",
     );
     expect(formatSubmittedAt("2026-12-18 09:05:00", "ko-KR", "UTC")).toContain("2026");
+  });
+
+  it("shows a zoned Timestamp as written and converts only a UTC one", () => {
+    expect(formatTimestampCell("Timestamp", "2026-12-18 09:05:00", "en-US")).toBe(
+      "Dec 18, 2026, 9:05 AM",
+    );
+    expect(formatTimestampCell("Timestamp (UTC)", "2026-12-18 09:05", "en-US")).toBe(
+      formatSubmittedAt("2026-12-18 09:05:00", "en-US"),
+    );
   });
 
   it("leaves an edited cell as written", () => {

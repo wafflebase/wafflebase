@@ -102,6 +102,36 @@ describe('buildOutline', () => {
     });
   });
 
+  it('lists no branches while branching is turned off', () => {
+    const def = form([
+      {
+        id: 'q',
+        kind: 'question',
+        type: 'choice',
+        title: '',
+        required: false,
+        branching: false,
+        options: [{ id: 'o', label: 'A', goTo: { kind: 'submit' } }],
+      },
+    ]);
+    expect(buildOutline(def)[0].questions[0].branches).toEqual([]);
+  });
+
+  it('gives each page its default target', () => {
+    const def = form([
+      { id: 'q', kind: 'question', type: 'short', title: '', required: false },
+      { id: 's1', kind: 'section', title: 'One' },
+      { id: 's2', kind: 'section', title: 'Two', next: { kind: 'submit' } },
+      { id: 's3', kind: 'section', title: 'Three' },
+    ]);
+    expect(buildOutline(def).map((s) => s.defaultTarget)).toEqual([
+      { kind: 'section', sectionId: 's1', number: 2, title: 'One' },
+      { kind: 'section', sectionId: 's2', number: 3, title: 'Two' },
+      { kind: 'submit' },
+      { kind: 'submit' },
+    ]);
+  });
+
   it('ignores goTo on non-branching types', () => {
     const def = form([
       {

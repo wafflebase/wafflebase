@@ -1,5 +1,11 @@
 import { useId, useRef, useState } from "react";
-import { IconArrowLeft, IconCheck, IconPhoto, IconUpload } from "@tabler/icons-react";
+import {
+  IconArrowLeft,
+  IconCheck,
+  IconChevronDown,
+  IconPhoto,
+  IconUpload,
+} from "@tabler/icons-react";
 import { toast } from "sonner";
 import {
   FORM_ACCENTS,
@@ -48,6 +54,10 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }:
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const fontsId = useId();
+  const accentId = useId();
+  // The preset carries an accent, so the swatches wait behind Customize; a
+  // form with a custom accent opens with them shown.
+  const [accentOpen, setAccentOpen] = useState(() => !!theme.accent);
 
   const handleFile = async (file: File | undefined) => {
     if (!file || !workspaceId) return;
@@ -120,6 +130,69 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }:
           })}
         </div>
       </fieldset>
+      <div className="-mt-4">
+        <Button
+          variant="ghost"
+          size="sm"
+          className="-ml-2 text-muted-foreground"
+          aria-expanded={accentOpen}
+          aria-controls={accentOpen ? accentId : undefined}
+          onClick={() => setAccentOpen((open) => !open)}
+        >
+          <IconChevronDown
+            aria-hidden
+            className={cn("transition-transform motion-reduce:transition-none", !accentOpen && "-rotate-90")}
+          />
+          {t.customize}
+          {/* Collapsed over a custom accent: show it is in force. */}
+          {!accentOpen && theme.accent && (
+            <span
+              className="size-3 rounded-full"
+              style={{ backgroundColor: theme.accent }}
+              aria-label={t.accentSwatch(theme.accent)}
+              role="img"
+            />
+          )}
+        </Button>
+        {accentOpen && (
+          <fieldset id={accentId} disabled={readOnly} className="mt-3">
+            <legend className={LABEL}>{t.accent}</legend>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                aria-pressed={!theme.accent}
+                onClick={() => store.setTheme({ accent: null })}
+                className={cn(
+                  "h-8 rounded-md border px-2.5 text-xs font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                  !theme.accent ? "border-ring bg-selected text-selected-foreground" : "hover:bg-muted",
+                )}
+              >
+                {t.accentDefault}
+              </button>
+              {FORM_ACCENTS.map((hex) => {
+                const selected = theme.accent?.toUpperCase() === hex;
+                return (
+                  <button
+                    key={hex}
+                    type="button"
+                    aria-pressed={selected}
+                    aria-label={t.accentSwatch(hex)}
+                    title={hex}
+                    onClick={() => store.setTheme({ accent: hex })}
+                    className={cn(
+                      "grid size-8 place-items-center rounded-full outline-none ring-offset-2 ring-offset-background focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                      selected && "ring-2 ring-ring",
+                    )}
+                    style={{ backgroundColor: hex }}
+                  >
+                    {selected && <IconCheck size={14} color="#FFFFFF" aria-hidden />}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+        )}
+      </div>
 
       <div>
         <span className={LABEL}>{t.headerImage}</span>
@@ -160,43 +233,6 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }:
           onChange={(e) => void handleFile(e.target.files?.[0])}
         />
       </div>
-
-      <fieldset disabled={readOnly}>
-        <legend className={LABEL}>{t.accent}</legend>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            aria-pressed={!theme.accent}
-            onClick={() => store.setTheme({ accent: null })}
-            className={cn(
-              "h-8 rounded-md border px-2.5 text-xs font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-              !theme.accent ? "border-ring bg-selected text-selected-foreground" : "hover:bg-muted",
-            )}
-          >
-            {t.accentDefault}
-          </button>
-          {FORM_ACCENTS.map((hex) => {
-            const selected = theme.accent?.toUpperCase() === hex;
-            return (
-              <button
-                key={hex}
-                type="button"
-                aria-pressed={selected}
-                aria-label={t.accentSwatch(hex)}
-                title={hex}
-                onClick={() => store.setTheme({ accent: hex })}
-                className={cn(
-                  "grid size-8 place-items-center rounded-full outline-none ring-offset-2 ring-offset-background focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                  selected && "ring-2 ring-ring",
-                )}
-                style={{ backgroundColor: hex }}
-              >
-                {selected && <IconCheck size={14} color="#FFFFFF" aria-hidden />}
-              </button>
-            );
-          })}
-        </div>
-      </fieldset>
 
       <div className="grid gap-6 sm:grid-cols-2">
         <div>

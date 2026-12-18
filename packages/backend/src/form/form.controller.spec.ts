@@ -53,6 +53,7 @@ describe('FormController', () => {
     ['definition', 'definition', RequestMethod.GET, undefined],
     ['replaceDefinition', 'definition', RequestMethod.PUT, undefined],
     ['publish', 'publish', RequestMethod.POST, 200],
+    ['setAccepting', 'accepting', RequestMethod.PUT, undefined],
     ['link', 'link', RequestMethod.POST, 200],
     ['responses', 'responses', RequestMethod.GET, undefined],
   ] as const)('routes %s', (handler, path, method, code) => {

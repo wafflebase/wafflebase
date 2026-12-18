@@ -62,9 +62,11 @@ mention source.
   own on the same table and stream — `template_approved`,
   `template_rejected`, `template_removed`, `template_needs_review`,
   `template_review_queued` ([template-gallery.md](template-gallery.md)),
-  `chat_mention`, `chat_thread_reply`, `chat_dm` ([chat.md](chat.md)), and
-  `webhook_failing`, `webhook_disabled` ([webhooks.md](webhooks.md)) —
-  fourteen in all.
+  `chat_mention`, `chat_thread_reply`, `chat_dm` ([chat.md](chat.md)),
+  `webhook_failing`, `webhook_disabled` ([webhooks.md](webhooks.md)),
+  `content_reported`, `content_report_queued`
+  ([report-and-block.md](report-and-block.md)), and `form_response`
+  ([forms/forms.md](forms/forms.md)) — seventeen in all.
 - Clicking a notification opens the referenced document, routed by document
   type through the existing URL prefixes.
 - Near-real-time delivery over SSE that stays correct under multiple backend
@@ -337,6 +339,39 @@ server-side with full authority. After the membership row is created, it emits
 `workspace_member_joined` to the union of the workspace owners and the
 invite's creator, excluding the joiner. `documentId` is null.
 
+### Creating form response notifications
+
+`FormSubmitService.submit` (`packages/backend/src/form/form-submit.service.ts`)
+calls `NotificationService.createFormResponse` after a response commits, when
+the published definition has `settings.notify`. It is not awaited: the
+respondent's `202` neither waits on nor fails over it. The honeypot's fake
+`202` returns before it, so a dropped bot submission never notifies.
+
+- **Recipient**: the form document's author (`Document.authorID`), if they
+  are still a workspace member and the form is not trashed. A signed-in
+  respondent who is the author is skipped. The respondent of a `members` form
+  is the actor; a `link` form's respondent is anonymous, so the actor is
+  null.
+- **One row per form per recipient**, `dedupeKey` = the form id, like
+  `chat_dm`. `threadId` holds the first response seq of the unread run and
+  `commentId` the latest, so the client reads the count as
+  `latest - first + 1` (seqs are gapless per form). `preview` is the form's
+  title.
+- **Coalescing**: while the row is unread, a response folds into it
+  (`commentId` advances). Within `FORM_RESPONSE_COALESCE_MS` (10 minutes) of
+  the row's `createdAt` the fold is silent; past it, the fold moves the row
+  to the top (`createdAt` = now) and pushes again. A read row restarts the
+  run at this response, unread and pushed. So a busy form is at most one
+  unread row and one push per window. Each step is an optimistic
+  `updateMany` guarded on the values read, retried (3 times) when a
+  concurrent response or a mark-read changed the row first; a first-response
+  race on `create` (`P2002`) falls into the fold.
+- **Push**: collapsed per form (`apns-collapse-id` `form-response:<formId>`),
+  so the newest push replaces the earlier one.
+- **Bell**: the sentence is "New form response" / "N new form responses"
+  (`components/notifications/notification-text.ts`), with the form title as
+  the preview line, and the row opens `/q/<formId>?tab=responses`.
+
 ### Authorization depth — what is *not* verified
 
 The server verifies **who may notify whom**, not **what happened**. It does
@@ -411,6 +446,8 @@ intermediaries do not buffer the stream.
 notification-bell.tsx        # bell + badge + Popover trigger
 notification-list.tsx        # items, empty state, "mark all read"
 notification-item.tsx        # icon, sentence, relative time, click routing
+notification-text.ts         # rowSentence / rowHref: bell-only types
+                             # (form_response), else the core helpers
 use-notifications.ts         # React Query: list / unread-count / read
 use-notification-stream.ts   # EventSource -> queryClient.setQueryData
 types.ts

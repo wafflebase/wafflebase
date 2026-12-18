@@ -2,7 +2,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { avatarInitials } from "@/components/avatar-size";
 import type { Notification } from "@/api/notifications";
 import { formatRelativeTime } from "@/app/documents/document-list-utils";
-import { notificationHref, notificationSentence } from "@wafflebase/core/notification";
+import { rowHref, rowSentence } from "./notification-text";
 import { notificationsMessages } from "./messages";
 
 interface Props {
@@ -17,7 +17,7 @@ interface Props {
 export function NotificationItem({ notification, onSelect }: Props) {
   const unread = !notification.readAt;
   const actor = notification.actor;
-  const navigable = notificationHref(notification) !== null;
+  const navigable = rowHref(notification) !== null;
   const t = notificationsMessages();
 
   return (
@@ -39,7 +39,7 @@ export function NotificationItem({ notification, onSelect }: Props) {
 
       <div className="min-w-0 flex-1">
         <p className="text-sm leading-snug">
-          {notificationSentence(notification)}
+          {rowSentence(notification)}
         </p>
         {notification.preview && (
           <p className="mt-0.5 truncate text-xs text-muted-foreground">

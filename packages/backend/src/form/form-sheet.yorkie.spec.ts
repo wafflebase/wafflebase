@@ -134,7 +134,7 @@ describe('response tab on a Yorkie root', () => {
     expect(meta.lastAppliedSeq).toBe(2);
     expect(Object.keys(meta.columns).sort()).toEqual(['qcolor', 'qname']);
     expect(headerAndRows(root, tabId)).toEqual([
-      ['Timestamp', 'Full name', 'Color'],
+      ['Timestamp (UTC)', 'Full name', 'Color'],
       ['2026-12-18 01:02:03', 'Ann', 'Red'],
       ['1970-01-01 00:00:00', 'Bo', ''],
     ]);
@@ -172,14 +172,17 @@ describe('response tab on a Yorkie root', () => {
     });
     expect(written).toBe(1);
     expect(headerAndRows(json(doc), tabId)).toEqual([
-      ['Timestamp', 'Who'],
+      ['Timestamp (UTC)', 'Who'],
       ['1970-01-01 00:00:00', 'A'],
     ]);
 
     // Reading responses straight off the proxy root, outside an update.
     const bound = formTabMeta(doc.getRoot(), tabId, FORM)!;
     const page = readResponses(bound.meta, bound.ws, null, 0, 10);
-    expect(page.columns.map((c) => c.title)).toEqual(['Timestamp', 'Who']);
+    expect(page.columns.map((c) => c.title)).toEqual([
+      'Timestamp (UTC)',
+      'Who',
+    ]);
     expect(page.rows).toEqual([['1970-01-01 00:00:00', 'A']]);
   });
 });

@@ -17,16 +17,16 @@ import { cn } from "@/lib/utils";
 import { formResponsesMessages } from "./messages";
 import { intlLocale } from "@/lib/i18n/format";
 import {
-  formatSubmittedAt,
+  chronologicalRows,
+  formatTimestampCell,
   matchColumns,
   summarizeResponses,
+  timestampColumn,
   type QuestionSummary,
 } from "./summarize";
 
 /** Responses the summary reads in one request. */
 export const SUMMARY_LIMIT = 1000;
-/** The `key` the backend gives the Timestamp column in `FormResponsesPage`. */
-const TIMESTAMP_KEY = "timestamp";
 
 type FormResponsesTabProps = {
   workspaceId: string;
@@ -67,7 +67,9 @@ function LinkStrip({
       </div>
     );
   }
-  const { pending, applied } = status.counts;
+  // The heading below carries the count; the strip only speaks up while the
+  // worker is behind.
+  const { pending } = status.counts;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3">
       <Sheet aria-hidden="true" className="size-5 shrink-0 text-type-sheet" />
@@ -77,15 +79,9 @@ function LinkStrip({
           {link.sheetTitle}
         </div>
       </div>
-      <div className="text-sm text-muted-foreground tabular-nums">
-        {t.inSheet(applied)}
-        {pending > 0 && (
-          <>
-            <span aria-hidden="true"> · </span>
-            <span className="text-warning">{t.pending(pending)}</span>
-          </>
-        )}
-      </div>
+      {pending > 0 && (
+        <div className="text-sm text-warning tabular-nums">{t.pending(pending)}</div>
+      )}
       <Button asChild variant="outline" size="sm">
         <Link to={`/s/${encodeURIComponent(link.sheetId)}`}>
           <ExternalLink aria-hidden="true" />
@@ -248,9 +244,17 @@ function IndividualView({
 }) {
   const t = formResponsesMessages();
   const total = page.total;
-  // Newest first: triage starts from the latest response.
+  // Response n of N counts in submission order, and the pager opens on the
+  // newest: triage starts from the latest response. With every row in hand
+  // that order comes from the Timestamp column; past the summary's page it
+  // falls back to sheet row order.
   const [chosen, setChosen] = useState<number | null>(null);
-  const index = Math.min(chosen ?? total - 1, total - 1);
+  const position = Math.min(chosen ?? total - 1, total - 1);
+  const order = useMemo(
+    () => (page.rows.length >= total ? chronologicalRows(page) : null),
+    [page, total],
+  );
+  const index = order ? (order[position] ?? position) : position;
   const inPage = index < page.rows.length;
   const single = useQuery({
     queryKey: ["form-response", workspaceId, documentId, applied, index],
@@ -265,7 +269,7 @@ function IndividualView({
   const matchedIndexes = new Set(matched.values());
   // Columns come back in sheet order, so the Timestamp is wherever the user
   // left it (or recreated at the right after a delete), not always first.
-  const timestampIndex = columns.findIndex((c) => c.key === TIMESTAMP_KEY);
+  const timestampIndex = timestampColumn(columns);
   const others = columns
     .map((column, i) => ({ column, i }))
     .filter(({ i }) => i !== timestampIndex && !matchedIndexes.has(i));
@@ -279,20 +283,20 @@ function IndividualView({
           variant="ghost"
           size="icon"
           aria-label={t.previous}
-          disabled={index <= 0}
-          onClick={() => setChosen(index - 1)}
+          disabled={position <= 0}
+          onClick={() => setChosen(position - 1)}
         >
           <ChevronLeft aria-hidden="true" />
         </Button>
         <div className="text-sm font-medium tabular-nums" aria-live="polite">
-          {t.responseOf(index + 1, total)}
+          {t.responseOf(position + 1, total)}
         </div>
         <Button
           variant="ghost"
           size="icon"
           aria-label={t.next}
-          disabled={index >= total - 1}
-          onClick={() => setChosen(index + 1)}
+          disabled={position >= total - 1}
+          onClick={() => setChosen(position + 1)}
         >
           <ChevronRight aria-hidden="true" />
         </Button>
@@ -306,10 +310,13 @@ function IndividualView({
           <div className="px-4 py-3">
             <dt className="text-xs font-medium text-muted-foreground">{t.submitted}</dt>
             <dd className="mt-0.5 text-sm tabular-nums">
-              {formatSubmittedAt(
-                cell(timestampIndex === -1 ? undefined : timestampIndex),
-                intlLocale(),
-              )}
+              {timestampIndex === -1
+                ? ""
+                : formatTimestampCell(
+                    columns[timestampIndex].title,
+                    cell(timestampIndex),
+                    intlLocale(),
+                  )}
             </dd>
           </div>
           {questions.map((question) => {

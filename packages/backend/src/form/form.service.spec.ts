@@ -33,7 +33,13 @@ describe('FormService', () => {
   >;
   let roots: Record<string, unknown>;
   let prisma: {
-    formPublication: { findUnique: jest.Mock; upsert: jest.Mock };
+    formPublication: {
+      findUnique: jest.Mock;
+      upsert: jest.Mock;
+      updateMany: jest.Mock;
+      update: jest.Mock;
+    };
+    $transaction: jest.Mock;
     formLink: { findUnique: jest.Mock; upsert: jest.Mock };
     formSubmission: { count: jest.Mock };
   };
@@ -63,7 +69,10 @@ describe('FormService', () => {
       formPublication: {
         findUnique: jest.fn().mockResolvedValue(null),
         upsert: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        update: jest.fn().mockResolvedValue({}),
       },
+      $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
       formLink: {
         findUnique: jest.fn().mockResolvedValue(null),
         upsert: jest.fn().mockResolvedValue({}),
@@ -180,6 +189,113 @@ describe('FormService', () => {
     expect(documentService.createDocument).not.toHaveBeenCalled();
     const root = roots['sheet-x'] as SpreadsheetDocument;
     expect(root.tabOrder).toHaveLength(2);
+  });
+
+  it('labels a new tab Timestamp (UTC) without a time zone', async () => {
+    await service.link(WS, FORM, 42, undefined);
+    const root = roots['sheet-new'] as SpreadsheetDocument;
+    const tabId = root.tabOrder[0];
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    expect(
+      ws.cells[createWorksheetCellKey(meta.headerRowId, meta.timestampColId)].v,
+    ).toBe('Timestamp (UTC)');
+  });
+
+  it('labels a new tab Timestamp with the published time zone', async () => {
+    prisma.formPublication.findUnique.mockResolvedValueOnce({
+      definition: { ...DRAFT, settings: { timeZone: 'Asia/Seoul' } },
+    });
+    await service.link(WS, FORM, 42, undefined);
+    const root = roots['sheet-new'] as SpreadsheetDocument;
+    const { meta, ws } = formTabMeta(root, root.tabOrder[0], FORM)!;
+    expect(
+      ws.cells[createWorksheetCellKey(meta.headerRowId, meta.timestampColId)].v,
+    ).toBe('Timestamp');
+  });
+
+  describe('setAccepting', () => {
+    const PUBLISHED = {
+      ...DRAFT,
+      settings: { ...DRAFT.settings, accepting: true, closedMessage: 'old' },
+    };
+
+    beforeEach(() => {
+      prisma.formPublication.updateMany.mockResolvedValue({ count: 1 });
+      prisma.formPublication.findUnique.mockResolvedValue({
+        publicId: 'p',
+        version: 2,
+        publishedAt: new Date('2026-12-18T00:00:00Z'),
+        accepting: false,
+        audience: 'link',
+        lastSeq: 0,
+        definition: structuredClone(PUBLISHED),
+      });
+    });
+
+    it('closes the live form at once, with the message, keeping the version', async () => {
+      await service.setAccepting(WS, FORM, {
+        accepting: false,
+        closedMessage: 'Closed for the year',
+      });
+      expect(prisma.formPublication.updateMany).toHaveBeenCalledWith({
+        where: { formId: FORM },
+        data: { accepting: false },
+      });
+      const [call] = prisma.formPublication.update.mock.calls[0] as [
+        { where: unknown; data: Record<string, unknown> },
+      ];
+      expect(call.where).toEqual({ formId: FORM });
+      expect(Object.keys(call.data)).toEqual(['definition']);
+      expect(call.data.definition).toEqual({
+        ...PUBLISHED,
+        settings: {
+          ...PUBLISHED.settings,
+          accepting: false,
+          closedMessage: 'Closed for the year',
+        },
+      });
+      expect(prisma.formPublication.upsert).not.toHaveBeenCalled();
+    });
+
+    it('keeps the stored message when none is given', async () => {
+      await service.setAccepting(WS, FORM, { accepting: true });
+      const [call] = prisma.formPublication.update.mock.calls[0] as [
+        { data: { definition: { settings: { closedMessage: string } } } },
+      ];
+      expect(call.data.definition.settings.closedMessage).toBe('old');
+    });
+
+    it('answers 409 not-published before the first publish', async () => {
+      prisma.formPublication.updateMany.mockResolvedValue({ count: 0 });
+      await expect(
+        service.setAccepting(WS, FORM, { accepting: false }),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'not-published' },
+      });
+      expect(prisma.formPublication.update).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a missing flag', {}],
+      ['a string flag', { accepting: 'false' }],
+      ['a non-string message', { accepting: false, closedMessage: 5 }],
+      [
+        'an oversized message',
+        { accepting: false, closedMessage: 'x'.repeat(10_001) },
+      ],
+    ])('rejects %s', async (_label, body) => {
+      await expect(service.setAccepting(WS, FORM, body)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(prisma.formPublication.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('refuses a document that is not a form', async () => {
+      await expect(
+        service.setAccepting(WS, 'doc-x', { accepting: false }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
   });
 
   it('refuses to link a non-sheet', async () => {

@@ -1615,6 +1615,7 @@ membership would cost more than 2,000,000 checks, is a `400`. See
 | `GET` | `/api/v1/workspaces/:wid/forms/:did/definition` | The draft `FormDefinition` from the `form-<id>` Yorkie document, sanitized |
 | `PUT` | `/api/v1/workspaces/:wid/forms/:did/definition` | Replace the draft with a `FormDefinition` (`400` names a bad path, including a regex `pattern` over 200 characters or a `theme.headerImage` that is not an image this backend serves for this workspace) → the definition as saved |
 | `POST` | `/api/v1/workspaces/:wid/forms/:did/publish` | Snapshot the draft (needs a question); renames linked headers → `FormStatus` |
+| `PUT` | `/api/v1/workspaces/:wid/forms/:did/accepting` | `{ accepting: boolean, closedMessage?: string }`: open or close the live form now, without a publish or a version bump; `closedMessage` goes into the published settings → `FormStatus`; `409 { code: 'not-published' }` before the first publish |
 | `POST` | `/api/v1/workspaces/:wid/forms/:did/link` | `{ sheetId? }`: add a "Form responses" tab to that sheet, or to a new "<title> (Responses)" sheet → `FormStatus` |
 | `GET` | `/api/v1/workspaces/:wid/forms/:did/responses` | `?offset&limit` (≤1000) → `FormResponsesPage` read from the linked tab |
 | `GET` | `/api/v1/public/forms/:publicId` | Optional session. `PublicFormView`; `401 { code: 'sign-in-required' }` for a `members` form without a session, `404` for a non-member |
@@ -1622,7 +1623,10 @@ membership would cost more than 2,000,000 checks, is a `400`. See
 
 Accepted responses queue in the `FormSubmission` inbox. Every 3 s
 `FormMaterializerService` writes them to the linked tab, with one Yorkie
-write per sheet (`FORMS_MATERIALIZER_ENABLED`). See
+write per sheet (`FORMS_MATERIALIZER_ENABLED`). The Timestamp column is written in the
+form's `settings.timeZone` (header `Timestamp`), or in UTC (header
+`Timestamp (UTC)`). With `settings.notify`, each accepted response notifies
+the form's author in-app (`form_response`, one folded row per form). See
 [`docs/design/rest-api.md`](../../docs/design/rest-api.md) §5.11 and
 [`docs/design/forms/forms.md`](../../docs/design/forms/forms.md).
 

@@ -117,6 +117,10 @@ describe('buildPushMessage', () => {
     expect(
       buildPushMessage(row({ type: 'template_rejected' })).collapseId,
     ).toBe('template:doc-1');
+    expect(
+      buildPushMessage(row({ type: 'form_response', documentId: 'form-1' }))
+        .collapseId,
+    ).toBe('form-response:form-1');
     expect(buildPushMessage(row()).collapseId).toBeNull();
   });
 

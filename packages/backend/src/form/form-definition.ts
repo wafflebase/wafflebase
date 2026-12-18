@@ -14,6 +14,7 @@ import type {
   SectionTarget,
 } from '@wafflebase/core/forms';
 import {
+  BRANCHING_QUESTION_TYPES,
   MAX_VALIDATION_PATTERN,
   OPTION_QUESTION_TYPES,
 } from '@wafflebase/core/forms';
@@ -63,7 +64,7 @@ export const MAX_FORM_OPTIONS = 500;
 /** Longest id the builder could mint (it mints 8 characters). */
 const MAX_ID_LENGTH = 64;
 /** Longest title, description or message. */
-const MAX_TEXT_LENGTH = 10_000;
+export const MAX_TEXT_LENGTH = 10_000;
 /** Serialized snapshot ceiling. */
 export const MAX_DEFINITION_BYTES = 1024 * 1024;
 
@@ -213,6 +214,9 @@ function question(value: Obj, path: string, itemId: string): FormQuestion {
       },
     );
   }
+  if (BRANCHING_QUESTION_TYPES.has(type) && value.branching !== undefined) {
+    out.branching = bool(value.branching, `${path}.branching`, false);
+  }
   if (type === 'scale') {
     const scale = isObj(value.scale) ? value.scale : { min: 1, max: 5 };
     out.scale = {
@@ -322,6 +326,19 @@ function theme(value: unknown, options: ParseOptions): FormTheme {
   return out;
 }
 
+/** Whether `zone` is an IANA time zone this runtime's Intl knows. */
+export function isValidTimeZone(zone: unknown): zone is string {
+  if (typeof zone !== 'string' || zone === '' || zone.length > 64) {
+    return false;
+  }
+  try {
+    new Intl.DateTimeFormat(undefined, { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function settings(value: unknown): FormSettings {
   const raw = isObj(value) ? value : {};
   if (
@@ -331,7 +348,7 @@ function settings(value: unknown): FormSettings {
   ) {
     fail('settings.audience', 'must be members or link');
   }
-  return {
+  const out: FormSettings = {
     audience: raw.audience === 'link' ? 'link' : 'members',
     oneResponsePerMember: bool(
       raw.oneResponsePerMember,
@@ -345,6 +362,21 @@ function settings(value: unknown): FormSettings {
     ),
     closedMessage: text(raw.closedMessage, 'settings.closedMessage'),
   };
+  // An empty zone is "not set" (the builder clears it so): UTC, labeled.
+  if (
+    raw.timeZone !== undefined &&
+    raw.timeZone !== null &&
+    raw.timeZone !== ''
+  ) {
+    if (!isValidTimeZone(raw.timeZone)) {
+      fail('settings.timeZone', 'must be an IANA time zone');
+    }
+    out.timeZone = raw.timeZone;
+  }
+  if (raw.notify !== undefined && raw.notify !== null) {
+    out.notify = bool(raw.notify, 'settings.notify', false);
+  }
+  return out;
 }
 
 export type ParseOptions = ImageSource & {

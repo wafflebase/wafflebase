@@ -1,7 +1,11 @@
 // @vitest-environment dom-free
 import { describe, expect, it } from 'vitest';
 import { Document } from '@yorkie-js/sdk';
-import type { FormDefinition, FormQuestion } from '@wafflebase/core/forms';
+import {
+  questionBranches,
+  type FormDefinition,
+  type FormQuestion,
+} from '@wafflebase/core/forms';
 import {
   initialFormRoot,
   normalizeFormRoot,
@@ -130,6 +134,7 @@ describe('FormStore', () => {
     let q = question(read(doc), id);
     expect(q.options).toHaveLength(1);
     expect(q.options![0].goTo).toBeUndefined();
+    expect('branching' in q).toBe(false);
 
     store.setQuestionType(id, 'short');
     store.setValidation(id, { kind: 'email' });
@@ -176,6 +181,52 @@ describe('FormStore', () => {
       'Other',
       'Monitor',
     ]);
+  });
+
+  it('toggles branching and keeps option targets while off', () => {
+    const doc = makeDoc();
+    const store = new FormStore(doc);
+    const section = store.addSection();
+    const id = store.addQuestion('choice');
+    const optionId = question(read(doc), id).options![0].id;
+    expect(question(read(doc), id).branching).toBeUndefined();
+    expect(questionBranches(question(read(doc), id))).toBe(false);
+
+    store.setQuestionBranching(id, true);
+    expect(questionBranches(question(read(doc), id))).toBe(true);
+    store.setOptionGoTo(id, optionId, { kind: 'section', sectionId: section });
+    store.setQuestionBranching(id, false);
+    let q = question(read(doc), id);
+    expect(q.branching).toBe(false);
+    expect(questionBranches(q)).toBe(false);
+    expect(q.options![0].goTo).toEqual({ kind: 'section', sectionId: section });
+
+    store.setQuestionBranching(id, true);
+    expect(questionBranches(question(read(doc), id))).toBe(true);
+
+    // Not a branching type: no flag.
+    store.setQuestionType(id, 'checkboxes');
+    store.setQuestionBranching(id, true);
+    q = question(read(doc), id);
+    expect('branching' in q).toBe(false);
+  });
+
+  it('pins the flag when a legacy question edits its targets', () => {
+    const doc = makeDoc();
+    const store = new FormStore(doc);
+    const section = store.addSection();
+    const id = store.addQuestion('dropdown');
+    const optionId = question(read(doc), id).options![0].id;
+    // A question written before the flag: branching follows its targets.
+    doc.update((root) => {
+      const q = root.items.find((i) => i.id === id) as FormQuestion;
+      q.options![0].goTo = { kind: 'section', sectionId: section };
+    });
+    expect(questionBranches(question(read(doc), id))).toBe(true);
+    store.setOptionGoTo(id, optionId, null);
+    const q = question(read(doc), id);
+    expect(q.options![0].goTo).toBeUndefined();
+    expect(q.branching).toBe(true);
   });
 
   it('clamps scale and rating settings', () => {
@@ -227,6 +278,8 @@ describe('FormStore', () => {
       confirmationMessage: 'Thanks',
       accepting: true,
     });
+    store.setSettings({ notify: true, timeZone: 'Asia/Seoul' });
+    expect(read(doc).settings).toMatchObject({ notify: true, timeZone: 'Asia/Seoul' });
   });
 
   it('restores a removed item at its index after later edits', () => {

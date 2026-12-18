@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import {
   DndContext,
   PointerSensor,
@@ -74,39 +82,59 @@ function targetText(target: ResolvedTarget, implicit: boolean): string {
   if (target.kind === "missing") return t.branchMissing;
   if (target.kind === "submit") return implicit ? t.branchImplicitSubmit : t.branchSubmit;
   if (target.kind === "section") {
-    return implicit ? t.branchImplicit(target.number) : t.branchTo(target.number);
+    const title = target.title.trim() || t.untitledSection;
+    return implicit ? t.branchImplicit(target.number, title) : t.branchTo(target.number, title);
   }
   return "";
 }
 
-function BranchBadge({ target, implicit = false }: { target: ResolvedTarget; implicit?: boolean }) {
+/**
+ * A row's branch target. The badge says little (`→ 3`, Submit), so its
+ * meaning, with the section's name, shows in a tooltip on hover and while
+ * the owning row has keyboard focus; the row's accessible name carries the
+ * same words.
+ */
+function BranchBadge({
+  target,
+  implicit = false,
+  rowFocused = false,
+}: {
+  target: ResolvedTarget;
+  implicit?: boolean;
+  rowFocused?: boolean;
+}) {
   const t = formsMessages().outline;
+  const [hovered, setHovered] = useState(false);
   const text = targetText(target, implicit);
+  let badge: ReactNode;
   if (target.kind === "missing") {
-    return (
-      <span
-        className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-sm border border-warning/60 bg-background px-1.5 text-xs leading-[18px] text-foreground"
-        title={text}
-      >
+    badge = (
+      <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-sm border border-warning/60 bg-background px-1.5 text-xs leading-[18px] text-foreground">
         <IconAlertTriangle size={12} className="text-warning" aria-hidden />
       </span>
     );
+  } else {
+    const label =
+      target.kind === "submit" ? t.submitBadge : target.kind === "section" ? `→ ${target.number}` : null;
+    if (!label) return null;
+    badge = (
+      <span
+        className={cn(
+          "ml-auto shrink-0 rounded-sm border px-1.5 text-xs leading-[18px] text-muted-foreground tabular-nums",
+          // An implicit target is where the option goes anyway: quieter than a
+          // branch the author set.
+          implicit ? "border-transparent" : "bg-background",
+        )}
+      >
+        {label}
+      </span>
+    );
   }
-  const label =
-    target.kind === "submit" ? t.submitBadge : target.kind === "section" ? `→ ${target.number}` : null;
-  if (!label) return null;
   return (
-    <span
-      className={cn(
-        "ml-auto shrink-0 rounded-sm border px-1.5 text-xs leading-[18px] text-muted-foreground tabular-nums",
-        // An implicit target is where the option goes anyway: quieter than a
-        // branch the author set.
-        implicit ? "border-transparent" : "bg-background",
-      )}
-      title={text}
-    >
-      {label}
-    </span>
+    <Tooltip open={hovered || rowFocused} onOpenChange={setHovered}>
+      <TooltipTrigger asChild>{badge}</TooltipTrigger>
+      <TooltipContent side="right">{text}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -186,6 +214,9 @@ export function FormOutline({
   );
   const listRef = useRef<HTMLDivElement>(null);
   const hasSections = definition.items.some((i) => i.kind === "section");
+  // The row with keyboard focus: its branch badges show their tooltips, which
+  // otherwise need a hover.
+  const [keyboardFocusId, setKeyboardFocusId] = useState<string | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -252,6 +283,10 @@ export function FormOutline({
       onActivate?.(id);
     },
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => handleRowKeyDown(event, id),
+    onFocus: (event: FocusEvent<HTMLElement>) => {
+      if (focusVisible(event.currentTarget)) setKeyboardFocusId(id);
+    },
+    onBlur: () => setKeyboardFocusId((current) => (current === id ? null : current)),
   });
 
   const formTitle = definition.title.trim() || t.untitledForm;
@@ -358,6 +393,7 @@ export function FormOutline({
                       section={section.section}
                       outline={section}
                       selected={selectedId === section.section.id}
+                      keyboardFocused={keyboardFocusId === section.section.id}
                       rowProps={rowProps}
                       peers={peers?.get(section.section.id)}
                     />
@@ -378,6 +414,7 @@ export function FormOutline({
                     <QuestionRow
                       entry={entry}
                       selected={selectedId === entry.question.id}
+                      keyboardFocused={keyboardFocusId === entry.question.id}
                       rowProps={rowProps}
                       peers={peers?.get(entry.question.id)}
                       indent={hasSections}
@@ -438,8 +475,20 @@ type RowProps = {
   tabIndex: number;
   onClick: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+  onFocus: (event: FocusEvent<HTMLElement>) => void;
+  onBlur: () => void;
 };
 type RowPropsFn = (id: string, label: string) => RowProps;
+
+/** Whether focus arrived from the keyboard (`:focus-visible`), not a click. */
+function focusVisible(el: HTMLElement): boolean {
+  try {
+    return el.matches(":focus-visible");
+  } catch {
+    // A runtime without the selector: treat every focus as visible.
+    return true;
+  }
+}
 
 function SectionNumber({ n }: { n: number }) {
   return (
@@ -453,12 +502,14 @@ function SectionRow({
   section,
   outline,
   selected,
+  keyboardFocused,
   rowProps,
   peers,
 }: {
   section: FormSection;
   outline: OutlineSection;
   selected: boolean;
+  keyboardFocused: boolean;
   rowProps: RowPropsFn;
   peers?: OutlinePeer[];
 }) {
@@ -482,7 +533,7 @@ function SectionRow({
       <SectionNumber n={outline.number} />
       <span className="truncate">{title}</span>
       <PeerDots peers={peers} />
-      {outline.next && <BranchBadge target={outline.next} />}
+      {outline.next && <BranchBadge target={outline.next} rowFocused={keyboardFocused} />}
     </button>
   );
 }
@@ -490,6 +541,7 @@ function SectionRow({
 function QuestionRow({
   entry,
   selected,
+  keyboardFocused,
   rowProps,
   peers,
   indent,
@@ -497,6 +549,7 @@ function QuestionRow({
 }: {
   entry: OutlineQuestion;
   selected: boolean;
+  keyboardFocused: boolean;
   rowProps: RowPropsFn;
   peers?: OutlinePeer[];
   indent: boolean;
@@ -537,13 +590,21 @@ function QuestionRow({
         <PeerDots peers={peers} />
       </button>
       {entry.branches.map((branch) => (
-        <BranchRow key={branch.optionId} branch={branch} indent={indent} />
+        <BranchRow key={branch.optionId} branch={branch} indent={indent} rowFocused={keyboardFocused} />
       ))}
     </>
   );
 }
 
-function BranchRow({ branch, indent }: { branch: OutlineBranch; indent: boolean }) {
+function BranchRow({
+  branch,
+  indent,
+  rowFocused,
+}: {
+  branch: OutlineBranch;
+  indent: boolean;
+  rowFocused: boolean;
+}) {
   return (
     <div
       aria-hidden
@@ -553,7 +614,7 @@ function BranchRow({ branch, indent }: { branch: OutlineBranch; indent: boolean 
       )}
     >
       <span className="truncate">{branch.label || "—"}</span>
-      <BranchBadge target={branch.target} implicit={branch.implicit} />
+      <BranchBadge target={branch.target} implicit={branch.implicit} rowFocused={rowFocused} />
     </div>
   );
 }

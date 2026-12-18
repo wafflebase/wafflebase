@@ -23,9 +23,9 @@ import { FormService } from './form.service';
 
 /**
  * Author routes for a `form` document (docs/design/forms/forms.md § REST):
- * status, the draft definition, publish, link a response tab, read
- * responses. JWT or API key,
- * workspace-scoped, write scope on the POSTs — the v1 stack.
+ * status, the draft definition, publish, open or close the live form, link a
+ * response tab, read responses. JWT or API key, workspace-scoped, write scope
+ * on the PUTs and POSTs — the v1 stack.
  */
 @Controller('api/v1/workspaces/:workspaceId/forms/:documentId')
 @UseGuards(CombinedAuthGuard, WorkspaceScopeGuard, ApiKeyWriteScopeGuard)
@@ -67,6 +67,17 @@ export class FormController {
     @Param('documentId') documentId: string,
   ): Promise<FormStatus> {
     return this.forms.publish(workspaceId, documentId);
+  }
+
+  @Put('accepting')
+  setAccepting(
+    @Param('workspaceId') workspaceId: string,
+    @Param('documentId') documentId: string,
+    // Typed `unknown` so the global ValidationPipe passes it through; the
+    // service checks `accepting` and `closedMessage`.
+    @Body() body: unknown,
+  ): Promise<FormStatus> {
+    return this.forms.setAccepting(workspaceId, documentId, body);
   }
 
   @Post('link')

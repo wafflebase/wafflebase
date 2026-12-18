@@ -51,6 +51,13 @@ export type FormQuestion = {
   rating?: { max: number };
   /** short and paragraph only. */
   validation?: FormValidation;
+  /**
+   * choice and dropdown: whether answered options' `goTo` targets apply
+   * (Google's "Go to section based on answer"). Absent means on exactly when
+   * some option has a `goTo`, so definitions written before the toggle keep
+   * branching; `false` keeps the targets but ignores them.
+   */
+  branching?: boolean;
 };
 
 /** A section break. It starts a new page holding the questions after it. */
@@ -96,6 +103,13 @@ export type FormSettings = {
   accepting: boolean;
   confirmationMessage: string;
   closedMessage: string;
+  /**
+   * IANA time zone the response sheet's Timestamp column is written in
+   * (e.g. `Asia/Seoul`). Absent or unknown means UTC, labeled as such.
+   */
+  timeZone?: string;
+  /** Whether the form's author gets an in-app notification per response. */
+  notify?: boolean;
 };
 
 /** The Yorkie root of a form document. */

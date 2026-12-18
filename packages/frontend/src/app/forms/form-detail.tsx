@@ -1,4 +1,4 @@
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
@@ -37,7 +37,6 @@ import { ChunkBoundary } from "@/components/chunk-boundary";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { HeaderPanelToggle, SiteHeader } from "@/components/site-header";
-import { ShareDialog } from "@/components/share-dialog";
 import { UserPresence } from "@/components/user-presence";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -52,6 +51,7 @@ import {
   workspaceHomePath,
 } from "@/app/workspaces/workspace-paths";
 import {
+  browserTimeZone,
   formUserColor,
   initialFormRoot,
   normalizeFormRoot,
@@ -64,7 +64,9 @@ import { FormInspector } from "./form-inspector";
 import { FormPreview, type PreviewDevice } from "./form-preview";
 import { FormThemePanel } from "./form-theme-panel";
 import { FormSettingsTab } from "./form-settings-tab";
-import { FormHeaderActions } from "./form-header-actions";
+import { FormHeaderActions, type PublishState } from "./form-header-actions";
+import { AddEditors, type AddEditorsHandle } from "./add-editors";
+import type { SendFormInfo } from "./send-form-popover";
 import { canonicalJson } from "./form-outline-model";
 import { formsMessages } from "./messages";
 
@@ -78,9 +80,22 @@ const FormResponsesTab = lazyWithRetry(() =>
 
 type FormTab = "questions" | "responses" | "settings";
 
+const FORM_TABS: readonly FormTab[] = ["questions", "responses", "settings"];
+
+/** `?tab=` as a builder tab; a response notification links `?tab=responses`. */
+function tabFromParam(value: string | null): FormTab {
+  return FORM_TABS.includes(value as FormTab) ? (value as FormTab) : "questions";
+}
+
 const OUTLINE_COLLAPSED_KEY = "wafflebase:forms:outline-collapsed";
-/** Below this the preview leaves the row and becomes the header's Preview. */
+/** From here the preview docks at full width beside an open outline. */
 const PREVIEW_DOCK_QUERY = "(min-width: 1280px)";
+/**
+ * From here to 1279px the preview still docks, narrowed, and the outline
+ * folds to its icon rail to make room. Below it the preview leaves the row
+ * and becomes the header's Preview.
+ */
+const PREVIEW_NARROW_QUERY = "(min-width: 1024px)";
 
 function readCollapsed(): boolean {
   try {
@@ -152,14 +167,25 @@ function FormLayout({ documentId }: { documentId: string }) {
 
   const isMobile = useIsMobile();
   const docked = usePanelsDocked();
-  const previewDocked = useMediaQuery(PREVIEW_DOCK_QUERY);
+  const previewWide = useMediaQuery(PREVIEW_DOCK_QUERY);
+  const previewNarrow = useMediaQuery(PREVIEW_NARROW_QUERY) && !previewWide;
   const { historyOpen, setHistoryOpen, chatOpen, setChatOpen } = useRightPanels(isMobile);
+  // Between 1024 and 1279px a docked history or chat panel takes the room the
+  // narrowed preview would need, so the preview yields to it.
+  const previewDocked =
+    docked && (previewWide || (previewNarrow && !historyOpen && !chatOpen));
   const [historyResetToken, setHistoryResetToken] = useState(0);
 
-  const [tab, setTab] = useState<FormTab>("questions");
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState<FormTab>(() => tabFromParam(searchParams.get("tab")));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusToken, setFocusToken] = useState(0);
   const [collapsed, setCollapsed] = useState(readCollapsed);
+  // Between 1024 and 1279px the outline folds to its rail for the preview;
+  // expanding it there lasts for the session and leaves the stored choice.
+  const [narrowExpanded, setNarrowExpanded] = useState(false);
+  const [sendOpen, setSendOpen] = useState(false);
+  const addEditors = useRef<AddEditorsHandle>(null);
   const [device, setDevice] = useState<PreviewDevice>("phone");
   const [themeOpen, setThemeOpen] = useState(false);
   const [previewOverlay, setPreviewOverlay] = useState(false);
@@ -236,6 +262,18 @@ function FormLayout({ documentId }: { documentId: string }) {
     if (definition.title === "") store.setTitle(documentData.title);
   }, [store, definition, documentData?.title]);
 
+  // The response sheet writes Timestamp in the form's time zone. A new form
+  // gets its creator's from `initialFormRoot`; one created before the field
+  // existed takes the first editor's to open it, once.
+  const seededTimeZone = useRef(false);
+  useEffect(() => {
+    if (seededTimeZone.current || !store || !definition) return;
+    seededTimeZone.current = true;
+    if (definition.settings.timeZone) return;
+    const timeZone = browserTimeZone();
+    if (timeZone) store.setSettings({ timeZone });
+  }, [store, definition]);
+
   // Open on the first question, as Google does; a brand-new form also puts
   // the caret in its title.
   useEffect(() => {
@@ -280,11 +318,31 @@ function FormLayout({ documentId }: { documentId: string }) {
     setHistoryResetToken((t) => t + 1);
   }, [doc]);
 
+  // The first publish also links a new response sheet when none is linked
+  // yet, so an author never meets the sheet question before having a form,
+  // and opens Send so the respond link is in hand. A failed link leaves the
+  // form published and the unlinked banner up.
   const publishMutation = useMutation({
-    mutationFn: () => publishForm(workspaceId!, documentId),
-    onSuccess: (next) => {
+    mutationFn: async () => {
+      const first = !publication;
+      let next = await publishForm(workspaceId!, documentId);
+      queryClient.setQueryData(statusKey, next);
+      if (first && !next.link) {
+        try {
+          next = await linkFormSheet(workspaceId!, documentId);
+        } catch (err) {
+          toast.error(userFacingError(err, msg.settings.linkFailed));
+        }
+      }
+      return { next, first };
+    },
+    onSuccess: ({ next, first }) => {
       queryClient.setQueryData(statusKey, next);
       void queryClient.invalidateQueries({ queryKey: ["forms", "published"] });
+      if (first && next.publication) {
+        setSendOpen(true);
+        return;
+      }
       const publicId = next.publication?.publicId;
       toast.success(msg.header.published, {
         action: publicId
@@ -380,11 +438,15 @@ function FormLayout({ documentId }: { documentId: string }) {
     [store, selectAndFocus],
   );
 
+  // A new question repeats the selected question's type, else the last
+  // question's: forms tend to run in stretches of one kind.
   const handleAddQuestion = useCallback(() => {
-    if (!store) return;
+    if (!store || !definition) return;
     const after = selectedId && selectedId !== FORM_ROW_ID ? selectedId : null;
-    selectAndFocus(store.addQuestion("choice", after));
-  }, [store, selectedId, selectAndFocus]);
+    const questions = definition.items.filter((i): i is FormQuestion => i.kind === "question");
+    const model = questions.find((q) => q.id === selectedId) ?? questions[questions.length - 1];
+    selectAndFocus(store.addQuestion(model?.type ?? "choice", after));
+  }, [store, definition, selectedId, selectAndFocus]);
 
   const handleAddSection = useCallback(() => {
     if (!store) return;
@@ -430,10 +492,18 @@ function FormLayout({ documentId }: { documentId: string }) {
     [store],
   );
 
-  const handleCollapsedChange = useCallback((value: boolean) => {
-    setCollapsed(value);
-    writeCollapsed(value);
-  }, []);
+  const handleCollapsedChange = useCallback(
+    (value: boolean) => {
+      if (previewNarrow && previewDocked) {
+        setNarrowExpanded(!value);
+        return;
+      }
+      setCollapsed(value);
+      writeCollapsed(value);
+    },
+    [previewNarrow, previewDocked],
+  );
+  const outlineCollapsed = previewNarrow && previewDocked ? !narrowExpanded : collapsed;
 
   // Builder shortcuts. Every field is bound to the Yorkie root, so undo is
   // Yorkie's (the browser's own input undo would fight the CRDT).
@@ -465,13 +535,28 @@ function FormLayout({ documentId }: { documentId: string }) {
   }, [tab, store, selectedId, handleDuplicate]);
 
   const ready = !!doc && !!definition && !!store && !docLoading;
+  const publishState: PublishState = !publication
+    ? "unpublished"
+    : draft
+      ? "changes"
+      : "published";
+  const sendInfo: SendFormInfo | null = publication
+    ? {
+        respondUrl: formRespondUrl(publication.publicId),
+        audience: publication.audience,
+        accepting: publication.accepting,
+        sheetTitle: status?.link?.sheetTitle ?? null,
+      }
+    : null;
   const responseCount = status ? status.counts.applied + status.counts.pending : undefined;
   const selectedQuestionId =
     definition && selectedId && definition.items.some((i) => i.id === selectedId && i.kind === "question")
       ? selectedId
       : null;
+  // Only a published form is asked about its sheet: the first publish links
+  // one itself, so this shows only when that failed or the link was lost.
   const linkBanner =
-    status && !status.link ? (
+    status && status.publication && !status.link ? (
       <UnlinkedBanner
         linking={linkMutation.isPending}
         onLinkNew={() => linkMutation.mutate(undefined)}
@@ -499,6 +584,7 @@ function FormLayout({ documentId }: { documentId: string }) {
         store={store}
         status={status}
         workspaceId={workspaceId}
+        documentId={documentId}
         linking={linkMutation.isPending}
         onLink={(sheetId) => linkMutation.mutate(sheetId)}
         onCopyLink={() => publication && void copyLink(publication.publicId)}
@@ -561,7 +647,7 @@ function FormLayout({ documentId }: { documentId: string }) {
           onAddSection={handleAddSection}
           onDelete={handleDelete}
           onMove={handleMove}
-          collapsed={collapsed}
+          collapsed={outlineCollapsed}
           onCollapsedChange={handleCollapsedChange}
         />
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
@@ -585,7 +671,7 @@ function FormLayout({ documentId }: { documentId: string }) {
             />
           )}
         </div>
-        {previewDocked && docked && (
+        {previewDocked && (
           <FormPreview
             definition={definition}
             activeQuestionId={selectedQuestionId}
@@ -594,7 +680,7 @@ function FormLayout({ documentId }: { documentId: string }) {
             workspaceName={currentWorkspace?.name}
             themeOpen={themeOpen}
             onThemeToggle={() => setThemeOpen((open) => !open)}
-            className="w-[420px] shrink-0 border-l"
+            className={cn("shrink-0 border-l", previewWide ? "w-[420px]" : "w-[360px]")}
           />
         )}
       </div>
@@ -621,16 +707,17 @@ function FormLayout({ documentId }: { documentId: string }) {
             actions={{
               primary: (
                 <FormHeaderActions
-                  published={!!publication}
-                  draft={draft}
+                  publishState={publishState}
                   publishing={publishMutation.isPending}
                   canPublish={!!workspaceId && ready}
                   onPublish={() => publishMutation.mutate()}
                   onPreview={handlePreview}
+                  sendInfo={sendInfo}
+                  sendOpen={sendOpen && !!sendInfo}
+                  onSendOpenChange={setSendOpen}
                   onCopyLink={() => publication && void copyLink(publication.publicId)}
-                  onTheme={
-                    tab === "questions" && !(previewDocked && docked) ? openTheme : undefined
-                  }
+                  onAddEditors={isMobile ? () => addEditors.current?.open() : undefined}
+                  onTheme={tab === "questions" && !previewDocked ? openTheme : undefined}
                 />
               ),
               history: (
@@ -642,7 +729,7 @@ function FormLayout({ documentId }: { documentId: string }) {
                 />
               ),
               chat: <ChatPanelToggle workspaceId={workspaceId} documentId={documentId} />,
-              share: <ShareDialog documentId={documentId} />,
+              share: <AddEditors documentId={documentId} handle={addEditors} />,
               presence: <UserPresence />,
             }}
           />
@@ -743,7 +830,7 @@ function FormTabs({
         >
           {label}
           {id === "responses" && responseCount !== undefined && (
-            <span className="rounded-sm bg-muted px-1.5 text-2xs leading-4 text-muted-foreground tabular-nums">
+            <span className="rounded-sm bg-muted px-1.5 text-xs leading-4 text-foreground tabular-nums">
               {responseCount}
             </span>
           )}

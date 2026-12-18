@@ -261,7 +261,8 @@ export class FormStore {
 
   /**
    * Changes a question's type, keeping what still applies: options survive
-   * between choice types (their branches only on branching types), a
+   * between choice types (their branches and the branching flag only on
+   * branching types), a
    * validation rule only on text types, scale and rating settings only on
    * their own types.
    */
@@ -283,6 +284,9 @@ export class FormStore {
         }
       } else if (question.options) {
         delete question.options;
+      }
+      if (!BRANCHING_QUESTION_TYPES.has(type) && question.branching !== undefined) {
+        delete question.branching;
       }
       if (!TEXT_TYPES.has(type) && question.validation) delete question.validation;
       if (type === 'scale') {
@@ -382,7 +386,25 @@ export class FormStore {
     }, 'form.moveOption');
   }
 
-  /** `null` clears the branch (go to the next page). Branching types only. */
+  /**
+   * Google's "Go to section based on answer". Off keeps the options' targets
+   * but respondents ignore them (`questionBranches`), so turning it back on
+   * restores them. Branching types only.
+   */
+  setQuestionBranching(id: string, on: boolean): void {
+    this.update((root) => {
+      const question = this.findQuestion(root, id);
+      if (!question || !BRANCHING_QUESTION_TYPES.has(question.type)) return;
+      question.branching = on;
+    }, 'form.setQuestionBranching');
+  }
+
+  /**
+   * `null` clears the branch (go to the next page). Branching types only.
+   * Writes the branching flag when it was absent: otherwise clearing the
+   * last target of a legacy question would switch branching off under the
+   * author.
+   */
   setOptionGoTo(
     questionId: string,
     optionId: string,
@@ -393,6 +415,7 @@ export class FormStore {
       if (!question || !BRANCHING_QUESTION_TYPES.has(question.type)) return;
       const option = question.options?.find((o) => o.id === optionId);
       if (!option) return;
+      if (question.branching === undefined) question.branching = true;
       if (target === null || target.kind === 'next') {
         if (option.goTo) delete option.goTo;
       } else {

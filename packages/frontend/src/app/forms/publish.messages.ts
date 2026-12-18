@@ -1,0 +1,43 @@
+import { defineMessages } from "@wafflebase/core/i18n";
+
+/** The form builder's publish state, Send popover and Add editors control. */
+export const formPublishMessages = defineMessages({
+  en: {
+    publish: "Publish",
+    publishChanges: "Publish changes",
+    published: "Published",
+    publishedHint: "Respondents see the latest version. Edit the form to publish again.",
+    changesHint: "Respondents see the last published version until you publish these changes.",
+    send: "Send",
+    sendTitle: "Send form",
+    respondLink: "Respond link",
+    copy: "Copy",
+    open: "Open respond page in a new tab",
+    audienceLink: "Anyone with the link · anonymous",
+    audienceMembers: "Workspace members",
+    accepting: "Accepting responses",
+    notAccepting: "Not accepting responses",
+    responsesTo: (sheet: string) => `Responses go to ${sheet}`,
+    noSheet: "No response sheet is linked yet",
+    addEditors: "Add editors",
+  },
+  ko: {
+    publish: "게시",
+    publishChanges: "변경사항 게시",
+    published: "게시됨",
+    publishedHint: "응답자는 최신 버전을 봅니다. 설문지를 수정하면 다시 게시할 수 있습니다.",
+    changesHint: "이 변경사항을 게시하기 전까지 응답자는 마지막으로 게시된 버전을 봅니다.",
+    send: "보내기",
+    sendTitle: "설문지 보내기",
+    respondLink: "응답 링크",
+    copy: "복사",
+    open: "새 탭에서 응답 페이지 열기",
+    audienceLink: "링크가 있는 모든 사용자 · 익명",
+    audienceMembers: "워크스페이스 멤버",
+    accepting: "응답 받는 중",
+    notAccepting: "응답 받지 않음",
+    responsesTo: (sheet: string) => `응답은 ${sheet}에 저장됩니다`,
+    noSheet: "아직 연결된 응답 시트가 없습니다",
+    addEditors: "편집자 추가",
+  },
+});

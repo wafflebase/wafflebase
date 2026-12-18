@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Document, Prisma } from '@prisma/client';
 import type {
@@ -18,7 +23,11 @@ import { DocumentService } from '../document/document.service';
 import { YorkieService } from '../yorkie/yorkie.service';
 import { yorkieDocKeyPrefix } from '../yorkie/yorkie-doc-key';
 import { unwrapJson } from '../yorkie/yorkie-json';
-import { parseFormDefinition, type ParseOptions } from './form-definition';
+import {
+  MAX_TEXT_LENGTH,
+  parseFormDefinition,
+  type ParseOptions,
+} from './form-definition';
 import { publicApiUrl } from '../oauth/oauth-config';
 import {
   createResponseTab,
@@ -198,6 +207,79 @@ export class FormService {
   }
 
   /**
+   * `PUT .../accepting`: open or close the live form now, without a publish.
+   * Flips `FormPublication.accepting` — what the respondent page and submit
+   * read — and, with `closedMessage`, rewrites that one setting inside the
+   * published snapshot. The version stays and the questions are not
+   * re-read: closing a form must not also publish a half-edited draft.
+   * 409 `not-published` before the first publish, when there is no live
+   * form to close (the draft's `settings.accepting` covers that case).
+   *
+   * The `updateMany` takes the publication's row lock before the snapshot is
+   * read, so a concurrent publish either lands first (and its definition
+   * gets the message) or waits; the submit transaction's re-check of
+   * `accepting` under the same lock means no response lands after a close
+   * commits.
+   */
+  async setAccepting(
+    workspaceId: string,
+    documentId: string,
+    body: unknown,
+  ): Promise<FormStatus> {
+    const request =
+      typeof body === 'object' && body !== null && !Array.isArray(body)
+        ? (body as Record<string, unknown>)
+        : {};
+    const { accepting, closedMessage } = request;
+    if (typeof accepting !== 'boolean') {
+      throw new BadRequestException("'accepting' must be a boolean");
+    }
+    if (closedMessage !== undefined && closedMessage !== null) {
+      if (typeof closedMessage !== 'string') {
+        throw new BadRequestException("'closedMessage' must be a string");
+      }
+      if (closedMessage.length > MAX_TEXT_LENGTH) {
+        throw new BadRequestException("'closedMessage' is too long");
+      }
+    }
+    await this.assertForm(documentId, workspaceId);
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.formPublication.updateMany({
+        where: { formId: documentId },
+        data: { accepting },
+      });
+      if (count === 0) {
+        throw new ConflictException({
+          code: 'not-published',
+          message: 'Publish the form before opening or closing it',
+        });
+      }
+      const row = await tx.formPublication.findUnique({
+        where: { formId: documentId },
+        select: { definition: true },
+      });
+      const definition = row?.definition as unknown as FormDefinition;
+      // Keep the snapshot's own copy in step, so nothing reading
+      // `definition.settings.accepting` disagrees with the column.
+      const settings = {
+        ...definition.settings,
+        accepting,
+        ...(typeof closedMessage === 'string' && { closedMessage }),
+      };
+      await tx.formPublication.update({
+        where: { formId: documentId },
+        data: {
+          definition: {
+            ...definition,
+            settings,
+          } as unknown as Prisma.InputJsonValue,
+        },
+      });
+    });
+    return this.status(documentId);
+  }
+
+  /**
    * After a publish, rename the linked tab's bound header cells to the new
    * question titles — one attach. Columns for new questions are left to the
    * materializer, which adds them under its per-sheet lock. Best effort: the
@@ -247,7 +329,7 @@ export class FormService {
       }
     }
     const form = await this.assertForm(documentId, workspaceId);
-    const questions = await this.linkQuestions(documentId);
+    const { questions, timeZone } = await this.linkSource(documentId);
 
     let sheet: Document;
     let fresh = false;
@@ -284,6 +366,7 @@ export class FormService {
             root as unknown as SpreadsheetDocument,
             documentId,
             questions,
+            timeZone,
           );
         });
         return created!;
@@ -310,21 +393,31 @@ export class FormService {
    * the author is looking at. A draft that does not parse (mid-edit, or an
    * empty form) falls back to the published version, then to no questions —
    * the materializer adds a column for each question as answers arrive.
+   *
+   * The time zone labels the Timestamp header, so it is the published one
+   * when there is a publication — the zone the materializer writes rows in —
+   * and the draft's before the first publish.
    */
-  private async linkQuestions(formId: string): Promise<FormQuestion[]> {
+  private async linkSource(
+    formId: string,
+  ): Promise<{ questions: FormQuestion[]; timeZone?: string }> {
+    const publication = await this.prisma.formPublication.findUnique({
+      where: { formId },
+    });
+    const published = publication
+      ? (publication.definition as unknown as FormDefinition)
+      : null;
+    let draft: FormDefinition | null = null;
     try {
-      return formQuestions(
-        await this.readDraft(formId, { dropBadHeaderImage: true }),
-      );
+      draft = await this.readDraft(formId, { dropBadHeaderImage: true });
     } catch (err) {
       if (!(err instanceof BadRequestException)) throw err;
-      const publication = await this.prisma.formPublication.findUnique({
-        where: { formId },
-      });
-      return publication
-        ? formQuestions(publication.definition as unknown as FormDefinition)
-        : [];
     }
+    const source = draft ?? published;
+    return {
+      questions: source ? formQuestions(source) : [],
+      timeZone: (published ?? draft)?.settings?.timeZone,
+    };
   }
 
   /** Reads the linked tab. No link, or a missing tab, is an empty page. */

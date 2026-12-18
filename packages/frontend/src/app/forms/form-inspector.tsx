@@ -28,6 +28,8 @@ import {
 import {
   BRANCHING_QUESTION_TYPES,
   OPTION_QUESTION_TYPES,
+  formPages,
+  questionBranches,
   type FormDefinition,
   type FormQuestion,
   type FormQuestionType,
@@ -71,10 +73,18 @@ type FormInspectorProps = {
 
 const LABEL = "mb-2 block text-xs font-medium text-muted-foreground";
 
-/** Encodes a section target as a Select value. */
-function targetValue(target: SectionTarget | undefined, known: ReadonlyMap<string, number>): string {
+/**
+ * Encodes a section target as a Select value. Where the implicit target is
+ * submit already (the last section), an explicit submit shows as that same
+ * single entry.
+ */
+function targetValue(
+  target: SectionTarget | undefined,
+  known: ReadonlyMap<string, number>,
+  implicitSubmit = false,
+): string {
   if (!target || target.kind === "next") return "next";
-  if (target.kind === "submit") return "submit";
+  if (target.kind === "submit") return implicitSubmit ? "next" : "submit";
   return known.has(target.sectionId) ? `section:${target.sectionId}` : "missing";
 }
 
@@ -223,6 +233,124 @@ function SwitchRow({
   );
 }
 
+/**
+ * The question title. `/` typed into an empty title opens the type menu (the
+ * Type select's types): Up/Down move, Enter or a click picks one and clears
+ * the slash, Escape closes it and keeps the slash as text.
+ */
+function QuestionTitleInput({
+  id,
+  question,
+  store,
+  onAddAfter,
+  readOnly,
+}: {
+  id: string;
+  question: FormQuestion;
+  store: FormStore;
+  onAddAfter: (question: FormQuestion) => void;
+  readOnly?: boolean;
+}) {
+  const t = formsMessages().inspector;
+  const types = formsMessages().types;
+  const listId = useId();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  // Closes by itself once the title is anything but the slash, whoever
+  // typed it.
+  const open = menuOpen && !readOnly && question.title === "/";
+  const optionId = (index: number) => `${listId}-${index}`;
+
+  const choose = (type: FormQuestionType) => {
+    setMenuOpen(false);
+    store.setQuestionType(question.id, type);
+    store.updateQuestion(question.id, { title: "" });
+  };
+
+  return (
+    <div className="relative">
+      <Input
+        id={id}
+        data-inspector-title
+        role="combobox"
+        aria-autocomplete="none"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={open ? optionId(active) : undefined}
+        value={question.title}
+        placeholder={t.questionPlaceholder}
+        readOnly={readOnly}
+        onChange={(e) => {
+          const value = e.target.value;
+          store.updateQuestion(question.id, { title: value });
+          if (question.title === "" && value === "/") {
+            setActive(Math.max(0, QUESTION_TYPE_ORDER.indexOf(question.type)));
+            setMenuOpen(true);
+          }
+        }}
+        onBlur={() => setMenuOpen(false)}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || readOnly) return;
+          if (open) {
+            const count = QUESTION_TYPE_ORDER.length;
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              setActive((i) => (i + (e.key === "ArrowDown" ? 1 : count - 1)) % count);
+              return;
+            }
+            if (e.key === "Enter") {
+              e.preventDefault();
+              choose(QUESTION_TYPE_ORDER[active]);
+              return;
+            }
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              setMenuOpen(false);
+              return;
+            }
+            if (e.key === "Tab") setMenuOpen(false);
+          }
+          if (e.key === "Enter") {
+            e.preventDefault();
+            onAddAfter(question);
+          }
+        }}
+        className="h-10 text-base font-semibold md:pointer-fine:text-base"
+      />
+      {open && (
+        <div
+          id={listId}
+          role="listbox"
+          aria-label={t.typeMenu}
+          className="absolute top-full left-0 z-50 mt-1 w-full max-w-60 rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+        >
+          {QUESTION_TYPE_ORDER.map((type, index) => (
+            <div
+              key={type}
+              id={optionId(index)}
+              role="option"
+              aria-selected={index === active}
+              // Keep focus (and the caret) in the title.
+              onMouseDown={(e) => e.preventDefault()}
+              onMouseMove={() => setActive(index)}
+              onClick={() => choose(type)}
+              className={cn(
+                "flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm select-none pointer-coarse:min-h-11",
+                index === active && "bg-accent text-accent-foreground",
+              )}
+            >
+              <QuestionTypeGlyph type={type} className="text-muted-foreground" />
+              {types[type]}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function QuestionFields({
   definition,
   question,
@@ -260,6 +388,9 @@ function QuestionFields({
   }, [definition, question.id, t]);
 
   const isText = question.type === "short" || question.type === "paragraph";
+  // Branching needs somewhere to go: a second section.
+  const canBranch =
+    BRANCHING_QUESTION_TYPES.has(question.type) && formPages(definition).length > 1;
 
   return (
     <>
@@ -270,20 +401,12 @@ function QuestionFields({
       <label htmlFor={titleId} className={LABEL}>
         {t.question}
       </label>
-      <Input
+      <QuestionTitleInput
         id={titleId}
-        data-inspector-title
-        value={question.title}
-        placeholder={t.questionPlaceholder}
+        question={question}
+        store={store}
+        onAddAfter={onAddAfter}
         readOnly={readOnly}
-        onChange={(e) => store.updateQuestion(question.id, { title: e.target.value })}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.nativeEvent.isComposing && !readOnly) {
-            e.preventDefault();
-            onAddAfter(question);
-          }
-        }}
-        className="h-10 text-base font-semibold md:pointer-fine:text-base"
       />
       {question.description !== undefined && (
         <Textarea
@@ -321,7 +444,13 @@ function QuestionFields({
       </div>
 
       {OPTION_QUESTION_TYPES.has(question.type) && (
-        <OptionsTable definition={definition} question={question} store={store} readOnly={readOnly} />
+        <OptionsTable
+          definition={definition}
+          question={question}
+          store={store}
+          readOnly={readOnly}
+          showGoTo={canBranch && questionBranches(question)}
+        />
       )}
       {question.type === "scale" && <ScaleFields question={question} store={store} readOnly={readOnly} />}
       {question.type === "rating" && <RatingFields question={question} store={store} readOnly={readOnly} />}
@@ -340,7 +469,21 @@ function QuestionFields({
         label={t.description}
         disabled={readOnly}
       />
-      {isText && <ValidationFields question={question} store={store} readOnly={readOnly} />}
+      {canBranch && (
+        <SwitchRow
+          checked={questionBranches(question)}
+          onCheckedChange={(on) => store.setQuestionBranching(question.id, on)}
+          label={t.branching}
+          hint={t.branchingHint}
+          disabled={readOnly}
+        />
+      )}
+      {isText && (
+        <>
+          <hr className="my-6" />
+          <ValidationFields question={question} store={store} readOnly={readOnly} />
+        </>
+      )}
     </>
   );
 }
@@ -390,11 +533,14 @@ function OptionsTable({
   question,
   store,
   readOnly,
+  showGoTo,
 }: {
   definition: FormDefinition;
   question: FormQuestion;
   store: FormStore;
   readOnly?: boolean;
+  /** Each option's Go-to select: branching is on and there is a second section. */
+  showGoTo: boolean;
 }) {
   const t = formsMessages().inspector;
   const options = useMemo(() => question.options ?? [], [question.options]);
@@ -405,7 +551,14 @@ function OptionsTable({
     () => definition.items.filter((i): i is FormSection => i.kind === "section"),
     [definition.items],
   );
-  const branching = BRANCHING_QUESTION_TYPES.has(question.type) && sections.length > 0;
+  // Where an option without a target goes: on the last section that is
+  // submitting, so the default entry says so instead of "Next section".
+  const implicitSubmit = useMemo(
+    () =>
+      buildOutline(definition).find((s) => s.questions.some((q) => q.question.id === question.id))
+        ?.defaultTarget.kind === "submit",
+    [definition, question.id],
+  );
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -498,10 +651,10 @@ function OptionsTable({
                       {/* Go-to sits on its own line under the label: beside it, a
                           fixed-width select squeezed the option text to nothing
                           once the preview was docked. */}
-                      {branching && (
+                      {showGoTo && (
                         <div className="flex pr-10 pb-1 pl-16">
                         <Select
-                          value={targetValue(option.goTo, numbers)}
+                          value={targetValue(option.goTo, numbers, implicitSubmit)}
                           disabled={readOnly}
                           onValueChange={(value) =>
                             store.setOptionGoTo(question.id, option.id, parseTarget(value))
@@ -518,7 +671,12 @@ function OptionsTable({
                             </span>
                           </SelectTrigger>
                           <SelectContent>
-                            <TargetItems sections={sections} numbers={numbers} dangling={targetValue(option.goTo, numbers) === "missing"} />
+                            <TargetItems
+                              sections={sections}
+                              numbers={numbers}
+                              dangling={targetValue(option.goTo, numbers) === "missing"}
+                              implicitSubmit={implicitSubmit}
+                            />
                           </SelectContent>
                         </Select>
                         </div>
@@ -545,20 +703,26 @@ function OptionsTable({
   );
 }
 
-/** The "go to" choices: next section, each section by number, submit. */
+/**
+ * The "go to" choices: next section, each section by number, submit. Where
+ * the implicit target already submits (the last section), the first entry
+ * says "Submit form" and stands for both.
+ */
 function TargetItems({
   sections,
   numbers,
   dangling,
+  implicitSubmit,
 }: {
   sections: FormSection[];
   numbers: ReadonlyMap<string, number>;
   dangling: boolean;
+  implicitSubmit: boolean;
 }) {
   const t = formsMessages().inspector;
   return (
     <>
-      <SelectItem value="next">{t.next}</SelectItem>
+      <SelectItem value="next">{implicitSubmit ? t.submit : t.next}</SelectItem>
       <SelectSeparator />
       {sections.map((section) => (
         <SelectItem key={section.id} value={`section:${section.id}`}>
@@ -568,8 +732,12 @@ function TargetItems({
           )}
         </SelectItem>
       ))}
-      <SelectSeparator />
-      <SelectItem value="submit">{t.submit}</SelectItem>
+      {!implicitSubmit && (
+        <>
+          <SelectSeparator />
+          <SelectItem value="submit">{t.submit}</SelectItem>
+        </>
+      )}
       {dangling && (
         <SelectItem value="missing" disabled>
           {t.deletedSection}
@@ -633,9 +801,8 @@ function ValidationFields({
   };
 
   return (
-    <div className="mt-2">
+    <div>
       <div className="flex min-h-10 items-center gap-3">
-        <span className="w-8 shrink-0" aria-hidden />
         <span className="text-sm">{t.validation}</span>
         <Select value={kind} disabled={readOnly} onValueChange={setKind}>
           <SelectTrigger size="sm" className="ml-auto w-40" aria-label={t.validation}>
@@ -651,7 +818,7 @@ function ValidationFields({
         </Select>
       </div>
       {(rule?.kind === "number" || rule?.kind === "length") && (
-        <div className="mt-2 grid grid-cols-2 gap-4 pl-11">
+        <div className="mt-2 grid grid-cols-2 gap-4">
           <div>
             <label htmlFor={minId} className={LABEL}>
               {t.min}
@@ -688,7 +855,7 @@ function ValidationFields({
         </div>
       )}
       {rule?.kind === "regex" && (
-        <div className="mt-2 pl-11">
+        <div className="mt-2">
           <label htmlFor={patternId} className={LABEL}>
             {t.pattern}
           </label>
@@ -831,7 +998,9 @@ function SectionFields({
     [definition.items],
   );
   const number = numbers.get(section.id) ?? 0;
-  const value = targetValue(section.next, numbers);
+  // The last section's "next" is submitting.
+  const last = sections[sections.length - 1]?.id === section.id;
+  const value = targetValue(section.next, numbers, last);
 
   return (
     <>
@@ -872,7 +1041,12 @@ function SectionFields({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <TargetItems sections={sections} numbers={numbers} dangling={value === "missing"} />
+            <TargetItems
+              sections={sections}
+              numbers={numbers}
+              dangling={value === "missing"}
+              implicitSubmit={last}
+            />
           </SelectContent>
         </Select>
       </div>

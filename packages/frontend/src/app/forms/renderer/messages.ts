@@ -30,6 +30,8 @@ export const formRendererMessages = defineMessages({
     previewConfirmation:
       "This is a preview, so the answers weren't recorded.",
     submitAnother: "Submit another response",
+    closePage: "You can close this page.",
+    answersGoTo: (workspace: string) => `Your answers go to ${workspace}.`,
     errors: {
       required: "This question is required.",
       invalidOption: "Choose one of the listed options.",
@@ -72,6 +74,8 @@ export const formRendererMessages = defineMessages({
     confirmationDefault: "응답이 기록되었습니다.",
     previewConfirmation: "미리보기이므로 답변이 기록되지 않았습니다.",
     submitAnother: "다른 응답 제출",
+    closePage: "이 페이지를 닫아도 됩니다.",
+    answersGoTo: (workspace: string) => `답변은 ${workspace}에 저장됩니다.`,
     errors: {
       required: "필수 질문입니다.",
       invalidOption: "목록에 있는 항목을 선택해 주세요.",

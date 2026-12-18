@@ -8,6 +8,14 @@ import {
 /** How many recent answers a text, date or time question lists. */
 export const LATEST_ANSWERS = 5;
 
+/** The `key` the backend gives the Timestamp column in `FormResponsesPage`. */
+export const TIMESTAMP_KEY = "timestamp";
+/** The Timestamp header with a form time zone; without one it says `(UTC)`. */
+const ZONED_TIMESTAMP_TITLE = "Timestamp";
+const TIMESTAMP_TITLES = new Set([ZONED_TIMESTAMP_TITLE, "Timestamp (UTC)"]);
+
+const SHEET_TIMESTAMP = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::(\d{2}))?$/;
+
 export type SummaryBar = {
   label: string;
   count: number;
@@ -118,6 +126,48 @@ function countValues(
 }
 
 /**
+ * The Timestamp column's index: by key, else by its header text (an older
+ * page without keys). -1 when the tab has none.
+ */
+export function timestampColumn(columns: FormResponsesPage["columns"]): number {
+  const byKey = columns.findIndex((c) => c.key === TIMESTAMP_KEY);
+  return byKey !== -1 ? byKey : columns.findIndex((c) => TIMESTAMP_TITLES.has(c.title));
+}
+
+/**
+ * A Timestamp cell as a sortable `YYYY-MM-DD HH:MM:SS` string, or null for
+ * a cell a person edited into something else. Every row of a tab is written
+ * in the same zone, so these compare in submission order as plain strings.
+ */
+export function submittedAtKey(raw: string): string | null {
+  const match = SHEET_TIMESTAMP.exec(raw.trim());
+  return match ? `${match[1]} ${match[2]}:${match[3] ?? "00"}` : null;
+}
+
+/**
+ * Row indexes oldest to newest by the Timestamp column. The sheet's row
+ * order is whatever its owner sorted it into, so it says nothing about
+ * when a response came in. Rows without a readable timestamp count as
+ * oldest; ties and a tab without the column keep row order.
+ */
+export function chronologicalRows(page: FormResponsesPage): number[] {
+  const indexes = page.rows.map((_, i) => i);
+  const column = timestampColumn(page.columns);
+  if (column === -1) return indexes;
+  const keys = page.rows.map((row) => submittedAtKey(row[column] ?? ""));
+  return indexes.sort((a, b) => {
+    const ka = keys[a];
+    const kb = keys[b];
+    if (ka !== kb) {
+      if (ka === null) return -1;
+      if (kb === null) return 1;
+      return ka < kb ? -1 : 1;
+    }
+    return a - b;
+  });
+}
+
+/**
  * Per-question summary of the response tab, in form order. Cells hold what
  * the sheet shows: option labels (not ids), numbers as text, dates and
  * times as submitted. Blank cells are unanswered.
@@ -128,6 +178,7 @@ export function summarizeResponses(
 ): QuestionSummary[] {
   const questions = formQuestions(definition);
   const columns = matchColumns(questions, page.columns);
+  const newestFirst = chronologicalRows(page).reverse();
   return questions.map((question): QuestionSummary => {
     const column = columns.get(question.id);
     if (column === undefined) return { kind: "no-column", question };
@@ -174,18 +225,18 @@ export function summarizeResponses(
           bars: countValues(range(1, question.rating?.max ?? 5), cells.map((c) => [c])),
           layout: "columns",
         };
-      default:
-        return {
-          kind: "latest",
-          question,
-          answered: cells.length,
-          latest: cells.slice(-LATEST_ANSWERS).reverse(),
-        };
+      default: {
+        const latest: string[] = [];
+        for (const i of newestFirst) {
+          const cell = (page.rows[i][column] ?? "").trim();
+          if (cell) latest.push(cell);
+          if (latest.length === LATEST_ANSWERS) break;
+        }
+        return { kind: "latest", question, answered: cells.length, latest };
+      }
     }
   });
 }
-
-const SHEET_TIMESTAMP = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)$/;
 
 /**
  * A response tab's Timestamp cell (UTC, `YYYY-MM-DD HH:MM:SS`) as a local
@@ -193,13 +244,23 @@ const SHEET_TIMESTAMP = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)$/;
  * as written.
  */
 export function formatSubmittedAt(raw: string, locale: string, timeZone?: string): string {
-  const match = SHEET_TIMESTAMP.exec(raw.trim());
-  if (!match) return raw;
-  const date = new Date(`${match[1]}T${match[2]}Z`);
+  const key = submittedAtKey(raw);
+  if (!key) return raw;
+  const date = new Date(`${key.replace(" ", "T")}Z`);
   if (Number.isNaN(date.getTime())) return raw;
   return new Intl.DateTimeFormat(locale, {
     dateStyle: "medium",
     timeStyle: "short",
     timeZone,
   }).format(date);
+}
+
+/**
+ * The Timestamp column's title and cell as a date and time to show. Under
+ * `Timestamp (UTC)` the cell is UTC and shows in the viewer's zone; under
+ * `Timestamp` it is already wall time in the form's zone, so it shows
+ * unshifted.
+ */
+export function formatTimestampCell(title: string, raw: string, locale: string): string {
+  return formatSubmittedAt(raw, locale, title === ZONED_TIMESTAMP_TITLE ? "UTC" : undefined);
 }

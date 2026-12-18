@@ -58,6 +58,29 @@ export async function linkFormSheet(
   return res.json();
 }
 
+/**
+ * `PUT …/accepting`: opens or closes the live publication right away, without
+ * a publish. `closedMessage`, when given, replaces the message closed
+ * respondents see. Answers `409 { code: 'not-published' }` before the first
+ * publish; the builder only calls it once a publication exists.
+ */
+export async function setFormAccepting(
+  workspaceId: string,
+  documentId: string,
+  accepting: boolean,
+  closedMessage?: string,
+): Promise<FormStatus> {
+  const res = await fetchWithAuth(formUrl(workspaceId, documentId, "/accepting"), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(
+      closedMessage === undefined ? { accepting } : { accepting, closedMessage },
+    ),
+  });
+  await assertOk(res, formsApiMessages().setAcceptingFailed);
+  return res.json();
+}
+
 /** `GET …/responses?offset&limit`: rows read from the linked response tab. */
 export async function fetchFormResponses(
   workspaceId: string,

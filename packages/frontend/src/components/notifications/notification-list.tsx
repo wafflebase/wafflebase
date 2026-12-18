@@ -2,7 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import type { Notification } from "@/api/notifications";
 import { NotificationItem } from "./notification-item";
-import { notificationHref } from "@wafflebase/core/notification";
+import { rowHref } from "./notification-text";
 import {
   useMarkRead,
   useNotifications,
@@ -19,7 +19,7 @@ interface Props {
  * The dropdown body: header with "Mark all read" (only while something is
  * unread), then the rows, then "Load more" while older pages remain.
  * Selecting a row marks just that one read and navigates if it has a
- * destination — which `notificationHref` decides from the type, not from the
+ * destination — which `rowHref` decides from the type, not from the
  * rows it carries.
  */
 export function NotificationList({ onNavigate }: Props) {
@@ -47,7 +47,7 @@ export function NotificationList({ onNavigate }: Props) {
 
   function handleSelect(notification: Notification) {
     if (!notification.readAt) markRead.mutate([notification.id]);
-    const href = notificationHref(notification);
+    const href = rowHref(notification);
     if (!href) return;
     onNavigate();
     void navigate(href);

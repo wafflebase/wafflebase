@@ -7,6 +7,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { OptionalJwtAuthGuard } from '../auth/optional-jwt-auth.guard';
 import { PrismaService } from '../database/prisma.service';
 import { DocumentService } from '../document/document.service';
+import { NotificationModule } from '../notification/notification.module';
 import { WebhookEventModule } from '../webhook/webhook-event.module';
 import { WorkspaceModule } from '../workspace/workspace.module';
 import { FormController } from './form.controller';
@@ -24,6 +25,8 @@ import { PublicFormController } from './public-form.controller';
   imports: [
     WorkspaceModule,
     ApiKeyModule,
+    // `form_response` notifications for forms with `settings.notify`.
+    NotificationModule,
     // `DocumentService` (provided here, as `ApiV1Module` does) emits
     // `document.created` for the response sheet `link` creates.
     WebhookEventModule,

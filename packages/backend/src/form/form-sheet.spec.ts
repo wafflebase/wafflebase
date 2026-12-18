@@ -203,6 +203,58 @@ describe('parseFormDefinition', () => {
     });
   });
 
+  it('keeps branching, timeZone and notify', () => {
+    const parsed = parseFormDefinition({
+      items: [{ ...COLOR, type: 'choice', branching: false }],
+      settings: { timeZone: 'Asia/Seoul', notify: true },
+    });
+    expect(parsed.items[0]).toMatchObject({ branching: false });
+    expect(parsed.settings).toMatchObject({
+      timeZone: 'Asia/Seoul',
+      notify: true,
+    });
+  });
+
+  it('leaves branching, timeZone and notify absent when unset', () => {
+    const parsed = parseFormDefinition({
+      items: [
+        { ...COLOR, type: 'choice' },
+        { ...NAME, branching: true },
+      ],
+      settings: { timeZone: '' },
+    });
+    expect(parsed.items[0]).not.toHaveProperty('branching');
+    // Only choice and dropdown branch.
+    expect(parsed.items[1]).not.toHaveProperty('branching');
+    expect(parsed.settings).not.toHaveProperty('timeZone');
+    expect(parsed.settings).not.toHaveProperty('notify');
+  });
+
+  it.each([
+    [
+      'an unknown time zone',
+      { settings: { timeZone: 'Mars/Olympus' } },
+      'settings.timeZone',
+    ],
+    [
+      'a non-string time zone',
+      { settings: { timeZone: 9 } },
+      'settings.timeZone',
+    ],
+    [
+      'a non-boolean notify',
+      { settings: { notify: 'yes' } },
+      'settings.notify',
+    ],
+    [
+      'a non-boolean branching',
+      { items: [{ ...COLOR, type: 'dropdown', branching: 'on' }] },
+      'items[0].branching',
+    ],
+  ])('rejects %s, naming the path', (_label, raw, path) => {
+    expect(() => parseFormDefinition(raw)).toThrow(path);
+  });
+
   it('requires a question only when asked (publish)', () => {
     const empty = { items: [{ id: 's', kind: 'section', title: '' }] };
     expect(parseFormDefinition(empty).items).toHaveLength(1);
@@ -226,7 +278,7 @@ describe('response tab', () => {
     expect(root.tabOrder).toEqual(['tab-1', tabId]);
     const ws = root.sheets[tabId];
     expect(ws.frozenRows).toBe(1);
-    expect(grid(ws)).toEqual([['Timestamp', 'Name', 'Colors']]);
+    expect(grid(ws)).toEqual([['Timestamp (UTC)', 'Name', 'Colors']]);
     const bound = formTabMeta(root, tabId, FORM)!;
     expect(bound.meta).toEqual({
       formId: FORM,
@@ -255,7 +307,7 @@ describe('response tab', () => {
     expect(result).toEqual({ lastAppliedSeq: 2, appended: 2 });
     expect(meta.lastAppliedSeq).toBe(2);
     expect(grid(ws)).toEqual([
-      ['Timestamp', 'Name', 'Colors'],
+      ['Timestamp (UTC)', 'Name', 'Colors'],
       ['2026-12-18 09:30:05', 'Ann', 'Red, Blue'],
       ['2026-12-18 09:30:05', 'Bo', ''],
     ]);
@@ -296,7 +348,7 @@ describe('response tab', () => {
       },
     ]);
     expect(meta.columns.qcolor).toBeDefined();
-    expect(grid(ws)[0]).toEqual(['Timestamp', 'Name', 'Colors']);
+    expect(grid(ws)[0]).toEqual(['Timestamp (UTC)', 'Name', 'Colors']);
     expect(grid(ws)[1].slice(1)).toEqual(['A', 'Blue']);
   });
 
@@ -317,7 +369,7 @@ describe('response tab', () => {
     ]);
     expect(meta.columns.qname).not.toBe(nameCol);
     expect(grid(ws)).toEqual([
-      ['Colors', 'Timestamp', 'Name'],
+      ['Colors', 'Timestamp (UTC)', 'Name'],
       ['Red', '2026-12-18 09:30:05', 'Ann'],
     ]);
   });
@@ -341,7 +393,7 @@ describe('response tab', () => {
     };
     const page = readResponses(meta, ws, def, 0, 50);
     expect(page.columns).toEqual([
-      { key: 'timestamp', title: 'Timestamp' },
+      { key: 'timestamp', title: 'Timestamp (UTC)' },
       { key: 'qcolor', title: 'Favorite colors' },
       { key: 'qname', title: 'Name' },
     ]);
@@ -397,7 +449,7 @@ describe('frozen display', () => {
     ]);
     expect(meta.columns.qcolor).toBeDefined();
     expect(grid(ws)).toEqual([
-      ['Timestamp', 'Name', 'Colors'],
+      ['Timestamp (UTC)', 'Name', 'Colors'],
       ['1970-01-01 00:00:00', 'Ann', 'Blue'],
       ['1970-01-01 00:00:00', 'Ann', 'Blue'],
     ]);
@@ -415,9 +467,81 @@ describe('frozen display', () => {
       { seq: 1, display, submittedAt: new Date(0) },
     ]);
     expect(grid(ws)).toEqual([
-      ['Timestamp', 'Name', 'Colors'],
+      ['Timestamp (UTC)', 'Name', 'Colors'],
       ['1970-01-01 00:00:00', 'Ann', 'Red'],
     ]);
+  });
+});
+
+describe('timestamp time zone', () => {
+  const at = new Date('2026-12-18T20:30:05.123Z');
+  const zoned = (items: FormDefinition['items'], timeZone?: string) => {
+    const def = definition(items);
+    if (timeZone) def.settings.timeZone = timeZone;
+    return def;
+  };
+
+  it('formats in the form time zone, or UTC without a usable one', () => {
+    expect(formatTimestamp(at, 'Asia/Seoul')).toBe('2026-12-19 05:30:05');
+    expect(formatTimestamp(at)).toBe('2026-12-18 20:30:05');
+    expect(formatTimestamp(at, 'Not/AZone')).toBe('2026-12-18 20:30:05');
+    expect(
+      formatTimestamp(new Date('2026-12-18T15:00:00Z'), 'Asia/Seoul'),
+    ).toBe('2026-12-19 00:00:00');
+  });
+
+  it('writes rows in Asia/Seoul (+9h) under a plain Timestamp header', () => {
+    const root = createSpreadsheetDocument();
+    const { tabId } = createResponseTab(root, FORM, [NAME], 'Asia/Seoul');
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    apply(meta, ws, zoned([NAME], 'Asia/Seoul'), [
+      { seq: 1, answers: { qname: 'Ann' }, submittedAt: at },
+    ]);
+    expect(grid(ws)).toEqual([
+      ['Timestamp', 'Name'],
+      ['2026-12-19 05:30:05', 'Ann'],
+    ]);
+  });
+
+  it('labels the header UTC with no zone', () => {
+    const root = createSpreadsheetDocument();
+    const { tabId } = createResponseTab(root, FORM, [NAME]);
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    apply(meta, ws, zoned([NAME]), [
+      { seq: 1, answers: { qname: 'Ann' }, submittedAt: at },
+    ]);
+    expect(grid(ws)).toEqual([
+      ['Timestamp (UTC)', 'Name'],
+      ['2026-12-18 20:30:05', 'Ann'],
+    ]);
+    expect(readResponses(meta, ws, zoned([NAME]), 0, 10).columns[0]).toEqual({
+      key: 'timestamp',
+      title: 'Timestamp (UTC)',
+    });
+  });
+
+  it('relabels the header through the sync when the zone changes', () => {
+    const root = createSpreadsheetDocument();
+    const { tabId } = createResponseTab(root, FORM, [NAME]);
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    expect(syncHeaderTitles(meta, ws, zoned([NAME], 'Asia/Seoul'))).toBe(1);
+    expect(grid(ws)[0]).toEqual(['Timestamp', 'Name']);
+    expect(syncHeaderTitles(meta, ws, zoned([NAME], 'Asia/Seoul'))).toBe(0);
+    expect(syncHeaderTitles(meta, ws, zoned([NAME]))).toBe(1);
+    expect(grid(ws)[0]).toEqual(['Timestamp (UTC)', 'Name']);
+    const cell =
+      ws.cells[createWorksheetCellKey(meta.headerRowId, meta.timestampColId)];
+    expect(cell.s).toEqual({ b: true });
+  });
+
+  it('keeps a Timestamp header the user renamed', () => {
+    const root = createSpreadsheetDocument();
+    const { tabId } = createResponseTab(root, FORM, [NAME]);
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    ws.cells[createWorksheetCellKey(meta.headerRowId, meta.timestampColId)].v =
+      'Submitted';
+    expect(syncHeaderTitles(meta, ws, zoned([NAME], 'Asia/Seoul'))).toBe(0);
+    expect(grid(ws)[0]).toEqual(['Submitted', 'Name']);
   });
 });
 
@@ -434,7 +558,7 @@ describe('header sync', () => {
     const { meta, ws } = formTabMeta(root, tabId, FORM)!;
     const renamed = definition([{ ...NAME, title: 'Full name' }]);
     expect(syncHeaderTitles(meta, ws, renamed)).toBe(1);
-    expect(grid(ws)[0]).toEqual(['Timestamp', 'Full name', 'Colors']);
+    expect(grid(ws)[0]).toEqual(['Timestamp (UTC)', 'Full name', 'Colors']);
     const cell =
       ws.cells[createWorksheetCellKey(ws.rowOrder[0], meta.columns.qname)];
     expect(cell.s).toEqual({ b: true });
@@ -445,7 +569,7 @@ describe('header sync', () => {
   it('syncs headers on every apply, even with no new rows', () => {
     const { meta, ws } = formTabMeta(root, tabId, FORM)!;
     apply(meta, ws, definition([{ ...NAME, title: 'Who' }, COLOR]), []);
-    expect(grid(ws)[0]).toEqual(['Timestamp', 'Who', 'Colors']);
+    expect(grid(ws)[0]).toEqual(['Timestamp (UTC)', 'Who', 'Colors']);
   });
 
   it('never writes headers once the header row is deleted', () => {

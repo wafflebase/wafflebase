@@ -677,6 +677,7 @@ publications, the response link and the submission inbox live in Postgres
 | `GET` | `.../forms/:did/definition` | — | `FormDefinition` (the draft, sanitized) |
 | `PUT` | `.../forms/:did/definition` | `FormDefinition` | `FormDefinition` (as saved) |
 | `POST` | `.../forms/:did/publish` | — | `FormStatus` |
+| `PUT` | `.../forms/:did/accepting` | `{ accepting, closedMessage? }` | `FormStatus` |
 | `POST` | `.../forms/:did/link` | `{ sheetId? }` | `FormStatus` |
 | `GET` | `.../forms/:did/responses?offset&limit` | — | `FormResponsesPage` |
 | `GET` | `/api/v1/public/forms/:publicId` | — | `PublicFormView` |
@@ -695,6 +696,10 @@ publications, the response link and the submission inbox live in Postgres
   have no questions until publish, which requires one.
   - A regex validation `pattern` is capped at `MAX_VALIDATION_PATTERN` (200)
     characters. The server never runs author patterns; the browser does.
+  - `settings.timeZone`, when set, must be an IANA zone the server's `Intl`
+    knows (`400 settings.timeZone`); an empty string means unset.
+    `settings.notify` and a choice/dropdown question's `branching` are
+    booleans.
   - `theme.headerImage` must be an image this deployment serves:
     `/api/v1/workspaces/<this workspace>/images/<id>` or `/images/<id>`,
     root-relative or under `PUBLIC_API_URL`. The respondent page renders it
@@ -705,8 +710,19 @@ publications, the response link and the submission inbox live in Postgres
   `FormStatus.respondUrl` is `<FRONTEND_URL origin>/r/<publicId>`. When a
   link exists, publish also renames the tab's bound header cells to the new
   question titles.
-- **Link** adds a "Form responses" tab (bold, frozen header: `Timestamp` and
-  one column per question). It goes into `sheetId`, or into a new sheet
+- **Accepting** opens or closes the live form at once, without a publish:
+  it sets `FormPublication.accepting`, which the respondent page and submit
+  read, and, when `closedMessage` is a string, writes it into the
+  publication's stored `definition.settings` (with `accepting`). `version`
+  stays and the questions are not re-read from the draft. `accepting` must
+  be a boolean and `closedMessage` a string of at most 10,000 characters
+  (`400`). Before the first publish it is `409 { code: 'not-published' }`.
+  The builder mirrors the flag into the draft, since publish snapshots
+  `settings.accepting` from it.
+- **Link** adds a "Form responses" tab (bold, frozen header: the Timestamp
+  and one column per question). The Timestamp header reads `Timestamp` when
+  the form names a `settings.timeZone` (the published one, else the
+  draft's) and `Timestamp (UTC)` otherwise. It goes into `sheetId`, or into a new sheet
   "<title> (Responses)" in the form's folder. Columns are bound by axis id in
   the tab meta `tabs[tid].form`.
 - **Submit** checks, in order: size (64 KB, `413`), audience, rate limit
@@ -718,7 +734,9 @@ publications, the response link and the submission inbox live in Postgres
   against the published version (`422 { errors }`), and one response per
   member
   (`409 { code: 'already-responded' }`). `seq` is allocated under the
-  publication row lock.
+  publication row lock. With `settings.notify`, the form's author then gets
+  a `form_response` notification ([notifications.md](notifications.md));
+  the honeypot's fake `202` never notifies.
 - **Materializer** (`FormMaterializerService`, every 3 s) drains the inbox.
   For each sheet it takes an advisory lock, then does one attach and one
   `doc.update` for every form linked to that sheet:
@@ -727,7 +745,12 @@ publications, the response link and the submission inbox live in Postgres
     against the version the answers were validated with. An option deleted
     before apply still shows its label. A question deleted before apply gets
     its own column at the right, headed with its frozen title.
-  - It adds a column for each new question and re-syncs header titles.
+  - It writes the Timestamp as `YYYY-MM-DD HH:MM:SS` in the published
+    `settings.timeZone`, or in UTC without a valid one.
+  - It adds a column for each new question and re-syncs header titles,
+    including the Timestamp header (`Timestamp` / `Timestamp (UTC)`) when
+    the zone was set or cleared. A Timestamp header the user renamed to
+    anything else is left alone.
   - It advances the tab's `lastAppliedSeq`, so a replay after a crash never
     duplicates a row.
   - It deletes submissions applied more than 30 days ago.

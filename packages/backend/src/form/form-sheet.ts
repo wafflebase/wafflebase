@@ -15,6 +15,7 @@ import {
   readWorksheetRowsByColumnIds,
   safeWorksheetRecordKeys,
 } from '@wafflebase/sheets';
+import { isValidTimeZone } from './form-definition';
 import type {
   Cell,
   SpreadsheetDocument,
@@ -33,7 +34,10 @@ import type {
  */
 
 export const RESPONSE_TAB_NAME = 'Form responses';
+/** The Timestamp header when the form names a time zone. */
 export const TIMESTAMP_HEADER = 'Timestamp';
+/** The Timestamp header when it does not: the values are UTC, so say so. */
+export const TIMESTAMP_UTC_HEADER = 'Timestamp (UTC)';
 /** `FormResponsesPage.columns[].key` of the timestamp column. */
 export const TIMESTAMP_KEY = 'timestamp';
 
@@ -57,6 +61,19 @@ type FormTab = TabMeta & { form?: FormTabMeta };
 
 const HEADER_STYLE = { b: true };
 
+/** The form's usable time zone, or undefined for UTC. */
+function zoneOf(definition: FormDefinition | null | undefined) {
+  const zone = definition?.settings?.timeZone;
+  return isValidTimeZone(zone) ? zone : undefined;
+}
+
+/** The Timestamp header for `definition`: labeled UTC unless it names a zone. */
+export function timestampHeader(
+  definition: FormDefinition | null | undefined,
+): string {
+  return zoneOf(definition) ? TIMESTAMP_HEADER : TIMESTAMP_UTC_HEADER;
+}
+
 /** The tab's form meta when the tab exists and belongs to `formId`. */
 export function formTabMeta(
   root: Partial<SpreadsheetDocument> | undefined,
@@ -76,13 +93,15 @@ export function formTabMeta(
 }
 
 /**
- * Adds a "Form responses" tab: a bold, frozen header row with `Timestamp`
- * and one column per question, and the meta that binds it to `formId`.
+ * Adds a "Form responses" tab: a bold, frozen header row with the Timestamp
+ * (`Timestamp`, or `Timestamp (UTC)` without a valid `timeZone`) and one
+ * column per question, and the meta that binds it to `formId`.
  */
 export function createResponseTab(
   root: SpreadsheetDocument,
   formId: string,
   questions: FormQuestion[],
+  timeZone?: string,
 ): { tabId: string; name: string } {
   root.tabs ??= {};
   root.tabOrder ??= [];
@@ -102,7 +121,10 @@ export function createResponseTab(
 
   const colIds = appendWorksheetColumns(ws, questions.length + 1);
   const header: Record<string, Cell> = {
-    [colIds[0]]: { v: TIMESTAMP_HEADER, s: HEADER_STYLE },
+    [colIds[0]]: {
+      v: isValidTimeZone(timeZone) ? TIMESTAMP_HEADER : TIMESTAMP_UTC_HEADER,
+      s: HEADER_STYLE,
+    },
   };
   const columns: Record<string, string> = {};
   questions.forEach((q, i) => {
@@ -135,9 +157,12 @@ function liveHeaderRow(meta: FormTabMeta, ws: Worksheet): string | undefined {
 
 /**
  * Sets each bound column's header cell to its question's current title, so a
- * rename in the builder reaches the sheet. Only cells whose text differs are
- * written (the cell's style is kept). Columns of questions no longer in the
- * definition keep their header text. Returns the number of cells written.
+ * rename in the builder reaches the sheet, and the Timestamp header to
+ * `Timestamp` or `Timestamp (UTC)` as the form's time zone says. Only cells
+ * whose text differs are written (the cell's style is kept). Columns of
+ * questions no longer in the definition keep their header text, and so does
+ * a Timestamp header the user renamed to anything else. Returns the number
+ * of cells written.
  */
 export function syncHeaderTitles(
   meta: FormTabMeta,
@@ -147,6 +172,20 @@ export function syncHeaderTitles(
   const rowId = liveHeaderRow(meta, ws);
   if (!rowId) return 0;
   let written = 0;
+  if ((ws.colOrder ?? []).includes(meta.timestampColId)) {
+    const key = createWorksheetCellKey(rowId, meta.timestampColId);
+    const existing = ws.cells[key];
+    const title = timestampHeader(definition);
+    const ours =
+      !existing ||
+      existing.v === TIMESTAMP_HEADER ||
+      existing.v === TIMESTAMP_UTC_HEADER;
+    if (ours && existing?.v !== title) {
+      if (existing) existing.v = title;
+      else ws.cells[key] = { v: title, s: HEADER_STYLE };
+      written++;
+    }
+  }
   for (const question of formQuestions(definition)) {
     const colId = meta.columns[question.id];
     if (!colId) continue;
@@ -189,7 +228,7 @@ function bindMissingColumns(
     const rowId = liveHeaderRow(meta, ws);
     if (rowId) {
       ws.cells[createWorksheetCellKey(rowId, meta.timestampColId)] = {
-        v: TIMESTAMP_HEADER,
+        v: timestampHeader(definition),
         s: HEADER_STYLE,
       };
     }
@@ -274,13 +313,35 @@ function bindOrphanColumns(
   });
 }
 
+const zoneFormats = new Map<string, Intl.DateTimeFormat>();
+
 /**
- * `YYYY-MM-DD HH:MM:SS` in UTC: a form the sheet's date parsing reads as a
- * date-time, and one that sorts as text. The server has no respondent or
- * author time zone to localize to.
+ * `YYYY-MM-DD HH:MM:SS` in `timeZone` (the form's `settings.timeZone`), or
+ * in UTC when it is absent or not a zone Intl knows: a form the sheet's date
+ * parsing reads as a date-time, and one that sorts as text. The header says
+ * which (see {@link timestampHeader}).
  */
-export function formatTimestamp(at: Date): string {
-  return at.toISOString().replace('T', ' ').slice(0, 19);
+export function formatTimestamp(at: Date, timeZone?: string): string {
+  if (!isValidTimeZone(timeZone)) {
+    return at.toISOString().replace('T', ' ').slice(0, 19);
+  }
+  let format = zoneFormats.get(timeZone);
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+    zoneFormats.set(timeZone, format);
+  }
+  const part: Record<string, string> = {};
+  for (const { type, value } of format.formatToParts(at)) part[type] = value;
+  return `${part.year}-${part.month}-${part.day} ${part.hour}:${part.minute}:${part.second}`;
 }
 
 /**
@@ -309,10 +370,13 @@ export function applySubmissions(
   }
 
   bindOrphanColumns(meta, ws, fresh);
+  const zone = zoneOf(definition);
 
   const rows = fresh.map((submission) => {
     const row: Record<string, Cell> = {
-      [meta.timestampColId]: { v: formatTimestamp(submission.submittedAt) },
+      [meta.timestampColId]: {
+        v: formatTimestamp(submission.submittedAt, zone),
+      },
     };
     for (const { questionId, value } of submission.display) {
       const colId = meta.columns[questionId];
@@ -356,7 +420,7 @@ export function readResponses(
     {
       key: TIMESTAMP_KEY,
       colId: meta.timestampColId,
-      fallback: TIMESTAMP_HEADER,
+      fallback: timestampHeader(definition),
     },
     ...Object.entries(meta.columns).map(([questionId, colId]) => ({
       key: questionId,

@@ -38,6 +38,17 @@ export const BRANCHING_QUESTION_TYPES: ReadonlySet<FormQuestionType> = new Set([
   'dropdown',
 ]);
 
+/**
+ * Whether a question's answered option may branch: a choice or dropdown
+ * whose `branching` flag is on, or, when the flag is absent, one with any
+ * option `goTo` (definitions written before the flag existed).
+ */
+export function questionBranches(question: FormQuestion): boolean {
+  if (!BRANCHING_QUESTION_TYPES.has(question.type)) return false;
+  if (question.branching !== undefined) return question.branching;
+  return (question.options ?? []).some((o) => o.goTo !== undefined);
+}
+
 /** A new question of `type` with the defaults the builder starts from. */
 export function createFormQuestion(
   type: FormQuestionType,
@@ -131,7 +142,7 @@ export function nextPageIndex(
   const page = pages[pageIndex];
   let target: SectionTarget | undefined;
   for (const question of page.questions) {
-    if (!BRANCHING_QUESTION_TYPES.has(question.type)) continue;
+    if (!questionBranches(question)) continue;
     const answer = answers[question.id];
     if (typeof answer !== 'string') continue;
     const option = question.options?.find((o) => o.id === answer);

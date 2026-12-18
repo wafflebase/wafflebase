@@ -43,7 +43,11 @@ export type NotificationType =
   // goes to workspace owners who can read the content and names no reporter;
   // `content_report_queued` goes to the moderator allowlist.
   | "content_reported"
-  | "content_report_queued";
+  | "content_report_queued"
+  // Created server-side for a form's author when `settings.notify` is on.
+  // One row per form, folded: `threadId` is the unread run's first response
+  // seq, `commentId` its latest, `preview` the form title.
+  | "form_response";
 
 export interface Notification {
   id: string;

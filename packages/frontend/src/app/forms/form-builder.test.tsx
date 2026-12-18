@@ -86,7 +86,7 @@ describe("FormOutline", () => {
     expect(screen.getByRole("option", { name: "Section 3 Laptop details" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Date: Untitled question" })).toBeInTheDocument();
     const selected = screen.getByRole("option", {
-      name: "Multiple choice: Which device?, Laptop: Goes to section 3, Other: Goes to a deleted section",
+      name: "Multiple choice: Which device?, Laptop: Goes to section 3 · Laptop details, Other: Goes to a deleted section",
     });
     expect(selected).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("option", { name: "Short answer: Name, required" })).toBeInTheDocument();
@@ -117,10 +117,48 @@ describe("FormOutline", () => {
     });
     expect(
       screen.getByRole("option", {
-        name: "Multiple choice: Which device?, Laptop: Submits the form, Monitor: Continues to section 2",
+        name: "Multiple choice: Which device?, Laptop: Submits the form, Monitor: Continues to section 2 · Laptop details",
       }),
     ).toBeInTheDocument();
     expect(screen.queryByText(/A branch points to a deleted section/)).not.toBeInTheDocument();
+  });
+
+  it("reads Submit on the end badge and names the target on keyboard focus", () => {
+    renderOutline({
+      definition: {
+        ...definition(),
+        items: [
+          items[1],
+          {
+            ...(items[2] as FormQuestion),
+            options: [
+              { id: "o1", label: "Laptop", goTo: { kind: "submit" } },
+              { id: "o2", label: "Monitor", goTo: { kind: "section", sectionId: "s2" } },
+            ],
+          },
+          items[3],
+        ],
+      },
+    });
+    expect(screen.getByText("Submit")).toBeInTheDocument();
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    const row = screen.getByRole("option", { name: /^Multiple choice: Which device\?/ });
+    act(() => row.focus());
+    const tips = screen.getAllByRole("tooltip").map((t) => t.textContent);
+    expect(tips).toEqual(["Submits the form", "Goes to section 2 · Laptop details"]);
+    act(() => row.blur());
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("hides branches while branching is off", () => {
+    renderOutline({
+      definition: {
+        ...definition(),
+        items: [items[1], { ...(items[2] as FormQuestion), branching: false }, items[3]],
+      },
+    });
+    expect(screen.getByRole("option", { name: "Multiple choice: Which device?" })).toBeInTheDocument();
+    expect(screen.queryByText("→ 2")).not.toBeInTheDocument();
   });
 
   it("selects on arrows and activates only on click", () => {
@@ -229,6 +267,77 @@ describe("FormInspector", () => {
     act(() => rerender());
     expect(screen.getByLabelText("Option 3")).toBeInTheDocument();
     expect(screen.getAllByRole("combobox", { name: /^After .*, go to$/ })).toHaveLength(3);
+  });
+
+  it("shows Go-to selects only while branching is on", () => {
+    const { doc, rerender } = renderInspector("q2");
+    const toggle = screen.getByRole("switch", { name: "Go to section based on answer" });
+    // Legacy question: targets but no flag, so it branches.
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(toggle);
+    expect((read(doc).items.find((i) => i.id === "q2") as FormQuestion).branching).toBe(false);
+    act(() => rerender());
+    expect(screen.queryAllByRole("combobox", { name: /^After .*, go to$/ })).toHaveLength(0);
+    fireEvent.click(screen.getByRole("switch", { name: "Go to section based on answer" }));
+    act(() => rerender());
+    expect(screen.getAllByRole("combobox", { name: /^After .*, go to$/ })).toHaveLength(2);
+  });
+
+  it("offers no branching switch on a text question", () => {
+    renderInspector("q1");
+    expect(screen.queryByRole("switch", { name: "Go to section based on answer" })).not.toBeInTheDocument();
+  });
+
+  it("says Submit form for the implicit target on the last section", () => {
+    const { doc, rerender } = renderInspector("q3");
+    const store = new FormStore(doc);
+    store.setQuestionType("q3", "dropdown");
+    store.setQuestionBranching("q3", true);
+    act(() => rerender());
+    expect(screen.getByRole("combobox", { name: "After Option 1, go to" })).toHaveTextContent("Submit form");
+  });
+
+  it("opens the type menu on / in an empty title", () => {
+    const { doc, rerender } = renderInspector("q3");
+    const title = screen.getByLabelText("Question");
+    fireEvent.change(title, { target: { value: "/" } });
+    act(() => rerender());
+    const menu = screen.getByRole("listbox", { name: "Question type" });
+    expect(screen.getByLabelText("Question")).toHaveAttribute("aria-expanded", "true");
+    expect(menu.querySelectorAll('[role="option"]')).toHaveLength(9);
+    fireEvent.click(screen.getByRole("option", { name: "Linear scale" }));
+    const q = read(doc).items.find((i) => i.id === "q3") as FormQuestion;
+    expect(q.type).toBe("scale");
+    expect(q.title).toBe("");
+    act(() => rerender());
+    expect(screen.queryByRole("listbox", { name: "Question type" })).not.toBeInTheDocument();
+  });
+
+  it("picks a type from the slash menu with the keyboard and closes on Escape", () => {
+    const { doc, rerender } = renderInspector("q3");
+    fireEvent.change(screen.getByLabelText("Question"), { target: { value: "/" } });
+    act(() => rerender());
+    const title = screen.getByLabelText("Question");
+    fireEvent.keyDown(title, { key: "Escape" });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect((read(doc).items.find((i) => i.id === "q3") as FormQuestion).title).toBe("/");
+
+    // A slash typed into a non-empty title is text.
+    fireEvent.change(title, { target: { value: "" } });
+    act(() => rerender());
+    fireEvent.change(screen.getByLabelText("Question"), { target: { value: "/" } });
+    act(() => rerender());
+    // Opens on the current type (Date); Down moves to Time.
+    fireEvent.keyDown(screen.getByLabelText("Question"), { key: "ArrowDown" });
+    fireEvent.keyDown(screen.getByLabelText("Question"), { key: "Enter" });
+    const q = read(doc).items.find((i) => i.id === "q3") as FormQuestion;
+    expect(q.type).toBe("time");
+    expect(q.title).toBe("");
+  });
+
+  it("keeps response validation in its own group", () => {
+    renderInspector("q1");
+    expect(screen.getByRole("combobox", { name: "Response validation" })).toBeInTheDocument();
   });
 
   it("flags an inverted range and a broken pattern", () => {

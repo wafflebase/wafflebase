@@ -1,6 +1,6 @@
 import {
-  BRANCHING_QUESTION_TYPES,
   formPages,
+  questionBranches,
   type FormDefinition,
   type FormQuestion,
   type FormQuestionType,
@@ -45,7 +45,10 @@ export type OutlineQuestion = {
   question: FormQuestion;
   /** 1-based across the whole form. */
   number: number;
-  /** Options that branch, in option order (choice and dropdown only). */
+  /**
+   * Every option with its target once one branches and branching is on
+   * (`questionBranches`), in option order; empty otherwise.
+   */
   branches: OutlineBranch[];
 };
 
@@ -57,6 +60,11 @@ export type OutlineSection = {
   questions: OutlineQuestion[];
   /** The section's own "after this section" target, when set. */
   next: ResolvedTarget | null;
+  /**
+   * Where a respondent goes when nothing on this page branches: the "after
+   * this section" target, else the following section, else submit.
+   */
+  defaultTarget: ResolvedTarget;
 };
 
 /** Page number (1-based) of every section, keyed by id. */
@@ -109,9 +117,10 @@ export function buildOutline(definition: FormDefinition): OutlineSection[] {
       section: page.section,
       number: index + 1,
       next,
+      defaultTarget: pageDefault,
       questions: page.questions.map((question) => {
         questionNumber += 1;
-        const options = BRANCHING_QUESTION_TYPES.has(question.type) ? question.options ?? [] : [];
+        const options = questionBranches(question) ? question.options ?? [] : [];
         const branchesAtAll = options.some((o) => o.goTo && o.goTo.kind !== 'next');
         const branches: OutlineBranch[] = branchesAtAll
           ? options.map((o) => {

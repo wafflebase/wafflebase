@@ -70,6 +70,47 @@ describe("FormRenderer", () => {
     expect(screen.getByText("Page 2 of 3")).toBeInTheDocument();
   });
 
+  it("fills the progress bar by pages completed, so page 1 starts empty", async () => {
+    const user = userEvent.setup();
+    render(<FormRenderer definition={deviceForm()} mode="live" onSubmit={vi.fn()} />);
+
+    const bar = screen.getByRole("progressbar", { name: "Form progress" });
+    expect(bar).toHaveAttribute("aria-valuenow", "0");
+    expect(bar).toHaveAttribute("aria-valuemax", "3");
+    expect(bar).toHaveAttribute("aria-valuetext", "Page 1 of 3");
+    expect(bar.firstElementChild).toHaveStyle({ width: "0%" });
+
+    await user.type(screen.getByRole("textbox", { name: /^Name/ }), "Ada");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(bar).toHaveAttribute("aria-valuenow", "1");
+    expect(bar).toHaveAttribute("aria-valuetext", "Page 2 of 3");
+  });
+
+  it("ends on a confirmation naming the form, the next step and the workspace", async () => {
+    const user = userEvent.setup();
+    const definition: FormDefinition = {
+      ...createFormDefinition("Lunch poll"),
+      items: [{ id: "q", kind: "question", type: "short", title: "Dish", required: false }],
+    };
+    definition.settings.confirmationMessage = "Thanks, see you at lunch.";
+    render(
+      <FormRenderer
+        definition={definition}
+        mode="live"
+        workspaceName="Yorkie Team"
+        onSubmit={vi.fn().mockResolvedValue({ ok: true })}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+
+    const status = await screen.findByRole("status");
+    expect(status).toContainElement(screen.getByRole("heading", { level: 2, name: "Lunch poll" }));
+    expect(status).toHaveTextContent("Thanks, see you at lunch.");
+    expect(status).toHaveTextContent("You can close this page.");
+    expect(status).toHaveTextContent("Your answers go to Yorkie Team.");
+    expect(screen.getByRole("button", { name: "Submit another response" })).toBeInTheDocument();
+  });
+
   it("follows an option's branch and Back returns along the walked path", async () => {
     const user = userEvent.setup();
     render(<FormRenderer definition={deviceForm()} mode="live" onSubmit={vi.fn()} />);
@@ -197,6 +238,18 @@ describe("FormRenderer", () => {
     await user.selectOptions(screen.getByRole("combobox", { name: /^Operating system/ }), "o-win");
     await user.click(screen.getByRole("button", { name: "Submit" }));
     expect(screen.getByText(/This is a preview/)).toBeInTheDocument();
+    expect(screen.queryByText(/Your answers go to/)).not.toBeInTheDocument();
+  });
+
+  it("keeps a single error ring on a focused invalid text field", () => {
+    const definition: FormDefinition = {
+      ...createFormDefinition("Ring"),
+      items: [{ id: "q", kind: "question", type: "short", title: "Name", required: true }],
+    };
+    render(<FormRenderer definition={definition} mode="live" onSubmit={vi.fn()} />);
+    const input = screen.getByRole("textbox", { name: /^Name/ });
+    expect(input.className).toContain("aria-invalid:focus-visible:ring-(--form-error)");
+    expect(input.className).toContain("aria-invalid:focus-visible:border-(--form-error)");
   });
 
   it("renders every question type with an accessible control", () => {

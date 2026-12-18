@@ -9,7 +9,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { CircleAlert, Info } from "lucide-react";
+import { Check, CircleAlert, Info } from "lucide-react";
 import {
   formPages,
   formPath,
@@ -284,10 +284,8 @@ export function FormRenderer({
     definition.settings.audience === "members" && definition.settings.oneResponsePerMember;
 
   if (status === "submitted") {
-    const message =
-      mode === "preview" && !onSubmit
-        ? t.previewConfirmation
-        : definition.settings.confirmationMessage.trim() || t.confirmationDefault;
+    const live = mode === "live" || !!onSubmit;
+    const message = definition.settings.confirmationMessage.trim() || t.confirmationDefault;
     return (
       <FormFrame
         theme={definition.theme}
@@ -305,8 +303,20 @@ export function FormRenderer({
             role="status"
             className={`${FORM_CARD} outline-none`}
           >
-            <p className="text-base leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]">
+            <span
+              aria-hidden="true"
+              className="flex size-10 items-center justify-center rounded-full bg-(--form-accent) text-(--form-on-accent)"
+            >
+              <Check className="size-5" strokeWidth={2.5} />
+            </span>
+            <h2 className="mt-4 text-lg leading-snug font-semibold text-balance [overflow-wrap:anywhere] [font-family:var(--form-title-font)]">
+              {title}
+            </h2>
+            <p className="mt-1 text-base leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]">
               {message}
+            </p>
+            <p className="mt-3 text-sm text-(--form-sub)">
+              {live ? t.closePage : t.previewConfirmation}
             </p>
             {(mode === "preview" || !onePerMember) && (
               <button
@@ -316,6 +326,11 @@ export function FormRenderer({
               >
                 {t.submitAnother}
               </button>
+            )}
+            {live && workspaceName && (
+              <p className="mt-4 border-t border-(--form-rule) pt-4 text-sm text-(--form-sub) [overflow-wrap:anywhere]">
+                {t.answersGoTo(workspaceName)}
+              </p>
             )}
           </div>
         </form>
@@ -327,6 +342,8 @@ export function FormRenderer({
   const position = path.indexOf(pageIndex);
   const step = position === -1 ? history.length : position + 1;
   const total = Math.max(path.length, step);
+  // Pages behind the respondent, so page 1 starts empty rather than half full.
+  const completed = step - 1;
   const showProgress = pages.length > 1;
   const isFirst = history.length <= 1;
   const hasRequired = page?.questions.some((q) => q.required) ?? false;
@@ -369,13 +386,13 @@ export function FormRenderer({
                 aria-label={t.progress}
                 aria-valuemin={0}
                 aria-valuemax={total}
-                aria-valuenow={step}
+                aria-valuenow={completed}
                 aria-valuetext={t.pageOf(step, total)}
                 className="h-1 overflow-hidden rounded-full bg-(--form-rule)"
               >
                 <div
                   className="h-full rounded-full bg-(--form-accent) transition-[width] duration-300 ease-out motion-reduce:transition-none"
-                  style={{ width: `${(step / total) * 100}%` }}
+                  style={{ width: `${(completed / total) * 100}%` }}
                 />
               </div>
             </div>

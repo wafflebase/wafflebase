@@ -4,6 +4,7 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Logger,
   NotFoundException,
   PayloadTooLargeException,
   UnauthorizedException,
@@ -18,6 +19,7 @@ import type {
 } from '@wafflebase/core/forms';
 import { validateFormAnswers } from '@wafflebase/core/forms';
 import { PrismaService } from '../database/prisma.service';
+import { NotificationService } from '../notification/notification.service';
 import { buildDisplay } from './form-sheet';
 
 /** Largest accepted submit body, serialized. Answers cap at 10k chars each. */
@@ -96,10 +98,14 @@ type LoadedPublication = Prisma.FormPublicationGetPayload<{
  */
 @Injectable()
 export class FormSubmitService {
+  private readonly logger = new Logger(FormSubmitService.name);
   /** Replaceable in tests. */
   limiter = new SubmitRateLimiter();
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationService,
+  ) {}
 
   /** The publication behind a live form, or 404. */
   private async load(publicId: string): Promise<LoadedPublication> {
@@ -295,6 +301,21 @@ export class FormSubmitService {
       });
       return locked.lastSeq;
     });
+    if (definition.settings.notify) {
+      // After the commit, and not awaited: the respondent's 202 must not
+      // wait on, or fail over, the author's bell.
+      this.notifications
+        .createFormResponse({
+          formId: publication.formId,
+          seq,
+          respondentId: memberId,
+        })
+        .catch((err: unknown) => {
+          this.logger.warn(
+            `form_response for form ${publication.formId} failed: ${String(err)}`,
+          );
+        });
+    }
     return { accepted: true, seq };
   }
 }

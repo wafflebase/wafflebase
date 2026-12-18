@@ -96,6 +96,7 @@ describe('FormSubmitService', () => {
     formRespondent: { create: jest.Mock; createMany: jest.Mock };
     formSubmission: { create: jest.Mock };
   };
+  let notifications: { createFormResponse: jest.Mock };
   let service: FormSubmitService;
   let lastSeq: number;
 
@@ -123,7 +124,10 @@ describe('FormSubmitService', () => {
       formRespondent: { findUnique: jest.fn().mockResolvedValue(null) },
       $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
     };
-    service = new FormSubmitService(prisma as never);
+    notifications = {
+      createFormResponse: jest.fn().mockResolvedValue({ created: 1 }),
+    };
+    service = new FormSubmitService(prisma as never, notifications as never);
   });
 
   describe('submit', () => {
@@ -212,6 +216,70 @@ describe('FormSubmitService', () => {
         ),
       ).resolves.toEqual({ accepted: true, seq: 0 });
       expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('notifies the author of an accepted response when notify is on', async () => {
+      prisma.formPublication.findUnique.mockResolvedValue(
+        publication({}, { notify: true }),
+      );
+      await expect(
+        service.submit(PUBLIC_ID, { answers: { q1: 'Ann' } }, undefined, 'ip'),
+      ).resolves.toEqual({ accepted: true, seq: 1 });
+      expect(notifications.createFormResponse).toHaveBeenCalledWith({
+        formId: FORM,
+        seq: 1,
+        respondentId: null,
+      });
+    });
+
+    it('passes a members respondent as the actor', async () => {
+      prisma.formPublication.findUnique.mockResolvedValue(
+        publication({ audience: 'members' }, { notify: true }),
+      );
+      await service.submit(
+        PUBLIC_ID,
+        { answers: { q1: 'Ann' } },
+        { id: 7 },
+        'ip',
+      );
+      expect(notifications.createFormResponse).toHaveBeenCalledWith({
+        formId: FORM,
+        seq: 1,
+        respondentId: 7,
+      });
+    });
+
+    it('does not notify with notify off', async () => {
+      await service.submit(
+        PUBLIC_ID,
+        { answers: { q1: 'Ann' } },
+        undefined,
+        'ip',
+      );
+      expect(notifications.createFormResponse).not.toHaveBeenCalled();
+    });
+
+    it('never notifies for a honeypot submission', async () => {
+      prisma.formPublication.findUnique.mockResolvedValue(
+        publication({}, { notify: true }),
+      );
+      await service.submit(
+        PUBLIC_ID,
+        { answers: { q1: 'bot' }, website: 'http://spam' },
+        undefined,
+        'ip',
+      );
+      expect(notifications.createFormResponse).not.toHaveBeenCalled();
+    });
+
+    it('accepts the response even when the notification fails', async () => {
+      prisma.formPublication.findUnique.mockResolvedValue(
+        publication({}, { notify: true }),
+      );
+      notifications.createFormResponse.mockRejectedValue(new Error('db down'));
+      await expect(
+        service.submit(PUBLIC_ID, { answers: { q1: 'Ann' } }, undefined, 'ip'),
+      ).resolves.toEqual({ accepted: true, seq: 1 });
     });
 
     it('409s a stale version before validating, naming the current one', async () => {

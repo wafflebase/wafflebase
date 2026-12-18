@@ -27,13 +27,26 @@ export type FormPresence = {
   selectedItemId: string | null;
 };
 
+/** The browser's IANA time zone, or `undefined` when the runtime has none. */
+export function browserTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Initial root for a new form: one untitled short-answer question, the Maple
- * theme, members-only audience. `client.attach({ initialRoot })` writes only
- * the keys the document does not have yet.
+ * theme, members-only audience, and the creator's time zone for the response
+ * sheet's Timestamp (absent would mean UTC). `client.attach({ initialRoot })`
+ * writes only the keys the document does not have yet.
  */
 export function initialFormRoot(): YorkieFormRoot {
-  return createFormDefinition();
+  const root = createFormDefinition();
+  const timeZone = browserTimeZone();
+  if (timeZone) root.settings.timeZone = timeZone;
+  return root;
 }
 
 /**

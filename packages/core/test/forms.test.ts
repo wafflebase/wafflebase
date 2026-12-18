@@ -69,6 +69,14 @@ describe('formPath', () => {
     expect(formPath(itRequestForm(), { device: 'monitor' })).toEqual([0, 2]);
   });
 
+  it('ignores option targets when branching is turned off', () => {
+    const def = itRequestForm();
+    (def.items[1] as FormQuestion).branching = false;
+    expect(formPath(def, { device: 'monitor' })).toEqual([0, 1]);
+    (def.items[1] as FormQuestion).branching = true;
+    expect(formPath(def, { device: 'monitor' })).toEqual([0, 2]);
+  });
+
   it('falls through to the next page without a branch', () => {
     expect(formPath(itRequestForm(), { device: 'other' })).toEqual([0, 1]);
   });

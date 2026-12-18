@@ -382,7 +382,8 @@ model Notification {
   /// workspace_member_joined | template_approved | template_rejected |
   /// template_removed | template_needs_review | template_review_queued |
   /// chat_mention | chat_thread_reply | chat_dm | webhook_failing |
-  /// webhook_disabled
+  /// webhook_disabled | content_reported | content_report_queued |
+  /// form_response
   type        String
 
   recipientId Int
