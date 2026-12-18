@@ -183,6 +183,10 @@ jobs:
           # change both together.
           VITE_FRONTEND_URL: ${{ vars.VITE_FRONTEND_URL || 'https://wafflebase.io' }}
           VITE_BACKEND_API_URL: ${{ vars.VITE_BACKEND_API_URL }}
+          # Optional: the share-link host (`shareLinkUrl()` in
+          # packages/frontend/src/api/share-links.ts). Unset keeps
+          # `<VITE_BACKEND_API_URL>/s/<token>`.
+          VITE_SHARE_LINK_URL: ${{ vars.VITE_SHARE_LINK_URL }}
           VITE_YORKIE_RPC_ADDR: ${{ vars.VITE_YORKIE_RPC_ADDR }}
           VITE_YORKIE_PUBLIC_KEY: ${{ vars.VITE_YORKIE_PUBLIC_KEY }}
           # Optional, and deliberately so: unset means no gtag.js is emitted at

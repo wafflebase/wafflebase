@@ -68,6 +68,7 @@ describe('ShareLinkPreviewController', () => {
     jest.resetAllMocks();
     process.env.FRONTEND_URL = 'https://app.example.com';
     process.env.PUBLIC_API_URL = 'https://api.example.com';
+    delete process.env.PUBLIC_SHARE_URL;
   });
 
   const get = (path: string, ua: string) =>
@@ -192,6 +193,19 @@ describe('ShareLinkPreviewController', () => {
       );
       expect(res.text).toContain(
         '<meta property="og:image" content="https://app.example.com/og-image.png">',
+      );
+    });
+
+    // The card's URL is the link the Share dialog copied (share-host.ts).
+    it('points the card at the share host when PUBLIC_SHARE_URL is set', async () => {
+      process.env.PUBLIC_SHARE_URL = 'https://share.example.com';
+      shareLinkService.findByToken.mockResolvedValue(liveLink());
+      const res = await get(`/s/${TOKEN}`, CRAWLER).expect(200);
+      expect(res.text).toContain(
+        `<meta property="og:url" content="https://share.example.com/${TOKEN}">`,
+      );
+      expect(res.text).toContain(
+        `<meta property="og:image" content="https://share.example.com/${TOKEN}/image?v=c${CARD_AT.getTime()}">`,
       );
     });
   });

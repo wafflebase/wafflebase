@@ -276,6 +276,14 @@ PUBLIC_API_URL=                         # Optional, this backend's public base
                                         # WAFFLEBASE_API_ORIGIN, then the
                                         # origin of GITHUB_CALLBACK_URL, then
                                         # http://localhost:$PORT.
+PUBLIC_SHARE_URL=                       # Optional, a host of its own for share
+                                        # links (e.g. https://share.example.com)
+                                        # pointed at this backend. Requests on
+                                        # that host answer `/<token>` and
+                                        # `/<token>/image` as `/s/...`, redirect
+                                        # `/` to FRONTEND_URL and 404 the rest;
+                                        # cards use it for og:url/og:image. Pair
+                                        # with the frontend's VITE_SHARE_LINK_URL.
 MUSE_DOMAIN_CHALLENGES=                 # Optional, comma-separated Muse (Meta)
                                         # host-ownership challenge tokens.
                                         # GET /.well-known/muse-challenge/<token>
@@ -713,7 +721,9 @@ card, `?v=t<thumbnailAt>` when it has only a thumbnail, else
 `FRONTEND_URL/og-image.png`. `og:url` and `og:image` use
 `PUBLIC_API_URL` / `WAFFLEBASE_API_ORIGIN` / `GITHUB_CALLBACK_URL` when one is
 set; with none, `og:url` is the SPA link and `og:image` the fallback (never the
-request's `Host`). No new env var. Design:
+request's `Host`). With `PUBLIC_SHARE_URL` the same two routes are also served
+at that host's root (`/<token>`, `/<token>/image`) and the card uses it.
+Design:
 [`docs/design/share-link-previews.md`](../../docs/design/share-link-previews.md).
 
 ### Folders (`/workspaces/:workspaceId/folders`)

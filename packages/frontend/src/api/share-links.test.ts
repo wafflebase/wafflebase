@@ -139,6 +139,42 @@ describe("shareLinkUrl", () => {
     vi.unstubAllEnvs();
   });
 
+  // The backend's `PUBLIC_SHARE_URL` host answers `/<token>` as `/s/<token>`.
+  describe("with a share link URL", () => {
+    it("is the share host's root path, ahead of the backend URL", () => {
+      expect(
+        shareLinkUrl("abc", "", "https://api.example.com", "https://share.example.com/"),
+      ).toBe("https://share.example.com/abc");
+    });
+
+    it("encodes the token", () => {
+      expect(shareLinkUrl("a/b?c", "", "", "https://share.example.com")).toBe(
+        "https://share.example.com/a%2Fb%3Fc",
+      );
+    });
+
+    it("ignores a value that is not an absolute http(s) URL", () => {
+      for (const share of ["share.example.com", "/s", "javascript:alert(1)"]) {
+        expect(shareLinkUrl("abc", "", "https://api.example.com", share)).toBe(
+          "https://api.example.com/s/abc",
+        );
+      }
+    });
+
+    it("keeps the SPA link under a router basename", () => {
+      expect(shareLinkUrl("abc", "/app", "", "https://share.example.com")).toBe(
+        `${window.location.origin}/app/shared/abc`,
+      );
+    });
+
+    it("defaults to VITE_SHARE_LINK_URL", () => {
+      vi.stubEnv("VITE_SHARE_LINK_URL", "https://share.example.com");
+      vi.stubEnv("VITE_BACKEND_API_URL", "https://api.example.com");
+      vi.stubEnv("VITE_FRONTEND_BASENAME", "");
+      expect(shareLinkUrl("abc")).toBe("https://share.example.com/abc");
+    });
+  });
+
   // docs/design/share-link-previews.md: the backend's `/s/:token` is what
   // link-preview crawlers can read; it sends people on to `/shared/:token`.
   describe("with a backend URL", () => {
@@ -186,6 +222,7 @@ describe("shareLinkUrl", () => {
     // Every production call site omits the optional arguments, so the
     // default is the path that actually ships.
     it("defaults to VITE_BACKEND_API_URL", () => {
+      vi.stubEnv("VITE_SHARE_LINK_URL", "");
       vi.stubEnv("VITE_BACKEND_API_URL", "https://api.example.com");
       vi.stubEnv("VITE_FRONTEND_BASENAME", "");
       expect(shareLinkUrl("abc")).toBe("https://api.example.com/s/abc");

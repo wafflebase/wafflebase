@@ -147,6 +147,28 @@ image instead of the fallback.
   URL. The request's `Host` and `X-Forwarded-Proto` are never used: they are
   unvalidated, and a crawler caches the card.
 
+### Share host
+
+`PUBLIC_SHARE_URL` (backend) and `VITE_SHARE_LINK_URL` (frontend), set to
+the same origin such as `https://share.wafflebase.io`, give share links a
+host of their own: the Share dialog copies `<share host>/<token>` instead
+of `<api>/s/<token>`. The host is a DNS name and a certificate pointed at
+the same backend, nothing else.
+
+`shareHostMiddleware` (`share-link/share-host.ts`), mounted with
+`app.use` before the router in `main.ts`, looks at `req.hostname`. On
+the share host it rewrites `/<token>` and `/<token>/image` to the `/s/`
+routes (query kept), redirects `/` to `FRONTEND_URL` and answers `404`
+for everything else, so the host never exposes the rest of the API. On
+any other host it does nothing, and `/s/<token>` keeps working on the API
+host for every link already handed out. The `Host` header only picks the
+route; the card's `og:url` and `og:image` come from `PUBLIC_SHARE_URL`,
+never from the request.
+
+The path is mapped in the backend rather than at the load balancer:
+wafflebase.io's ALB is run by AWS Load Balancer Controller v2.5.2, which
+has no URL rewrite.
+
 ### Crawler detection
 
 `isPreviewCrawler(ua)` is a case-insensitive list of preview-fetcher tokens:
@@ -169,7 +191,8 @@ behaviour.
 
 `shareLinkUrl(token)` in `api/share-links.ts`, the one URL builder behind
 Copy, the QR code and the native share sheet, returns
-`<VITE_BACKEND_API_URL>/s/<token>`, resolved against the page origin so a
+`<VITE_SHARE_LINK_URL>/<token>` when that is an absolute http(s) URL (see
+Share host), else `<VITE_BACKEND_API_URL>/s/<token>`, resolved against the page origin so a
 relative base such as `/api` works. When `VITE_BACKEND_API_URL` is empty
 (backend served at the root of the frontend's own origin, behind a proxy
 that only forwards the API's prefixes) it keeps returning
@@ -195,6 +218,10 @@ backend never sends a browser there.
 
 `/s/<token>` and `/s/<token>/image` join `SECRET_PATH_SEGMENTS` in
 `logging/log-safe-url.ts`, so the access log records `/s/<redacted>`.
+The share host's `/<uuid>` and `/<uuid>/image` are there too: the access
+log reads the rewritten `req.url`, but Sentry's HTTP instrumentation
+records the path as it arrived. Only a UUID-shaped root segment (the
+token's `@default(uuid())`) is blanked, so `/health` stays readable.
 Sentry gets the same redaction: `sendDefaultPii: false` does not touch
 URLs, so `scrubEvent` in `instrument.ts` (both `beforeSend` and
 `beforeSendTransaction`) runs `logSafeUrl` over the request URL and query
@@ -271,8 +298,10 @@ family.
 - **Make the backend serve `/shared/:token` for crawlers.** Requires the
   frontend and backend to share a host and a proxy rule; not the default
   topology (wafflebase.io and the API are separate origins).
-- **New `PUBLIC_SHARE_URL` env var** for operators to pick the link host.
-  Not needed: the frontend already knows the backend's URL.
+- **ALB URL rewrite** for the share host (`/<token>` → `/s/<token>` at
+  the load balancer). Needs AWS Load Balancer Controller v2.14+; the
+  cluster runs v2.5.2. The backend middleware works on any host or
+  proxy.
 
 ### Rate limiting
 
@@ -284,10 +313,12 @@ thumbnail route's 600/min: a card has one image.
 
 ### Risks and Mitigation
 
-- **The copied link shows the API host** (`api.wafflebase.io/s/…`)
-  instead of `wafflebase.io/shared/…`. Accepted: it is the only host that
-  can vary HTML per token without new infrastructure. The click lands on
-  the familiar URL.
+- **The copied link shows a backend host** rather than
+  `wafflebase.io/shared/…`: GitHub Pages cannot vary HTML per token. It
+  was `api.wafflebase.io/s/…` until the share host
+  (`share.wafflebase.io/<token>`) was added; an install without
+  `PUBLIC_SHARE_URL` still hands out the API URL. The click lands on the
+  familiar URL.
 - **WebP thumbnails.** Most `lg` renditions are WebP (PNG/JPEG only when
   the browser cannot encode WebP). Support for WebP `og:image` varies by
   platform and client version and is not documented everywhere; a client

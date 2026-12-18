@@ -19,6 +19,8 @@ Track task-specific plan/review and lessons files using the active/archive layou
 | Task | Todo | Lessons |
 |---|---|---|
 | forms design (2026-12-18) | [20261218-forms-design-todo.md](./active/20261218-forms-design-todo.md) | [20261218-forms-design-lessons.md](./active/20261218-forms-design-lessons.md) |
+| forms mvp (2026-12-18) | [20261218-forms-mvp-todo.md](./active/20261218-forms-mvp-todo.md) | - |
+| share link host (2026-12-18) | [20261218-share-link-host-todo.md](./active/20261218-share-link-host-todo.md) | [20261218-share-link-host-lessons.md](./active/20261218-share-link-host-lessons.md) |
 | release v0.6.28 (2026-12-17) | [20261217-release-v0.6.28-todo.md](./active/20261217-release-v0.6.28-todo.md) | [20261217-release-v0.6.28-lessons.md](./active/20261217-release-v0.6.28-lessons.md) |
 | ci parallel verify (2026-12-11) | [20261211-ci-parallel-verify-todo.md](./active/20261211-ci-parallel-verify-todo.md) | [20261211-ci-parallel-verify-lessons.md](./active/20261211-ci-parallel-verify-lessons.md) |
 | document search (2026-12-05) | [20261205-document-search-todo.md](./active/20261205-document-search-todo.md) | [20261205-document-search-lessons.md](./active/20261205-document-search-lessons.md) |

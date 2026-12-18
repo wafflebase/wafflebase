@@ -7,11 +7,13 @@ import { seg } from "./url";
  * The URL a share token resolves to. One definition, so the Copy button, the
  * native share sheet and the QR code cannot hand out different links.
  *
- * It is the backend's `/s/:token` (docs/design/share-link-previews.md): a
- * static frontend host cannot vary its HTML per token, so link-preview
- * crawlers would see no title or thumbnail on `/shared/:token`. The backend
- * serves them a card and redirects people on to `/shared/:token`, which keeps
- * working for every link already handed out.
+ * It is a backend URL (docs/design/share-link-previews.md): a static frontend
+ * host cannot vary its HTML per token, so link-preview crawlers would see no
+ * title or thumbnail on `/shared/:token`. The backend serves them a card and
+ * redirects people on to `/shared/:token`, which keeps working for every link
+ * already handed out. With `VITE_SHARE_LINK_URL` it is that host's
+ * `/<token>` (the backend's `PUBLIC_SHARE_URL`); else the backend's own
+ * `/s/:token`.
  *
  * A relative backend URL (`/api`, a same-origin proxy) resolves against this
  * page. An empty one means the API is served at the root of this origin
@@ -24,9 +26,14 @@ export function shareLinkUrl(
   token: string,
   basename: string = import.meta.env.VITE_FRONTEND_BASENAME ?? "",
   backendUrl: string = import.meta.env.VITE_BACKEND_API_URL ?? "",
+  shareUrl: string = import.meta.env.VITE_SHARE_LINK_URL ?? "",
 ): string {
   const encoded = encodeURIComponent(token);
   const prefix = basename.replace(/\/$/, "");
+  const shareOrigin = httpOrigin(shareUrl);
+  if (shareOrigin && !prefix) {
+    return `${shareOrigin}/${encoded}`;
+  }
   const backend = backendUrl.trim();
   if (backend && !prefix) {
     const url = new URL(backend, window.location.origin);
@@ -41,6 +48,16 @@ export function shareLinkUrl(
   // The router is mounted under the basename (`App.tsx`), so a link without
   // it 404s on a sub-path deployment — and a printed QR cannot be re-copied.
   return `${window.location.origin}${prefix}/shared/${encoded}`;
+}
+
+/** The origin of an absolute http(s) URL, or null. */
+function httpOrigin(value: string): string | null {
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
+  } catch {
+    return null;
+  }
 }
 
 export type ShareLink = {
