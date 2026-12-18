@@ -135,10 +135,13 @@ describe('response tab on a Yorkie root', () => {
     const root = json(doc);
     const meta = (root.tabs[tabId] as { form?: FormTabMeta }).form!;
     expect(meta.lastAppliedSeq).toBe(2);
-    const widths = root.sheets[tabId].colWidths;
-    expect(widths[meta.timestampColId]).toBe(TIMESTAMP_COLUMN_WIDTH);
-    expect(widths[meta.columns.qname]).toBe(QUESTION_COLUMN_WIDTH);
-    expect(widths[meta.columns.qcolor]).toBe(QUESTION_COLUMN_WIDTH);
+    // Keyed by 1-based position, as the grid reads `colWidths`.
+    const { colWidths: widths, colOrder } = root.sheets[tabId];
+    const at = (colId: string) => String(colOrder.indexOf(colId) + 1);
+    expect(widths[at(meta.timestampColId)]).toBe(TIMESTAMP_COLUMN_WIDTH);
+    expect(widths[at(meta.columns.qname)]).toBe(QUESTION_COLUMN_WIDTH);
+    expect(widths[at(meta.columns.qcolor)]).toBe(QUESTION_COLUMN_WIDTH);
+    expect(Object.keys(widths).sort()).toEqual(['1', '2', '3']);
     expect(Object.keys(meta.columns).sort()).toEqual(['qcolor', 'qname']);
     expect(headerAndRows(root, tabId)).toEqual([
       ['Timestamp (UTC)', 'Full name', 'Color'],

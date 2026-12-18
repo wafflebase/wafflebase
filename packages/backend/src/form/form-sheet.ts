@@ -140,10 +140,40 @@ export function yorkieDocBytes(doc: {
   }
 }
 
-/** Gives each of `colIds` `width`; `colWidths` is keyed by column id. */
+/**
+ * Gives each of `colIds` `width`. `colWidths` is keyed by the column's
+ * 1-based position, as the grid reads it, not by its axis id.
+ */
 function setColumnWidths(ws: Worksheet, colIds: string[], width: number) {
   ws.colWidths ??= {};
-  for (const colId of colIds) ws.colWidths[colId] = width;
+  const order = ws.colOrder ?? [];
+  for (const colId of colIds) {
+    const index = order.indexOf(colId);
+    if (index >= 0) ws.colWidths[String(index + 1)] = width;
+  }
+}
+
+/**
+ * Moves widths an earlier build keyed by column id onto the column's
+ * position, and drops any other key that is not a position. The grid
+ * parses every key as a number, so one id key blanked the whole tab.
+ */
+export function repairColumnWidthKeys(ws: Worksheet): number {
+  const widths = ws.colWidths;
+  if (!widths) return 0;
+  const order = ws.colOrder ?? [];
+  let repaired = 0;
+  for (const key of safeWorksheetRecordKeys(widths)) {
+    if (/^[1-9]\d*$/.test(key)) continue;
+    const index = order.indexOf(key);
+    const position = String(index + 1);
+    if (index >= 0 && widths[position] === undefined) {
+      widths[position] = widths[key];
+    }
+    delete widths[key];
+    repaired++;
+  }
+  return repaired;
 }
 
 /** The form's usable time zone, or undefined for UTC. */
@@ -257,6 +287,7 @@ export function syncHeaderTitles(
   ws: Worksheet,
   definition: FormDefinition,
 ): number {
+  repairColumnWidthKeys(ws);
   const rowId = liveHeaderRow(meta, ws);
   if (!rowId) return 0;
   let written = 0;
