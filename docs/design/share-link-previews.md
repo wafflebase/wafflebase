@@ -156,7 +156,12 @@ of `<api>/s/<token>`. The host is a DNS name and a certificate pointed at
 the same backend, nothing else.
 
 `shareHostMiddleware` (`share-link/share-host.ts`), mounted with
-`app.use` before the router in `main.ts`, looks at `req.hostname`. On
+`app.use` before the router in `main.ts`, compares the raw `Host` header
+(port included, default port dropped) with the share host. Not
+`req.hostname`: under `BACKEND_TRUST_PROXY` it reads the client's
+`X-Forwarded-Host`, which would let a header move requests across the
+gate. A `PUBLIC_SHARE_URL` naming the API or frontend host is ignored,
+since it would 404 every API route. On
 the share host it rewrites `/<token>` and `/<token>/image` to the `/s/`
 routes (query kept), redirects `/` to `FRONTEND_URL` and answers `404`
 for everything else, so the host never exposes the rest of the API. On
