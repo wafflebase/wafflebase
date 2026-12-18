@@ -1005,7 +1005,7 @@ goes through `update()`, which returns an approved listing to review like any
 other card edit.
 
 Until the Phase 2 offline renderers land there are **two** publishing commands:
-`sync:templates` for slides and note seeds, and the earlier Playwright command
+`sync:templates` for slides, note and form seeds, and the earlier Playwright command
 `register:templates` — kept, restricted to sheet, doc and board seeds, and
 deleted once those types render offline. It drives the real Share dialog
 because the only thumbnail renderers for those types still live inside the

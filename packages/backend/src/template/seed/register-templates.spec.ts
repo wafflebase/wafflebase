@@ -110,5 +110,6 @@ describe('documentPath', () => {
     expect(documentPath('id', 'board')).toBe('/b/id');
     expect(documentPath('id', 'slides')).toBe('/p/id');
     expect(documentPath('id', 'note')).toBe('/n/id');
+    expect(documentPath('id', 'form')).toBe('/q/id');
   });
 });

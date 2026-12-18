@@ -2,6 +2,7 @@ import type { TemplateSeed } from '../types';
 import { seeds as boardCore } from './board/core';
 import { seeds as boardSections } from './board/sections';
 import { seeds as docCore } from './doc/core';
+import { seeds as formCore } from './form/core';
 import { seeds as noteCore } from './note/core';
 import { seeds as sheetCore } from './sheet/core';
 import { seeds as slidesCore } from './slides/core';
@@ -36,4 +37,5 @@ export const TEMPLATE_CATALOG: TemplateSeed[] = [
   ...noteCore,
   ...boardCore,
   ...boardSections,
+  ...formCore,
 ];

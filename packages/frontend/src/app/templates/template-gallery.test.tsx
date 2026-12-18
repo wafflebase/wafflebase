@@ -113,6 +113,20 @@ describe("TemplateGallery initial type facet", () => {
     expect(vi.mocked(browseTemplates).mock.calls[0][0]).toMatchObject({ type: "board" });
   });
 
+  // Form templates have no thumbnail renderer yet, so their cards fall back to
+  // the type icon and label; the facet has to offer the type all the same.
+  it("opens filtered to forms, and labels a form card as one", async () => {
+    vi.mocked(browseTemplates).mockResolvedValue({
+      items: [{ ...CARD, documentType: "form", title: "Event Registration" }],
+      nextCursor: null,
+    });
+    renderWithType("form");
+    await waitFor(() => expect(browseTemplates).toHaveBeenCalled());
+    expect(vi.mocked(browseTemplates).mock.calls[0][0]).toMatchObject({ type: "form" });
+    await waitFor(() => expect(screen.getByText("Event Registration")).toBeTruthy());
+    expect(screen.getAllByText("Forms").length).toBeGreaterThan(0);
+  });
+
   it("ignores a type it does not know", async () => {
     renderWithType("spaceship");
     await waitFor(() => expect(browseTemplates).toHaveBeenCalled());

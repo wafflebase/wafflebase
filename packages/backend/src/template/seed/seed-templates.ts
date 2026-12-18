@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import yorkieSdk from '@yorkie-js/sdk';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { FormDefinition } from '@wafflebase/core/forms';
 import {
   initialSpreadsheetDocument,
   parseRef,
@@ -334,12 +335,24 @@ function applyContent(
     board.elements = content.root.elements;
     return;
   }
+  if (content.kind === 'form') {
+    // Like a board, a form has no backend writer: the root is the definition
+    // itself, assigned key by key (the root object cannot be replaced).
+    const form = root as unknown as FormDefinition;
+    const { title, description, items, theme, settings } = content.definition;
+    form.title = title;
+    form.description = description;
+    form.items = items;
+    form.theme = theme;
+    form.settings = settings;
+    return;
+  }
 
   // Sheets have no whole-document writer — `PUT /documents/:id/content`
   // refuses a spreadsheet — so the worksheet is rebuilt here instead.
   //
   // `replaceWorksheetCells`, not a loop of `updateWorksheetCell`: the other
-  // four kinds go through whole-root writers that *replace*, and writing cell
+  // kinds go through whole-root writers that *replace*, and writing cell
   // by cell would not. Under `--force-content` a catalogue revision that drops
   // a cell would otherwise leave the old value behind and still report
   // `rewritten`, so the document on screen would match no version of the
@@ -493,9 +506,9 @@ async function main(): Promise<void> {
       `Done. ${Object.entries(tally)
         .map(([k, n]) => `${n} ${k}`)
         .join(', ')}. ` +
-        'Register slides and note seeds with: pnpm backend sync:templates ' +
-        `--author ${authorId} --thumbnails <dir>; sheet, doc and board seeds ` +
-        `with: pnpm backend register:templates --author ${authorId}`,
+        'Register slides, note and form seeds with: pnpm backend ' +
+        `sync:templates --author ${authorId} --thumbnails <dir>; sheet, doc ` +
+        `and board seeds with: pnpm backend register:templates --author ${authorId}`,
     );
   } finally {
     await app.close();

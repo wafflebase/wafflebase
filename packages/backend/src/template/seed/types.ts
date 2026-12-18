@@ -1,3 +1,4 @@
+import type { FormDefinition } from '@wafflebase/core/forms';
 import type { Cell } from '@wafflebase/sheets';
 import type { TemplateCategorySlug } from '../template-taxonomy';
 import type { NoteDocument } from '../../yorkie/note-content';
@@ -18,6 +19,13 @@ export type SeedContent =
   | { kind: 'slides'; document: SlidesDocument }
   | { kind: 'note'; document: NoteDocument }
   | { kind: 'board'; root: BoardRoot }
+  /**
+   * A form's Yorkie root *is* its definition (docs/design/forms/forms.md), so
+   * the seed holds one verbatim. Ids are fixed strings rather than
+   * `createFormItemId()`: an answer, a response column and a branch target are
+   * all keyed by them.
+   */
+  | { kind: 'form'; definition: FormDefinition }
   | {
       kind: 'sheet';
       /** Name for the single tab. */

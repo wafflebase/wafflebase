@@ -26,7 +26,10 @@ import { getDocumentPath } from "@/app/documents/document-list-utils";
 import { typeMeta } from "@/app/documents/document-type-meta";
 import { MarketingPage } from "@/app/home/marketing-page";
 import { WbButton } from "@/app/home/primitives/wb-button";
-import { SharedDocumentByToken } from "@/app/shared/shared-document";
+import {
+  SharedDocumentByToken,
+  sharedBlobKind,
+} from "@/app/shared/shared-document";
 import type { DocumentType } from "@/types/documents";
 import { templatesMessages } from "./messages";
 
@@ -151,10 +154,15 @@ export function TemplateLanding() {
   const t = listing.data;
   const { Icon, color, label } = typeMeta(t.documentType);
 
+  // A form's share link mounts no viewer — only a card pointing at the
+  // builder, which here is the template's source document the visitor cannot
+  // open — so a form listing offers no preview; "Use" is how to see it.
+  const canPreview = !!t.previewToken && sharedBlobKind(t.documentType) !== "form";
+
   // The real read-only viewer, mounted on the listing's own preview token —
   // not a second tab and not a screenshot. Full-screen because the viewers
   // render their own chrome and expect the viewport.
-  if (previewing && t.previewToken) {
+  if (previewing && canPreview && t.previewToken) {
     return (
       <div className="fixed inset-0 z-50 bg-background">
         <div className="absolute top-3 right-3 z-10">
@@ -258,7 +266,7 @@ export function TemplateLanding() {
               <WbButton size="lg" onClick={handleUse} disabled={creating}>
                 {creating ? m.creating : signedIn ? m.use : m.signInToUse}
               </WbButton>
-              {t.previewToken && (
+              {canPreview && (
                 <WbButton
                   variant="ghost"
                   size="lg"

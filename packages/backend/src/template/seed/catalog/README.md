@@ -30,7 +30,7 @@ Templates live in one file per family, under a directory per document kind:
 
 ```
 catalog/
-  <kind>/<family>.ts          # kind: slides | sheet | doc | note | board
+  <kind>/<family>.ts          # kind: slides | sheet | doc | note | board | form
   slides/<family>.briefs.ts   # the briefs for slides/<family>.ts
   index.ts                    # one import per <kind>/<family>.ts
   briefs.ts                   # one import per slides/<family>.briefs.ts
@@ -62,7 +62,9 @@ glob.
    Themed slides decks use `themedDeck()` from `../../builders`. Board
    templates build sections and stickies with the helpers in
    `board/sections.ts`, which write the markers a board client reads
-   (`boards.spec.ts` pins them).
+   (`boards.spec.ts` pins them). Form templates hold a `FormDefinition`
+   with fixed, readable ids; `forms.spec.ts` runs each through the publish
+   sanitizer and checks every branch lands on a section that exists.
 2. For a slides template, add its brief — the values an author should collect
    — to `slides/<family>.briefs.ts` beside it and append it to that file's
    `briefs`. A new family's briefs file gets one import in `briefs.ts`, in the

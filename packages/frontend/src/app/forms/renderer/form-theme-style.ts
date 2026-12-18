@@ -30,7 +30,8 @@ const SANS =
 const SERIF =
   'ui-serif, Georgia, "Times New Roman", "Noto Serif KR", "Nanum Myeongjo", AppleMyungjo, Batang, serif';
 
-function fonts(pairing: FormFontPairing): { title: string; body: string } {
+/** The title and body font stacks a pairing uses. */
+export function formFonts(pairing: FormFontPairing): { title: string; body: string } {
   switch (pairing) {
     case "serif":
       return { title: SERIF, body: SERIF };
@@ -135,7 +136,7 @@ export type FormPalette = {
 };
 
 /** The light palette: the resolved theme as authored. */
-function lightPalette(resolved: ResolvedFormTheme): FormPalette {
+export function lightPalette(resolved: ResolvedFormTheme): FormPalette {
   return {
     header: resolved.header,
     onHeader: resolved.onHeader,
@@ -210,7 +211,7 @@ function tokens(p: FormPalette): Record<string, string> {
  */
 export function formThemeStyle(theme: FormTheme | undefined): CSSProperties {
   const resolved = resolveFormTheme(theme);
-  const pair = fonts(resolved.fonts);
+  const pair = formFonts(resolved.fonts);
   const light = tokens(lightPalette(resolved));
   const dark = tokens(darkPalette(resolved));
   const style: Record<string, string> = {};

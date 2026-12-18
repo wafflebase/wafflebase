@@ -58,7 +58,10 @@ import {
   normalizeFormRoot,
   type FormPresence,
 } from "@/types/form-document";
+import { registerThumbnailSource } from "@/lib/thumbnail-capture";
+import { useThumbnailAutoCapture } from "@/hooks/use-thumbnail-auto-capture";
 import { FormStore } from "./form-store";
+import { renderFormThumbnail } from "./form-thumbnail";
 import { useFormDefinition, useFormDocSelector } from "./use-form-document";
 import { FORM_ROW_ID, FormOutline, type OutlinePeer } from "./form-outline";
 import { FormInspector } from "./form-inspector";
@@ -182,6 +185,17 @@ function FormLayout({ documentId }: { documentId: string }) {
   const definition = useFormDefinition(doc);
   const store = useMemo(() => (doc ? new FormStore(doc) : null), [doc]);
   const msg = formsMessages();
+
+  // The form's picture for the document list and "Publish as template":
+  // drawn from the definition (`form-thumbnail.ts`), the same drawing the
+  // offline template renderer makes. Read at capture time, never cached.
+  useEffect(() => {
+    if (!doc) return;
+    return registerThumbnailSource(documentId, () =>
+      renderFormThumbnail(normalizeFormRoot(JSON.parse(doc.getRoot().toJSON()))),
+    );
+  }, [doc, documentId]);
+  useThumbnailAutoCapture(documentId, { doc, enabled: true });
 
   const isMobile = useIsMobile();
   const docked = usePanelsDocked();

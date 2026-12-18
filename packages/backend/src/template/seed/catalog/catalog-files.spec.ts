@@ -14,7 +14,14 @@ import { TEMPLATE_CATALOG } from './index';
  * silently never being seeded.
  */
 
-const KINDS: SeedDocumentType[] = ['slides', 'sheet', 'doc', 'note', 'board'];
+const KINDS: SeedDocumentType[] = [
+  'slides',
+  'sheet',
+  'doc',
+  'note',
+  'board',
+  'form',
+];
 
 /** `<kind>/<name>` for every catalogue module on disk, `.ts` stripped. */
 function modulesOnDisk(): string[] {

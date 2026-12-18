@@ -18,6 +18,7 @@
  * whose assets have not arrived by the deadline is a failed render, never a
  * card with a hole in it that the manifest would then record as current.
  */
+import type { FormDefinition } from "@wafflebase/core/forms";
 import type { SlidesDocument } from "@wafflebase/slides";
 import { createSlideRenderHook } from "../src/app/slides/slide-render-hook";
 import { renderDeckThumbnail } from "../src/app/slides/slides-thumbnail";
@@ -25,12 +26,14 @@ import {
   NOTE_THUMBNAIL_THEMES,
   renderNoteThumbnail,
 } from "../src/app/notes/notes-thumbnail";
+import { renderFormThumbnail } from "../src/app/forms/form-thumbnail";
 import { encodeThumbnail } from "../src/lib/thumbnail-capture";
 
 /** A seed's content, as `pnpm backend template:dump` writes it. */
 type SeedContent =
   | { kind: "slides"; document: SlidesDocument }
   | { kind: "note"; document: { content: string } }
+  | { kind: "form"; definition: FormDefinition }
   | { kind: string };
 
 type ThumbnailResult =
@@ -97,6 +100,10 @@ window.__renderThumbnail = async (content) => {
       (content.document as { content: string }).content,
       NOTE_THUMBNAIL_THEMES.light,
     );
+  } else if (content.kind === "form" && "definition" in content) {
+    // The same drawing the form builder registers as its source.
+    await document.fonts.ready;
+    canvas = renderFormThumbnail(content.definition as FormDefinition);
   } else {
     return {
       ok: false,

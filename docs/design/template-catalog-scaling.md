@@ -472,7 +472,8 @@ Where the shipped command differs from the proposal above, and why:
 - **The event wait has two halves**: the watermark reaching the write, and —
   for a listing that was `public` + `listed` — the status flip that follows it.
 - **Two commands until Phase 2; `register:templates` is kept, not retired.**
-  Thumbnails cover slides and notes only, so sheet, board and doc seeds are
+  Thumbnails cover slides and notes only (forms were added later, drawn by
+  `form-thumbnail.ts`), so sheet, board and doc seeds are
   `skipped` in the manifest and left unpublished by `sync:templates`, per
   "fail that seed instead of publishing an icon-only card". Deleting
   `register:templates` would have left those 16 seeds with no operator path,

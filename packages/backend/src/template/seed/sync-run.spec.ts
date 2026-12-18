@@ -237,9 +237,10 @@ describe('which command publishes which seed type', () => {
   const seed = (kind: string) =>
     ({ slug: kind, content: { kind } }) as unknown as TemplateSeed;
 
-  it('register:templates refuses slides and note, which sync owns', () => {
+  it('register:templates refuses slides, note and form, which sync owns', () => {
     expect(registerRefusal(seed('slides'))).toMatch(/sync:templates/);
     expect(registerRefusal(seed('note'))).toMatch(/sync:templates/);
+    expect(registerRefusal(seed('form'))).toMatch(/sync:templates/);
     for (const kind of ['sheet', 'doc', 'board']) {
       expect(registerRefusal(seed(kind))).toBeNull();
     }
@@ -250,5 +251,6 @@ describe('which command publishes which seed type', () => {
       expect(syncSkipHint(seed(kind))).toMatch(/register:templates/);
     }
     expect(syncSkipHint(seed('slides'))).toBe('');
+    expect(syncSkipHint(seed('form'))).toBe('');
   });
 });
