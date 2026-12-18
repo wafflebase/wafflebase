@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { HeaderPlacementContext, type HeaderPlacement } from "@/components/header-placement";
+import { DropdownMenu, DropdownMenuContent } from "@/components/ui/dropdown-menu";
 import { FormHeaderActions, type PublishState } from "./form-header-actions";
 import type { SendFormInfo } from "./send-form-popover";
 
@@ -13,24 +15,48 @@ const info: SendFormInfo = {
   sheetTitle: "IT request (Responses)",
 };
 
-function renderActions(publishState: PublishState, sendOpen = false) {
+function renderActions(
+  publishState: PublishState,
+  {
+    sendOpen = false,
+    accepting = true,
+    placement = "bar",
+  }: { sendOpen?: boolean; accepting?: boolean; placement?: HeaderPlacement } = {},
+) {
   const props = {
     publishState,
     publishing: false,
     canPublish: true,
     onPublish: vi.fn(),
     onPreview: vi.fn(),
-    sendInfo: publishState === "unpublished" ? null : info,
+    sendInfo: publishState === "unpublished" ? null : { ...info, accepting },
     sendOpen,
     onSendOpenChange: vi.fn(),
     onCopyLink: vi.fn(),
+    onReopen: vi.fn(),
+    onDiscard: publishState === "changes" ? vi.fn() : undefined,
   };
+  const actions = <FormHeaderActions {...props} />;
   render(
     <TooltipProvider>
-      <FormHeaderActions {...props} />
+      <HeaderPlacementContext.Provider value={placement}>
+        {placement === "menu" ? (
+          <DropdownMenu open>
+            <DropdownMenuContent>{actions}</DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          actions
+        )}
+      </HeaderPlacementContext.Provider>
     </TooltipProvider>,
   );
   return props;
+}
+
+async function openPublishMenu() {
+  const trigger = screen.getByRole("button", { name: "More publish options" });
+  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
+  return screen.findByRole("menu");
 }
 
 describe("FormHeaderActions", () => {
@@ -39,6 +65,7 @@ describe("FormHeaderActions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     expect(props.onPublish).toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More publish options" })).toBeNull();
   });
 
   it("names unpublished changes and keeps Send secondary", () => {
@@ -46,23 +73,79 @@ describe("FormHeaderActions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
     expect(props.onPublish).toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Send" }).className).not.toContain("bg-primary");
+    expect(screen.queryByText("Published · Live")).toBeNull();
   });
 
-  it("goes quiet once published and up to date", () => {
+  it("offers Discard changes from the publish menu while there are changes", async () => {
+    const props = renderActions("changes");
+    const menu = await openPublishMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Discard changes" }));
+    expect(props.onDiscard).toHaveBeenCalled();
+    expect(menu).toBeTruthy();
+  });
+
+  it("swaps the publish control for a quiet status chip once in sync", async () => {
     const props = renderActions("published");
-    const published = screen.getByRole("button", { name: "Published" });
-    expect(published.getAttribute("aria-disabled")).toBe("true");
-    fireEvent.click(published);
-    expect(props.onPublish).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Published" })).toBeNull();
+    expect(screen.getByText("Published · Live")).toBeTruthy();
     // With nothing to publish, Send is the one primary action.
     expect(screen.getByRole("button", { name: "Send" }).className).toContain("bg-primary");
+    await openPublishMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Publish again" }));
+    expect(props.onPublish).toHaveBeenCalled();
   });
 
-  it("shows the respond link, audience, state and sheet in Send", () => {
-    renderActions("published", true);
+  it("flags a closed form beside the publish control", () => {
+    renderActions("published", { accepting: false });
+    expect(screen.getByText("Published · Closed")).toBeTruthy();
+    cleanup();
+    renderActions("changes", { accepting: false });
+    expect(screen.getByText("Closed")).toBeTruthy();
+  });
+
+  it("shows the form link, audience, state and sheet in Send", () => {
+    renderActions("published", { sendOpen: true });
+    expect(screen.getByLabelText("Form link")).toBeTruthy();
     expect(screen.getByDisplayValue(info.respondUrl)).toBeTruthy();
     expect(screen.getByText("Anyone with the link · anonymous")).toBeTruthy();
     expect(screen.getByText("Accepting responses")).toBeTruthy();
     expect(screen.getByText("Responses go to IT request (Responses)")).toBeTruthy();
+  });
+
+  it("warns in Send when the form is closed and reopens it", () => {
+    const props = renderActions("published", { sendOpen: true, accepting: false });
+    expect(screen.getByText("Closed — respondents see your closed message")).toBeTruthy();
+    expect(screen.queryByText("Accepting responses")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Reopen" }));
+    expect(props.onReopen).toHaveBeenCalled();
+  });
+
+  describe("on a phone", () => {
+    it("keeps Send in the row once published and in sync", () => {
+      const props = renderActions("published", { placement: "compact" });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      expect(props.onSendOpenChange).toHaveBeenCalledWith(true);
+      expect(screen.queryByRole("button", { name: /Publish/ })).toBeNull();
+    });
+
+    it("keeps Publish changes in the row while there are changes", () => {
+      renderActions("changes", { placement: "compact" });
+      expect(screen.getByRole("button", { name: "Publish changes" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    });
+
+    it("moves the published state and Publish again into the More menu", () => {
+      renderActions("published", { placement: "menu", accepting: false });
+      expect(screen.getByText("Published · Closed")).toBeTruthy();
+      expect(screen.getByRole("menuitem", { name: "Publish again" })).toBeTruthy();
+      // Send is in the row, so the menu does not repeat it.
+      expect(screen.queryByRole("menuitem", { name: "Send" })).toBeNull();
+    });
+
+    it("lists Send and Discard changes in the More menu while there are changes", () => {
+      renderActions("changes", { placement: "menu" });
+      expect(screen.getByRole("menuitem", { name: "Send" })).toBeTruthy();
+      expect(screen.getByRole("menuitem", { name: "Discard changes" })).toBeTruthy();
+    });
   });
 });

@@ -234,8 +234,10 @@ export function FormThemePanel({ theme, store, workspaceId, readOnly, onClose }:
         />
       </div>
 
-      <div className="grid gap-6 sm:grid-cols-2">
-        <div>
+      {/* Fonts gets the full row: beside Background, "Serif title, sans
+          body" truncates in a half-width trigger. */}
+      <div className="flex flex-col gap-6">
+        <div className="w-full sm:w-72">
           <label htmlFor={fontsId} className={LABEL}>
             {t.fonts}
           </label>

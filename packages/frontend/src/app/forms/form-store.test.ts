@@ -312,4 +312,35 @@ describe('FormStore', () => {
     store.undo();
     expect(read(doc).items.some((i) => i.id === id)).toBe(true);
   });
+
+  it('replaces the whole definition in one undo step', () => {
+    const doc = makeDoc();
+    const store = new FormStore(doc);
+    const before = read(doc);
+    store.setTitle('Draft title');
+    store.addSection();
+    store.setTheme({ accent: '#1a73e8' });
+    store.setSettings({ notify: true, closedMessage: 'Closed' });
+
+    const published: FormDefinition = {
+      ...before,
+      title: 'Published title',
+      description: 'Published description',
+      theme: { preset: 'denim' },
+      settings: { ...before.settings, accepting: false },
+    };
+    store.replaceDefinition(published);
+    const after = read(doc);
+    expect(after).toEqual(normalizeFormRoot(published));
+    expect(after.items.map((i) => i.id)).toEqual(before.items.map((i) => i.id));
+    expect(after.theme.accent).toBeUndefined();
+    expect(after.settings.notify).toBeUndefined();
+
+    store.undo();
+    const undone = read(doc);
+    expect(undone.title).toBe('Draft title');
+    expect(undone.items).toHaveLength(before.items.length + 1);
+    expect(undone.theme.accent).toBe('#1a73e8');
+    expect(undone.settings.notify).toBe(true);
+  });
 });

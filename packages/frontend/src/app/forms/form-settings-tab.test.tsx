@@ -8,12 +8,14 @@ import {
   type FormStatus,
 } from "@wafflebase/core/forms";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { normalizeFormRoot } from "@/types/form-document";
 import type { FormStore } from "./form-store";
+import { canonicalJson } from "./form-outline-model";
 import { FormSettingsTab } from "./form-settings-tab";
 
-const setFormAccepting = vi.fn();
+const setFormLiveSettings = vi.fn();
 vi.mock("@/api/forms", () => ({
-  setFormAccepting: (...a: unknown[]) => setFormAccepting(...a),
+  setFormLiveSettings: (...a: unknown[]) => setFormLiveSettings(...a),
   formRespondUrl: (id: string) => `http://x/r/${id}`,
 }));
 vi.mock("@/api/documents", () => ({ fetchDocuments: async () => [] }));
@@ -41,8 +43,8 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  setFormAccepting.mockReset();
-  setFormAccepting.mockResolvedValue({});
+  setFormLiveSettings.mockReset();
+  setFormLiveSettings.mockResolvedValue({});
   toastSuccess.mockReset();
 });
 afterEach(cleanup);
@@ -59,14 +61,29 @@ const published: FormStatus = {
   link: { sheetId: "s1", tabId: "t1", sheetTitle: "Laptop responses" },
   respondUrl: null,
   counts: { pending: 0, applied: 3 },
+  capacity: null,
 };
 
-function setup(status: FormStatus | undefined, def: FormDefinition = createFormDefinition("IT")) {
-  const store = { setSettings: vi.fn() } as unknown as FormStore & {
+const PUBLISHED_KEY = ["forms", "published", "p1", 1];
+
+function setup(
+  status: FormStatus | undefined,
+  def: FormDefinition = createFormDefinition("IT"),
+  publishedDef?: FormDefinition,
+) {
+  // The draft as the store writes it, so a test can compare it to the
+  // cached publication the way the builder's header does.
+  let draft: FormDefinition = structuredClone(def);
+  const store = {
+    setSettings: vi.fn((patch: Partial<FormDefinition["settings"]>) => {
+      draft = { ...draft, settings: { ...draft.settings, ...patch } };
+    }),
+  } as unknown as FormStore & {
     setSettings: ReturnType<typeof vi.fn>;
   };
   const onLink = vi.fn();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (publishedDef) client.setQueryData(PUBLISHED_KEY, structuredClone(publishedDef));
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -85,7 +102,15 @@ function setup(status: FormStatus | undefined, def: FormDefinition = createFormD
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { store, onLink };
+  return {
+    store,
+    onLink,
+    client,
+    /** The header's "Publish changes" test: draft differs from the publication. */
+    hasChanges: () =>
+      canonicalJson(draft) !==
+      canonicalJson(normalizeFormRoot(client.getQueryData<FormDefinition>(PUBLISHED_KEY))),
+  };
 }
 
 describe("FormSettingsTab", () => {
@@ -93,7 +118,9 @@ describe("FormSettingsTab", () => {
     const { store } = setup(published);
     fireEvent.click(screen.getByRole("switch", { name: "Accepting responses" }));
     expect(store.setSettings).toHaveBeenCalledWith({ accepting: false });
-    await waitFor(() => expect(setFormAccepting).toHaveBeenCalledWith("w1", "d1", false, ""));
+    await waitFor(() =>
+      expect(setFormLiveSettings).toHaveBeenCalledWith("w1", "d1", { accepting: false, closedMessage: "" }),
+    );
     await waitFor(() =>
       expect(toastSuccess).toHaveBeenCalledWith("Closed. Respondents now see your message."),
     );
@@ -109,7 +136,7 @@ describe("FormSettingsTab", () => {
     (field as HTMLTextAreaElement).value = "Done for this year";
     act(() => field.blur());
     await waitFor(() =>
-      expect(setFormAccepting).toHaveBeenCalledWith("w1", "d1", true, "Done for this year"),
+      expect(setFormLiveSettings).toHaveBeenCalledWith("w1", "d1", { closedMessage: "Done for this year" }),
     );
   });
 
@@ -117,14 +144,46 @@ describe("FormSettingsTab", () => {
     const { store } = setup({ ...published, publication: null });
     fireEvent.click(screen.getByRole("switch", { name: "Accepting responses" }));
     expect(store.setSettings).toHaveBeenCalledWith({ accepting: false });
-    expect(setFormAccepting).not.toHaveBeenCalled();
+    expect(setFormLiveSettings).not.toHaveBeenCalled();
     expect(screen.getByText("Changes to settings reach respondents when you publish.")).toBeInTheDocument();
   });
 
-  it("writes the notify setting", () => {
-    const { store } = setup(published);
+  it("keeps the draft equal to the publication after a live change", async () => {
+    const def = createFormDefinition("IT");
+    const { hasChanges } = setup(published, def, def);
+    expect(hasChanges()).toBe(false);
+    fireEvent.click(screen.getByRole("switch", { name: "Accepting responses" }));
+    // The draft moves first; the cached publication catches up on success.
+    expect(hasChanges()).toBe(true);
+    await waitFor(() => expect(hasChanges()).toBe(false));
+  });
+
+  it("does not patch the publication when the live change fails", async () => {
+    setFormLiveSettings.mockRejectedValue(new Error("down"));
+    const def = createFormDefinition("IT");
+    const { hasChanges } = setup(published, def, def);
+    fireEvent.click(screen.getByRole("switch", { name: "Notify me of new responses" }));
+    await waitFor(() => expect(setFormLiveSettings).toHaveBeenCalled());
+    // Still a draft change: it reaches respondents on the next publish.
+    await waitFor(() => expect(hasChanges()).toBe(true));
+  });
+
+  it("turns notify on for the live form and the draft", async () => {
+    const def = createFormDefinition("IT");
+    const { store, hasChanges } = setup(published, def, def);
     fireEvent.click(screen.getByRole("switch", { name: "Notify me of new responses" }));
     expect(store.setSettings).toHaveBeenCalledWith({ notify: true });
+    await waitFor(() =>
+      expect(setFormLiveSettings).toHaveBeenCalledWith("w1", "d1", { notify: true }),
+    );
+    await waitFor(() => expect(hasChanges()).toBe(false));
+  });
+
+  it("writes notify to the draft only before the first publish", () => {
+    const { store } = setup({ ...published, publication: null });
+    fireEvent.click(screen.getByRole("switch", { name: "Notify me of new responses" }));
+    expect(store.setSettings).toHaveBeenCalledWith({ notify: true });
+    expect(setFormLiveSettings).not.toHaveBeenCalled();
   });
 
   it("shows the form's time zone", () => {
@@ -132,6 +191,49 @@ describe("FormSettingsTab", () => {
     def.settings.timeZone = "Asia/Seoul";
     setup(published, def);
     expect(screen.getByRole("combobox", { name: "Time zone" })).toHaveTextContent("Asia/Seoul");
+  });
+
+  it("searches every time zone and applies the pick live", async () => {
+    const def = createFormDefinition("IT");
+    def.settings.timeZone = "Asia/Seoul";
+    const { store, hasChanges } = setup(published, def, def);
+    fireEvent.click(screen.getByRole("combobox", { name: "Time zone" }));
+    const search = await screen.findByRole("combobox", { name: "Search time zones" });
+    const all = screen.getAllByRole("option");
+    // Beyond the old 25-zone shortlist.
+    expect(all.length).toBeGreaterThan(100);
+    fireEvent.change(search, { target: { value: "kathmandu" } });
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      expect.stringContaining("Asia/Kathmandu"),
+    ]);
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(store.setSettings).toHaveBeenCalledWith({ timeZone: "Asia/Kathmandu" });
+    await waitFor(() =>
+      expect(setFormLiveSettings).toHaveBeenCalledWith("w1", "d1", { timeZone: "Asia/Kathmandu" }),
+    );
+    await waitFor(() => expect(hasChanges()).toBe(false));
+  });
+
+  it("pins this device's time zone first and says when nothing matches", async () => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    setup(published);
+    fireEvent.click(screen.getByRole("combobox", { name: "Time zone" }));
+    const search = await screen.findByRole("combobox", { name: "Search time zones" });
+    const first = screen.getAllByRole("option")[0];
+    if (zone && zone !== "UTC") expect(first).toHaveTextContent("This device");
+    fireEvent.change(search, { target: { value: "atlantis" } });
+    expect(screen.queryAllByRole("option")).toHaveLength(0);
+    expect(screen.getByText("No time zone matches “atlantis”")).toBeInTheDocument();
+  });
+
+  it("orders sections from audience to the response sheet", () => {
+    setup(published);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+      "Who can respond",
+      "Publishing",
+      "Responses",
+      "Response sheet",
+    ]);
   });
 
   it("asks before relinking a linked form to another sheet", () => {

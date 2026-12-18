@@ -1192,6 +1192,11 @@ model FormLink {
   sheet     Document @relation("FormLinkSheet", fields: [sheetId], references: [id], onDelete: Cascade)
   tabId     String
   createdAt DateTime @default(now())
+  /// The sheet's Yorkie document size (live + gc, data + meta) after the last
+  /// form write to it — link or materializer apply; null until measured.
+  /// `FormStatus.capacity` reads it so a status read never attaches Yorkie.
+  sheetBytes   Int?
+  sheetBytesAt DateTime?
 
   @@index([sheetId])
 }

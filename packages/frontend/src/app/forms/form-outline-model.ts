@@ -29,6 +29,8 @@ export type ResolvedTarget =
   /** A branch to a section that no longer exists. */
   | { kind: 'missing' };
 
+export type SectionRef = Extract<ResolvedTarget, { kind: 'section' }>;
+
 export type OutlineBranch = {
   optionId: string;
   label: string;
@@ -65,6 +67,19 @@ export type OutlineSection = {
    * this section" target, else the following section, else submit.
    */
   defaultTarget: ResolvedTarget;
+  /**
+   * Where the page continues when the author set no "after this section"
+   * target, listed once the form branches anywhere so every path shows (as
+   * implicit option targets are); null otherwise.
+   */
+  implicitTarget: ResolvedTarget | null;
+  /**
+   * Lint: this section is a branch target and, with no "after this section"
+   * target, falls through into a sibling target of the same question. A
+   * respondent sent here also answers that next section, which Google allows
+   * silently; the builder warns and offers "End here".
+   */
+  fallsInto: SectionRef | null;
 };
 
 /** Page number (1-based) of every section, keyed by id. */
@@ -101,7 +116,7 @@ export function buildOutline(definition: FormDefinition): OutlineSection[] {
   const numbers = sectionNumbers(definition);
   const pages = formPages(definition);
   let questionNumber = 0;
-  return pages.map((page, index) => {
+  const outline: OutlineSection[] = pages.map((page, index) => {
     const next = page.section?.next
       ? resolveTarget(definition, page.section.next, numbers)
       : null;
@@ -118,6 +133,8 @@ export function buildOutline(definition: FormDefinition): OutlineSection[] {
       number: index + 1,
       next,
       defaultTarget: pageDefault,
+      implicitTarget: null,
+      fallsInto: null,
       questions: page.questions.map((question) => {
         questionNumber += 1;
         const options = questionBranches(question) ? question.options ?? [] : [];
@@ -137,6 +154,48 @@ export function buildOutline(definition: FormDefinition): OutlineSection[] {
       }),
     };
   });
+
+  const bySection = new Map<string, OutlineSection>();
+  for (const page of outline) if (page.section) bySection.set(page.section.id, page);
+  const branching = outline.some((p) => p.questions.some((q) => q.branches.length > 0));
+  for (const page of outline) {
+    // Only a section row shows it; a missing target already warns.
+    if (branching && page.section && (!page.next || page.next.kind === 'next')) {
+      page.implicitTarget = page.defaultTarget;
+    }
+  }
+
+  // Sibling targets: the sections one question's options send respondents
+  // to. One that falls through (no target of its own) into another of them
+  // runs the two paths together.
+  for (const page of outline) {
+    for (const { branches } of page.questions) {
+      const siblings = new Set(
+        branches
+          .filter((b) => !b.implicit && b.target.kind === 'section')
+          .map((b) => (b.target as SectionRef).sectionId),
+      );
+      for (const id of siblings) {
+        const target = bySection.get(id);
+        const into = target?.implicitTarget;
+        if (target && !target.fallsInto && into?.kind === 'section' && siblings.has(into.sectionId)) {
+          target.fallsInto = into;
+        }
+      }
+    }
+  }
+  return outline;
+}
+
+/** Every section that falls through into a sibling branch target, in outline order. */
+export function sectionFallthroughs(
+  outline: OutlineSection[],
+): Array<{ section: FormSection; number: number; into: SectionRef }> {
+  return outline.flatMap((page) =>
+    page.section && page.fallsInto
+      ? [{ section: page.section, number: page.number, into: page.fallsInto }]
+      : [],
+  );
 }
 
 /** Whether any branch or section target points at a deleted section. */

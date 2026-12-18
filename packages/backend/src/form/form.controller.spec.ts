@@ -53,6 +53,7 @@ describe('FormController', () => {
     ['definition', 'definition', RequestMethod.GET, undefined],
     ['replaceDefinition', 'definition', RequestMethod.PUT, undefined],
     ['publish', 'publish', RequestMethod.POST, 200],
+    ['setLiveSettings', 'live-settings', RequestMethod.PUT, undefined],
     ['setAccepting', 'accepting', RequestMethod.PUT, undefined],
     ['link', 'link', RequestMethod.POST, 200],
     ['responses', 'responses', RequestMethod.GET, undefined],
@@ -71,6 +72,8 @@ describe('FormController', () => {
       getDefinition: jest.fn().mockResolvedValue({ title: 't' }),
       putDefinition: jest.fn().mockResolvedValue({ title: 'saved' }),
       publish: jest.fn().mockResolvedValue({ documentId: DOC }),
+      setLiveSettings: jest.fn().mockResolvedValue({ documentId: DOC }),
+      setAccepting: jest.fn().mockResolvedValue({ documentId: DOC }),
       link: jest.fn().mockResolvedValue({ documentId: DOC }),
       responses: jest.fn().mockResolvedValue({ rows: [] }),
     };
@@ -105,6 +108,17 @@ describe('FormController', () => {
     expect(forms.link).toHaveBeenCalledWith(WS, DOC, 42, 'sheet-1');
     await controller.link(WS, DOC, req, null);
     expect(forms.link).toHaveBeenLastCalledWith(WS, DOC, 42, undefined);
+  });
+
+  it('passes live-settings and accepting bodies through untouched', async () => {
+    const { forms, controller } = setup();
+    const body = { notify: true, timeZone: null };
+    await controller.setLiveSettings(WS, DOC, body);
+    expect(forms.setLiveSettings).toHaveBeenCalledWith(WS, DOC, body);
+    await controller.setAccepting(WS, DOC, { accepting: false });
+    expect(forms.setAccepting).toHaveBeenCalledWith(WS, DOC, {
+      accepting: false,
+    });
   });
 
   it('passes publish and the raw responses query through', async () => {

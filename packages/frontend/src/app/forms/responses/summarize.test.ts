@@ -70,6 +70,8 @@ const page: FormResponsesPage = {
     ["t3", "Red", "Red, Red, white", "1", "2", "third"],
     ["t4", "Green", "", "", "4", "fourth"],
   ],
+  rowIds: [],
+  anchorColId: null,
   total: 4,
 };
 
@@ -149,6 +151,8 @@ describe("latest answers by submission time", () => {
       ["cherry", "2026-12-17 23:59:59"],
       ["edited", "last week"],
     ],
+    rowIds: [],
+    anchorColId: null,
     total: 4,
   };
 

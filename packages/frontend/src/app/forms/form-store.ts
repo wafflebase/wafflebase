@@ -5,6 +5,7 @@ import {
   createFormItemId,
   createFormQuestion,
   createFormSection,
+  type FormDefinition,
   type FormItem,
   type FormOption,
   type FormQuestion,
@@ -484,6 +485,22 @@ export class FormStore {
         if (value !== undefined) (settings as Record<string, unknown>)[key] = value;
       }
     }, 'form.setSettings');
+  }
+
+  /**
+   * Replaces the whole form (title, description, items, theme, settings)
+   * with `definition` in one update, so it is one undo step. "Discard
+   * changes" uses it to put the published definition back.
+   */
+  replaceDefinition(definition: FormDefinition): void {
+    const next = clone(definition);
+    this.update((root) => {
+      root.title = next.title;
+      root.description = next.description;
+      root.items = next.items;
+      root.theme = next.theme;
+      root.settings = next.settings;
+    }, 'form.replaceDefinition');
   }
 
   /** Publishes which item this author is editing (no undo entry). */

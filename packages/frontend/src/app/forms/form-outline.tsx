@@ -37,6 +37,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { QuestionTypeGlyph } from "./form-glyphs";
 import {
   buildOutline,
+  sectionFallthroughs,
   type OutlineBranch,
   type OutlineQuestion,
   type OutlineSection,
@@ -66,6 +67,12 @@ type FormOutlineProps = {
   onCollapsedChange: (collapsed: boolean) => void;
   /** Peers keyed by the item they have selected. */
   peers?: ReadonlyMap<string, OutlinePeer[]>;
+  /**
+   * "End here (Submit)" on a section that falls through into a sibling
+   * branch target. Without it, the warning selects the section, whose
+   * inspector carries the same action.
+   */
+  onEndSection?: (sectionId: string) => void;
   /** Phone: the outline fills the screen and tapping opens the inspector. */
   fullWidth?: boolean;
   readOnly?: boolean;
@@ -98,16 +105,26 @@ function BranchBadge({
   target,
   implicit = false,
   rowFocused = false,
+  warning,
 }: {
   target: ResolvedTarget;
   implicit?: boolean;
   rowFocused?: boolean;
+  /** A lint about this path (a fall-through); replaces the tooltip text. */
+  warning?: string;
 }) {
   const t = formsMessages().outline;
   const [hovered, setHovered] = useState(false);
-  const text = targetText(target, implicit);
+  const text = warning ?? targetText(target, implicit);
   let badge: ReactNode;
-  if (target.kind === "missing") {
+  if (warning && target.kind === "section") {
+    badge = (
+      <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-sm border border-warning/60 bg-background px-1.5 text-xs leading-[18px] text-foreground tabular-nums">
+        <IconAlertTriangle size={12} className="text-warning" aria-hidden />
+        {`→ ${target.number}`}
+      </span>
+    );
+  } else if (target.kind === "missing") {
     badge = (
       <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-sm border border-warning/60 bg-background px-1.5 text-xs leading-[18px] text-foreground">
         <IconAlertTriangle size={12} className="text-warning" aria-hidden />
@@ -202,6 +219,7 @@ export function FormOutline({
   collapsed,
   onCollapsedChange,
   peers,
+  onEndSection,
   fullWidth = false,
   readOnly = false,
 }: FormOutlineProps) {
@@ -290,6 +308,7 @@ export function FormOutline({
   });
 
   const formTitle = definition.title.trim() || t.untitledForm;
+  const fallthroughs = sectionFallthroughs(outline);
   const broken = outline.some(
     (s) =>
       s.next?.kind === "missing" ||
@@ -436,6 +455,45 @@ export function FormOutline({
           {t.brokenBranches}
         </p>
       )}
+      {fallthroughs.length > 0 && (
+        <div
+          role="status"
+          className="mx-2 mb-2 flex flex-col gap-2 rounded-md border border-warning/60 bg-background p-2 text-xs text-foreground"
+        >
+          {fallthroughs.map(({ section, number, into }) => {
+            const from = section.title.trim() || t.section(number);
+            return (
+              <div key={section.id} className="flex items-start gap-2">
+                <IconAlertTriangle size={14} className="mt-px shrink-0 text-warning" aria-hidden />
+                <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+                  <button
+                    type="button"
+                    className="rounded-sm text-left font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    onClick={() => {
+                      onSelect(section.id);
+                      onActivate?.(section.id);
+                    }}
+                  >
+                    {t.fallsInto(from, into.title.trim() || t.section(into.number))}
+                  </button>
+                  <span className="text-muted-foreground">{t.fallsIntoHint}</span>
+                  {onEndSection && !readOnly && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mt-1 h-7 text-xs"
+                      aria-label={t.endHereLabel(from)}
+                      onClick={() => onEndSection(section.id)}
+                    >
+                      {t.endHere}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
       {!readOnly && (
         <div className="flex gap-1 border-t px-2 py-2">
           <Button
@@ -515,6 +573,12 @@ function SectionRow({
 }) {
   const t = formsMessages().outline;
   const title = section.title.trim() || t.untitledSection;
+  const warning = outline.fallsInto
+    ? t.fallsInto(
+        section.title.trim() || t.section(outline.number),
+        outline.fallsInto.title.trim() || t.section(outline.fallsInto.number),
+      )
+    : undefined;
   return (
     <button
       type="button"
@@ -523,6 +587,7 @@ function SectionRow({
         [
           `${t.section(outline.number)} ${title}`,
           ...(outline.next ? [targetText(outline.next, false)] : []),
+          ...(outline.implicitTarget ? [warning ?? targetText(outline.implicitTarget, true)] : []),
           ...peersText(peers),
         ]
           .filter(Boolean)
@@ -534,6 +599,14 @@ function SectionRow({
       <span className="truncate">{title}</span>
       <PeerDots peers={peers} />
       {outline.next && <BranchBadge target={outline.next} rowFocused={keyboardFocused} />}
+      {outline.implicitTarget && (
+        <BranchBadge
+          target={outline.implicitTarget}
+          implicit
+          warning={warning}
+          rowFocused={keyboardFocused}
+        />
+      )}
     </button>
   );
 }

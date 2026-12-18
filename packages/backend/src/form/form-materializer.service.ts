@@ -13,6 +13,7 @@ import {
   applySubmissions,
   formTabMeta,
   type FormDisplayEntry,
+  yorkieDocBytes,
 } from './form-sheet';
 
 /** How often the inbox is polled. */
@@ -256,7 +257,7 @@ export class FormMaterializerService implements OnModuleInit, OnModuleDestroy {
                 formTabMeta(root, l.tabId, l.formId) !== null,
             );
             const seqs: Record<string, number> = {};
-            if (ready.length === 0) return seqs;
+            if (ready.length === 0) return { seqs, bytes: null };
             doc.update((draft) => {
               for (const link of ready) {
                 const bound = formTabMeta(
@@ -278,19 +279,25 @@ export class FormMaterializerService implements OnModuleInit, OnModuleDestroy {
                 seqs[link.formId] = result.lastAppliedSeq;
               }
             });
-            return seqs;
+            return { seqs, bytes: yorkieDocBytes(doc) };
           },
         );
 
-        const formsApplied = Object.keys(applied);
+        const formsApplied = Object.keys(applied.seqs);
         if (formsApplied.length === 0) return { kind: 'unbound' } as const;
         const appliedAt = this.now();
+        // Every form linked to this sheet shares its size, for
+        // `FormStatus.capacity`.
+        await tx.formLink.updateMany({
+          where: { sheetId },
+          data: { sheetBytes: applied.bytes, sheetBytesAt: appliedAt },
+        });
         const forms: Record<
           string,
           { lastAppliedSeq: number; marked: number }
         > = {};
         for (const formId of formsApplied) {
-          const lastAppliedSeq = applied[formId];
+          const lastAppliedSeq = applied.seqs[formId];
           const ids = byForm
             .get(formId)!
             .filter((s) => s.seq <= lastAppliedSeq)

@@ -91,6 +91,45 @@ describe("FormRespondPage", () => {
     expect(await screen.findByRole("textbox", { name: /^Dish/ })).toBeInTheDocument();
   });
 
+  it("blames the server, not the connection, for a 5xx on load and on submit", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockRejectedValueOnce(new PublicFormError("unavailable", 503)).mockResolvedValueOnce(view());
+    submitMock.mockRejectedValueOnce(new PublicFormError("unavailable", 502));
+    renderPage();
+    expect(
+      await screen.findByText("The form's server isn't responding. Try again in a minute."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Check your connection/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await user.type(await screen.findByRole("textbox", { name: /^Dish/ }), "Soup");
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The form's server isn't responding");
+    expect(screen.getByRole("textbox", { name: /^Dish/ })).toHaveValue("Soup");
+  });
+
+  it("resumes on the page the respondent was on after a reload", async () => {
+    const user = userEvent.setup();
+    const twoPages = view();
+    twoPages.definition.items.push(
+      { id: "s-drink", kind: "section", title: "Drinks" },
+      { id: "q-drink", kind: "question", type: "short", title: "Drink", required: false },
+    );
+    fetchMock.mockResolvedValue(twoPages);
+    const first = renderPage();
+    await user.type(await screen.findByRole("textbox", { name: /^Dish/ }), "Soup");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByRole("heading", { name: "Drinks" })).toBeInTheDocument();
+    expect(JSON.parse(window.sessionStorage.getItem(`${STORAGE_KEY}:pages`) ?? "null")).toEqual([0, 1]);
+    first.unmount();
+
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "Drinks" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("textbox", { name: /^Dish/ })).toHaveValue("Soup");
+    expect(window.sessionStorage.getItem(`${STORAGE_KEY}:pages`)).toBeNull();
+  });
+
   it("restores saved answers, submits with the honeypot and version, then clears them", async () => {
     const user = userEvent.setup();
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ "q-dish": "Bibim" }));

@@ -22,7 +22,12 @@ const BACKEND_BASE = import.meta.env.VITE_BACKEND_API_URL ?? "";
  * - `form-updated`: the author republished since the respondent loaded the
  *   form (409); `version` is the current one. Reload the view and resubmit.
  * - `invalid`: the answers failed server validation (422); see `errors`.
- * - `failed`: anything else (5xx, rate limit, a proxy). Worth a retry.
+ * - `unavailable`: the server answered with a failure of its own (5xx).
+ *   Worth a retry in a minute; the respondent's connection is fine.
+ * - `failed`: anything else (rate limit, a proxy's 4xx). Worth a retry.
+ *
+ * A request that never got an answer is not one of these: `fetch` throws
+ * its own `TypeError`, which callers read as a connection problem.
  */
 export type PublicFormErrorCode =
   | "sign-in-required"
@@ -32,6 +37,7 @@ export type PublicFormErrorCode =
   | "already-responded"
   | "form-updated"
   | "invalid"
+  | "unavailable"
   | "failed";
 
 export class PublicFormError extends HttpError {
@@ -112,6 +118,7 @@ async function toError(response: Response): Promise<PublicFormError> {
       errors: answerErrors(await readJson(response)),
     });
   }
+  if (status >= 500) return new PublicFormError("unavailable", status, { retryAfterMs });
   return new PublicFormError("failed", status, { retryAfterMs });
 }
 
@@ -131,7 +138,7 @@ async function send(url: string, init: RequestInit): Promise<Response> {
 
 /**
  * The published form a respondent renders. Throws {@link PublicFormError}
- * (`not-found`, `sign-in-required`, `forbidden`, `failed`), or the
+ * (`not-found`, `sign-in-required`, `forbidden`, `unavailable`, `failed`), or the
  * `TypeError` `fetch` throws when the network is down.
  */
 export async function fetchPublicForm(publicId: string): Promise<PublicFormView> {
@@ -144,7 +151,8 @@ export async function fetchPublicForm(publicId: string): Promise<PublicFormView>
  * Submits a response. `version` is required: it is the publication the
  * respondent saw, and the server refuses answers to a version that is no
  * longer live. Throws {@link PublicFormError}: `invalid` with per-question
- * `errors` on 422; `closed`, `already-responded` or `form-updated` on 409.
+ * `errors` on 422; `closed`, `already-responded` or `form-updated` on 409;
+ * `unavailable` on a 5xx. A network failure throws `fetch`'s `TypeError`.
  */
 export async function submitPublicForm(
   publicId: string,

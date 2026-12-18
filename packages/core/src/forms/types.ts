@@ -176,6 +176,12 @@ export type FormStatus = {
   respondUrl: string | null;
   /** Submissions accepted but not yet written to the sheet, and written. */
   counts: { pending: number; applied: number };
+  /**
+   * How full the linked sheet's Yorkie document is, in bytes, as of the last
+   * write to it; null until measured or with no link. `budget` is the
+   * working budget the form warns against, below the hard document cap.
+   */
+  capacity: { used: number; budget: number } | null;
 };
 
 /** `GET /public/forms/:publicId`: what a respondent needs to render the form. */
@@ -207,5 +213,15 @@ export type FormResponsesPage = {
   columns: Array<{ key: string; title: string }>;
   /** Cell display values, one array per response, oldest first. */
   rows: string[][];
+  /**
+   * The sheet row id of each entry in `rows`, parallel to it, so a client can
+   * deep-link one response's row (`?at=` anchor). Empty when unlinked.
+   */
+  rowIds: string[];
+  /**
+   * A live column id in the response tab (the leftmost bound column), which
+   * a sheet `?at=` row anchor needs alongside the row id. Null when unlinked.
+   */
+  anchorColId: string | null;
   total: number;
 };

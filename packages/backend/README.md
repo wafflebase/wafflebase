@@ -1611,13 +1611,14 @@ membership would cost more than 2,000,000 checks, is a `400`. See
 
 | Method | Route | Description |
 |--------|-------|-------------|
-| `GET` | `/api/v1/workspaces/:wid/forms/:did` | `FormStatus`: publication, link, `respondUrl`, pending/applied counts |
+| `GET` | `/api/v1/workspaces/:wid/forms/:did` | `FormStatus`: publication, link, `respondUrl`, pending/applied counts, `capacity` (`{ used, budget }`: the linked sheet's Yorkie size, recorded at link and after each apply, against 8,000,000 bytes; `null` until measured) |
 | `GET` | `/api/v1/workspaces/:wid/forms/:did/definition` | The draft `FormDefinition` from the `form-<id>` Yorkie document, sanitized |
 | `PUT` | `/api/v1/workspaces/:wid/forms/:did/definition` | Replace the draft with a `FormDefinition` (`400` names a bad path, including a regex `pattern` over 200 characters or a `theme.headerImage` that is not an image this backend serves for this workspace) → the definition as saved |
 | `POST` | `/api/v1/workspaces/:wid/forms/:did/publish` | Snapshot the draft (needs a question); renames linked headers → `FormStatus` |
-| `PUT` | `/api/v1/workspaces/:wid/forms/:did/accepting` | `{ accepting: boolean, closedMessage?: string }`: open or close the live form now, without a publish or a version bump; `closedMessage` goes into the published settings → `FormStatus`; `409 { code: 'not-published' }` before the first publish |
+| `PUT` | `/api/v1/workspaces/:wid/forms/:did/live-settings` | `{ accepting?: boolean, closedMessage?: string, notify?: boolean, timeZone?: string \| null }` (at least one): change the live form now, without a publish or a version bump; each field goes into the published settings, `accepting` also into its column; `timeZone: null` clears it → `FormStatus`; `409 { code: 'not-published' }` before the first publish |
+| `PUT` | `/api/v1/workspaces/:wid/forms/:did/accepting` | Alias of `live-settings`, kept for `{ accepting: boolean, closedMessage?: string }` callers |
 | `POST` | `/api/v1/workspaces/:wid/forms/:did/link` | `{ sheetId? }`: add a "Form responses" tab to that sheet, or to a new "<title> (Responses)" sheet → `FormStatus` |
-| `GET` | `/api/v1/workspaces/:wid/forms/:did/responses` | `?offset&limit` (≤1000) → `FormResponsesPage` read from the linked tab |
+| `GET` | `/api/v1/workspaces/:wid/forms/:did/responses` | `?offset&limit` (≤1000) → `FormResponsesPage` read from the linked tab, with each row's sheet row id in `rowIds` (parallel to `rows`; empty when unlinked) |
 | `GET` | `/api/v1/public/forms/:publicId` | Optional session. `PublicFormView`; `401 { code: 'sign-in-required' }` for a `members` form without a session, `404` for a non-member |
 | `POST` | `/api/v1/public/forms/:publicId/responses` | Optional session. `FormSubmitRequest` → `202 { accepted, seq }`; `413`, `422 { errors }`, `409 { code: 'closed' \| 'already-responded' }`, `409 { code: 'form-updated', version }` when the optional `version` is stale (checked before validation), `429` (per form: 10/min per member, 60/min per IP for anonymous respondents) |
 

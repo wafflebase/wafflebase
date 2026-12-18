@@ -401,8 +401,23 @@ export function readWorksheetRowsByColumnIds(
   colIds: string[],
   fromRow = 1,
 ): string[][] {
+  return readWorksheetRowEntriesByColumnIds(ws, colIds, fromRow).map(
+    (entry) => entry.values,
+  );
+}
+
+/**
+ * `readWorksheetRowEntriesByColumnIds` is {@link readWorksheetRowsByColumnIds}
+ * with each row's axis id alongside its values, so a caller can point back at
+ * the row (e.g. open it in the sheet) whatever has moved since.
+ */
+export function readWorksheetRowEntriesByColumnIds(
+  ws: WorksheetGridShape,
+  colIds: string[],
+  fromRow = 1,
+): Array<{ rowId: string; values: string[] }> {
   const cells = ws.cells;
-  const rows: string[][] = [];
+  const rows: Array<{ rowId: string; values: string[] }> = [];
   if (!cells || colIds.length === 0) {
     return rows;
   }
@@ -416,7 +431,7 @@ export function readWorksheetRowsByColumnIds(
       (colId) => cells[createWorksheetCellKey(rowId, colId)]?.v ?? '',
     );
     if (values.some((value) => value !== '')) {
-      rows.push(values);
+      rows.push({ rowId, values });
     }
   });
   return rows;

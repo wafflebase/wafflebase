@@ -23,6 +23,7 @@ import {
   formRespondUrl,
   linkFormSheet,
   publishForm,
+  setFormAccepting,
 } from "@/api/forms";
 import { userFacingError } from "@/api/http-error";
 import { useDocumentRename } from "@/hooks/use-document-rename";
@@ -66,6 +67,8 @@ import { FormThemePanel } from "./form-theme-panel";
 import { FormSettingsTab } from "./form-settings-tab";
 import { FormHeaderActions, type PublishState } from "./form-header-actions";
 import { AddEditors, type AddEditorsHandle } from "./add-editors";
+import { DiscardChangesDialog } from "./discard-changes-dialog";
+import { formPublishMessages } from "./publish.messages";
 import type { SendFormInfo } from "./send-form-popover";
 import { canonicalJson } from "./form-outline-model";
 import { formsMessages } from "./messages";
@@ -185,6 +188,7 @@ function FormLayout({ documentId }: { documentId: string }) {
   // expanding it there lasts for the session and leaves the stored choice.
   const [narrowExpanded, setNarrowExpanded] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
   const addEditors = useRef<AddEditorsHandle>(null);
   const [device, setDevice] = useState<PreviewDevice>("phone");
   const [themeOpen, setThemeOpen] = useState(false);
@@ -240,8 +244,12 @@ function FormLayout({ documentId }: { documentId: string }) {
   });
   const publication = status?.publication ?? null;
 
+  const publishedKey = useMemo(
+    () => ["forms", "published", publication?.publicId, publication?.version],
+    [publication?.publicId, publication?.version],
+  );
   const { data: publishedDefinition } = useQuery({
-    queryKey: ["forms", "published", publication?.publicId, publication?.version],
+    queryKey: publishedKey,
     queryFn: () => fetchPublishedFormDefinition(publication!.publicId),
     enabled: !!publication,
     retry: false,
@@ -360,6 +368,40 @@ function FormLayout({ documentId }: { documentId: string }) {
       toast.success(msg.settings.linked);
     },
     onError: (err) => toast.error(userFacingError(err, msg.settings.linkFailed)),
+  });
+
+  // Reopen from the Send popover's closed warning: the live publication
+  // first, then the draft, so the next publish keeps it open (the Settings
+  // switch does the same pair).
+  const reopenMutation = useMutation({
+    mutationFn: () => setFormAccepting(workspaceId!, documentId, true),
+    onSuccess: (next) => {
+      store?.setSettings({ accepting: true });
+      queryClient.setQueryData(statusKey, next);
+      void queryClient.invalidateQueries({ queryKey: statusKey });
+      // The live toggle changes the published definition without a new
+      // version, so the cached copy would read as a draft change.
+      void queryClient.invalidateQueries({ queryKey: ["forms", "published"] });
+      toast.success(msg.settings.acceptingOpened);
+    },
+    onError: (err) => toast.error(userFacingError(err, msg.settings.acceptingFailed)),
+  });
+
+  // Discard changes reads the published definition fresh rather than from
+  // the cache: a live Accepting toggle changes it without a new version.
+  const discardMutation = useMutation({
+    mutationFn: () =>
+      queryClient.fetchQuery({
+        queryKey: publishedKey,
+        queryFn: () => fetchPublishedFormDefinition(publication!.publicId),
+        staleTime: 0,
+      }),
+    onSuccess: (published) => {
+      if (!store) return;
+      store.replaceDefinition(normalizeFormRoot(published));
+      toast.success(formPublishMessages().discarded);
+    },
+    onError: (err) => toast.error(userFacingError(err, formPublishMessages().discardFailed)),
   });
 
   const copyLink = useCallback(
@@ -492,6 +534,13 @@ function FormLayout({ documentId }: { documentId: string }) {
     [store],
   );
 
+  // The outline's branch warning: end a section that falls through to a
+  // branch target by submitting there instead.
+  const handleEndSection = useCallback(
+    (id: string) => store?.updateSection(id, { next: { kind: "submit" } }),
+    [store],
+  );
+
   const handleCollapsedChange = useCallback(
     (value: boolean) => {
       if (previewNarrow && previewDocked) {
@@ -549,8 +598,10 @@ function FormLayout({ documentId }: { documentId: string }) {
       }
     : null;
   const responseCount = status ? status.counts.applied + status.counts.pending : undefined;
-  const selectedQuestionId =
-    definition && selectedId && definition.items.some((i) => i.id === selectedId && i.kind === "question")
+  // The preview follows the selected item, a section as well as a question;
+  // the form row selects nothing in it.
+  const previewActiveId =
+    definition && selectedId && definition.items.some((i) => i.id === selectedId)
       ? selectedId
       : null;
   // Only a published form is asked about its sheet: the first publish links
@@ -630,6 +681,7 @@ function FormLayout({ documentId }: { documentId: string }) {
         onAddSection={handleAddSection}
         onDelete={handleDelete}
         onMove={handleMove}
+        onEndSection={handleEndSection}
         collapsed={false}
         onCollapsedChange={handleCollapsedChange}
         fullWidth
@@ -647,6 +699,7 @@ function FormLayout({ documentId }: { documentId: string }) {
           onAddSection={handleAddSection}
           onDelete={handleDelete}
           onMove={handleMove}
+          onEndSection={handleEndSection}
           collapsed={outlineCollapsed}
           onCollapsedChange={handleCollapsedChange}
         />
@@ -674,7 +727,7 @@ function FormLayout({ documentId }: { documentId: string }) {
         {previewDocked && (
           <FormPreview
             definition={definition}
-            activeQuestionId={selectedQuestionId}
+            activeQuestionId={previewActiveId}
             device={device}
             onDeviceChange={setDevice}
             workspaceName={currentWorkspace?.name}
@@ -716,6 +769,13 @@ function FormLayout({ documentId }: { documentId: string }) {
                   sendOpen={sendOpen && !!sendInfo}
                   onSendOpenChange={setSendOpen}
                   onCopyLink={() => publication && void copyLink(publication.publicId)}
+                  onReopen={workspaceId ? () => reopenMutation.mutate() : undefined}
+                  reopening={reopenMutation.isPending}
+                  onDiscard={
+                    draft && ready && !discardMutation.isPending
+                      ? () => setDiscardOpen(true)
+                      : undefined
+                  }
                   onAddEditors={isMobile ? () => addEditors.current?.open() : undefined}
                   onTheme={tab === "questions" && !previewDocked ? openTheme : undefined}
                 />
@@ -757,13 +817,18 @@ function FormLayout({ documentId }: { documentId: string }) {
               <LazyChatPanel workspaceId={workspaceId} documentId={documentId} />
             )}
           </div>
+          <DiscardChangesDialog
+            open={discardOpen}
+            onOpenChange={setDiscardOpen}
+            onConfirm={() => discardMutation.mutate()}
+          />
           {ready && (
             <Sheet open={previewOverlay} onOpenChange={setPreviewOverlay}>
               <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-[460px]">
                 <SheetTitle className="sr-only">{msg.preview.label}</SheetTitle>
                 <FormPreview
                   definition={definition}
-                  activeQuestionId={selectedQuestionId}
+                  activeQuestionId={previewActiveId}
                   device={isMobile ? "phone" : device}
                   onDeviceChange={setDevice}
                   workspaceName={currentWorkspace?.name}

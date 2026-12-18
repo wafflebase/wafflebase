@@ -677,7 +677,8 @@ publications, the response link and the submission inbox live in Postgres
 | `GET` | `.../forms/:did/definition` | — | `FormDefinition` (the draft, sanitized) |
 | `PUT` | `.../forms/:did/definition` | `FormDefinition` | `FormDefinition` (as saved) |
 | `POST` | `.../forms/:did/publish` | — | `FormStatus` |
-| `PUT` | `.../forms/:did/accepting` | `{ accepting, closedMessage? }` | `FormStatus` |
+| `PUT` | `.../forms/:did/live-settings` | `{ accepting?, closedMessage?, notify?, timeZone? }` | `FormStatus` |
+| `PUT` | `.../forms/:did/accepting` | `{ accepting, closedMessage? }` (alias) | `FormStatus` |
 | `POST` | `.../forms/:did/link` | `{ sheetId? }` | `FormStatus` |
 | `GET` | `.../forms/:did/responses?offset&limit` | — | `FormResponsesPage` |
 | `GET` | `/api/v1/public/forms/:publicId` | — | `PublicFormView` |
@@ -710,21 +711,42 @@ publications, the response link and the submission inbox live in Postgres
   `FormStatus.respondUrl` is `<FRONTEND_URL origin>/r/<publicId>`. When a
   link exists, publish also renames the tab's bound header cells to the new
   question titles.
-- **Accepting** opens or closes the live form at once, without a publish:
-  it sets `FormPublication.accepting`, which the respondent page and submit
-  read, and, when `closedMessage` is a string, writes it into the
-  publication's stored `definition.settings` (with `accepting`). `version`
-  stays and the questions are not re-read from the draft. `accepting` must
-  be a boolean and `closedMessage` a string of at most 10,000 characters
-  (`400`). Before the first publish it is `409 { code: 'not-published' }`.
-  The builder mirrors the flag into the draft, since publish snapshots
-  `settings.accepting` from it.
+- **Live settings** change the live form at once, without a publish:
+  `accepting` (and its `closedMessage`), `notify` and `timeZone`. Each one
+  given is written into the publication's stored `definition.settings`;
+  `accepting` also sets `FormPublication.accepting`, which the respondent
+  page and submit read. `version` stays and the questions are not re-read
+  from the draft. The row is locked (`FOR UPDATE`) before the snapshot is
+  rewritten, so a concurrent publish or submit serializes with it.
+  - The body needs at least one field (`400`). `accepting` and `notify` are
+    booleans, `closedMessage` a string of at most 10,000 characters, and
+    `timeZone` an IANA zone the server's `Intl` knows, or `null` to clear
+    it (UTC).
+  - Before the first publish it is `409 { code: 'not-published' }`.
+  - A linked tab's Timestamp header follows a zone change on the
+    materializer's next apply.
+  - `PUT .../accepting` is the older route, an alias with the same
+    behavior.
+  - The builder mirrors each change into the draft, since publish snapshots
+    the settings from it.
 - **Link** adds a "Form responses" tab (bold, frozen header: the Timestamp
   and one column per question). The Timestamp header reads `Timestamp` when
   the form names a `settings.timeZone` (the published one, else the
   draft's) and `Timestamp (UTC)` otherwise. It goes into `sheetId`, or into a new sheet
   "<title> (Responses)" in the form's folder. Columns are bound by axis id in
-  the tab meta `tabs[tid].form`.
+  the tab meta `tabs[tid].form`. New columns are widened (Timestamp 160px,
+  questions 200px, in `colWidths` by column id) so the values are not
+  clipped; a width the user set is never overwritten.
+- **Responses** reads the linked tab below the header. `rowIds` holds each
+  row's sheet row id, parallel to `rows`, so a client can open that row in
+  the sheet; it is empty, like `rows`, with no link or a missing tab.
+- **Capacity**: `FormStatus.capacity` is `{ used, budget }`, the linked
+  sheet's Yorkie document size against an 8,000,000-byte working budget
+  (the CSV importer's, under Yorkie's 10 MiB cap). `used` is the size
+  (live + gc, data + meta, as Yorkie's cap counts it) recorded in
+  `FormLink.sheetBytes` at link time and after each materializer apply, so
+  a status read never attaches Yorkie. It is `null` with no link or before
+  the first measurement.
 - **Submit** checks, in order: size (64 KB, `413`), audience, rate limit
   (per form: 10/min per member, 60/min per IP for anonymous respondents,
   since one IP is often a whole office behind NAT; `429`), honeypot
@@ -753,6 +775,8 @@ publications, the response link and the submission inbox live in Postgres
     anything else is left alone.
   - It advances the tab's `lastAppliedSeq`, so a replay after a crash never
     duplicates a row.
+  - It records the sheet's size on every link to it, for
+    `FormStatus.capacity`.
   - It deletes submissions applied more than 30 days ago.
   - Each form gets its own batch quota (500 rows). A form whose tab is gone
     keeps its rows pending without starving the sheet's other forms. A sheet

@@ -40,6 +40,7 @@ describe('FormService', () => {
       update: jest.Mock;
     };
     $transaction: jest.Mock;
+    $queryRaw: jest.Mock;
     formLink: { findUnique: jest.Mock; upsert: jest.Mock };
     formSubmission: { count: jest.Mock };
   };
@@ -73,6 +74,7 @@ describe('FormService', () => {
         update: jest.fn().mockResolvedValue({}),
       },
       $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
+      $queryRaw: jest.fn().mockResolvedValue([]),
       formLink: {
         findUnique: jest.fn().mockResolvedValue(null),
         upsert: jest.fn().mockResolvedValue({}),
@@ -105,6 +107,10 @@ describe('FormService', () => {
           const doc = {
             getRoot: () => roots[id],
             update: (fn: (r: unknown) => void) => fn(roots[id]),
+            getDocSize: () => ({
+              live: { data: 1000, meta: 200 },
+              gc: { data: 30, meta: 4 },
+            }),
           };
           return Promise.resolve(cb(doc));
         },
@@ -179,9 +185,23 @@ describe('FormService', () => {
     );
     expect(prisma.formLink.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        create: { formId: FORM, sheetId: 'sheet-new', tabId },
+        create: {
+          formId: FORM,
+          sheetId: 'sheet-new',
+          tabId,
+          sheetBytes: 1234,
+          sheetBytesAt: expect.any(Date) as Date,
+        },
       }),
     );
+  });
+
+  it('widens the new tab so the timestamp and titles are not clipped', async () => {
+    await service.link(WS, FORM, 42, undefined);
+    const root = roots['sheet-new'] as SpreadsheetDocument;
+    const { meta, ws } = formTabMeta(root, root.tabOrder[0], FORM)!;
+    expect(ws.colWidths[meta.timestampColId]).toBe(160);
+    expect(ws.colWidths[meta.columns.qname]).toBe(200);
   });
 
   it('links an existing sheet by adding a tab', async () => {
@@ -213,14 +233,21 @@ describe('FormService', () => {
     ).toBe('Timestamp');
   });
 
-  describe('setAccepting', () => {
+  describe('setLiveSettings', () => {
     const PUBLISHED = {
       ...DRAFT,
-      settings: { ...DRAFT.settings, accepting: true, closedMessage: 'old' },
+      settings: {
+        ...DRAFT.settings,
+        accepting: true,
+        closedMessage: 'old',
+        timeZone: 'Asia/Seoul',
+      },
     };
 
     beforeEach(() => {
-      prisma.formPublication.updateMany.mockResolvedValue({ count: 1 });
+      prisma.$queryRaw.mockResolvedValue([
+        { definition: structuredClone(PUBLISHED) },
+      ]);
       prisma.formPublication.findUnique.mockResolvedValue({
         publicId: 'p',
         version: 2,
@@ -232,20 +259,27 @@ describe('FormService', () => {
       });
     });
 
+    function written() {
+      const [call] = prisma.formPublication.update.mock.calls[0] as [
+        {
+          where: unknown;
+          data: {
+            accepting?: boolean;
+            definition: { settings: Record<string, unknown> };
+          };
+        },
+      ];
+      return call;
+    }
+
     it('closes the live form at once, with the message, keeping the version', async () => {
-      await service.setAccepting(WS, FORM, {
+      await service.setLiveSettings(WS, FORM, {
         accepting: false,
         closedMessage: 'Closed for the year',
       });
-      expect(prisma.formPublication.updateMany).toHaveBeenCalledWith({
-        where: { formId: FORM },
-        data: { accepting: false },
-      });
-      const [call] = prisma.formPublication.update.mock.calls[0] as [
-        { where: unknown; data: Record<string, unknown> },
-      ];
+      const call = written();
       expect(call.where).toEqual({ formId: FORM });
-      expect(Object.keys(call.data)).toEqual(['definition']);
+      expect(call.data.accepting).toBe(false);
       expect(call.data.definition).toEqual({
         ...PUBLISHED,
         settings: {
@@ -257,18 +291,44 @@ describe('FormService', () => {
       expect(prisma.formPublication.upsert).not.toHaveBeenCalled();
     });
 
+    it('locks the publication row before reading the snapshot', async () => {
+      await service.setLiveSettings(WS, FORM, { notify: true });
+      const [strings] = prisma.$queryRaw.mock.calls[0] as [string[]];
+      expect(strings.join('?')).toMatch(/FOR UPDATE/);
+    });
+
+    it('turns notify on live without touching the accepting column', async () => {
+      await service.setLiveSettings(WS, FORM, { notify: true });
+      const call = written();
+      expect(call.data).not.toHaveProperty('accepting');
+      expect(call.data.definition.settings).toEqual({
+        ...PUBLISHED.settings,
+        notify: true,
+      });
+    });
+
+    it('sets and clears the time zone', async () => {
+      await service.setLiveSettings(WS, FORM, { timeZone: 'Europe/Paris' });
+      expect(written().data.definition.settings.timeZone).toBe('Europe/Paris');
+      prisma.formPublication.update.mockClear();
+      await service.setLiveSettings(WS, FORM, { timeZone: null });
+      expect(written().data.definition.settings).not.toHaveProperty('timeZone');
+    });
+
     it('keeps the stored message when none is given', async () => {
-      await service.setAccepting(WS, FORM, { accepting: true });
-      const [call] = prisma.formPublication.update.mock.calls[0] as [
-        { data: { definition: { settings: { closedMessage: string } } } },
-      ];
-      expect(call.data.definition.settings.closedMessage).toBe('old');
+      await service.setLiveSettings(WS, FORM, { accepting: true });
+      expect(written().data.definition.settings.closedMessage).toBe('old');
+    });
+
+    it('serves the accepting route as an alias', async () => {
+      await service.setAccepting(WS, FORM, { accepting: false });
+      expect(written().data.accepting).toBe(false);
     });
 
     it('answers 409 not-published before the first publish', async () => {
-      prisma.formPublication.updateMany.mockResolvedValue({ count: 0 });
+      prisma.$queryRaw.mockResolvedValue([]);
       await expect(
-        service.setAccepting(WS, FORM, { accepting: false }),
+        service.setLiveSettings(WS, FORM, { notify: true }),
       ).rejects.toMatchObject({
         status: 409,
         response: { code: 'not-published' },
@@ -277,23 +337,27 @@ describe('FormService', () => {
     });
 
     it.each([
-      ['a missing flag', {}],
+      ['an empty body', {}],
+      ['a null body', null],
       ['a string flag', { accepting: 'false' }],
       ['a non-string message', { accepting: false, closedMessage: 5 }],
       [
         'an oversized message',
         { accepting: false, closedMessage: 'x'.repeat(10_001) },
       ],
+      ['a string notify', { notify: 'yes' }],
+      ['an unknown zone', { timeZone: 'Mars/Olympus' }],
+      ['a numeric zone', { timeZone: 9 }],
     ])('rejects %s', async (_label, body) => {
-      await expect(service.setAccepting(WS, FORM, body)).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
-      expect(prisma.formPublication.updateMany).not.toHaveBeenCalled();
+      await expect(
+        service.setLiveSettings(WS, FORM, body),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
     });
 
     it('refuses a document that is not a form', async () => {
       await expect(
-        service.setAccepting(WS, 'doc-x', { accepting: false }),
+        service.setLiveSettings(WS, 'doc-x', { accepting: false }),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
   });
@@ -334,13 +398,50 @@ describe('FormService', () => {
       link: { sheetId: 'sheet-x', tabId: 't', sheetTitle: 'Existing' },
       respondUrl: 'https://app.example/r/p',
       counts: { pending: 3, applied: 7 },
+      capacity: null,
+    });
+  });
+
+  it('reports the recorded sheet size as capacity, without attaching', async () => {
+    prisma.formLink.findUnique.mockResolvedValue({
+      sheetId: 'sheet-x',
+      tabId: 't',
+      sheet: { title: 'Existing' },
+      sheetBytes: 2_500_000,
+    });
+    await expect(service.status(FORM)).resolves.toMatchObject({
+      capacity: { used: 2_500_000, budget: 8_000_000 },
+    });
+    expect(yorkie.withDocument).not.toHaveBeenCalled();
+  });
+
+  it('reads an empty page when the linked tab is gone', async () => {
+    prisma.formLink.findUnique.mockResolvedValue({
+      formId: FORM,
+      sheetId: 'sheet-x',
+      tabId: 'missing',
+    });
+    await expect(
+      service.responses(WS, FORM, undefined, undefined),
+    ).resolves.toEqual({
+      columns: [],
+      rows: [],
+      rowIds: [],
+      anchorColId: null,
+      total: 0,
     });
   });
 
   it('reads an empty page when the form has no link', async () => {
     await expect(
       service.responses(WS, FORM, undefined, undefined),
-    ).resolves.toEqual({ columns: [], rows: [], total: 0 });
+    ).resolves.toEqual({
+      columns: [],
+      rows: [],
+      rowIds: [],
+      anchorColId: null,
+      total: 0,
+    });
     await expect(
       service.responses(WS, FORM, '0', '9999'),
     ).rejects.toBeInstanceOf(BadRequestException);

@@ -83,6 +83,36 @@ export function normalizeFormRoot(
 }
 
 /**
+ * The settings `PUT …/live-settings` changes on the live publication without
+ * a publish. `timeZone: null` clears the zone (UTC).
+ */
+export type FormLiveSettings = {
+  accepting?: boolean;
+  closedMessage?: string;
+  notify?: boolean;
+  timeZone?: string | null;
+};
+
+/**
+ * `definition` with a live-settings change applied, as the backend applies it
+ * to the publication. The builder patches its cached copy of the published
+ * definition with this, so the draft-vs-published comparison agrees with the
+ * server without refetching.
+ */
+export function withLiveSettings(
+  definition: FormDefinition,
+  patch: FormLiveSettings,
+): FormDefinition {
+  const settings = { ...definition.settings };
+  if (patch.accepting !== undefined) settings.accepting = patch.accepting;
+  if (patch.closedMessage !== undefined) settings.closedMessage = patch.closedMessage;
+  if (patch.notify !== undefined) settings.notify = patch.notify;
+  if (patch.timeZone === null) delete settings.timeZone;
+  else if (patch.timeZone !== undefined) settings.timeZone = patch.timeZone;
+  return { ...definition, settings };
+}
+
+/**
  * Deterministic avatar/dot color for a collaborator, from a stable seed (the
  * username), matching `noteUserColor`.
  */

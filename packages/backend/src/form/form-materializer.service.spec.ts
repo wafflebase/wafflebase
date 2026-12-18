@@ -83,6 +83,7 @@ describe('FormMaterializerService', () => {
         findMany: jest
           .fn()
           .mockResolvedValue([{ formId: FORM, sheetId: SHEET, tabId }]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       formPublication: {
         findMany: jest
@@ -123,6 +124,10 @@ describe('FormMaterializerService', () => {
         updates++;
         fn(root);
       },
+      getDocSize: () => ({
+        live: { data: 5000, meta: 700 },
+        gc: { data: 20, meta: 3 },
+      }),
     };
     const yorkie = {
       withDocument: jest.fn((_id: string, cb: (d: typeof doc) => unknown) =>
@@ -130,6 +135,28 @@ describe('FormMaterializerService', () => {
       ),
     };
     service = new FormMaterializerService(prisma as never, yorkie as never);
+  });
+
+  it('records the sheet size on every link to it after an apply', async () => {
+    service.now = () => new Date('2026-12-18T01:00:00Z');
+    await service.materializeSheet(SHEET);
+    expect(
+      (tx.formLink as { updateMany: jest.Mock }).updateMany,
+    ).toHaveBeenCalledWith({
+      where: { sheetId: SHEET },
+      data: {
+        sheetBytes: 5723,
+        sheetBytesAt: new Date('2026-12-18T01:00:00Z'),
+      },
+    });
+  });
+
+  it('records no size when nothing was written', async () => {
+    rows = [];
+    await service.materializeSheet(SHEET);
+    expect(
+      (tx.formLink as { updateMany: jest.Mock }).updateMany,
+    ).not.toHaveBeenCalled();
   });
 
   it('writes every pending submission in one update and marks them applied', async () => {

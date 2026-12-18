@@ -4,6 +4,7 @@ import type {
   FormStatus,
   PublicFormView,
 } from "@wafflebase/core/forms";
+import type { FormLiveSettings } from "@/types/form-document";
 import { fetchWithAuth } from "./auth";
 import { formsApiMessages } from "./forms.messages";
 import { assertOk } from "./http-error";
@@ -59,26 +60,42 @@ export async function linkFormSheet(
 }
 
 /**
- * `PUT …/accepting`: opens or closes the live publication right away, without
- * a publish. `closedMessage`, when given, replaces the message closed
- * respondents see. Answers `409 { code: 'not-published' }` before the first
- * publish; the builder only calls it once a publication exists.
+ * `PUT …/live-settings`: changes the settings that apply to the live
+ * publication right away, without a publish (accepting, the closed message,
+ * notifications, the response sheet's time zone). Only the keys given change.
+ * Answers `409 { code: 'not-published' }` before the first publish; the
+ * builder only calls it once a publication exists.
  */
-export async function setFormAccepting(
+export async function setFormLiveSettings(
+  workspaceId: string,
+  documentId: string,
+  patch: FormLiveSettings,
+): Promise<FormStatus> {
+  const res = await fetchWithAuth(formUrl(workspaceId, documentId, "/live-settings"), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  await assertOk(res, formsApiMessages().setLiveSettingsFailed);
+  return res.json();
+}
+
+/**
+ * Opens or closes the live publication right away; `closedMessage`, when
+ * given, replaces the message closed respondents see. A shorthand for
+ * {@link setFormLiveSettings}.
+ */
+export function setFormAccepting(
   workspaceId: string,
   documentId: string,
   accepting: boolean,
   closedMessage?: string,
 ): Promise<FormStatus> {
-  const res = await fetchWithAuth(formUrl(workspaceId, documentId, "/accepting"), {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(
-      closedMessage === undefined ? { accepting } : { accepting, closedMessage },
-    ),
-  });
-  await assertOk(res, formsApiMessages().setAcceptingFailed);
-  return res.json();
+  return setFormLiveSettings(
+    workspaceId,
+    documentId,
+    closedMessage === undefined ? { accepting } : { accepting, closedMessage },
+  );
 }
 
 /** `GET …/responses?offset&limit`: rows read from the linked response tab. */

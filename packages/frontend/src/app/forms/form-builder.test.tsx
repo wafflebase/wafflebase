@@ -57,6 +57,30 @@ function definition(): FormDefinition {
   return { ...createFormDefinition("IT request"), items };
 }
 
+/** Laptop and Software each get a section; Laptop's runs into Software's. */
+function fallthroughDefinition(): FormDefinition {
+  return {
+    ...createFormDefinition("IT request"),
+    items: [
+      {
+        id: "q",
+        kind: "question",
+        type: "choice",
+        title: "What do you need?",
+        required: true,
+        options: [
+          { id: "a", label: "Laptop", goTo: { kind: "section", sectionId: "laptop" } },
+          { id: "b", label: "Software", goTo: { kind: "section", sectionId: "software" } },
+        ],
+      },
+      { id: "laptop", kind: "section", title: "Laptop details" },
+      { id: "lq", kind: "question", type: "short", title: "Model", required: false },
+      { id: "software", kind: "section", title: "Software details" },
+      { id: "sq", kind: "question", type: "short", title: "App", required: false },
+    ],
+  };
+}
+
 function renderOutline(overrides: Partial<Parameters<typeof FormOutline>[0]> = {}) {
   const props = {
     definition: definition(),
@@ -82,15 +106,21 @@ function renderOutline(overrides: Partial<Parameters<typeof FormOutline>[0]> = {
 describe("FormOutline", () => {
   it("draws numbered sections, question rows and branch badges", () => {
     renderOutline();
-    expect(screen.getByRole("option", { name: "Section 2 Device" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Section 3 Laptop details" })).toBeInTheDocument();
+    // The form branches, so every section row says where it continues.
+    expect(
+      screen.getByRole("option", { name: "Section 2 Device, Continues to section 3 · Laptop details" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "Section 3 Laptop details, Continues to submit" }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Date: Untitled question" })).toBeInTheDocument();
     const selected = screen.getByRole("option", {
       name: "Multiple choice: Which device?, Laptop: Goes to section 3 · Laptop details, Other: Goes to a deleted section",
     });
     expect(selected).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("option", { name: "Short answer: Name, required" })).toBeInTheDocument();
-    expect(screen.getByText("→ 3")).toBeInTheDocument();
+    // Laptop's branch and Device's implicit continuation.
+    expect(screen.getAllByText("→ 3")).toHaveLength(2);
     // (dnd-kit adds its own live region, so look the warning up by text.)
     expect(screen.getByText(/A branch points to a deleted section/)).toHaveAttribute("role", "status");
     // The collapse control is not inside the listbox.
@@ -140,7 +170,8 @@ describe("FormOutline", () => {
         ],
       },
     });
-    expect(screen.getByText("Submit")).toBeInTheDocument();
+    // Laptop's branch and the last section's implicit end.
+    expect(screen.getAllByText("Submit")).toHaveLength(2);
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
     const row = screen.getByRole("option", { name: /^Multiple choice: Which device\?/ });
     act(() => row.focus());
@@ -148,6 +179,30 @@ describe("FormOutline", () => {
     expect(tips).toEqual(["Submits the form", "Goes to section 2 · Laptop details"]);
     act(() => row.blur());
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
+  it("warns when a branch target runs into a sibling target and ends it on request", () => {
+    const onEndSection = vi.fn();
+    const onSelect = vi.fn();
+    renderOutline({ definition: fallthroughDefinition(), onEndSection, onSelect });
+    const warning = screen.getByRole("button", { name: "Laptop details continues into Software details" });
+    expect(
+      screen.getByRole("option", {
+        name: "Section 2 Laptop details, Laptop details continues into Software details",
+      }),
+    ).toBeInTheDocument();
+    fireEvent.click(warning);
+    expect(onSelect).toHaveBeenCalledWith("laptop");
+    fireEvent.click(screen.getByRole("button", { name: "End Laptop details with Submit" }));
+    expect(onEndSection).toHaveBeenCalledWith("laptop");
+  });
+
+  it("shows implicit section badges only once the form branches", () => {
+    renderOutline({
+      definition: { ...definition(), items: [items[0], items[1], items[3], items[4]] },
+    });
+    expect(screen.getByRole("option", { name: "Section 2 Device" })).toBeInTheDocument();
+    expect(screen.queryByText("→ 3")).not.toBeInTheDocument();
   });
 
   it("hides branches while branching is off", () => {
@@ -200,9 +255,10 @@ describe("FormOutline", () => {
   });
 });
 
-function makeStore(): { doc: Document<YorkieFormRoot, FormPresence>; store: FormStore } {
+function makeStore(
+  seed: FormDefinition = definition(),
+): { doc: Document<YorkieFormRoot, FormPresence>; store: FormStore } {
   const doc = new Document<YorkieFormRoot, FormPresence>("form-render");
-  const seed = definition();
   doc.update((root) => {
     root.title = seed.title;
     root.description = seed.description;
@@ -218,8 +274,8 @@ function read(doc: Document<YorkieFormRoot, FormPresence>): FormDefinition {
 }
 
 describe("FormInspector", () => {
-  function renderInspector(selectedId: string) {
-    const { doc, store } = makeStore();
+  function renderInspector(selectedId: string, seed?: FormDefinition) {
+    const { doc, store } = makeStore(seed);
     const view = render(
       <TooltipProvider>
         <FormInspector
@@ -281,6 +337,28 @@ describe("FormInspector", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Go to section based on answer" }));
     act(() => rerender());
     expect(screen.getAllByRole("combobox", { name: /^After .*, go to$/ })).toHaveLength(2);
+  });
+
+  it("shows the branching switch disabled on a one-section form", () => {
+    const seed = {
+      ...createFormDefinition("IT request"),
+      items: [items[0], items[2]],
+    };
+    renderInspector("q2", seed);
+    const toggle = screen.getByRole("switch", { name: "Go to section based on answer" });
+    expect(toggle).toBeDisabled();
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(toggle).toHaveAccessibleDescription("Add a section to branch");
+  });
+
+  it("warns on a section that falls into a sibling target and ends it with Submit", () => {
+    const { doc, rerender } = renderInspector("laptop", fallthroughDefinition());
+    expect(screen.getByText("Laptop details continues into Software details")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "End here (Submit)" }));
+    expect(read(doc).items.find((i) => i.id === "laptop")).toMatchObject({ next: { kind: "submit" } });
+    act(() => rerender());
+    expect(screen.queryByText("Laptop details continues into Software details")).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "After this section" })).toHaveTextContent("Submit form");
   });
 
   it("offers no branching switch on a text question", () => {

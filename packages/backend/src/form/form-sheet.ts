@@ -12,7 +12,7 @@ import {
   createWorksheetCellKey,
   generateTabId,
   getUniqueTabName,
-  readWorksheetRowsByColumnIds,
+  readWorksheetRowEntriesByColumnIds,
   safeWorksheetRecordKeys,
 } from '@wafflebase/sheets';
 import { isValidTimeZone } from './form-definition';
@@ -60,6 +60,38 @@ export type FormTabMeta = {
 type FormTab = TabMeta & { form?: FormTabMeta };
 
 const HEADER_STYLE = { b: true };
+
+/**
+ * Column widths, in px, set when a column is bound: the default (100px)
+ * clips a `YYYY-MM-DD HH:MM:SS` timestamp and most question titles. Only
+ * new columns get one, so a width the user set is never overwritten.
+ */
+export const TIMESTAMP_COLUMN_WIDTH = 160;
+export const QUESTION_COLUMN_WIDTH = 200;
+
+/**
+ * The working budget `FormStatus.capacity` measures a linked sheet against:
+ * the CSV importer's, well under Yorkie's 10 MiB per-document cap, so the
+ * author is warned while the sheet can still be edited.
+ */
+export const FORM_SHEET_BUDGET_BYTES = 8_000_000;
+
+/** The size Yorkie's per-document cap checks: live and gc, data and meta. */
+export function yorkieDocBytes(doc: {
+  getDocSize(): {
+    live: { data: number; meta: number };
+    gc: { data: number; meta: number };
+  };
+}): number {
+  const { live, gc } = doc.getDocSize();
+  return live.data + live.meta + gc.data + gc.meta;
+}
+
+/** Gives each of `colIds` `width`; `colWidths` is keyed by column id. */
+function setColumnWidths(ws: Worksheet, colIds: string[], width: number) {
+  ws.colWidths ??= {};
+  for (const colId of colIds) ws.colWidths[colId] = width;
+}
 
 /** The form's usable time zone, or undefined for UTC. */
 function zoneOf(definition: FormDefinition | null | undefined) {
@@ -120,6 +152,8 @@ export function createResponseTab(
   const ws = root.sheets[tabId];
 
   const colIds = appendWorksheetColumns(ws, questions.length + 1);
+  setColumnWidths(ws, colIds.slice(0, 1), TIMESTAMP_COLUMN_WIDTH);
+  setColumnWidths(ws, colIds.slice(1), QUESTION_COLUMN_WIDTH);
   const header: Record<string, Cell> = {
     [colIds[0]]: {
       v: isValidTimeZone(timeZone) ? TIMESTAMP_HEADER : TIMESTAMP_UTC_HEADER,
@@ -225,6 +259,7 @@ function bindMissingColumns(
   const colIds = appendWorksheetColumns(ws, count);
   if (timestampGone) {
     meta.timestampColId = colIds.shift()!;
+    setColumnWidths(ws, [meta.timestampColId], TIMESTAMP_COLUMN_WIDTH);
     const rowId = liveHeaderRow(meta, ws);
     if (rowId) {
       ws.cells[createWorksheetCellKey(rowId, meta.timestampColId)] = {
@@ -233,6 +268,7 @@ function bindMissingColumns(
       };
     }
   }
+  setColumnWidths(ws, colIds, QUESTION_COLUMN_WIDTH);
   missing.forEach((q, i) => {
     meta.columns[q.id] = colIds[i];
   });
@@ -301,6 +337,7 @@ function bindOrphanColumns(
   }
   if (orphans.size === 0) return;
   const colIds = appendWorksheetColumns(ws, orphans.size);
+  setColumnWidths(ws, colIds, QUESTION_COLUMN_WIDTH);
   const rowId = liveHeaderRow(meta, ws);
   [...orphans].forEach(([questionId, title], i) => {
     meta.columns[questionId] = colIds[i];
@@ -392,7 +429,8 @@ export function applySubmissions(
 
 /**
  * The tab's responses: `Timestamp` then each bound question column, in sheet
- * column order, with the header row's text as titles. Rows are read by column
+ * column order, with the header row's text as titles, and each row's sheet
+ * row id in `rowIds`. Rows are read by column
  * id below the header, so user columns and moved columns are handled.
  */
 export function readResponses(
@@ -436,17 +474,23 @@ export function readResponses(
   const fromRow = headerRowId
     ? (ws.rowOrder ?? []).indexOf(headerRowId) + 2
     : 1;
-  const rows = readWorksheetRowsByColumnIds(
+  const entries = readWorksheetRowEntriesByColumnIds(
     ws,
     bound.map((c) => c.colId),
     fromRow,
   );
+  const page = entries.slice(offset, offset + limit);
   return {
     columns: bound.map((c) => ({
       key: c.key,
       title: headerText(c.colId) || c.fallback,
     })),
-    rows: rows.slice(offset, offset + limit),
-    total: rows.length,
+    rows: page.map((e) => e.values),
+    // Parallel to `rows`, so a client can open one response's row.
+    rowIds: page.map((e) => e.rowId),
+    // A sheet row anchor resolves its column through `colOrder`, so it needs
+    // a column that is really there: the leftmost bound one.
+    anchorColId: bound[0]?.colId ?? null,
+    total: entries.length,
   };
 }

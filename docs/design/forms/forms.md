@@ -142,11 +142,12 @@ The respondent page carries the author's theme; builder chrome never does
 
 ### Live settings and notifications
 
-- **Accepting responses** and the **closed message** take effect at once on
-  a published form: the Settings toggle calls `PUT .../accepting`, which
-  updates the publication without bumping its version, and also writes the
-  draft so the next publish snapshots the same value. Every other setting
-  and every question edit still waits for Publish.
+- **Live settings.** Accepting responses, the closed message, notifications
+  and the time zone take effect at once on a published form:
+  `PUT .../live-settings` rewrites those fields in the stored publication
+  without bumping its version, and the builder also writes the draft so the
+  next publish snapshots the same values. Questions, theme and audience
+  still wait for Publish.
 - **Time zone** (`settings.timeZone`, IANA, seeded from the creator's
   browser) sets the zone the sheet's Timestamp column is written in; with
   none it is UTC and the header reads "Timestamp (UTC)".

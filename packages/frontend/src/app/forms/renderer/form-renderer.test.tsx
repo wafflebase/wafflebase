@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createFormDefinition, type FormDefinition } from "@wafflebase/core/forms";
 import { FormRenderer } from "./form-renderer";
+import { restoreHistory } from "./page-history";
 
 /**
  * Page 1: name (required). Page "Device": a required choice where Laptop
@@ -86,7 +87,7 @@ describe("FormRenderer", () => {
     expect(bar).toHaveAttribute("aria-valuetext", "Page 2 of 3");
   });
 
-  it("ends on a confirmation naming the form, the next step and the workspace", async () => {
+  it("ends on a confirmation saying the response went, the next step and the workspace", async () => {
     const user = userEvent.setup();
     const definition: FormDefinition = {
       ...createFormDefinition("Lunch poll"),
@@ -104,7 +105,9 @@ describe("FormRenderer", () => {
     await user.click(screen.getByRole("button", { name: "Submit" }));
 
     const status = await screen.findByRole("status");
-    expect(status).toContainElement(screen.getByRole("heading", { level: 2, name: "Lunch poll" }));
+    // The frame header names the form; the card says what happened.
+    expect(status).toContainElement(screen.getByRole("heading", { level: 2, name: "Response sent" }));
+    expect(status).not.toHaveTextContent("Lunch poll");
     expect(status).toHaveTextContent("Thanks, see you at lunch.");
     expect(status).toHaveTextContent("You can close this page.");
     expect(status).toHaveTextContent("Your answers go to Yorkie Team.");
@@ -212,6 +215,72 @@ describe("FormRenderer", () => {
     await user.click(screen.getByRole("button", { name: "Submit" }));
     expect(await screen.findByText("Your response has been recorded.")).toBeInTheDocument();
     expect(onSubmit).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells a server failure apart from a dropped connection", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValueOnce({ ok: false, unavailable: true });
+    const definition: FormDefinition = {
+      ...createFormDefinition("One page"),
+      items: [{ id: "q", kind: "question", type: "short", title: "Notes", required: false }],
+    };
+    render(<FormRenderer definition={definition} mode="live" onSubmit={onSubmit} />);
+    await user.click(screen.getByRole("button", { name: "Submit" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The form's server isn't responding. Try again in a minute",
+    );
+    expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
+  });
+
+  it("keeps the required note muted and only its asterisk in the error color", () => {
+    render(<FormRenderer definition={deviceForm()} mode="live" onSubmit={vi.fn()} />);
+    const note = screen.getByText("Indicates a required question", { exact: false });
+    expect(note.className).toContain("text-(--form-sub)");
+    expect(note.className).not.toContain("text-(--form-error)");
+    expect(note.querySelector("span")).toHaveTextContent("*");
+    expect(note.querySelector("span")?.className).toContain("text-(--form-error)");
+  });
+
+  it("resumes a restored page walk and reports page turns", async () => {
+    const user = userEvent.setup();
+    const onHistoryChange = vi.fn();
+    render(
+      <FormRenderer
+        definition={deviceForm()}
+        mode="live"
+        onSubmit={vi.fn()}
+        initialAnswers={{ "q-name": "Ada", "q-device": "o-laptop" }}
+        initialHistory={[0, 1, 3]}
+        onHistoryChange={onHistoryChange}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Laptop" })).toBeInTheDocument();
+    expect(onHistoryChange).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(onHistoryChange).toHaveBeenLastCalledWith([0, 1]);
+  });
+
+  it("clamps a saved page walk to the branch path of the restored answers", () => {
+    const definition = deviceForm();
+    const laptop = { "q-name": "Ada", "q-device": "o-laptop" };
+    expect(restoreHistory(definition, laptop, [0, 1, 3])).toEqual([0, 1, 3]);
+    // Monitor no longer lies on the Laptop branch: resume on the deepest page that does.
+    expect(restoreHistory(definition, laptop, [0, 1, 2])).toEqual([0, 1]);
+    expect(restoreHistory(definition, { "q-device": "o-monitor" }, [0, 1, 2])).toEqual([0, 1, 2]);
+    // Pages past the end (the form lost a section) and nothing saved start over.
+    expect(restoreHistory(definition, laptop, [9])).toEqual([0]);
+    expect(restoreHistory(definition, laptop, undefined)).toEqual([0]);
+  });
+
+  it("turns the preview to a selected section's page", async () => {
+    const definition = deviceForm();
+    const { rerender } = render(
+      <FormRenderer definition={definition} mode="preview" activeQuestionId={null} />,
+    );
+    expect(screen.getByRole("textbox", { name: /^Name/ })).toBeInTheDocument();
+    rerender(<FormRenderer definition={definition} mode="preview" activeQuestionId="s-monitor" />);
+    expect(await screen.findByRole("heading", { name: "Monitor" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /^Size in inches/ })).toBeInTheDocument();
   });
 
   it("previews without onSubmit and follows the builder's selected question", async () => {

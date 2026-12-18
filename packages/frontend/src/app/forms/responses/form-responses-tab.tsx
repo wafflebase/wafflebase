@@ -2,14 +2,21 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, ExternalLink, Sheet } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, ExternalLink, Sheet } from "lucide-react";
+import { encodeAnchor } from "@wafflebase/core/document-link";
 import {
   formQuestions,
   type FormDefinition,
+  type FormLinkSummary,
   type FormResponsesPage,
   type FormStatus,
 } from "@wafflebase/core/forms";
-import { fetchFormResponses, fetchFormStatus, linkFormSheet } from "@/api/forms";
+import {
+  fetchFormResponses,
+  fetchFormStatus,
+  formRespondUrl,
+  linkFormSheet,
+} from "@/api/forms";
 import { userFacingError } from "@/api/http-error";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -36,6 +43,62 @@ type FormResponsesTabProps = {
 
 function percent(count: number, of: number): number {
   return of > 0 ? Math.round((count / of) * 100) : 0;
+}
+
+/** From this share of the sheet's budget on, the strip warns. */
+export const CAPACITY_WARN_PERCENT = 80;
+
+/** The linked sheet's editor route. */
+function sheetPath(sheetId: string): string {
+  return `/s/${encodeURIComponent(sheetId)}`;
+}
+
+/**
+ * One response's row in the linked sheet, as a whole-row `?at=` anchor
+ * (`docs/design/chat.md` § Document Cards and Anchors). The anchor needs a
+ * real column id to resolve, though a row selection reads only its row; with
+ * either id missing it opens the sheet.
+ */
+function responseRowPath(
+  link: FormLinkSummary,
+  rowId: string | undefined,
+  colId: string | null | undefined,
+): string {
+  const path = sheetPath(link.sheetId);
+  if (!rowId || !colId) return path;
+  const at = encodeAnchor({
+    tabId: link.tabId,
+    rowId,
+    colId,
+    rowSpan: 1,
+    colSpan: 1,
+    kind: "row",
+  });
+  return `${path}?at=${at}`;
+}
+
+/**
+ * How full the linked sheet is against the form's working budget. Text
+ * carries the reading; the bar under it is a glance aid only.
+ */
+function CapacityMeter({ capacity }: { capacity: NonNullable<FormStatus["capacity"]> }) {
+  const t = formResponsesMessages();
+  const pct = Math.min(100, percent(capacity.used, capacity.budget));
+  const warn = pct >= CAPACITY_WARN_PERCENT;
+  return (
+    <div className="flex w-full flex-col gap-1 sm:w-auto sm:min-w-40">
+      <div className={cn("text-xs tabular-nums", warn ? "font-medium text-warning" : "text-muted-foreground")}>
+        {t.capacity(pct)}
+      </div>
+      <span aria-hidden="true" className="h-1 overflow-hidden rounded-full bg-muted">
+        <span
+          className={cn("block h-full rounded-full", warn ? "bg-warning" : "bg-muted-foreground/60")}
+          style={{ width: `${pct}%` }}
+        />
+      </span>
+      {warn && <p className="text-xs text-warning">{t.capacityWarn}</p>}
+    </div>
+  );
 }
 
 function LinkStrip({
@@ -82,8 +145,9 @@ function LinkStrip({
       {pending > 0 && (
         <div className="text-sm text-warning tabular-nums">{t.pending(pending)}</div>
       )}
+      {status.capacity && <CapacityMeter capacity={status.capacity} />}
       <Button asChild variant="outline" size="sm">
-        <Link to={`/s/${encodeURIComponent(link.sheetId)}`}>
+        <Link to={sheetPath(link.sheetId)}>
           <ExternalLink aria-hidden="true" />
           {t.openInSheet}
         </Link>
@@ -92,9 +156,12 @@ function LinkStrip({
   );
 }
 
+/**
+ * One bar per option, as a share of the responses that answered: the width
+ * matches the % beside it (a checkbox question's shares may add past 100%).
+ */
 function BarRows({ summary }: { summary: Extract<QuestionSummary, { kind: "bars" }> }) {
   const t = formResponsesMessages();
-  const max = Math.max(1, ...summary.bars.map((b) => b.count));
   return (
     <ul className="flex flex-col gap-2">
       {summary.bars.map((bar, i) => {
@@ -114,7 +181,7 @@ function BarRows({ summary }: { summary: Extract<QuestionSummary, { kind: "bars"
             <span aria-hidden="true" className="h-4 overflow-hidden rounded-sm bg-muted">
               <span
                 className="block h-full rounded-sm bg-chart-1"
-                style={{ width: `${(bar.count / max) * 100}%` }}
+                style={{ width: `${pct}%` }}
               />
             </span>
             <span className="text-right text-muted-foreground tabular-nums">
@@ -130,36 +197,45 @@ function BarRows({ summary }: { summary: Extract<QuestionSummary, { kind: "bars"
   );
 }
 
+/**
+ * An ordered distribution (scale, rating) as columns. Heights scale to the
+ * most common value so the shape reads; the axis caption says what is counted.
+ */
 function BarColumns({ summary }: { summary: Extract<QuestionSummary, { kind: "bars" }> }) {
   const t = formResponsesMessages();
   const max = Math.max(1, ...summary.bars.map((b) => b.count));
   return (
-    <ul className="flex h-40 items-end">
-      {summary.bars.map((bar, i) => (
-        <li key={`${i}-${bar.label}`} className="flex h-full min-w-6 flex-1 flex-col items-center">
-          {/* No gap between items, so the baseline under them reads as one rule. */}
-          <span className="sr-only">
-            {t.barValue(bar.label, bar.count, percent(bar.count, summary.answered))}
-          </span>
-          <span aria-hidden="true" className="flex w-full flex-1 flex-col items-center justify-end px-0.5">
-            <span className="mb-1 text-xs text-muted-foreground tabular-nums">{bar.count}</span>
+    <figure>
+      <ul className="flex h-40 items-end">
+        {summary.bars.map((bar, i) => (
+          <li key={`${i}-${bar.label}`} className="flex h-full min-w-6 flex-1 flex-col items-center">
+            {/* No gap between items, so the baseline under them reads as one rule. */}
+            <span className="sr-only">
+              {t.barValue(bar.label, bar.count, percent(bar.count, summary.answered))}
+            </span>
+            <span aria-hidden="true" className="flex w-full flex-1 flex-col items-center justify-end px-0.5">
+              <span className="mb-1 text-xs text-muted-foreground tabular-nums">{bar.count}</span>
+              <span
+                className="block w-full max-w-12 rounded-t-sm bg-chart-1"
+                style={{ height: `${(bar.count / max) * 100}%`, minHeight: bar.count > 0 ? 2 : 0 }}
+              />
+            </span>
             <span
-              className="block w-full max-w-12 rounded-t-sm bg-chart-1"
-              style={{ height: `${(bar.count / max) * 100}%`, minHeight: bar.count > 0 ? 2 : 0 }}
-            />
-          </span>
-          <span
-            aria-hidden="true"
-            className={cn(
-              "mt-1 w-full border-t pt-1 text-center text-xs tabular-nums",
-              !bar.known && "text-muted-foreground",
-            )}
-          >
-            {bar.label}
-          </span>
-        </li>
-      ))}
-    </ul>
+              aria-hidden="true"
+              className={cn(
+                "mt-1 w-full border-t pt-1 text-center text-xs tabular-nums",
+                !bar.known && "text-muted-foreground",
+              )}
+            >
+              {bar.label}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <figcaption className="mt-1.5 text-center text-xs text-muted-foreground">
+        {summary.question.type === "rating" ? t.ratingAxis : t.scaleAxis}
+      </figcaption>
+    </figure>
   );
 }
 
@@ -235,12 +311,15 @@ function IndividualView({
   definition,
   page,
   applied,
+  link,
 }: {
   workspaceId: string;
   documentId: string;
   definition: FormDefinition;
   page: FormResponsesPage;
   applied: number;
+  /** The linked sheet, for the way out to the response's row. */
+  link: FormLinkSummary | null;
 }) {
   const t = formResponsesMessages();
   const total = page.total;
@@ -263,6 +342,8 @@ function IndividualView({
   });
   const row = inPage ? page.rows[index] : single.data?.rows[0];
   const columns = inPage ? page.columns : (single.data?.columns ?? page.columns);
+  const rowId = inPage ? page.rowIds[index] : single.data?.rowIds[0];
+  const anchorColId = inPage ? page.anchorColId : single.data?.anchorColId;
 
   const questions = formQuestions(definition);
   const matched = matchColumns(questions, columns);
@@ -347,6 +428,62 @@ function IndividualView({
           ))}
         </dl>
       )}
+      {row && link && (
+        <div className="flex justify-end">
+          <Button asChild variant="ghost" size="sm">
+            <Link to={responseRowPath(link, rowId, anchorColId)}>
+              <ExternalLink aria-hidden="true" />
+              {rowId && anchorColId ? t.openRowInSheet : t.openInSheet}
+            </Link>
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Nothing to show yet, with the step that gets responses coming: publish
+ * (the header's button; no second primary here), or share the live link.
+ */
+function EmptyResponses({ status }: { status: FormStatus }) {
+  const t = formResponsesMessages();
+  const publication = status.publication;
+  if (!publication) {
+    return (
+      <div className="py-12 text-center">
+        <h2 className="text-base font-semibold">{t.emptyTitle}</h2>
+        <p className="mx-auto mt-1 max-w-prose text-sm text-muted-foreground">
+          {t.emptyUnpublished}
+        </p>
+      </div>
+    );
+  }
+  const url = status.respondUrl ?? formRespondUrl(publication.publicId);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success(t.linkCopied);
+    } catch {
+      toast.error(t.copyFailed);
+    }
+  };
+  return (
+    <div className="flex flex-col items-center py-12 text-center">
+      <h2 className="text-base font-semibold">{t.emptyTitle}</h2>
+      <p className="mt-1 max-w-prose text-sm text-muted-foreground">{t.emptyPublished}</p>
+      <div className="mt-4 flex flex-wrap justify-center gap-2">
+        <Button variant="outline" onClick={() => void copy()}>
+          <Copy aria-hidden="true" />
+          {t.copyLink}
+        </Button>
+        <Button asChild variant="ghost">
+          <a href={url} target="_blank" rel="noopener noreferrer">
+            <ExternalLink aria-hidden="true" />
+            {t.openForm}
+          </a>
+        </Button>
+      </div>
     </div>
   );
 }
@@ -439,14 +576,13 @@ export function FormResponsesTab({ workspaceId, documentId, definition }: FormRe
               definition={definition}
               page={responses.data}
               applied={applied}
+              link={status.data?.link ?? null}
             />
           </TabsContent>
         </Tabs>
-      ) : linked ? (
-        <div className="py-12 text-center">
-          <h2 className="text-base font-semibold">{t.emptyTitle}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{t.emptyBody}</p>
-        </div>
+      ) : status.data && (linked || !status.data.publication) ? (
+        // Unlinked and published, the strip's link prompt is the next step.
+        <EmptyResponses status={status.data} />
       ) : null}
     </div>
   );

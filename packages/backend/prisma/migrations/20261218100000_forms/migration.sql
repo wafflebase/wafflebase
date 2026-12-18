@@ -21,6 +21,8 @@ CREATE TABLE "FormLink" (
     "sheetId" TEXT NOT NULL,
     "tabId" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "sheetBytes" INTEGER,
+    "sheetBytesAt" TIMESTAMP(3),
 
     CONSTRAINT "FormLink_pkey" PRIMARY KEY ("formId")
 );

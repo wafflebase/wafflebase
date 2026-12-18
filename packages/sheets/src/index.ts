@@ -192,6 +192,7 @@ import {
   appendWorksheetColumns,
   appendWorksheetRows,
   readWorksheetRowsByColumnIds,
+  readWorksheetRowEntriesByColumnIds,
 } from './model/workbook/worksheet-grid';
 import {
   resolveUndoSelection,
@@ -430,6 +431,7 @@ export {
   appendWorksheetColumns,
   appendWorksheetRows,
   readWorksheetRowsByColumnIds,
+  readWorksheetRowEntriesByColumnIds,
   safeWorksheetRecordKeys,
   safeWorksheetRecordEntries,
   safeWorksheetRecordValues,

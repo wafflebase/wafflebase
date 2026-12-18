@@ -22,6 +22,7 @@ import {
 } from "@wafflebase/core/forms";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import { checkPageAnswers } from "./form-errors";
+import { historyTo, restoreHistory } from "./page-history";
 import {
   FORM_CARD,
   FORM_GHOST_BUTTON,
@@ -33,24 +34,37 @@ import { formRendererMessages } from "./messages";
 
 export type FormSubmitResult =
   | { ok: true }
-  | { ok: false; errors: Record<string, FormAnswerError> };
+  | { ok: false; errors: Record<string, FormAnswerError> }
+  /** The server answered but could not take the response (a 5xx). */
+  | { ok: false; unavailable: true };
 
 export type FormRendererProps = {
   definition: FormDefinition;
   mode: "preview" | "live";
   workspaceName?: string;
-  /** Preview: the builder's selected question, shown, scrolled to and marked. */
+  /**
+   * Preview: the builder's selected item. A question is shown, scrolled to
+   * and marked; a section turns the preview to its page.
+   */
   activeQuestionId?: string | null;
   device?: "phone" | "desktop";
   /**
    * Sends normalized answers. Resolve `{ ok: false, errors }` for answers the
    * server rejected; throw when the request never got an answer (the
-   * respondent keeps their input and may submit again). Preview without it
-   * confirms without sending.
+   * respondent keeps their input and may submit again). Resolve
+   * `{ ok: false, unavailable: true }` when the server answered with a
+   * failure of its own. Preview without it confirms without sending.
    */
   onSubmit?: (answers: FormAnswers) => Promise<FormSubmitResult>;
   /** Answers to start from, e.g. restored from session storage. */
   initialAnswers?: FormAnswers;
+  /**
+   * The page walk to resume, e.g. restored from session storage. Pages off
+   * the branch path for `initialAnswers` are dropped (see `restoreHistory`).
+   */
+  initialHistory?: readonly number[];
+  /** Every change to the page walk, as page indexes, first page first. */
+  onHistoryChange?: (history: number[]) => void;
   /** Every change to the answers, including the reset after a submission. */
   onAnswersChange?: (answers: FormAnswers) => void;
   /** Extra fields inside the `<form>` (the respondent page's honeypot). */
@@ -63,24 +77,8 @@ export type FormRendererProps = {
 };
 
 type Status = "filling" | "submitting" | "submitted";
-type Notice = "network" | "invalid" | null;
+type Notice = "network" | "server" | "invalid" | null;
 type PendingFocus = "page" | "error" | null;
-
-/**
- * The page walk that reaches `target`: the branch path for the current
- * answers when it passes through `target`, otherwise the first page then
- * `target`, so Back still leads somewhere sensible.
- */
-function historyTo(
-  definition: FormDefinition,
-  answers: FormAnswers,
-  target: number,
-): number[] {
-  const path = formPath(definition, answers);
-  const at = path.indexOf(target);
-  if (at !== -1) return path.slice(0, at + 1);
-  return target === 0 ? [0] : [0, target];
-}
 
 /**
  * The form as a respondent sees it, shared by the builder preview and the
@@ -96,7 +94,9 @@ export function FormRenderer({
   device,
   onSubmit,
   initialAnswers,
+  initialHistory,
   onAnswersChange,
+  onHistoryChange,
   extraFields,
   notice: pageNotice,
   footer,
@@ -106,7 +106,9 @@ export function FormRenderer({
   const idPrefix = `form${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const pages = useMemo(() => formPages(definition), [definition]);
   const [answers, setAnswers] = useState<FormAnswers>(() => initialAnswers ?? {});
-  const [history, setHistory] = useState<number[]>([0]);
+  const [history, setHistory] = useState<number[]>(() =>
+    restoreHistory(definition, initialAnswers ?? {}, initialHistory),
+  );
   const [errors, setErrors] = useState<Record<string, FormAnswerError>>({});
   const [status, setStatus] = useState<Status>("filling");
   const [notice, setNotice] = useState<Notice>(null);
@@ -136,12 +138,28 @@ export function FormRenderer({
     onAnswersChangeRef.current?.(answers);
   }, [answers]);
 
+  const onHistoryChangeRef = useRef(onHistoryChange);
+  onHistoryChangeRef.current = onHistoryChange;
+  const firstHistory = useRef(true);
+  useEffect(() => {
+    if (firstHistory.current) {
+      firstHistory.current = false;
+      return;
+    }
+    onHistoryChangeRef.current?.(history);
+  }, [history]);
+
   // Preview: follow the builder's selection to its page, but only when the
   // selection moves to another page, so testing a branch in the preview is
   // not undone by every keystroke in the inspector.
   const activePage = activeQuestionId
-    ? pages.findIndex((p) => p.questions.some((q) => q.id === activeQuestionId))
+    ? pages.findIndex(
+        (p) =>
+          p.section?.id === activeQuestionId ||
+          p.questions.some((q) => q.id === activeQuestionId),
+      )
     : -1;
+  const activeIsSection = activePage !== -1 && pages[activePage].section?.id === activeQuestionId;
   const answersRef = useRef(answers);
   answersRef.current = answers;
   useEffect(() => {
@@ -158,10 +176,9 @@ export function FormRenderer({
 
   useLayoutEffect(() => {
     if (!activeQuestionId || status !== "filling") return;
-    cardRefs.current
-      .get(activeQuestionId)
-      ?.scrollIntoView?.({ block: "nearest", behavior: scrollBehavior() });
-  }, [activeQuestionId, pageIndex, status]);
+    const target = activeIsSection ? rootRef.current : cardRefs.current.get(activeQuestionId);
+    target?.scrollIntoView?.({ block: "nearest", behavior: scrollBehavior() });
+  }, [activeQuestionId, activeIsSection, pageIndex, status]);
 
   // After a page turn or a failed check, move the reader to what changed.
   useEffect(() => {
@@ -252,6 +269,9 @@ export function FormRenderer({
       if (outcome.ok) {
         setStatus("submitted");
         pendingFocus.current = "page";
+      } else if ("unavailable" in outcome) {
+        setStatus("filling");
+        setNotice("server");
       } else {
         setStatus("filling");
         setNotice("invalid");
@@ -309,8 +329,9 @@ export function FormRenderer({
             >
               <Check className="size-5" strokeWidth={2.5} />
             </span>
-            <h2 className="mt-4 text-lg leading-snug font-semibold text-balance [overflow-wrap:anywhere] [font-family:var(--form-title-font)]">
-              {title}
+            {/* The frame's header already names the form. */}
+            <h2 className="mt-4 text-lg leading-snug font-semibold text-balance [font-family:var(--form-title-font)]">
+              {t.responseSent}
             </h2>
             <p className="mt-1 text-base leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]">
               {message}
@@ -407,9 +428,9 @@ export function FormRenderer({
               )}
               {hasRequired && (
                 <p
-                  className={`text-sm text-(--form-error) ${definition.description.trim() ? "mt-3" : ""}`}
+                  className={`text-sm text-(--form-sub) ${definition.description.trim() ? "mt-3" : ""}`}
                 >
-                  {t.requiredNote}
+                  <span className="text-(--form-error)">*</span> {t.requiredNote}
                 </p>
               )}
             </div>
@@ -457,7 +478,13 @@ export function FormRenderer({
             className="flex items-start gap-1.5 px-1 text-sm text-(--form-error)"
           >
             <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            <span>{notice === "network" ? t.submitFailed : t.checkErrors}</span>
+            <span>
+              {notice === "network"
+                ? t.submitFailed
+                : notice === "server"
+                  ? t.submitUnavailable
+                  : t.checkErrors}
+            </span>
           </p>
         )}
 

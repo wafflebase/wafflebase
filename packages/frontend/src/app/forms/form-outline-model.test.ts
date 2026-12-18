@@ -7,6 +7,7 @@ import {
   canonicalJson,
   hasBrokenBranches,
   resolveTarget,
+  sectionFallthroughs,
 } from './form-outline-model';
 
 function form(items: FormItem[]): FormDefinition {
@@ -144,6 +145,92 @@ describe('buildOutline', () => {
       },
     ]);
     expect(buildOutline(def)[0].questions[0].branches).toEqual([]);
+  });
+});
+
+/** IT request: the device question sends Laptop and Software to their own sections. */
+function deviceForm(laptopNext?: { kind: 'submit' }): FormDefinition {
+  return form([
+    {
+      id: 'q',
+      kind: 'question',
+      type: 'choice',
+      title: 'What do you need?',
+      required: true,
+      options: [
+        { id: 'a', label: 'Laptop', goTo: { kind: 'section', sectionId: 'laptop' } },
+        { id: 'b', label: 'Software', goTo: { kind: 'section', sectionId: 'software' } },
+        { id: 'c', label: 'Other' },
+      ],
+    },
+    { id: 'laptop', kind: 'section', title: 'Laptop details', ...(laptopNext ? { next: laptopNext } : {}) },
+    { id: 'lq', kind: 'question', type: 'short', title: 'Model', required: false },
+    { id: 'software', kind: 'section', title: 'Software details' },
+    { id: 'sq', kind: 'question', type: 'short', title: 'App', required: false },
+  ]);
+}
+
+describe('implicit section targets', () => {
+  it('shows where each section continues once the form branches', () => {
+    const outline = buildOutline(deviceForm());
+    expect(outline.map((s) => s.implicitTarget)).toEqual([
+      // The untitled first page has no row.
+      null,
+      { kind: 'section', sectionId: 'software', number: 3, title: 'Software details' },
+      { kind: 'submit' },
+    ]);
+  });
+
+  it('shows none for a section with its own target', () => {
+    const [, laptop] = buildOutline(deviceForm({ kind: 'submit' }));
+    expect(laptop.implicitTarget).toBeNull();
+    expect(laptop.next).toEqual({ kind: 'submit' });
+  });
+
+  it('shows none while nothing branches', () => {
+    const def = form([
+      { id: 'q', kind: 'question', type: 'short', title: '', required: false },
+      { id: 's1', kind: 'section', title: 'One' },
+      { id: 's2', kind: 'section', title: 'Two' },
+    ]);
+    expect(buildOutline(def).map((s) => s.implicitTarget)).toEqual([null, null, null]);
+  });
+});
+
+describe('sectionFallthroughs', () => {
+  it('flags a branch target that runs into a sibling target', () => {
+    const outline = buildOutline(deviceForm());
+    expect(outline[1].fallsInto).toEqual({
+      kind: 'section',
+      sectionId: 'software',
+      number: 3,
+      title: 'Software details',
+    });
+    expect(outline[2].fallsInto).toBeNull();
+    expect(sectionFallthroughs(outline).map((f) => [f.section.id, f.number, f.into.sectionId])).toEqual([
+      ['laptop', 2, 'software'],
+    ]);
+  });
+
+  it('clears once the section ends with submit', () => {
+    expect(sectionFallthroughs(buildOutline(deviceForm({ kind: 'submit' })))).toEqual([]);
+  });
+
+  it('ignores a following section that no sibling option targets', () => {
+    const def = deviceForm();
+    // Only Laptop branches now; Software is just the next page.
+    const q = def.items[0];
+    if (q.kind !== 'question') throw new Error('question');
+    q.options![1] = { id: 'b', label: 'Software' };
+    expect(sectionFallthroughs(buildOutline(def))).toEqual([]);
+  });
+
+  it('ignores targets while branching is turned off', () => {
+    const def = deviceForm();
+    const q = def.items[0];
+    if (q.kind !== 'question') throw new Error('question');
+    q.branching = false;
+    expect(sectionFallthroughs(buildOutline(def))).toEqual([]);
   });
 });
 

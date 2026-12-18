@@ -3,6 +3,7 @@ import {
   appendWorksheetColumns,
   appendWorksheetRows,
   getWorksheetCell,
+  readWorksheetRowEntriesByColumnIds,
   readWorksheetRowsByColumnIds,
   writeWorksheetCell,
 } from '../../src/model/workbook/worksheet-grid';
@@ -199,3 +200,26 @@ describe('readWorksheetRowsByColumnIds', () => {
 function createWorksheetFrom(ws: WorksheetGridShape) {
   return ws as ReturnType<typeof createWorksheet>;
 }
+
+describe('readWorksheetRowEntriesByColumnIds', () => {
+  it('pairs each non-empty row with its id, from fromRow, as the rows read does', () => {
+    const ws = createWorksheet();
+    const [a, b] = appendWorksheetColumns(ws, 2);
+    const ids = appendWorksheetRows(ws, [
+      { [a]: { v: 'h1' }, [b]: { v: 'h2' } },
+      { [a]: { v: 'x' } },
+      { [b]: { v: '' } },
+      { [b]: { v: 'y' } },
+    ]);
+    // The third row stored nothing, so it is skipped, as the rows read does.
+    expect(readWorksheetRowEntriesByColumnIds(ws, [a, b], 2)).toEqual([
+      { rowId: ids[1], values: ['x', ''] },
+      { rowId: ids[3], values: ['', 'y'] },
+    ]);
+    expect(readWorksheetRowsByColumnIds(ws, [a, b], 2)).toEqual([
+      ['x', ''],
+      ['', 'y'],
+    ]);
+    expect(readWorksheetRowEntriesByColumnIds(ws, [], 1)).toEqual([]);
+  });
+});

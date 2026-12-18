@@ -17,6 +17,7 @@ import {
 import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { CSS as DndCSS } from "@dnd-kit/utilities";
 import {
+  IconAlertTriangle,
   IconCopy,
   IconGripVertical,
   IconPlus,
@@ -469,13 +470,15 @@ function QuestionFields({
         label={t.description}
         disabled={readOnly}
       />
-      {canBranch && (
+      {/* Shown on a one-section form too, off and disabled, so authors
+          learn branching exists and what it needs. */}
+      {BRANCHING_QUESTION_TYPES.has(question.type) && (
         <SwitchRow
-          checked={questionBranches(question)}
+          checked={canBranch && questionBranches(question)}
           onCheckedChange={(on) => store.setQuestionBranching(question.id, on)}
           label={t.branching}
-          hint={t.branchingHint}
-          disabled={readOnly}
+          hint={canBranch ? t.branchingHint : t.branchingNeedsSection}
+          disabled={readOnly || !canBranch}
         />
       )}
       {isText && (
@@ -1001,6 +1004,11 @@ function SectionFields({
   // The last section's "next" is submitting.
   const last = sections[sections.length - 1]?.id === section.id;
   const value = targetValue(section.next, numbers, last);
+  const fallsInto = useMemo(
+    () => buildOutline(definition).find((p) => p.section?.id === section.id)?.fallsInto ?? null,
+    [definition, section.id],
+  );
+  const outlineT = formsMessages().outline;
 
   return (
     <>
@@ -1029,6 +1037,36 @@ function SectionFields({
           onChange={(e) => store.updateSection(section.id, { description: e.target.value })}
           className="mt-3 min-h-16"
         />
+      )}
+      {fallsInto && (
+        <div
+          role="status"
+          className="mt-6 flex flex-col gap-3 rounded-md border border-warning/60 bg-background p-3 text-sm"
+        >
+          <p className="flex items-start gap-2">
+            <IconAlertTriangle size={16} className="mt-0.5 shrink-0 text-warning" aria-hidden />
+            <span className="flex flex-col gap-0.5">
+              <span className="font-medium">
+                {outlineT.fallsInto(
+                  section.title.trim() || outlineT.section(number),
+                  fallsInto.title.trim() || outlineT.section(fallsInto.number),
+                )}
+              </span>
+              <span className="text-xs text-muted-foreground">{outlineT.fallsIntoHint}</span>
+            </span>
+          </p>
+          {!readOnly && (
+            <div className="pl-6">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => store.updateSection(section.id, { next: { kind: "submit" } })}
+              >
+                {outlineT.endHere}
+              </Button>
+            </div>
+          )}
+        </div>
       )}
       <div className="mt-6 w-full sm:w-72">
         <span className={LABEL}>{t.afterSection}</span>

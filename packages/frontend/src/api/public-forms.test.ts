@@ -52,6 +52,22 @@ describe("public forms api", () => {
     expect((await codeOf(fetchPublicForm("x"))).code).toBe("not-found");
   });
 
+  it("maps a 5xx to unavailable, other refusals to failed, and lets a network error through", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(respond(503))
+        .mockResolvedValueOnce(respond(500))
+        .mockResolvedValueOnce(respond(429))
+        .mockRejectedValueOnce(new TypeError("Failed to fetch")),
+    );
+    expect((await codeOf(fetchPublicForm("x"))).code).toBe("unavailable");
+    expect((await codeOf(submitPublicForm("x", { answers: {}, version: 1 }))).code).toBe("unavailable");
+    expect((await codeOf(fetchPublicForm("x"))).code).toBe("failed");
+    await expect(fetchPublicForm("x")).rejects.toBeInstanceOf(TypeError);
+  });
+
   it("maps 422 to per-question errors and 409 to closed or already-responded", async () => {
     vi.stubGlobal(
       "fetch",

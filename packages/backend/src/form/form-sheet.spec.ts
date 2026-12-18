@@ -17,8 +17,10 @@ import {
   createResponseTab,
   formatTimestamp,
   formTabMeta,
+  QUESTION_COLUMN_WIDTH,
   readResponses,
   syncHeaderTitles,
+  TIMESTAMP_COLUMN_WIDTH,
 } from './form-sheet';
 
 /** `applySubmissions` with displays frozen from `def`, as submit does. */
@@ -374,6 +376,27 @@ describe('response tab', () => {
     ]);
   });
 
+  it('widens the Timestamp and question columns it creates', () => {
+    const { tabId } = createResponseTab(root, FORM, [NAME, COLOR]);
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    expect(ws.colWidths).toEqual({
+      [meta.timestampColId]: TIMESTAMP_COLUMN_WIDTH,
+      [meta.columns.qname]: QUESTION_COLUMN_WIDTH,
+      [meta.columns.qcolor]: QUESTION_COLUMN_WIDTH,
+    });
+    // A width the user set survives an apply; only new columns get one.
+    ws.colWidths[meta.columns.qname] = 80;
+    const timestampCol = meta.timestampColId;
+    ws.colOrder = ws.colOrder.filter((c) => c !== timestampCol);
+    apply(meta, ws, definition([NAME, COLOR, { ...NAME, id: 'qnew' }]), [
+      { seq: 1, answers: { qname: 'A' }, submittedAt: new Date() },
+    ]);
+    expect(ws.colWidths[meta.columns.qname]).toBe(80);
+    expect(ws.colWidths[meta.columns.qnew]).toBe(QUESTION_COLUMN_WIDTH);
+    expect(meta.timestampColId).not.toBe(timestampCol);
+    expect(ws.colWidths[meta.timestampColId]).toBe(TIMESTAMP_COLUMN_WIDTH);
+  });
+
   it('reads responses by column id, in sheet order, below the header', () => {
     const { tabId } = createResponseTab(root, FORM, [NAME, COLOR]);
     const { meta, ws } = formTabMeta(root, tabId, FORM)!;
@@ -402,9 +425,14 @@ describe('response tab', () => {
       [formatTimestamp(new Date(0)), '', 'A'],
       [formatTimestamp(new Date(0)), 'Red', 'B'],
     ]);
-    expect(readResponses(meta, ws, def, 1, 1).rows).toEqual([
-      [formatTimestamp(new Date(0)), 'Red', 'B'],
-    ]);
+    // Each row's sheet id rides alongside, parallel to `rows`.
+    expect(page.rowIds).toEqual([ws.rowOrder[1], ws.rowOrder[2]]);
+    const second = readResponses(meta, ws, def, 1, 1);
+    expect(second.rows).toEqual([[formatTimestamp(new Date(0)), 'Red', 'B']]);
+    expect(second.rowIds).toEqual([ws.rowOrder[2]]);
+    // The anchor column is a live one: the leftmost bound column.
+    expect(page.anchorColId).toBe(meta.timestampColId);
+    expect(ws.colOrder).toContain(page.anchorColId);
   });
 });
 

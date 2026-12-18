@@ -43,6 +43,11 @@ function storageKey(view: PublicFormView): string {
   return `wafflebase:form-answers:${view.publicId}:v${view.version}`;
 }
 
+/** The page walk beside the answers, so a reload resumes on the same page. */
+function pagesKey(view: PublicFormView): string {
+  return `${storageKey(view)}:pages`;
+}
+
 /**
  * In-progress answers survive a reload or a dropped connection, per
  * publication version (a republished form may have different questions).
@@ -74,9 +79,39 @@ function writeSaved(view: PublicFormView, answers: FormAnswers): void {
   }
 }
 
+/**
+ * The saved page walk, as page indexes. The renderer clamps it to the pages
+ * the restored answers can reach, so only the shape is checked here.
+ */
+function readSavedPages(view: PublicFormView): number[] | undefined {
+  try {
+    const raw = window.sessionStorage.getItem(pagesKey(view));
+    if (!raw) return undefined;
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.every((n) => Number.isInteger(n) && n >= 0)
+      ? (parsed as number[])
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeSavedPages(view: PublicFormView, history: number[]): void {
+  try {
+    if (history.length <= 1 && (history[0] ?? 0) === 0) {
+      window.sessionStorage.removeItem(pagesKey(view));
+    } else {
+      window.sessionStorage.setItem(pagesKey(view), JSON.stringify(history));
+    }
+  } catch {
+    // Best-effort, as with the answers.
+  }
+}
+
 function clearSaved(view: PublicFormView): void {
   try {
     window.sessionStorage.removeItem(storageKey(view));
+    window.sessionStorage.removeItem(pagesKey(view));
   } catch {
     // Ignore: nothing to clear when storage is unavailable.
   }
@@ -188,6 +223,12 @@ export default function FormRespondPage() {
   useEffect(() => {
     latestAnswers.current = initialAnswers ?? {};
   }, [initialAnswers]);
+  // A republished version may have other pages: carried answers start over
+  // on its first page.
+  const initialHistory = useMemo(
+    () => (view && !carried ? readSavedPages(view) : undefined),
+    [carried, view],
+  );
 
   /**
    * The author republished while this respondent was filling in the form:
@@ -220,6 +261,7 @@ export default function FormRespondPage() {
       } catch (error) {
         if (isPublicFormError(error)) {
           if (error.code === "invalid") return { ok: false, errors: error.errors };
+          if (error.code === "unavailable") return { ok: false, unavailable: true };
           if (error.code === "closed" || error.code === "already-responded") {
             setBlocked(error.code);
             return { ok: true };
@@ -232,8 +274,8 @@ export default function FormRespondPage() {
             return new Promise<FormSubmitResult>(() => {});
           }
         }
-        // Network failure or a 5xx: the renderer keeps the answers and
-        // offers to submit again.
+        // Network failure or another refusal: the renderer keeps the answers
+        // and offers to submit again.
         throw error;
       }
     },
@@ -284,7 +326,7 @@ export default function FormRespondPage() {
           <NoticePage
             theme={PLAIN_THEME}
             title={t.loadFailedTitle}
-            body={t.loadFailedBody}
+            body={state.code === "unavailable" ? t.loadUnavailableBody : t.loadFailedBody}
             action={
               <button
                 type="button"
@@ -335,6 +377,8 @@ export default function FormRespondPage() {
       mode="live"
       workspaceName={workspaceName}
       initialAnswers={initialAnswers}
+      initialHistory={initialHistory}
+      onHistoryChange={(history) => writeSavedPages(state.view, history)}
       notice={state.updated ? t.formUpdated : undefined}
       onAnswersChange={(answers) => {
         latestAnswers.current = answers;

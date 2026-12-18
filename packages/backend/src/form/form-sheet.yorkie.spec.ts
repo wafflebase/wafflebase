@@ -15,8 +15,11 @@ import {
   createResponseTab,
   formTabMeta,
   readResponses,
+  QUESTION_COLUMN_WIDTH,
   syncHeaderTitles,
+  TIMESTAMP_COLUMN_WIDTH,
   type FormTabMeta,
+  yorkieDocBytes,
 } from './form-sheet';
 
 /** `applySubmissions` with displays frozen from `def`, as submit does. */
@@ -132,6 +135,10 @@ describe('response tab on a Yorkie root', () => {
     const root = json(doc);
     const meta = (root.tabs[tabId] as { form?: FormTabMeta }).form!;
     expect(meta.lastAppliedSeq).toBe(2);
+    const widths = root.sheets[tabId].colWidths;
+    expect(widths[meta.timestampColId]).toBe(TIMESTAMP_COLUMN_WIDTH);
+    expect(widths[meta.columns.qname]).toBe(QUESTION_COLUMN_WIDTH);
+    expect(widths[meta.columns.qcolor]).toBe(QUESTION_COLUMN_WIDTH);
     expect(Object.keys(meta.columns).sort()).toEqual(['qcolor', 'qname']);
     expect(headerAndRows(root, tabId)).toEqual([
       ['Timestamp (UTC)', 'Full name', 'Color'],
@@ -184,5 +191,18 @@ describe('response tab on a Yorkie root', () => {
       'Who',
     ]);
     expect(page.rows).toEqual([['1970-01-01 00:00:00', 'A']]);
+  });
+});
+
+describe('yorkieDocBytes', () => {
+  it('sums live and gc, data and meta, and grows with each write', () => {
+    const doc = newDoc();
+    const before = yorkieDocBytes(doc);
+    const { live, gc } = doc.getDocSize();
+    expect(before).toBe(live.data + live.meta + gc.data + gc.meta);
+    doc.update((root) => {
+      createResponseTab(root, FORM, [NAME, COLOR]);
+    });
+    expect(yorkieDocBytes(doc)).toBeGreaterThan(before);
   });
 });

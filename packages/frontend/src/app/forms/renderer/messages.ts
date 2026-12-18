@@ -10,7 +10,8 @@ export const formRendererMessages = defineMessages({
     untitledQuestion: "Untitled question",
     optionN: (n: number) => `Option ${n}`,
     emptyForm: "This form has no questions yet.",
-    requiredNote: "* Indicates a required question",
+    /** After a red asterisk the renderer draws itself. */
+    requiredNote: "Indicates a required question",
     requiredMark: "(required)",
     yourAnswer: "Your answer",
     choose: "Choose",
@@ -26,6 +27,9 @@ export const formRendererMessages = defineMessages({
     checkErrors: "Some answers need attention. Check the highlighted questions.",
     submitFailed:
       "Couldn't send your response. Check your connection and submit again; your answers are still here.",
+    submitUnavailable:
+      "The form's server isn't responding. Try again in a minute; your answers are still here.",
+    responseSent: "Response sent",
     confirmationDefault: "Your response has been recorded.",
     previewConfirmation:
       "This is a preview, so the answers weren't recorded.",
@@ -56,7 +60,7 @@ export const formRendererMessages = defineMessages({
     untitledQuestion: "제목 없는 질문",
     optionN: (n: number) => `옵션 ${n}`,
     emptyForm: "아직 질문이 없습니다.",
-    requiredNote: "* 필수 질문",
+    requiredNote: "필수 질문",
     requiredMark: "(필수)",
     yourAnswer: "내 답변",
     choose: "선택",
@@ -71,6 +75,9 @@ export const formRendererMessages = defineMessages({
     checkErrors: "확인이 필요한 답변이 있습니다. 표시된 질문을 확인해 주세요.",
     submitFailed:
       "응답을 보내지 못했습니다. 연결을 확인한 뒤 다시 제출해 주세요. 입력한 답변은 그대로 남아 있습니다.",
+    submitUnavailable:
+      "설문지 서버가 응답하지 않습니다. 잠시 후 다시 시도해 주세요. 입력한 답변은 그대로 남아 있습니다.",
+    responseSent: "응답을 보냈습니다",
     confirmationDefault: "응답이 기록되었습니다.",
     previewConfirmation: "미리보기이므로 답변이 기록되지 않았습니다.",
     submitAnother: "다른 응답 제출",

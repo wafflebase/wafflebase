@@ -10,6 +10,7 @@ import type {
   FormDefinition,
   FormQuestion,
   FormResponsesPage,
+  FormSettings,
   FormStatus,
 } from '@wafflebase/core/forms';
 import { formQuestions } from '@wafflebase/core/forms';
@@ -24,6 +25,7 @@ import { YorkieService } from '../yorkie/yorkie.service';
 import { yorkieDocKeyPrefix } from '../yorkie/yorkie-doc-key';
 import { unwrapJson } from '../yorkie/yorkie-json';
 import {
+  isValidTimeZone,
   MAX_TEXT_LENGTH,
   parseFormDefinition,
   type ParseOptions,
@@ -31,9 +33,11 @@ import {
 import { publicApiUrl } from '../oauth/oauth-config';
 import {
   createResponseTab,
+  FORM_SHEET_BUDGET_BYTES,
   formTabMeta,
   readResponses,
   syncHeaderTitles,
+  yorkieDocBytes,
 } from './form-sheet';
 
 /** `GET .../responses` page size bounds. */
@@ -118,6 +122,12 @@ export class FormService {
         pending,
         applied: Math.max(0, (publication?.lastSeq ?? 0) - pending),
       },
+      // Recorded at link time and after each materializer apply, so a status
+      // read never attaches the sheet.
+      capacity:
+        link?.sheetBytes != null
+          ? { used: link.sheetBytes, budget: FORM_SHEET_BUDGET_BYTES }
+          : null,
     };
   }
 
@@ -207,68 +217,57 @@ export class FormService {
   }
 
   /**
-   * `PUT .../accepting`: open or close the live form now, without a publish.
-   * Flips `FormPublication.accepting` — what the respondent page and submit
-   * read — and, with `closedMessage`, rewrites that one setting inside the
-   * published snapshot. The version stays and the questions are not
-   * re-read: closing a form must not also publish a half-edited draft.
-   * 409 `not-published` before the first publish, when there is no live
-   * form to close (the draft's `settings.accepting` covers that case).
+   * `PUT .../live-settings`: change the settings that act on the live form
+   * now, without a publish — `accepting` (and its `closedMessage`), `notify`
+   * and `timeZone`. They are rewritten inside the published snapshot, and
+   * `accepting` also in its column, which the respondent page and submit
+   * read. The version stays and the questions are not re-read: flipping a
+   * switch must not also publish a half-edited draft. 409 `not-published`
+   * before the first publish, when there is no live form (the draft's
+   * settings cover that case).
    *
-   * The `updateMany` takes the publication's row lock before the snapshot is
-   * read, so a concurrent publish either lands first (and its definition
-   * gets the message) or waits; the submit transaction's re-check of
-   * `accepting` under the same lock means no response lands after a close
-   * commits.
+   * `timeZone: null` clears the zone (UTC). A linked tab's Timestamp header
+   * follows on the materializer's next apply, which syncs headers against
+   * the stored definition.
+   *
+   * The `FOR UPDATE` read takes the publication's row lock before the
+   * snapshot is rewritten, so a concurrent publish either lands first (and
+   * its definition gets the change) or waits; the submit transaction's
+   * re-check of `accepting` under the same lock means no response lands
+   * after a close commits.
    */
-  async setAccepting(
+  async setLiveSettings(
     workspaceId: string,
     documentId: string,
     body: unknown,
   ): Promise<FormStatus> {
-    const request =
-      typeof body === 'object' && body !== null && !Array.isArray(body)
-        ? (body as Record<string, unknown>)
-        : {};
-    const { accepting, closedMessage } = request;
-    if (typeof accepting !== 'boolean') {
-      throw new BadRequestException("'accepting' must be a boolean");
-    }
-    if (closedMessage !== undefined && closedMessage !== null) {
-      if (typeof closedMessage !== 'string') {
-        throw new BadRequestException("'closedMessage' must be a string");
-      }
-      if (closedMessage.length > MAX_TEXT_LENGTH) {
-        throw new BadRequestException("'closedMessage' is too long");
-      }
-    }
+    const patch = parseLiveSettings(body);
     await this.assertForm(documentId, workspaceId);
     await this.prisma.$transaction(async (tx) => {
-      const { count } = await tx.formPublication.updateMany({
-        where: { formId: documentId },
-        data: { accepting },
-      });
-      if (count === 0) {
+      const [row] = await tx.$queryRaw<Array<{ definition: unknown }>>`
+        SELECT "definition" FROM "FormPublication"
+        WHERE "formId" = ${documentId} FOR UPDATE`;
+      if (!row) {
         throw new ConflictException({
           code: 'not-published',
-          message: 'Publish the form before opening or closing it',
+          message: 'Publish the form before changing its live settings',
         });
       }
-      const row = await tx.formPublication.findUnique({
-        where: { formId: documentId },
-        select: { definition: true },
-      });
-      const definition = row?.definition as unknown as FormDefinition;
-      // Keep the snapshot's own copy in step, so nothing reading
-      // `definition.settings.accepting` disagrees with the column.
-      const settings = {
-        ...definition.settings,
-        accepting,
-        ...(typeof closedMessage === 'string' && { closedMessage }),
-      };
+      const definition = row.definition as FormDefinition;
+      const settings: FormSettings = { ...definition.settings };
+      if (patch.accepting !== undefined) settings.accepting = patch.accepting;
+      if (patch.closedMessage !== undefined) {
+        settings.closedMessage = patch.closedMessage;
+      }
+      if (patch.notify !== undefined) settings.notify = patch.notify;
+      if (patch.timeZone === null) delete settings.timeZone;
+      else if (patch.timeZone !== undefined) settings.timeZone = patch.timeZone;
       await tx.formPublication.update({
         where: { formId: documentId },
         data: {
+          // Keep the column and the snapshot's own copy in step, so nothing
+          // reading `definition.settings.accepting` disagrees with it.
+          ...(patch.accepting !== undefined && { accepting: patch.accepting }),
           definition: {
             ...definition,
             settings,
@@ -277,6 +276,18 @@ export class FormService {
       });
     });
     return this.status(documentId);
+  }
+
+  /**
+   * `PUT .../accepting`: the older route for opening or closing the live
+   * form, kept as an alias of {@link setLiveSettings}.
+   */
+  setAccepting(
+    workspaceId: string,
+    documentId: string,
+    body: unknown,
+  ): Promise<FormStatus> {
+    return this.setLiveSettings(workspaceId, documentId, body);
   }
 
   /**
@@ -357,19 +368,19 @@ export class FormService {
       fresh = true;
     }
 
-    const { tabId } = await this.yorkieService.withDocument(
+    const { tabId, bytes } = await this.yorkieService.withDocument(
       sheet.id,
       (doc) => {
-        let created: { tabId: string } | undefined;
+        let tabId = '';
         doc.update((root) => {
-          created = createResponseTab(
+          ({ tabId } = createResponseTab(
             root as unknown as SpreadsheetDocument,
             documentId,
             questions,
             timeZone,
-          );
+          ));
         });
-        return created!;
+        return { tabId, bytes: yorkieDocBytes(doc) };
       },
       {
         // A sheet made for the form holds only its response tab, as Google's
@@ -380,10 +391,11 @@ export class FormService {
       },
     );
 
+    const measured = { sheetBytes: bytes, sheetBytesAt: new Date() };
     await this.prisma.formLink.upsert({
       where: { formId: documentId },
-      create: { formId: documentId, sheetId: sheet.id, tabId },
-      update: { sheetId: sheet.id, tabId, createdAt: new Date() },
+      create: { formId: documentId, sheetId: sheet.id, tabId, ...measured },
+      update: { sheetId: sheet.id, tabId, createdAt: new Date(), ...measured },
     });
     return this.status(documentId);
   }
@@ -446,7 +458,13 @@ export class FormService {
       this.prisma.formLink.findUnique({ where: { formId: documentId } }),
       this.prisma.formPublication.findUnique({ where: { formId: documentId } }),
     ]);
-    const empty: FormResponsesPage = { columns: [], rows: [], total: 0 };
+    const empty: FormResponsesPage = {
+      columns: [],
+      rows: [],
+      rowIds: [],
+      anchorColId: null,
+      total: 0,
+    };
     if (!link) return empty;
     const definition = publication
       ? (publication.definition as unknown as FormDefinition)
@@ -465,6 +483,60 @@ export class FormService {
       { syncMode: 'readonly' },
     );
   }
+}
+
+/** A checked `PUT .../live-settings` body; `timeZone: null` clears it. */
+export type LiveSettingsPatch = {
+  accepting?: boolean;
+  closedMessage?: string;
+  notify?: boolean;
+  timeZone?: string | null;
+};
+
+/** 400 on a bad field, or when the body names none of them. */
+export function parseLiveSettings(body: unknown): LiveSettingsPatch {
+  const request =
+    typeof body === 'object' && body !== null && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : {};
+  const patch: LiveSettingsPatch = {};
+  const { accepting, closedMessage, notify, timeZone } = request;
+  if (accepting !== undefined) {
+    if (typeof accepting !== 'boolean') {
+      throw new BadRequestException("'accepting' must be a boolean");
+    }
+    patch.accepting = accepting;
+  }
+  // `null` reads as absent, as the `accepting` route always allowed.
+  if (closedMessage !== undefined && closedMessage !== null) {
+    if (typeof closedMessage !== 'string') {
+      throw new BadRequestException("'closedMessage' must be a string");
+    }
+    if (closedMessage.length > MAX_TEXT_LENGTH) {
+      throw new BadRequestException("'closedMessage' is too long");
+    }
+    patch.closedMessage = closedMessage;
+  }
+  if (notify !== undefined) {
+    if (typeof notify !== 'boolean') {
+      throw new BadRequestException("'notify' must be a boolean");
+    }
+    patch.notify = notify;
+  }
+  if (timeZone !== undefined) {
+    if (timeZone !== null && !isValidTimeZone(timeZone)) {
+      throw new BadRequestException(
+        "'timeZone' must be an IANA time zone or null",
+      );
+    }
+    patch.timeZone = timeZone;
+  }
+  if (Object.keys(patch).length === 0) {
+    throw new BadRequestException(
+      "Give at least one of 'accepting', 'closedMessage', 'notify', 'timeZone'",
+    );
+  }
+  return patch;
 }
 
 function parseIntParam(
