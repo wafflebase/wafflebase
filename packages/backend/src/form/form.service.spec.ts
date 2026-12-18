@@ -43,6 +43,7 @@ describe('FormService', () => {
     $queryRaw: jest.Mock;
     formLink: { findUnique: jest.Mock; upsert: jest.Mock };
     formSubmission: { count: jest.Mock };
+    user: { findUnique: jest.Mock };
   };
   let documentService: {
     getDocumentOrThrow: jest.Mock;
@@ -80,6 +81,7 @@ describe('FormService', () => {
         upsert: jest.fn().mockResolvedValue({}),
       },
       formSubmission: { count: jest.fn().mockResolvedValue(0) },
+      user: { findUnique: jest.fn().mockResolvedValue({ locale: null }) },
     };
     documentService = {
       getDocumentOrThrow: jest.fn(({ id }: { id: string }) =>
@@ -194,6 +196,33 @@ describe('FormService', () => {
         },
       }),
     );
+  });
+
+  it("labels a new sheet in the linking member's chosen locale", async () => {
+    prisma.user.findUnique.mockResolvedValue({ locale: 'ko' });
+    await service.link(WS, FORM, 42, undefined);
+    expect(documentService.createDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Intake (응답)' }),
+      expect.anything(),
+    );
+    const root = roots['sheet-new'] as SpreadsheetDocument;
+    const tabId = root.tabOrder[0];
+    expect(root.tabs[tabId].name).toBe('설문 응답');
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    expect(meta.locale).toBe('ko');
+    const headerKey = `${meta.headerRowId}|${meta.timestampColId}`;
+    expect(ws.cells[headerKey]?.v).toBe('타임스탬프 (UTC)');
+  });
+
+  it('falls back to Korean for a Hangul form title when no locale is set', async () => {
+    documents[FORM].title = 'IT 장비 요청';
+    await service.link(WS, FORM, 42, undefined);
+    expect(documentService.createDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'IT 장비 요청 (응답)' }),
+      expect.anything(),
+    );
+    const root = roots['sheet-new'] as SpreadsheetDocument;
+    expect(root.tabs[root.tabOrder[0]].name).toBe('설문 응답');
   });
 
   it('widens the new tab so the timestamp and titles are not clipped', async () => {

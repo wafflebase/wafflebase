@@ -15,6 +15,7 @@ import {
   readWorksheetRowEntriesByColumnIds,
   safeWorksheetRecordKeys,
 } from '@wafflebase/sheets';
+import { isLocale, type Locale } from '@wafflebase/core/i18n';
 import { isValidTimeZone } from './form-definition';
 import type {
   Cell,
@@ -33,11 +34,49 @@ import type {
  * never lands on an existing row, whatever people do to the tab meanwhile.
  */
 
-export const RESPONSE_TAB_NAME = 'Form responses';
+/**
+ * The words the server itself writes into a response sheet, per locale. The
+ * question headers are the author's own titles; only these are ours. The
+ * locale is chosen once, when the tab is created (`FormTabMeta.locale`), so
+ * later rewrites stay in the language the sheet started in.
+ */
+export const SHEET_TEXT = {
+  en: {
+    tabName: 'Form responses',
+    sheetSuffix: 'Responses',
+    timestamp: 'Timestamp',
+    timestampUtc: 'Timestamp (UTC)',
+    untitledQuestion: 'Untitled question',
+  },
+  ko: {
+    tabName: '설문 응답',
+    sheetSuffix: '응답',
+    timestamp: '타임스탬프',
+    timestampUtc: '타임스탬프 (UTC)',
+    untitledQuestion: '제목 없는 질문',
+  },
+} as const satisfies Record<Locale, Record<string, string>>;
+
+export const RESPONSE_TAB_NAME = SHEET_TEXT.en.tabName;
 /** The Timestamp header when the form names a time zone. */
-export const TIMESTAMP_HEADER = 'Timestamp';
+export const TIMESTAMP_HEADER = SHEET_TEXT.en.timestamp;
 /** The Timestamp header when it does not: the values are UTC, so say so. */
-export const TIMESTAMP_UTC_HEADER = 'Timestamp (UTC)';
+export const TIMESTAMP_UTC_HEADER = SHEET_TEXT.en.timestampUtc;
+
+/** Every Timestamp label the server may have written, in any locale. */
+const OUR_TIMESTAMP_LABELS: ReadonlySet<string> = new Set(
+  Object.values(SHEET_TEXT).flatMap((t) => [t.timestamp, t.timestampUtc]),
+);
+
+/** The sheet text for a stored or requested locale; English otherwise. */
+export function sheetText(locale: unknown) {
+  return isLocale(locale) ? SHEET_TEXT[locale] : SHEET_TEXT.en;
+}
+
+/** "<form title> (<suffix>)" for a sheet created to hold a form's responses. */
+export function responseSheetTitle(formTitle: string, locale: unknown): string {
+  return `${formTitle} (${sheetText(locale).sheetSuffix})`;
+}
 /** `FormResponsesPage.columns[].key` of the timestamp column. */
 export const TIMESTAMP_KEY = 'timestamp';
 
@@ -55,6 +94,12 @@ export type FormTabMeta = {
   headerRowId: string;
   /** Highest submission seq already written to this tab. */
   lastAppliedSeq: number;
+  /**
+   * Language of the server-written labels (tab name, Timestamp, untitled
+   * question), chosen at creation. Absent on tabs made before it existed,
+   * which read as English.
+   */
+  locale?: Locale;
 };
 
 type FormTab = TabMeta & { form?: FormTabMeta };
@@ -110,8 +155,10 @@ function zoneOf(definition: FormDefinition | null | undefined) {
 /** The Timestamp header for `definition`: labeled UTC unless it names a zone. */
 export function timestampHeader(
   definition: FormDefinition | null | undefined,
+  locale?: unknown,
 ): string {
-  return zoneOf(definition) ? TIMESTAMP_HEADER : TIMESTAMP_UTC_HEADER;
+  const t = sheetText(locale);
+  return zoneOf(definition) ? t.timestamp : t.timestampUtc;
 }
 
 /** The tab's form meta when the tab exists and belongs to `formId`. */
@@ -142,16 +189,14 @@ export function createResponseTab(
   formId: string,
   questions: FormQuestion[],
   timeZone?: string,
+  locale?: Locale,
 ): { tabId: string; name: string } {
+  const text = sheetText(locale);
   root.tabs ??= {};
   root.tabOrder ??= [];
   root.sheets ??= {};
   const tabId = generateTabId();
-  const name = getUniqueTabName(
-    root.tabs,
-    RESPONSE_TAB_NAME,
-    RESPONSE_TAB_NAME,
-  );
+  const name = getUniqueTabName(root.tabs, text.tabName, text.tabName);
   root.tabs[tabId] = { id: tabId, name, type: 'sheet' };
   root.tabOrder.push(tabId);
   root.sheets[tabId] = createWorksheet({ frozenRows: 1 });
@@ -164,7 +209,7 @@ export function createResponseTab(
   setColumnWidths(ws, colIds.slice(1), QUESTION_COLUMN_WIDTH);
   const header: Record<string, Cell> = {
     [colIds[0]]: {
-      v: isValidTimeZone(timeZone) ? TIMESTAMP_HEADER : TIMESTAMP_UTC_HEADER,
+      v: isValidTimeZone(timeZone) ? text.timestamp : text.timestampUtc,
       s: HEADER_STYLE,
     },
   };
@@ -172,7 +217,7 @@ export function createResponseTab(
   questions.forEach((q, i) => {
     const colId = colIds[i + 1];
     columns[q.id] = colId;
-    header[colId] = { v: headerTitle(q), s: HEADER_STYLE };
+    header[colId] = { v: headerTitle(q, locale), s: HEADER_STYLE };
   });
   const [headerRowId] = appendWorksheetRows(ws, [header]);
 
@@ -182,13 +227,14 @@ export function createResponseTab(
     timestampColId: colIds[0],
     headerRowId,
     lastAppliedSeq: 0,
+    ...(isLocale(locale) && { locale }),
   };
   (root.tabs[tabId] as FormTab).form = meta;
   return { tabId, name };
 }
 
-function headerTitle(question: FormQuestion): string {
-  return question.title.trim() || 'Untitled question';
+function headerTitle(question: FormQuestion, locale?: unknown): string {
+  return question.title.trim() || sheetText(locale).untitledQuestion;
 }
 
 /** The header row's id while it is still in the tab. */
@@ -217,11 +263,9 @@ export function syncHeaderTitles(
   if ((ws.colOrder ?? []).includes(meta.timestampColId)) {
     const key = createWorksheetCellKey(rowId, meta.timestampColId);
     const existing = ws.cells[key];
-    const title = timestampHeader(definition);
-    const ours =
-      !existing ||
-      existing.v === TIMESTAMP_HEADER ||
-      existing.v === TIMESTAMP_UTC_HEADER;
+    const title = timestampHeader(definition, meta.locale);
+    // Ours in any locale; a header the user renamed is left alone.
+    const ours = !existing || OUR_TIMESTAMP_LABELS.has(String(existing.v));
     if (ours && existing?.v !== title) {
       if (existing) existing.v = title;
       else ws.cells[key] = { v: title, s: HEADER_STYLE };
@@ -231,7 +275,7 @@ export function syncHeaderTitles(
   for (const question of formQuestions(definition)) {
     const colId = meta.columns[question.id];
     if (!colId) continue;
-    const title = headerTitle(question);
+    const title = headerTitle(question, meta.locale);
     const key = createWorksheetCellKey(rowId, colId);
     const existing = ws.cells[key];
     if (existing?.v === title) continue;
@@ -271,7 +315,7 @@ function bindMissingColumns(
     const rowId = liveHeaderRow(meta, ws);
     if (rowId) {
       ws.cells[createWorksheetCellKey(rowId, meta.timestampColId)] = {
-        v: timestampHeader(definition),
+        v: timestampHeader(definition, meta.locale),
         s: HEADER_STYLE,
       };
     }
@@ -308,7 +352,9 @@ export function buildDisplay(
     if (value === '') continue;
     display.push({
       questionId: question.id,
-      title: headerTitle(question),
+      // The author's title as written; an untitled question is named in the
+      // response tab's own language when its column is bound.
+      title: question.title.trim(),
       value,
     });
   }
@@ -351,7 +397,7 @@ function bindOrphanColumns(
     meta.columns[questionId] = colIds[i];
     if (rowId) {
       ws.cells[createWorksheetCellKey(rowId, colIds[i])] = {
-        v: title,
+        v: title || sheetText(meta.locale).untitledQuestion,
         s: HEADER_STYLE,
       };
     }
@@ -466,7 +512,7 @@ export function readResponses(
     {
       key: TIMESTAMP_KEY,
       colId: meta.timestampColId,
-      fallback: timestampHeader(definition),
+      fallback: timestampHeader(definition, meta.locale),
     },
     ...Object.entries(meta.columns).map(([questionId, colId]) => ({
       key: questionId,

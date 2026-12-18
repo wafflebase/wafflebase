@@ -636,3 +636,46 @@ describe('yorkieDocBytes', () => {
     ).toBeNull();
   });
 });
+
+describe('sheet labels by locale', () => {
+  it('writes Korean labels and relabels its own Timestamp in either language', () => {
+    const root = createSpreadsheetDocument();
+    const { tabId, name } = createResponseTab(
+      root,
+      FORM,
+      [NAME],
+      undefined,
+      'ko',
+    );
+    expect(name).toBe('설문 응답');
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    expect(meta.locale).toBe('ko');
+    expect(grid(ws)[0]).toEqual(['타임스탬프 (UTC)', 'Name']);
+    // Setting a time zone relabels the server-written header in the tab's language.
+    const zoned = definition([NAME]);
+    zoned.settings.timeZone = 'Asia/Seoul';
+    syncHeaderTitles(meta, ws, zoned);
+    expect(grid(ws)[0][0]).toBe('타임스탬프');
+  });
+
+  it('names an untitled question in the tab language', () => {
+    const root = createSpreadsheetDocument();
+    const untitled = { ...NAME, id: 'qblank', title: '  ' };
+    const { tabId } = createResponseTab(
+      root,
+      FORM,
+      [untitled],
+      undefined,
+      'ko',
+    );
+    const { ws } = formTabMeta(root, tabId, FORM)!;
+    expect(grid(ws)[0][1]).toBe('제목 없는 질문');
+  });
+
+  it('keeps English for tabs made before locale existed', () => {
+    const root = createSpreadsheetDocument();
+    const { tabId, name } = createResponseTab(root, FORM, [NAME]);
+    expect(name).toBe('Form responses');
+    expect(formTabMeta(root, tabId, FORM)!.meta.locale).toBeUndefined();
+  });
+});

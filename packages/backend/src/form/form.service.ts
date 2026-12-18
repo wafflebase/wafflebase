@@ -1,3 +1,4 @@
+import { isLocale, type Locale } from '@wafflebase/core/i18n';
 import {
   BadRequestException,
   ConflictException,
@@ -33,6 +34,7 @@ import {
 import { publicApiUrl } from '../oauth/oauth-config';
 import {
   createResponseTab,
+  responseSheetTitle,
   FORM_SHEET_BUDGET_BYTES,
   formTabMeta,
   readResponses,
@@ -323,6 +325,23 @@ export class FormService {
   }
 
   /**
+   * The language of the server-written labels in a new response tab: the
+   * linking member's chosen locale, or, when they never chose one, Korean
+   * for a form whose title is in Hangul and English otherwise.
+   */
+  private async sheetLocale(
+    userId: number,
+    formTitle: string,
+  ): Promise<Locale> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { locale: true },
+    });
+    if (isLocale(user?.locale)) return user.locale;
+    return /[\uAC00-\uD7A3]/.test(formTitle) ? 'ko' : 'en';
+  }
+
+  /**
    * Link the form to a new "Form responses" tab: in `sheetId` when given
    * (a live sheet of the same workspace), else in a new sheet titled
    * "<form title> (Responses)" in the form's folder. Re-linking moves the
@@ -341,6 +360,7 @@ export class FormService {
     }
     const form = await this.assertForm(documentId, workspaceId);
     const { questions, timeZone } = await this.linkSource(documentId);
+    const locale = await this.sheetLocale(userId, form.title);
 
     let sheet: Document;
     let fresh = false;
@@ -357,7 +377,7 @@ export class FormService {
     } else {
       sheet = await this.documentService.createDocument(
         {
-          title: `${form.title} (Responses)`,
+          title: responseSheetTitle(form.title, locale),
           type: 'sheet',
           workspace: { connect: { id: workspaceId } },
           author: { connect: { id: userId } },
@@ -378,6 +398,7 @@ export class FormService {
             documentId,
             questions,
             timeZone,
+            locale,
           ));
         });
         return { tabId, bytes: yorkieDocBytes(doc) };

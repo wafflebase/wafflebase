@@ -28,7 +28,7 @@ People outside your workspace can't be limited to one response each, because the
 1. Click **Publish** in the top right of the builder.
 2. The **Send** panel opens with the form link, who can respond, and the response sheet. Copy the link and share it. It looks like `https://<your-server>/r/<public-id>`.
 
-The first publish also creates a response sheet named after the form, such as "Survey (Responses)", in the same folder, unless you already linked one.
+The first publish also creates a response sheet named after the form, such as "Survey (Responses)", in the same folder, unless you already linked one. The labels Wafflebase writes into the sheet (sheet name, tab name and the Timestamp header) follow your language setting: in Korean the sheet is "설문 (응답)", the tab **설문 응답** and the first column **타임스탬프**.
 
 Respondents see the version you last published. Question, theme and audience edits stay private until you publish again: the button reads **Publish changes** while there are unpublished edits, and **Discard changes** in its menu returns the draft to the published version. The form link stays the same when you publish again.
 

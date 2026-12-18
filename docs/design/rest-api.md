@@ -733,7 +733,10 @@ publications, the response link and the submission inbox live in Postgres
   and one column per question). The Timestamp header reads `Timestamp` when
   the form names a `settings.timeZone` (the published one, else the
   draft's) and `Timestamp (UTC)` otherwise. It goes into `sheetId`, or into a new sheet
-  "<title> (Responses)" in the form's folder. Columns are bound by axis id in
+  "<title> (Responses)" in the form's folder. The server-written labels (sheet
+  suffix, tab name, Timestamp, "Untitled question") follow the linking
+  member's locale, or Korean for a Hangul title when none is set, and are
+  stored as `tabs[tid].form.locale`. Columns are bound by axis id in
   the tab meta `tabs[tid].form`. New columns are widened (Timestamp 160px,
   questions 200px, in `colWidths` by column id) so the values are not
   clipped; a width the user set is never overwritten.

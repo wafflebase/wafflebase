@@ -150,7 +150,10 @@ The respondent page carries the author's theme; builder chrome never does
   still wait for Publish.
 - **Time zone** (`settings.timeZone`, IANA, seeded from the creator's
   browser) sets the zone the sheet's Timestamp column is written in; with
-  none it is UTC and the header reads "Timestamp (UTC)".
+  none it is UTC and the header reads "Timestamp (UTC)". The labels the
+  server writes (sheet suffix, tab name, Timestamp, "Untitled question")
+  follow the linking member's locale (Korean: "(응답)", "설문 응답",
+  "타임스탬프"), recorded on the tab so later rewrites keep its language.
 - **Notify me** (`settings.notify`) sends the form's author one in-app
   notification per form, folding a burst of responses into a single unread
   row ("3 new form responses") that opens the Responses tab.
