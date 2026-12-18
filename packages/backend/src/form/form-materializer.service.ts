@@ -287,11 +287,13 @@ export class FormMaterializerService implements OnModuleInit, OnModuleDestroy {
         if (formsApplied.length === 0) return { kind: 'unbound' } as const;
         const appliedAt = this.now();
         // Every form linked to this sheet shares its size, for
-        // `FormStatus.capacity`.
-        await tx.formLink.updateMany({
-          where: { sheetId },
-          data: { sheetBytes: applied.bytes, sheetBytesAt: appliedAt },
-        });
+        // `FormStatus.capacity`. An unreadable size keeps the last one.
+        if (applied.bytes !== null) {
+          await tx.formLink.updateMany({
+            where: { sheetId },
+            data: { sheetBytes: applied.bytes, sheetBytesAt: appliedAt },
+          });
+        }
         const forms: Record<
           string,
           { lastAppliedSeq: number; marked: number }

@@ -21,6 +21,7 @@ import {
   readResponses,
   syncHeaderTitles,
   TIMESTAMP_COLUMN_WIDTH,
+  yorkieDocBytes,
 } from './form-sheet';
 
 /** `applySubmissions` with displays frozen from `def`, as submit does. */
@@ -612,5 +613,26 @@ describe('header sync', () => {
     expect(grid(ws)[0][1]).toBe('Ann');
     // With no header, every row reads as a response.
     expect(readResponses(meta, ws, null, 0, 10).total).toBe(1);
+  });
+});
+
+describe('yorkieDocBytes', () => {
+  it('sums live and gc sizes, and answers null when size is unreadable', () => {
+    expect(
+      yorkieDocBytes({
+        getDocSize: () => ({
+          live: { data: 3, meta: 4 },
+          gc: { data: 1, meta: 2 },
+        }),
+      }),
+    ).toBe(10);
+    expect(yorkieDocBytes({})).toBeNull();
+    expect(
+      yorkieDocBytes({
+        getDocSize: () => {
+          throw new Error('detached');
+        },
+      }),
+    ).toBeNull();
   });
 });

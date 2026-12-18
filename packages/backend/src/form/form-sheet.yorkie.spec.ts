@@ -197,7 +197,7 @@ describe('response tab on a Yorkie root', () => {
 describe('yorkieDocBytes', () => {
   it('sums live and gc, data and meta, and grows with each write', () => {
     const doc = newDoc();
-    const before = yorkieDocBytes(doc);
+    const before = yorkieDocBytes(doc) ?? 0;
     const { live, gc } = doc.getDocSize();
     expect(before).toBe(live.data + live.meta + gc.data + gc.meta);
     doc.update((root) => {

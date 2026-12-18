@@ -78,13 +78,21 @@ export const FORM_SHEET_BUDGET_BYTES = 8_000_000;
 
 /** The size Yorkie's per-document cap checks: live and gc, data and meta. */
 export function yorkieDocBytes(doc: {
-  getDocSize(): {
+  getDocSize?(): {
     live: { data: number; meta: number };
     gc: { data: number; meta: number };
   };
-}): number {
-  const { live, gc } = doc.getDocSize();
-  return live.data + live.meta + gc.data + gc.meta;
+}): number | null {
+  // Capacity is advisory: a size that cannot be read must never fail the
+  // write it rides along with, so this answers null instead of throwing.
+  try {
+    const size = doc.getDocSize?.();
+    if (!size) return null;
+    const { live, gc } = size;
+    return live.data + live.meta + gc.data + gc.meta;
+  } catch {
+    return null;
+  }
 }
 
 /** Gives each of `colIds` `width`; `colWidths` is keyed by column id. */
