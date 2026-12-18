@@ -6,9 +6,9 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 753
+Total archived tasks: 754
 
-## 2026/12 (52 tasks)
+## 2026/12 (53 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
@@ -16,6 +16,7 @@ Total archived tasks: 753
 | workspace settings width (2026-12-18) | [20261218-workspace-settings-width-todo.md](./2026/12/20261218-workspace-settings-width-todo.md) | [20261218-workspace-settings-width-lessons.md](./2026/12/20261218-workspace-settings-width-lessons.md) |
 | i18n ko (2026-12-17) | [20261217-i18n-ko-todo.md](./2026/12/20261217-i18n-ko-todo.md) | [20261217-i18n-ko-lessons.md](./2026/12/20261217-i18n-ko-lessons.md) |
 | og link previews (2026-12-17) | [20261217-og-link-previews-todo.md](./2026/12/20261217-og-link-previews-todo.md) | [20261217-og-link-previews-lessons.md](./2026/12/20261217-og-link-previews-lessons.md) |
+| release v0.6.28 (2026-12-17) | [20261217-release-v0.6.28-todo.md](./2026/12/20261217-release-v0.6.28-todo.md) | [20261217-release-v0.6.28-lessons.md](./2026/12/20261217-release-v0.6.28-lessons.md) |
 | share link cards (2026-12-17) | [20261217-share-link-cards-todo.md](./2026/12/20261217-share-link-cards-todo.md) | [20261217-share-link-cards-lessons.md](./2026/12/20261217-share-link-cards-lessons.md) |
 | login provider order (2026-12-16) | [20261216-login-provider-order-todo.md](./2026/12/20261216-login-provider-order-todo.md) | [20261216-login-provider-order-lessons.md](./2026/12/20261216-login-provider-order-lessons.md) |
 | review login (2026-12-16) | [20261216-review-login-todo.md](./2026/12/20261216-review-login-todo.md) | [20261216-review-login-lessons.md](./2026/12/20261216-review-login-lessons.md) |
