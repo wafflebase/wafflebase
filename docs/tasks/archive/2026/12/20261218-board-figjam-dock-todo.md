@@ -41,7 +41,7 @@ The top bar is unchanged.
 - [x] Update dock tests, ritual tests, hunt-ui prop list
 - [x] Update `docs/design/board/board-figjam-parity.md`
 - [x] `pnpm verify:fast`, browser check desktop + phone (harness)
-- [ ] /self-review, Before → After, PR
+- [x] /self-review (3 rounds), Before → After, PR #1312, review addressed
 
 ## Review
 
