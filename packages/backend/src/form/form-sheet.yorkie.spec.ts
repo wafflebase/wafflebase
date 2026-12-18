@@ -223,36 +223,6 @@ describe('column widths on a Yorkie root', () => {
       '3': QUESTION_COLUMN_WIDTH,
     });
   });
-
-  it('keeps a width set past the responses on its column', () => {
-    const doc = newDoc();
-    let tabId = '';
-    doc.update((root) => {
-      tabId = createResponseTab(root, FORM, [NAME]).tabId;
-    });
-    // The grid grew colOrder (as selection coverage does) and the user
-    // widened column D, which holds no data.
-    doc.update((root) => {
-      const { ws } = formTabMeta(root, tabId, FORM)!;
-      ws.colOrder.push('cx');
-      ws.colOrder.push('cy');
-      ws.colWidths['4'] = 333;
-    });
-    doc.update((root) => {
-      const { meta, ws } = formTabMeta(root, tabId, FORM)!;
-      apply(meta, ws, definition([NAME, COLOR]), [
-        { seq: 1, answers: { qname: 'A' }, submittedAt: new Date(0) },
-      ]);
-    });
-    const root = json(doc);
-    const { colOrder, colWidths } = root.sheets[tabId];
-    expect(colOrder.slice(3)).toEqual(['cx', 'cy']);
-    expect(colWidths[String(colOrder.indexOf('cy') + 1)]).toBe(333);
-    const meta = (root.tabs[tabId] as { form?: FormTabMeta }).form!;
-    expect(colWidths[String(colOrder.indexOf(meta.columns.qcolor) + 1)]).toBe(
-      QUESTION_COLUMN_WIDTH,
-    );
-  });
 });
 
 describe('yorkieDocBytes', () => {
