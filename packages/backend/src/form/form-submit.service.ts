@@ -308,11 +308,12 @@ export class FormSubmitService {
         select: { lastSeq: true, accepting: true, version: true },
       });
       if (!locked.accepting) throw closed();
-      // Seats follow the published capacity and waitlist. A publish that
-      // landed between loading the form and taking the lock may have changed
-      // them, so a booking submission against an older version is refused
-      // like a stale page (the page reloads and the respondent resubmits).
-      if (requests.length > 0 && locked.version !== publication.version) {
+      // The answers were checked, and seats are counted, against the version
+      // loaded before the lock. A publish that landed in between may have
+      // changed the questions or added, changed or removed a capacity, so
+      // the submit is refused like a stale page (the page reloads the form
+      // and the respondent submits again).
+      if (locked.version !== publication.version) {
         throw formUpdated(locked.version);
       }
       if (memberId !== null) {

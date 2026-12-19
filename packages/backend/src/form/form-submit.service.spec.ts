@@ -431,6 +431,23 @@ describe('FormSubmitService', () => {
         expect(tx.formSubmission.create).not.toHaveBeenCalled();
       });
 
+      it('refuses a submit whose form gained a capacity before the lock', async () => {
+        // Loaded with no capacity (nothing to book); a publish adds one.
+        slotted({});
+        tx.formPublication.update.mockResolvedValueOnce({
+          lastSeq: 1,
+          accepting: true,
+          version: 4,
+        });
+        const err = await submitSlot().catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(ConflictException);
+        expect((err as ConflictException).getResponse()).toMatchObject({
+          code: 'form-updated',
+          version: 4,
+        });
+        expect(tx.formSubmission.create).not.toHaveBeenCalled();
+      });
+
       it('books nothing and returns no bookings without an answer or capacity', async () => {
         slotted({ capacity: 2 });
         await expect(submitSlot({ q2: SLOT })).resolves.toEqual({

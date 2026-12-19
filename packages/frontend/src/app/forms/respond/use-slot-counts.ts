@@ -79,8 +79,19 @@ export function useSlotCounts(
           }));
         },
         () => {
-          // Unlabeled until the next look at this month; never fatal.
-          if (current()) inFlight.current.delete(month);
+          // Unlabeled until the next look at this month; never fatal. A
+          // failed refresh drops what an earlier load said too: stale counts
+          // could show a seat that is gone, and the server decides anyway.
+          if (!current()) return;
+          inFlight.current.delete(month);
+          setLoaded((prev) => {
+            if (prev.publicId !== publicId || !(month in prev.byMonth)) {
+              return prev;
+            }
+            const byMonth = { ...prev.byMonth };
+            delete byMonth[month];
+            return { publicId, byMonth };
+          });
         },
       );
     },

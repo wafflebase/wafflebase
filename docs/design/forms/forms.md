@@ -192,10 +192,11 @@ slot keeps taking answers as a queue instead of closing.
   `waitlisted` with its `position`), so the confirmation page can say
   where the respondent stands.
 - **Policy at booking time.** Seats follow the capacity and waitlist of
-  the version the respondent answered. A submit that books re-reads the
+  the version the respondent answered. Every submit re-reads the
   publication version under the row lock and answers `409 form-updated`
-  if a publish landed in between, so a seat is never decided against a
-  superseded capacity.
+  if a publish landed after the form was loaded, so neither the answers
+  nor a seat are decided against a superseded definition (including one
+  that just gained a capacity).
 - **Counts.** `GET /api/v1/public/forms/:publicId/slots?from&to` returns
   `FormSlotCounts` (question id → slot → `{ booked, waiting }`) for the
   current publication's capacity questions, slots dated `from`..`to` (at

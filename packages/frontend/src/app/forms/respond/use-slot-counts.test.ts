@@ -166,6 +166,20 @@ describe('useSlotCounts', () => {
     expect(none.result.current.slots).toBeUndefined();
   });
 
+  it('forgets a month whose refresh fails instead of keeping stale counts', async () => {
+    slotsMock
+      .mockResolvedValueOnce(counts('2026-12-21', 1))
+      .mockRejectedValueOnce(new Error('too-many-slots'));
+    const { result } = render('pub1');
+
+    await act(async () => result.current.slots!.onMonth('2026-12'));
+    expect(result.current.slots!.months).toEqual(new Set(['2026-12']));
+
+    await act(async () => result.current.refresh());
+    expect(result.current.slots!.months).toEqual(new Set());
+    expect(result.current.slots!.counts).toEqual({});
+  });
+
   it('leaves a failed month unlabeled without touching the others', async () => {
     slotsMock
       .mockResolvedValueOnce(counts('2026-12-21', 1))
