@@ -309,9 +309,86 @@ describe('FormDateTimeRangeEditor', () => {
       'Dec 21 – Jan 15 · Mon, Tue, Wed, Thu, Fri · 09:00–18:00 · every 30 min',
     );
   });
+
+  it('limits seats per slot and drops the limit with its waitlist', () => {
+    const doc = setup();
+    const limit = screen.getByRole('switch', { name: 'Limit seats' });
+    const waitlist = screen.getByRole('switch', {
+      name: 'Take a waitlist when full',
+    });
+    expect(limit).toHaveAttribute('aria-checked', 'false');
+    expect(waitlist).toBeDisabled();
+    expect(screen.queryByLabelText('People per time slot')).toBeNull();
+
+    fireEvent.click(limit);
+    expect(range(doc).capacity).toBe(10);
+    const seats = screen.getByLabelText('People per time slot');
+    expect(seats).toHaveValue(10);
+    expect(waitlist).toBeEnabled();
+
+    fireEvent.change(seats, { target: { value: '25' } });
+    expect(range(doc).capacity).toBe(25);
+
+    fireEvent.click(waitlist);
+    expect(range(doc).waitlist).toBe(true);
+    expect(screen.getByTestId('datetime-summary')).toHaveTextContent(
+      '· 25 per slot · waitlist',
+    );
+
+    fireEvent.click(limit);
+    expect(range(doc).capacity).toBeUndefined();
+    expect(range(doc).waitlist).toBeUndefined();
+    expect(waitlist).toBeDisabled();
+    expect(waitlist).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('does not write a seat count that is not a whole number in range', () => {
+    const doc = setup({
+      start: 'today',
+      from: '09:00',
+      to: '18:00',
+      step: 30,
+      capacity: 5,
+    });
+    const seats = screen.getByLabelText('People per time slot');
+    for (const value of ['0', '1001', '2.5', '']) {
+      fireEvent.change(seats, { target: { value } });
+      expect(range(doc).capacity).toBe(5);
+      expect(seats).toHaveAttribute('aria-invalid', 'true');
+      expect(
+        screen.getByText('Enter a whole number from 1 to 1,000.'),
+      ).toBeInTheDocument();
+    }
+    // Leaving the field puts the saved number back.
+    fireEvent.blur(seats);
+    expect(seats).toHaveValue(5);
+    expect(seats).not.toHaveAttribute('aria-invalid');
+
+    fireEvent.change(seats, { target: { value: '1000' } });
+    expect(range(doc).capacity).toBe(1000);
+    expect(seats).not.toHaveAttribute('aria-invalid');
+  });
 });
 
 describe('describeDateTimeRange', () => {
+  it('adds the seats and the waitlist', () => {
+    const base = {
+      start: 'today',
+      from: '09:00',
+      to: '18:00',
+      step: 60,
+    } as const;
+    expect(describeDateTimeRange({ ...base, capacity: 1000 })).toBe(
+      'Response day – no end date · Every day · 09:00–18:00 · every hour · 1,000 per slot',
+    );
+    setLocale('ko');
+    expect(
+      describeDateTimeRange({ ...base, capacity: 10, waitlist: true }),
+    ).toBe(
+      '응답하는 날 ~ 종료일 없음 · 매일 · 09:00–18:00 · 1시간 간격 · 시간당 10명 · 대기 가능',
+    );
+  });
+
   it('reads in Korean', () => {
     setLocale('ko');
     expect(

@@ -13,6 +13,7 @@ import {
 } from '@tabler/icons-react';
 import {
   DATETIME_STEPS,
+  MAX_SLOT_CAPACITY,
   addFormDays,
   createDateTimeRange,
   dateTimeSpanHasWeekday,
@@ -27,6 +28,8 @@ import {
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Toggle } from '@/components/ui/toggle';
+import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import {
   Select,
   SelectContent,
@@ -55,6 +58,16 @@ const LABEL = 'mb-2 block text-xs font-medium text-muted-foreground';
 
 /** Time select choices: every half hour of the day. */
 const HALF_HOURS = Array.from({ length: 49 }, (_, i) => i * 30);
+
+/** What a slot takes when the author first limits seats. */
+const DEFAULT_CAPACITY = 10;
+
+/** A typed capacity, or `null` when it is not a whole number in range. */
+function parseCapacity(value: string): number | null {
+  if (!/^\d+$/.test(value.trim())) return null;
+  const n = Number(value);
+  return n >= 1 && n <= MAX_SLOT_CAPACITY ? n : null;
+}
 
 type Props = {
   question: FormQuestion;
@@ -416,6 +429,13 @@ export function FormDateTimeRangeEditor({
         </div>
       </section>
 
+      <SeatsSection
+        questionId={question.id}
+        range={range}
+        write={write}
+        readOnly={readOnly}
+      />
+
       <p
         className="text-xs text-muted-foreground"
         data-testid="datetime-summary"
@@ -435,6 +455,150 @@ export function FormDateTimeRangeEditor({
           {emptyReason}
         </p>
       )}
+    </div>
+  );
+}
+
+/**
+ * First-come seats per slot: a capacity, and whether a full slot keeps
+ * taking answers as a waitlist. A typed number writes only once it is a
+ * whole number in 1..`MAX_SLOT_CAPACITY`; until then the field shows it as
+ * invalid, and leaving the field puts back the saved number.
+ */
+function SeatsSection({
+  questionId,
+  range,
+  write,
+  readOnly,
+}: {
+  questionId: string;
+  range: FormDateTimeRange;
+  write: (patch: Partial<FormDateTimeRange>) => void;
+  readOnly?: boolean;
+}) {
+  const t = formsMessages().inspector.dateTime;
+  const id = useId();
+  const limited = range.capacity !== undefined;
+  // Tagged with the question, so a draft never follows the author to
+  // another question.
+  const [draft, setDraft] = useState<{ id: string; value: string } | null>(
+    null,
+  );
+  const value =
+    draft?.id === questionId ? draft.value : String(range.capacity ?? '');
+  const invalid = limited && parseCapacity(value) === null;
+
+  return (
+    <section aria-labelledby={`${id}-dt-seats`}>
+      <span id={`${id}-dt-seats`} className={LABEL}>
+        {t.seats}
+      </span>
+      <SwitchRow
+        checked={limited}
+        disabled={readOnly}
+        label={t.limitSeats}
+        onCheckedChange={(on) => {
+          setDraft(null);
+          write(
+            on
+              ? { capacity: range.capacity ?? DEFAULT_CAPACITY }
+              : { capacity: undefined, waitlist: undefined },
+          );
+        }}
+      />
+      {limited && (
+        <div className="flex items-center gap-3 py-2 pl-11">
+          <label htmlFor={`${id}-dt-capacity`} className="text-sm">
+            {t.seatsPerSlot}
+          </label>
+          <Input
+            id={`${id}-dt-capacity`}
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={MAX_SLOT_CAPACITY}
+            step={1}
+            className="w-20 tabular-nums"
+            value={value}
+            readOnly={readOnly}
+            aria-invalid={invalid || undefined}
+            aria-describedby={invalid ? `${id}-dt-capacity-error` : undefined}
+            onChange={(e) => {
+              const next = e.target.value;
+              setDraft({ id: questionId, value: next });
+              const capacity = parseCapacity(next);
+              if (capacity !== null && capacity !== range.capacity) {
+                write({ capacity });
+              }
+            }}
+            onBlur={() => setDraft(null)}
+          />
+        </div>
+      )}
+      {invalid && (
+        <p
+          id={`${id}-dt-capacity-error`}
+          className="pl-11 text-xs text-destructive"
+        >
+          {t.seatsInvalid}
+        </p>
+      )}
+      <SwitchRow
+        checked={limited && range.waitlist === true}
+        disabled={readOnly || !limited}
+        dimmed={!limited}
+        label={t.waitlist}
+        hint={t.waitlistHint}
+        onCheckedChange={(on) => write({ waitlist: on || undefined })}
+      />
+    </section>
+  );
+}
+
+/** A switch with its label and an optional hint beside it. */
+function SwitchRow({
+  checked,
+  onCheckedChange,
+  label,
+  hint,
+  disabled,
+  dimmed,
+}: {
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  label: string;
+  hint?: string;
+  disabled?: boolean;
+  /** The setting doesn't apply yet: the label and hint fade too. */
+  dimmed?: boolean;
+}) {
+  const id = useId();
+  return (
+    <div
+      aria-disabled={dimmed || undefined}
+      className="group/field flex min-h-10 items-start gap-3 py-2"
+    >
+      <Switch
+        id={id}
+        checked={checked}
+        onCheckedChange={onCheckedChange}
+        disabled={disabled}
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        className="mt-0.5"
+      />
+      <div className="flex min-w-0 flex-col gap-0.5 group-aria-disabled/field:opacity-50">
+        <label
+          htmlFor={id}
+          className="text-sm group-aria-disabled/field:cursor-not-allowed"
+        >
+          {label}
+        </label>
+        {hint && (
+          <span id={`${id}-hint`} className="text-xs text-muted-foreground">
+            {hint}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

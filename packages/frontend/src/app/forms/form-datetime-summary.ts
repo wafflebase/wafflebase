@@ -29,7 +29,7 @@ export function weekdayName(day: number, width: 'short' | 'long'): string {
 
 /**
  * "Dec 21 – Jan 15 · Mon, Tue, Wed, Thu, Fri · 09:00–18:00 · every 30 min",
- * in the UI language.
+ * then "· 10 per slot · waitlist" for a capped range, in the UI language.
  */
 export function describeDateTimeRange(range: FormDateTimeRange): string {
   const t = formsMessages().inspector.dateTime;
@@ -47,10 +47,19 @@ export function describeDateTimeRange(range: FormDateTimeRange): string {
         .map((d) => weekdayName(d, 'short'))
         .join(t.weekdayJoin)
     : t.summaryEveryDay;
-  return [
+  const parts = [
     t.summaryRange(start, end),
     days,
     `${range.from}–${range.to}`,
     t.summaryStep[range.step] ?? '',
-  ].join(' · ');
+  ];
+  if (range.capacity !== undefined) {
+    parts.push(
+      t.summarySeats(
+        new Intl.NumberFormat(intlLocale()).format(range.capacity),
+      ),
+    );
+    if (range.waitlist) parts.push(t.summaryWaitlist);
+  }
+  return parts.join(' · ');
 }
