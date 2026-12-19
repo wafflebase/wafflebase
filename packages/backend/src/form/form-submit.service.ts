@@ -280,12 +280,7 @@ export class FormSubmitService {
         throw new BadRequestException("'version' must be an integer");
       }
       if (request.version !== publication.version) {
-        throw new ConflictException({
-          code: 'form-updated',
-          message:
-            'This form was updated; review your answers and submit again',
-          version: publication.version,
-        });
+        throw formUpdated(publication.version);
       }
     }
     const definition = publication.definition as unknown as FormDefinition;
@@ -310,9 +305,16 @@ export class FormSubmitService {
       const locked = await tx.formPublication.update({
         where: { formId: publication.formId },
         data: { lastSeq: { increment: 1 } },
-        select: { lastSeq: true, accepting: true },
+        select: { lastSeq: true, accepting: true, version: true },
       });
       if (!locked.accepting) throw closed();
+      // Seats follow the published capacity and waitlist. A publish that
+      // landed between loading the form and taking the lock may have changed
+      // them, so a booking submission against an older version is refused
+      // like a stale page (the page reloads and the respondent resubmits).
+      if (requests.length > 0 && locked.version !== publication.version) {
+        throw formUpdated(locked.version);
+      }
       if (memberId !== null) {
         if (oneResponse) {
           try {
@@ -427,4 +429,13 @@ export function parseAnswers(raw: unknown): FormAnswers {
     }
   }
   return answers;
+}
+
+/** 409 `form-updated`: the respondent answered an older version. */
+function formUpdated(version: number): ConflictException {
+  return new ConflictException({
+    code: 'form-updated',
+    message: 'This form was updated; review your answers and submit again',
+    version,
+  });
 }

@@ -385,7 +385,7 @@ describe('describeDateTimeRange', () => {
     expect(
       describeDateTimeRange({ ...base, capacity: 10, waitlist: true }),
     ).toBe(
-      '응답하는 날 ~ 종료일 없음 · 매일 · 09:00–18:00 · 1시간 간격 · 시간당 10명 · 대기 가능',
+      '응답하는 날 ~ 종료일 없음 · 매일 · 09:00–18:00 · 1시간 간격 · 시간대마다 10명 · 대기 가능',
     );
   });
 

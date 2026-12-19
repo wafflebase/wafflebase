@@ -789,7 +789,9 @@ publications, the response link and the submission inbox live in Postgres
   for slots dated `from` to `to` inclusive; slots without bookings are
   omitted. Access is the public view's (members audience gated, a closed
   form still answers). `from`/`to` must be real dates, in order, spanning
-  at most 31 days, else `400`; at most 20,000 slot groups are returned.
+  at most 31 days, else `400`. A window holding more than 20,000 slot
+  groups answers `422 { code: 'too-many-slots' }` rather than a partial
+  count, and the page leaves that month unlabeled.
   Reads are limited per form to 60 a minute per member or IP (`429`), on
   top of the global per-IP bucket.
 - **Materializer** (`FormMaterializerService`, every 3 s) drains the inbox.

@@ -304,7 +304,9 @@ export function FormRenderer({
       } else if ("slotFull" in outcome) {
         // The slot is gone: drop it so the respondent picks again.
         const questionId = outcome.slotFull;
-        const rest = { ...answers };
+        // From the latest answers: fields stay editable while a submit is
+        // in flight, and an edit made meanwhile must survive.
+        const rest = { ...answersRef.current };
         delete rest[questionId];
         setAnswers(rest);
         setStatus("filling");

@@ -109,7 +109,7 @@ describe('FormSubmitService', () => {
     tx = {
       formPublication: {
         update: jest.fn(() =>
-          Promise.resolve({ lastSeq: ++lastSeq, accepting: true }),
+          Promise.resolve({ lastSeq: ++lastSeq, accepting: true, version: 3 }),
         ),
       },
       formRespondent: {
@@ -160,7 +160,7 @@ describe('FormSubmitService', () => {
       expect(tx.formPublication.update).toHaveBeenCalledWith({
         where: { formId: FORM },
         data: { lastSeq: { increment: 1 } },
-        select: { lastSeq: true, accepting: true },
+        select: { lastSeq: true, accepting: true, version: true },
       });
       expect(tx.formSubmission.create).toHaveBeenNthCalledWith(1, {
         data: {
@@ -410,6 +410,24 @@ describe('FormSubmitService', () => {
           questionId: 'q1',
         });
         expect(tx.formSlotBooking.createMany).not.toHaveBeenCalled();
+        expect(tx.formSubmission.create).not.toHaveBeenCalled();
+      });
+
+      it('refuses a booking when a publish landed before the lock', async () => {
+        slotted({ capacity: 2 });
+        // Loaded at version 3; version 4 committed before the row lock.
+        tx.formPublication.update.mockResolvedValueOnce({
+          lastSeq: 1,
+          accepting: true,
+          version: 4,
+        });
+        const err = await submitSlot().catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(ConflictException);
+        expect((err as ConflictException).getResponse()).toMatchObject({
+          code: 'form-updated',
+          version: 4,
+        });
+        expect(tx.formSlotBooking.groupBy).not.toHaveBeenCalled();
         expect(tx.formSubmission.create).not.toHaveBeenCalled();
       });
 
@@ -757,8 +775,70 @@ describe('FormSubmitService', () => {
         },
         _count: { _all: true },
         orderBy: [{ questionId: 'asc' }, { slot: 'asc' }],
-        take: MAX_SLOT_GROUPS,
+        take: MAX_SLOT_GROUPS + 1,
       });
+    });
+
+    it('keeps question ids like __proto__ as ordinary keys', async () => {
+      const pub = publication();
+      pub.definition.items = [
+        {
+          id: '__proto__',
+          kind: 'question',
+          type: 'datetime',
+          title: 'When',
+          required: false,
+          dateTime: { from: '09:00', to: '18:00', step: 30, capacity: 2 },
+        },
+      ];
+      prisma.formPublication.findUnique.mockResolvedValue(pub);
+      prisma.formSlotBooking.groupBy.mockResolvedValue([
+        {
+          questionId: '__proto__',
+          slot: '2026-03-04 09:00',
+          status: 'confirmed',
+          _count: { _all: 1 },
+        },
+      ]);
+      const counts = await service.slots(
+        PUBLIC_ID,
+        undefined,
+        '2026-03-01',
+        '2026-03-31',
+      );
+      expect(Object.hasOwn(counts, '__proto__')).toBe(true);
+      expect(JSON.stringify(counts)).toBe(
+        '{"__proto__":{"2026-03-04 09:00":{"booked":1,"waiting":0}}}',
+      );
+      expect(
+        ({} as Record<string, unknown>)['2026-03-04 09:00'],
+      ).toBeUndefined();
+    });
+
+    it('refuses a window with more groups than it may return', async () => {
+      const pub = publication();
+      pub.definition.items = [
+        {
+          id: 'q1',
+          kind: 'question',
+          type: 'datetime',
+          title: 'When',
+          required: false,
+          dateTime: { from: '09:00', to: '18:00', step: 30, capacity: 2 },
+        },
+      ];
+      prisma.formPublication.findUnique.mockResolvedValue(pub);
+      prisma.formSlotBooking.groupBy.mockResolvedValue(
+        Array.from({ length: MAX_SLOT_GROUPS + 1 }, (_, i) => ({
+          questionId: 'q1',
+          slot: `s${i}`,
+          status: 'confirmed',
+          _count: { _all: 1 },
+        })),
+      );
+      await expect(
+        service.slots(PUBLIC_ID, undefined, '2026-03-01', '2026-03-31'),
+      ).rejects.toBeInstanceOf(UnprocessableEntityException);
     });
 
     it('answers a closed form too', async () => {

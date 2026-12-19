@@ -550,6 +550,35 @@ describe('datetime in the form', () => {
     expect(onSubmit).toHaveBeenLastCalledWith({ 'q-when': '2026-12-21 11:00' });
   });
 
+  it('keeps an answer edited while the submit was in flight', async () => {
+    const user = userEvent.setup();
+    let settle: (value: unknown) => void = () => {};
+    const onSubmit = vi.fn(() => new Promise((resolve) => (settle = resolve)));
+    const note: FormQuestion = {
+      id: 'q-note',
+      kind: 'question',
+      type: 'short',
+      title: 'Note',
+      required: false,
+    };
+    render(
+      <FormRenderer
+        definition={{ ...definition(), items: [question, note] }}
+        mode="live"
+        onSubmit={onSubmit as never}
+        initialAnswers={{ 'q-when': '2026-12-21 10:00', 'q-note': 'a' }}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    await user.type(screen.getByRole('textbox', { name: /Note/ }), 'b');
+    await act(async () => settle({ ok: false, slotFull: 'q-when' }));
+    expect(screen.getByRole('textbox', { name: /Note/ })).toHaveValue('ab');
+    expect(screen.getByRole('button', { name: '10:00' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+  });
+
   it('tells a waitlisted respondent their place, and a booked one it is confirmed', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue({

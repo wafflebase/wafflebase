@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type {
   FormAnswers,
@@ -178,7 +182,9 @@ export async function countSlots(
   window: { from: string; to: string },
 ): Promise<FormSlotCounts> {
   const questionIds = [...capacityRanges(definition).keys()];
-  const counts: FormSlotCounts = {};
+  // No prototype: question ids and slots are author and respondent text,
+  // and `__proto__` or `constructor` must stay ordinary keys.
+  const counts: FormSlotCounts = Object.create(null) as FormSlotCounts;
   if (questionIds.length === 0) return counts;
   const grouped = await prisma.formSlotBooking.groupBy({
     by: ['questionId', 'slot', 'status'],
@@ -189,10 +195,25 @@ export async function countSlots(
     },
     _count: { _all: true },
     orderBy: [{ questionId: 'asc' }, { slot: 'asc' }],
-    take: MAX_SLOT_GROUPS,
+    take: MAX_SLOT_GROUPS + 1,
   });
+  // Never hand back a partial month as if it were whole: the page would
+  // read the missing slots as free. Refuse instead; it then leaves the
+  // month unlabeled and the submit-time check still decides.
+  if (grouped.length > MAX_SLOT_GROUPS) {
+    throw new UnprocessableEntityException({
+      code: 'too-many-slots',
+      message: 'Too many booked slots in this window; ask for fewer days',
+    });
+  }
   for (const g of grouped) {
-    const bySlot = (counts[g.questionId] ??= {});
+    if (!Object.hasOwn(counts, g.questionId)) {
+      counts[g.questionId] = Object.create(null) as Record<
+        string,
+        FormSlotCount
+      >;
+    }
+    const bySlot = counts[g.questionId];
     const count = (bySlot[g.slot] ??= { booked: 0, waiting: 0 });
     addCount(count, g.status, g._count._all);
   }
