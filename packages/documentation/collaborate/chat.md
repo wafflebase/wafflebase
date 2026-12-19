@@ -26,7 +26,7 @@ The Chat page has three columns:
 
 ![The #q4-planning channel with the channel list on the left and a thread open on the right](/images/collaborate/chat-overview.png)
 
-To jump anywhere, click **Jump to…** at the top of the channel list, or press `⌘+K` / `Ctrl+K`. Type part of a channel or a person's name and press `Enter`.
+To jump anywhere, click **Jump to…** at the top of the channel list, or press `⌘+K` / `Ctrl+K`. Type part of a channel, person or document name and press `Enter`. `⌘+K` / `Ctrl+K` works on every page of the workspace, and **Search** in the app sidebar opens the same list.
 
 ## Get started from #general
 

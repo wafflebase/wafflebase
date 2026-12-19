@@ -2,6 +2,7 @@ import * as React from "react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Check, ChevronsUpDown, PlusIcon } from "lucide-react";
+import { IconSearch } from "@tabler/icons-react";
 
 import { WaffleLogo } from "@/components/waffle-logo";
 import { NavMain } from "@/components/nav-main";
@@ -42,6 +43,44 @@ import type { Workspace } from "@/api/workspaces";
 import { createWorkspace } from "@/api/workspaces";
 import { chatBadgeCount } from "@/components/chat/chat-cache";
 import { useChannels } from "@/components/chat/use-chat";
+import { quickSwitcherMessages } from "@/components/quick-switcher/messages";
+import { useQuickSwitcher } from "@/components/quick-switcher/use-quick-switcher";
+import { isMac } from "@/components/text-formatting/platform";
+
+/**
+ * The quick switcher's entry point (docs/design/quick-switcher.md): the
+ * phone and touch way in, and a reminder of Mod+K for everyone else. Absent
+ * outside a workspace, where there is no switcher.
+ */
+function SearchRow() {
+  const switcher = useQuickSwitcher();
+  const { setOpenMobile, isMobile } = useSidebar();
+  if (!switcher) return null;
+  const label = quickSwitcherMessages().entry;
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        tooltip={label}
+        aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
+        onClick={() => {
+          // The phone's sidebar is a sheet; it gives way to the switcher.
+          if (isMobile) setOpenMobile(false);
+          switcher.open();
+        }}
+        className="text-muted-foreground"
+      >
+        <IconSearch aria-hidden />
+        <span>{label}</span>
+        <kbd
+          aria-hidden
+          className="ml-auto shrink-0 rounded border bg-muted px-1 font-sans text-xs group-data-[collapsible=icon]:hidden pointer-coarse:hidden"
+        >
+          {isMac ? "⌘K" : "Ctrl+K"}
+        </kbd>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}
 
 /**
  * Renders the AppSidebar component.
@@ -175,6 +214,7 @@ export function AppSidebar({
               </SidebarMenuButton>
             </SidebarMenuItem>
           )}
+          <SearchRow />
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>

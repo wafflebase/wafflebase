@@ -1,9 +1,9 @@
 import { defineMessages } from "@wafflebase/core/i18n";
 
 /**
- * The Chat page: its header and panes, the channel list, the switcher,
- * message search, the files popover and the shortcut sheet. Its dialogs are
- * in `dialogs.messages.ts`.
+ * The Chat page: its header and panes, the channel list, a channel row's
+ * mark in the quick switcher, message search, the files popover and the
+ * shortcut sheet. Its dialogs are in `dialogs.messages.ts`.
  */
 export const chatPageMessages = defineMessages({
   en: {
@@ -75,14 +75,6 @@ export const chatPageMessages = defineMessages({
       leave: "Leave channel",
     },
     switcher: {
-      title: "Switch channel",
-      description:
-        "Type to filter channels, direct messages and people, or to search messages, then press Enter.",
-      input: "Jump to a channel or person",
-      placeholder: "Jump to…",
-      searchFor: (query: string) => `Search messages for “${query}”`,
-      noMatch: (query: string) => `No channels or people match “${query}”.`,
-      list: "Channels and direct messages",
       notJoined: "Not joined",
     },
     search: {
@@ -123,7 +115,7 @@ export const chatPageMessages = defineMessages({
         Messages: "Messages",
         Help: "Help",
       },
-      jumpTo: "Jump to a channel or person",
+      jumpTo: "Jump to a document, channel or person",
       prevNextChannel: "Previous / next channel",
       prevNextUnread: "Previous / next unread channel",
       markAllRead: "Mark every channel read",
@@ -223,14 +215,6 @@ export const chatPageMessages = defineMessages({
       leave: "채널 나가기",
     },
     switcher: {
-      title: "채널 전환",
-      description:
-        "입력해서 채널, 다이렉트 메시지, 사람을 찾거나 메시지를 검색한 뒤 Enter를 누르세요.",
-      input: "채널 또는 사람으로 이동",
-      placeholder: "이동…",
-      searchFor: (query: string) => `“${query}”(으)로 메시지 검색`,
-      noMatch: (query: string) => `“${query}”와(과) 일치하는 채널이나 사람이 없습니다.`,
-      list: "채널 및 다이렉트 메시지",
       notJoined: "참여 안 함",
     },
     search: {
@@ -270,7 +254,7 @@ export const chatPageMessages = defineMessages({
         Messages: "메시지",
         Help: "도움말",
       },
-      jumpTo: "채널 또는 사람으로 이동",
+      jumpTo: "문서, 채널 또는 사람으로 이동",
       prevNextChannel: "이전 / 다음 채널",
       prevNextUnread: "이전 / 다음 읽지 않은 채널",
       markAllRead: "모든 채널을 읽음으로 표시",

@@ -4,8 +4,8 @@ import {
   CHAT_SHORTCUTS,
   chatShortcut,
   formatChatCombo,
-  modalSurfaceOpen,
 } from "@/app/chat/chat-shortcuts";
+import { modalSurfaceOpen } from "@/components/quick-switcher/mod-k";
 
 const key = (init: KeyboardEventInit & { keyCode?: number }) => {
   const e = new KeyboardEvent("keydown", { cancelable: true, ...init });
@@ -27,12 +27,11 @@ describe("chatShortcut", () => {
     ).toBe("next-unread");
   });
 
-  it("maps Mod+K to the switcher, by code so any layout works", () => {
-    expect(chatShortcut(key({ key: "k", metaKey: true }))).toBe("switcher");
-    expect(chatShortcut(key({ key: "k", ctrlKey: true }))).toBe("switcher");
+  it("leaves Mod+K to the shell's quick switcher", () => {
+    expect(chatShortcut(key({ key: "k", metaKey: true }))).toBeNull();
     expect(
-      chatShortcut(key({ key: "ㅏ", code: "KeyK", metaKey: true })),
-    ).toBe("switcher");
+      chatShortcut(key({ key: "ㅏ", code: "KeyK", ctrlKey: true })),
+    ).toBeNull();
   });
 
   it("maps Shift+Esc to mark everything read, and only that combination", () => {
@@ -113,7 +112,7 @@ describe("chat shortcut sheet", () => {
     expect(CHAT_SHORTCUTS.flatMap((s) => s.keys)).toContain("Mod+Enter");
   });
 
-  it("lists every key the page binds", () => {
+  it("lists every key the page binds, and Mod+K, which the shell binds", () => {
     const keys = CHAT_SHORTCUTS.flatMap((s) => s.keys);
     for (const k of ["Mod+K", "Alt+↑", "Alt+Shift+↓", "Mod+/", "↑", "Home"]) {
       expect(keys).toContain(k);

@@ -104,7 +104,7 @@ The cross-workspace `/documents` list keeps its local filter.
 
 ### Later phases
 
-- **Phase 1b — quick switcher.** Mod+K opens a palette app-wide: documents
+- **Phase 1b — quick switcher** (docs/design/quick-switcher.md). Mod+K opens a palette app-wide: documents
   (this API), channels and people (the chat switcher's sources), and
   "Search messages". Empty query shows recently modified documents; a
   per-user visit log can replace that later.
