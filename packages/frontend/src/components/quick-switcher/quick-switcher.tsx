@@ -104,6 +104,11 @@ export function QuickSwitcher({
       if (rows.length === 0) return;
       const step = e.key === "ArrowDown" ? 1 : -1;
       setActiveKey(rows[(index + step + rows.length) % rows.length].key);
+    } else if (e.key === "Home" || e.key === "End") {
+      // With no list the keys keep moving the caret in the input.
+      if (rows.length === 0) return;
+      e.preventDefault();
+      setActiveKey(rows[e.key === "Home" ? 0 : rows.length - 1].key);
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (activeRow) pick(activeRow);
@@ -162,16 +167,43 @@ export function QuickSwitcher({
 
   // A failed section with no rows keeps no group: its message is below.
   const listed = sections.filter((s) => s.rows.length > 0 || s.loading);
+  // Every section settled and only the (muted) action rows left: say that
+  // nothing matched, so the actions don't read as the results.
+  const onlyActions =
+    trimmed !== "" &&
+    !loading &&
+    failed.length === 0 &&
+    rows.length > 0 &&
+    rows.every((row) => row.muted);
+
+  // Announced politely as they change; the query wraps instead of widening.
+  const statusLine = (text: string) => (
+    <p
+      role="status"
+      className="line-clamp-2 px-4 py-6 text-center text-sm [overflow-wrap:anywhere] text-muted-foreground"
+    >
+      {text}
+    </p>
+  );
 
   let body;
   if (rows.length > 0) {
     body = (
       <>
+        {onlyActions && (
+          <p
+            role="status"
+            className="px-4 pt-3 pb-1 text-sm text-muted-foreground"
+          >
+            {t.noResults}
+          </p>
+        )}
         <div
           id={LIST_ID}
           role="listbox"
           aria-label={t.list}
-          className="max-h-80 overflow-y-auto p-1"
+          // Phones: leave room for the on-screen keyboard.
+          className="max-h-[min(20rem,40dvh)] overflow-y-auto p-1"
         >
           {listed.map((section) =>
             section.heading ? (
@@ -214,17 +246,11 @@ export function QuickSwitcher({
   } else if (errors) {
     body = errors;
   } else if (loading) {
-    body = (
-      <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-        {t.loading}
-      </p>
-    );
+    body = statusLine(t.loading);
   } else if (trimmed) {
-    body = (
-      <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-        {t.noMatch(trimmed)}
-      </p>
-    );
+    body = statusLine(t.noMatch(trimmed));
+  } else {
+    body = statusLine(t.hint);
   }
 
   return (

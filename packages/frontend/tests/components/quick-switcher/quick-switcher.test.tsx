@@ -216,6 +216,85 @@ describe("QuickSwitcher", () => {
     expect(input).not.toHaveAttribute("aria-activedescendant");
   });
 
+  it("announces the empty line and wraps a long query", () => {
+    const long = "x".repeat(200);
+    render(<Harness sections={[]} initialQuery={long} />);
+    const line = screen.getByRole("status");
+    expect(line.textContent).toBe(`Nothing matches “${long}”.`);
+    expect(line.className).toContain("[overflow-wrap:anywhere]");
+    expect(line.className).toContain("line-clamp-2");
+  });
+
+  it("says nothing matched above the action rows once all settle", () => {
+    render(<Harness sections={[actions()]} initialQuery="zzz" />);
+    expect(screen.getByRole("status").textContent).toBe(
+      "No documents, channels or people match.",
+    );
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "search",
+    ]);
+  });
+
+  it("holds the no-results line while a section loads or failed", () => {
+    const { rerender } = render(
+      <Harness
+        sections={[
+          { id: "documents", heading: "Documents", rows: [], loading: true },
+          actions(),
+        ]}
+        initialQuery="zzz"
+      />,
+    );
+    expect(
+      screen.queryByText("No documents, channels or people match."),
+    ).toBeNull();
+    rerender(
+      <Harness
+        sections={[
+          {
+            id: "documents",
+            heading: "Documents",
+            rows: [],
+            error: "Couldn't search documents.",
+          },
+          actions(),
+        ]}
+        initialQuery="zzz"
+      />,
+    );
+    expect(
+      screen.queryByText("No documents, channels or people match."),
+    ).toBeNull();
+    // Real results beside the actions: no line either.
+    rerender(<Harness sections={[chat(), actions()]} initialQuery="zzz" />);
+    expect(
+      screen.queryByText("No documents, channels or people match."),
+    ).toBeNull();
+  });
+
+  it("hints what to type when nothing is listed yet", () => {
+    render(<Harness sections={[]} />);
+    expect(screen.getByRole("status").textContent).toBe(
+      "Type to find documents, channels and people.",
+    );
+  });
+
+  it("jumps to the first and last row on Home and End", async () => {
+    render(<Harness sections={[docs(), chat(), actions()]} />);
+    const user = userEvent.setup();
+    await user.keyboard("{End}");
+    expect(selected()).toBe("search");
+    await user.keyboard("{Home}");
+    expect(selected()).toBe("doc-a");
+
+    // Not while an IME composes.
+    fireEvent.keyDown(screen.getByRole("combobox"), {
+      key: "End",
+      isComposing: true,
+    });
+    expect(selected()).toBe("doc-a");
+  });
+
   it("shows a loading line while every section is still empty", () => {
     render(
       <Harness
@@ -223,7 +302,7 @@ describe("QuickSwitcher", () => {
         initialQuery="zzz"
       />,
     );
-    expect(screen.getByText("Loading…")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Loading…");
     expect(screen.queryByText("Nothing matches “zzz”.")).toBeNull();
   });
 

@@ -112,11 +112,22 @@ export function useChatSource({
     openDm,
   ]);
 
+  // A failed list with nothing to show says so (and offers a retry) rather
+  // than reading as "nothing matches"; a retry in flight reads as loading.
+  const failed = open && !channels && channelsQuery.isError;
+  const t = quickSwitcherMessages().sections;
   return {
     id: "chat",
-    heading: quickSwitcherMessages().sections.chat,
+    heading: t.chat,
     rows,
-    loading: open && channelsQuery.isPending,
+    loading:
+      open &&
+      (channelsQuery.isPending || (failed && channelsQuery.isFetching)),
+    error: failed && !channelsQuery.isFetching ? t.chatFailed : undefined,
+    onRetry:
+      failed && !channelsQuery.isFetching
+        ? () => void channelsQuery.refetch()
+        : undefined,
   };
 }
 

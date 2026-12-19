@@ -34,8 +34,9 @@ const NO_TYPES: string[] = [];
  * Between keystrokes the previous results stay up, so the section never
  * flashes empty. Recents never stand in for a typed query — they do not
  * answer it, and Enter would open one — so until a search's first response
- * arrives the list is empty and loading, and a failed search leaves it
- * empty with `failed` set (and `retry` to ask again). The search is the
+ * arrives the list is empty and loading, and a failed search (or, with
+ * nothing typed, failed recents) leaves it empty with `failed` set (and
+ * `retry` to ask again). The search is the
  * documents list's own (`useDocumentSearchQuery`) for an unscoped,
  * unfiltered search, so each view reuses the other's results. Pass
  * `workspaceRef` (the route's segment), as the documents list does.
@@ -70,7 +71,7 @@ export function useDocumentSearchResults(
     types: NO_TYPES,
     enabled: open,
   });
-  const retry = () => void search.refetch();
+  const retry = () => void (searching ? search.refetch() : recent.refetch());
   // Settled on the query in the box: one typed since the failure is pending.
   const failed =
     searching && debounced === trimmed && search.isError && !search.isFetching;
@@ -97,12 +98,15 @@ export function useDocumentSearchResults(
       retry,
     };
   }
+  // Recents that never arrived: settled once no retry is in flight.
+  const recentErrored = open && !recent.data && recent.isError;
   return {
     documents: recent.data ?? NO_DOCUMENTS,
     hasMore: false,
     query: "",
-    isLoading: open && recent.isPending,
-    failed: false,
+    isLoading:
+      open && (recent.isPending || (recentErrored && recent.isFetching)),
+    failed: recentErrored && !recent.isFetching,
     retry,
   };
 }
@@ -150,7 +154,11 @@ export function useDocumentsSource({
     heading: shownQuery ? t.documents : t.recentDocuments,
     rows,
     loading: isLoading,
-    error: failed ? t.documentsFailed : undefined,
+    error: failed
+      ? shownQuery
+        ? t.documentsFailed
+        : t.recentFailed
+      : undefined,
     onRetry: failed ? retry : undefined,
   };
 }

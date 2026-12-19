@@ -57,12 +57,12 @@ export function useActionsSource({
     if (trimmed && moreDocuments) {
       out.push({
         key: "action-all-documents",
-        label: t.allDocuments(trimmed),
+        label: t.allDocuments,
         render: () => (
           <>
             <IconList aria-hidden className={ICON} />
             <span className="min-w-0 flex-1 truncate">
-              {t.allDocuments(trimmed)}
+              {t.allDocuments}
             </span>
           </>
         ),

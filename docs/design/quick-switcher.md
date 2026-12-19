@@ -26,7 +26,7 @@ later means adding a source, not building another dialog.
 - With nothing typed, it shows recent channels (unread first) and recently
   modified documents.
 - Two action rows: "Search messages for '…'" (from 2 characters, the chat
-  search minimum) and "Show all documents matching '…'".
+  search minimum) and "Show all matching documents".
 - One shared dialog/combobox component and one source interface, used by
   both the chat and documents sources.
 - Everything the chat switcher does today keeps working: unread badges,
@@ -183,7 +183,7 @@ never shows while one is up — a failure is not a negative answer.
   ends with no `?search=` — never Back onto the previous search.
   This way the action works from any page, and the results view can be
   linked.
-- "Show all documents matching '…'" appears when the documents search has
+- "Show all matching documents" appears when the documents search has
   `hasMore` or more than 6 hits. It navigates to the documents list with
   its existing search URL param (`app/documents/search-params.ts`).
 

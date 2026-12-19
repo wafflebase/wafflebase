@@ -204,6 +204,30 @@ describe("useDocumentsSource", () => {
     expect(result.current.error).toBeUndefined();
   });
 
+  it("reports failed recents with a retry while nothing is typed", async () => {
+    recentSpy.mockRejectedValueOnce(new Error("502"));
+    let finish: (d: Document[]) => void = () => {};
+    recentSpy.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    const { result } = setup(ctx());
+    await waitFor(() =>
+      expect(result.current.error).toBe("Couldn't load recent documents."),
+    );
+    expect(result.current.loading).toBe(false);
+    expect(result.current.heading).toBe("Recent documents");
+
+    act(() => result.current.onRetry!());
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    expect(result.current.error).toBeUndefined();
+    expect(recentSpy).toHaveBeenCalledTimes(2);
+    expect(searchSpy).not.toHaveBeenCalled();
+
+    act(() => finish(docs(2, "Recent")));
+    await waitFor(() => expect(result.current.rows).toHaveLength(2));
+    expect(result.current.error).toBeUndefined();
+  });
+
   it("has no error while nothing is typed", async () => {
     recentSpy.mockResolvedValue(docs(2, "Recent"));
     const { result } = setup(ctx());

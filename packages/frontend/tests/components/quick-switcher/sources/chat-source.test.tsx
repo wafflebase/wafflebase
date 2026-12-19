@@ -135,6 +135,32 @@ describe("useChatSource", () => {
     expect(result.current.rows[0].key).toBe("chat-c00");
   });
 
+  it("reports failed channels with a retry, loading while it asks again", async () => {
+    fetchChannelsSpy.mockRejectedValueOnce(new Error("502"));
+    let finish: (c: ChannelSummary[]) => void = () => {};
+    fetchChannelsSpy.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    const { result } = setup(ctx());
+    await waitFor(() =>
+      expect(result.current.error).toBe("Couldn't load channels."),
+    );
+    expect(result.current.loading).toBe(false);
+    expect(result.current.rows).toEqual([]);
+    expect(result.current.onRetry).toBeTypeOf("function");
+
+    act(() => result.current.onRetry!());
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    expect(result.current.error).toBeUndefined();
+    expect(fetchChannelsSpy).toHaveBeenCalledTimes(2);
+
+    act(() => finish([channel("general")]));
+    await waitFor(() => expect(result.current.rows).toHaveLength(1));
+    expect(result.current.loading).toBe(false);
+    expect(result.current.error).toBeUndefined();
+    expect(result.current.onRetry).toBeUndefined();
+  });
+
   it("puts unread first, then recent channels, leaving out the open one", async () => {
     fetchChannelsSpy.mockResolvedValue([
       channel("alpha"),

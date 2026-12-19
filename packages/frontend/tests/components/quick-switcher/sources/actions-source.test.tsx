@@ -133,7 +133,7 @@ describe("useActionsSource", () => {
       ]),
     );
     expect(result.current.rows[0]).toMatchObject({
-      label: "Show all documents matching “plan”",
+      label: "Show all matching documents",
       muted: true,
     });
   });
