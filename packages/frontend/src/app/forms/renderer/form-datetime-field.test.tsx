@@ -579,6 +579,30 @@ describe('datetime in the form', () => {
     );
   });
 
+  it('keeps another slot picked while the rejected one was in flight', async () => {
+    const user = userEvent.setup();
+    let settle: (value: unknown) => void = () => {};
+    const onSubmit = vi.fn(() => new Promise((resolve) => (settle = resolve)));
+    render(
+      <FormRenderer
+        definition={definition()}
+        mode="live"
+        onSubmit={onSubmit as never}
+        initialAnswers={{ 'q-when': '2026-12-21 10:00' }}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    await user.click(screen.getByRole('button', { name: '11:00' }));
+    await act(async () => settle({ ok: false, slotFull: 'q-when' }));
+    expect(screen.getByRole('button', { name: '11:00' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(
+      screen.queryByText('That time just filled up. Pick another time.'),
+    ).not.toBeInTheDocument();
+  });
+
   it('tells a waitlisted respondent their place, and a booked one it is confirmed', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue({

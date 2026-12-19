@@ -305,12 +305,16 @@ export function FormRenderer({
         // The slot is gone: drop it so the respondent picks again.
         const questionId = outcome.slotFull;
         // From the latest answers: fields stay editable while a submit is
-        // in flight, and an edit made meanwhile must survive.
-        const rest = { ...answersRef.current };
-        delete rest[questionId];
-        setAnswers(rest);
+        // in flight, and an edit made meanwhile must survive — including a
+        // different slot picked for this very question.
+        const latest = answersRef.current;
         setStatus("filling");
-        showErrors({ [questionId]: "slot-full" }, rest);
+        if (latest[questionId] === result.answers[questionId]) {
+          const rest = { ...latest };
+          delete rest[questionId];
+          setAnswers(rest);
+          showErrors({ [questionId]: "slot-full" }, rest);
+        }
       } else if ("unavailable" in outcome) {
         setStatus("filling");
         setNotice("server");
@@ -584,7 +588,9 @@ function BookingNotes({
 }) {
   const t = formRendererMessages();
   const booked = definition.items.filter(
-    (item): item is FormQuestion => item.kind === "question" && !!bookings[item.id],
+    (item): item is FormQuestion =>
+      item.kind === "question" &&
+      Object.prototype.hasOwnProperty.call(bookings, item.id),
   );
   if (booked.length === 0) return null;
   return (
