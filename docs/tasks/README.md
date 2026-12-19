@@ -18,6 +18,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
+| agent integration messaging (2026-12-19) | [20261219-agent-integration-messaging-todo.md](./active/20261219-agent-integration-messaging-todo.md) | [20261219-agent-integration-messaging-lessons.md](./active/20261219-agent-integration-messaging-lessons.md) |
 | forms datetime (2026-12-19) | [20261219-forms-datetime-todo.md](./active/20261219-forms-datetime-todo.md) | [20261219-forms-datetime-lessons.md](./active/20261219-forms-datetime-lessons.md) |
 | forms slot booking (2026-12-19) | [20261219-forms-slot-booking-todo.md](./active/20261219-forms-slot-booking-todo.md) | [20261219-forms-slot-booking-lessons.md](./active/20261219-forms-slot-booking-lessons.md) |
 | forms design (2026-12-18) | [20261218-forms-design-todo.md](./active/20261218-forms-design-todo.md) | [20261218-forms-design-lessons.md](./active/20261218-forms-design-lessons.md) |
@@ -65,4 +66,4 @@ Track task-specific plan/review and lessons files using the active/archive layou
 - Archived task count: 754
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: forms datetime (2026-12-19)
+Latest active task: agent integration messaging (2026-12-19)

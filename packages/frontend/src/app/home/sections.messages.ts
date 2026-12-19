@@ -2,7 +2,7 @@ import { defineMessages } from "@wafflebase/core/i18n";
 
 /**
  * The landing page's content sections: features, chat, use cases, interop,
- * the comparison table, developers and open source.
+ * the comparison table, AI agents, developers and open source.
  */
 export const homeSectionsMessages = defineMessages({
   en: {
@@ -181,6 +181,29 @@ export const homeSectionsMessages = defineMessages({
         apps: "Apps for Mac, iPhone and iPad that open your own server",
         source: "Source code you can read and change",
       },
+    },
+    agents: {
+      title: "Use it from Claude, ChatGPT or another AI agent",
+      sub: "Connect an AI assistant to one workspace, and it finds, reads and edits your sheets, docs, slides, notes and boards alongside your team.",
+      points: {
+        access: {
+          title: "One sign-in, your choice of access",
+          description:
+            "Sign in, pick one workspace and choose what the agent may do. Read only is the default.",
+        },
+        confirm: {
+          title: "Asks before it sends, deletes or overwrites",
+          description:
+            "Tools that send, delete or overwrite are marked, so Claude or ChatGPT checks with you before running them.",
+        },
+        merge: {
+          title: "Edits merge with your team's",
+          description:
+            "Most agent changes land as small edits that merge with people working in the same document at the same time. Restoring a revision or replacing a whole form swaps the content instead.",
+        },
+      },
+      addToClaude: "Add to Claude",
+      connectOther: "Connect another agent →",
     },
     developer: {
       title: "Script it with the REST API and CLI",
@@ -409,6 +432,29 @@ export const homeSectionsMessages = defineMessages({
         apps: "자체 서버를 여는 Mac, iPhone, iPad 앱",
         source: "읽고 수정할 수 있는 소스 코드",
       },
+    },
+    agents: {
+      title: "Claude, ChatGPT 등 AI 에이전트에서 바로 쓰세요",
+      sub: "AI 어시스턴트를 워크스페이스 하나에 연결하면, 팀이 함께 쓰는 스프레드시트, 문서, 프레젠테이션, 노트, 보드를 찾아 읽고 편집합니다.",
+      points: {
+        access: {
+          title: "로그인 한 번, 권한은 직접 선택",
+          description:
+            "로그인한 뒤 워크스페이스 하나와 에이전트가 할 수 있는 일을 고릅니다. 기본값은 읽기 전용입니다.",
+        },
+        confirm: {
+          title: "보내기, 삭제, 덮어쓰기 전에는 먼저 묻습니다",
+          description:
+            "보내거나 삭제하거나 덮어쓰는 도구에는 표시가 붙어 있어, Claude나 ChatGPT가 실행하기 전에 확인을 받습니다.",
+        },
+        merge: {
+          title: "팀의 편집과 함께 병합됩니다",
+          description:
+            "에이전트의 변경은 대부분 작은 편집 단위로 들어가, 같은 문서를 동시에 편집하는 사람들의 변경과 충돌 없이 합쳐집니다. 리비전을 복원하거나 폼 전체를 바꾸면 내용이 통째로 교체됩니다.",
+        },
+      },
+      addToClaude: "Claude에 추가",
+      connectOther: "다른 에이전트 연결하기 →",
     },
     developer: {
       title: "REST API와 CLI로 자동화하세요",

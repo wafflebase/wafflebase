@@ -25,22 +25,40 @@ On a self-hosted server, use your API origin followed by `/mcp`. See [Self-host 
 
 ## Connect from Claude
 
+Wafflebase is listed in the Claude connector directory.
+
+1. In Claude, open **Settings > Connectors**.
+2. Click **Browse connectors** and search for `Wafflebase`.
+3. Select **Wafflebase**, then click **Connect**.
+4. Sign in to Wafflebase if asked, and [approve access](#approve-access).
+
+The Wafflebase tools appear in Claude's tools menu. Claude asks you before it runs a tool that changes something, according to your Claude settings. Menu names can differ by plan.
+
+You can also open the [Wafflebase listing](https://claude.ai/directory/wafflebase) in the directory directly.
+
+### Add a custom connector instead
+
+Use this route for a self-hosted server, or when the directory is not available to you.
+
 1. In Claude, open **Settings > Connectors**.
 2. Click **Add custom connector**.
-3. Enter a name, such as `Wafflebase`, and the server URL `https://api.wafflebase.io/mcp`.
+3. Enter a name, such as `Wafflebase`, and the server URL: `https://api.wafflebase.io/mcp`, or on a self-hosted server your API origin followed by `/mcp`.
 4. Click **Add**, then **Connect**.
 5. Sign in to Wafflebase if asked, and [approve access](#approve-access).
 
-The Wafflebase tools appear in Claude's tools menu. Claude asks you before it runs a tool that changes something, according to your Claude settings.
-
 ## Connect from ChatGPT
 
-1. In ChatGPT, open **Settings > Apps & Connectors**.
-2. Under **Advanced settings**, turn on developer mode if your plan requires it.
-3. Click **Create**, enter a name and the server URL `https://api.wafflebase.io/mcp`, and choose OAuth authentication.
-4. Sign in to Wafflebase if asked, and [approve access](#approve-access).
+Add Wafflebase to ChatGPT as a custom MCP server.
 
-Menu names can differ by ChatGPT plan and version.
+1. In ChatGPT, go to [chatgpt.com/plugins](https://chatgpt.com/plugins).
+2. Click **Add** in the top right, then **Add custom MCP server**.
+3. Enter a name, such as `Wafflebase`, and the server URL `https://api.wafflebase.io/mcp`. Keep OAuth as the authentication.
+4. Accept the notice about custom servers, then click **Create as a plugin**.
+5. Sign in to Wafflebase if asked, and [approve access](#approve-access).
+
+To use it in a chat, type `@` followed by the name you gave it, such as `@Wafflebase`. ChatGPT asks you to confirm before it runs a tool marked as destructive, such as one that overwrites, deletes, or sends something.
+
+A Wafflebase listing in the ChatGPT directory is in review. Menu names can differ by ChatGPT plan and version.
 
 ## Connect from Claude Code
 
