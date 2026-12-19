@@ -241,6 +241,62 @@ describe("QuickSwitcher", () => {
     expect(selected()).toBe("general");
   });
 
+  it("says a section failed rather than that nothing matches", async () => {
+    const onRetry = vi.fn();
+    const onOpenChange = vi.fn();
+    render(
+      <Harness
+        sections={[
+          {
+            id: "documents",
+            heading: "Documents",
+            rows: [],
+            error: "Couldn't search documents.",
+            onRetry,
+          },
+        ]}
+        onOpenChange={onOpenChange}
+        initialQuery="zzz"
+      />,
+    );
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Couldn't search documents.",
+    );
+    expect(screen.queryByText("Nothing matches “zzz”.")).toBeNull();
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    // Retrying keeps the dialog open, with focus in the input.
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("combobox")).toHaveFocus();
+  });
+
+  it("keeps a failed section's message below other results", () => {
+    render(
+      <Harness
+        sections={[
+          {
+            id: "documents",
+            heading: "Documents",
+            rows: [],
+            error: "Couldn't search documents.",
+          },
+          chat(),
+        ]}
+      />,
+    );
+    // No empty group for it inside the list; the message sits outside.
+    expect(screen.queryByRole("group", { name: "Documents" })).toBeNull();
+    expect(screen.getByRole("listbox").textContent).not.toContain(
+      "Couldn't search documents.",
+    );
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Couldn't search documents.",
+    );
+    expect(selected()).toBe("general");
+  });
+
   it("leaves focus where the destination put it after a pick", async () => {
     const restoreFocus = vi.fn();
     const target = document.createElement("textarea");

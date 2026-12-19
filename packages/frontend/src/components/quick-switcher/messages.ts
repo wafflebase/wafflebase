@@ -18,12 +18,14 @@ export const quickSwitcherMessages = defineMessages({
       chat: "Channels & people",
       documents: "Documents",
       recentDocuments: "Recent documents",
+      documentsFailed: "Couldn't search documents.",
     },
     actions: {
       searchMessages: (query: string) => `Search messages for “${query}”`,
       allDocuments: (query: string) => `Show all documents matching “${query}”`,
     },
     loading: "Loading…",
+    retry: "Try again",
     entry: "Search",
   },
   ko: {
@@ -37,12 +39,14 @@ export const quickSwitcherMessages = defineMessages({
       chat: "채널·사람",
       documents: "문서",
       recentDocuments: "최근 문서",
+      documentsFailed: "문서를 검색하지 못했습니다.",
     },
     actions: {
       searchMessages: (query: string) => `“${query}”(으)로 메시지 검색`,
       allDocuments: (query: string) => `“${query}”와(과) 일치하는 문서 모두 보기`,
     },
     loading: "불러오는 중…",
+    retry: "다시 시도",
     entry: "검색",
   },
 });

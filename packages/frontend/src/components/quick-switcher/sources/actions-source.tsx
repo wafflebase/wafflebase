@@ -41,7 +41,7 @@ export function useActionsSource({
   activeChannelId,
 }: SwitcherContext): SwitcherSection {
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const location = useLocation();
   // The documents section's own query: the same key, so one request.
   const documents = useDocumentSearchResults(workspaceRef, query, open);
   const trimmed = query.trim();
@@ -91,8 +91,22 @@ export function useActionsSource({
           const base = activeChannelId
             ? `/w/${workspaceRef}/chat/${activeChannelId}`
             : `/w/${workspaceRef}/chat`;
-          navigate(`${base}?search=${encodeURIComponent(trimmed)}`, {
-            state: pathname === base ? { [SEARCH_OVER_PAGE]: true } : undefined,
+          const to = `${base}?search=${encodeURIComponent(trimmed)}`;
+          const here = location.pathname === base;
+          if (here && new URLSearchParams(location.search).has("search")) {
+            // Results already up here: the new search takes their entry, as
+            // they were opened, so closing still ends with none showing —
+            // a push would leave Back (or a close by Back) on the old ones.
+            navigate(to, {
+              replace: true,
+              state: searchOpenedOverPage(location.state)
+                ? { [SEARCH_OVER_PAGE]: true }
+                : undefined,
+            });
+            return;
+          }
+          navigate(to, {
+            state: here ? { [SEARCH_OVER_PAGE]: true } : undefined,
           });
         },
         muted: true,
@@ -104,7 +118,7 @@ export function useActionsSource({
     moreDocuments,
     workspaceRef,
     activeChannelId,
-    pathname,
+    location,
     navigate,
   ]);
 

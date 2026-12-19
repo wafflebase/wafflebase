@@ -817,6 +817,34 @@ describe("ChatPage message search", () => {
     expect(location.current).toBe("/w/team/chat/alpha?search=plan");
   });
 
+  it("closes a second search over the channel without reopening the first", async () => {
+    const location = renderAt("/w/team/chat/alpha");
+    await screen.findByRole("textbox");
+    // As the switcher's action does: a push over the channel, then a new
+    // search over those results taking their entry.
+    act(() =>
+      location.navigate!("/w/team/chat/alpha?search=plan", {
+        state: { quickSwitcherSearchOverPage: true },
+      }),
+    );
+    await screen.findByRole("region", { name: "Message search" });
+    act(() =>
+      location.navigate!("/w/team/chat/alpha?search=budget", {
+        replace: true,
+        state: { quickSwitcherSearchOverPage: true },
+      }),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Close search" }));
+    expect(location.current).toBe("/w/team/chat/alpha");
+    expect(
+      screen.queryByRole("region", { name: "Message search" }),
+    ).not.toBeInTheDocument();
+    // Forward holds only the last search; the first is gone from history.
+    act(() => location.navigate!(1));
+    expect(location.current).toBe("/w/team/chat/alpha?search=budget");
+  });
+
   it("carries the search through the landing redirect", async () => {
     window.localStorage.setItem("wafflebase:chat-last:w1", "gamma");
     const location = renderAt("/w/team/chat?search=plan");

@@ -32,6 +32,13 @@ export interface SwitcherSection {
   rows: SwitcherRow[];
   /** Results are on their way; the section keeps its slot meanwhile. */
   loading?: boolean;
+  /**
+   * The section's results failed to arrive: the dialog says so instead of
+   * reading the missing rows as "nothing matches".
+   */
+  error?: string;
+  /** Asks again after an `error`; the dialog offers it beside the message. */
+  onRetry?: () => void;
 }
 
 /** What every source is given on each render. */

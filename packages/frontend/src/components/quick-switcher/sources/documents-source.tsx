@@ -1,21 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 
-import {
-  fetchRecentWorkspaceDocuments,
-  searchWorkspaceDocuments,
-  type DocumentSearchResult,
-} from "@/api/workspaces";
+import { fetchRecentWorkspaceDocuments } from "@/api/workspaces";
 import { getDocumentPath } from "@/app/documents/document-list-utils";
 import { HighlightedTitle } from "@/app/documents/document-search";
 import { typeMeta } from "@/app/documents/document-type-meta";
+import { useDocumentSearchQuery } from "@/app/documents/use-document-search";
 import type { Document } from "@/types/documents";
 import { quickSwitcherMessages } from "../messages";
 import type { SwitcherContext, SwitcherSection } from "../types";
 
-/** How long typing pauses before the query goes to the server. */
-const SEARCH_DEBOUNCE_MS = 200;
 /** Search hits the section shows; more earns the "Show all" action row. */
 export const DOCUMENT_ROWS = 6;
 /** Recent documents the section shows before anything is typed. */
@@ -27,28 +22,8 @@ const RECENT_ROWS = 5;
  */
 const RECENT_FETCH = 6;
 
-/** A search response, tagged with the query it answers. */
-type SearchData = DocumentSearchResult & { q: string };
-
 const NO_DOCUMENTS: Document[] = [];
 const NO_TYPES: string[] = [];
-
-/**
- * `value`, once it has held still for `delayMs`. An empty value settles at
- * once, so clearing the box never leaves the last query pending.
- */
-function useDebouncedValue(value: string, delayMs: number): string {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    if (value === "") {
-      setDebounced("");
-      return;
-    }
-    const timer = setTimeout(() => setDebounced(value), delayMs);
-    return () => clearTimeout(timer);
-  }, [value, delayMs]);
-  return debounced;
-}
 
 /**
  * The documents behind the switcher (docs/design/quick-switcher.md §
@@ -60,11 +35,10 @@ function useDebouncedValue(value: string, delayMs: number): string {
  * flashes empty. Recents never stand in for a typed query — they do not
  * answer it, and Enter would open one — so until a search's first response
  * arrives the list is empty and loading, and a failed search leaves it
- * empty and settled. The search shares the documents list's
- * React Query key for an unscoped, unfiltered search, so each view reuses
- * the other's results. Those keys hold the route's workspace segment (slug
- * or id), as the endpoints accept either, so pass `workspaceRef`, not the
- * resolved id.
+ * empty with `failed` set (and `retry` to ask again). The search is the
+ * documents list's own (`useDocumentSearchQuery`) for an unscoped,
+ * unfiltered search, so each view reuses the other's results. Pass
+ * `workspaceRef` (the route's segment), as the documents list does.
  */
 export function useDocumentSearchResults(
   workspaceRef: string,
@@ -75,53 +49,31 @@ export function useDocumentSearchResults(
   hasMore: boolean;
   query: string;
   isLoading: boolean;
+  failed: boolean;
+  retry: () => void;
 } {
-  const trimmed = query.trim();
-  const debounced = useDebouncedValue(trimmed, SEARCH_DEBOUNCE_MS);
-  const searching = open && trimmed !== "";
-
   const recent = useQuery<Document[]>({
     queryKey: ["workspaces", workspaceRef, "documents", "@recent"],
     queryFn: () => fetchRecentWorkspaceDocuments(workspaceRef, RECENT_FETCH),
     enabled: open,
   });
 
-  // The results last shown since the box filled are the only ones that may
-  // stand in while the next query loads; a search from an earlier opening
-  // must not come back for a new one. Recorded after each commit.
-  const shown = useRef<SearchData | undefined>(undefined);
-  const search = useQuery({
-    queryKey: [
-      "workspaces",
-      workspaceRef,
-      "documents",
-      "search",
-      // The documents list's key with scope "all" and no type filter.
-      { q: debounced, folderId: null, types: NO_TYPES },
-    ],
-    queryFn: async ({ signal }): Promise<SearchData> => ({
-      q: debounced,
-      ...(await searchWorkspaceDocuments(
-        workspaceRef,
-        { q: debounced, folderId: null, types: NO_TYPES },
-        signal,
-      )),
-    }),
-    enabled: searching && debounced !== "",
-    placeholderData: (previous) =>
-      previous !== undefined && previous === shown.current
-        ? keepPreviousData(previous)
-        : undefined,
+  const {
+    result: search,
+    active: searching,
+    trimmed,
+    debounced,
+  } = useDocumentSearchQuery({
+    workspaceRef,
+    query,
+    folderId: null,
+    types: NO_TYPES,
+    enabled: open,
   });
-
-  const settled =
-    searching && !search.isError && !search.isPlaceholderData
-      ? search.data
-      : undefined;
-  useEffect(() => {
-    if (!searching) shown.current = undefined;
-    else if (settled) shown.current = settled;
-  }, [searching, settled]);
+  const retry = () => void search.refetch();
+  // Settled on the query in the box: one typed since the failure is pending.
+  const failed =
+    searching && debounced === trimmed && search.isError && !search.isFetching;
 
   const result =
     searching && !search.isError && debounced !== "" ? search.data : undefined;
@@ -131,6 +83,8 @@ export function useDocumentSearchResults(
       hasMore: result.hasMore,
       query: result.q,
       isLoading: result.q !== trimmed || search.isFetching,
+      failed: false,
+      retry,
     };
   }
   if (searching) {
@@ -138,7 +92,9 @@ export function useDocumentSearchResults(
       documents: NO_DOCUMENTS,
       hasMore: false,
       query: trimmed,
-      isLoading: !search.isError,
+      isLoading: !failed,
+      failed,
+      retry,
     };
   }
   return {
@@ -146,6 +102,8 @@ export function useDocumentSearchResults(
     hasMore: false,
     query: "",
     isLoading: open && recent.isPending,
+    failed: false,
+    retry,
   };
 }
 
@@ -161,7 +119,7 @@ export function useDocumentsSource({
 }: SwitcherContext): SwitcherSection {
   const navigate = useNavigate();
   const results = useDocumentSearchResults(workspaceRef, query, open);
-  const { documents, query: shownQuery, isLoading } = results;
+  const { documents, query: shownQuery, isLoading, failed, retry } = results;
   const t = quickSwitcherMessages().sections;
 
   const rows = useMemo(
@@ -192,5 +150,7 @@ export function useDocumentsSource({
     heading: shownQuery ? t.documents : t.recentDocuments,
     rows,
     loading: isLoading,
+    error: failed ? t.documentsFailed : undefined,
+    onRetry: failed ? retry : undefined,
   };
 }

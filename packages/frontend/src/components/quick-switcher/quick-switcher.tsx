@@ -69,6 +69,7 @@ export function QuickSwitcher({
     [rows],
   );
   const loading = sections.some((s) => s.loading);
+  const failed = sections.filter((s) => s.error);
 
   // Each opening starts at the top — reset while rendering the open, not in
   // an effect after it, so the last position never flashes. The provider
@@ -133,49 +134,85 @@ export function QuickSwitcher({
     );
   };
 
+  // Outside the listbox, which holds only options and groups; a failure
+  // must never read as "nothing matches".
+  const errors = failed.length > 0 && (
+    <div role="alert" className="space-y-1 px-3 py-2">
+      {failed.map((section) => (
+        <p
+          key={section.id}
+          className="flex items-center gap-2 text-sm text-muted-foreground"
+        >
+          <span className="min-w-0 flex-1">{section.error}</span>
+          {section.onRetry && (
+            <button
+              type="button"
+              // Keep focus in the input, where typing continues.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={section.onRetry}
+              className="shrink-0 rounded-sm px-2 py-1 font-medium text-foreground hover:bg-accent pointer-coarse:min-h-11"
+            >
+              {t.retry}
+            </button>
+          )}
+        </p>
+      ))}
+    </div>
+  );
+
+  // A failed section with no rows keeps no group: its message is below.
+  const listed = sections.filter((s) => s.rows.length > 0 || s.loading);
+
   let body;
   if (rows.length > 0) {
     body = (
-      <div
-        id={LIST_ID}
-        role="listbox"
-        aria-label={t.list}
-        className="max-h-80 overflow-y-auto p-1"
-      >
-        {sections.map((section) =>
-          section.heading ? (
-            <div
-              key={section.id}
-              role="group"
-              aria-labelledby={headingId(section)}
-              className="not-first:mt-1"
-            >
+      <>
+        <div
+          id={LIST_ID}
+          role="listbox"
+          aria-label={t.list}
+          className="max-h-80 overflow-y-auto p-1"
+        >
+          {listed.map((section) =>
+            section.heading ? (
               <div
-                id={headingId(section)}
-                role="presentation"
-                className="px-2 pt-1.5 pb-1 text-xs font-medium text-muted-foreground"
+                key={section.id}
+                role="group"
+                aria-labelledby={headingId(section)}
+                className="not-first:mt-1"
               >
-                {section.heading}
-              </div>
-              {section.rows.map(renderRow)}
-              {section.rows.length === 0 && section.loading && (
-                // Holds the section's slot while its first results load,
-                // so the rows around it don't shift when they land.
                 <div
+                  id={headingId(section)}
                   role="presentation"
-                  className="flex h-8 items-center px-2 text-sm text-muted-foreground pointer-coarse:min-h-11"
+                  className="px-2 pt-1.5 pb-1 text-xs font-medium text-muted-foreground"
                 >
-                  {t.loading}
+                  {section.heading}
                 </div>
-              )}
-            </div>
-          ) : (
-            // No heading (the actions): its rows sit in the list directly.
-            <Fragment key={section.id}>{section.rows.map(renderRow)}</Fragment>
-          ),
-        )}
-      </div>
+                {section.rows.map(renderRow)}
+                {section.rows.length === 0 && section.loading && (
+                  // Holds the section's slot while its first results load,
+                  // so the rows around it don't shift when they land.
+                  <div
+                    role="presentation"
+                    className="flex h-8 items-center px-2 text-sm text-muted-foreground pointer-coarse:min-h-11"
+                  >
+                    {t.loading}
+                  </div>
+                )}
+              </div>
+            ) : (
+              // No heading (the actions): its rows sit in the list directly.
+              <Fragment key={section.id}>
+                {section.rows.map(renderRow)}
+              </Fragment>
+            ),
+          )}
+        </div>
+        {errors}
+      </>
     );
+  } else if (errors) {
+    body = errors;
   } else if (loading) {
     body = (
       <p className="px-4 py-6 text-center text-sm text-muted-foreground">

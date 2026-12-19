@@ -1,7 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  type NavigateFunction,
+} from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DocumentSearchResult } from "@/api/workspaces";
 import {
@@ -49,9 +56,11 @@ function setup(initial: SwitcherContext, url = "/w/team/home") {
     current: "/w/team/home",
     entries: 0,
     state: undefined as unknown,
+    navigate: undefined as NavigateFunction | undefined,
   };
   function Probe() {
     const l = useLocation();
+    location.navigate = useNavigate();
     location.current = l.pathname + l.search;
     location.state = l.state;
     return null;
@@ -169,5 +178,32 @@ describe("useActionsSource", () => {
     act(() => result.current.rows.at(-1)!.onPick());
     expect(location.current).toBe("/w/team/chat/c1?search=hi");
     expect(searchOpenedOverPage(location.state)).toBe(true);
+  });
+
+  it("replaces results already up over the channel, keeping close by Back", () => {
+    const { result, rerender, location } = setup(
+      ctx({ query: "plan", activeChannelId: "c1" }),
+      "/w/team/chat/c1",
+    );
+    act(() => result.current.rows.at(-1)!.onPick());
+    expect(location.current).toBe("/w/team/chat/c1?search=plan");
+
+    rerender(ctx({ query: "budget", activeChannelId: "c1" }));
+    act(() => result.current.rows.at(-1)!.onPick());
+    expect(location.current).toBe("/w/team/chat/c1?search=budget");
+    // Still over the channel: closing steps Back to it, past no old search.
+    expect(searchOpenedOverPage(location.state)).toBe(true);
+    act(() => location.navigate!(-1));
+    expect(location.current).toBe("/w/team/chat/c1");
+  });
+
+  it("replaces results opened by a link, which close in place", () => {
+    const { result, location } = setup(
+      ctx({ query: "budget", activeChannelId: "c1" }),
+      "/w/team/chat/c1?search=plan",
+    );
+    act(() => result.current.rows.at(-1)!.onPick());
+    expect(location.current).toBe("/w/team/chat/c1?search=budget");
+    expect(searchOpenedOverPage(location.state)).toBe(false);
   });
 });

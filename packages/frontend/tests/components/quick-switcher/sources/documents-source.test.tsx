@@ -167,7 +167,7 @@ describe("useDocumentsSource", () => {
     );
   });
 
-  it("shows nothing, settled, when the search fails", async () => {
+  it("reports a failed search, settled, instead of no results", async () => {
     recentSpy.mockResolvedValue(docs(3, "Recent"));
     searchSpy.mockRejectedValue(new Error("502"));
     const { result } = setup(ctx({ query: "budget" }));
@@ -175,6 +175,41 @@ describe("useDocumentsSource", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.rows).toEqual([]);
     expect(result.current.heading).toBe("Documents");
+    expect(result.current.error).toBe("Couldn't search documents.");
+    expect(result.current.onRetry).toBeTypeOf("function");
+  });
+
+  it("asks again on retry and clears the error when it answers", async () => {
+    recentSpy.mockResolvedValue([]);
+    searchSpy.mockRejectedValueOnce(new Error("502"));
+    let finish: (r: DocumentSearchResult) => void = () => {};
+    searchSpy.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    const { result } = setup(ctx({ query: "budget" }));
+    await waitFor(() => expect(result.current.error).toBeDefined());
+
+    act(() => result.current.onRetry!());
+    // Loading again while the retry is out, with no error showing.
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    expect(result.current.error).toBeUndefined();
+    expect(searchSpy).toHaveBeenCalledTimes(2);
+
+    act(() =>
+      finish({ documents: [doc("b", "Budget 2027")], hasMore: false }),
+    );
+    await waitFor(() =>
+      expect(result.current.rows.map((r) => r.label)).toEqual(["Budget 2027"]),
+    );
+    expect(result.current.error).toBeUndefined();
+  });
+
+  it("has no error while nothing is typed", async () => {
+    recentSpy.mockResolvedValue(docs(2, "Recent"));
+    const { result } = setup(ctx());
+    await waitFor(() => expect(result.current.rows).toHaveLength(2));
+    expect(result.current.error).toBeUndefined();
+    expect(result.current.onRetry).toBeUndefined();
   });
 
   it("shares the documents list's search cache", async () => {

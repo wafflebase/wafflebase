@@ -51,6 +51,77 @@ function useDebouncedValue(value: string, delayMs: number): string {
 }
 
 /**
+ * The debounced server title search under one React Query key, shared by
+ * the documents list and the quick switcher so each reuses the other's
+ * results (docs/design/quick-switcher.md § Sources). The key holds the
+ * route's workspace segment (slug or id) — the endpoint accepts either —
+ * so both callers must pass the same kind.
+ *
+ * `active` is the box holding a query while `enabled`. The query is
+ * requested once it holds still for the debounce. While the next query
+ * loads, the previous result stands in, but only one shown in this search
+ * (from the box filling to it emptying): TanStack hands `placeholderData`
+ * the last query that had data, which after clearing the box and typing
+ * anew is the finished search's; and a cached result shown again in a new
+ * search must still stand in when that search is edited.
+ */
+export function useDocumentSearchQuery({
+  workspaceRef,
+  query,
+  folderId,
+  types,
+  enabled = true,
+}: {
+  workspaceRef: string | undefined;
+  query: string;
+  folderId: string | null;
+  /** Sorted, and stable across renders. */
+  types: readonly string[];
+  enabled?: boolean;
+}) {
+  const trimmed = query.trim();
+  const active = enabled && !!workspaceRef && trimmed !== "";
+  const debounced = useDebouncedValue(trimmed, SEARCH_DEBOUNCE_MS);
+
+  // Recorded after each commit; the callback reads it on a later render.
+  const shown = useRef<SearchData | undefined>(undefined);
+
+  const result = useQuery({
+    queryKey: [
+      "workspaces",
+      workspaceRef,
+      "documents",
+      "search",
+      { q: debounced, folderId, types },
+    ],
+    queryFn: async ({ signal }): Promise<SearchData> => ({
+      q: debounced,
+      ...(await searchWorkspaceDocuments(
+        workspaceRef!,
+        { q: debounced, folderId, types },
+        signal,
+      )),
+    }),
+    enabled: active && debounced !== "",
+    placeholderData: (previous) =>
+      debounced !== "" && previous !== undefined && previous === shown.current
+        ? keepPreviousData(previous)
+        : undefined,
+  });
+
+  const settled =
+    active && !result.isError && !result.isPlaceholderData
+      ? result.data
+      : undefined;
+  useEffect(() => {
+    if (!active) shown.current = undefined;
+    else if (settled) shown.current = settled;
+  }, [active, settled]);
+
+  return { result, active, trimmed, debounced };
+}
+
+/**
  * The server search behind the list's search mode, plus the folders that
  * match by name (the page already holds every folder of the workspace).
  *
@@ -72,53 +143,13 @@ export function useDocumentSearch({
   types: ReadonlySet<DocumentType>;
   folders: readonly Folder[];
 }) {
-  const trimmed = query.trim();
-  const active = !!workspaceId && trimmed !== "";
-  const debounced = useDebouncedValue(trimmed, SEARCH_DEBOUNCE_MS);
   const typeList = useMemo(() => [...types].sort(), [types]);
-
-  // The results last shown in this search — from the box filling to it
-  // emptying — are the only ones that may stand in while the next query
-  // loads. TanStack hands `placeholderData` the last query that had data,
-  // which after clearing the box and typing anew is the finished search's;
-  // and a cached result shown again in a new search must still stand in
-  // when that search is edited. Recorded after each commit; the callback
-  // reads it on a later render.
-  const shown = useRef<SearchData | undefined>(undefined);
-
-  const result = useQuery({
-    queryKey: [
-      "workspaces",
-      workspaceId,
-      "documents",
-      "search",
-      { q: debounced, folderId: scopeFolderId, types: typeList },
-    ],
-    queryFn: async ({ signal }) => ({
-      q: debounced,
-      ...(await searchWorkspaceDocuments(
-        workspaceId!,
-        { q: debounced, folderId: scopeFolderId, types: typeList },
-        signal,
-      )),
-    }),
-    enabled: active && debounced !== "",
-    // Keep the last results on screen while the next query loads, but only
-    // this search's: re-entering search must not flash old results.
-    placeholderData: (previous) =>
-      debounced !== "" && previous !== undefined && previous === shown.current
-        ? keepPreviousData(previous)
-        : undefined,
+  const { result, active, trimmed, debounced } = useDocumentSearchQuery({
+    workspaceRef: workspaceId,
+    query,
+    folderId: scopeFolderId,
+    types: typeList,
   });
-
-  const settled =
-    active && !result.isError && !result.isPlaceholderData
-      ? result.data
-      : undefined;
-  useEffect(() => {
-    if (!active) shown.current = undefined;
-    else if (settled) shown.current = settled;
-  }, [active, settled]);
 
   const shownQuery = active && !result.isError ? (result.data?.q ?? "") : "";
 

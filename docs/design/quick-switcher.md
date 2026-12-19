@@ -108,6 +108,8 @@ interface SwitcherSection {
   heading?: string;       // shown above the group; none for actions
   rows: SwitcherRow[];
   loading?: boolean;
+  error?: string;         // results failed; shown instead of "no match"
+  onRetry?: () => void;   // offered beside `error`
 }
 
 type SwitcherSource = (ctx: {
@@ -123,7 +125,10 @@ type SwitcherSource = (ctx: {
 `QuickSwitcher` calls each source, drops empty sections, and flattens the
 rows into one active-index space. ↑/↓ wrap across sections, and Enter
 picks. The listbox renders each section as `role="group"` labelled by its
-heading.
+heading. A section with an `error` stays: its message, with a "Try again"
+button when it has `onRetry`, sits in a `role="alert"` line below the
+listbox (a listbox holds only options and groups), and "Nothing matches"
+never shows while one is up — a failure is not a negative answer.
 
 ### Sources
 
@@ -148,8 +153,13 @@ heading.
 - When typed: `searchWorkspaceDocuments` with a ~200 ms debounce,
   `keepPreviousData`, and the abort signal passed through. Show the first
   6 results. Use the API's default limit; "more" means `hasMore` or more
-  than 6 returned. Share the documents list's React Query key, so the two
-  views reuse each other's cache.
+  than 6 returned. The search is the documents list's own
+  `useDocumentSearchQuery` (`app/documents/use-document-search.ts`,
+  unscoped, no type filter), so the two views share one implementation
+  and one React Query key, and reuse each other's cache.
+- A failed search sets the section's `error` ("Couldn't search
+  documents.") with `onRetry` refetching; while the retry is out the
+  section is loading again.
 - A row shows the type icon and title, with the matched part highlighted.
   Reuse `HighlightedTitle` from `app/documents/document-search.tsx`, moving
   it to a shared place if needed.
@@ -167,7 +177,10 @@ heading.
   Back closes the results. When that push was made over the same page, it
   carries history state and closing the results steps Back, so no duplicate
   entry is left behind. Otherwise (cold load, link, search opened from
-  another page) closing removes the param with `replace`.
+  another page) closing removes the param with `replace`. When results are
+  already up on that same page, a new search replaces their entry instead
+  of pushing, carrying the entry's over-the-page state, so closing always
+  ends with no `?search=` — never Back onto the previous search.
   This way the action works from any page, and the results view can be
   linked.
 - "Show all documents matching '…'" appears when the documents search has
@@ -238,6 +251,7 @@ These keep the current `ChannelSwitcher` contract:
   while the next ones load. The documents section keeps its slot while
   loading, so the rows above and below don't shift. Recents never stand in
   for a typed query: until its first response arrives (or if it fails),
-  the section has no rows. The active row is tracked by key.
+  the section has no rows; a failure says so rather than reading as no
+  match. The active row is tracked by key.
 - **Mod+K conflicts on future shell pages.** The shared helper is the only
   place that binds it, and the anti-goal is recorded here.
