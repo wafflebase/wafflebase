@@ -89,12 +89,14 @@ describe('FormSubmitService', () => {
     formPublication: { findUnique: jest.Mock };
     workspaceMember: { findUnique: jest.Mock };
     formRespondent: { findUnique: jest.Mock };
+    formSlotBooking: { groupBy: jest.Mock };
     $transaction: jest.Mock;
   };
   let tx: {
     formPublication: { update: jest.Mock };
     formRespondent: { create: jest.Mock; createMany: jest.Mock };
     formSubmission: { create: jest.Mock };
+    formSlotBooking: { groupBy: jest.Mock; createMany: jest.Mock };
   };
   let notifications: { createFormResponse: jest.Mock };
   let service: FormSubmitService;
@@ -113,6 +115,10 @@ describe('FormSubmitService', () => {
         createMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       formSubmission: { create: jest.fn().mockResolvedValue({}) },
+      formSlotBooking: {
+        groupBy: jest.fn().mockResolvedValue([]),
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
     };
     prisma = {
       formPublication: {
@@ -122,6 +128,7 @@ describe('FormSubmitService', () => {
         findUnique: jest.fn().mockResolvedValue({ userId: 7 }),
       },
       formRespondent: { findUnique: jest.fn().mockResolvedValue(null) },
+      formSlotBooking: { groupBy: jest.fn().mockResolvedValue([]) },
       $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
     };
     notifications = {
@@ -277,6 +284,128 @@ describe('FormSubmitService', () => {
         expect((err as UnprocessableEntityException).getResponse()).toEqual({
           errors: { q1: 'invalid-value' },
         });
+      });
+    });
+
+    describe('slot booking', () => {
+      const NOW = new Date('2026-03-02T00:00:00Z');
+      const SLOT = '2026-03-04 09:00';
+      const counts = (booked: number, waiting = 0) =>
+        [
+          booked && { status: 'confirmed', _count: { _all: booked } },
+          waiting && { status: 'waitlisted', _count: { _all: waiting } },
+        ].filter(Boolean);
+
+      function slotted(dateTime: Record<string, unknown>) {
+        const pub = publication();
+        pub.definition.items = [
+          {
+            id: 'q1',
+            kind: 'question',
+            type: 'datetime',
+            title: 'When',
+            required: false,
+            dateTime: { from: '09:00', to: '18:00', step: 30, ...dateTime },
+          },
+          {
+            id: 'q2',
+            kind: 'question',
+            type: 'datetime',
+            title: 'Also',
+            required: false,
+            dateTime: { from: '09:00', to: '18:00', step: 30 },
+          },
+        ];
+        prisma.formPublication.findUnique.mockResolvedValue(pub);
+      }
+      const submitSlot = (answers: Record<string, string> = { q1: SLOT }) =>
+        service.submit(PUBLIC_ID, { answers }, undefined, 'ip');
+
+      beforeEach(() => {
+        jest.useFakeTimers({
+          now: NOW,
+          doNotFake: ['nextTick', 'setImmediate'],
+        });
+      });
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      it('confirms a seat under capacity, after taking the row lock', async () => {
+        slotted({ capacity: 2 });
+        tx.formSlotBooking.groupBy.mockResolvedValue(counts(1));
+        await expect(submitSlot({ q1: SLOT, q2: SLOT })).resolves.toEqual({
+          accepted: true,
+          seq: 1,
+          bookings: { q1: { status: 'confirmed' } },
+        });
+        expect(tx.formSlotBooking.groupBy).toHaveBeenCalledWith({
+          by: ['status'],
+          where: { formId: FORM, questionId: 'q1', slot: SLOT },
+          _count: { _all: true },
+        });
+        // Counted under the publication row lock (taken by the seq bump).
+        expect(
+          tx.formPublication.update.mock.invocationCallOrder[0],
+        ).toBeLessThan(tx.formSlotBooking.groupBy.mock.invocationCallOrder[0]);
+        expect(tx.formSlotBooking.createMany).toHaveBeenCalledWith({
+          data: [
+            {
+              formId: FORM,
+              questionId: 'q1',
+              slot: SLOT,
+              submissionSeq: 1,
+              status: 'confirmed',
+            },
+          ],
+        });
+        const [arg] = tx.formSubmission.create.mock.calls[0] as [
+          { data: { display: unknown } },
+        ];
+        expect(arg.data.display).toEqual([
+          { questionId: 'q1', title: 'When', value: SLOT },
+          { questionId: 'q2', title: 'Also', value: SLOT },
+        ]);
+      });
+
+      it('queues a full slot with a waitlist and freezes its position', async () => {
+        slotted({ capacity: 2, waitlist: true });
+        tx.formSlotBooking.groupBy.mockResolvedValue(counts(2, 1));
+        await expect(submitSlot()).resolves.toMatchObject({
+          bookings: { q1: { status: 'waitlisted', position: 2 } },
+        });
+        expect(tx.formSlotBooking.createMany).toHaveBeenCalledWith({
+          data: [expect.objectContaining({ status: 'waitlisted' })],
+        });
+        const [arg] = tx.formSubmission.create.mock.calls[0] as [
+          { data: { display: unknown } },
+        ];
+        expect(arg.data.display).toEqual([
+          { questionId: 'q1', title: 'When', value: SLOT, waitlist: 2 },
+        ]);
+      });
+
+      it('answers 409 slot-full for a full slot without a waitlist, storing nothing', async () => {
+        slotted({ capacity: 2 });
+        tx.formSlotBooking.groupBy.mockResolvedValue(counts(2));
+        const err = await submitSlot().catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(ConflictException);
+        expect((err as ConflictException).getResponse()).toMatchObject({
+          code: 'slot-full',
+          questionId: 'q1',
+        });
+        expect(tx.formSlotBooking.createMany).not.toHaveBeenCalled();
+        expect(tx.formSubmission.create).not.toHaveBeenCalled();
+      });
+
+      it('books nothing and returns no bookings without an answer or capacity', async () => {
+        slotted({ capacity: 2 });
+        await expect(submitSlot({ q2: SLOT })).resolves.toEqual({
+          accepted: true,
+          seq: 1,
+        });
+        expect(tx.formSlotBooking.groupBy).not.toHaveBeenCalled();
+        expect(tx.formSlotBooking.createMany).not.toHaveBeenCalled();
       });
     });
 
@@ -548,6 +677,111 @@ describe('FormSubmitService', () => {
       await expect(service.view(PUBLIC_ID, undefined)).rejects.toBeInstanceOf(
         UnauthorizedException,
       );
+    });
+  });
+
+  describe('slots', () => {
+    beforeEach(() => {
+      const pub = publication();
+      pub.definition.items = [
+        {
+          id: 'q1',
+          kind: 'question',
+          type: 'datetime',
+          title: 'When',
+          required: false,
+          dateTime: { from: '09:00', to: '18:00', step: 30, capacity: 2 },
+        },
+        {
+          id: 'q2',
+          kind: 'question',
+          type: 'datetime',
+          title: 'Free',
+          required: false,
+          dateTime: { from: '09:00', to: '18:00', step: 30 },
+        },
+      ];
+      prisma.formPublication.findUnique.mockResolvedValue(pub);
+    });
+
+    it('groups counts of capacity questions within the window', async () => {
+      prisma.formSlotBooking.groupBy.mockResolvedValue([
+        {
+          questionId: 'q1',
+          slot: '2026-03-04 09:00',
+          status: 'confirmed',
+          _count: { _all: 2 },
+        },
+        {
+          questionId: 'q1',
+          slot: '2026-03-04 09:00',
+          status: 'waitlisted',
+          _count: { _all: 3 },
+        },
+        {
+          questionId: 'q1',
+          slot: '2026-03-05 10:30',
+          status: 'confirmed',
+          _count: { _all: 1 },
+        },
+      ]);
+      await expect(
+        service.slots(PUBLIC_ID, undefined, '2026-03-01', '2026-03-31'),
+      ).resolves.toEqual({
+        q1: {
+          '2026-03-04 09:00': { booked: 2, waiting: 3 },
+          '2026-03-05 10:30': { booked: 1, waiting: 0 },
+        },
+      });
+      expect(prisma.formSlotBooking.groupBy).toHaveBeenCalledWith({
+        by: ['questionId', 'slot', 'status'],
+        where: {
+          formId: FORM,
+          questionId: { in: ['q1'] },
+          slot: { gte: '2026-03-01', lt: '2026-03-31 24:00' },
+        },
+        _count: { _all: true },
+      });
+    });
+
+    it('answers a closed form too', async () => {
+      const pub = publication({ accepting: false });
+      prisma.formPublication.findUnique.mockResolvedValue(pub);
+      // No capacity question: nothing to read.
+      await expect(
+        service.slots(PUBLIC_ID, undefined, '2026-03-01', '2026-03-01'),
+      ).resolves.toEqual({});
+      expect(prisma.formSlotBooking.groupBy).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a missing from', undefined, '2026-03-01'],
+      ['an unreal to', '2026-03-01', '2026-02-30'],
+      ['to before from', '2026-03-02', '2026-03-01'],
+      ['a window over 62 days', '2026-03-01', '2026-05-02'],
+    ])('answers 400 for %s', async (_label, from, to) => {
+      await expect(
+        service.slots(PUBLIC_ID, undefined, from, to),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('accepts a 62-day window', async () => {
+      await expect(
+        service.slots(PUBLIC_ID, undefined, '2026-03-01', '2026-05-01'),
+      ).resolves.toEqual({});
+    });
+
+    it('gates a members form like the view', async () => {
+      prisma.formPublication.findUnique.mockResolvedValue(
+        publication({ audience: 'members' }),
+      );
+      await expect(
+        service.slots(PUBLIC_ID, undefined, '2026-03-01', '2026-03-02'),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      prisma.workspaceMember.findUnique.mockResolvedValueOnce(null);
+      await expect(
+        service.slots(PUBLIC_ID, { id: 9 }, '2026-03-01', '2026-03-02'),
+      ).rejects.toBeInstanceOf(NotFoundException);
     });
   });
 });

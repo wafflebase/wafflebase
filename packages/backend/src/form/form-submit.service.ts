@@ -14,6 +14,7 @@ import { Prisma } from '@prisma/client';
 import type {
   FormAnswers,
   FormDefinition,
+  FormSlotCounts,
   FormSubmitResponse,
   PublicFormView,
 } from '@wafflebase/core/forms';
@@ -21,6 +22,12 @@ import { validateFormAnswers } from '@wafflebase/core/forms';
 import { PrismaService } from '../database/prisma.service';
 import { NotificationService } from '../notification/notification.service';
 import { buildDisplay } from './form-sheet';
+import {
+  bookSlots,
+  countSlots,
+  parseSlotWindow,
+  slotRequests,
+} from './form-slots';
 
 /** Largest accepted submit body, serialized. Answers cap at 10k chars each. */
 export const MAX_SUBMIT_BYTES = 64 * 1024;
@@ -184,13 +191,36 @@ export class FormSubmitService {
   }
 
   /**
+   * Booking counts of the published form's capacity questions for slots
+   * dated `from`..`to` (`GET .../slots`). Same access as {@link view}: a
+   * closed form still answers, so its page can label what was taken.
+   */
+  async slots(
+    publicId: string,
+    user: OptionalUser,
+    from: unknown,
+    to: unknown,
+  ): Promise<FormSlotCounts> {
+    const publication = await this.load(publicId);
+    await this.gate(publication, user);
+    const window = parseSlotWindow(from, to);
+    return countSlots(
+      this.prisma,
+      publication.formId,
+      publication.definition as unknown as FormDefinition,
+      window,
+    );
+  }
+
+  /**
    * Accept one submission into the inbox: 202 `{ accepted, seq }`. In
    * order: size cap (413), 404, audience (401/404), per-form rate limit
    * (429), honeypot (a fake 202), closed (409), a stale `version` (409
    * `form-updated` with the current one), body shape (400), answers
    * against the published definition (422 `{ errors }`), then the insert —
    * which re-checks `accepting` and one-response-per-member under the
-   * publication's row lock (409).
+   * publication's row lock (409) and seats capacity-limited slots under the
+   * same lock (409 `slot-full`, or `bookings` in the response).
    */
   async submit(
     publicId: string,
@@ -257,7 +287,8 @@ export class FormSubmitService {
 
     const oneResponse =
       memberId !== null && definition.settings.oneResponsePerMember;
-    const seq = await this.prisma.$transaction(async (tx) => {
+    const requests = slotRequests(definition, result.answers);
+    const { seq, bookings } = await this.prisma.$transaction(async (tx) => {
       // Takes the publication's row lock until commit: seq is gapless and
       // ordered, and a concurrent close or a second response from the same
       // member is decided against committed state.
@@ -286,6 +317,14 @@ export class FormSubmitService {
           });
         }
       }
+      // Still under the row lock, so seats are decided one submission at a
+      // time; a full slot rolls back the respondent row and the seq too.
+      const bookings = await bookSlots(
+        tx,
+        publication.formId,
+        locked.lastSeq,
+        requests,
+      );
       await tx.formSubmission.create({
         data: {
           formId: publication.formId,
@@ -295,11 +334,12 @@ export class FormSubmitService {
           display: buildDisplay(
             definition,
             result.answers,
+            bookings,
           ) as unknown as Prisma.InputJsonValue,
           respondentUserId: memberId,
         },
       });
-      return locked.lastSeq;
+      return { seq: locked.lastSeq, bookings };
     });
     if (definition.settings.notify) {
       // After the commit, and not awaited: the respondent's 202 must not
@@ -316,7 +356,9 @@ export class FormSubmitService {
           );
         });
     }
-    return { accepted: true, seq };
+    return requests.length > 0
+      ? { accepted: true, seq, bookings }
+      : { accepted: true, seq };
   }
 }
 

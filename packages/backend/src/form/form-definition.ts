@@ -21,6 +21,7 @@ import {
   DATETIME_STEPS,
   dateTimeSpanHasWeekday,
   isFormDate,
+  MAX_SLOT_CAPACITY,
   MAX_VALIDATION_PATTERN,
   OPTION_QUESTION_TYPES,
   parseFormTime,
@@ -242,6 +243,17 @@ function dateTime(value: unknown, path: string): FormDateTimeRange {
     if (days.length === 0) fail(at, 'must not be empty');
     if (new Set(days).size !== days.length) fail(at, 'has a duplicate');
     out.weekdays = days.sort((a, b) => a - b);
+  }
+  // A waitlist only means something behind a capacity: without one, no
+  // slot ever fills, so the flag is dropped rather than refused.
+  if (value.capacity !== undefined && value.capacity !== null) {
+    out.capacity = int(
+      value.capacity,
+      `${path}.capacity`,
+      1,
+      MAX_SLOT_CAPACITY,
+    );
+    if (bool(value.waitlist, `${path}.waitlist`, false)) out.waitlist = true;
   }
   return out;
 }

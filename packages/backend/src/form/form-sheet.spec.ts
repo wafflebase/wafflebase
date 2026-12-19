@@ -346,10 +346,49 @@ describe('parseFormDefinition', () => {
       ['empty weekdays', { ...ok, weekdays: [] }, 'dateTime.weekdays'],
       ['a weekday of 7', { ...ok, weekdays: [7] }, 'dateTime.weekdays[0]'],
       ['a duplicate weekday', { ...ok, weekdays: [1, 1] }, 'dateTime.weekdays'],
+      ['a capacity of 0', { ...ok, capacity: 0 }, 'dateTime.capacity'],
+      ['a fractional capacity', { ...ok, capacity: 1.5 }, 'dateTime.capacity'],
+      [
+        'a capacity over the cap',
+        { ...ok, capacity: 1001 },
+        'dateTime.capacity',
+      ],
+      ['a text capacity', { ...ok, capacity: '3' }, 'dateTime.capacity'],
+      [
+        'a non-boolean waitlist',
+        { ...ok, capacity: 3, waitlist: 'yes' },
+        'dateTime.waitlist',
+      ],
     ])('rejects %s, naming the path', (_label, dateTime, path) => {
       expect(() => parseFormDefinition(range(dateTime))).toThrow(
         `items[0].${path}`,
       );
+    });
+
+    it('keeps a capacity and its waitlist', () => {
+      const read = (dateTime: unknown) =>
+        (parseFormDefinition(range(dateTime)).items[0] as FormQuestion)
+          .dateTime;
+      expect(read({ ...ok, capacity: 1 })).toEqual({ ...ok, capacity: 1 });
+      expect(read({ ...ok, capacity: 1000, waitlist: true })).toEqual({
+        ...ok,
+        capacity: 1000,
+        waitlist: true,
+      });
+      // false is the default, so it is not stored.
+      expect(read({ ...ok, capacity: 2, waitlist: false })).toEqual({
+        ...ok,
+        capacity: 2,
+      });
+    });
+
+    it('drops a waitlist without a capacity', () => {
+      expect(
+        (
+          parseFormDefinition(range({ ...ok, waitlist: true }))
+            .items[0] as FormQuestion
+        ).dateTime,
+      ).toEqual(ok);
     });
 
     it('refuses to publish an end before the start, but reads it', () => {
@@ -636,6 +675,67 @@ describe('frozen display', () => {
       ['Timestamp (UTC)', 'Name', 'Colors'],
       ['1970-01-01 00:00:00', 'Ann', 'Red'],
     ]);
+  });
+});
+
+describe('slot booking display', () => {
+  const WHEN: FormQuestion = {
+    id: 'qwhen',
+    kind: 'question',
+    type: 'datetime',
+    title: 'When',
+    required: true,
+    dateTime: { from: '09:00', to: '18:00', step: 30, capacity: 1 },
+  };
+  const def = definition([WHEN]);
+  const answers = { qwhen: '2026-12-23 14:30' };
+
+  it('freezes a waitlist position apart from the value', () => {
+    expect(
+      buildDisplay(def, answers, {
+        qwhen: { status: 'waitlisted', position: 2 },
+      }),
+    ).toEqual([
+      {
+        questionId: 'qwhen',
+        title: 'When',
+        value: '2026-12-23 14:30',
+        waitlist: 2,
+      },
+    ]);
+    expect(
+      buildDisplay(def, answers, { qwhen: { status: 'confirmed' } }),
+    ).toEqual([
+      { questionId: 'qwhen', title: 'When', value: '2026-12-23 14:30' },
+    ]);
+  });
+
+  it.each([
+    [undefined, '2026-12-23 14:30 (waitlist 2)'],
+    ['ko' as const, '2026-12-23 14:30 (대기 2번)'],
+  ])('labels a waitlisted slot in the tab locale (%s)', (locale, cell) => {
+    const root = createSpreadsheetDocument();
+    const { tabId } = createResponseTab(root, FORM, [WHEN], undefined, locale);
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    applySubmissions(meta, ws, def, [
+      {
+        seq: 1,
+        submittedAt: new Date(0),
+        display: buildDisplay(def, answers, { qwhen: { status: 'confirmed' } }),
+      },
+      {
+        seq: 2,
+        submittedAt: new Date(0),
+        display: buildDisplay(def, answers, {
+          qwhen: { status: 'waitlisted', position: 2 },
+        }),
+      },
+    ]);
+    expect(
+      grid(ws)
+        .slice(1)
+        .map((row) => row[1]),
+    ).toEqual(['2026-12-23 14:30', cell]);
   });
 });
 

@@ -1181,6 +1181,7 @@ model FormPublication {
   lastSeq     Int      @default(0)
   submissions FormSubmission[]
   respondents FormRespondent[]
+  slotBookings FormSlotBooking[]
 }
 
 /// Where a form's responses land: one tab of one sheet. Re-linking replaces
@@ -1239,4 +1240,26 @@ model FormRespondent {
   createdAt   DateTime        @default(now())
 
   @@id([formId, userId])
+}
+
+/// A seat taken on a capacity-limited `datetime` slot, decided on submit under
+/// the publication's row lock (docs/design/forms/forms.md § Slot booking).
+/// Keyed by question id and slot answer, not by publication version, so
+/// bookings survive republishing; not tied to `FormSubmission`, whose rows the
+/// inbox purges after 30 days while a booking must keep counting.
+model FormSlotBooking {
+  id            String          @id @default(uuid())
+  formId        String
+  publication   FormPublication @relation(fields: [formId], references: [formId], onDelete: Cascade)
+  questionId    String
+  /// The answer as stored: `YYYY-MM-DD HH:MM` in the form's time zone.
+  slot          String
+  /// The `FormSubmission.seq` that took it.
+  submissionSeq Int
+  /// confirmed | waitlisted
+  status        String
+  createdAt     DateTime        @default(now())
+
+  @@unique([formId, questionId, submissionSeq])
+  @@index([formId, questionId, slot])
 }
