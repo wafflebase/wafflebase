@@ -8,6 +8,7 @@ import {
   type FormQuestion,
 } from "@wafflebase/core/forms";
 import { cn } from "@/lib/utils";
+import { FormDateTimeField } from "./form-datetime-field";
 import { formErrorMessage } from "./form-errors";
 import { FORM_TYPE } from "./form-type";
 import { formRendererMessages } from "./messages";
@@ -20,6 +21,8 @@ type FieldProps = {
   active: boolean;
   /** Unique per renderer, so two previews on a page never share ids. */
   idPrefix: string;
+  /** The form's `settings.timeZone`, which places a `datetime` answer. */
+  timeZone?: string;
   onChange: (value: FormAnswerValue | undefined) => void;
 };
 
@@ -68,7 +71,7 @@ function shortInputProps(question: FormQuestion) {
  * scale, rating) take a `<fieldset>` with a `<legend>`.
  */
 export const FormQuestionField = forwardRef<HTMLDivElement, FieldProps>(
-  function FormQuestionField({ question, value, error, active, idPrefix, onChange }, ref) {
+  function FormQuestionField({ question, value, error, active, idPrefix, timeZone, onChange }, ref) {
     const t = formRendererMessages();
     const controlId = `${idPrefix}-${question.id}`;
     const descId = question.description ? `${controlId}-desc` : undefined;
@@ -80,7 +83,10 @@ export const FormQuestionField = forwardRef<HTMLDivElement, FieldProps>(
       question.type === "choice" ||
       question.type === "checkboxes" ||
       question.type === "scale" ||
-      question.type === "rating";
+      question.type === "rating" ||
+      question.type === "datetime";
+
+    const radioGroup = isGroup && question.type !== "checkboxes" && question.type !== "datetime";
 
     const heading = (
       <>
@@ -154,6 +160,18 @@ export const FormQuestionField = forwardRef<HTMLDivElement, FieldProps>(
             aria-required={question.required || undefined}
             aria-describedby={describedBy}
             onChange={(e) => onChange(textOrUndefined(e.target.value))}
+          />
+        );
+        break;
+      case "datetime":
+        control = (
+          <FormDateTimeField
+            range={question.dateTime}
+            value={typeof value === "string" ? value : undefined}
+            timeZone={timeZone}
+            invalid={!!error}
+            idPrefix={controlId}
+            onChange={onChange}
           />
         );
         break;
@@ -326,15 +344,13 @@ export const FormQuestionField = forwardRef<HTMLDivElement, FieldProps>(
       >
         {isGroup ? (
           // Radios take `radiogroup`, where `aria-required` is valid; a
-          // checkbox group has no required state in ARIA, so its legend
-          // carries "(required)" instead.
+          // checkbox group (or the date-and-time picker's plain group) has
+          // no required state in ARIA, so its legend carries "(required)".
           <fieldset
             className="m-0 min-w-0 border-0 p-0"
-            role={question.type === "checkboxes" ? undefined : "radiogroup"}
+            role={radioGroup ? "radiogroup" : undefined}
             aria-describedby={describedBy}
-            aria-required={
-              question.type !== "checkboxes" && question.required ? true : undefined
-            }
+            aria-required={radioGroup && question.required ? true : undefined}
           >
             <legend className={cn(headingClass, "p-0")}>{heading}</legend>
             {description}

@@ -4,6 +4,7 @@ import {
   MAX_SHORT_ANSWER,
   type FormAnswerError,
   type FormAnswers,
+  type FormCheckOptions,
   type FormAnswerValue,
   type FormQuestion,
 } from "@wafflebase/core/forms";
@@ -17,11 +18,13 @@ function isBlank(value: FormAnswerValue | undefined): boolean {
 /**
  * Errors for one page's questions, the way the server will judge them:
  * blank required answers, then each non-blank answer against its type and
- * validation rule.
+ * validation rule. `options.timeZone` is the form's zone, which places a
+ * `datetime` answer.
  */
 export function checkPageAnswers(
   questions: readonly FormQuestion[],
   answers: FormAnswers,
+  options: FormCheckOptions = {},
 ): Record<string, FormAnswerError> {
   const errors: Record<string, FormAnswerError> = {};
   for (const question of questions) {
@@ -30,7 +33,7 @@ export function checkPageAnswers(
       if (question.required) errors[question.id] = "required";
       continue;
     }
-    const error = checkFormAnswer(question, value as FormAnswerValue);
+    const error = checkFormAnswer(question, value as FormAnswerValue, options);
     if (error) errors[question.id] = error;
   }
   return errors;
@@ -75,5 +78,7 @@ export function formErrorMessage(
       return t.url;
     case "pattern":
       return t.pattern;
+    case "out-of-range":
+      return t.outOfRange;
   }
 }
