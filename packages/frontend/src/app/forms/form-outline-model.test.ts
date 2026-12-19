@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { FormDefinition, FormItem, SectionTarget } from '@wafflebase/core/forms';
 import { createFormDefinition } from '@wafflebase/core/forms';
 import {
+  QUESTION_TYPE_ORDER,
   branchIssues,
   buildOutline,
   canonicalJson,
@@ -17,6 +18,12 @@ import {
 function form(items: FormItem[]): FormDefinition {
   return { ...createFormDefinition('T'), items };
 }
+
+describe('QUESTION_TYPE_ORDER', () => {
+  it('lists datetime after date and time', () => {
+    expect(QUESTION_TYPE_ORDER.slice(-3)).toEqual(['date', 'time', 'datetime']);
+  });
+});
 
 const items: FormItem[] = [
   { id: 'q1', kind: 'question', type: 'short', title: 'Name', required: true },

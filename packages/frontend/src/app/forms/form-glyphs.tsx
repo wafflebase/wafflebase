@@ -2,6 +2,7 @@ import {
   IconAdjustmentsHorizontal,
   IconAlignJustified,
   IconCalendar,
+  IconCalendarTime,
   IconCircleDot,
   IconClock,
   IconExternalLink,
@@ -27,6 +28,7 @@ const QUESTION_TYPE_ICONS: Record<FormQuestionType, GlyphIcon> = {
   rating: IconStar,
   date: IconCalendar,
   time: IconClock,
+  datetime: IconCalendarTime,
 };
 
 export function QuestionTypeGlyph({
