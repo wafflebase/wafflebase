@@ -25,18 +25,31 @@ Naver Booking) set the calendar-plus-slots pattern.
 
 ## Work
 
-- [ ] Core: type, range, helpers, validation, factory defaults, tests.
-- [ ] Backend: sanitize `dateTime` on publish/PUT definition; submit passes
+- [x] Core: type, range, helpers, validation, factory defaults, tests.
+- [x] Backend: sanitize `dateTime` on publish/PUT definition; submit passes
       `now`; MCP/CLI type lists; specs.
-- [ ] Respondent (A1): calendar + slot buttons grouped 오전/오후, time zone
+- [x] Respondent (A1): calendar + slot buttons grouped 오전/오후, time zone
       label, keyboard, 393px layout; renderer tests.
-- [ ] Builder (B1): type in the picker and outline; range calendar (click
+- [x] Builder (B1): type in the picker and outline; range calendar (click
       start, click end), "응답하는 날부터", "종료일 없음", weekday toggles,
       from/to/step; preview; tests.
-- [ ] i18n en/ko for every new string.
-- [ ] Docs: forms design doc, user docs, REST doc.
+- [x] i18n en/ko for every new string.
+- [x] Docs: forms design doc, user docs, REST doc.
 - [ ] verify:fast, browser e2e (build → publish → answer → sheet), PR.
 
 ## Review
 
-(filled in at the end)
+- Contract first (core), then three agents in parallel on disjoint files:
+  backend + docs, respondent picker, builder editor. Integrated suites:
+  frontend forms 369, backend form/mcp 217, core forms 28.
+- Browser e2e on a local stack: Date and time question → range Dec 21 –
+  Jan 15, weekdays, 09:00–18:00 by 30 → preview mirrors it → publish →
+  respondent calendar greys weekends and out-of-range days, slots grouped
+  Morning/Afternoon, zone named → submit 2026-12-23 14:30 → sheet cell
+  `2026-12-23 14:30`. Direct API posts for Saturday, 18:00, 14:15 and
+  after the end each answer 422 `out-of-range`.
+- Fixed during e2e: the time row wrapped in the narrow inspector (from/to
+  now share one row, step below). Added a warning when the end date has
+  passed.
+- Not checked in the browser: phone width (Chrome would not shrink the
+  viewport); the picker is single-column below the `@xl` frame width.

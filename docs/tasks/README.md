@@ -18,6 +18,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
+| forms datetime (2026-12-19) | [20261219-forms-datetime-todo.md](./active/20261219-forms-datetime-todo.md) | [20261219-forms-datetime-lessons.md](./active/20261219-forms-datetime-lessons.md) |
 | forms design (2026-12-18) | [20261218-forms-design-todo.md](./active/20261218-forms-design-todo.md) | [20261218-forms-design-lessons.md](./active/20261218-forms-design-lessons.md) |
 | forms mvp (2026-12-18) | [20261218-forms-mvp-todo.md](./active/20261218-forms-mvp-todo.md) | - |
 | release v0.6.29 (2026-12-18) | [20261218-release-v0.6.29-todo.md](./active/20261218-release-v0.6.29-todo.md) | [20261218-release-v0.6.29-lessons.md](./active/20261218-release-v0.6.29-lessons.md) |
@@ -63,4 +64,4 @@ Track task-specific plan/review and lessons files using the active/archive layou
 - Archived task count: 754
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: forms design (2026-12-18)
+Latest active task: forms datetime (2026-12-19)

@@ -1,5 +1,9 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { IconChevronLeft, IconChevronRight, IconAlertTriangle } from "@tabler/icons-react";
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  IconChevronLeft,
+  IconChevronRight,
+  IconAlertTriangle,
+} from '@tabler/icons-react';
 import {
   DATETIME_STEPS,
   addFormDays,
@@ -11,29 +15,34 @@ import {
   type FormDateTimeRange,
   type FormDateTimeStep,
   type FormQuestion,
-} from "@wafflebase/core/forms";
-import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
-import { Toggle } from "@/components/ui/toggle";
+} from '@wafflebase/core/forms';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Toggle } from '@/components/ui/toggle';
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
-import type { FormStore } from "./form-store";
-import { formsMessages } from "./messages";
-import { WEEK, describeDateTimeRange, formatDate, weekdayName } from "./form-datetime-summary";
+} from '@/components/ui/select';
+import type { FormStore } from './form-store';
+import { formsMessages } from './messages';
+import {
+  WEEK,
+  describeDateTimeRange,
+  formatDate,
+  weekdayName,
+} from './form-datetime-summary';
 
-const LABEL = "mb-2 block text-xs font-medium text-muted-foreground";
+const LABEL = 'mb-2 block text-xs font-medium text-muted-foreground';
 
 /** Time select choices: every half hour of the day. */
 const HALF_HOURS = Array.from({ length: 49 }, (_, i) => i * 30);
 
 /** `YYYY-MM` moved by `delta` months. */
 function addMonths(month: string, delta: number): string {
-  const [y, m] = month.split("-").map(Number);
+  const [y, m] = month.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1 + delta, 1)).toISOString().slice(0, 7);
 }
 
@@ -41,8 +50,11 @@ function addMonths(month: string, delta: number): string {
 function monthCells(month: string): (string | null)[] {
   const first = `${month}-01`;
   const last = addFormDays(`${addMonths(month, 1)}-01`, -1);
-  const cells: (string | null)[] = Array((formDateWeekday(first) + 6) % 7).fill(null);
-  for (let date = first; date <= last; date = addFormDays(date, 1)) cells.push(date);
+  const cells: (string | null)[] = Array((formDateWeekday(first) + 6) % 7).fill(
+    null,
+  );
+  for (let date = first; date <= last; date = addFormDays(date, 1))
+    cells.push(date);
   return cells;
 }
 
@@ -60,11 +72,20 @@ type Props = {
  * A datetime question's allowed range: the author paints the dates on a
  * month calendar, then narrows them to weekdays and a daily time window.
  */
-export function FormDateTimeRangeEditor({ question, store, timeZone, readOnly, now }: Props) {
+export function FormDateTimeRangeEditor({
+  question,
+  store,
+  timeZone,
+  readOnly,
+  now,
+}: Props) {
   const t = formsMessages().inspector.dateTime;
   const range = question.dateTime ?? createDateTimeRange();
-  const today = useMemo(() => formClock(now ?? new Date(), timeZone).today, [now, timeZone]);
-  const start = range.start === "today" ? today : range.start;
+  const today = useMemo(
+    () => formClock(now ?? new Date(), timeZone).today,
+    [now, timeZone],
+  );
+  const start = range.start === 'today' ? today : range.start;
 
   const write = (patch: Partial<FormDateTimeRange>) =>
     store.setDateTime(question.id, { ...range, ...patch });
@@ -90,7 +111,8 @@ export function FormDateTimeRangeEditor({ question, store, timeZone, readOnly, n
   const cells = useMemo(() => monthCells(month), [month]);
   const allowed = range.weekdays ? new Set(range.weekdays) : null;
   const inRange = (date: string) =>
-    (start === undefined || date >= start) && (range.end === undefined || date <= range.end);
+    (start === undefined || date >= start) &&
+    (range.end === undefined || date <= range.end);
 
   // One day takes the tab stop; arrow keys move between days.
   const tabDate =
@@ -106,12 +128,19 @@ export function FormDateTimeRangeEditor({ question, store, timeZone, readOnly, n
     setFocusDate(date);
     setMonth(date.slice(0, 7));
     requestAnimationFrame(() =>
-      gridRef.current?.querySelector<HTMLButtonElement>(`[data-date="${date}"]`)?.focus(),
+      gridRef.current
+        ?.querySelector<HTMLButtonElement>(`[data-date="${date}"]`)
+        ?.focus(),
     );
   };
 
-  const onDayKeyDown = (event: KeyboardEvent<HTMLButtonElement>, date: string) => {
-    const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
+  const onDayKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    date: string,
+  ) => {
+    const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[
+      event.key
+    ];
     if (delta === undefined) return;
     event.preventDefault();
     moveFocus(addFormDays(date, delta));
@@ -119,7 +148,7 @@ export function FormDateTimeRangeEditor({ question, store, timeZone, readOnly, n
 
   const hint = pickingEnd
     ? t.hintEnd
-    : range.start && range.start !== "today" && range.end
+    : range.start && range.start !== 'today' && range.end
       ? t.hintRestart
       : t.hintStart;
 
@@ -129,14 +158,20 @@ export function FormDateTimeRangeEditor({ question, store, timeZone, readOnly, n
     if (next.has(day)) next.delete(day);
     else next.add(day);
     if (next.size === 0) return;
-    write({ weekdays: next.size === 7 ? undefined : [...next].sort((a, b) => a - b) });
+    write({
+      weekdays: next.size === 7 ? undefined : [...next].sort((a, b) => a - b),
+    });
   };
 
   const from = parseFormTime(range.from) ?? 0;
   const to = parseFormTime(range.to) ?? 1440;
   // Keep a value written off the half-hour grid (by the CLI) selectable.
-  const fromChoices = [...new Set([...HALF_HOURS.slice(0, -1), from])].sort((a, b) => a - b);
-  const toChoices = [...new Set([...HALF_HOURS.slice(1), to])].sort((a, b) => a - b);
+  const fromChoices = [...new Set([...HALF_HOURS.slice(0, -1), from])].sort(
+    (a, b) => a - b,
+  );
+  const toChoices = [...new Set([...HALF_HOURS.slice(1), to])].sort(
+    (a, b) => a - b,
+  );
 
   return (
     <div className="mt-6 flex flex-col gap-6">
@@ -156,7 +191,7 @@ export function FormDateTimeRangeEditor({ question, store, timeZone, readOnly, n
               <IconChevronLeft size={16} aria-hidden />
             </Button>
             <span className="text-sm font-medium" aria-live="polite">
-              {formatDate(`${month}-01`, { year: "numeric", month: "long" })}
+              {formatDate(`${month}-01`, { year: 'numeric', month: 'long' })}
             </span>
             <Button
               variant="ghost"
@@ -168,10 +203,13 @@ export function FormDateTimeRangeEditor({ question, store, timeZone, readOnly, n
               <IconChevronRight size={16} aria-hidden />
             </Button>
           </div>
-          <div className="grid grid-cols-7 text-center text-xs text-muted-foreground" aria-hidden>
+          <div
+            className="grid grid-cols-7 text-center text-xs text-muted-foreground"
+            aria-hidden
+          >
             {WEEK.map((d) => (
               <span key={d} className="py-1">
-                {weekdayName(d, "short")}
+                {weekdayName(d, 'short')}
               </span>
             ))}
           </div>
@@ -181,15 +219,16 @@ export function FormDateTimeRangeEditor({ question, store, timeZone, readOnly, n
               const isStart = date === start;
               const isEnd = date === range.end;
               const within = inRange(date);
-              const excluded = allowed !== null && !allowed.has(formDateWeekday(date));
+              const excluded =
+                allowed !== null && !allowed.has(formDateWeekday(date));
               return (
                 <div
                   key={date}
                   className={cn(
-                    "flex justify-center",
-                    within && "bg-primary/10",
-                    within && isStart && "rounded-l-md",
-                    within && isEnd && "rounded-r-md",
+                    'flex justify-center',
+                    within && 'bg-primary/10',
+                    within && isStart && 'rounded-l-md',
+                    within && isEnd && 'rounded-r-md',
                   )}
                 >
                   <button
@@ -197,19 +236,26 @@ export function FormDateTimeRangeEditor({ question, store, timeZone, readOnly, n
                     data-date={date}
                     tabIndex={date === tabDate ? 0 : -1}
                     disabled={readOnly}
-                    aria-label={formatDate(date, { dateStyle: "full" })}
+                    aria-label={formatDate(date, { dateStyle: 'full' })}
                     aria-pressed={isStart || isEnd}
-                    aria-current={date === today ? "date" : undefined}
+                    aria-current={date === today ? 'date' : undefined}
                     onClick={() => pick(date)}
                     onKeyDown={(e) => onDayKeyDown(e, date)}
                     onFocus={() => setFocusDate(date)}
                     className={cn(
-                      "focus-ring h-8 w-full cursor-pointer rounded-md text-sm tabular-nums disabled:cursor-default",
+                      'focus-ring h-8 w-full cursor-pointer rounded-md text-sm tabular-nums disabled:cursor-default',
                       isStart || isEnd
-                        ? "bg-primary font-medium text-primary-foreground"
-                        : "hover:bg-muted",
-                      !isStart && !isEnd && within && excluded && "text-muted-foreground line-through",
-                      date === today && !isStart && !isEnd && "font-semibold underline underline-offset-4",
+                        ? 'bg-primary font-medium text-primary-foreground'
+                        : 'hover:bg-muted',
+                      !isStart &&
+                        !isEnd &&
+                        within &&
+                        excluded &&
+                        'text-muted-foreground line-through',
+                      date === today &&
+                        !isStart &&
+                        !isEnd &&
+                        'font-semibold underline underline-offset-4',
                     )}
                   >
                     {Number(date.slice(8))}
@@ -226,10 +272,10 @@ export function FormDateTimeRangeEditor({ question, store, timeZone, readOnly, n
           <Toggle
             variant="outline"
             size="sm"
-            pressed={range.start === "today"}
+            pressed={range.start === 'today'}
             disabled={readOnly}
             onPressedChange={(on) => {
-              write({ start: on ? "today" : today });
+              write({ start: on ? 'today' : today });
               setPickingEnd(false);
             }}
           >
@@ -255,7 +301,11 @@ export function FormDateTimeRangeEditor({ question, store, timeZone, readOnly, n
         <span id={`${id}-dt-weekdays`} className={LABEL}>
           {t.weekdays}
         </span>
-        <div role="group" aria-labelledby={`${id}-dt-weekdays`} className="flex flex-wrap gap-1">
+        <div
+          role="group"
+          aria-labelledby={`${id}-dt-weekdays`}
+          className="flex flex-wrap gap-1"
+        >
           {WEEK.map((d) => {
             const on = selectedDays.has(d);
             return (
@@ -264,13 +314,13 @@ export function FormDateTimeRangeEditor({ question, store, timeZone, readOnly, n
                 variant="outline"
                 size="sm"
                 pressed={on}
-                aria-label={weekdayName(d, "long")}
+                aria-label={weekdayName(d, 'long')}
                 // The last day left stays on: a range needs at least one.
                 disabled={readOnly || (on && selectedDays.size === 1)}
                 onPressedChange={() => toggleWeekday(d)}
                 className="min-w-10"
               >
-                {weekdayName(d, "short")}
+                {weekdayName(d, 'short')}
               </Toggle>
             );
           })}
@@ -281,18 +331,22 @@ export function FormDateTimeRangeEditor({ question, store, timeZone, readOnly, n
         <span id={`${id}-dt-time`} className={LABEL}>
           {t.time}
         </span>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
           <Select
             value={range.from}
             disabled={readOnly}
             onValueChange={(value) => write({ from: value })}
           >
-            <SelectTrigger className="w-28" aria-label={t.from}>
+            <SelectTrigger className="w-full" aria-label={t.from}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {fromChoices.map((m) => (
-                <SelectItem key={m} value={formatFormTime(m)} disabled={m >= to}>
+                <SelectItem
+                  key={m}
+                  value={formatFormTime(m)}
+                  disabled={m >= to}
+                >
                   {formatFormTime(m)}
                 </SelectItem>
               ))}
@@ -306,43 +360,57 @@ export function FormDateTimeRangeEditor({ question, store, timeZone, readOnly, n
             disabled={readOnly}
             onValueChange={(value) => write({ to: value })}
           >
-            <SelectTrigger className="w-28" aria-label={t.to}>
+            <SelectTrigger className="w-full" aria-label={t.to}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {toChoices.map((m) => (
-                <SelectItem key={m} value={formatFormTime(m)} disabled={m <= from}>
+                <SelectItem
+                  key={m}
+                  value={formatFormTime(m)}
+                  disabled={m <= from}
+                >
                   {formatFormTime(m)}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <div
-            role="group"
-            aria-label={t.step}
-            className="ml-auto flex rounded-md border bg-background p-0.5"
-          >
-            {DATETIME_STEPS.map((step: FormDateTimeStep) => (
-              <Toggle
-                key={step}
-                size="sm"
-                pressed={range.step === step}
-                disabled={readOnly}
-                onPressedChange={() => write({ step })}
-              >
-                {t.steps[step]}
-              </Toggle>
-            ))}
-          </div>
+        </div>
+        <div
+          role="group"
+          aria-label={t.step}
+          className="mt-2 flex w-max rounded-md border bg-background p-0.5"
+        >
+          {DATETIME_STEPS.map((step: FormDateTimeStep) => (
+            <Toggle
+              key={step}
+              size="sm"
+              pressed={range.step === step}
+              disabled={readOnly}
+              onPressedChange={() => write({ step })}
+            >
+              {t.steps[step]}
+            </Toggle>
+          ))}
         </div>
       </section>
 
-      <p className="text-xs text-muted-foreground" data-testid="datetime-summary">
+      <p
+        className="text-xs text-muted-foreground"
+        data-testid="datetime-summary"
+      >
         {describeDateTimeRange(range)}
       </p>
       {range.end !== undefined && range.end < today && (
-        <p className="flex items-start gap-1.5 text-xs text-foreground" role="status">
-          <IconAlertTriangle size={14} className="mt-px shrink-0 text-warning" aria-hidden />
+        <p
+          className="flex items-start gap-1.5 text-xs text-foreground"
+          role="status"
+        >
+          <IconAlertTriangle
+            size={14}
+            className="mt-px shrink-0 text-warning"
+            aria-hidden
+          />
           {t.endPassed}
         </p>
       )}
