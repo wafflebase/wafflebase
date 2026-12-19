@@ -76,7 +76,9 @@ source shape". Content search then becomes one more source.
   exposes `useQuickSwitcher()` → `{ open(), close(), toggle() }`.
 - The switcher is available only when the route has a `:workspaceId`.
   Layout routes without one (`/documents`, `/settings`, `/admin/*`) get
-  neither the listener nor the button.
+  neither the listener nor the button. The provider itself stays mounted
+  and is inert until the workspace resolves (`useQuickSwitcher()` reads
+  null), so the shell under it is not remounted when it does.
 - The Mod+K check (`code === "KeyK"`, so non-Latin layouts work; ignore
   composition and `defaultPrevented`) moves out of `chat-shortcuts.ts` into
   a shared helper. The chat page stops handling `"switcher"` itself. Its
@@ -84,7 +86,9 @@ source shape". Content search then becomes one more source.
 - If another modal is open, Mod+K does nothing. This reuses the
   `modalSurfaceOpen()` rule, which moves to the shared helper. While a chat
   message edit is open (`[data-chat-edit]`), Mod+K also stays shut, as
-  today.
+  today. Once the switcher is open (from the sidebar or Jump to), a second
+  Mod+K still closes it. Losing the workspace closes it, so it never
+  reopens by itself on the next workspace route.
 
 ### Source interface
 
@@ -107,9 +111,12 @@ interface SwitcherSection {
 }
 
 type SwitcherSource = (ctx: {
-  workspaceId: string;
+  workspaceId: string;    // UUID, for API calls
+  workspaceRef: string;   // route segment (slug or id), for paths and
+                          // the documents list's cache keys
   query: string;          // raw input
   open: boolean;          // sources fetch only while open
+  activeChannelId: string | null;
 }) => SwitcherSection;
 ```
 
@@ -126,7 +133,8 @@ heading.
 - Row rendering is the current `RowContent` (icon, presence, unread badge,
   "not joined"), moved over.
 - Picking a channel navigates to that channel. Picking a person opens or
-  creates a DM through `useOpenDm`, then navigates to it.
+  creates a DM through `useOpenDm`, then navigates to it. On a chat route
+  an open `?search=` rides along, as the chat page's own links keep it.
 - `activeId` is the open channel when the route is a chat channel, and
   `null` otherwise.
 - No cap: the section lists every row `switcherItems()` returns, as the
@@ -135,7 +143,8 @@ heading.
   row for chat, and that isn't worth it for lists this small.
 
 **Documents** (`documents` section, heading "Documents")
-- With no query: `fetchRecentWorkspaceDocuments(workspaceId, 5)`.
+- With no query: the first 5 of the documents list's Recents query
+  (`@recent`, limit 6), so the two share one cache entry.
 - When typed: `searchWorkspaceDocuments` with a ~200 ms debounce,
   `keepPreviousData`, and the abort signal passed through. Show the first
   6 results. Use the API's default limit; "more" means `hasMore` or more
@@ -155,7 +164,10 @@ heading.
   `/w/:ws/chat?search=<q>`. The landing redirect to the last channel must
   carry `search` over. The chat page reads `search` from the URL in place
   of today's local `searchQuery` state. Opening pushes a history entry, so
-  Back closes the results. Closing them removes the param with `replace`.
+  Back closes the results. When that push was made over the same page, it
+  carries history state and closing the results steps Back, so no duplicate
+  entry is left behind. Otherwise (cold load, link, search opened from
+  another page) closing removes the param with `replace`.
   This way the action works from any page, and the results view can be
   linked.
 - "Show all documents matching '…'" appears when the documents search has
@@ -167,7 +179,10 @@ heading.
 - On a chat route the order is chat, documents, actions. Anywhere else it
   is documents, chat, actions. Whatever you were working with comes first.
 - The active row starts at the first row of the first non-empty section.
-  It goes back to 0 whenever the query changes, as today.
+  It goes back to 0 whenever the query changes, as today. It is tracked by
+  row key, not position, so late results that shift positions leave the
+  highlight on the same row. If that row disappears, it falls back to the
+  first.
 
 ### Entry points
 
@@ -221,6 +236,8 @@ These keep the current `ChannelSwitcher` contract:
 - **Mixed sections could make the active row jump as late results
   arrive.** Results are debounced and the previous results stay on screen
   while the next ones load. The documents section keeps its slot while
-  loading, so the rows above and below don't shift.
+  loading, so the rows above and below don't shift. Recents never stand in
+  for a typed query: until its first response arrives (or if it fails),
+  the section has no rows. The active row is tracked by key.
 - **Mod+K conflicts on future shell pages.** The shared helper is the only
   place that binds it, and the anti-goal is recorded here.
