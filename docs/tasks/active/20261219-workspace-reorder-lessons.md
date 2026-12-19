@@ -28,3 +28,14 @@
   out of rhythm with "New workspace" — pulled it into the row padding
   (`pointer-coarse:-my-1`); the dragged row's shadow vanished on the dark
   menu surface — added a `ring-border` hairline. Both re-shot and fixed.
+- Round 3 (the bound): blocked on correctness (a drag the menu closed on
+  left `draggingRef` set — the switcher outlives Radix's content, so Escape
+  stopped closing the menu) and security (`@ArrayUnique` is O(n²) and runs
+  even when `@ArrayMaxSize` fails, over up to a 25MB body). Fixed both: a
+  `ClearOnUnmount` inside the content resets the flag (test fails without
+  it); duplicates are left to the service's O(n) Set check. No round 4 —
+  the fixes were not re-reviewed by the panel; noted in the PR.
+- class-validator does not short-circuit: every decorator runs even after
+  an earlier one fails, so a cheap bound does not protect an expensive check.
+- A heredoc ends a `&&` chain at its terminator line: commands after `EOF`
+  run regardless of what failed before it.

@@ -21,15 +21,23 @@ stable and lets someone choose their default by dragging it to the top.
 
 ## Plan
 
-- [ ] Backend: schema field, migration with backfill, ordered
+- [x] Backend: schema field, migration with backfill, ordered
       `findAllByUser`, `PUT /workspaces/order` + DTO validation, new
       memberships append last, unit tests
-- [ ] Frontend: `reorderWorkspaces(ids)` API, sortable rows in the
+- [x] Frontend: `reorderWorkspaces(ids)` API, sortable rows in the
       switcher dropdown (grip handle, pointer/touch/keyboard sensors),
       optimistic `["workspaces"]` cache update with rollback, tests
-- [ ] Integrate, `pnpm verify:fast`, backend build, browser check
-- [ ] Design doc note, self-review, one PR
+- [x] Integrate, `pnpm verify:fast`, backend build, browser check
+- [x] Design doc note, self-review, one PR
 
 ## Review
 
-(filled in after implementation)
+- Built by two parallel agents (backend, frontend) on one branch against
+  the contract above, then integrated and verified together.
+- Migration applied to a scratch DB with seeded rows: backfill is per user
+  by `joinedAt`.
+- Browser (local QA stack, review login): mouse drag, keyboard pickup /
+  move / drop / Escape, row click still switches, `/` lands on the first
+  workspace, order survives reload; 393px phone capture; dark-mode drag.
+- Self-review: 3 rounds (the bound). Every blocking finding fixed; the
+  round-3 fixes were not re-reviewed by the panel.
