@@ -19,3 +19,7 @@
 - Round 1: blocked on correctness (drop cancelled every `["workspaces"]`-
   prefixed query) and test-adequacy (no mouse/touch drag test). Fixed both:
   `exact: true` on cancel/invalidate, plus mouse, touch and exact-key tests.
+- Round 2: blocked on test-adequacy (the PUT /workspaces/order contract was
+  tested on neither side). Added an HTTP-level controller spec (route,
+  global ValidationPipe, `order` not read as an id) and a client test for
+  `reorderWorkspaces`.
