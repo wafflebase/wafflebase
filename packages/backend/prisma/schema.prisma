@@ -309,6 +309,10 @@ model WorkspaceMember {
   id          String   @id @default(uuid())
   role        String
   joinedAt    DateTime @default(now())
+  /// Where this workspace sits in its member's own workspace list. Per
+  /// person, not per workspace: each user orders their memberships
+  /// independently. A new membership goes last (max + 1).
+  position    Int      @default(0)
 
   workspaceId String
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -316,6 +320,7 @@ model WorkspaceMember {
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([workspaceId, userId])
+  @@index([userId, position])
 }
 
 /// A workspace waiting for a person who has no Wafflebase account yet.

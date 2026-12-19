@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Check, ChevronsUpDown, PlusIcon } from "lucide-react";
+import { ChevronsUpDown } from "lucide-react";
 
 import { WaffleLogo } from "@/components/waffle-logo";
 import { NavMain } from "@/components/nav-main";
@@ -21,10 +21,9 @@ import {
 } from "@/components/ui/sidebar";
 import {
   DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { WorkspaceSwitcherMenu } from "@/components/workspace-switcher-menu";
 import {
   Dialog,
   DialogContent,
@@ -131,36 +130,15 @@ export function AppSidebar({
                     <ChevronsUpDown className="ml-auto h-4 w-4 shrink-0 opacity-50" />
                   </SidebarMenuButton>
                 </DropdownMenuTrigger>
-                {/* Every row keeps the same 16px leading slot: a check on
-                    the current workspace (a wash would read as hover, which
-                    the menu already paints on the focused row), empty on the
-                    others, the plus on "New workspace", so the names line
-                    up in one column. */}
-                <DropdownMenuContent align="start" className="w-56">
-                  {workspaces.map((ws) => (
-                    <DropdownMenuItem
-                      key={ws.id}
-                      onClick={() => {
-                        onWorkspaceChange?.(ws.slug);
-                        if (isMobile) setOpenMobile(false);
-                      }}
-                    >
-                      {ws.id === currentWorkspace?.id ? (
-                        <Check
-                          aria-label={t.sidebar.currentWorkspace}
-                          className="size-4"
-                        />
-                      ) : (
-                        <span aria-hidden className="size-4 shrink-0" />
-                      )}
-                      <span className="truncate">{ws.name}</span>
-                    </DropdownMenuItem>
-                  ))}
-                  <DropdownMenuItem onClick={() => setDialogOpen(true)}>
-                    <PlusIcon className="size-4" />
-                    {t.sidebar.newWorkspace}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
+                <WorkspaceSwitcherMenu
+                  workspaces={workspaces}
+                  currentWorkspaceId={currentWorkspace?.id}
+                  onSelect={(ws) => {
+                    onWorkspaceChange?.(ws.slug);
+                    if (isMobile) setOpenMobile(false);
+                  }}
+                  onNewWorkspace={() => setDialogOpen(true)}
+                />
               </DropdownMenu>
             </SidebarMenuItem>
           ) : (

@@ -390,8 +390,12 @@ function makeClaimPrisma(
   }>,
 ) {
   const joins: Array<{ channelId: string; userId: number }> = [];
-  const members: Array<{ workspaceId: string; userId: number; role: string }> =
-    [];
+  const members: Array<{
+    workspaceId: string;
+    userId: number;
+    role: string;
+    position?: number;
+  }> = [];
   const client = {
     workspaceClaim: {
       findMany: ({ where }: { where: Record<string, unknown> }) =>
@@ -421,13 +425,26 @@ function makeClaimPrisma(
           ) ?? null,
         );
       },
+      aggregate: ({ where }: { where: { userId: number } }) => {
+        const positions = members
+          .filter((m) => m.userId === where.userId)
+          .map((m) => m.position ?? 0);
+        return Promise.resolve({
+          _max: { position: positions.length ? Math.max(...positions) : null },
+        });
+      },
       upsert: ({
         where,
         create,
         update,
       }: {
         where: { workspaceId_userId: { workspaceId: string; userId: number } };
-        create: { workspaceId: string; userId: number; role: string };
+        create: {
+          workspaceId: string;
+          userId: number;
+          role: string;
+          position: number;
+        };
         update: { role: string };
       }) => {
         const key = where.workspaceId_userId;
@@ -496,8 +513,8 @@ describe('UserService.claimGithubWorkspaces', () => {
 
     expect(claimed).toBe(2);
     expect(members).toEqual([
-      { workspaceId: 'w1', userId: 5, role: 'owner' },
-      { workspaceId: 'w2', userId: 5, role: 'owner' },
+      { workspaceId: 'w1', userId: 5, role: 'owner', position: 0 },
+      { workspaceId: 'w2', userId: 5, role: 'owner', position: 1 },
     ]);
     // Only unattributed documents in the claimed workspaces change hands.
     expect(documents.map((d) => d.authorID)).toEqual([5, 99, null]);
@@ -575,6 +592,27 @@ describe('UserService.claimGithubWorkspaces', () => {
     ).claimGithubWorkspaces(5, '7');
 
     expect(members).toEqual([{ workspaceId: 'w1', userId: 5, role: 'owner' }]);
+  });
+
+  it("appends each claimed workspace after the claimer's last one", async () => {
+    const claims = [{ id: 'c1', workspaceId: 'w1', githubId: '7' }];
+    const { client, members } = makeClaimPrisma(claims, []);
+    members.push({ workspaceId: 'own', userId: 5, role: 'owner', position: 3 });
+    // Someone else's order does not move the claimer's.
+    members.push({ workspaceId: 'x', userId: 6, role: 'owner', position: 9 });
+
+    await new UserService(
+      client,
+      noEvents(),
+      noSamples(),
+    ).claimGithubWorkspaces(5, '7');
+
+    expect(members).toContainEqual({
+      workspaceId: 'w1',
+      userId: 5,
+      role: 'owner',
+      position: 4,
+    });
   });
 });
 

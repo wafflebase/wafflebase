@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Injectable,
   ForbiddenException,
   Logger,
@@ -18,6 +19,7 @@ import { SampleSeedService } from '../sample/sample-seed.service';
 import { NotificationService } from '../notification/notification.service';
 import { WebhookEventService } from '../webhook/webhook-event.service';
 import { removeMemberInTx } from './member-teardown';
+import { nextWorkspacePosition } from './workspace-position';
 
 export { WORKSPACE_CONTENT_NOTIFICATION_TYPES } from './bot-teardown';
 
@@ -55,7 +57,12 @@ export class WorkspaceService {
         data: { name: data.name, slug },
       });
       await tx.workspaceMember.create({
-        data: { workspaceId: workspace.id, userId, role: 'owner' },
+        data: {
+          workspaceId: workspace.id,
+          userId,
+          role: 'owner',
+          position: await nextWorkspacePosition(tx, userId),
+        },
       });
       await createDefaultChannel(tx, workspace.id, userId);
       // A brand-new workspace has no webhook yet, so this reaches nobody
@@ -85,8 +92,47 @@ export class WorkspaceService {
     const memberships = await this.prisma.workspaceMember.findMany({
       where: { userId },
       include: { workspace: true },
+      orderBy: [
+        { position: 'asc' },
+        { joinedAt: 'asc' },
+        { workspaceId: 'asc' },
+      ],
     });
     return memberships.map((m) => m.workspace);
+  }
+
+  /**
+   * Rewrite the caller's own workspace order. `workspaceIds` must name every
+   * workspace they belong to exactly once — a partial or stale list (a
+   * workspace joined or left in another tab) is refused rather than guessed
+   * at, so the client refetches and retries. Only the caller's membership
+   * rows change; other members' orders are their own.
+   */
+  async reorder(userId: number, workspaceIds: string[]) {
+    await this.prisma.$transaction(async (tx) => {
+      const memberships = await tx.workspaceMember.findMany({
+        where: { userId },
+        select: { workspaceId: true },
+      });
+      const joined = new Set(memberships.map((m) => m.workspaceId));
+      const given = new Set(workspaceIds);
+      if (
+        given.size !== workspaceIds.length ||
+        given.size !== joined.size ||
+        workspaceIds.some((id) => !joined.has(id))
+      ) {
+        throw new BadRequestException(
+          'workspaceIds must list each of your workspaces exactly once',
+        );
+      }
+      for (const [position, workspaceId] of workspaceIds.entries()) {
+        await tx.workspaceMember.update({
+          where: { workspaceId_userId: { workspaceId, userId } },
+          data: { position },
+        });
+      }
+    });
+    return this.findAllByUser(userId);
   }
 
   /**
@@ -275,6 +321,7 @@ export class WorkspaceService {
             workspaceId: invite.workspaceId,
             userId,
             role: invite.role,
+            position: await nextWorkspacePosition(tx, userId),
           },
         });
         await this.webhookEvents.emitMemberEvent(tx, {

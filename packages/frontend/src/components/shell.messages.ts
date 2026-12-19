@@ -30,6 +30,19 @@ export const shellMessages = defineMessages({
       newWorkspace: "New workspace",
       createWorkspace: "Create workspace",
       workspaceName: "Workspace name",
+      reorderWorkspace: (name: string) => `Reorder ${name}`,
+      reorderFailed: "Couldn't save the new workspace order. Try again.",
+      reorder: {
+        instructions:
+          "To reorder, press Space or Enter. Use the arrow keys to move, Space or Enter to drop, Escape to cancel.",
+        pickedUp: (name: string, pos: number, total: number) =>
+          `Picked up ${name}, position ${pos} of ${total}.`,
+        moved: (name: string, pos: number, total: number) =>
+          `${name} moved to position ${pos} of ${total}.`,
+        dropped: (name: string, pos: number, total: number) =>
+          `${name} dropped at position ${pos} of ${total}.`,
+        cancelled: (name: string) => `Reorder cancelled. ${name} is back where it was.`,
+      },
     },
     account: {
       settings: "Account settings",
@@ -170,6 +183,19 @@ export const shellMessages = defineMessages({
       newWorkspace: "새 워크스페이스",
       createWorkspace: "워크스페이스 만들기",
       workspaceName: "워크스페이스 이름",
+      reorderWorkspace: (name: string) => `‘${name}’ 순서 바꾸기`,
+      reorderFailed: "워크스페이스 순서를 저장하지 못했습니다. 다시 시도하세요.",
+      reorder: {
+        instructions:
+          "순서를 바꾸려면 Space 또는 Enter를 누르세요. 화살표 키로 옮기고 Space 또는 Enter로 놓으며, Escape로 취소합니다.",
+        pickedUp: (name: string, pos: number, total: number) =>
+          `‘${name}’을(를) 집었습니다. ${total}개 중 ${pos}번째.`,
+        moved: (name: string, pos: number, total: number) =>
+          `‘${name}’을(를) ${total}개 중 ${pos}번째로 옮겼습니다.`,
+        dropped: (name: string, pos: number, total: number) =>
+          `‘${name}’을(를) ${total}개 중 ${pos}번째에 놓았습니다.`,
+        cancelled: (name: string) => `순서 바꾸기를 취소했습니다. ‘${name}’은(는) 제자리에 있습니다.`,
+      },
     },
     account: {
       settings: "계정 설정",

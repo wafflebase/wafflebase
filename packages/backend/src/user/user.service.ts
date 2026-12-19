@@ -7,6 +7,7 @@ import {
   joinDefaultChannel,
 } from 'src/chat/default-channel';
 import { PrismaService } from 'src/database/prisma.service';
+import { nextWorkspacePosition } from 'src/workspace/workspace-position';
 import { SampleSeedService } from 'src/sample/sample-seed.service';
 import { WebhookEventService } from 'src/webhook/webhook-event.service';
 
@@ -243,6 +244,8 @@ export class UserService {
           const workspace = await tx.workspace.create({
             data: { name: `${newUser.username}'s Workspace`, slug },
           });
+          // A user created this instant has no other membership, so the
+          // default `position` 0 is already last.
           await tx.workspaceMember.create({
             data: {
               workspaceId: workspace.id,
@@ -332,7 +335,12 @@ export class UserService {
           where: {
             workspaceId_userId: { workspaceId: claim.workspaceId, userId },
           },
-          create: { workspaceId: claim.workspaceId, userId, role: 'owner' },
+          create: {
+            workspaceId: claim.workspaceId,
+            userId,
+            role: 'owner',
+            position: await nextWorkspacePosition(tx, userId),
+          },
           update: { role: 'owner' },
         });
         if (!existing) {

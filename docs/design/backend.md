@@ -334,6 +334,25 @@ imports the full module set listed below.
   `safeReturnPath` and appended to the `303`, as the web callback does with
   its cookie.
 
+#### Workspace order (`/workspaces`)
+
+Each person arranges their own workspace list; the order lives on their
+membership (`WorkspaceMember.position`), so one member's order never moves
+another's. The list's first row is also where `/` lands, so dragging a
+workspace to the top makes it the default.
+
+**`GET /workspaces`**
+- Returns the caller's workspaces by `position`, then `joinedAt`.
+
+**`PUT /workspaces/order`**
+- Body: `{ workspaceIds: string[] }` — exactly the caller's workspace ids,
+  each once; anything else is `400`, so a stale client cannot drop or
+  duplicate a workspace.
+- Writes `position = index` in one transaction and returns the reordered
+  list.
+
+A new membership (create, invite accept, claim) lands last.
+
 #### Documents (`/documents`)
 
 All endpoints require `JwtAuthGuard`.

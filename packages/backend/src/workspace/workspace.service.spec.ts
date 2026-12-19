@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Logger,
   NotFoundException,
@@ -29,6 +30,9 @@ function createMockPrisma() {
       create: jest.fn(),
       findUnique: jest.fn(),
       findMany: jest.fn(),
+      update: jest.fn().mockResolvedValue({}),
+      // No memberships yet unless a test says otherwise: a new one is 0.
+      aggregate: jest.fn().mockResolvedValue({ _max: { position: null } }),
       count: jest.fn(),
       delete: jest.fn(),
       deleteMany: jest.fn(),
@@ -154,7 +158,27 @@ describe('WorkspaceService', () => {
           workspaceId: '11111111-1111-1111-1111-111111111111',
           userId: 1,
           role: 'owner',
+          position: 0,
         },
+      });
+    });
+
+    it("appends the new workspace after the creator's last one", async () => {
+      prisma.workspace.findUnique.mockResolvedValue(null);
+      prisma.workspace.create.mockResolvedValue({ id: 'ws-3', name: 'W' });
+      prisma.workspaceMember.create.mockResolvedValue({});
+      prisma.workspaceMember.aggregate.mockResolvedValue({
+        _max: { position: 4 },
+      });
+
+      await service.create(1, { name: 'W' });
+
+      expect(prisma.workspaceMember.aggregate).toHaveBeenCalledWith({
+        where: { userId: 1 },
+        _max: { position: true },
+      });
+      expect(prisma.workspaceMember.create).toHaveBeenCalledWith({
+        data: { workspaceId: 'ws-3', userId: 1, role: 'owner', position: 5 },
       });
     });
 
@@ -199,7 +223,81 @@ describe('WorkspaceService', () => {
       expect(prisma.workspaceMember.findMany).toHaveBeenCalledWith({
         where: { userId: 1 },
         include: { workspace: true },
+        orderBy: [
+          { position: 'asc' },
+          { joinedAt: 'asc' },
+          { workspaceId: 'asc' },
+        ],
       });
+    });
+  });
+
+  describe('reorder', () => {
+    const A = '11111111-1111-1111-1111-111111111111';
+    const B = '22222222-2222-2222-2222-222222222222';
+    const C = '33333333-3333-3333-3333-333333333333';
+    const FOREIGN = '44444444-4444-4444-4444-444444444444';
+
+    beforeEach(() => {
+      // First call: the membership check; second: findAllByUser's list.
+      prisma.workspaceMember.findMany
+        .mockResolvedValueOnce([
+          { workspaceId: A },
+          { workspaceId: B },
+          { workspaceId: C },
+        ])
+        .mockResolvedValueOnce([
+          { workspace: { id: C } },
+          { workspace: { id: A } },
+          { workspace: { id: B } },
+        ]);
+    });
+
+    it("writes each of the caller's memberships at its index", async () => {
+      const result = await service.reorder(7, [C, A, B]);
+
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.workspaceMember.findMany).toHaveBeenNthCalledWith(1, {
+        where: { userId: 7 },
+        select: { workspaceId: true },
+      });
+      expect(prisma.workspaceMember.update.mock.calls).toEqual([
+        [
+          {
+            where: { workspaceId_userId: { workspaceId: C, userId: 7 } },
+            data: { position: 0 },
+          },
+        ],
+        [
+          {
+            where: { workspaceId_userId: { workspaceId: A, userId: 7 } },
+            data: { position: 1 },
+          },
+        ],
+        [
+          {
+            where: { workspaceId_userId: { workspaceId: B, userId: 7 } },
+            data: { position: 2 },
+          },
+        ],
+      ]);
+      expect(result).toEqual([{ id: C }, { id: A }, { id: B }]);
+    });
+
+    it.each([
+      ['a workspace is missing', [C, A]],
+      // Same length as the membership list, so only the duplicate check
+      // catches that B is missing.
+      ['a workspace is listed twice in place of another', [C, A, A]],
+      ['every workspace is listed but one twice', [C, A, B, A]],
+      ['an extra id is added', [C, A, B, FOREIGN]],
+      ["a foreign id replaces one of the caller's", [C, A, FOREIGN]],
+      ['the list is empty', []],
+    ])('refuses the list when %s', async (_label, ids) => {
+      await expect(service.reorder(7, ids)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(prisma.workspaceMember.update).not.toHaveBeenCalled();
     });
   });
 
@@ -912,6 +1010,36 @@ describe('WorkspaceService', () => {
           workspaceId: '11111111-1111-1111-1111-111111111111',
           userId: 5,
           role: 'member',
+          position: 0,
+        },
+      });
+    });
+
+    it("appends the joined workspace after the invitee's last one", async () => {
+      prisma.workspaceInvite.findUnique.mockResolvedValue({
+        token: 'tok-1',
+        workspaceId: '11111111-1111-1111-1111-111111111111',
+        role: 'member',
+        expiresAt: null,
+      });
+      prisma.workspaceMember.findUnique.mockResolvedValue(null);
+      prisma.workspaceMember.create.mockResolvedValue({});
+      prisma.workspaceMember.aggregate.mockResolvedValue({
+        _max: { position: 2 },
+      });
+
+      await service.acceptInvite('tok-1', 5);
+
+      expect(prisma.workspaceMember.aggregate).toHaveBeenCalledWith({
+        where: { userId: 5 },
+        _max: { position: true },
+      });
+      expect(prisma.workspaceMember.create).toHaveBeenCalledWith({
+        data: {
+          workspaceId: '11111111-1111-1111-1111-111111111111',
+          userId: 5,
+          role: 'member',
+          position: 3,
         },
       });
     });

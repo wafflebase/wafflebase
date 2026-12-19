@@ -3,6 +3,7 @@ import { validate } from 'class-validator';
 import {
   CreateInviteDto,
   CreateWorkspaceDto,
+  ReorderWorkspacesDto,
   UpdateWorkspaceDto,
 } from './workspace.dto';
 
@@ -53,6 +54,45 @@ describe('UpdateWorkspaceDto', () => {
   it('rejects a slug with uppercase characters', async () => {
     const errs = await errorsFor(UpdateWorkspaceDto, { slug: 'Acme' });
     expect(errs).not.toHaveLength(0);
+  });
+});
+
+describe('ReorderWorkspacesDto', () => {
+  // Real v4 ids, the shape Prisma's `uuid()` gives every workspace.
+  const A = '3f2b8c1e-9d4a-4e6b-8a1c-2d5e7f9b0c13';
+  const B = 'a7c4e2d0-1b3f-4c5a-9e8d-6f0a2b4c6d81';
+
+  it('accepts a list of distinct UUIDs', async () => {
+    expect(
+      await errorsFor(ReorderWorkspacesDto, { workspaceIds: [B, A] }),
+    ).toHaveLength(0);
+  });
+
+  // Duplicates pass here and are refused by `WorkspaceService.reorder`.
+  it('leaves duplicates to the service', async () => {
+    expect(
+      await errorsFor(ReorderWorkspacesDto, { workspaceIds: [A, B, A] }),
+    ).toHaveLength(0);
+  });
+
+  it.each([
+    ['missing', {}],
+    ['not an array', { workspaceIds: A }],
+    ['empty', { workspaceIds: [] }],
+    ['a non-UUID entry', { workspaceIds: [A, 'my-workspace'] }],
+    ['a non-string entry', { workspaceIds: [A, 7] }],
+    [
+      'over 1000 entries',
+      {
+        workspaceIds: Array.from(
+          { length: 1001 },
+          (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+        ),
+      },
+    ],
+    ['an unknown property', { workspaceIds: [A], userId: 1 }],
+  ])('rejects workspaceIds that are %s', async (_label, payload) => {
+    expect(await errorsFor(ReorderWorkspacesDto, payload)).not.toHaveLength(0);
   });
 });
 
