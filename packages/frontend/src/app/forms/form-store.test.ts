@@ -205,6 +205,25 @@ describe('FormStore', () => {
       step: 15,
     });
 
+    // A capacity is rounded into 1..1000; the waitlist needs one.
+    const base = { from: '09:00', to: '18:00', step: 30 } as const;
+    store.setDateTime(id, { ...base, capacity: 10, waitlist: true });
+    expect(question(read(doc), id).dateTime).toEqual({
+      ...base,
+      capacity: 10,
+      waitlist: true,
+    });
+    store.setDateTime(id, { ...base, capacity: 2.6, waitlist: false });
+    expect(question(read(doc), id).dateTime).toEqual({ ...base, capacity: 3 });
+    store.setDateTime(id, { ...base, capacity: 5000 });
+    expect(question(read(doc), id).dateTime!.capacity).toBe(1000);
+    store.setDateTime(id, { ...base, capacity: 0 });
+    expect(question(read(doc), id).dateTime!.capacity).toBe(1);
+    store.setDateTime(id, { ...base, capacity: Number.NaN, waitlist: true });
+    expect(question(read(doc), id).dateTime).toEqual(base);
+    store.setDateTime(id, { ...base, capacity: undefined, waitlist: true });
+    expect(question(read(doc), id).dateTime).toEqual(base);
+
     // Only datetime questions hold a range.
     const short = store.addQuestion('short');
     store.setDateTime(short, { from: '09:00', to: '18:00', step: 30 });

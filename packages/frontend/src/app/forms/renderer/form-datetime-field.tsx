@@ -9,8 +9,11 @@ import {
   formClock,
   isDateTimeDateAllowed,
   parseDateTimeAnswer,
+  slotAvailability,
   type FormClock,
   type FormDateTimeRange,
+  type FormSlotAvailability,
+  type FormSlotCount,
 } from '@wafflebase/core/forms';
 import { getLocale } from '@wafflebase/core/i18n';
 import { cn } from '@/lib/utils';
@@ -24,12 +27,30 @@ import {
 import { FORM_TYPE } from './form-type';
 import { formRendererMessages } from './messages';
 
+/**
+ * A capacity question's bookings, as the respondent page loaded them.
+ * Without it (the builder preview) every slot reads as unbooked.
+ */
+export type FormSlotBookings = {
+  /** Bookings by slot answer (`YYYY-MM-DD HH:MM`); an absent slot has none. */
+  counts: Readonly<Record<string, FormSlotCount>> | undefined;
+  /**
+   * Months (`YYYY-MM`) whose counts are loaded. Slots in other months show
+   * no availability and stay open; the server still decides on submit.
+   */
+  months: ReadonlySet<string>;
+  /** The calendar shows `month` (`YYYY-MM`): load or refresh its counts. */
+  onMonth: (month: string) => void;
+};
+
 type Props = {
   range: FormDateTimeRange | undefined;
   /** `YYYY-MM-DD HH:MM`, or undefined while unanswered. */
   value: string | undefined;
   /** The form's `settings.timeZone`; UTC when absent. */
   timeZone: string | undefined;
+  /** Booking counts, for a range with a `capacity`. */
+  slots?: FormSlotBookings;
   invalid: boolean;
   idPrefix: string;
   onChange: (value: string | undefined) => void;
@@ -39,6 +60,28 @@ type Props = {
 const SCAN_DAYS = 731;
 /** Slots at or after noon list under the afternoon heading. */
 const NOON = 12 * 60;
+
+/** Seats left at or under this read in the accent, as a quiet nudge. */
+const FEW_SEATS = 3;
+
+type DateTimeMessages = ReturnType<typeof formRendererMessages>['dateTime'];
+
+/** The line under a capacity slot's time; none for an unlimited one. */
+function availabilityText(
+  offer: FormSlotAvailability,
+  t: DateTimeMessages,
+): string | undefined {
+  switch (offer.state) {
+    case 'unlimited':
+      return undefined;
+    case 'open':
+      return t.seatsLeft(offer.remaining);
+    case 'waitlist':
+      return t.waitlist(offer.waiting);
+    case 'full':
+      return t.full;
+  }
+}
 
 const FOCUS_RING =
   'outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--form-accent)';
@@ -97,6 +140,7 @@ export function FormDateTimeField({
   range,
   value,
   timeZone,
+  slots,
   invalid,
   idPrefix,
   onChange,
@@ -131,8 +175,39 @@ export function FormDateTimeField({
   const gridRef = useRef<HTMLDivElement>(null);
   const moveFocus = useRef(false);
 
+  const hasCapacity = range?.capacity !== undefined;
+  const onMonth = slots?.onMonth;
+  useEffect(() => {
+    if (hasCapacity) onMonth?.(month);
+  }, [hasCapacity, month, onMonth]);
+
+  /** What a slot offers, or undefined while its month's counts are unknown. */
+  const availability = (
+    date: string,
+    minutes: number,
+  ): FormSlotAvailability | undefined => {
+    if (!range) return undefined;
+    if (hasCapacity && slots && !slots.months.has(monthOf(date))) {
+      return undefined;
+    }
+    return slotAvailability(
+      range,
+      slots?.counts?.[formatDateTimeAnswer(date, minutes)],
+    );
+  };
+
+  /** A day whose every slot is known to be closed reads as a closed day. */
+  const bookedOut = (date: string) => {
+    if (!range || !hasCapacity) return false;
+    const daySlots = dateTimeSlots(range, date, clock);
+    return (
+      daySlots.length > 0 &&
+      daySlots.every((m) => availability(date, m)?.state === 'full')
+    );
+  };
+
   const allowed = (date: string) =>
-    !!range && isDateTimeDateAllowed(range, date, clock);
+    !!range && isDateTimeDateAllowed(range, date, clock) && !bookedOut(date);
 
   const cells = monthCells(month);
   const first = `${month}-01`;
@@ -189,7 +264,10 @@ export function FormDateTimeField({
     setFocusDate(date);
     if (!answer) return;
     // Keep the time when the new day offers it too; otherwise drop it.
-    if (dateTimeSlots(range, date, clock).includes(answer.minutes)) {
+    if (
+      dateTimeSlots(range, date, clock).includes(answer.minutes) &&
+      availability(date, answer.minutes)?.state !== 'full'
+    ) {
       if (date !== answer.date)
         onChange(formatDateTimeAnswer(date, answer.minutes));
     } else {
@@ -215,11 +293,11 @@ export function FormDateTimeField({
     moveFocus.current = true;
   };
 
-  const slots =
+  const times =
     range && selectedDate ? dateTimeSlots(range, selectedDate, clock) : [];
   const groups = [
-    { id: 'am', label: t.morning, slots: slots.filter((m) => m < NOON) },
-    { id: 'pm', label: t.afternoon, slots: slots.filter((m) => m >= NOON) },
+    { id: 'am', label: t.morning, slots: times.filter((m) => m < NOON) },
+    { id: 'pm', label: t.afternoon, slots: times.filter((m) => m >= NOON) },
   ].filter((g) => g.slots.length > 0);
 
   const navButton = cn(
@@ -372,27 +450,53 @@ export function FormDateTimeField({
                   >
                     {group.label}
                   </div>
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(4.125rem,1fr))] gap-1.5">
+                  <div
+                    className={cn(
+                      'grid gap-1.5',
+                      // A second line names the seats, so capacity slots
+                      // take wider cells: three across at phone width.
+                      hasCapacity
+                        ? 'grid-cols-[repeat(auto-fill,minmax(6rem,1fr))]'
+                        : 'grid-cols-[repeat(auto-fill,minmax(4.125rem,1fr))]',
+                    )}
+                  >
                     {group.slots.map((minutes) => {
                       const pressed =
                         !!answer &&
                         answer.date === selectedDate &&
                         answer.minutes === minutes;
+                      const offer = selectedDate
+                        ? availability(selectedDate, minutes)
+                        : undefined;
+                      const full = offer?.state === 'full';
+                      const queued = offer?.state === 'waitlist';
+                      const note = offer && availabilityText(offer, t);
+                      const time = formatFormTime(minutes);
                       return (
                         <button
                           key={minutes}
                           type="button"
                           aria-pressed={pressed}
+                          aria-label={note ? t.slot(time, note) : undefined}
+                          // A chosen slot that filled since stays shown as
+                          // chosen; the server answers for it on submit.
+                          disabled={full && !pressed}
                           className={cn(
-                            'flex min-h-10 items-center justify-center rounded-md border px-2 text-base',
+                            'flex min-h-10 flex-col items-center justify-center rounded-md border px-2 text-base',
+                            note && 'py-1',
                             FORM_TYPE.figures,
                             FOCUS_RING,
                             pressed
                               ? 'border-(--form-accent) bg-(--form-accent) font-semibold text-(--form-on-accent)'
-                              : 'cursor-pointer border-(--form-edge) bg-(--form-surface) text-(--form-ink) hover:bg-(--form-wash)',
+                              : full
+                                ? 'cursor-default border-(--form-rule) bg-transparent text-(--form-sub)'
+                                : queued
+                                  ? 'cursor-pointer border-dashed border-(--form-edge) bg-transparent text-(--form-ink) hover:bg-(--form-wash)'
+                                  : 'cursor-pointer border-(--form-edge) bg-(--form-surface) text-(--form-ink) hover:bg-(--form-wash)',
                           )}
                           onClick={() => {
-                            if (pressed || !selectedDate || !range) return;
+                            if (pressed || full || !selectedDate || !range)
+                              return;
                             // The slot may have passed since this render.
                             const fresh = formClock(new Date(), timeZone);
                             if (
@@ -410,7 +514,27 @@ export function FormDateTimeField({
                             );
                           }}
                         >
-                          {formatFormTime(minutes)}
+                          <span
+                            className={cn(full && !pressed && 'line-through')}
+                          >
+                            {time}
+                          </span>
+                          {note && (
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                'text-center text-sm leading-[1.25] font-normal',
+                                pressed
+                                  ? 'text-(--form-on-accent)'
+                                  : offer?.state === 'open' &&
+                                      offer.remaining <= FEW_SEATS
+                                    ? 'font-medium text-(--form-accent)'
+                                    : 'text-(--form-sub)',
+                              )}
+                            >
+                              {note}
+                            </span>
+                          )}
                         </button>
                       );
                     })}

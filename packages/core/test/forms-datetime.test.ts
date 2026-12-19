@@ -7,6 +7,7 @@ import {
   createFormQuestion,
   dateTimeSlots,
   dateTimeSpanHasWeekday,
+  slotAvailability,
   formatFormTime,
   formClock,
   formDateWeekday,
@@ -217,5 +218,32 @@ describe('dateTimeSpanHasWeekday', () => {
         weekdays: [5],
       }),
     ).toBe(true);
+  });
+});
+
+describe('slotAvailability', () => {
+  const base = { from: '09:00', to: '18:00', step: 30 as const };
+  it('reports seats left, the waitlist, or a closed slot', () => {
+    expect(slotAvailability(base, { booked: 9, waiting: 0 })).toEqual({
+      state: 'unlimited',
+    });
+    const cap = { ...base, capacity: 3 };
+    expect(slotAvailability(cap, undefined)).toEqual({
+      state: 'open',
+      remaining: 3,
+    });
+    expect(slotAvailability(cap, { booked: 2, waiting: 0 })).toEqual({
+      state: 'open',
+      remaining: 1,
+    });
+    expect(slotAvailability(cap, { booked: 3, waiting: 0 })).toEqual({
+      state: 'full',
+    });
+    expect(
+      slotAvailability({ ...cap, waitlist: true }, { booked: 3, waiting: 2 }),
+    ).toEqual({
+      state: 'waitlist',
+      waiting: 2,
+    });
   });
 });

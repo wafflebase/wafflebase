@@ -130,6 +130,8 @@ type DateTimeRange = {
   from: string;        // 'HH:MM'
   to: string;          // 'HH:MM', exclusive; may be '24:00'
   step: 15 | 30 | 60;  // minutes between slots
+  capacity?: number;   // 1..1000 people per slot; absent = unlimited
+  waitlist?: boolean;  // with capacity: a full slot queues instead of closing
 };
 ```
 
@@ -161,6 +163,67 @@ is, like `date` and `time` answers.
   before a fixed `start` and a fixed span shorter than a week that holds
   none of the chosen weekdays (`dateTimeSpanHasWeekday`): draft reads and
   `PUT` keep such a range, since the builder passes through it and warns.
+
+### Slot booking
+
+A `datetime` question with a `capacity` books slots first come, first
+served: each slot takes up to `capacity` people, and with `waitlist` a full
+slot keeps taking answers as a queue instead of closing.
+
+- **Seats.** A seat is a `FormSlotBooking` row `{formId, questionId, slot,
+  submissionSeq, status}`, where `slot` is the answer string and `status`
+  is `confirmed` or `waitlisted`. The rule is `slotAvailability` in
+  `@wafflebase/core/forms`, which the respondent page also uses to label
+  slots.
+- **Decided under the publication row lock.** The submit transaction
+  already locks the form's `FormPublication` row first (the `lastSeq`
+  bump), which serializes every submission of the form. Still under it,
+  each answered capacity question counts the slot's confirmed and
+  waitlisted rows and books: confirmed while `booked < capacity`; else
+  waitlisted at position `waiting + 1` with `waitlist`; else `409 {
+  code: 'slot-full', questionId }`, rolling back the whole submission (no
+  row, no seq, no respondent record). One lock per form needs no lock
+  ordering, so several slotted questions cannot deadlock, and two
+  respondents racing for the last seat get one confirmation and one `409`
+  (`test/form-slot-booking.e2e-spec.ts`). A per-slot advisory lock would
+  allow more parallelism, but every submission already queues on the row
+  lock, so it would add a second lock without shortening that queue.
+- **Response.** The `202` carries `bookings` (question id → `confirmed`, or
+  `waitlisted` with its `position`), so the confirmation page can say
+  where the respondent stands.
+- **Policy at booking time.** Seats follow the capacity and waitlist of
+  the version the respondent answered. Every submit re-reads the
+  publication version under the row lock and answers `409 form-updated`
+  if a publish landed after the form was loaded, so neither the answers
+  nor a seat are decided against a superseded definition (including one
+  that just gained a capacity).
+- **Counts.** `GET /api/v1/public/forms/:publicId/slots?from&to` returns
+  `FormSlotCounts` (question id → slot → `{ booked, waiting }`) for the
+  current publication's capacity questions, slots dated `from`..`to` (at
+  most 31 days; past 20,000 slot groups it answers `422` instead of a
+  partial count), with the public view's access
+  rules and its own per-form limit (60 reads a minute per member or IP).
+  The page fetches the visible month and labels slots (seats left, waitlist
+  n, full). Publish allows a capacity on at most 20 questions, and submit
+  counts every requested slot in one read, so the work done under the
+  form's row lock stays small.
+- **Sheet.** The frozen display keeps a waitlisted answer's position apart
+  from its value (`FormDisplayEntry.waitlist`), and the materializer
+  appends it in the response tab's own locale, like the other
+  server-written labels: "2026-12-23 14:30 (waitlist 2)", "2026-12-23
+  14:30 (대기 2번)". The tab's locale lives in its Yorkie meta, which the
+  submit path never attaches, so the label is rendered at apply time.
+  Confirmed answers stay plain.
+- **Republish.** Bookings are keyed by question id and slot, not by
+  publication version, so they survive republishing. Changing `capacity`
+  leaves existing bookings as they are: lowering it below the confirmed
+  count demotes no one (the slot just reads as full), and raising it makes
+  room for new answers only, without promoting the waitlist. Bookings are not tied to
+  `FormSubmission` (the inbox purges applied rows after 30 days) and
+  cascade away with the publication, i.e. when the form is deleted.
+- **Out of scope.** Cancelling a booking and promoting the waitlist: both
+  need a respondent cancel link and a way to tell the promoted person
+  (members in-app, others by email, a non-goal here).
 
 ### Themes
 
@@ -220,8 +283,9 @@ the form document and anything linked to it.
 
 The form definition is the Yorkie root of `form-<id>`. Everything the
 server owns lives in Postgres: `FormPublication` (the published snapshot,
-stable `publicId`, `version`), `FormLink` (form → sheet document and tab)
-and `FormSubmission` (the inbox). Publishing reads the definition from
+stable `publicId`, `version`), `FormLink` (form → sheet document and tab),
+`FormSubmission` (the inbox) and `FormSlotBooking` (seats on capacity
+slots). Publishing reads the definition from
 Yorkie on the server; clients never send it.
 
 ### REST surface
@@ -230,8 +294,8 @@ Authenticated (session or API key), `/api/v1/workspaces/:wid/forms/:documentId`:
 `GET` status, `POST /publish`, `POST /link` (`{ sheetId? }`, creating a new
 "<title> (Responses)" sheet when absent), `GET /responses`. Public,
 optional session, `/api/v1/public/forms/:publicId`: `GET` the form view,
-`POST /responses` (`202`, `422 { errors }`, `409` closed or already
-responded). Shapes are the `FormStatus`, `PublicFormView`,
+`GET /slots?from&to` (slot booking counts), `POST /responses` (`202`,
+`422 { errors }`, `409` closed, already responded or slot full). Shapes are the `FormStatus`, `PublicFormView`,
 `FormSubmitRequest` and `FormResponsesPage` types in `@wafflebase/core/forms`.
 
 ### Submission path

@@ -22,6 +22,7 @@ import { formRendererMessages } from "@/app/forms/renderer/messages";
 import { formRespondMessages } from "./messages";
 import { carryAnswers } from "./carry-answers";
 import { useRespondentLocale } from "./respondent-locale";
+import { useSlotCounts } from "./use-slot-counts";
 
 type LoadState =
   | { kind: "loading" }
@@ -207,6 +208,7 @@ export default function FormRespondPage() {
   }, [publicId, attempt]);
 
   const view = state.kind === "ready" ? state.view : null;
+  const { slots, refresh: refreshSlots } = useSlotCounts(publicId, view?.definition);
   const formTitle = view?.definition.title.trim();
   useEffect(() => {
     setPageTitle(formTitle || formRendererMessages().untitledForm);
@@ -248,13 +250,13 @@ export default function FormRespondPage() {
     async (answers: FormAnswers): Promise<FormSubmitResult> => {
       if (!view) return { ok: true };
       try {
-        await submitPublicForm(publicId, {
+        const { bookings } = await submitPublicForm(publicId, {
           answers,
           version: view.version,
           website: honeypotRef.current?.value ?? "",
         });
         clearSaved(view);
-        return { ok: true };
+        return { ok: true, bookings };
       } catch (error) {
         if (isPublicFormError(error)) {
           if (error.code === "invalid") return { ok: false, errors: error.errors };
@@ -262,6 +264,12 @@ export default function FormRespondPage() {
           if (error.code === "closed" || error.code === "already-responded") {
             setBlocked(error.code);
             return { ok: true };
+          }
+          if (error.code === "slot-full" && error.questionId) {
+            // Someone took the last seat first: show the fresh counts and
+            // let the respondent pick again.
+            refreshSlots();
+            return { ok: false, slotFull: error.questionId };
           }
           if (error.code === "form-updated") {
             // A failed reload throws, and the renderer offers to submit again.
@@ -276,7 +284,7 @@ export default function FormRespondPage() {
         throw error;
       }
     },
-    [publicId, reloadUpdated, view],
+    [publicId, refreshSlots, reloadUpdated, view],
   );
 
   if (state.kind === "loading") {
@@ -378,6 +386,7 @@ export default function FormRespondPage() {
       // nothing here rather than a guess.
       respondentNote={definition.settings.audience === "link" ? t.anonymous : undefined}
       initialAnswers={initialAnswers}
+      slots={slots}
       initialHistory={initialHistory}
       onHistoryChange={(history) => writeSavedPages(state.view, history)}
       notice={state.updated ? t.formUpdated : undefined}

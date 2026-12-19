@@ -877,8 +877,11 @@ export const TOOLS: ToolDef[] = [
       '"section", title, next? }. dateTime (datetime only) is { start?: ' +
       '"YYYY-MM-DD"|"today", end?: "YYYY-MM-DD", weekdays?: [0-6, Sunday ' +
       '0], from: "HH:MM", to: "HH:MM" (exclusive, may be "24:00"), step: ' +
-      '15|30|60 }, read in settings.timeZone (else UTC); a datetime answer ' +
-      'is "YYYY-MM-DD HH:MM". ' +
+      '15|30|60, capacity?: 1-1000, waitlist?: boolean }, read in ' +
+      'settings.timeZone (else UTC); a datetime answer is "YYYY-MM-DD ' +
+      'HH:MM". capacity caps people per slot, first come first served; ' +
+      'with waitlist a full slot queues later answers instead of refusing ' +
+      'them (waitlist is dropped without capacity). ' +
       'Respondents see changes only after forms_publish. Edits others make ' +
       'in the builder at the same time can be overwritten.',
     inputSchema: z.object({

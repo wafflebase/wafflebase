@@ -1,4 +1,8 @@
-import type { FormDateTimeRange, FormDateTimeStep } from './types';
+import type {
+  FormDateTimeRange,
+  FormDateTimeStep,
+  FormSlotCount,
+} from './types';
 
 /**
  * The `datetime` question's rules, shared by the respondent page (which
@@ -9,6 +13,9 @@ import type { FormDateTimeRange, FormDateTimeStep } from './types';
  */
 
 export const DATETIME_STEPS: readonly FormDateTimeStep[] = [15, 30, 60];
+
+/** The most people one slot may take. */
+export const MAX_SLOT_CAPACITY = 1000;
 
 /** What a new `datetime` question starts with: from today, 09:00–18:00. */
 export function createDateTimeRange(): FormDateTimeRange {
@@ -205,4 +212,30 @@ export function checkDateTimeAnswer(
   return dateTimeSlots(range, parsed.date, clock).includes(parsed.minutes)
     ? null
     : 'out-of-range';
+}
+
+/**
+ * What a slot offers given its bookings: `open` with seats left, `waitlist`
+ * when full but queueing (`waiting` already queued), `full` when closed, or
+ * `unlimited` for a range without a capacity. The respondent page labels
+ * slots with it; the server decides with the same rule under a lock.
+ */
+export type FormSlotAvailability =
+  | { state: 'unlimited' }
+  | { state: 'open'; remaining: number }
+  | { state: 'waitlist'; waiting: number }
+  | { state: 'full' };
+
+export function slotAvailability(
+  range: FormDateTimeRange,
+  count: FormSlotCount | undefined,
+): FormSlotAvailability {
+  if (range.capacity === undefined) return { state: 'unlimited' };
+  const booked = count?.booked ?? 0;
+  if (booked < range.capacity) {
+    return { state: 'open', remaining: range.capacity - booked };
+  }
+  return range.waitlist
+    ? { state: 'waitlist', waiting: count?.waiting ?? 0 }
+    : { state: 'full' };
 }

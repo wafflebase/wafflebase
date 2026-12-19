@@ -1,7 +1,12 @@
 // @vitest-environment dom-free
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { refreshAuthSession } from "./auth";
-import { fetchPublicForm, PublicFormError, submitPublicForm } from "./public-forms";
+import {
+  fetchPublicForm,
+  fetchPublicFormSlots,
+  PublicFormError,
+  submitPublicForm,
+} from "./public-forms";
 
 vi.mock("./auth", () => ({ refreshAuthSession: vi.fn() }));
 
@@ -86,5 +91,26 @@ describe("public forms api", () => {
     const updated = await codeOf(submitPublicForm("x", { answers: {}, version: 1 }));
     expect(updated.code).toBe("form-updated");
     expect(updated.version).toBe(4);
+  });
+
+  it("maps a 409 slot-full to its question", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(respond(409, { code: "slot-full", questionId: "q-when" })),
+    );
+    const full = await codeOf(submitPublicForm("x", { answers: {}, version: 1 }));
+    expect(full.code).toBe("slot-full");
+    expect(full.questionId).toBe("q-when");
+  });
+
+  it("reads slot counts for a date span with credentials", async () => {
+    const counts = { "q-when": { "2026-12-21 10:00": { booked: 2, waiting: 0 } } };
+    const fetchMock = vi.fn().mockResolvedValue(respond(200, counts));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await fetchPublicFormSlots("pub1", "2026-12-01", "2026-12-31")).toEqual(counts);
+    expect(fetchMock.mock.calls[0][0]).toMatch(
+      /\/api\/v1\/public\/forms\/pub1\/slots\?from=2026-12-01&to=2026-12-31$/,
+    );
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "GET", credentials: "include" });
   });
 });

@@ -1,6 +1,7 @@
 import type { Document, TimeTicket } from '@yorkie-js/sdk';
 import {
   BRANCHING_QUESTION_TYPES,
+  MAX_SLOT_CAPACITY,
   OPTION_QUESTION_TYPES,
   createDateTimeRange,
   createFormItemId,
@@ -337,7 +338,9 @@ export class FormStore {
 
   /**
    * Replaces a datetime question's allowed range. Absent bounds and an
-   * every-day `weekdays` are left out (Yorkie cannot hold `undefined`).
+   * every-day `weekdays` are left out (Yorkie cannot hold `undefined`). A
+   * capacity is rounded into 1..`MAX_SLOT_CAPACITY`; the waitlist only
+   * stays with a capacity.
    */
   setDateTime(id: string, range: FormDateTimeRange): void {
     this.update((root) => {
@@ -352,6 +355,10 @@ export class FormStore {
       if (range.end !== undefined) next.end = range.end;
       if (range.weekdays && range.weekdays.length > 0 && range.weekdays.length < 7) {
         next.weekdays = [...new Set(range.weekdays)].sort((a, b) => a - b);
+      }
+      if (typeof range.capacity === 'number' && Number.isFinite(range.capacity)) {
+        next.capacity = Math.max(1, Math.min(MAX_SLOT_CAPACITY, Math.round(range.capacity)));
+        if (range.waitlist === true) next.waitlist = true;
       }
       question.dateTime = next;
     }, 'form.setDateTime');

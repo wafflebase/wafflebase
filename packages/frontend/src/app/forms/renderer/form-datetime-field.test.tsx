@@ -9,7 +9,10 @@ import {
   type FormQuestion,
 } from '@wafflebase/core/forms';
 import { DEFAULT_LOCALE, setLocale } from '@wafflebase/core/i18n';
-import { FormDateTimeField } from './form-datetime-field';
+import {
+  FormDateTimeField,
+  type FormSlotBookings,
+} from './form-datetime-field';
 import { formErrorMessage } from './form-errors';
 import { FormRenderer } from './form-renderer';
 
@@ -27,12 +30,14 @@ function Harness({
   range,
   timeZone = 'Asia/Seoul',
   initial,
+  slots,
   onChange,
 }: {
   range: FormDateTimeRange;
   /** Null: the form has no zone. */
   timeZone?: string | null;
   initial?: string;
+  slots?: FormSlotBookings;
   onChange?: (value: string | undefined) => void;
 }) {
   const [value, setValue] = useState<string | undefined>(initial);
@@ -41,6 +46,7 @@ function Harness({
       range={range}
       value={value}
       timeZone={timeZone ?? undefined}
+      slots={slots}
       invalid={false}
       idPrefix="t"
       onChange={(next) => {
@@ -235,6 +241,152 @@ describe('FormDateTimeField', () => {
   });
 });
 
+describe('FormDateTimeField with a capacity', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-19T01:30:00Z'));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    setLocale(DEFAULT_LOCALE);
+  });
+
+  const CAPPED: FormDateTimeRange = { ...WEEKDAYS_RANGE, capacity: 3 };
+  /** Mon 21: 09:00 has one seat left, 10:00 is full. Wed 23: all full. */
+  const COUNTS = {
+    '2026-12-21 09:00': { booked: 2, waiting: 0 },
+    '2026-12-21 10:00': { booked: 3, waiting: 0 },
+    '2026-12-23 09:00': { booked: 3, waiting: 0 },
+    '2026-12-23 10:00': { booked: 3, waiting: 0 },
+    '2026-12-23 11:00': { booked: 3, waiting: 0 },
+    '2026-12-23 12:00': { booked: 3, waiting: 0 },
+  };
+
+  function bookings(
+    overrides: Partial<FormSlotBookings> = {},
+  ): FormSlotBookings {
+    return {
+      counts: COUNTS,
+      months: new Set(['2026-12']),
+      onMonth: vi.fn(),
+      ...overrides,
+    };
+  }
+
+  it('labels each slot with its seats and closes a full one', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const slots = bookings();
+    render(<Harness range={CAPPED} slots={slots} onChange={onChange} />);
+    expect(slots.onMonth).toHaveBeenCalledWith('2026-12');
+
+    await user.click(day(/^Monday, December 21, 2026$/));
+    expect(screen.getByRole('button', { name: '09:00, 1 left' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '11:00, 3 left' })).toBeEnabled();
+    const full = screen.getByRole('button', { name: '10:00, Full' });
+    expect(full).toBeDisabled();
+    await user.click(full);
+    expect(onChange).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: '09:00, 1 left' }));
+    expect(onChange).toHaveBeenLastCalledWith('2026-12-21 09:00');
+  });
+
+  it('keeps a full slot selectable when it queues a waitlist', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <Harness
+        range={{ ...CAPPED, waitlist: true }}
+        slots={bookings({
+          counts: {
+            '2026-12-21 10:00': { booked: 3, waiting: 2 },
+            '2026-12-21 11:00': { booked: 3, waiting: 0 },
+          },
+        })}
+        onChange={onChange}
+      />,
+    );
+    await user.click(day(/^Monday, December 21, 2026$/));
+    // An empty queue invites joining rather than reading "Waitlist · 0".
+    expect(
+      screen.getByRole('button', { name: '11:00, Join waitlist' }),
+    ).toBeEnabled();
+    await user.click(
+      screen.getByRole('button', { name: '10:00, Waitlist · 2' }),
+    );
+    expect(onChange).toHaveBeenLastCalledWith('2026-12-21 10:00');
+  });
+
+  it('closes a day whose every slot is full, once its counts are known', () => {
+    const { unmount } = render(<Harness range={CAPPED} slots={bookings()} />);
+    expect(day(/^Wednesday, December 23, 2026, unavailable$/)).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    unmount();
+
+    // Counts not loaded for December: open, unlabeled, left to the server.
+    render(<Harness range={CAPPED} slots={bookings({ months: new Set() })} />);
+    fireEvent.click(day(/^Wednesday, December 23, 2026$/));
+    expect(screen.getByRole('button', { name: '09:00' })).toBeEnabled();
+  });
+
+  it('reads as unbooked in the builder preview, which has no counts', async () => {
+    const user = userEvent.setup();
+    render(<Harness range={CAPPED} />);
+    await user.click(day(/^Wednesday, December 23, 2026$/));
+    expect(screen.getByRole('button', { name: '09:00, 3 left' })).toBeEnabled();
+  });
+
+  it('speaks Korean seat labels', async () => {
+    setLocale('ko');
+    const user = userEvent.setup();
+    render(
+      <Harness
+        range={{ ...CAPPED, waitlist: true }}
+        slots={bookings({
+          counts: {
+            '2026-12-21 09:00': { booked: 1, waiting: 0 },
+            '2026-12-21 10:00': { booked: 3, waiting: 4 },
+          },
+        })}
+      />,
+    );
+    await user.click(
+      screen.getByRole('button', { name: /^2026년 12월 21일 월요일$/ }),
+    );
+    expect(
+      screen.getByRole('button', { name: '09:00, 2자리 남음' }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole('button', { name: '10:00, 대기 4명' }),
+    ).toBeEnabled();
+    expect(
+      formErrorMessage(
+        {
+          id: 'q',
+          kind: 'question',
+          type: 'datetime',
+          title: '',
+          required: true,
+        },
+        'slot-full',
+      ),
+    ).toBe('방금 마감됐습니다. 다른 시간을 골라 주세요.');
+  });
+
+  it('marks the full label without a waitlist in Korean', async () => {
+    setLocale('ko');
+    const user = userEvent.setup();
+    render(<Harness range={CAPPED} slots={bookings()} />);
+    await user.click(
+      screen.getByRole('button', { name: /^2026년 12월 21일 월요일$/ }),
+    );
+    expect(screen.getByRole('button', { name: '10:00, 마감' })).toBeDisabled();
+  });
+});
+
 describe('datetime in the form', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -366,6 +518,128 @@ describe('datetime in the form', () => {
     expect(
       screen.getByText("That date or time can't be chosen. Pick another time."),
     ).toBeInTheDocument();
+  });
+
+  it('drops a slot that filled up on submit and says so', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, slotFull: 'q-when' })
+      .mockResolvedValueOnce({ ok: true });
+    render(
+      <FormRenderer
+        definition={definition()}
+        mode="live"
+        onSubmit={onSubmit}
+        initialAnswers={{ 'q-when': '2026-12-21 10:00' }}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(
+      await screen.findByText('That time just filled up. Pick another time.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '10:00' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await user.click(screen.getByRole('button', { name: '11:00' }));
+    expect(
+      screen.queryByText('That time just filled up. Pick another time.'),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(onSubmit).toHaveBeenLastCalledWith({ 'q-when': '2026-12-21 11:00' });
+  });
+
+  it('keeps an answer edited while the submit was in flight', async () => {
+    const user = userEvent.setup();
+    let settle: (value: unknown) => void = () => {};
+    const onSubmit = vi.fn(() => new Promise((resolve) => (settle = resolve)));
+    const note: FormQuestion = {
+      id: 'q-note',
+      kind: 'question',
+      type: 'short',
+      title: 'Note',
+      required: false,
+    };
+    render(
+      <FormRenderer
+        definition={{ ...definition(), items: [question, note] }}
+        mode="live"
+        onSubmit={onSubmit as never}
+        initialAnswers={{ 'q-when': '2026-12-21 10:00', 'q-note': 'a' }}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    await user.type(screen.getByRole('textbox', { name: /Note/ }), 'b');
+    await act(async () => settle({ ok: false, slotFull: 'q-when' }));
+    expect(screen.getByRole('textbox', { name: /Note/ })).toHaveValue('ab');
+    expect(screen.getByRole('button', { name: '10:00' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+  });
+
+  it('keeps another slot picked while the rejected one was in flight', async () => {
+    const user = userEvent.setup();
+    let settle: (value: unknown) => void = () => {};
+    const onSubmit = vi.fn(() => new Promise((resolve) => (settle = resolve)));
+    render(
+      <FormRenderer
+        definition={definition()}
+        mode="live"
+        onSubmit={onSubmit as never}
+        initialAnswers={{ 'q-when': '2026-12-21 10:00' }}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    await user.click(screen.getByRole('button', { name: '11:00' }));
+    await act(async () => settle({ ok: false, slotFull: 'q-when' }));
+    expect(screen.getByRole('button', { name: '11:00' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(
+      screen.queryByText('That time just filled up. Pick another time.'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('tells a waitlisted respondent their place, and a booked one it is confirmed', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue({
+      ok: true,
+      bookings: { 'q-when': { status: 'waitlisted', position: 2 } },
+    });
+    const { unmount } = render(
+      <FormRenderer
+        definition={definition()}
+        mode="live"
+        onSubmit={onSubmit}
+        initialAnswers={{ 'q-when': '2026-12-21 10:00' }}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(
+      await screen.findByText(
+        "You're #2 on the waitlist. The organizer will contact you if a seat opens.",
+      ),
+    ).toBeInTheDocument();
+    unmount();
+
+    setLocale('ko');
+    onSubmit.mockResolvedValue({
+      ok: true,
+      bookings: { 'q-when': { status: 'confirmed' } },
+    });
+    render(
+      <FormRenderer
+        definition={definition()}
+        mode="live"
+        onSubmit={onSubmit}
+        initialAnswers={{ 'q-when': '2026-12-21 10:00' }}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: '제출' }));
+    expect(await screen.findByText('예약이 확정됐습니다.')).toBeInTheDocument();
   });
 
   it('words out-of-range in Korean', () => {

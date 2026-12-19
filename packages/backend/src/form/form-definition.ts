@@ -21,6 +21,7 @@ import {
   DATETIME_STEPS,
   dateTimeSpanHasWeekday,
   isFormDate,
+  MAX_SLOT_CAPACITY,
   MAX_VALIDATION_PATTERN,
   OPTION_QUESTION_TYPES,
   parseFormTime,
@@ -243,6 +244,17 @@ function dateTime(value: unknown, path: string): FormDateTimeRange {
     if (new Set(days).size !== days.length) fail(at, 'has a duplicate');
     out.weekdays = days.sort((a, b) => a - b);
   }
+  // A waitlist only means something behind a capacity: without one, no
+  // slot ever fills, so the flag is dropped rather than refused.
+  if (value.capacity !== undefined && value.capacity !== null) {
+    out.capacity = int(
+      value.capacity,
+      `${path}.capacity`,
+      1,
+      MAX_SLOT_CAPACITY,
+    );
+    if (bool(value.waitlist, `${path}.waitlist`, false)) out.waitlist = true;
+  }
   return out;
 }
 
@@ -446,6 +458,12 @@ function settings(value: unknown): FormSettings {
   return out;
 }
 
+/**
+ * The most questions one form may give a seat capacity: each is booked
+ * under the form's row lock at submit and counted on the slots read.
+ */
+export const MAX_CAPACITY_QUESTIONS = 20;
+
 export type ParseOptions = ImageSource & {
   /**
    * Publish only: a form nobody can answer is not worth a public link — it
@@ -490,8 +508,18 @@ export function parseFormDefinition(
     // span shorter than a week that misses every allowed weekday (from < to
     // always leaves a slot on an allowed day). Publish only: reads and PUT
     // keep such a draft, which the builder passes through and warns about.
+    let capacityQuestions = 0;
     items.forEach((item, i) => {
       if (item.kind !== 'question' || !item.dateTime) return;
+      if (
+        item.dateTime.capacity !== undefined &&
+        ++capacityQuestions > MAX_CAPACITY_QUESTIONS
+      ) {
+        fail(
+          `items[${i}].dateTime.capacity`,
+          `may be set on at most ${MAX_CAPACITY_QUESTIONS} questions`,
+        );
+      }
       const { start, end } = item.dateTime;
       if (
         start !== undefined &&
