@@ -21,7 +21,13 @@ import {
  */
 
 /** Widest `from`..`to` window the public slot-count read accepts, in days. */
-export const MAX_SLOT_WINDOW_DAYS = 62;
+export const MAX_SLOT_WINDOW_DAYS = 31;
+/**
+ * The most slot groups one count read returns. Publish allows at most
+ * `MAX_CAPACITY_QUESTIONS` capacity questions and the window one month, so
+ * real forms stay far below it; the cap only bounds a pathological one.
+ */
+export const MAX_SLOT_GROUPS = 20_000;
 
 type BookingStatus = FormBooking['status'];
 
@@ -80,14 +86,26 @@ export async function bookSlots(
 ): Promise<Record<string, FormBooking>> {
   const bookings: Record<string, FormBooking> = {};
   const rows: Prisma.FormSlotBookingCreateManyInput[] = [];
+  if (requests.length === 0) return bookings;
+  // One read for every requested slot, so the work under the row lock does
+  // not grow with the number of capacity questions answered.
+  const grouped = await tx.formSlotBooking.groupBy({
+    by: ['questionId', 'slot', 'status'],
+    where: {
+      formId,
+      OR: requests.map(({ questionId, slot }) => ({ questionId, slot })),
+    },
+    _count: { _all: true },
+  });
+  const counts = new Map<string, FormSlotCount>();
+  for (const g of grouped) {
+    const key = `${g.questionId}|${g.slot}`;
+    const count = counts.get(key) ?? { booked: 0, waiting: 0 };
+    addCount(count, g.status, g._count._all);
+    counts.set(key, count);
+  }
   for (const { questionId, slot, range } of requests) {
-    const grouped = await tx.formSlotBooking.groupBy({
-      by: ['status'],
-      where: { formId, questionId, slot },
-      _count: { _all: true },
-    });
-    const count: FormSlotCount = { booked: 0, waiting: 0 };
-    for (const g of grouped) addCount(count, g.status, g._count._all);
+    const count = counts.get(`${questionId}|${slot}`);
     const availability = slotAvailability(range, count);
     let booking: FormBooking;
     if (availability.state === 'waitlist') {
@@ -170,6 +188,8 @@ export async function countSlots(
       slot: { gte: window.from, lt: `${window.to} 24:00` },
     },
     _count: { _all: true },
+    orderBy: [{ questionId: 'asc' }, { slot: 'asc' }],
+    take: MAX_SLOT_GROUPS,
   });
   for (const g of grouped) {
     const bySlot = (counts[g.questionId] ??= {});

@@ -41,6 +41,8 @@ export const SUBMIT_LIMIT = 10;
  */
 export const SUBMIT_LIMIT_PER_IP = 60;
 export const SUBMIT_WINDOW_MS = 60_000;
+/** Slot-count reads per form per minute, per member or per IP. */
+export const SLOTS_LIMIT_PER_IP = 60;
 /** Keys the limiter tracks before it sweeps expired ones. */
 const LIMITER_SWEEP_AT = 10_000;
 
@@ -200,9 +202,22 @@ export class FormSubmitService {
     user: OptionalUser,
     from: unknown,
     to: unknown,
+    ip?: string,
   ): Promise<FormSlotCounts> {
     const publication = await this.load(publicId);
-    await this.gate(publication, user);
+    const memberId = await this.gate(publication, user);
+    // Per form like submit, keyed apart from it: the page reads one month
+    // at a time, so this bound is generous for people and tight for a loop.
+    const key =
+      memberId !== null
+        ? `${publication.formId}|slots|u:${memberId}`
+        : `${publication.formId}|slots|ip:${ip ?? 'unknown'}`;
+    if (!this.limiter.take(key, SLOTS_LIMIT_PER_IP)) {
+      throw new HttpException(
+        'Too many requests; try again in a minute',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
     const window = parseSlotWindow(from, to);
     return countSlots(
       this.prisma,

@@ -10,7 +10,11 @@ import {
   type SpreadsheetDocument,
 } from '@wafflebase/sheets';
 import { MAX_VALIDATION_PATTERN } from '@wafflebase/core/forms';
-import { isServedImageUrl, parseFormDefinition } from './form-definition';
+import {
+  isServedImageUrl,
+  MAX_CAPACITY_QUESTIONS,
+  parseFormDefinition,
+} from './form-definition';
 import {
   applySubmissions,
   buildDisplay,
@@ -389,6 +393,34 @@ describe('parseFormDefinition', () => {
             .items[0] as FormQuestion
         ).dateTime,
       ).toEqual(ok);
+    });
+
+    it('caps how many questions may take a seat capacity at publish', () => {
+      const capped = (n: number) => ({
+        title: 'Slots',
+        items: Array.from({ length: n }, (_, i) => ({
+          id: `q${i}`,
+          kind: 'question',
+          type: 'datetime',
+          title: `Q${i}`,
+          required: false,
+          dateTime: { ...ok, capacity: 2 },
+        })),
+      });
+      expect(() =>
+        parseFormDefinition(capped(MAX_CAPACITY_QUESTIONS), {
+          requireQuestion: true,
+        }),
+      ).not.toThrow();
+      expect(() =>
+        parseFormDefinition(capped(MAX_CAPACITY_QUESTIONS + 1), {
+          requireQuestion: true,
+        }),
+      ).toThrow(`items[${MAX_CAPACITY_QUESTIONS}].dateTime.capacity`);
+      // A draft read keeps it.
+      expect(() =>
+        parseFormDefinition(capped(MAX_CAPACITY_QUESTIONS + 1)),
+      ).not.toThrow();
     });
 
     it('refuses to publish an end before the start, but reads it', () => {

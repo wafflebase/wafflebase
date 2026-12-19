@@ -194,8 +194,12 @@ slot keeps taking answers as a queue instead of closing.
 - **Counts.** `GET /api/v1/public/forms/:publicId/slots?from&to` returns
   `FormSlotCounts` (question id → slot → `{ booked, waiting }`) for the
   current publication's capacity questions, slots dated `from`..`to` (at
-  most 62 days), with the public view's access rules. The page fetches the
-  visible month and labels slots (seats left, waitlist n, full).
+  most 31 days, at most 20,000 slot groups), with the public view's access
+  rules and its own per-form limit (60 reads a minute per member or IP).
+  The page fetches the visible month and labels slots (seats left, waitlist
+  n, full). Publish allows a capacity on at most 20 questions, and submit
+  counts every requested slot in one read, so the work done under the
+  form's row lock stays small.
 - **Sheet.** The frozen display keeps a waitlisted answer's position apart
   from its value (`FormDisplayEntry.waitlist`), and the materializer
   appends it in the response tab's own locale, like the other

@@ -711,7 +711,8 @@ publications, the response link and the submission inbox live in Postgres
     fixed span that holds none of its `weekdays`; reads and `PUT` keep it.
     `capacity` (optional) is an integer from 1 to `MAX_SLOT_CAPACITY`
     (1000), else `400 ...dateTime.capacity`; `waitlist` is a boolean, kept
-    only when true and `capacity` is set (dropped otherwise).
+    only when true and `capacity` is set (dropped otherwise). Publish
+    alone refuses a capacity on more than 20 questions of one form.
   - `theme.headerImage` must be an image this deployment serves:
     `/api/v1/workspaces/<this workspace>/images/<id>` or `/images/<id>`,
     root-relative or under `PUBLIC_API_URL`. The respondent page renders it
@@ -788,7 +789,9 @@ publications, the response link and the submission inbox live in Postgres
   for slots dated `from` to `to` inclusive; slots without bookings are
   omitted. Access is the public view's (members audience gated, a closed
   form still answers). `from`/`to` must be real dates, in order, spanning
-  at most 62 days, else `400`. Only the global per-IP rate limit applies.
+  at most 31 days, else `400`; at most 20,000 slot groups are returned.
+  Reads are limited per form to 60 a minute per member or IP (`429`), on
+  top of the global per-IP bucket.
 - **Materializer** (`FormMaterializerService`, every 3 s) drains the inbox.
   For each sheet it takes an advisory lock, then does one attach and one
   `doc.update` for every form linked to that sheet:

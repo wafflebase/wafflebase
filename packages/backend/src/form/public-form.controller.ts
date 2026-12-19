@@ -49,7 +49,7 @@ export class PublicFormController {
     @Query('from') from: unknown,
     @Query('to') to: unknown,
   ): Promise<FormSlotCounts> {
-    return this.submissions.slots(publicId, req.user, from, to);
+    return this.submissions.slots(publicId, req.user, from, to, req.ip);
   }
 
   @Post('responses')

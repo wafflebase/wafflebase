@@ -12,9 +12,11 @@ import type { FormDefinition } from '@wafflebase/core/forms';
 import {
   FormSubmitService,
   MAX_SUBMIT_BYTES,
+  SLOTS_LIMIT_PER_IP,
   SUBMIT_LIMIT_PER_IP,
   SubmitRateLimiter,
 } from './form-submit.service';
+import { MAX_SLOT_GROUPS } from './form-slots';
 
 const PUBLIC_ID = 'pub-1';
 const FORM = 'form-1';
@@ -290,10 +292,21 @@ describe('FormSubmitService', () => {
     describe('slot booking', () => {
       const NOW = new Date('2026-03-02T00:00:00Z');
       const SLOT = '2026-03-04 09:00';
+      // Group rows as the one booking read returns them, for q1 at SLOT.
       const counts = (booked: number, waiting = 0) =>
         [
-          booked && { status: 'confirmed', _count: { _all: booked } },
-          waiting && { status: 'waitlisted', _count: { _all: waiting } },
+          booked && {
+            questionId: 'q1',
+            slot: SLOT,
+            status: 'confirmed',
+            _count: { _all: booked },
+          },
+          waiting && {
+            questionId: 'q1',
+            slot: SLOT,
+            status: 'waitlisted',
+            _count: { _all: waiting },
+          },
         ].filter(Boolean);
 
       function slotted(dateTime: Record<string, unknown>) {
@@ -339,9 +352,11 @@ describe('FormSubmitService', () => {
           seq: 1,
           bookings: { q1: { status: 'confirmed' } },
         });
+        // One read covers every requested slot.
+        expect(tx.formSlotBooking.groupBy).toHaveBeenCalledTimes(1);
         expect(tx.formSlotBooking.groupBy).toHaveBeenCalledWith({
-          by: ['status'],
-          where: { formId: FORM, questionId: 'q1', slot: SLOT },
+          by: ['questionId', 'slot', 'status'],
+          where: { formId: FORM, OR: [{ questionId: 'q1', slot: SLOT }] },
           _count: { _all: true },
         });
         // Counted under the publication row lock (taken by the seq bump).
@@ -741,6 +756,8 @@ describe('FormSubmitService', () => {
           slot: { gte: '2026-03-01', lt: '2026-03-31 24:00' },
         },
         _count: { _all: true },
+        orderBy: [{ questionId: 'asc' }, { slot: 'asc' }],
+        take: MAX_SLOT_GROUPS,
       });
     });
 
@@ -758,16 +775,47 @@ describe('FormSubmitService', () => {
       ['a missing from', undefined, '2026-03-01'],
       ['an unreal to', '2026-03-01', '2026-02-30'],
       ['to before from', '2026-03-02', '2026-03-01'],
-      ['a window over 62 days', '2026-03-01', '2026-05-02'],
+      ['a window over 31 days', '2026-03-01', '2026-04-01'],
     ])('answers 400 for %s', async (_label, from, to) => {
       await expect(
         service.slots(PUBLIC_ID, undefined, from, to),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
-    it('accepts a 62-day window', async () => {
+    it('accepts a 31-day window', async () => {
       await expect(
-        service.slots(PUBLIC_ID, undefined, '2026-03-01', '2026-05-01'),
+        service.slots(PUBLIC_ID, undefined, '2026-03-01', '2026-03-31'),
+      ).resolves.toEqual({});
+    });
+
+    it("limits how often one IP reads a form's counts", async () => {
+      for (let i = 0; i < SLOTS_LIMIT_PER_IP; i++) {
+        await service.slots(
+          PUBLIC_ID,
+          undefined,
+          '2026-03-01',
+          '2026-03-02',
+          '1.2.3.4',
+        );
+      }
+      await expect(
+        service.slots(
+          PUBLIC_ID,
+          undefined,
+          '2026-03-01',
+          '2026-03-02',
+          '1.2.3.4',
+        ),
+      ).rejects.toMatchObject({ status: 429 });
+      // Another IP is not affected.
+      await expect(
+        service.slots(
+          PUBLIC_ID,
+          undefined,
+          '2026-03-01',
+          '2026-03-02',
+          '5.6.7.8',
+        ),
       ).resolves.toEqual({});
     });
 

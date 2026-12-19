@@ -183,7 +183,7 @@ export async function submitPublicForm(
 
 /**
  * Bookings so far on the form's capacity slots between `from` and `to`
- * (`YYYY-MM-DD`, inclusive, at most 62 days apart), by question id, then by
+ * (`YYYY-MM-DD`, inclusive, at most 31 days apart), by question id, then by
  * slot answer. A slot with no booking is absent. Only labels: the server
  * decides a booking under its own lock. Throws like {@link fetchPublicForm}.
  */

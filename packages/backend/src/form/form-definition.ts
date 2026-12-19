@@ -458,6 +458,12 @@ function settings(value: unknown): FormSettings {
   return out;
 }
 
+/**
+ * The most questions one form may give a seat capacity: each is booked
+ * under the form's row lock at submit and counted on the slots read.
+ */
+export const MAX_CAPACITY_QUESTIONS = 20;
+
 export type ParseOptions = ImageSource & {
   /**
    * Publish only: a form nobody can answer is not worth a public link — it
@@ -502,8 +508,18 @@ export function parseFormDefinition(
     // span shorter than a week that misses every allowed weekday (from < to
     // always leaves a slot on an allowed day). Publish only: reads and PUT
     // keep such a draft, which the builder passes through and warns about.
+    let capacityQuestions = 0;
     items.forEach((item, i) => {
       if (item.kind !== 'question' || !item.dateTime) return;
+      if (
+        item.dateTime.capacity !== undefined &&
+        ++capacityQuestions > MAX_CAPACITY_QUESTIONS
+      ) {
+        fail(
+          `items[${i}].dateTime.capacity`,
+          `may be set on at most ${MAX_CAPACITY_QUESTIONS} questions`,
+        );
+      }
       const { start, end } = item.dateTime;
       if (
         start !== undefined &&

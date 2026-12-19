@@ -26,7 +26,7 @@ function monthSpan(month: string): [string, string] {
 /**
  * Booking counts for the respondent page's capacity questions, loaded one
  * calendar month at a time as each question's calendar shows it (a month
- * is always within the endpoint's 62-day span). Counts only label slots;
+ * is always within the endpoint's 31-day span). Counts only label slots;
  * the server decides each booking under its lock, so a failed load leaves
  * the month unlabeled rather than blocking the form. `refresh` reloads
  * every month seen so far, e.g. after a slot filled up under the
