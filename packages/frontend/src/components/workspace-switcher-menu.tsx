@@ -243,8 +243,9 @@ function WorkspaceRow({
       className={cn(
         "group/ws",
         // Lifted off the menu like the menu is off the page: the popover
-        // surface and its shadow, no tint.
-        isDragging && "z-10 bg-popover shadow-md",
+        // surface and its shadow, no tint. The hairline is what separates
+        // it in dark mode, where the shadow vanishes on the same surface.
+        isDragging && "z-10 bg-popover shadow-md ring-1 ring-border",
       )}
       // Named as before the grip existed: its own label would otherwise be
       // read into the row's ("Alpha Reorder Alpha").
@@ -290,8 +291,10 @@ function WorkspaceRow({
           tabIndex={-1}
           aria-roledescription={undefined}
           aria-label={t.reorderWorkspace(workspace.name)}
+          // On touch the grip is a 40px target, pulled into the row's
+          // padding so the rows keep the height of "New workspace".
           className={cn(
-            "-mr-1 ml-auto grid size-6 shrink-0 cursor-grab touch-none place-items-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 active:cursor-grabbing pointer-coarse:size-10",
+            "-mr-1 ml-auto grid size-6 shrink-0 cursor-grab touch-none place-items-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 active:cursor-grabbing pointer-coarse:-my-1 pointer-coarse:size-10",
             "opacity-0 group-hover/ws:opacity-100 group-data-[highlighted]/ws:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
             isDragging && "opacity-100",
           )}

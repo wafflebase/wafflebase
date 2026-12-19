@@ -23,3 +23,8 @@
   tested on neither side). Added an HTTP-level controller spec (route,
   global ValidationPipe, `order` not read as an id) and a client test for
   `reorderWorkspaces`.
+- UI check (`/impeccable polish`, findings first; 393px and keyboard-only
+  done in the browser): the 40px touch grip grew workspace rows 44→52px,
+  out of rhythm with "New workspace" — pulled it into the row padding
+  (`pointer-coarse:-my-1`); the dragged row's shadow vanished on the dark
+  menu surface — added a `ring-border` hairline. Both re-shot and fixed.
