@@ -70,9 +70,9 @@ import { findEdgeWithIndex } from './find-edge';
 import { Store, UndoResult } from './store';
 
 /**
- * Maps an axis-id-keyed record (as stored on a `Worksheet`, e.g.
- * `rowHeights`/`colStyles`) onto 1-based indices, mirroring how `MemStore`
- * keeps the same data keyed by row/column number.
+ * Maps a per-row or per-column record stored on a `Worksheet` (e.g.
+ * `rowHeights`/`colStyles`, keyed by 1-based position) onto the indices
+ * `MemStore` keeps the same data under.
  *
  * Both arguments are optional. `Worksheet` declares them required, but a
  * revision snapshot is a root written by some older build, and the type
@@ -88,12 +88,21 @@ function resolveByAxis<T>(
   const indexById = new Map<string, number>();
   (order ?? []).forEach((id, i) => indexById.set(id, i + 1));
 
+  // Keys are 1-based positions, as `YorkieStore` writes them. An axis id
+  // (an older forms build wrote those) maps through `order` when no
+  // position key already sizes that index.
   const out = new Map<number, T>();
-  for (const [id, value] of Object.entries(record ?? {})) {
-    const index = indexById.get(id);
-    if (index !== undefined) {
-      out.set(index, value);
+  const byId: Array<[number, T]> = [];
+  for (const [key, value] of Object.entries(record ?? {})) {
+    if (/^[1-9]\d*$/.test(key)) {
+      out.set(Number(key), value);
+      continue;
     }
+    const index = indexById.get(key);
+    if (index !== undefined) byId.push([index, value]);
+  }
+  for (const [index, value] of byId) {
+    if (!out.has(index)) out.set(index, value);
   }
   return out;
 }

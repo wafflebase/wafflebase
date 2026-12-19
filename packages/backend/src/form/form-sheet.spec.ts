@@ -19,6 +19,7 @@ import {
   formTabMeta,
   QUESTION_COLUMN_WIDTH,
   readResponses,
+  repairColumnWidthKeys,
   syncHeaderTitles,
   TIMESTAMP_COLUMN_WIDTH,
   yorkieDocBytes,
@@ -81,6 +82,14 @@ const COLOR: FormQuestion = {
 };
 
 /** Cell values of a tab's rows, by sheet order, for the given columns. */
+/** The width the grid shows for `colId`: `colWidths` is keyed by position. */
+function widthOf(
+  ws: SpreadsheetDocument['sheets'][string],
+  colId: string,
+): number | undefined {
+  return ws.colWidths[String(ws.colOrder.indexOf(colId) + 1)];
+}
+
 function grid(ws: SpreadsheetDocument['sheets'][string]): string[][] {
   return ws.rowOrder.map((r) =>
     ws.colOrder.map((c) => ws.cells[createWorksheetCellKey(r, c)]?.v ?? ''),
@@ -380,22 +389,50 @@ describe('response tab', () => {
   it('widens the Timestamp and question columns it creates', () => {
     const { tabId } = createResponseTab(root, FORM, [NAME, COLOR]);
     const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    // Keyed by 1-based position, as the grid reads `colWidths`.
     expect(ws.colWidths).toEqual({
-      [meta.timestampColId]: TIMESTAMP_COLUMN_WIDTH,
-      [meta.columns.qname]: QUESTION_COLUMN_WIDTH,
-      [meta.columns.qcolor]: QUESTION_COLUMN_WIDTH,
+      '1': TIMESTAMP_COLUMN_WIDTH,
+      '2': QUESTION_COLUMN_WIDTH,
+      '3': QUESTION_COLUMN_WIDTH,
     });
-    // A width the user set survives an apply; only new columns get one.
-    ws.colWidths[meta.columns.qname] = 80;
     const timestampCol = meta.timestampColId;
+    // The user deletes the Timestamp column (the grid shifts the width keys
+    // down with it) and narrows Name.
     ws.colOrder = ws.colOrder.filter((c) => c !== timestampCol);
+    ws.colWidths = { '1': 80, '2': QUESTION_COLUMN_WIDTH };
+    // A width the user set survives an apply; only new columns get one.
     apply(meta, ws, definition([NAME, COLOR, { ...NAME, id: 'qnew' }]), [
       { seq: 1, answers: { qname: 'A' }, submittedAt: new Date() },
     ]);
-    expect(ws.colWidths[meta.columns.qname]).toBe(80);
-    expect(ws.colWidths[meta.columns.qnew]).toBe(QUESTION_COLUMN_WIDTH);
+    expect(widthOf(ws, meta.columns.qname)).toBe(80);
+    expect(widthOf(ws, meta.columns.qcolor)).toBe(QUESTION_COLUMN_WIDTH);
+    expect(widthOf(ws, meta.columns.qnew)).toBe(QUESTION_COLUMN_WIDTH);
     expect(meta.timestampColId).not.toBe(timestampCol);
-    expect(ws.colWidths[meta.timestampColId]).toBe(TIMESTAMP_COLUMN_WIDTH);
+    expect(widthOf(ws, meta.timestampColId)).toBe(TIMESTAMP_COLUMN_WIDTH);
+  });
+
+  it('moves widths an earlier build keyed by column id onto positions', () => {
+    const { tabId } = createResponseTab(root, FORM, [NAME, COLOR]);
+    const { meta, ws } = formTabMeta(root, tabId, FORM)!;
+    ws.colWidths = {
+      [meta.timestampColId]: TIMESTAMP_COLUMN_WIDTH,
+      [meta.columns.qname]: QUESTION_COLUMN_WIDTH,
+      '3': 90,
+      [meta.columns.qcolor]: QUESTION_COLUMN_WIDTH,
+      'c-gone': 50,
+    };
+    expect(repairColumnWidthKeys(ws)).toBe(4);
+    // A position the user already sized wins over the stale id entry.
+    expect(ws.colWidths).toEqual({
+      '1': TIMESTAMP_COLUMN_WIDTH,
+      '2': QUESTION_COLUMN_WIDTH,
+      '3': 90,
+    });
+    expect(repairColumnWidthKeys(ws)).toBe(0);
+    // Every write path repairs, through the header sync.
+    ws.colWidths[meta.columns.qname] = 70;
+    syncHeaderTitles(meta, ws, definition([NAME, COLOR]));
+    expect(Object.keys(ws.colWidths).sort()).toEqual(['1', '2', '3']);
   });
 
   it('reads responses by column id, in sheet order, below the header', () => {

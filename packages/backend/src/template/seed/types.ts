@@ -35,10 +35,9 @@ export type SeedContent =
       /**
        * Rows frozen at the top — a header row, for every sheet here.
        *
-       * Column widths are deliberately absent: `colWidths` is keyed by axis
-       * **id** (see docs/design/sheets/axis-id-selection.md), not by column
-       * index, so setting one means materializing `colOrder` first. Not worth
-       * it for a seed; the grid's default width is fine.
+       * Column widths are deliberately absent; the grid's default width is
+       * fine for a seed. (`colWidths` is keyed by 1-based column position,
+       * not axis id: see docs/design/sheets/sheet.md.)
        */
       frozenRows?: number;
     };
