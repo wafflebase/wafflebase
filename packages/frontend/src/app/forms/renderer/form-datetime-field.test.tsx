@@ -299,12 +299,19 @@ describe('FormDateTimeField with a capacity', () => {
       <Harness
         range={{ ...CAPPED, waitlist: true }}
         slots={bookings({
-          counts: { '2026-12-21 10:00': { booked: 3, waiting: 2 } },
+          counts: {
+            '2026-12-21 10:00': { booked: 3, waiting: 2 },
+            '2026-12-21 11:00': { booked: 3, waiting: 0 },
+          },
         })}
         onChange={onChange}
       />,
     );
     await user.click(day(/^Monday, December 21, 2026$/));
+    // An empty queue invites joining rather than reading "Waitlist · 0".
+    expect(
+      screen.getByRole('button', { name: '11:00, Join waitlist' }),
+    ).toBeEnabled();
     await user.click(
       screen.getByRole('button', { name: '10:00, Waitlist · 2' }),
     );

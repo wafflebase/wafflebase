@@ -51,7 +51,7 @@ export const formRendererMessages = defineMessages({
       /** Under a capacity slot's time: seats still open. */
       seatsLeft: (n: number) => `${n} left`,
       /** Under a full slot that still queues answers. */
-      waitlist: (n: number) => `Waitlist · ${n}`,
+      waitlist: (n: number) => (n === 0 ? "Join waitlist" : `Waitlist · ${n}`),
       full: "Full",
       /** A slot button's accessible name: its time, then its availability. */
       slot: (time: string, availability: string) => `${time}, ${availability}`,
@@ -124,7 +124,7 @@ export const formRendererMessages = defineMessages({
       pickDateFirst: "날짜를 고르면 시간이 나타납니다",
       timeZone: (zone: string) => `${zone} 기준`,
       seatsLeft: (n: number) => `${n}자리 남음`,
-      waitlist: (n: number) => `대기 ${n}명`,
+      waitlist: (n: number) => (n === 0 ? "대기 신청" : `대기 ${n}명`),
       full: "마감",
       slot: (time: string, availability: string) => `${time}, ${availability}`,
     },

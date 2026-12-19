@@ -22,14 +22,14 @@ date-and-time question (#1319).
 
 ## Work
 
-- [ ] Core contract + tests.
-- [ ] Backend: booking table + migration, atomic decision on submit,
+- [x] Core contract + tests.
+- [x] Backend: booking table + migration, atomic decision on submit,
       slots endpoint, sanitizer (capacity/waitlist), sheet display, MCP,
       docs, specs.
-- [ ] Respondent: fetch counts for the visible month, label slots (seats
+- [x] Respondent: fetch counts for the visible month, label slots (seats
       left / waitlist n / full), 409 handling with refresh, confirmation
       shows a waitlist position.
-- [ ] Builder: capacity input and waitlist toggle in the range editor,
+- [x] Builder: capacity input and waitlist toggle in the range editor,
       summary.
 - [ ] Browser e2e, self-review, PR.
 
@@ -40,4 +40,14 @@ date-and-time question (#1319).
 
 ## Review
 
-(filled in at the end)
+- Contract commit, then three agents on disjoint files (backend+docs,
+  respondent, builder). Suites: frontend 402, backend 239, core 30+, DB
+  e2e races for the last seat and waitlist positions.
+- Browser e2e: capacity 1 + waitlist → slots read "1 left" → first answer
+  "Your booking is confirmed" → the slot turns to the waitlist → second
+  answer "You're #1 on the waitlist" → sheet rows `2026-12-21 10:00` and
+  `2026-12-21 10:00 (waitlist 1)`.
+- Fixed from e2e: an empty queue read "Waitlist · 0"; it now reads "Join
+  waitlist" / "대기 신청".
+- The backend counts seats under the publication row lock the submit
+  path already takes (one lock per form), not a per-slot advisory lock.
