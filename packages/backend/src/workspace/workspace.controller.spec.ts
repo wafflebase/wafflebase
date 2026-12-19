@@ -73,7 +73,6 @@ describe('WorkspaceController PUT /workspaces/order', () => {
     ['no body', undefined],
     ['an empty list', { workspaceIds: [] }],
     ['a non-UUID id', { workspaceIds: ['not-a-uuid'] }],
-    ['a duplicate id', { workspaceIds: [A, A] }],
     ['an unknown field', { workspaceIds: [A], extra: true }],
   ])('refuses %s with 400 before the service runs', async (_label, body) => {
     const res = await request(server()).put('/workspaces/order').send(body);

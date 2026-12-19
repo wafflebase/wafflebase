@@ -68,13 +68,19 @@ describe('ReorderWorkspacesDto', () => {
     ).toHaveLength(0);
   });
 
+  // Duplicates pass here and are refused by `WorkspaceService.reorder`.
+  it('leaves duplicates to the service', async () => {
+    expect(
+      await errorsFor(ReorderWorkspacesDto, { workspaceIds: [A, B, A] }),
+    ).toHaveLength(0);
+  });
+
   it.each([
     ['missing', {}],
     ['not an array', { workspaceIds: A }],
     ['empty', { workspaceIds: [] }],
     ['a non-UUID entry', { workspaceIds: [A, 'my-workspace'] }],
     ['a non-string entry', { workspaceIds: [A, 7] }],
-    ['a duplicate', { workspaceIds: [A, B, A] }],
     [
       'over 1000 entries',
       {

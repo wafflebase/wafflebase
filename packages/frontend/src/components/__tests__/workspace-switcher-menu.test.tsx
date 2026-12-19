@@ -310,6 +310,24 @@ describe("Workspace switcher reorder", () => {
     expect(screen.getByRole("menu")).toBeTruthy();
   });
 
+  it("forgets a drag the menu closed on, so Escape closes the next menu", async () => {
+    const { client } = await openSwitcher([solo, team]);
+    act(() => screen.getByRole("button", { name: "Reorder Solo" }).focus());
+    await userEvent.keyboard(" ");
+    await tick();
+
+    // A press outside closes the menu mid-drag: no drop, no cancel.
+    fireEvent.pointerDown(document.body);
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    await userEvent.click(screen.getByRole("button", { name: "Solo" }));
+    await screen.findByRole("menu");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(reorderWorkspaces).not.toHaveBeenCalled();
+    expect(order(client)).toEqual(["ws-1", "ws-2"]);
+  });
+
   it("puts the old order back and says so when the save fails", async () => {
     vi.mocked(reorderWorkspaces).mockRejectedValue(new Error("nope"));
     const { client } = await openSwitcher([solo, team]);

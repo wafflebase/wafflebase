@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, GripVertical, PlusIcon } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -152,6 +152,7 @@ export function WorkspaceSwitcherMenu({
         if (draggingRef.current) event.preventDefault();
       }}
     >
+      <ClearOnUnmount flag={draggingRef} />
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
@@ -195,6 +196,23 @@ export function WorkspaceSwitcherMenu({
       </DropdownMenuItem>
     </DropdownMenuContent>
   );
+}
+
+/**
+ * This component outlives the menu content (Radix unmounts only what sits
+ * inside `DropdownMenuContent`), so a drag the menu closes on — a tap
+ * outside, the mobile sheet shutting — never reaches `onDragEnd` or
+ * `onDragCancel`. Left set, the flag would keep Escape from closing the
+ * next menu and Radix from highlighting rows under the pointer.
+ */
+function ClearOnUnmount({ flag }: { flag: React.RefObject<boolean> }) {
+  useEffect(
+    () => () => {
+      flag.current = false;
+    },
+    [flag],
+  );
+  return null;
 }
 
 function WorkspaceRow({
