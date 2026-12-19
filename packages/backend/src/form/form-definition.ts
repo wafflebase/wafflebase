@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import type {
+  FormDateTimeRange,
+  FormDateTimeStep,
   FormDefinition,
   FormFontPairing,
   FormItem,
@@ -15,8 +17,14 @@ import type {
 } from '@wafflebase/core/forms';
 import {
   BRANCHING_QUESTION_TYPES,
+  addFormDays,
+  createDateTimeRange,
+  DATETIME_STEPS,
+  formDateWeekday,
+  isFormDate,
   MAX_VALIDATION_PATTERN,
   OPTION_QUESTION_TYPES,
+  parseFormTime,
 } from '@wafflebase/core/forms';
 import { VALID_IMAGE_ID_PATTERN } from '../image/image.constants';
 
@@ -42,6 +50,7 @@ const QUESTION_TYPES: ReadonlySet<FormQuestionType> = new Set([
   'rating',
   'date',
   'time',
+  'datetime',
 ]);
 const PRESETS: ReadonlySet<FormThemePresetId> = new Set([
   'maple',
@@ -183,6 +192,76 @@ function validation(value: unknown, path: string): FormValidation | undefined {
   }
 }
 
+function date(value: unknown, path: string, or = ''): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string' || !isFormDate(value)) {
+    fail(path, `must be a YYYY-MM-DD date${or ? ` ${or}` : ''}`);
+  }
+  return value;
+}
+
+function time(value: unknown, path: string): number {
+  const minutes = typeof value === 'string' ? parseFormTime(value) : null;
+  if (minutes === null) fail(path, 'must be an HH:MM time');
+  return minutes;
+}
+
+/**
+ * A `datetime` question's range. Absent means the builder's default; any
+ * present field must be readable, and the range must offer at least one
+ * slot, or no respondent could answer the question.
+ */
+function dateTime(value: unknown, path: string): FormDateTimeRange {
+  if (value === undefined || value === null) return createDateTimeRange();
+  if (!isObj(value)) fail(path, 'must be an object');
+  const start =
+    value.start === 'today'
+      ? 'today'
+      : date(value.start, `${path}.start`, 'or today');
+  const end = date(value.end, `${path}.end`);
+  if (start !== undefined && start !== 'today' && end !== undefined) {
+    if (start > end) fail(`${path}.end`, 'must not be before start');
+  }
+  const from = time(value.from, `${path}.from`);
+  const to = time(value.to, `${path}.to`);
+  if (from === 1440) fail(`${path}.from`, 'must be before 24:00');
+  if (from >= to) fail(`${path}.to`, 'must be after from');
+  const step = value.step as FormDateTimeStep;
+  if (!DATETIME_STEPS.includes(step)) {
+    fail(`${path}.step`, `must be one of ${DATETIME_STEPS.join(', ')}`);
+  }
+  const out: FormDateTimeRange = {
+    from: value.from as string,
+    to: value.to as string,
+    step,
+  };
+  if (start !== undefined) out.start = start;
+  if (end !== undefined) out.end = end;
+  if (value.weekdays !== undefined && value.weekdays !== null) {
+    const at = `${path}.weekdays`;
+    const days = array(value.weekdays, at, 7).map((day, i) =>
+      int(day, `${at}[${i}]`, 0, 6),
+    );
+    if (days.length === 0) fail(at, 'must not be empty');
+    if (new Set(days).size !== days.length) fail(at, 'has a duplicate');
+    out.weekdays = days.sort((a, b) => a - b);
+  }
+  // from < to always leaves a slot on an allowed day; a fixed span shorter
+  // than a week can still miss every allowed weekday.
+  if (start !== undefined && start !== 'today' && end !== undefined) {
+    const offered = (d: string) =>
+      !out.weekdays || out.weekdays.includes(formDateWeekday(d));
+    let day = start;
+    for (let i = 0; i < 7 && day <= end && !offered(day); i++) {
+      day = addFormDays(day, 1);
+    }
+    if (day > end || !offered(day)) {
+      fail(`${path}.weekdays`, 'match no day between start and end');
+    }
+  }
+  return out;
+}
+
 function question(value: Obj, path: string, itemId: string): FormQuestion {
   const type = value.type as FormQuestionType;
   if (!QUESTION_TYPES.has(type)) fail(`${path}.type`, 'is not a question type');
@@ -236,6 +315,9 @@ function question(value: Obj, path: string, itemId: string): FormQuestion {
   if (type === 'short' || type === 'paragraph') {
     const rule = validation(value.validation, `${path}.validation`);
     if (rule) out.validation = rule;
+  }
+  if (type === 'datetime') {
+    out.dateTime = dateTime(value.dateTime, `${path}.dateTime`);
   }
   return out;
 }

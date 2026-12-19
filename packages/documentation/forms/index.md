@@ -46,6 +46,21 @@ Drag rows in the outline to reorder questions, within a section or across sectio
 | Rating | Pick a number of stars | 3 to 10 stars |
 | Date | Pick a date | |
 | Time | Pick a time | |
+| Date and time | Pick a day on a calendar, then a time slot | Dates, weekdays, hours, slot length |
+
+## Ask for a date and time
+
+A **Date and time** question asks respondents to pick one slot, such as an interview time or a booking. You choose which days and hours they can pick.
+
+1. Add a question and set its type to **Date and time**.
+2. Set the first day. Pick a date on the calendar, or choose from the day they respond, so respondents can never pick a day that has passed.
+3. Set the last day. Pick a date on the calendar, or choose no end date.
+4. Optionally, choose the weekdays respondents can pick, such as Monday to Friday.
+5. Set the hours, such as 09:00 to 18:00, and how long each slot is: 15, 30, or 60 minutes.
+
+Respondents see a calendar where only the allowed days can be picked. After they pick a day, its times appear as buttons. With 09:00 to 18:00 and 30-minute slots, the buttons run from 09:00 to 17:30. When the first day is the day they respond, today's times that have already passed are hidden.
+
+Days and times follow the form's time zone, set in **Settings**. The answer lands in the sheet as the date and time, such as `2026-03-04 14:30`. Wafflebase checks the slot again when the response arrives, so an answer outside the days and hours you set is refused.
 
 ## Check answers
 

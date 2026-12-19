@@ -701,6 +701,12 @@ publications, the response link and the submission inbox live in Postgres
     knows (`400 settings.timeZone`); an empty string means unset.
     `settings.notify` and a choice/dropdown question's `branching` are
     booleans.
+  - A `datetime` question's `dateTime` range needs a real `YYYY-MM-DD` or
+    `today` `start` (optional), a real `end` (optional) not before it,
+    `HH:MM` `from` before `to` (`to` may be `24:00`), `step` 15, 30 or 60,
+    and `weekdays` (optional) as distinct integers 0 to 6, stored sorted.
+    A missing range gets the default (today, 09:00–18:00 by 30); other
+    types drop the field.
   - `theme.headerImage` must be an image this deployment serves:
     `/api/v1/workspaces/<this workspace>/images/<id>` or `/images/<id>`,
     root-relative or under `PUBLIC_API_URL`. The respondent page renders it
@@ -757,7 +763,9 @@ publications, the response link and the submission inbox live in Postgres
   `website` (fake `202`, nothing stored), closed (`409 { code: 'closed' }`),
   a stale `version` (`409 { code: 'form-updated', version }`; the page
   reloads the definition and keeps answers keyed by question id), answers
-  against the published version (`422 { errors }`), and one response per
+  against the published version (`422 { errors }`; a `datetime` slot
+  outside its range, read in the form's time zone at submission time, is
+  `out-of-range`), and one response per
   member
   (`409 { code: 'already-responded' }`). `seq` is allocated under the
   publication row lock. With `settings.notify`, the form's author then gets
