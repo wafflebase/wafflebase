@@ -53,9 +53,10 @@ All under `packages/frontend/src/components/quick-switcher/`:
 ## Integrate + verify
 
 - [x] frontend typecheck (no new errors), lint, tests
-- [ ] Review: correctness vs design anti-goals, chat regressions, a11y/i18n
+- [x] Review: correctness vs design anti-goals, chat regressions, a11y/i18n
 - [ ] Browser: Mod+K on documents + chat; docs editor Mod+K still links
-- [ ] `pnpm verify:fast`; PR
+      (not done: local login is GitHub OAuth only; left for PR smoke test)
+- [x] `pnpm verify:fast`; PR
 
 ## Review
 
@@ -76,3 +77,17 @@ Integration (2026-12-19):
 - Open: `components/quick-switcher/sources/*` import from `@/app/*`
   (same as existing `components/chat/*`); `lint:arch` does not catch it
   today. Leaving a channel from the ⋯ menu still drops `?search=`.
+
+Self-review (2026-12-19/20):
+
+- Workflow review (3 lenses) found 6 issues; all fixed before the first
+  commit.
+- Panel round 1: 3 blocking (repeat search Back-step, failed doc search read
+  as no match, duplicated search hook) — fixed.
+- Panel round 2: 1 test gap (layout-independent Mod+K) — fixed; two lenses
+  hit a usage limit and reran in round 3.
+- Panel round 3: 1 security finding (typed search text in GA/Sentry URLs) —
+  fixed by redacting `q`/`search` in `lib/redact-url.ts`. Loop bound reached;
+  no round 4.
+- Impeccable harden + clarify (code read): 11 of 13 fixed; deferred the phone
+  sheet→dialog focus race (needs a device) and reopening after a failed DM.
