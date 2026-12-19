@@ -10,6 +10,13 @@ import {
 } from "@wafflebase/core/forms";
 import { formRendererMessages } from "./messages";
 
+/**
+ * What the renderer can show under a question: the server's validation
+ * errors, plus `slot-full` when a `datetime` answer's slot filled up between
+ * picking it and submitting.
+ */
+export type FormFieldError = FormAnswerError | "slot-full";
+
 function isBlank(value: FormAnswerValue | undefined): boolean {
   if (value === undefined) return true;
   return Array.isArray(value) ? value.length === 0 : value.trim() === "";
@@ -42,7 +49,7 @@ export function checkPageAnswers(
 /** The sentence shown under a question for `error`, naming the fix. */
 export function formErrorMessage(
   question: FormQuestion,
-  error: FormAnswerError,
+  error: FormFieldError,
 ): string {
   const t = formRendererMessages().errors;
   const rule = question.validation;
@@ -80,5 +87,7 @@ export function formErrorMessage(
       return t.pattern;
     case "out-of-range":
       return t.outOfRange;
+    case "slot-full":
+      return t.slotFull;
   }
 }

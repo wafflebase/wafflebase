@@ -18,10 +18,13 @@ import {
   type FormAnswerError,
   type FormAnswers,
   type FormAnswerValue,
+  type FormBooking,
   type FormDefinition,
+  type FormQuestion,
+  type FormSlotCounts,
 } from "@wafflebase/core/forms";
 import { scrollBehavior } from "@/lib/scroll-behavior";
-import { checkPageAnswers } from "./form-errors";
+import { checkPageAnswers, type FormFieldError } from "./form-errors";
 import { historyTo, restoreHistory } from "./page-history";
 import {
   FORM_CARD,
@@ -35,10 +38,23 @@ import { FormQuestionField } from "./form-question-field";
 import { formRendererMessages } from "./messages";
 
 export type FormSubmitResult =
-  | { ok: true }
+  /** `bookings`: how each capacity question's slot was booked. */
+  | { ok: true; bookings?: Record<string, FormBooking> }
   | { ok: false; errors: Record<string, FormAnswerError> }
   /** The server answered but could not take the response (a 5xx). */
-  | { ok: false; unavailable: true };
+  | { ok: false; unavailable: true }
+  /** This question's slot filled up first and takes no waitlist. */
+  | { ok: false; slotFull: string };
+
+/** Booking counts for the form's capacity questions, on the respondent page. */
+export type FormRendererSlots = {
+  /** By question id, then slot answer; an absent slot has no bookings. */
+  counts: FormSlotCounts;
+  /** Months (`YYYY-MM`) whose counts are loaded. */
+  months: ReadonlySet<string>;
+  /** A capacity question's calendar shows `month`: load its counts. */
+  onMonth: (month: string) => void;
+};
 
 export type FormRendererProps = {
   definition: FormDefinition;
@@ -69,6 +85,11 @@ export type FormRendererProps = {
   initialHistory?: readonly number[];
   /** Every change to the page walk, as page indexes, first page first. */
   onHistoryChange?: (history: number[]) => void;
+  /**
+   * Booking counts for `datetime` questions with a capacity. Without them
+   * (the builder preview) every slot reads as unbooked.
+   */
+  slots?: FormRendererSlots;
   /** Every change to the answers, including the reset after a submission. */
   onAnswersChange?: (answers: FormAnswers) => void;
   /** Extra fields inside the `<form>` (the respondent page's honeypot). */
@@ -102,6 +123,7 @@ export function FormRenderer({
   initialHistory,
   onAnswersChange,
   onHistoryChange,
+  slots,
   extraFields,
   notice: pageNotice,
   footer,
@@ -114,8 +136,9 @@ export function FormRenderer({
   const [history, setHistory] = useState<number[]>(() =>
     restoreHistory(definition, initialAnswers ?? {}, initialHistory),
   );
-  const [errors, setErrors] = useState<Record<string, FormAnswerError>>({});
+  const [errors, setErrors] = useState<Record<string, FormFieldError>>({});
   const [status, setStatus] = useState<Status>("filling");
+  const [bookings, setBookings] = useState<Record<string, FormBooking>>({});
   const [notice, setNotice] = useState<Notice>(null);
   const rootRef = useRef<HTMLFormElement>(null);
   const pageHeadingRef = useRef<HTMLDivElement>(null);
@@ -231,12 +254,12 @@ export function FormRenderer({
   );
 
   /** Shows `errs` on the earliest page of the respondent's path holding one. */
-  const showErrors = (errs: Record<string, FormAnswerError>) => {
-    const path = formPath(definition, answers);
+  const showErrors = (errs: Record<string, FormFieldError>, current = answers) => {
+    const path = formPath(definition, current);
     const target =
       path.find((i) => pages[i].questions.some((q) => errs[q.id])) ?? pageIndex;
     setErrors(errs);
-    if (target !== pageIndex) setHistory(historyTo(definition, answers, target));
+    if (target !== pageIndex) setHistory(historyTo(definition, current, target));
     pendingFocus.current = "error";
   };
 
@@ -275,8 +298,17 @@ export function FormRenderer({
     try {
       const outcome = await onSubmit(result.answers);
       if (outcome.ok) {
+        setBookings(outcome.bookings ?? {});
         setStatus("submitted");
         pendingFocus.current = "page";
+      } else if ("slotFull" in outcome) {
+        // The slot is gone: drop it so the respondent picks again.
+        const questionId = outcome.slotFull;
+        const rest = { ...answers };
+        delete rest[questionId];
+        setAnswers(rest);
+        setStatus("filling");
+        showErrors({ [questionId]: "slot-full" }, rest);
       } else if ("unavailable" in outcome) {
         setStatus("filling");
         setNotice("server");
@@ -300,6 +332,7 @@ export function FormRenderer({
 
   const startOver = () => {
     setAnswers({});
+    setBookings({});
     setErrors({});
     setNotice(null);
     setHistory([0]);
@@ -343,6 +376,7 @@ export function FormRenderer({
             {/* The frame's header already names the form. */}
             <h2 className={`mt-4 ${FORM_TYPE.sectionTitle}`}>{t.responseSent}</h2>
             <p className="mt-1 whitespace-pre-line text-pretty">{message}</p>
+            <BookingNotes definition={definition} bookings={bookings} />
             <p className={`mt-3 ${FORM_TYPE.meta} text-(--form-sub)`}>
               {live ? t.closePage : t.previewConfirmation}
             </p>
@@ -479,6 +513,15 @@ export function FormRenderer({
             active={mode === "preview" && question.id === activeQuestionId}
             idPrefix={idPrefix}
             timeZone={timeZone}
+            slots={
+              slots && question.type === "datetime"
+                ? {
+                    counts: slots.counts[question.id],
+                    months: slots.months,
+                    onMonth: slots.onMonth,
+                  }
+                : undefined
+            }
             onChange={(value) => setAnswer(question.id, value)}
           />
         ))}
@@ -522,5 +565,41 @@ export function FormRenderer({
         )}
       </form>
     </FormFrame>
+  );
+}
+
+/**
+ * How each slot was booked, after the confirmation message: a waitlist
+ * place tells the respondent where they stand. With more than one capacity
+ * question, each line names its question.
+ */
+function BookingNotes({
+  definition,
+  bookings,
+}: {
+  definition: FormDefinition;
+  bookings: Record<string, FormBooking>;
+}) {
+  const t = formRendererMessages();
+  const booked = definition.items.filter(
+    (item): item is FormQuestion => item.kind === "question" && !!bookings[item.id],
+  );
+  if (booked.length === 0) return null;
+  return (
+    <ul className="mt-3 flex flex-col gap-1 rounded-md border border-(--form-rule) bg-(--form-wash) px-3 py-2">
+      {booked.map((item) => {
+        const booking = bookings[item.id];
+        const line =
+          booking.status === "waitlisted"
+            ? t.booking.waitlisted(booking.position)
+            : t.booking.confirmed;
+        const title = item.title.trim() || t.untitledQuestion;
+        return (
+          <li key={item.id} className="text-pretty">
+            {booked.length > 1 ? t.booking.forQuestion(title, line) : line}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

@@ -3,26 +3,27 @@ import { ChevronDown, CircleAlert, Star } from "lucide-react";
 import {
   MAX_PARAGRAPH_ANSWER,
   MAX_SHORT_ANSWER,
-  type FormAnswerError,
   type FormAnswerValue,
   type FormQuestion,
 } from "@wafflebase/core/forms";
 import { cn } from "@/lib/utils";
-import { FormDateTimeField } from "./form-datetime-field";
-import { formErrorMessage } from "./form-errors";
+import { FormDateTimeField, type FormSlotBookings } from "./form-datetime-field";
+import { formErrorMessage, type FormFieldError } from "./form-errors";
 import { FORM_TYPE } from "./form-type";
 import { formRendererMessages } from "./messages";
 
 type FieldProps = {
   question: FormQuestion;
   value: FormAnswerValue | undefined;
-  error: FormAnswerError | undefined;
+  error: FormFieldError | undefined;
   /** Marks the question the builder has selected. */
   active: boolean;
   /** Unique per renderer, so two previews on a page never share ids. */
   idPrefix: string;
   /** The form's `settings.timeZone`, which places a `datetime` answer. */
   timeZone?: string;
+  /** A `datetime` question's booking counts, on the respondent page. */
+  slots?: FormSlotBookings;
   onChange: (value: FormAnswerValue | undefined) => void;
 };
 
@@ -71,7 +72,10 @@ function shortInputProps(question: FormQuestion) {
  * scale, rating) take a `<fieldset>` with a `<legend>`.
  */
 export const FormQuestionField = forwardRef<HTMLDivElement, FieldProps>(
-  function FormQuestionField({ question, value, error, active, idPrefix, timeZone, onChange }, ref) {
+  function FormQuestionField(
+    { question, value, error, active, idPrefix, timeZone, slots, onChange },
+    ref,
+  ) {
     const t = formRendererMessages();
     const controlId = `${idPrefix}-${question.id}`;
     const descId = question.description ? `${controlId}-desc` : undefined;
@@ -169,6 +173,7 @@ export const FormQuestionField = forwardRef<HTMLDivElement, FieldProps>(
             range={question.dateTime}
             value={typeof value === "string" ? value : undefined}
             timeZone={timeZone}
+            slots={slots}
             invalid={!!error}
             idPrefix={controlId}
             onChange={onChange}
