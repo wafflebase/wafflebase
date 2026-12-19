@@ -183,6 +183,20 @@ describe('FormDateTimeRangeEditor', () => {
 
   it('maps weekday toggles to weekdays and keeps the last one on', () => {
     const doc = setup();
+    // Toggles run Sunday first, like the calendar above them.
+    expect(
+      within(screen.getByRole('group', { name: 'Available days' }))
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('aria-label')),
+    ).toEqual([
+      'Sunday',
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+    ]);
     fireEvent.click(screen.getByRole('button', { name: 'Sunday' }));
     fireEvent.click(screen.getByRole('button', { name: 'Saturday' }));
     expect(range(doc).weekdays).toEqual([1, 2, 3, 4, 5]);

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ChevronLeft, ChevronRight, Clock } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { ChevronLeft, ChevronRight, Clock } from 'lucide-react';
 import {
   addFormDays,
   dateTimeRangeStart,
@@ -7,16 +7,22 @@ import {
   formatDateTimeAnswer,
   formatFormTime,
   formClock,
-  formDateWeekday,
   isDateTimeDateAllowed,
   parseDateTimeAnswer,
   type FormClock,
   type FormDateTimeRange,
-} from "@wafflebase/core/forms";
-import { getLocale } from "@wafflebase/core/i18n";
-import { cn } from "@/lib/utils";
-import { FORM_TYPE } from "./form-type";
-import { formRendererMessages } from "./messages";
+} from '@wafflebase/core/forms';
+import { getLocale } from '@wafflebase/core/i18n';
+import { cn } from '@/lib/utils';
+import {
+  WEEK_ORDER,
+  arrowDayDelta,
+  monthCells,
+  monthOf,
+  shiftMonth,
+} from '../calendar-month';
+import { FORM_TYPE } from './form-type';
+import { formRendererMessages } from './messages';
 
 type Props = {
   range: FormDateTimeRange | undefined;
@@ -35,35 +41,18 @@ const SCAN_DAYS = 731;
 const NOON = 12 * 60;
 
 const FOCUS_RING =
-  "outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--form-accent)";
-
-/** `YYYY-MM`, the month a `YYYY-MM-DD` date falls in. */
-function monthOf(date: string): string {
-  return date.slice(0, 7);
-}
-
-function monthStart(month: string): string {
-  return `${month}-01`;
-}
-
-function shiftMonth(month: string, delta: number): string {
-  const [y, m] = month.split("-").map(Number);
-  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
-  return d.toISOString().slice(0, 7);
-}
-
-function daysInMonth(month: string): number {
-  const [y, m] = month.split("-").map(Number);
-  return new Date(Date.UTC(y, m, 0)).getUTCDate();
-}
+  'outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--form-accent)';
 
 function utcDate(date: string): Date {
-  const [y, m, d] = date.split("-").map(Number);
+  const [y, m, d] = date.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d));
 }
 
 /** The first day from `max(today, start)` that offers a slot, if any soon. */
-function firstOpenDate(range: FormDateTimeRange, clock: FormClock): string | undefined {
+function firstOpenDate(
+  range: FormDateTimeRange,
+  clock: FormClock,
+): string | undefined {
   const start = dateTimeRangeStart(range, clock);
   let date = start && start > clock.today ? start : clock.today;
   for (let i = 0; i < SCAN_DAYS; i++) {
@@ -75,22 +64,26 @@ function firstOpenDate(range: FormDateTimeRange, clock: FormClock): string | und
 }
 
 /** "Korean Standard Time (GMT+9)", in the respondent's language. */
-function timeZoneLabel(locale: string, timeZone: string | undefined, now: Date): string {
-  const name = (style: "long" | "short") => {
+function timeZoneLabel(
+  locale: string,
+  timeZone: string | undefined,
+  now: Date,
+): string {
+  const name = (style: 'long' | 'short') => {
     try {
       return new Intl.DateTimeFormat(locale, {
-        timeZone: timeZone || "UTC",
+        timeZone: timeZone || 'UTC',
         timeZoneName: style,
       })
         .formatToParts(now)
-        .find((p) => p.type === "timeZoneName")?.value;
+        .find((p) => p.type === 'timeZoneName')?.value;
     } catch {
       return undefined;
     }
   };
-  const long = name("long");
-  const short = name("short");
-  if (!long) return "UTC";
+  const long = name('long');
+  const short = name('short');
+  if (!long) return 'UTC';
   return short && short !== long ? `${long} (${short})` : long;
 }
 
@@ -116,22 +109,27 @@ export function FormDateTimeField({
 
   // A day picked before any time, so its slots show; the answer's own date
   // wins once a time is chosen.
-  const [pickedDate, setPickedDate] = useState<string | undefined>(answer?.date);
+  const [pickedDate, setPickedDate] = useState<string | undefined>(
+    answer?.date,
+  );
   const selectedDate = answer?.date ?? pickedDate;
   const [month, setMonth] = useState(() =>
-    monthOf(answer?.date ?? (range && firstOpenDate(range, clock)) ?? clock.today),
+    monthOf(
+      answer?.date ?? (range && firstOpenDate(range, clock)) ?? clock.today,
+    ),
   );
   const [focusDate, setFocusDate] = useState<string | undefined>(undefined);
   const gridRef = useRef<HTMLDivElement>(null);
   const moveFocus = useRef(false);
 
-  const allowed = (date: string) => !!range && isDateTimeDateAllowed(range, date, clock);
+  const allowed = (date: string) =>
+    !!range && isDateTimeDateAllowed(range, date, clock);
 
-  const first = monthStart(month);
-  const count = daysInMonth(month);
-  const days: string[] = [];
-  for (let i = 0; i < count; i++) days.push(addFormDays(first, i));
-  const lead = formDateWeekday(first);
+  const cells = monthCells(month);
+  const first = `${month}-01`;
+  const weeks = Array.from({ length: Math.ceil(cells.length / 7) }, (_, w) =>
+    cells.slice(w * 7, w * 7 + 7),
+  );
 
   // The one day in the tab order: the focused day, else the selected day,
   // else the first open day, else today, else the 1st.
@@ -141,7 +139,8 @@ export function FormDateTimeField({
     ? focusDate
     : inMonth(selectedDate)
       ? selectedDate
-      : (days.find(allowed) ?? (inMonth(clock.today) ? clock.today : first));
+      : (cells.find((d): d is string => !!d && allowed(d)) ??
+        (inMonth(clock.today) ? clock.today : first));
 
   const rangeStart = range ? dateTimeRangeStart(range, clock) : undefined;
   const canPrev = !rangeStart || monthOf(rangeStart) < month;
@@ -156,15 +155,24 @@ export function FormDateTimeField({
   });
 
   const monthTitle = new Intl.DateTimeFormat(locale, {
-    year: "numeric",
-    month: "long",
-    timeZone: "UTC",
+    year: 'numeric',
+    month: 'long',
+    timeZone: 'UTC',
   }).format(utcDate(first));
-  const weekdayFormat = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
-  const weekdayLong = new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" });
-  // 2023-01-01 was a Sunday.
-  const weekdays = Array.from({ length: 7 }, (_, i) => utcDate(addFormDays("2023-01-01", i)));
-  const fullDate = new Intl.DateTimeFormat(locale, { dateStyle: "full", timeZone: "UTC" });
+  const weekdayFormat = new Intl.DateTimeFormat(locale, {
+    weekday: 'short',
+    timeZone: 'UTC',
+  });
+  const weekdayLong = new Intl.DateTimeFormat(locale, {
+    weekday: 'long',
+    timeZone: 'UTC',
+  });
+  // 2023-01-01 was a Sunday, so day `d` of the week is 2023-01-0(1 + d).
+  const weekdays = WEEK_ORDER.map((d) => utcDate(addFormDays('2023-01-01', d)));
+  const fullDate = new Intl.DateTimeFormat(locale, {
+    dateStyle: 'full',
+    timeZone: 'UTC',
+  });
 
   const pickDate = (date: string) => {
     if (!range || !allowed(date)) return;
@@ -173,7 +181,8 @@ export function FormDateTimeField({
     if (!answer) return;
     // Keep the time when the new day offers it too; otherwise drop it.
     if (dateTimeSlots(range, date, clock).includes(answer.minutes)) {
-      if (date !== answer.date) onChange(formatDateTimeAnswer(date, answer.minutes));
+      if (date !== answer.date)
+        onChange(formatDateTimeAnswer(date, answer.minutes));
     } else {
       onChange(undefined);
     }
@@ -185,17 +194,8 @@ export function FormDateTimeField({
   };
 
   const onGridKey = (event: KeyboardEvent<HTMLButtonElement>, date: string) => {
-    const delta =
-      event.key === "ArrowLeft"
-        ? -1
-        : event.key === "ArrowRight"
-          ? 1
-          : event.key === "ArrowUp"
-            ? -7
-            : event.key === "ArrowDown"
-              ? 7
-              : 0;
-    if (delta === 0) return;
+    const delta = arrowDayDelta(event.key);
+    if (delta === undefined) return;
     event.preventDefault();
     const next = addFormDays(date, delta);
     const nextMonth = monthOf(next);
@@ -206,14 +206,15 @@ export function FormDateTimeField({
     moveFocus.current = true;
   };
 
-  const slots = range && selectedDate ? dateTimeSlots(range, selectedDate, clock) : [];
+  const slots =
+    range && selectedDate ? dateTimeSlots(range, selectedDate, clock) : [];
   const groups = [
-    { id: "am", label: t.morning, slots: slots.filter((m) => m < NOON) },
-    { id: "pm", label: t.afternoon, slots: slots.filter((m) => m >= NOON) },
+    { id: 'am', label: t.morning, slots: slots.filter((m) => m < NOON) },
+    { id: 'pm', label: t.afternoon, slots: slots.filter((m) => m >= NOON) },
   ].filter((g) => g.slots.length > 0);
 
   const navButton = cn(
-    "flex size-10 items-center justify-center rounded-md text-(--form-ink) hover:bg-(--form-wash) disabled:cursor-default disabled:text-(--form-rule) disabled:hover:bg-transparent",
+    'flex size-10 items-center justify-center rounded-md text-(--form-ink) hover:bg-(--form-wash) disabled:cursor-default disabled:text-(--form-rule) disabled:hover:bg-transparent',
     FOCUS_RING,
   );
   const monthId = `${idPrefix}-month`;
@@ -235,7 +236,10 @@ export function FormDateTimeField({
             <div
               id={monthId}
               aria-live="polite"
-              className={cn("font-semibold text-(--form-ink)", FORM_TYPE.figures)}
+              className={cn(
+                'font-semibold text-(--form-ink)',
+                FORM_TYPE.figures,
+              )}
             >
               {monthTitle}
             </div>
@@ -261,20 +265,22 @@ export function FormDateTimeField({
                   key={d.toISOString()}
                   role="columnheader"
                   aria-label={weekdayLong.format(d)}
-                  className={cn("py-1 text-center text-(--form-sub)", FORM_TYPE.meta)}
+                  className={cn(
+                    'py-1 text-center text-(--form-sub)',
+                    FORM_TYPE.meta,
+                  )}
                 >
                   {weekdayFormat.format(d)}
                 </div>
               ))}
             </div>
-            {Array.from({ length: Math.ceil((lead + count) / 7) }, (_, week) => (
-              <div key={week} role="row" className="grid grid-cols-7 gap-0.5">
+            {weeks.map((week, w) => (
+              <div key={w} role="row" className="grid grid-cols-7 gap-0.5">
                 {Array.from({ length: 7 }, (_, col) => {
-                  const index = week * 7 + col - lead;
-                  if (index < 0 || index >= count) {
+                  const date = week[col];
+                  if (!date) {
                     return <div key={col} role="gridcell" />;
                   }
-                  const date = days[index];
                   const open = allowed(date);
                   const selected = date === selectedDate;
                   const isToday = date === clock.today;
@@ -286,17 +292,23 @@ export function FormDateTimeField({
                         tabIndex={date === rovingDate ? 0 : -1}
                         aria-disabled={!open || undefined}
                         aria-pressed={selected}
-                        aria-label={t.day(fullDate.format(utcDate(date)), isToday, !open)}
-                        aria-invalid={invalid && date === rovingDate ? true : undefined}
+                        aria-label={t.day(
+                          fullDate.format(utcDate(date)),
+                          isToday,
+                          !open,
+                        )}
+                        aria-invalid={
+                          invalid && date === rovingDate ? true : undefined
+                        }
                         className={cn(
-                          "relative flex h-10 w-full items-center justify-center rounded-md text-base",
+                          'relative flex h-10 w-full items-center justify-center rounded-md text-base',
                           FORM_TYPE.figures,
                           FOCUS_RING,
                           selected
-                            ? "bg-(--form-accent) font-semibold text-(--form-on-accent)"
+                            ? 'bg-(--form-accent) font-semibold text-(--form-on-accent)'
                             : open
-                              ? "cursor-pointer font-medium text-(--form-ink) hover:bg-(--form-wash)"
-                              : "cursor-default text-(--form-edge) opacity-60",
+                              ? 'cursor-pointer font-medium text-(--form-ink) hover:bg-(--form-wash)'
+                              : 'cursor-default text-(--form-edge) opacity-60',
                         )}
                         onClick={() => pickDate(date)}
                         onKeyDown={(e) => onGridKey(e, date)}
@@ -307,8 +319,10 @@ export function FormDateTimeField({
                           <span
                             aria-hidden="true"
                             className={cn(
-                              "absolute bottom-1 left-1/2 size-1 -translate-x-1/2 rounded-full",
-                              selected ? "bg-(--form-on-accent)" : "bg-(--form-accent)",
+                              'absolute bottom-1 left-1/2 size-1 -translate-x-1/2 rounded-full',
+                              selected
+                                ? 'bg-(--form-on-accent)'
+                                : 'bg-(--form-accent)',
                             )}
                           />
                         )}
@@ -325,42 +339,54 @@ export function FormDateTimeField({
           {groups.length === 0 ? (
             <p
               className={cn(
-                "flex min-h-20 items-center justify-center rounded-md border border-dashed border-(--form-edge) px-4 py-6 text-center text-(--form-sub)",
+                'flex min-h-20 items-center justify-center rounded-md border border-dashed border-(--form-edge) px-4 py-6 text-center text-(--form-sub)',
                 FORM_TYPE.meta,
               )}
             >
               {t.pickDateFirst}
             </p>
           ) : (
-            <div role="group" aria-label={t.times} className="flex flex-col gap-3">
+            <div
+              role="group"
+              aria-label={t.times}
+              className="flex flex-col gap-3"
+            >
               {groups.map((group) => (
-                <div key={group.id} role="group" aria-labelledby={`${idPrefix}-${group.id}`}>
+                <div
+                  key={group.id}
+                  role="group"
+                  aria-labelledby={`${idPrefix}-${group.id}`}
+                >
                   <div
                     id={`${idPrefix}-${group.id}`}
-                    className={cn("mb-1.5 text-(--form-sub)", FORM_TYPE.meta)}
+                    className={cn('mb-1.5 text-(--form-sub)', FORM_TYPE.meta)}
                   >
                     {group.label}
                   </div>
                   <div className="grid grid-cols-[repeat(auto-fill,minmax(4.125rem,1fr))] gap-1.5">
                     {group.slots.map((minutes) => {
                       const pressed =
-                        !!answer && answer.date === selectedDate && answer.minutes === minutes;
+                        !!answer &&
+                        answer.date === selectedDate &&
+                        answer.minutes === minutes;
                       return (
                         <button
                           key={minutes}
                           type="button"
                           aria-pressed={pressed}
                           className={cn(
-                            "flex min-h-10 items-center justify-center rounded-md border px-2 text-base",
+                            'flex min-h-10 items-center justify-center rounded-md border px-2 text-base',
                             FORM_TYPE.figures,
                             FOCUS_RING,
                             pressed
-                              ? "border-(--form-accent) bg-(--form-accent) font-semibold text-(--form-on-accent)"
-                              : "cursor-pointer border-(--form-edge) bg-(--form-surface) text-(--form-ink) hover:bg-(--form-wash)",
+                              ? 'border-(--form-accent) bg-(--form-accent) font-semibold text-(--form-on-accent)'
+                              : 'cursor-pointer border-(--form-edge) bg-(--form-surface) text-(--form-ink) hover:bg-(--form-wash)',
                           )}
                           onClick={() => {
                             if (!pressed && selectedDate) {
-                              onChange(formatDateTimeAnswer(selectedDate, minutes));
+                              onChange(
+                                formatDateTimeAnswer(selectedDate, minutes),
+                              );
                             }
                           }}
                         >
@@ -376,7 +402,12 @@ export function FormDateTimeField({
         </div>
       </div>
 
-      <p className={cn("flex items-center gap-1.5 text-(--form-sub)", FORM_TYPE.meta)}>
+      <p
+        className={cn(
+          'flex items-center gap-1.5 text-(--form-sub)',
+          FORM_TYPE.meta,
+        )}
+      >
         <Clock aria-hidden="true" className="size-4 shrink-0" />
         <span>{t.timeZone(timeZoneLabel(locale, timeZone, now))}</span>
       </p>

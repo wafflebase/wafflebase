@@ -207,8 +207,9 @@ function time(value: unknown, path: string): number {
 
 /**
  * A `datetime` question's range. Absent means the builder's default; any
- * present field must be readable, and the range must offer at least one
- * slot, or no respondent could answer the question.
+ * present field must be readable. Whether it offers any day is a publish
+ * check (`parseFormDefinition`'s `requireQuestion`), since the builder lets
+ * a draft pass through an empty span on the way to a real one.
  */
 function dateTime(value: unknown, path: string): FormDateTimeRange {
   if (value === undefined || value === null) return createDateTimeRange();
@@ -244,11 +245,6 @@ function dateTime(value: unknown, path: string): FormDateTimeRange {
     if (days.length === 0) fail(at, 'must not be empty');
     if (new Set(days).size !== days.length) fail(at, 'has a duplicate');
     out.weekdays = days.sort((a, b) => a - b);
-  }
-  // from < to always leaves a slot on an allowed day; a fixed span shorter
-  // than a week can still miss every allowed weekday.
-  if (!dateTimeSpanHasWeekday(out)) {
-    fail(`${path}.weekdays`, 'match no day between start and end');
   }
   return out;
 }
@@ -454,7 +450,10 @@ function settings(value: unknown): FormSettings {
 }
 
 export type ParseOptions = ImageSource & {
-  /** Publish only: a form nobody can answer is not worth a public link. */
+  /**
+   * Publish only: a form nobody can answer is not worth a public link — it
+   * needs a question, and every datetime range must hold an allowed day.
+   */
   requireQuestion?: boolean;
   /**
    * Drop a header image that fails {@link isServedImageUrl} instead of
@@ -488,6 +487,23 @@ export function parseFormDefinition(
   );
   if (requireQuestion && !items.some((item) => item.kind === 'question')) {
     throw new BadRequestException('A form needs at least one question');
+  }
+  if (requireQuestion) {
+    // from < to always leaves a slot on an allowed day; a fixed span shorter
+    // than a week can still miss every allowed weekday. Publish only: reads
+    // and PUT keep such a draft, which the builder warns about.
+    items.forEach((item, i) => {
+      if (
+        item.kind === 'question' &&
+        item.dateTime &&
+        !dateTimeSpanHasWeekday(item.dateTime)
+      ) {
+        fail(
+          `items[${i}].dateTime.weekdays`,
+          'match no day between start and end',
+        );
+      }
+    });
   }
   const definition: FormDefinition = {
     title: text(raw.title, 'title'),

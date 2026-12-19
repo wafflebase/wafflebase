@@ -351,16 +351,25 @@ describe('parseFormDefinition', () => {
       ['empty weekdays', { ...ok, weekdays: [] }, 'dateTime.weekdays'],
       ['a weekday of 7', { ...ok, weekdays: [7] }, 'dateTime.weekdays[0]'],
       ['a duplicate weekday', { ...ok, weekdays: [1, 1] }, 'dateTime.weekdays'],
-      [
-        'weekdays missing every date in the span',
-        // 2026-03-02 is a Monday; the span ends Wednesday.
-        { ...ok, start: '2026-03-02', end: '2026-03-04', weekdays: [0, 6] },
-        'dateTime.weekdays',
-      ],
     ])('rejects %s, naming the path', (_label, dateTime, path) => {
       expect(() => parseFormDefinition(range(dateTime))).toThrow(
         `items[0].${path}`,
       );
+    });
+
+    it('refuses to publish a span with none of its weekdays, but reads it', () => {
+      // 2026-03-02 is a Monday; the span ends Wednesday.
+      const empty = {
+        ...ok,
+        start: '2026-03-02',
+        end: '2026-03-04',
+        weekdays: [0, 6],
+      };
+      // A draft read (GET .../definition, PUT) keeps it: the builder warns.
+      expect(() => parseFormDefinition(range(empty))).not.toThrow();
+      expect(() =>
+        parseFormDefinition(range(empty), { requireQuestion: true }),
+      ).toThrow('items[0].dateTime.weekdays');
     });
   });
 });

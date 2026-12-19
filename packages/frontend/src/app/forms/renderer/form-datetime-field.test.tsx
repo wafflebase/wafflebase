@@ -74,6 +74,25 @@ describe('FormDateTimeField', () => {
     expect(
       screen.getByRole('grid', { name: 'December 2026' }),
     ).toBeInTheDocument();
+    // Sunday first; 1 Dec 2026 is a Tuesday, so two blank cells lead.
+    expect(
+      screen
+        .getAllByRole('columnheader')
+        .map((h) => h.getAttribute('aria-label')),
+    ).toEqual([
+      'Sunday',
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+    ]);
+    expect(
+      within(screen.getAllByRole('row')[1])
+        .getAllByRole('gridcell')
+        .map((c) => c.textContent),
+    ).toEqual(['', '', '1', '2', '3', '4', '5']);
     expect(day(/^Monday, December 21, 2026$/)).not.toHaveAttribute(
       'aria-disabled',
     );
@@ -243,6 +262,27 @@ describe('datetime in the form', () => {
       items: [question],
     };
   }
+
+  it('submits a day and slot picked in the calendar', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue({ ok: true });
+    render(
+      <FormRenderer
+        definition={definition()}
+        mode="live"
+        onSubmit={onSubmit}
+      />,
+    );
+    await user.click(day(/^Monday, December 21, 2026$/));
+    await user.click(screen.getByRole('button', { name: '10:00' }));
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(onSubmit).toHaveBeenCalledWith({ 'q-when': '2026-12-21 10:00' });
+    expect(
+      screen.queryByText(
+        "That date or time can't be chosen. Pick another time.",
+      ),
+    ).not.toBeInTheDocument();
+  });
 
   it('shows a closed slot as out of range', async () => {
     const user = userEvent.setup();

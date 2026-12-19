@@ -30,7 +30,13 @@ import {
 import type { FormStore } from './form-store';
 import { formsMessages } from './messages';
 import {
-  WEEK,
+  WEEK_ORDER,
+  arrowDayDelta,
+  monthCells,
+  monthOf,
+  shiftMonth,
+} from './calendar-month';
+import {
   describeDateTimeRange,
   formatDate,
   weekdayName,
@@ -40,24 +46,6 @@ const LABEL = 'mb-2 block text-xs font-medium text-muted-foreground';
 
 /** Time select choices: every half hour of the day. */
 const HALF_HOURS = Array.from({ length: 49 }, (_, i) => i * 30);
-
-/** `YYYY-MM` moved by `delta` months. */
-function addMonths(month: string, delta: number): string {
-  const [y, m] = month.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1 + delta, 1)).toISOString().slice(0, 7);
-}
-
-/** The month's dates, preceded by `null` padding up to its weekday (Monday first). */
-function monthCells(month: string): (string | null)[] {
-  const first = `${month}-01`;
-  const last = addFormDays(`${addMonths(month, 1)}-01`, -1);
-  const cells: (string | null)[] = Array((formDateWeekday(first) + 6) % 7).fill(
-    null,
-  );
-  for (let date = first; date <= last; date = addFormDays(date, 1))
-    cells.push(date);
-  return cells;
-}
 
 type Props = {
   question: FormQuestion;
@@ -101,7 +89,7 @@ export function FormDateTimeRangeEditor({
 
   // After the first click the next one closes the range.
   const [pickingEnd, setPickingEnd] = useState(false);
-  const [month, setMonth] = useState(() => (start ?? today).slice(0, 7));
+  const [month, setMonth] = useState(() => monthOf(start ?? today));
   const [focusDate, setFocusDate] = useState<string | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -135,7 +123,7 @@ export function FormDateTimeRangeEditor({
 
   const moveFocus = (date: string) => {
     setFocusDate(date);
-    setMonth(date.slice(0, 7));
+    setMonth(monthOf(date));
     requestAnimationFrame(() =>
       gridRef.current
         ?.querySelector<HTMLButtonElement>(`[data-date="${date}"]`)
@@ -147,9 +135,7 @@ export function FormDateTimeRangeEditor({
     event: KeyboardEvent<HTMLButtonElement>,
     date: string,
   ) => {
-    const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[
-      event.key
-    ];
+    const delta = arrowDayDelta(event.key);
     if (delta === undefined) return;
     event.preventDefault();
     moveFocus(addFormDays(date, delta));
@@ -161,7 +147,7 @@ export function FormDateTimeRangeEditor({
       ? t.hintRestart
       : t.hintStart;
 
-  const selectedDays = new Set<number>(range.weekdays ?? WEEK);
+  const selectedDays = new Set<number>(range.weekdays ?? WEEK_ORDER);
   const toggleWeekday = (day: number) => {
     const next = new Set(selectedDays);
     if (next.has(day)) next.delete(day);
@@ -195,7 +181,7 @@ export function FormDateTimeRangeEditor({
               size="icon"
               className="size-8"
               aria-label={t.previousMonth}
-              onClick={() => setMonth(addMonths(month, -1))}
+              onClick={() => setMonth(shiftMonth(month, -1))}
             >
               <IconChevronLeft size={16} aria-hidden />
             </Button>
@@ -207,7 +193,7 @@ export function FormDateTimeRangeEditor({
               size="icon"
               className="size-8"
               aria-label={t.nextMonth}
-              onClick={() => setMonth(addMonths(month, 1))}
+              onClick={() => setMonth(shiftMonth(month, 1))}
             >
               <IconChevronRight size={16} aria-hidden />
             </Button>
@@ -216,7 +202,7 @@ export function FormDateTimeRangeEditor({
             className="grid grid-cols-7 text-center text-xs text-muted-foreground"
             aria-hidden
           >
-            {WEEK.map((d) => (
+            {WEEK_ORDER.map((d) => (
               <span key={d} className="py-1">
                 {weekdayName(d, 'short')}
               </span>
@@ -315,7 +301,7 @@ export function FormDateTimeRangeEditor({
           aria-labelledby={`${id}-dt-weekdays`}
           className="flex flex-wrap gap-1"
         >
-          {WEEK.map((d) => {
+          {WEEK_ORDER.map((d) => {
             const on = selectedDays.has(d);
             return (
               <Toggle
