@@ -226,8 +226,9 @@ These keep the current `ChannelSwitcher` contract:
 
 ### Removed
 
-- `app/chat/channel-switcher.tsx` is deleted once its pieces have moved.
-  Its tests move to the new component and sources.
+- The chat page's own channel switcher (`ChannelSwitcher`) is gone: its
+  combobox became `quick-switcher.tsx` and its rows `sources/chat-source.tsx`,
+  and its tests moved with them.
 
 ### Testing
 
