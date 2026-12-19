@@ -8,7 +8,7 @@ import {
   type SectionTarget,
 } from '@wafflebase/core/forms';
 
-/** Builder menu order: text, choices, scales, then date and time (Google's order). */
+/** Builder menu order: text, choices, scales, then date and time (Google's order), then date-and-time. */
 export const QUESTION_TYPE_ORDER: readonly FormQuestionType[] = [
   'short',
   'paragraph',
@@ -19,6 +19,7 @@ export const QUESTION_TYPE_ORDER: readonly FormQuestionType[] = [
   'rating',
   'date',
   'time',
+  'datetime',
 ];
 
 /** Where a branch or a section's "after" target resolves, for display. */

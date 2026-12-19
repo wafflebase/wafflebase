@@ -275,6 +275,106 @@ describe('parseFormDefinition', () => {
       BadRequestException,
     );
   });
+
+  describe('dateTime', () => {
+    const WHEN = {
+      id: 'qwhen',
+      kind: 'question',
+      title: 'When',
+      required: true,
+    };
+    const range = (dateTime: unknown) => ({
+      items: [{ ...WHEN, type: 'datetime', dateTime }],
+    });
+
+    it('defaults a missing range and drops it on other types', () => {
+      const parsed = parseFormDefinition({
+        items: [
+          { ...WHEN, type: 'datetime' },
+          { ...NAME, dateTime: { from: '09:00', to: '10:00', step: 30 } },
+        ],
+      });
+      expect(parsed.items[0]).toMatchObject({
+        type: 'datetime',
+        dateTime: { start: 'today', from: '09:00', to: '18:00', step: 30 },
+      });
+      expect(parsed.items[1]).not.toHaveProperty('dateTime');
+    });
+
+    it('keeps known fields, sorts weekdays and drops unknown keys', () => {
+      const parsed = parseFormDefinition(
+        range({
+          start: '2026-03-02',
+          end: '2026-03-31',
+          weekdays: [5, 1, 3],
+          from: '13:00',
+          to: '24:00',
+          step: 60,
+          extra: true,
+        }),
+      );
+      expect((parsed.items[0] as FormQuestion).dateTime).toEqual({
+        start: '2026-03-02',
+        end: '2026-03-31',
+        weekdays: [1, 3, 5],
+        from: '13:00',
+        to: '24:00',
+        step: 60,
+      });
+      expect(
+        (
+          parseFormDefinition(range({ from: '09:00', to: '09:15', step: 30 }))
+            .items[0] as FormQuestion
+        ).dateTime,
+      ).toEqual({ from: '09:00', to: '09:15', step: 30 });
+    });
+
+    const ok = { from: '09:00', to: '18:00', step: 30 };
+    it.each([
+      ['a non-object range', 'soon', 'dateTime must be an object'],
+      ['an unreal start', { ...ok, start: '2026-02-30' }, 'dateTime.start'],
+      ['a non-date end', { ...ok, end: 'today' }, 'dateTime.end'],
+      ['a malformed from', { ...ok, from: '9:00' }, 'dateTime.from'],
+      [
+        'a from of 24:00',
+        { ...ok, from: '24:00', to: '24:00' },
+        'dateTime.from',
+      ],
+      ['a to past 24:00', { ...ok, to: '24:30' }, 'dateTime.to'],
+      ['from not before to', { ...ok, from: '18:00' }, 'dateTime.to'],
+      ['an unknown step', { ...ok, step: 20 }, 'dateTime.step'],
+      ['empty weekdays', { ...ok, weekdays: [] }, 'dateTime.weekdays'],
+      ['a weekday of 7', { ...ok, weekdays: [7] }, 'dateTime.weekdays[0]'],
+      ['a duplicate weekday', { ...ok, weekdays: [1, 1] }, 'dateTime.weekdays'],
+    ])('rejects %s, naming the path', (_label, dateTime, path) => {
+      expect(() => parseFormDefinition(range(dateTime))).toThrow(
+        `items[0].${path}`,
+      );
+    });
+
+    it('refuses to publish an end before the start, but reads it', () => {
+      const reversed = { ...ok, start: '2026-03-10', end: '2026-03-09' };
+      expect(() => parseFormDefinition(range(reversed))).not.toThrow();
+      expect(() =>
+        parseFormDefinition(range(reversed), { requireQuestion: true }),
+      ).toThrow('items[0].dateTime.end');
+    });
+
+    it('refuses to publish a span with none of its weekdays, but reads it', () => {
+      // 2026-03-02 is a Monday; the span ends Wednesday.
+      const empty = {
+        ...ok,
+        start: '2026-03-02',
+        end: '2026-03-04',
+        weekdays: [0, 6],
+      };
+      // A draft read (GET .../definition, PUT) keeps it: the builder warns.
+      expect(() => parseFormDefinition(range(empty))).not.toThrow();
+      expect(() =>
+        parseFormDefinition(range(empty), { requireQuestion: true }),
+      ).toThrow('items[0].dateTime.weekdays');
+    });
+  });
 });
 
 describe('response tab', () => {

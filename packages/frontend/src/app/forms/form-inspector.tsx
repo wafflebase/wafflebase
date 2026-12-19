@@ -53,6 +53,7 @@ import {
 } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { LearnMoreLink, QuestionTypeGlyph } from "./form-glyphs";
+import { FormDateTimeRangeEditor } from "./form-datetime-range-editor";
 import {
   QUESTION_TYPE_ORDER,
   buildOutline,
@@ -464,6 +465,14 @@ function QuestionFields({
       )}
       {question.type === "scale" && <ScaleFields question={question} store={store} readOnly={readOnly} />}
       {question.type === "rating" && <RatingFields question={question} store={store} readOnly={readOnly} />}
+      {question.type === "datetime" && (
+        <FormDateTimeRangeEditor
+          question={question}
+          store={store}
+          timeZone={definition.settings.timeZone}
+          readOnly={readOnly}
+        />
+      )}
 
       <hr className="my-6" />
       <SwitchRow

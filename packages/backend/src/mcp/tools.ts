@@ -871,9 +871,14 @@ export const TOOLS: ToolDef[] = [
       'read_document and edit that JSON: keep existing question and option ' +
       'ids so responses stay in their sheet columns; new items need new ' +
       'unique ids. Items are questions { id, kind: "question", type: ' +
-      'short|paragraph|choice|checkboxes|dropdown|scale|rating|date|time, ' +
-      'title, required, options?: [{ id, label, goTo? }], scale?, rating?, ' +
-      'validation? } and sections { id, kind: "section", title, next? }. ' +
+      'short|paragraph|choice|checkboxes|dropdown|scale|rating|date|time|' +
+      'datetime, title, required, options?: [{ id, label, goTo? }], ' +
+      'scale?, rating?, validation?, dateTime? } and sections { id, kind: ' +
+      '"section", title, next? }. dateTime (datetime only) is { start?: ' +
+      '"YYYY-MM-DD"|"today", end?: "YYYY-MM-DD", weekdays?: [0-6, Sunday ' +
+      '0], from: "HH:MM", to: "HH:MM" (exclusive, may be "24:00"), step: ' +
+      '15|30|60 }, read in settings.timeZone (else UTC); a datetime answer ' +
+      'is "YYYY-MM-DD HH:MM". ' +
       'Respondents see changes only after forms_publish. Edits others make ' +
       'in the builder at the same time can be overwritten.',
     inputSchema: z.object({

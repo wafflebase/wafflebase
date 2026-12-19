@@ -115,13 +115,52 @@ type FormItem =
       id: string;                  // stable; never reused
       kind: 'question';
       type: 'short' | 'paragraph' | 'choice' | 'checkboxes' | 'dropdown'
-          | 'scale' | 'rating' | 'date' | 'time';
+          | 'scale' | 'rating' | 'date' | 'time' | 'datetime';
       title: string;
       required: boolean;
       options?: Array<{ id: string; label: string; goTo?: SectionTarget }>;
       validation?: Validation;     // number range, length, email, regex
+      dateTime?: DateTimeRange;    // datetime only
     };
+
+type DateTimeRange = {
+  start?: string;      // 'YYYY-MM-DD' or 'today'; absent = no lower bound
+  end?: string;        // 'YYYY-MM-DD'; absent = no upper bound
+  weekdays?: number[]; // 0 (Sunday) to 6, sorted; absent = every day
+  from: string;        // 'HH:MM'
+  to: string;          // 'HH:MM', exclusive; may be '24:00'
+  step: 15 | 30 | 60;  // minutes between slots
+};
 ```
+
+### Date and time question
+
+A `datetime` question asks for one slot ("날짜, 시간"), for bookings and
+interview times. The answer is `'YYYY-MM-DD HH:MM'` in the form's time
+zone (`settings.timeZone`, else UTC), and the sheet stores that string as
+is, like `date` and `time` answers.
+
+- **Slots.** Each allowed day offers slots from `from` every `step`
+  minutes while before `to`, so 09:00–18:00 by 30 offers 09:00 … 17:30.
+- **Days.** A day is allowed when it is on or after `start`, on or before
+  `end`, and on one of `weekdays`. `start: 'today'` is the day the
+  respondent answers, read in the form's zone, and it also hides today's
+  slots that have already passed. A new question starts at `today`,
+  09:00–18:00 by 30, with no end date and every weekday.
+- **Respondent page.** A calendar greys out days with no slot; picking a
+  day lists its slots as buttons.
+- **Server re-check.** The rules live in `@wafflebase/core/forms`
+  (`dateTimeSlots`, `checkDateTimeAnswer`) and both sides run them. The
+  submit path re-checks the answer against the published range at
+  submission time and answers `422` with `out-of-range` for a slot the page
+  would not offer (`invalid-value` when it is not `YYYY-MM-DD HH:MM`).
+- **Definition check.** `form-definition.ts` refuses an unreal date, a
+  malformed time, `from` not before `to`, a step other than 15/30/60, and
+  empty or repeated weekdays. A `datetime` question without a range gets the
+  default; other types drop `dateTime`. Publish alone also refuses an `end`
+  before a fixed `start` and a fixed span shorter than a week that holds
+  none of the chosen weekdays (`dateTimeSpanHasWeekday`): draft reads and
+  `PUT` keep such a range, since the builder passes through it and warns.
 
 ### Themes
 
@@ -198,7 +237,8 @@ responded). Shapes are the `FormStatus`, `PublicFormView`,
 ### Submission path
 
 1. `POST /api/v1/forms/:publicId/responses` validates the answers against
-   the published version (required, types, validation rules, option ids),
+   the published version (required, types, validation rules, option ids,
+   date and time ranges),
    enforces audience and one-response-per-member, then inserts a
    `FormSubmission {formId, seq, version, answers JSONB, respondentId?,
    submittedAt, appliedAt?}`. `seq` is allocated per form inside the insert

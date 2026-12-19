@@ -131,6 +131,7 @@ export function FormRenderer({
   // The current page counts as visited too: a section that targets itself
   // would otherwise keep Next forever and never offer Submit.
   const isLast = nextIndex >= pages.length || history.includes(nextIndex);
+  const timeZone = definition.settings.timeZone;
 
   const onAnswersChangeRef = useRef(onAnswersChange);
   onAnswersChangeRef.current = onAnswersChange;
@@ -221,11 +222,12 @@ export function FormRenderer({
         const recheck = checkPageAnswers(
           [question],
           value === undefined ? {} : { [questionId]: value },
+          { timeZone },
         );
         return recheck[questionId] ? { ...rest, [questionId]: recheck[questionId] } : rest;
       });
     },
-    [page],
+    [page, timeZone],
   );
 
   /** Shows `errs` on the earliest page of the respondent's path holding one. */
@@ -239,7 +241,7 @@ export function FormRenderer({
   };
 
   const goNext = () => {
-    const pageErrors = checkPageAnswers(page?.questions ?? [], answers);
+    const pageErrors = checkPageAnswers(page?.questions ?? [], answers, { timeZone });
     if (Object.keys(pageErrors).length > 0) {
       setErrors(pageErrors);
       pendingFocus.current = "error";
@@ -476,6 +478,7 @@ export function FormRenderer({
             error={errors[question.id]}
             active={mode === "preview" && question.id === activeQuestionId}
             idPrefix={idPrefix}
+            timeZone={timeZone}
             onChange={(value) => setAnswer(question.id, value)}
           />
         ))}

@@ -131,6 +131,17 @@ function openIssues(summary: string | RegExp = /branching issue/) {
 }
 
 describe("FormOutline", () => {
+  it("names a date-and-time question's type", () => {
+    renderOutline({
+      definition: {
+        ...createFormDefinition("Booking"),
+        items: [{ id: "dt", kind: "question", type: "datetime", title: "When?", required: false }],
+      },
+      selectedId: null,
+    });
+    expect(screen.getByRole("option", { name: "Date and time: When?" })).toBeInTheDocument();
+  });
+
   it("draws numbered sections, question rows and branch badges", () => {
     renderOutline();
     // The form branches, so every section row says where it continues.
@@ -421,6 +432,15 @@ function read(doc: Document<YorkieFormRoot, FormPresence>): FormDefinition {
 }
 
 describe("FormInspector", () => {
+  it("shows the date-time range editor for a datetime question", () => {
+    const { doc, rerender } = renderInspector("q3");
+    new FormStore(doc).setQuestionType("q3", "datetime");
+    act(() => rerender());
+    expect(screen.getByText("Date range")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Available days" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Type" })).toHaveTextContent("Date and time");
+  });
+
   function renderInspector(selectedId: string, seed?: FormDefinition) {
     const { doc, store } = makeStore(seed);
     const view = render(
@@ -586,7 +606,7 @@ describe("FormInspector", () => {
     act(() => rerender());
     const menu = screen.getByRole("listbox", { name: "Question type" });
     expect(screen.getByLabelText("Question")).toHaveAttribute("aria-expanded", "true");
-    expect(menu.querySelectorAll('[role="option"]')).toHaveLength(9);
+    expect(menu.querySelectorAll('[role="option"]')).toHaveLength(10);
     fireEvent.click(screen.getByRole("option", { name: "Linear scale" }));
     const q = read(doc).items.find((i) => i.id === "q3") as FormQuestion;
     expect(q.type).toBe("scale");

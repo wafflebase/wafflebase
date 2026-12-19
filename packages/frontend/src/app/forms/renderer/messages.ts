@@ -37,6 +37,18 @@ export const formRendererMessages = defineMessages({
     submitAnother: "Submit another response",
     closePage: "You can close this page.",
     answersGoTo: (workspace: string) => `Your answers go to ${workspace}.`,
+    dateTime: {
+      previousMonth: "Previous month",
+      nextMonth: "Next month",
+      /** `date` is the full date, already in the respondent's language. */
+      day: (date: string, today: boolean, unavailable: boolean) =>
+        `${date}${today ? ", today" : ""}${unavailable ? ", unavailable" : ""}`,
+      morning: "Morning",
+      afternoon: "Afternoon",
+      times: "Available times",
+      pickDateFirst: "Pick a date to see times",
+      timeZone: (zone: string) => `Times in ${zone}`,
+    },
     errors: {
       required: "This question is required.",
       invalidOption: "Choose one of the listed options.",
@@ -54,6 +66,7 @@ export const formRendererMessages = defineMessages({
       email: "Enter an email address, like name@example.com.",
       url: "Enter a full web address starting with http:// or https://.",
       pattern: "This answer isn't in the expected format.",
+      outOfRange: "That date or time can't be chosen. Pick another time.",
     },
   },
   ko: {
@@ -85,6 +98,17 @@ export const formRendererMessages = defineMessages({
     submitAnother: "다른 응답 제출",
     closePage: "이 페이지를 닫아도 됩니다.",
     answersGoTo: (workspace: string) => `답변은 ${workspace}에 저장됩니다.`,
+    dateTime: {
+      previousMonth: "이전 달",
+      nextMonth: "다음 달",
+      day: (date: string, today: boolean, unavailable: boolean) =>
+        `${date}${today ? ", 오늘" : ""}${unavailable ? ", 선택 불가" : ""}`,
+      morning: "오전",
+      afternoon: "오후",
+      times: "선택 가능한 시간",
+      pickDateFirst: "날짜를 고르면 시간이 나타납니다",
+      timeZone: (zone: string) => `${zone} 기준`,
+    },
     errors: {
       required: "필수 질문입니다.",
       invalidOption: "목록에 있는 항목을 선택해 주세요.",
@@ -102,6 +126,7 @@ export const formRendererMessages = defineMessages({
       email: "이메일 주소를 입력해 주세요. 예: name@example.com",
       url: "http:// 또는 https://로 시작하는 전체 주소를 입력해 주세요.",
       pattern: "요청한 형식과 맞지 않습니다.",
+      outOfRange: "선택할 수 없는 날짜나 시간입니다. 다른 시간을 골라 주세요.",
     },
   },
 });

@@ -197,6 +197,89 @@ describe('FormSubmitService', () => {
       expect(prisma.$transaction).not.toHaveBeenCalled();
     });
 
+    describe('datetime', () => {
+      // 2026-03-02 23:30 UTC is 2026-03-03 08:30 in Asia/Seoul.
+      const NOW = new Date('2026-03-02T23:30:00Z');
+
+      beforeEach(() => {
+        jest.useFakeTimers({
+          now: NOW,
+          doNotFake: ['nextTick', 'setImmediate'],
+        });
+        const pub = publication({}, { timeZone: 'Asia/Seoul' });
+        pub.definition.items = [
+          {
+            id: 'q1',
+            kind: 'question',
+            type: 'datetime',
+            title: 'When',
+            required: true,
+            dateTime: {
+              start: 'today',
+              end: '2026-03-10',
+              from: '09:00',
+              to: '18:00',
+              step: 30,
+            },
+          },
+        ];
+        prisma.formPublication.findUnique.mockResolvedValue(pub);
+      });
+
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      it('accepts a slot inside the range, today in the form zone', async () => {
+        await expect(
+          service.submit(
+            PUBLIC_ID,
+            { answers: { q1: '2026-03-03 09:00' } },
+            undefined,
+            'ip',
+          ),
+        ).resolves.toEqual({ accepted: true, seq: 1 });
+        const [arg] = tx.formSubmission.create.mock.calls[0] as [
+          { data: { answers: unknown; display: unknown } },
+        ];
+        expect(arg.data.answers).toEqual({ q1: '2026-03-03 09:00' });
+        expect(arg.data.display).toEqual([
+          { questionId: 'q1', title: 'When', value: '2026-03-03 09:00' },
+        ]);
+      });
+
+      it.each([
+        // Still today in UTC, but yesterday in Asia/Seoul.
+        ['a date before today in the form zone', '2026-03-02 10:00'],
+        ['a date after end', '2026-03-11 10:00'],
+        ['a time off the step', '2026-03-04 09:10'],
+        ['a time at the exclusive end', '2026-03-04 18:00'],
+      ])('answers 422 out-of-range for %s', async (_label, value) => {
+        const err = await service
+          .submit(PUBLIC_ID, { answers: { q1: value } }, undefined, 'ip')
+          .catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(UnprocessableEntityException);
+        expect((err as UnprocessableEntityException).getResponse()).toEqual({
+          errors: { q1: 'out-of-range' },
+        });
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+      });
+
+      it('answers 422 invalid-value for a malformed answer', async () => {
+        const err = await service
+          .submit(
+            PUBLIC_ID,
+            { answers: { q1: '2026-03-04T09:00' } },
+            undefined,
+            'ip',
+          )
+          .catch((e: unknown) => e);
+        expect((err as UnprocessableEntityException).getResponse()).toEqual({
+          errors: { q1: 'invalid-value' },
+        });
+      });
+    });
+
     it('rejects malformed answers with 400', async () => {
       await expect(
         service.submit(PUBLIC_ID, { answers: { q1: 5 } }, undefined, 'ip'),

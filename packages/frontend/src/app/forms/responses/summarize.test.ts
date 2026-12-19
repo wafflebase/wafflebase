@@ -51,6 +51,14 @@ const definition: FormDefinition = {
     { id: "q-stars", kind: "question", type: "rating", title: "Stars", required: false, rating: { max: 4 } },
     { id: "q-note", kind: "question", type: "paragraph", title: "Note", required: false },
     { id: "q-gone", kind: "question", type: "short", title: "Not in sheet", required: false },
+    {
+      id: "q-slot",
+      kind: "question",
+      type: "datetime",
+      title: "Slot",
+      required: false,
+      dateTime: { start: "today", from: "09:00", to: "18:00", step: 30 },
+    },
   ],
 };
 
@@ -63,12 +71,13 @@ const page: FormResponsesPage = {
     // An older tab keyed by title rather than id.
     { key: "col-x", title: "Stars" },
     { key: "q-note", title: "Note" },
+    { key: "q-slot", title: "Slot" },
   ],
   rows: [
-    ["t1", "Red", "Red, white, Rosé", "3", "4", "first"],
-    ["t2", "Blue", "Red", "3", "", ""],
-    ["t3", "Red", "Red, Red, white", "1", "2", "third"],
-    ["t4", "Green", "", "", "4", "fourth"],
+    ["t1", "Red", "Red, white, Rosé", "3", "4", "first", "2026-12-21 09:00"],
+    ["t2", "Blue", "Red", "3", "", "", "2026-12-22 13:30"],
+    ["t3", "Red", "Red, Red, white", "1", "2", "third", ""],
+    ["t4", "Green", "", "", "4", "fourth", "2026-12-23 17:30"],
   ],
   rowIds: [],
   anchorColId: null,
@@ -130,6 +139,14 @@ describe("summarizeResponses", () => {
       question: definition.items[4],
       answered: 3,
       latest: ["fourth", "third", "first"],
+    });
+  });
+
+  it("lists the latest date-time answers newest first", () => {
+    expect(byId.get("q-slot")).toMatchObject({
+      kind: "latest",
+      answered: 3,
+      latest: ["2026-12-23 17:30", "2026-12-22 13:30", "2026-12-21 09:00"],
     });
   });
 

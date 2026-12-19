@@ -151,6 +151,64 @@ describe('FormStore', () => {
     q = question(read(doc), id);
     expect(q.scale).toBeUndefined();
     expect(q.rating).toEqual({ max: 5 });
+
+    store.setQuestionType(id, 'datetime');
+    q = question(read(doc), id);
+    expect(q.rating).toBeUndefined();
+    expect(q.dateTime).toEqual({ start: 'today', from: '09:00', to: '18:00', step: 30 });
+
+    store.setQuestionType(id, 'date');
+    q = question(read(doc), id);
+    expect(q.dateTime).toBeUndefined();
+  });
+
+  it('writes a datetime range without absent bounds or an every-day list', () => {
+    const doc = makeDoc();
+    const store = new FormStore(doc);
+    const id = store.addQuestion('datetime');
+    expect(question(read(doc), id).dateTime).toEqual({
+      start: 'today',
+      from: '09:00',
+      to: '18:00',
+      step: 30,
+    });
+
+    store.setDateTime(id, {
+      start: '2026-12-21',
+      end: '2027-01-15',
+      weekdays: [5, 1, 3],
+      from: '10:00',
+      to: '24:00',
+      step: 60,
+    });
+    expect(question(read(doc), id).dateTime).toEqual({
+      start: '2026-12-21',
+      end: '2027-01-15',
+      weekdays: [1, 3, 5],
+      from: '10:00',
+      to: '24:00',
+      step: 60,
+    });
+
+    store.setDateTime(id, {
+      start: 'today',
+      end: undefined,
+      weekdays: [0, 1, 2, 3, 4, 5, 6],
+      from: '09:00',
+      to: '18:00',
+      step: 15,
+    });
+    expect(question(read(doc), id).dateTime).toEqual({
+      start: 'today',
+      from: '09:00',
+      to: '18:00',
+      step: 15,
+    });
+
+    // Only datetime questions hold a range.
+    const short = store.addQuestion('short');
+    store.setDateTime(short, { from: '09:00', to: '18:00', step: 30 });
+    expect(question(read(doc), short).dateTime).toBeUndefined();
   });
 
   it('adds, reorders, relabels, branches and removes options', () => {
