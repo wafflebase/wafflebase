@@ -56,6 +56,16 @@ export type FormDateTimeRange = {
   /** Exclusive; may be `24:00`. */
   to: string;
   step: FormDateTimeStep;
+  /**
+   * People each slot takes, first come first served (1 to
+   * `MAX_SLOT_CAPACITY`). Absent: no limit, and no counts are kept.
+   */
+  capacity?: number;
+  /**
+   * With `capacity`: a full slot still takes answers, queued as a waitlist
+   * in arrival order. Absent or false: a full slot closes.
+   */
+  waitlist?: boolean;
 };
 
 export type FormDateTimeStep = 15 | 30 | 60;
@@ -240,7 +250,29 @@ export type FormSubmitRequest = {
   version?: number;
 };
 
-export type FormSubmitResponse = { accepted: true; seq: number };
+/** How a slotted answer was booked: in the capacity, or queued behind it. */
+export type FormBooking =
+  | { status: 'confirmed' }
+  | { status: 'waitlisted'; position: number };
+
+export type FormSubmitResponse = {
+  accepted: true;
+  seq: number;
+  /** One entry per `datetime` question with a `capacity`, by question id. */
+  bookings?: Record<string, FormBooking>;
+};
+
+/** Bookings so far on one slot. */
+export type FormSlotCount = { booked: number; waiting: number };
+
+/**
+ * `GET /public/forms/:publicId/slots?from=YYYY-MM-DD&to=YYYY-MM-DD`: counts
+ * for the published form's capacity questions, by question id, then by the
+ * slot's answer string (`YYYY-MM-DD HH:MM`). Slots with no booking are
+ * omitted. A full slot without a waitlist answers `409 { code: 'slot-full',
+ * questionId }` on submit.
+ */
+export type FormSlotCounts = Record<string, Record<string, FormSlotCount>>;
 
 /** `GET /workspaces/:wid/forms/:documentId/responses`. */
 export type FormResponsesPage = {
