@@ -219,9 +219,6 @@ function dateTime(value: unknown, path: string): FormDateTimeRange {
       ? 'today'
       : date(value.start, `${path}.start`, 'or today');
   const end = date(value.end, `${path}.end`);
-  if (start !== undefined && start !== 'today' && end !== undefined) {
-    if (start > end) fail(`${path}.end`, 'must not be before start');
-  }
   const from = time(value.from, `${path}.from`);
   const to = time(value.to, `${path}.to`);
   if (from === 1440) fail(`${path}.from`, 'must be before 24:00');
@@ -489,15 +486,22 @@ export function parseFormDefinition(
     throw new BadRequestException('A form needs at least one question');
   }
   if (requireQuestion) {
-    // from < to always leaves a slot on an allowed day; a fixed span shorter
-    // than a week can still miss every allowed weekday. Publish only: reads
-    // and PUT keep such a draft, which the builder warns about.
+    // A range nobody can answer: an end before a fixed start, or a fixed
+    // span shorter than a week that misses every allowed weekday (from < to
+    // always leaves a slot on an allowed day). Publish only: reads and PUT
+    // keep such a draft, which the builder passes through and warns about.
     items.forEach((item, i) => {
+      if (item.kind !== 'question' || !item.dateTime) return;
+      const { start, end } = item.dateTime;
       if (
-        item.kind === 'question' &&
-        item.dateTime &&
-        !dateTimeSpanHasWeekday(item.dateTime)
+        start !== undefined &&
+        start !== 'today' &&
+        end !== undefined &&
+        start > end
       ) {
+        fail(`items[${i}].dateTime.end`, 'must not be before start');
+      }
+      if (!dateTimeSpanHasWeekday(item.dateTime)) {
         fail(
           `items[${i}].dateTime.weekdays`,
           'match no day between start and end',

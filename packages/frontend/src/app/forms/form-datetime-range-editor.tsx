@@ -270,7 +270,13 @@ export function FormDateTimeRangeEditor({
             pressed={range.start === 'today'}
             disabled={readOnly}
             onPressedChange={(on) => {
-              write({ start: on ? 'today' : today });
+              // Off pins the start to today's date, or to a passed end so
+              // the range never runs backwards.
+              const pinned =
+                range.end !== undefined && range.end < today
+                  ? range.end
+                  : today;
+              write({ start: on ? 'today' : pinned });
               setPickingEnd(false);
             }}
           >

@@ -702,11 +702,12 @@ publications, the response link and the submission inbox live in Postgres
     `settings.notify` and a choice/dropdown question's `branching` are
     booleans.
   - A `datetime` question's `dateTime` range needs a real `YYYY-MM-DD` or
-    `today` `start` (optional), a real `end` (optional) not before it,
-    `HH:MM` `from` before `to` (`to` may be `24:00`), `step` 15, 30 or 60,
-    and `weekdays` (optional) as distinct integers 0 to 6, stored sorted.
-    A missing range gets the default (today, 09:00–18:00 by 30); other
-    types drop the field.
+    `today` `start` (optional), a real `end` (optional), `HH:MM` `from`
+    before `to` (`to` may be `24:00`), `step` 15, 30 or 60, and `weekdays`
+    (optional) as distinct integers 0 to 6, stored sorted. A missing range
+    gets the default (today, 09:00–18:00 by 30); other types drop the
+    field. Publish alone also refuses an `end` before a fixed `start` and a
+    fixed span that holds none of its `weekdays`; reads and `PUT` keep it.
   - `theme.headerImage` must be an image this deployment serves:
     `/api/v1/workspaces/<this workspace>/images/<id>` or `/images/<id>`,
     root-relative or under `PUBLIC_API_URL`. The respondent page renders it

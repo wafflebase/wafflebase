@@ -151,6 +151,24 @@ describe('FormDateTimeRangeEditor', () => {
     });
   });
 
+  it('never runs the range backwards when the response-day start goes off', () => {
+    // Today is Dec 19; the end already passed on Dec 18.
+    const doc = setup({
+      start: 'today',
+      end: '2026-12-18',
+      from: '09:00',
+      to: '18:00',
+      step: 30,
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'From the day they respond' }),
+    );
+    expect(range(doc)).toMatchObject({
+      start: '2026-12-18',
+      end: '2026-12-18',
+    });
+  });
+
   it('toggles the response-day start and the open end', () => {
     const doc = setup({
       start: '2026-12-21',

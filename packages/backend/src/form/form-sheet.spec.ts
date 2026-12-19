@@ -334,11 +334,6 @@ describe('parseFormDefinition', () => {
       ['a non-object range', 'soon', 'dateTime must be an object'],
       ['an unreal start', { ...ok, start: '2026-02-30' }, 'dateTime.start'],
       ['a non-date end', { ...ok, end: 'today' }, 'dateTime.end'],
-      [
-        'an end before start',
-        { ...ok, start: '2026-03-10', end: '2026-03-09' },
-        'dateTime.end',
-      ],
       ['a malformed from', { ...ok, from: '9:00' }, 'dateTime.from'],
       [
         'a from of 24:00',
@@ -355,6 +350,14 @@ describe('parseFormDefinition', () => {
       expect(() => parseFormDefinition(range(dateTime))).toThrow(
         `items[0].${path}`,
       );
+    });
+
+    it('refuses to publish an end before the start, but reads it', () => {
+      const reversed = { ...ok, start: '2026-03-10', end: '2026-03-09' };
+      expect(() => parseFormDefinition(range(reversed))).not.toThrow();
+      expect(() =>
+        parseFormDefinition(range(reversed), { requireQuestion: true }),
+      ).toThrow('items[0].dateTime.end');
     });
 
     it('refuses to publish a span with none of its weekdays, but reads it', () => {

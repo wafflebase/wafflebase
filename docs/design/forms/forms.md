@@ -154,13 +154,13 @@ is, like `date` and `time` answers.
   submit path re-checks the answer against the published range at
   submission time and answers `422` with `out-of-range` for a slot the page
   would not offer (`invalid-value` when it is not `YYYY-MM-DD HH:MM`).
-- **Definition check.** `form-definition.ts` refuses an unreal date, an
-  `end` before `start`, a malformed time, `from` not before `to`, a step
-  other than 15/30/60, and empty or repeated weekdays. A `datetime` question
-  without a range gets the default; other types drop `dateTime`. Publish
-  alone also refuses a fixed span shorter than a week that holds none of the
-  chosen weekdays (`dateTimeSpanHasWeekday`): draft reads and `PUT` keep it,
-  since the builder passes through such a span and warns about it.
+- **Definition check.** `form-definition.ts` refuses an unreal date, a
+  malformed time, `from` not before `to`, a step other than 15/30/60, and
+  empty or repeated weekdays. A `datetime` question without a range gets the
+  default; other types drop `dateTime`. Publish alone also refuses an `end`
+  before a fixed `start` and a fixed span shorter than a week that holds
+  none of the chosen weekdays (`dateTimeSpanHasWeekday`): draft reads and
+  `PUT` keep such a range, since the builder passes through it and warns.
 
 ### Themes
 
