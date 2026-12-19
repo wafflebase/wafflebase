@@ -1,8 +1,13 @@
 import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  ArrayUnique,
+  IsArray,
   IsIn,
   IsOptional,
   IsString,
   Length,
+  IsUUID,
   Matches,
 } from 'class-validator';
 
@@ -30,6 +35,19 @@ export class UpdateWorkspaceDto {
       'slug must be 1-64 chars: lowercase letters, digits, hyphens, not edge-hyphenated',
   })
   slug?: string;
+}
+
+/**
+ * The caller's full workspace list in the order they want it. The service
+ * checks it against their memberships; this only bounds the shape.
+ */
+export class ReorderWorkspacesDto {
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(1000)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  workspaceIds: string[];
 }
 
 export class CreateInviteDto {
