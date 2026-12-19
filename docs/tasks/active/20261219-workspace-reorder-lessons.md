@@ -3,3 +3,19 @@
 - The workspace list's first row is load-bearing: about ten call sites
   use `workspaces[0]` as the fallback/landing workspace. Any change to the
   list order changes where `/` lands.
+- Every per-workspace query key starts with `["workspaces", …]`, so a bare
+  `cancelQueries`/`invalidateQueries({ queryKey: ["workspaces"] })` hits
+  documents, folders and invites too. Touch only the list: `exact: true`.
+- dnd-kit's TouchSensor listens on the touched element, not the document
+  (touch events keep their start target); tests must fire moves there.
+- Browser automation's one-shot drag cannot drive dnd-kit (no intermediate
+  moves); step the mouse events. Its key calls can also move focus between
+  calls, so check `document.activeElement` before blaming the component.
+- The grip's `aria-label` leaked into the row's accessible name ("Alpha
+  Reorder Alpha"); name the row explicitly when nesting a labelled control.
+
+## Self-review
+
+- Round 1: blocked on correctness (drop cancelled every `["workspaces"]`-
+  prefixed query) and test-adequacy (no mouse/touch drag test). Fixed both:
+  `exact: true` on cancel/invalidate, plus mouse, touch and exact-key tests.

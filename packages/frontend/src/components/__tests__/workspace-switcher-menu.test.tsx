@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, act } from "@testing-library/react";
+import { render, screen, waitFor, act, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -216,6 +216,82 @@ describe("Workspace switcher reorder", () => {
     expect(onWorkspaceChange).not.toHaveBeenCalled();
     expect(screen.getByRole("menu")).toBeTruthy();
     await act(async () => resolve([team, solo, lab]));
+  });
+
+  it("reorders by dragging the grip with the mouse", async () => {
+    vi.mocked(reorderWorkspaces).mockResolvedValue([lab, solo, team]);
+    const { client, onWorkspaceChange } = await openSwitcher([solo, team, lab]);
+    const handle = screen.getByRole("button", { name: "Reorder Lab" });
+
+    // Lab's row is the third, centered at y=80; drag it over Solo's (y=16).
+    fireEvent.mouseDown(handle, { button: 0, clientX: 100, clientY: 80 });
+    for (let y = 75; y >= 10; y -= 5) {
+      fireEvent.mouseMove(document, { clientX: 100, clientY: y });
+      await tick();
+    }
+    fireEvent.mouseUp(document, { clientX: 100, clientY: 10 });
+    fireEvent.click(handle);
+
+    await waitFor(() =>
+      expect(reorderWorkspaces).toHaveBeenCalledWith(["ws-3", "ws-1", "ws-2"]),
+    );
+    expect(order(client)).toEqual(["ws-3", "ws-1", "ws-2"]);
+    expect(onWorkspaceChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("menu")).toBeTruthy();
+  });
+
+  it("starts a touch drag only after a long press", async () => {
+    vi.mocked(reorderWorkspaces).mockResolvedValue([team, solo]);
+    const { client } = await openSwitcher([solo, team]);
+    const handle = screen.getByRole("button", { name: "Reorder Team" });
+    const touch = (y: number) => ({
+      touches: [{ clientX: 100, clientY: y }],
+      changedTouches: [{ clientX: 100, clientY: y }],
+    });
+
+    // Touch events keep their start target, so the sensor listens on the
+    // grip itself. A quick swipe is a scroll, not a drag.
+    fireEvent.touchStart(handle, touch(48));
+    fireEvent.touchMove(handle, touch(20));
+    fireEvent.touchEnd(handle, touch(20));
+    await act(() => new Promise((r) => setTimeout(r, 250)));
+    await tick();
+    expect(reorderWorkspaces).not.toHaveBeenCalled();
+
+    fireEvent.touchStart(handle, touch(48));
+    await act(() => new Promise((r) => setTimeout(r, 250)));
+    for (let y = 44; y >= 10; y -= 4) {
+      fireEvent.touchMove(handle, touch(y));
+      await tick();
+    }
+    fireEvent.touchEnd(handle, touch(10));
+
+    await waitFor(() =>
+      expect(reorderWorkspaces).toHaveBeenCalledWith(["ws-2", "ws-1"]),
+    );
+    expect(order(client)).toEqual(["ws-2", "ws-1"]);
+  });
+
+  it("leaves per-workspace queries alone when it saves", async () => {
+    vi.mocked(reorderWorkspaces).mockResolvedValue([team, solo]);
+    const { client } = await openSwitcher([solo, team]);
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const cancel = vi.spyOn(client, "cancelQueries");
+    act(() => screen.getByRole("button", { name: "Reorder Solo" }).focus());
+
+    await userEvent.keyboard(" ");
+    await tick();
+    await userEvent.keyboard("{ArrowDown}");
+    await tick();
+    await userEvent.keyboard(" ");
+
+    await waitFor(() => expect(invalidate).toHaveBeenCalled());
+    for (const spy of [cancel, invalidate]) {
+      expect(spy).toHaveBeenCalledWith({
+        queryKey: ["workspaces"],
+        exact: true,
+      });
+    }
   });
 
   it("cancels a keyboard drag on Escape without closing the menu", async () => {

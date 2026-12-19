@@ -91,7 +91,10 @@ export function WorkspaceSwitcherMenu({
     // the first would show the server's order from before the second.
     onSettled: () => {
       if (queryClient.isMutating({ mutationKey: REORDER_KEY }) === 1) {
-        void queryClient.invalidateQueries({ queryKey: WORKSPACES_KEY });
+        void queryClient.invalidateQueries({
+          queryKey: WORKSPACES_KEY,
+          exact: true,
+        });
       }
     },
   });
@@ -103,7 +106,9 @@ export function WorkspaceSwitcherMenu({
     // Write the cache in this event, not in `onMutate` a tick later:
     // dnd-kit drops its transforms on this render, and the rows would
     // flash back to the old order before the new one arrived.
-    void queryClient.cancelQueries({ queryKey: WORKSPACES_KEY });
+    // `exact`: every per-workspace query (documents, folders, invites)
+    // shares the ["workspaces"] prefix, and only the list is being moved.
+    void queryClient.cancelQueries({ queryKey: WORKSPACES_KEY, exact: true });
     const previous =
       queryClient.getQueryData<Workspace[]>(WORKSPACES_KEY) ?? workspaces;
     queryClient.setQueryData(WORKSPACES_KEY, next);
