@@ -9,6 +9,7 @@ import { ChatSection } from "./chat-section";
 import { UseCasesSection } from "./use-cases-section";
 import { InteropSection } from "./interop-section";
 import { WhySection } from "./why-section";
+import { AgentsSection } from "./agents-section";
 import { DeveloperSection } from "./developer-section";
 import { AppsSection } from "./apps-section";
 import { OpenSourceSection } from "./opensource-section";
@@ -50,6 +51,7 @@ export default function HomePage({
         <UseCasesSection />
         <InteropSection />
         <WhySection />
+        <AgentsSection />
         <DeveloperSection />
         <AppsSection />
         <OpenSourceSection />
