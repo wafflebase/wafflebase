@@ -93,6 +93,24 @@ export function dateTimeRangeStart(
   return range.start === 'today' ? clock.today : range.start;
 }
 
+/**
+ * Whether a fixed start–end span holds at least one allowed weekday. A span
+ * of a week or more always does; an open or `today`-anchored range is not
+ * judged here, since what it offers depends on the day it is read. Publish
+ * refuses a range that fails this, and the builder warns before that.
+ */
+export function dateTimeSpanHasWeekday(range: FormDateTimeRange): boolean {
+  const { start, end, weekdays } = range;
+  if (start === undefined || start === 'today' || end === undefined) return true;
+  if (!weekdays) return start <= end;
+  let day = start;
+  for (let i = 0; i < 7 && day <= end; i++) {
+    if (weekdays.includes(formDateWeekday(day))) return true;
+    day = addFormDays(day, 1);
+  }
+  return false;
+}
+
 /** Whether `date` offers at least one slot. */
 export function isDateTimeDateAllowed(
   range: FormDateTimeRange,

@@ -8,6 +8,7 @@ import {
   DATETIME_STEPS,
   addFormDays,
   createDateTimeRange,
+  dateTimeSpanHasWeekday,
   formClock,
   formDateWeekday,
   formatFormTime,
@@ -86,6 +87,14 @@ export function FormDateTimeRangeEditor({
     [now, timeZone],
   );
   const start = range.start === 'today' ? today : range.start;
+
+  // Publish refuses a fixed span with no allowed weekday; a passed end
+  // publishes but offers nothing. Say so before either surprises the author.
+  const emptyReason = !dateTimeSpanHasWeekday(range)
+    ? t.noWeekdayInSpan
+    : range.end !== undefined && range.end < today
+      ? t.endPassed
+      : null;
 
   const write = (patch: Partial<FormDateTimeRange>) =>
     store.setDateTime(question.id, { ...range, ...patch });
@@ -401,7 +410,7 @@ export function FormDateTimeRangeEditor({
       >
         {describeDateTimeRange(range)}
       </p>
-      {range.end !== undefined && range.end < today && (
+      {emptyReason && (
         <p
           className="flex items-start gap-1.5 text-xs text-foreground"
           role="status"
@@ -411,7 +420,7 @@ export function FormDateTimeRangeEditor({
             className="mt-px shrink-0 text-warning"
             aria-hidden
           />
-          {t.endPassed}
+          {emptyReason}
         </p>
       )}
     </div>

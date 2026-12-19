@@ -17,10 +17,9 @@ import type {
 } from '@wafflebase/core/forms';
 import {
   BRANCHING_QUESTION_TYPES,
-  addFormDays,
   createDateTimeRange,
   DATETIME_STEPS,
-  formDateWeekday,
+  dateTimeSpanHasWeekday,
   isFormDate,
   MAX_VALIDATION_PATTERN,
   OPTION_QUESTION_TYPES,
@@ -248,16 +247,8 @@ function dateTime(value: unknown, path: string): FormDateTimeRange {
   }
   // from < to always leaves a slot on an allowed day; a fixed span shorter
   // than a week can still miss every allowed weekday.
-  if (start !== undefined && start !== 'today' && end !== undefined) {
-    const offered = (d: string) =>
-      !out.weekdays || out.weekdays.includes(formDateWeekday(d));
-    let day = start;
-    for (let i = 0; i < 7 && day <= end && !offered(day); i++) {
-      day = addFormDays(day, 1);
-    }
-    if (day > end || !offered(day)) {
-      fail(`${path}.weekdays`, 'match no day between start and end');
-    }
+  if (!dateTimeSpanHasWeekday(out)) {
+    fail(`${path}.weekdays`, 'match no day between start and end');
   }
   return out;
 }
