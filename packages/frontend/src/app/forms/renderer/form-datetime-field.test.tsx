@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   createFormDefinition,
@@ -303,6 +303,42 @@ describe('datetime in the form', () => {
 
   // 2026-12-19T16:30Z is still Dec 19 in UTC but already Dec 20, 01:30 in
   // Seoul, so these pass only if the renderer hands the form's zone down.
+  it('lets an optional answer be cleared', async () => {
+    const user = userEvent.setup();
+    const optional: FormQuestion = { ...question, required: false };
+    render(
+      <FormRenderer
+        definition={{ ...definition(), items: [optional] }}
+        mode="live"
+        onSubmit={vi.fn()}
+        initialAnswers={{ 'q-when': '2026-12-21 10:00' }}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'Clear selection' }));
+    expect(screen.getByRole('button', { name: '10:00' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+  });
+
+  it('does not take a slot that passed after it was drawn', async () => {
+    // 09:59 in Seoul; the 10:00 slot is open when drawn.
+    vi.setSystemTime(new Date('2026-12-21T00:59:00Z'));
+    const onChange = vi.fn();
+    render(
+      <Harness
+        range={{ start: 'today', from: '09:00', to: '12:00', step: 60 }}
+        onChange={onChange}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /December 21, 2026/ }));
+    const ten = screen.getByRole('button', { name: '10:00' });
+    vi.setSystemTime(new Date('2026-12-21T01:01:00Z'));
+    fireEvent.click(ten);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: '10:00' })).toBeNull();
+  });
+
   it("reads `today` in the form's time zone, not the browser's", async () => {
     vi.setSystemTime(new Date('2026-12-19T16:30:00Z'));
     const fromToday: FormQuestion = {

@@ -48,4 +48,13 @@ describe('calendar-month', () => {
     expect(arrowDayDelta('Enter')).toBeUndefined();
     expect(arrowDayDelta('toString')).toBeUndefined();
   });
+
+  it('stays inside the years a form date can name', () => {
+    expect(shiftMonth('9999-12', 1)).toBe('9999-12');
+    expect(shiftMonth('0001-01', -1)).toBe('0001-01');
+    expect(shiftMonth('0099-12', 1)).toBe('0100-01');
+    const cells = monthCells('9999-12').filter(Boolean);
+    expect(cells).toHaveLength(31);
+    expect(cells.at(-1)).toBe('9999-12-31');
+  });
 });

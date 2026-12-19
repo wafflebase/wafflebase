@@ -18,11 +18,29 @@ export function createDateTimeRange(): FormDateTimeRange {
 export const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+/**
+ * A UTC midnight for `y-m-d`, keeping the year as given: `Date.UTC` reads
+ * years 0–99 as 1900–1999. Overflowing months and days roll over.
+ */
+function utcDay(y: number, m: number, d: number): Date {
+  const date = new Date(0);
+  date.setUTCFullYear(y, m - 1, d);
+  return date;
+}
+
+/** `date` as `YYYY-MM-DD`; years stay four digits (0001–9999). */
+function formatUtcDay(date: Date): string {
+  const y = String(date.getUTCFullYear()).padStart(4, '0');
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 /** Whether `value` is a real calendar date written `YYYY-MM-DD`. */
 export function isFormDate(value: string): boolean {
   if (!DATE_PATTERN.test(value)) return false;
   const [y, m, d] = value.split('-').map(Number);
-  const date = new Date(Date.UTC(y, m - 1, d));
+  const date = utcDay(y, m, d);
   return (
     date.getUTCFullYear() === y &&
     date.getUTCMonth() === m - 1 &&
@@ -48,13 +66,16 @@ export function formatFormTime(minutes: number): string {
 /** The weekday of a `YYYY-MM-DD` date, 0 (Sunday) to 6. */
 export function formDateWeekday(date: string): number {
   const [y, m, d] = date.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return utcDay(y, m, d).getUTCDay();
 }
 
-/** `date` moved by `days`, as `YYYY-MM-DD`. */
+/**
+ * `date` moved by `days`, as `YYYY-MM-DD`. Callers stay inside 0001–9999,
+ * the years a form date can name; past them the year would not fit.
+ */
 export function addFormDays(date: string, days: number): string {
   const [y, m, d] = date.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+  return formatUtcDay(utcDay(y, m, d + days));
 }
 
 /**
@@ -78,7 +99,8 @@ export function formClock(now: Date, timeZone?: string): FormClock {
   } catch {
     return formClock(now, 'UTC');
   }
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '00';
+  const get = (type: string) =>
+    parts.find((p) => p.type === type)?.value ?? '00';
   return {
     today: `${get('year')}-${get('month')}-${get('day')}`,
     minutes: Number(get('hour')) * 60 + Number(get('minute')),
@@ -101,11 +123,16 @@ export function dateTimeRangeStart(
  */
 export function dateTimeSpanHasWeekday(range: FormDateTimeRange): boolean {
   const { start, end, weekdays } = range;
-  if (start === undefined || start === 'today' || end === undefined) return true;
+  if (start === undefined || start === 'today' || end === undefined)
+    return true;
   if (!weekdays) return start <= end;
+  if (start > end) return false;
+  // Stop on `end` itself, never stepping past it: past 9999-12-31 there is
+  // no date to step to.
   let day = start;
-  for (let i = 0; i < 7 && day <= end; i++) {
+  for (let i = 0; i < 7; i++) {
     if (weekdays.includes(formDateWeekday(day))) return true;
+    if (day === end) break;
     day = addFormDays(day, 1);
   }
   return false;

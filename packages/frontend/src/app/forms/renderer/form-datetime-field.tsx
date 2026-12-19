@@ -103,6 +103,15 @@ export function FormDateTimeField({
 }: Props) {
   const t = formRendererMessages().dateTime;
   const locale = getLocale();
+  // A range that starts `today` loses slots as the clock passes them, so
+  // re-read the clock each minute; others only change on a new day.
+  const [, setTick] = useState(0);
+  const startsToday = range?.start === 'today';
+  useEffect(() => {
+    if (!startsToday) return;
+    const id = setInterval(() => setTick((n) => n + 1), 30_000);
+    return () => clearInterval(id);
+  }, [startsToday]);
   const now = new Date();
   const clock = formClock(now, timeZone);
   const answer = value ? parseDateTimeAnswer(value) : null;
@@ -383,11 +392,22 @@ export function FormDateTimeField({
                               : 'cursor-pointer border-(--form-edge) bg-(--form-surface) text-(--form-ink) hover:bg-(--form-wash)',
                           )}
                           onClick={() => {
-                            if (!pressed && selectedDate) {
-                              onChange(
-                                formatDateTimeAnswer(selectedDate, minutes),
-                              );
+                            if (pressed || !selectedDate || !range) return;
+                            // The slot may have passed since this render.
+                            const fresh = formClock(new Date(), timeZone);
+                            if (
+                              !dateTimeSlots(
+                                range,
+                                selectedDate,
+                                fresh,
+                              ).includes(minutes)
+                            ) {
+                              setTick((n) => n + 1);
+                              return;
                             }
+                            onChange(
+                              formatDateTimeAnswer(selectedDate, minutes),
+                            );
                           }}
                         >
                           {formatFormTime(minutes)}

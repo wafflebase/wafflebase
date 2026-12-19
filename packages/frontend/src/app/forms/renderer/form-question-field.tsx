@@ -329,7 +329,10 @@ export const FormQuestionField = forwardRef<HTMLDivElement, FieldProps>(
     const canClear =
       !question.required &&
       value !== undefined &&
-      (question.type === "choice" || question.type === "scale" || question.type === "rating");
+      (question.type === "choice" ||
+        question.type === "scale" ||
+        question.type === "rating" ||
+        question.type === "datetime");
 
     return (
       <div

@@ -1,4 +1,11 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
 import {
   IconChevronLeft,
   IconChevronRight,
@@ -35,6 +42,8 @@ import {
   monthCells,
   monthOf,
   shiftMonth,
+  FIRST_MONTH,
+  LAST_MONTH,
 } from './calendar-month';
 import {
   describeDateTimeRange,
@@ -70,10 +79,18 @@ export function FormDateTimeRangeEditor({
 }: Props) {
   const t = formsMessages().inspector.dateTime;
   const range = question.dateTime ?? createDateTimeRange();
-  const today = useMemo(
-    () => formClock(now ?? new Date(), timeZone).today,
-    [now, timeZone],
-  );
+  // Read per render, not memoized: an editor left open past midnight must
+  // not pin yesterday. A tab coming back to view re-renders to catch up.
+  const [, setWake] = useState(0);
+  useEffect(() => {
+    if (now) return;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') setWake((n) => n + 1);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [now]);
+  const today = formClock(now ?? new Date(), timeZone).today;
   const start = range.start === 'today' ? today : range.start;
 
   // Publish refuses a fixed span with no allowed weekday; a passed end
@@ -181,6 +198,7 @@ export function FormDateTimeRangeEditor({
               size="icon"
               className="size-8"
               aria-label={t.previousMonth}
+              disabled={month <= FIRST_MONTH}
               onClick={() => setMonth(shiftMonth(month, -1))}
             >
               <IconChevronLeft size={16} aria-hidden />
@@ -193,6 +211,7 @@ export function FormDateTimeRangeEditor({
               size="icon"
               className="size-8"
               aria-label={t.nextMonth}
+              disabled={month >= LAST_MONTH}
               onClick={() => setMonth(shiftMonth(month, 1))}
             >
               <IconChevronRight size={16} aria-hidden />
@@ -272,10 +291,11 @@ export function FormDateTimeRangeEditor({
             onPressedChange={(on) => {
               // Off pins the start to today's date, or to a passed end so
               // the range never runs backwards.
+              const fresh = formClock(now ?? new Date(), timeZone).today;
               const pinned =
-                range.end !== undefined && range.end < today
+                range.end !== undefined && range.end < fresh
                   ? range.end
-                  : today;
+                  : fresh;
               write({ start: on ? 'today' : pinned });
               setPickingEnd(false);
             }}
