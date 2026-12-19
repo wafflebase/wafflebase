@@ -65,9 +65,9 @@ Inside a workspace, the **New** menu also has **New from template**, **New folde
 Connect Claude, ChatGPT, or another MCP client to a workspace, then ask it to find, read, and edit your documents. See [Connect an AI agent (MCP)](/developers/mcp).
 
 - One sign-in connects the agent to one workspace
-- Access is read-only unless you approve **Read and write**
+- When the agent signs in, access is read-only unless you approve **Read and write**. An agent that uses an API key gets the scopes you gave the key
 - The agent app asks you before changes marked as destructive, such as a delete
-- Its edits merge with the work of people editing the same document at the same time
+- Most of its edits merge with the work of people editing the same document at the same time. Restoring a revision or replacing a whole form replaces the content instead
 
 ## On a phone
 

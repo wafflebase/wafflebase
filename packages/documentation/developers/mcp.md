@@ -42,7 +42,7 @@ Use this route for a self-hosted server, or when the directory is not available 
 
 1. In Claude, open **Settings > Connectors**.
 2. Click **Add custom connector**.
-3. Enter a name, such as `Wafflebase`, and the server URL `https://api.wafflebase.io/mcp`.
+3. Enter a name, such as `Wafflebase`, and the server URL: `https://api.wafflebase.io/mcp`, or on a self-hosted server your API origin followed by `/mcp`.
 4. Click **Add**, then **Connect**.
 5. Sign in to Wafflebase if asked, and [approve access](#approve-access).
 

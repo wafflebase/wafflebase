@@ -199,7 +199,7 @@ export const homeSectionsMessages = defineMessages({
         merge: {
           title: "Edits merge with your team's",
           description:
-            "An agent's changes land as small edits that merge with people working in the same document at the same time.",
+            "Most agent changes land as small edits that merge with people working in the same document at the same time. Restoring a revision or replacing a whole form swaps the content instead.",
         },
       },
       addToClaude: "Add to Claude",
@@ -450,7 +450,7 @@ export const homeSectionsMessages = defineMessages({
         merge: {
           title: "팀의 편집과 함께 병합됩니다",
           description:
-            "에이전트의 변경은 작은 편집 단위로 들어가, 같은 문서를 동시에 편집하는 사람들의 변경과 충돌 없이 합쳐집니다.",
+            "에이전트의 변경은 대부분 작은 편집 단위로 들어가, 같은 문서를 동시에 편집하는 사람들의 변경과 충돌 없이 합쳐집니다. 리비전을 복원하거나 폼 전체를 바꾸면 내용이 통째로 교체됩니다.",
         },
       },
       addToClaude: "Claude에 추가",
