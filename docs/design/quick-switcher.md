@@ -243,6 +243,11 @@ These keep the current `ChannelSwitcher` contract:
 
 ### Risks and Mitigation
 
+- **Search text in the URL reaches telemetry.** `?search=` (and the
+  documents list's `?q=`) carry what someone typed. `redactCapabilityTokens`
+  in `lib/redact-url.ts`, which both the GA page view and Sentry's scrubber
+  run, replaces both params with a placeholder.
+
 - **Every shell page now loads the channel list and members when the
   switcher opens.** Both queries are already cached on the chat page and
   are small. Sources fetch only while `open`.
