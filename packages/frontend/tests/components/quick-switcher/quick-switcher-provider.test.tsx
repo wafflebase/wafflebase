@@ -102,6 +102,12 @@ describe("QuickSwitcherProvider", () => {
     expect(api?.isOpen).toBe(false);
   });
 
+  it("opens on a non-Latin layout, where K types another letter", () => {
+    renderAt("/w/team/documents");
+    modK({ key: "ㅏ" });
+    expect(switcher()).toBeTruthy();
+  });
+
   it("claims the key so the browser's own Ctrl+K does not run", () => {
     renderAt("/w/team/documents");
     const event = new KeyboardEvent("keydown", {
