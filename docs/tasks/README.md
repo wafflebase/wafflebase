@@ -21,7 +21,6 @@ Track task-specific plan/review and lessons files using the active/archive layou
 | agent integration messaging (2026-12-19) | [20261219-agent-integration-messaging-todo.md](./active/20261219-agent-integration-messaging-todo.md) | [20261219-agent-integration-messaging-lessons.md](./active/20261219-agent-integration-messaging-lessons.md) |
 | forms datetime (2026-12-19) | [20261219-forms-datetime-todo.md](./active/20261219-forms-datetime-todo.md) | [20261219-forms-datetime-lessons.md](./active/20261219-forms-datetime-lessons.md) |
 | forms slot booking (2026-12-19) | [20261219-forms-slot-booking-todo.md](./active/20261219-forms-slot-booking-todo.md) | [20261219-forms-slot-booking-lessons.md](./active/20261219-forms-slot-booking-lessons.md) |
-| workspace reorder (2026-12-19) | [20261219-workspace-reorder-todo.md](./active/20261219-workspace-reorder-todo.md) | [20261219-workspace-reorder-lessons.md](./active/20261219-workspace-reorder-lessons.md) |
 | forms design (2026-12-18) | [20261218-forms-design-todo.md](./active/20261218-forms-design-todo.md) | [20261218-forms-design-lessons.md](./active/20261218-forms-design-lessons.md) |
 | forms mvp (2026-12-18) | [20261218-forms-mvp-todo.md](./active/20261218-forms-mvp-todo.md) | - |
 | release v0.6.29 (2026-12-18) | [20261218-release-v0.6.29-todo.md](./active/20261218-release-v0.6.29-todo.md) | [20261218-release-v0.6.29-lessons.md](./active/20261218-release-v0.6.29-lessons.md) |
@@ -64,7 +63,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 754
+- Archived task count: 755
 - Archive index: [archive/README.md](./archive/README.md)
 
 Latest active task: agent integration messaging (2026-12-19)
