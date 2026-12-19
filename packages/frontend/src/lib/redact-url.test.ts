@@ -48,6 +48,25 @@ describe("redactCapabilityTokens", () => {
     expect(redactUrlsInText(text)).not.toContain("abc123");
   });
 
+  it("redacts typed search text but keeps the rest of the query", () => {
+    expect(
+      redactCapabilityTokens(
+        "https://wafflebase.io/w/jiyu/chat/c1?search=salary%20review&thread=t9",
+      ),
+    ).toBe(
+      "https://wafflebase.io/w/jiyu/chat/c1?search=__redacted__&thread=t9",
+    );
+    expect(redactCapabilityTokens("/w/jiyu/documents?q=layoffs&in=folder")).toBe(
+      "/w/jiyu/documents?q=__redacted__&in=folder",
+    );
+  });
+
+  it("redacts typed search text inside free text", () => {
+    expect(
+      redactUrlsInText("navigated to /w/jiyu/chat?search=offer letter"),
+    ).not.toContain("offer");
+  });
+
   it("leaves an ordinary workspace URL alone", () => {
     // The URL from Sentry WAFFLEBASE-2. A workspace id is not a capability,
     // and over-redacting would cost the one field that says where the failure

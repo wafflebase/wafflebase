@@ -64,7 +64,7 @@ Each document linked in the channel appears once, newest first, with who shared 
 
 - Notes, boards, and uploaded files have the chat panel but no **Send to chat**. Copy the document's link and paste it into a message instead.
 - The panel's channel list offers only channels you can post in. To browse or join others, click **Open in Chat**.
-- Chat keyboard shortcuts such as `⌘+K` / `Ctrl+K` work only on the Chat page.
+- Chat keyboard shortcuts work only on the Chat page. `⌘+K` / `Ctrl+K` is the exception: it opens the quick switcher on any page, unless the editor you are typing in uses it (for example, to insert a link).
 
 ## Related
 

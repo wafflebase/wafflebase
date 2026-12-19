@@ -27,6 +27,16 @@ const CAPABILITY_PREFIXES = ["shared", "invite", "t"];
 /** Query parameters that carry a capability rather than a preference. */
 const CAPABILITY_PARAMS = ["token", "confirm", "state", "code"];
 
+/**
+ * Query parameters that carry what someone typed: the documents list's title
+ * search (`q`) and chat's message search (`search`, which the quick switcher
+ * opens; docs/design/quick-switcher.md). Not credentials, but private text
+ * that analytics and error reports have no use for.
+ */
+const TYPED_PARAMS = ["q", "search"];
+
+const REDACTED_PARAMS = [...CAPABILITY_PARAMS, ...TYPED_PARAMS];
+
 // Underscores rather than brackets: `URLSearchParams.set` percent-encodes
 // `[` and `]`, which would put `%5Bredacted%5D` in front of whoever reads the
 // event. Still unmistakably not a token.
@@ -71,7 +81,7 @@ export function redactCapabilityTokens(url: string): string {
   parsed.pathname = segments.join("/");
 
   for (const [name, value] of [...parsed.searchParams]) {
-    if (CAPABILITY_PARAMS.includes(name.toLowerCase())) {
+    if (REDACTED_PARAMS.includes(name.toLowerCase())) {
       parsed.searchParams.set(name, PLACEHOLDER);
     } else if (value.startsWith("/") && !value.startsWith("//")) {
       // A path carried as a value holds the same capability as the path
@@ -121,7 +131,7 @@ const URL_SPAN = /https?:\/\/[^\s"'`<>()[\]{},]*|[/\\][^\s"'`<>()[\]{},]+/gi;
  * reaching the token.
  */
 const CAPABILITY_HINT = new RegExp(
-  `%|[\\\\/](?:${CAPABILITY_PREFIXES.join("|")})[\\\\/]|[?&](?:${CAPABILITY_PARAMS.join(
+  `%|[\\\\/](?:${CAPABILITY_PREFIXES.join("|")})[\\\\/]|[?&](?:${REDACTED_PARAMS.join(
     "|"
   )})=`,
   "i"

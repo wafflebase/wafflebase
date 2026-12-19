@@ -10,6 +10,7 @@ import { routeTitle } from "@/app/route-titles";
 import { UploadPanel } from "@/app/documents/upload-panel";
 import { setPageTitle } from "@/lib/page-title";
 import { workspaceHomePath } from "@/app/workspaces/workspace-paths";
+import { QuickSwitcherProvider } from "@/components/quick-switcher/quick-switcher-provider";
 
 /**
  * Renders the root app layout and providers.
@@ -56,7 +57,7 @@ export default function Layout() {
     navigate(workspaceHomePath(slug));
   };
 
-  return (
+  const shell = (
     <SidebarProvider>
       <AppSidebar
         variant="inset"
@@ -91,5 +92,21 @@ export default function Layout() {
           owns the bottom-right corner this panel would land on. */}
       <UploadPanel />
     </SidebarProvider>
+  );
+
+  // Mod+K and the sidebar's Search row exist only inside a workspace: the
+  // layout routes without one (/documents, /settings, /admin/*) get
+  // neither, nor does a workspace that has not resolved. The provider stays
+  // mounted either way, so the shell under it never remounts when the
+  // workspaces load.
+  const switcherWorkspace =
+    workspaceId && currentWorkspace ? currentWorkspace.id : undefined;
+  return (
+    <QuickSwitcherProvider
+      workspaceId={switcherWorkspace}
+      workspaceRef={workspaceId}
+    >
+      {shell}
+    </QuickSwitcherProvider>
   );
 }

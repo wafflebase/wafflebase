@@ -2,12 +2,23 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import {
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  type NavigateFunction,
+} from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelSummary, ChatMessageDto } from "@/api/chat";
 import ChatPage from "@/app/chat/chat-page";
 import { routeTitle } from "@/app/route-titles";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import {
+  QuickSwitcherContext,
+  type QuickSwitcherApi,
+} from "@/components/quick-switcher/use-quick-switcher";
 
 const fetchMessageSpy =
   vi.fn<
@@ -104,7 +115,15 @@ vi.mock("@/components/chat/thread-view", () => ({
   ),
 }));
 vi.mock("@/app/chat/channel-list", () => ({
-  ChannelList: () => <div data-testid="channel-list" />,
+  ChannelList: ({ onJumpTo }: { onJumpTo?: () => void }) => (
+    <div data-testid="channel-list">
+      {onJumpTo && (
+        <button type="button" onClick={onJumpTo}>
+          Jump to…
+        </button>
+      )}
+    </div>
+  ),
 }));
 vi.mock("@/app/chat/new-channel-dialog", () => ({
   NewChannelDialog: () => null,
@@ -134,36 +153,57 @@ const channel = (id: string, over: Partial<ChannelSummary> = {}) =>
   }) satisfies ChannelSummary;
 
 
-function renderAt(url: string) {
-  const location: { current: string } = { current: url };
+// The shell's quick switcher, as the page reaches it; the switcher itself is
+// tested on its own (tests/components/quick-switcher).
+const unregisterRestoreFocus = vi.fn();
+const quickSwitcher = {
+  isOpen: false,
+  open: vi.fn(),
+  close: vi.fn(),
+  toggle: vi.fn(),
+  registerRestoreFocus: vi.fn<(fn: () => void) => () => void>(
+    () => unregisterRestoreFocus,
+  ),
+} satisfies QuickSwitcherApi;
+
+function renderAt(
+  url: string,
+  { switcher = quickSwitcher }: { switcher?: QuickSwitcherApi | null } = {},
+) {
+  const location: { current: string; navigate?: NavigateFunction } = {
+    current: url,
+  };
   function Probe(): ReactNode {
     const l = useLocation();
     location.current = `${l.pathname}${l.search}`;
+    location.navigate = useNavigate();
     return null;
   }
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>
-        <MemoryRouter initialEntries={[url]}>
-          <Routes>
-            <Route
-              path="/w/:workspaceId/chat/:channelId?"
-              element={
-                <>
-                  <ChatPage />
-                  <Probe />
-                </>
-              }
-            />
-          </Routes>
-        </MemoryRouter>
-      </TooltipProvider>
+      <QuickSwitcherContext.Provider value={switcher}>
+        <TooltipProvider>
+          <MemoryRouter initialEntries={[url]}>
+            <Routes>
+              <Route
+                path="/w/:workspaceId/chat/:channelId?"
+                element={
+                  <>
+                    <ChatPage />
+                    <Probe />
+                  </>
+                }
+              />
+            </Routes>
+          </MemoryRouter>
+        </TooltipProvider>
+      </QuickSwitcherContext.Provider>
     </QueryClientProvider>,
   );
-  return location;
+  return Object.assign(location, { unmount: view.unmount });
 }
 
 /**
@@ -625,124 +665,33 @@ describe("ChatPage keyboard", () => {
     expect(location.current).toBe("/w/team/chat/gamma");
   });
 
-  it("opens the switcher with Mod+K and goes where it is told", async () => {
-    const location = renderAt("/w/team/chat/alpha");
-    await screen.findByTestId("conversation");
-
-    await press("k", { ctrlKey: true, code: "KeyK" } as KeyboardEventInit);
-    const input = await screen.findByRole("combobox", {
-      name: "Jump to a channel or person",
-    });
-    const user = userEvent.setup();
-    await user.type(input, "minj");
-    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
-      "minji",
-      "Search messages for “minj”",
-    ]);
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(location.current).toBe("/w/team/chat/d1"));
-  });
-
-  const openSwitcher = async () => {
-    await press("k", { ctrlKey: true, code: "KeyK" } as KeyboardEventInit);
-    return screen.findByRole("combobox", {
-      name: "Jump to a channel or person",
-    });
-  };
-
-  it("opens the unread and recent channels first in the switcher", async () => {
-    window.localStorage.setItem(
-      "wafflebase:chat-recent:w1",
-      JSON.stringify(["alpha", "d1"]),
-    );
+  it("leaves Mod+K to the shell's quick switcher", async () => {
     renderAt("/w/team/chat/alpha");
     await screen.findByTestId("conversation");
-    await openSwitcher();
-    const names = screen.getAllByRole("option").map((o) => o.textContent);
-    // gamma is unread; alpha is open, so not offered as recent.
-    expect(names[0]).toMatch(/^gamma/);
-    expect(names[1]).toMatch(/^minji/);
-  });
-
-  it("starts a DM with somebody the switcher finds by name", async () => {
-    openDmSpy.mockResolvedValue(
-      channel("d2", {
-        kind: "dm",
-        name: null,
-        members: [
-          { id: 1, username: "me", photo: null },
-          { id: 3, username: "mina", photo: null },
-        ],
-      }),
-    );
-    const location = renderAt("/w/team/chat/alpha");
-    await screen.findByTestId("conversation");
-    const input = await openSwitcher();
-    const user = userEvent.setup();
-    await user.type(input, "mina");
-    await screen.findByRole("option", { name: "mina" });
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(location.current).toBe("/w/team/chat/d2"));
-    expect(openDmSpy).toHaveBeenCalledWith("w1", [3]);
-  });
-
-  it("hands focus to the composer after a pick, not back to what opened it", async () => {
-    renderAt("/w/team/chat/alpha");
-    const conversation = await screen.findByTestId("conversation");
-    const user = userEvent.setup();
-    await user.click(conversation.querySelector("textarea")!);
-    const input = await openSwitcher();
-    await user.type(input, "beta");
-    await user.keyboard("{Enter}");
-    await waitFor(() =>
-      expect(screen.queryByRole("combobox")).not.toBeInTheDocument(),
-    );
-    await waitFor(() =>
-      expect(
-        screen.getByTestId("conversation").querySelector("textarea"),
-      ).toHaveFocus(),
-    );
-  });
-
-  it("searches messages from the switcher and opens a result at the message", async () => {
-    searchSpy.mockResolvedValue({
-      results: [
-        {
-          messageId: "m9",
-          channelId: "gamma",
-          seq: 9,
-          threadRootId: null,
-          author: { id: 2, username: "minji", photo: null },
-          createdAt: "2026-12-01T10:00:00.000Z",
-          snippet: "the Q4 plan is ready",
-        },
-      ],
-      cursor: null,
+    const e = new KeyboardEvent("keydown", {
+      key: "k",
+      code: "KeyK",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
     });
-    const location = renderAt("/w/team/chat/alpha");
-    await screen.findByTestId("conversation");
-    const input = await openSwitcher();
-    const user = userEvent.setup();
-    await user.type(input, "plan");
-    await user.click(
-      screen.getByRole("option", { name: "Search messages for “plan”" }),
-    );
-    const results = await screen.findByRole("region", {
-      name: "Message search",
+    await act(() => {
+      window.dispatchEvent(e);
     });
-    expect(searchSpy).toHaveBeenCalledWith("w1", "plan");
-    const link = await screen.findByRole("link", { name: /#gamma/ });
-    expect(link).toHaveTextContent("the Q4 plan is ready");
-    expect(link.querySelector("mark")).toHaveTextContent("plan");
-    expect(screen.getByRole("heading", { name: "Search: “plan”" })).toHaveFocus();
-    await user.click(link);
-    expect(location.current).toBe("/w/team/chat/gamma?message=m9");
-    // Beside the conversation the results stay, to try the next one.
-    expect(results).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Close search" }));
+    expect(e.defaultPrevented).toBe(false);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps a message search open while Alt+arrows move channel", async () => {
+    searchSpy.mockResolvedValue({ results: [], cursor: null });
+    const location = renderAt("/w/team/chat/alpha?search=plan");
+    await screen.findByRole("region", { name: "Message search" });
+
+    await press("ArrowDown", { altKey: true });
+    expect(location.current).toBe("/w/team/chat/beta?search=plan");
     expect(
-      screen.queryByRole("region", { name: "Message search" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("region", { name: "Message search" }),
+    ).toBeInTheDocument();
   });
 
   it("closes the thread on Esc and hands focus back to its replies link", async () => {
@@ -765,6 +714,161 @@ describe("ChatPage keyboard", () => {
     await user.keyboard("{Escape}");
     await settle();
     expect(location.current).toBe("/w/team/chat/alpha?thread=root1");
+  });
+});
+
+describe("ChatPage quick switcher", () => {
+  it("opens the shell's switcher from Jump to…", async () => {
+    renderAt("/w/team/chat/c1");
+    await screen.findByTestId("conversation");
+    await userEvent.click(screen.getByRole("button", { name: "Jump to…" }));
+    expect(quickSwitcher.open).toHaveBeenCalledOnce();
+  });
+
+  it("offers no Jump to… outside the shell's switcher", async () => {
+    renderAt("/w/team/chat/c1", { switcher: null });
+    await screen.findByTestId("conversation");
+    expect(screen.getByTestId("channel-list")).toBeEmptyDOMElement();
+  });
+
+  it("hands the switcher the composer for focus after a pick, until it unmounts", async () => {
+    const view = renderAt("/w/team/chat/c1");
+    const conversation = await screen.findByTestId("conversation");
+    expect(quickSwitcher.registerRestoreFocus).toHaveBeenCalledOnce();
+    const restore = quickSwitcher.registerRestoreFocus.mock.calls[0][0];
+    act(() => restore());
+    expect(conversation.querySelector("textarea")).toHaveFocus();
+
+    expect(unregisterRestoreFocus).not.toHaveBeenCalled();
+    view.unmount();
+    expect(unregisterRestoreFocus).toHaveBeenCalledOnce();
+  });
+});
+
+describe("ChatPage message search", () => {
+  beforeEach(() => {
+    fetchChannelsSpy.mockResolvedValue([channel("alpha"), channel("gamma")]);
+    searchSpy.mockResolvedValue({
+      results: [
+        {
+          messageId: "m9",
+          channelId: "gamma",
+          seq: 9,
+          threadRootId: null,
+          author: { id: 2, username: "minji", photo: null },
+          createdAt: "2026-12-01T10:00:00.000Z",
+          snippet: "the Q4 plan is ready",
+        },
+      ],
+      cursor: null,
+    });
+  });
+
+  it("opens the results from ?search= and keeps them beside the conversation", async () => {
+    const location = renderAt("/w/team/chat/alpha?search=plan");
+    const results = await screen.findByRole("region", {
+      name: "Message search",
+    });
+    expect(searchSpy).toHaveBeenCalledWith("w1", "plan");
+    const link = await screen.findByRole("link", { name: /#gamma/ });
+    expect(link).toHaveTextContent("the Q4 plan is ready");
+    expect(link.querySelector("mark")).toHaveTextContent("plan");
+    expect(screen.getByRole("heading", { name: "Search: “plan”" })).toHaveFocus();
+
+    const user = userEvent.setup();
+    await user.click(link);
+    expect(location.current).toBe("/w/team/chat/gamma?message=m9&search=plan");
+    // Beside the conversation the results stay, to try the next one.
+    expect(results).toBeInTheDocument();
+  });
+
+  it("closes the results by taking ?search= out in place", async () => {
+    const location = renderAt("/w/team/chat/alpha?thread=root1");
+    await screen.findByTestId("thread");
+    // As the switcher's action does: a push, keeping the channel behind.
+    act(() => location.navigate!("/w/team/chat/alpha?search=plan"));
+    await screen.findByRole("region", { name: "Message search" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Close search" }));
+    expect(location.current).toBe("/w/team/chat/alpha");
+    expect(
+      screen.queryByRole("region", { name: "Message search" }),
+    ).not.toBeInTheDocument();
+    // Replaced, not pushed: Back steps past the search, not into it.
+    act(() => location.navigate!(-1));
+    expect(location.current).toBe("/w/team/chat/alpha?thread=root1");
+  });
+
+  it("closes a search pushed over the channel by stepping Back", async () => {
+    const location = renderAt("/w/team/chat/alpha");
+    await screen.findByRole("textbox");
+    // As the switcher's action does over its own channel.
+    act(() =>
+      location.navigate!("/w/team/chat/alpha?search=plan", {
+        state: { quickSwitcherSearchOverPage: true },
+      }),
+    );
+    await screen.findByRole("region", { name: "Message search" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Close search" }));
+    expect(location.current).toBe("/w/team/chat/alpha");
+    // Back from here leaves the channel: no duplicate entry to stall on.
+    act(() => location.navigate!(1));
+    expect(location.current).toBe("/w/team/chat/alpha?search=plan");
+  });
+
+  it("closes a second search over the channel without reopening the first", async () => {
+    const location = renderAt("/w/team/chat/alpha");
+    await screen.findByRole("textbox");
+    // As the switcher's action does: a push over the channel, then a new
+    // search over those results taking their entry.
+    act(() =>
+      location.navigate!("/w/team/chat/alpha?search=plan", {
+        state: { quickSwitcherSearchOverPage: true },
+      }),
+    );
+    await screen.findByRole("region", { name: "Message search" });
+    act(() =>
+      location.navigate!("/w/team/chat/alpha?search=budget", {
+        replace: true,
+        state: { quickSwitcherSearchOverPage: true },
+      }),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Close search" }));
+    expect(location.current).toBe("/w/team/chat/alpha");
+    expect(
+      screen.queryByRole("region", { name: "Message search" }),
+    ).not.toBeInTheDocument();
+    // Forward holds only the last search; the first is gone from history.
+    act(() => location.navigate!(1));
+    expect(location.current).toBe("/w/team/chat/alpha?search=budget");
+  });
+
+  it("carries the search through the landing redirect", async () => {
+    window.localStorage.setItem("wafflebase:chat-last:w1", "gamma");
+    const location = renderAt("/w/team/chat?search=plan");
+
+    await waitFor(() =>
+      expect(location.current).toBe("/w/team/chat/gamma?search=plan"),
+    );
+    expect(
+      await screen.findByRole("region", { name: "Message search" }),
+    ).toBeInTheDocument();
+  });
+
+  it("on a phone covers the page, and following a result leaves it", async () => {
+    mobile.value = true;
+    const location = renderAt("/w/team/chat?search=plan");
+    await screen.findByRole("region", { name: "Message search" });
+    const link = await screen.findByRole("link", { name: /#gamma/ });
+    expect(link).toHaveAttribute("href", "/w/team/chat/gamma?message=m9");
+
+    await userEvent.click(link);
+    expect(location.current).toBe("/w/team/chat/gamma?message=m9");
+    expect(
+      screen.queryByRole("region", { name: "Message search" }),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -939,28 +1043,6 @@ describe("ChatPage shortcut sheet", () => {
     });
     expect(sheet).toHaveTextContent("Previous / next unread channel");
     expect(sheet).toHaveTextContent("Edit your last message");
-  });
-
-  it("points the switcher's input at no list when nothing matches", async () => {
-    renderAt("/w/team/chat/c1");
-    await screen.findByTestId("conversation");
-    await act(() => {
-      window.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: "k",
-          code: "KeyK",
-          ctrlKey: true,
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
-    });
-    const input = await screen.findByRole("combobox");
-    expect(input).toHaveAttribute("aria-controls", "chat-switcher-list");
-    // One letter matches nothing and is too short to offer a search.
-    await userEvent.setup().type(input, "z");
-    expect(input).not.toHaveAttribute("aria-controls");
-    expect(input).toHaveAttribute("aria-expanded", "false");
   });
 });
 
