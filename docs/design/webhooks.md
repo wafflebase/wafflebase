@@ -532,7 +532,11 @@ why:
   the names `localhost`, `*.localhost` and `*.internal` are refused.
 - **Redirects and size.** A 3xx comes back as a status the worker counts as a
   failure, and an oversized body is cut to the 1 KB excerpt rather than
-  raised; `redirect` and `too_large` exist as codes but are never thrown.
+  raised; for `safeFetch`, `redirect` and `too_large` exist as codes but
+  are never thrown. Its GET sibling `safeGet`, added for chat link previews
+  ([chat-link-previews.md](chat-link-previews.md)), shares the same request
+  core but follows up to three redirects by hand, re-checking each hop, and
+  throws `redirect` past that.
 - **Model.** `createdBy` is nullable with `SetNull`, so deleting a user never
   deletes a workspace's webhooks. `folderIds` (Phase 2's filter), `failingSince`,
   `warnedAt` and `lastDelivery*` were added, plus `WebhookContentPending`.

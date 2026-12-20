@@ -108,7 +108,8 @@ describe("LinkUnfurls", () => {
         }),
       ]),
     );
-    expect(screen.getByText("Example")).toBeTruthy();
+    // The site name a page claims, then the host it really is.
+    expect(screen.getByText("Example · example.com")).toBeTruthy();
     const link = screen.getByRole("link", { name: "A post" });
     expect(link.getAttribute("href")).toBe("https://example.com/post?a=1&b=2");
     expect(link.getAttribute("target")).toBe("_blank");

@@ -354,7 +354,7 @@ export class ChatUnfurlService implements OnModuleDestroy {
         const { id } = await this.images.upload(
           result.image.bytes,
           result.image.mime,
-          'unfurl',
+          '',
         );
         image = { id, width: result.image.width, height: result.image.height };
       } catch (err) {

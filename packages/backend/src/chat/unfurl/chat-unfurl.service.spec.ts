@@ -344,7 +344,7 @@ describe('ChatUnfurlService', () => {
     expect(images.upload).toHaveBeenCalledWith(
       OK.status === 'ok' ? OK.image!.bytes : null,
       'image/png',
-      'unfurl',
+      '',
     );
     const p = prisma.previews.get(hashA)!;
     expect(p).toMatchObject({ status: 'ok', imageId: 'img-1.png' });

@@ -594,12 +594,12 @@ export function useDismissUnfurl(workspaceId: string) {
       return { card, index };
     },
     onError: (_err, { message, url }, context) => {
-      const card = context?.card;
-      if (!card) return;
+      if (!context?.card) return;
+      const { card, index } = context;
       patchUnfurls(queryClient, message, (list) => {
         if (list.some((u) => u.url === url)) return list;
         const next = [...list];
-        next.splice(Math.min(context.index, next.length), 0, card);
+        next.splice(Math.min(index, next.length), 0, card);
         return next;
       });
     },

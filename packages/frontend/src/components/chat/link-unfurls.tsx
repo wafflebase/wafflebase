@@ -198,11 +198,13 @@ export function LinkUnfurls({
           const siteName = unfurl.siteName?.trim();
           content = (
             <>
-              {siteName && (
-                <p className="truncate text-xs text-muted-foreground">
-                  {siteName}
-                </p>
-              )}
+              {/* The real host always shows: a page chooses its own site
+                  name and title, so neither proves where the link goes. */}
+              <p className="truncate text-xs text-muted-foreground">
+                {siteName && siteName.toLowerCase() !== host.toLowerCase()
+                  ? `${siteName} · ${host}`
+                  : host}
+              </p>
               <a
                 href={unfurl.url}
                 target="_blank"

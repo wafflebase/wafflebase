@@ -31,3 +31,8 @@
   preview reads the page back — a read-SSRF). Fixed: upload failure takes
   the transient-failure path; the CIDR knob is gone. Lesson: a knob safe
   for a blind outbound POST is not safe for a fetch whose response is shown.
+- Self-review round 3: clean (no blocking findings). Of its non-blocking
+  findings, fixed before the PR: `nosniff` on `GET /images/:id`, the real
+  host on every card, the `upload` argument slot, `onError` narrowing, the
+  thread panel's bottom-pin, and two doc nits. The rest are Known
+  limitations in the PR body.

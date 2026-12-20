@@ -89,7 +89,7 @@ conversation re-pins to the bottom when an attachment grows after layout
 
 The lightbox (`components/image-lightbox.tsx`) is the QuickLook dialog shape
 (Radix Dialog, ←/→, Esc, phone full screen with safe-area padding), fed a
-slim item list (`{id, title, src, fallbackSrc}`) so chat does not need full
+slim item list (`{id, title, src, fallbackSrc?, openHref?}`) so chat does not need full
 `Document` objects. "Open" routes to the document page.
 
 ### Link previews
@@ -224,7 +224,9 @@ read-SSRF for any member. Intranet links stay plain links.
 #### Rendering
 
 `link-unfurls.tsx` renders each card after the body with the quote rule
-(1px `muted-foreground/40` left border, `pl-3`): site name (muted), title as
+(1px `muted-foreground/40` left border, `pl-3`): site name and the real
+host (muted; a page picks its own name and title, so the host is what proves
+the destination), title clamped to two lines as
 the link (`target=_blank rel="noopener noreferrer"`), description clamped to
 3 lines, then the image (max 360 px wide, sized from `imageWidth` /
 `imageHeight` so nothing jumps). An `image` unfurl renders as an image block
