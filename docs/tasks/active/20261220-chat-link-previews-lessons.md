@@ -36,3 +36,12 @@
   host on every card, the `upload` argument slot, `onError` narrowing, the
   thread panel's bottom-pin, and two doc nits. The rest are Known
   limitations in the PR body.
+- The `loader.test.tsx` "flake" that blocked three pushes had a cause:
+  `leave()` clears the launch classes from a 300 ms timer that
+  `vi.resetModules` does not cancel, so it fired inside the next test after
+  its setUp. Lesson: a test that "passes alone, fails in the suite" is
+  usually state leaking between tests, not load; find the leak before
+  calling it a flake.
+- `git push` from a background shell died with SIGPIPE after a ~10-minute
+  pre-push hook: git opens the SSH connection before the hook runs, and it
+  idled out. `GIT_SSH_COMMAND="ssh -o ServerAliveInterval=20"` keeps it up.

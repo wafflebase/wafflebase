@@ -151,6 +151,13 @@ describe('Loader and the iOS launch', () => {
   const leaving = () => html.classList.contains('launch-leaving');
   const nextFrame = () =>
     new Promise<void>((done) => requestAnimationFrame(() => done()));
+  /**
+   * The launch leaves once the insets and the settle check have each seen
+   * two frames. An expected release is awaited rather than counted, so a
+   * loaded run cannot outpace it; an expected hold still counts frames, as
+   * there is nothing to wait for.
+   */
+  const settles = () => vi.waitFor(() => expect(leaving()).toBe(true));
 
   /**
    * jsdom has no layout, so every box is 0×0; give the loader the box it
@@ -177,8 +184,12 @@ describe('Loader and the iOS launch', () => {
     return { FreshLoader, lib };
   }
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.restoreAllMocks();
+    // A launch that left removes its classes 300 ms later from a timer
+    // `resetModules` does not cancel. Let it fire here, or it lands in the
+    // next test after its setUp and ends that launch early.
+    await vi.waitFor(() => expect(leaving()).toBe(false), { timeout: 2000 });
     html.classList.remove('launch-ios', 'launch-leaving');
     document.getElementById('launch-backdrop')?.remove();
   });
@@ -192,9 +203,7 @@ describe('Loader and the iOS launch', () => {
     expect(leaving()).toBe(false);
 
     unmount();
-    await nextFrame();
-    await nextFrame();
-    expect(leaving()).toBe(true);
+    await settles();
   });
 
   it('keeps holding while a second loader is still mounted', async () => {
@@ -224,9 +233,7 @@ describe('Loader and the iOS launch', () => {
       </main>,
     );
     lib.launchOverlayRendered('default');
-    await nextFrame();
-    await nextFrame();
-    expect(leaving()).toBe(true);
+    await settles();
   });
 
   it('does not hold for a loader in a short band', async () => {
@@ -234,8 +241,6 @@ describe('Loader and the iOS launch', () => {
     loaderBox(window.innerWidth, 300);
     render(<FreshLoader />);
     lib.launchOverlayRendered('default');
-    await nextFrame();
-    await nextFrame();
-    expect(leaving()).toBe(true);
+    await settles();
   });
 });
