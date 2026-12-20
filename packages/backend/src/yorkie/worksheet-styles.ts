@@ -59,3 +59,25 @@ export function parseSheetStyle(body: unknown): CellStyle | null {
   if (style === null) return null;
   return parseCellStyle(style);
 }
+
+/** Upper bound on the patches one append may carry. */
+export const MAX_APPENDED_RANGE_STYLES = 100;
+
+/**
+ * Validate a `{ rangeStyles: RangeStylePatch[] }` body for appending patches
+ * to the layer: 1..MAX_APPENDED_RANGE_STYLES patches, each style checked
+ * field by field with `parseCellStyle` (unknown keys are a 400) and then
+ * normalized like `parseRangeStyles`.
+ */
+export function parseRangeStylesAppend(body: unknown): RangeStylePatch[] {
+  const patches = parseRangeStyles(body);
+  if (patches.length === 0 || patches.length > MAX_APPENDED_RANGE_STYLES) {
+    throw new BadRequestException(
+      `'rangeStyles' must hold 1 to ${MAX_APPENDED_RANGE_STYLES} patches`,
+    );
+  }
+  return patches.map((patch) => ({
+    range: patch.range,
+    style: parseCellStyle(patch.style),
+  }));
+}

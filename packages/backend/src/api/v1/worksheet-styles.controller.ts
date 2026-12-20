@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Put, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Put,
+  UseGuards,
+} from '@nestjs/common';
 import {
   initialSpreadsheetDocument,
   normalizeRangeStylePatch,
@@ -12,6 +20,7 @@ import { DocumentService } from '../../document/document.service';
 import { assertSheetDocument } from './sheet-document.util';
 import {
   parseRangeStyles,
+  parseRangeStylesAppend,
   parseSheetStyle,
 } from '../../yorkie/worksheet-styles';
 import { findWorksheet, worksheetOrThrow } from './worksheet-lookup.util';
@@ -22,6 +31,8 @@ import { findWorksheet, worksheetOrThrow } from './worksheet-lookup.util';
  * is the single sheet-wide `CellStyle`. A PUT validates then writes; a GET
  * returns plain JSON (range patches are re-normalized, the sheet style is
  * spread) since a Yorkie value's toJSON would serialize as a string.
+ * POST `range-styles` appends patches on top of the layer in one update, the
+ * way the editor applies formatting, without replacing what is stored.
  */
 @Controller('api/v1/workspaces/:workspaceId/documents/:documentId/tabs/:tabId')
 @UseGuards(CombinedAuthGuard, WorkspaceScopeGuard, ApiKeyWriteScopeGuard)
@@ -77,6 +88,36 @@ export class ApiV1WorksheetStylesController {
       (doc) => {
         doc.update((root) => {
           worksheetOrThrow(root, tabId).rangeStyles = rangeStyles;
+        });
+        return { rangeStyles };
+      },
+      { initialRoot: initialSpreadsheetDocument() },
+    );
+  }
+
+  @Post('range-styles')
+  async addRangeStyles(
+    @Param('workspaceId') workspaceId: string,
+    @Param('documentId') documentId: string,
+    @Param('tabId') tabId: string,
+    @Body() body: unknown,
+  ) {
+    await this.assertSheetDocument(documentId, workspaceId);
+    const rangeStyles = parseRangeStylesAppend(body);
+    return this.yorkieService.withDocument(
+      documentId,
+      (doc) => {
+        worksheetOrThrow(doc.getRoot(), tabId);
+        doc.update((root) => {
+          const ws = worksheetOrThrow<{ rangeStyles?: RangeStylePatch[] }>(
+            root,
+            tabId,
+          );
+          // Pushes, not a reassignment, matching the editor's
+          // `addRangeStyle`: a concurrent edit to the layer survives. Later
+          // patches win per key, so the new ones take effect over older ones.
+          if (!ws.rangeStyles) ws.rangeStyles = [];
+          for (const patch of rangeStyles) ws.rangeStyles.push(patch);
         });
         return { rangeStyles };
       },
