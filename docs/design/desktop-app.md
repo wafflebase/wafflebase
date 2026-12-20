@@ -1,6 +1,6 @@
 ---
 title: desktop-app
-target-version: 0.7.0
+target-version: 0.7.1
 ---
 
 # Desktop App
@@ -35,7 +35,7 @@ the remote origin gets no native API at all by default. The comparison is in
   inside the webview.
 - Expose no native API (Tauri IPC) to the remote origin.
 - Cover the desktop basics: standard menus and shortcuts, remembered window
-  state, multiple windows, external links in the system browser, downloads
+  state, multiple windows and native tabs, external links in the system browser, downloads
   saved to disk, single instance, auto-update, signed and notarized builds.
 - Release for macOS and Windows. macOS first: the first public release is
   macOS-only, and Windows joins it once Authenticode signing is chosen (§7).
@@ -321,7 +321,7 @@ its own cookies.
 | The documentation site (`/docs`, `/docs/…`) on the frontend origin, same or new window | Cancel, open in the system browser. wafflebase.io serves `packages/documentation` there; it is a website, and a window with no address bar or back button would trap a reader in it |
 | `/auth/github` without `mode`, any origin, as a same-window navigation from the frontend's `/login` page | Cancel, run §3 against the link's origin (`/auth/google` joins in Phase 2) |
 | The same link from any other page, or as a new window | System browser (a collaborator's hyperlink must not start sign-in against its host) |
-| New window (`window.open`, `target=_blank`) to the frontend origin | Open a new app window (`window-<n>`) |
+| New window (`window.open`, `target=_blank`) to the frontend origin | Open a new app window (`window-<n>`) as a tab of the opener's window (§12) |
 | Any other origin, same or new window | Cancel, open in the system browser |
 | Download (`<a download>`) | Saved to Downloads (on iOS the app's `Documents`, shared with the Files app), without a dialog, only for `blob:` URLs the frontend minted or URLs on the frontend origin; anything else is refused. On macOS WebKit routes downloads to this handler before the navigation hook. The outcome goes back to the page as an event (below) |
 | `<backend>/auth/desktop/session` from the handoff page | Allowed once, in the window running sign-in. If that window then renders anything but the frontend or a bundled page, sign-in fails and the window shows the error |
@@ -337,7 +337,7 @@ docs (`worksheet.ts`, `text-editor.ts`), for which the system browser is the
 right place, and the document list's **Open in new window**
 (`packages/frontend/src/app/documents/open-in-new-window-item.tsx`), a
 same-origin `window.open(href, "_blank", "noopener")` that the table turns
-into an app window. **File > New Window** opens one the same way, at the
+into an app window, a tab of the opener's. **File > New Window** opens one the same way, at the
 server's root, without going through the page. Every download goes through one of two helpers,
 `downloadDocuments` (`app/documents/download-queue.ts`) and `downloadBlob`
 (`app/docs/export-utils.ts`). Both fetch with credentials and then click an
@@ -369,9 +369,13 @@ sends no event, and the frontend treats a requested save as done.
 
   | Menu | Items | Accelerator |
   |------|-------|-------------|
+  | App | **Settings…**: the focused window to the frontend's `/settings`; on the bundled picker, the picker (§12) | Cmd+, (Docs' subscript moves to Ctrl+Cmd+- on a Mac) |
+  | File (top) | **New Tab**: the server's root as a tab of the focused window (§12) | Cmd+T, unused by every editor |
   | File (top) | **New Window**: a new app window at the server's root; with no server chosen it focuses the main window (the picker) | Cmd/Ctrl+N, unused by every editor |
   | File | **Copy Link**, **Open in Browser**: the focused window's URL, to the clipboard (`arboard`, from Rust) or the system browser | None: Cmd/Ctrl+Shift+C is word count in Google Docs, kept free for it |
   | View | **Back**, **Forward**, **Reload** | None: Cmd+[ / Cmd+] indent in Docs, Cmd+R fills right in Sheets |
+  | Window | **Bring All to Front**, and macOS's own tab commands (§12) | None |
+  | Help | **Wafflebase Help**: the docs site in the system browser | None |
   | View | **Zoom In**, **Zoom Out**, **Actual Size**: page zoom per window, stepping through fixed levels from 50% to 300% (`zoom.rs`), forgotten when the window closes | Zoom In Cmd/Ctrl+Alt+=, Zoom Out Cmd/Ctrl+Alt+-: every editor owns Cmd/Ctrl+= / - / 0 as document zoom ([document-zoom.md](document-zoom.md)). Actual Size none: Cmd/Ctrl+Alt+0 resets a block to paragraph in Docs |
 
   Window › Minimize carries no accelerator. `Menu::default` gives it Cmd+M,
@@ -577,7 +581,7 @@ a yearly step in the README procedure.
 | 1. Sign-in | Backend `mode=desktop` (GitHub), `/auth/desktop/session`, providers field. Shell: picker, navigation policy, login, downloads, menus. Unsigned macOS + Windows builds for the team |
 | 2. Release | Google `mode=desktop`; signing, notarization, updater, released with the server (shipped: `desktop-release.yml`, `update.rs`); public release, macOS only (shipped); Authenticode, then the Windows release; `test:webkit` in CI |
 | iOS spike | The shell built for iOS with desktop-only features gated off; `mode=mobile` sign-in over the `wafflebase` scheme (§11). No App Store submission |
-| Later | Linux; file associations into import; deep links; offline reading and editing (§10 follow-ups) |
+| Later | Linux; file associations into import; deep links; offline reading and editing (§10 follow-ups); notifications, Print and multiple accounts (§12 follow-ups) |
 
 ### 9. What the Phase 0 spike found
 
@@ -944,6 +948,85 @@ extension target with its own credential, a share token the shell has the
 signed-in page mint after a page load, as it hands over the APNs token
 (`share_token.rs`): see [ios-share-extension.md](ios-share-extension.md).
 
+### 12. Behaving like a Mac app
+
+The shell started as a window around a website. These choices make it
+behave as Mac users expect of a document app, without giving the
+deployment's origin any IPC (§1).
+
+**Window model: native tabs.** Every app window is built in `build_window`
+with the same `tabbing_identifier`, so macOS groups them as NSWindow tabs.
+**File › New Tab** (Cmd+T) opens the server's root as a tab of the focused
+window, and a same-origin `window.open` or `target=_blank` from a page opens
+as a tab of the window that asked (§4), so **Open in new window** in the
+document list lands there too. **File › New Window** (Cmd+N) still opens a
+separate window. macOS supplies the tab bar and the Window menu's tab
+commands (Show Tab Bar, Show All Tabs, Merge All Windows, Move Tab to New
+Window) for any window with a tabbing identifier, so the shell draws none of
+it. Each tab is an ordinary window with its own webview, title and zoom, so
+the navigation policy, downloads and menus need no tab-specific path. The
+shell records the open windows, their URLs and tab groups, and reopens them
+at the next launch; window labels are reassigned in order, so `window-state`
+keys its saved frames by position in that list, not by a label a previous
+run happened to use.
+
+Two alternatives were rejected (Alternatives Considered). Several webviews
+in one window (Tauri's `unstable` multiwebview) is behind an unstable
+feature flag, and would make the shell lay out, focus and route menus per
+webview, work macOS already does per window. Tabs inside the SPA would keep
+several canvas editors, each with its own Yorkie document and connection,
+mounted in one page, multiplying memory and sync traffic in the tab the user
+is not looking at, and would need per-tab state (history, zoom, title)
+reimplemented in the frontend for the desktop alone.
+
+**Lifecycle.** Closing the last window no longer quits the app on macOS: the
+shell answers `RunEvent::ExitRequested` with `prevent_exit` when no window
+is left, and `RunEvent::Reopen` (a Dock click with no visible window) opens
+one at the server's root, or the picker with no server chosen. Cmd+Q still
+quits, and the updater's install on `RunEvent::Exit` (§5) runs as before.
+**Window › Bring All to Front** and a **Help** menu whose **Wafflebase Help**
+opens the docs site in the system browser complete the standard menus.
+
+**Unsaved-work guard.** Closing a window or quitting while edits have not
+reached the server asks first, as the in-page navigation guard does (§5).
+The shell cannot ask the page over IPC, so the contract is a global the
+frontend defines from its sync status: `window.__wafflebaseHasUnsavedWork`,
+a function returning `true` while any open document has local changes not
+yet acknowledged. On a close request the shell holds the close, reads
+`window.__wafflebaseHasUnsavedWork?.()` with `eval_with_callback`, and closes
+at once on `false`, or asks **Close anyway?** on `true`; Quit asks once for
+all windows. A page without the function (a bundled page, or an older
+server) reports nothing unsaved, so an old server closes as before.
+
+**Settings and Cmd+,.** **Settings…** (Cmd+,) in the app menu sends the
+focused window to the frontend's `/settings`; on the bundled picker it opens
+the picker, the shell's own settings. Docs binds Mod+, to subscript (Google
+parity), and a menu accelerator wins over the page (§5), so in the shell
+Cmd+, can no longer reach it. Settings on Cmd+, is the Mac convention users
+reach for first, so it keeps the chord, and Docs adds Ctrl+Cmd+- (Pages'
+subscript) as the Mac alternative; the web keeps Mod+,
+([keyboard-shortcuts.md](keyboard-shortcuts.md)).
+
+**Webview defaults.** `disable_drag_drop_handler()` lets Finder drops reach
+the page as HTML5 drop events, which Tauri otherwise consumes for its own
+drag-drop event, so chat attachments and file drops into Sheets and Docs work
+as in a browser. Background throttling is disabled, so a hidden, minimized or
+covered window keeps its Yorkie connection and timers running and is current
+when shown; WebKit honours this from macOS 14.
+
+**Follow-ups, out of scope here.** Each needs a decision first:
+
+- **Notifications and Dock badge** for chat and comments. The page has no
+  IPC, so it needs either a narrow capability for the deployment's origin
+  (reversing §1 for one command) or a shell-side channel the page signals
+  without IPC, like the download event (§4).
+- **macOS deep links** (`wafflebase://`, universal links) opening a document
+  in the app, which needs routing a link to the right server (Non-Goals).
+- **Print** (Cmd+P), which needs the shell to drive the webview's print
+  operation and a decision on which editors' print paths it should reach.
+- **Several accounts or servers at once**, which needs a separate webview
+  data store per account.
+
 ### Risks and Mitigation
 
 | Risk | Mitigation |
@@ -976,6 +1059,8 @@ signed-in page mint after a page load, as it hands over the APNs token
 |-------------|---------|
 | Electron | Same Chromium everywhere, the closest match to the Chromium-only visual tests. Rejected because the web app already works in Safari, so its main advantage buys little, while it costs ~100 MB per install, more memory and security defaults that must be set by hand. It stays the fallback if the §6 spike fails |
 | Installable PWA | No control over sign-in, downloads, menus or updates, and it depends on the user's browser (Safari and Firefox install support differs). Adding a web manifest is cheap and worth doing on its own, but it is not this app |
+| Several webviews in one window for tabs (Tauri multiwebview) | Behind Tauri's `unstable` feature, and the shell would lay out, focus and route menus per webview, which native NSWindow tabs get from macOS (§12) |
+| Tabs inside the SPA | Keeps several canvas editors and their Yorkie documents mounted in one page, and needs per-tab history, zoom and title rebuilt for the desktop alone (§12) |
 | Bundle the frontend into the app | Every server upgrade would need an app release, and a team on an older server would get a frontend newer than its API |
 | A shell-level copy of the last frontend, served offline through a custom protocol | Considered for §10 in case Service Workers did not work in WKWebView; they do. It would need the shell to fetch and store a remote bundle, and serving it from a bundled origin puts the deployment's code where `capabilities/local.json` grants IPC, the one property §1 rules out |
 | Custom URL scheme (`wafflebase://`) for the OAuth callback on desktop | Any other app can register the same scheme. Loopback + PKCE is the RFC 8252 recommendation, and the CLI already has it. iOS, where a loopback listener does not survive the switch to Safari, does use the scheme, with PKCE answering the hijack (§11) |

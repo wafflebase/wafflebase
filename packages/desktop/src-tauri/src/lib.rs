@@ -17,6 +17,8 @@
 //! sign-in, and in the frontend's account menu (shown for the marker's
 //! `platform: "ios"`).
 
+#[cfg(desktop)]
+mod close_guard;
 mod connection;
 mod login;
 mod mobile_signin;
@@ -87,6 +89,17 @@ const ZOOM_OUT_ID: &str = "zoom-out";
 const ACTUAL_SIZE_ID: &str = "zoom-actual-size";
 #[cfg(desktop)]
 const MINIMIZE_ID: &str = "window-minimize";
+#[cfg(desktop)]
+const SETTINGS_ID: &str = "settings";
+#[cfg(desktop)]
+const QUIT_ID: &str = "quit";
+#[cfg(desktop)]
+const HELP_ID: &str = "help";
+
+/// Help › Wafflebase Help: the user guide on the official site, whichever
+/// server the app is pointed at.
+#[cfg(desktop)]
+const HELP_URL: &str = "https://wafflebase.io/docs/";
 
 /// The OS this shell was built for, as the marker names it. Android is not
 /// built; it would need a name of its own here first.
@@ -161,6 +174,8 @@ pub struct AppState {
     /// by its owner, so dropping it would empty the clipboard.
     #[cfg(desktop)]
     clipboard: std::sync::Mutex<Option<arboard::Clipboard>>,
+    #[cfg(desktop)]
+    close_guard: close_guard::CloseGuard,
     #[cfg(debug_assertions)]
     smoke_signin_started: std::sync::atomic::AtomicBool,
 }
@@ -331,6 +346,13 @@ fn build_window<R: Runtime>(
     let builder = builder
         .inner_size(1280.0, 800.0)
         .min_inner_size(480.0, 360.0);
+    // Finder drops reach the page's HTML5 handlers (Tauri's own handler
+    // swallows them, and its drop events need IPC the frontend lacks), and a
+    // hidden or minimized window keeps syncing (macOS 14+).
+    #[cfg(desktop)]
+    let builder = builder
+        .disable_drag_drop_handler()
+        .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
     let window = builder
         .on_navigation(move |url| {
             if navigation::web_sign_in_provider(url).is_some() {
@@ -786,10 +808,116 @@ pub(crate) fn bring_to_front<R: Runtime>(window: &WebviewWindow<R>) {
     let _ = window;
 }
 
+/// Raise the main window, or any open one; with none left (macOS keeps the
+/// app running after its last window closes), open a new main window.
 #[cfg(desktop)]
 fn focus_main<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(window) = window_or_any(app, MAIN_WINDOW) {
-        bring_to_front(&window);
+    match window_or_any(app, MAIN_WINDOW) {
+        Some(window) => bring_to_front(&window),
+        None => open_main_window(app),
+    }
+}
+
+/// A new main window on the chosen server, as at launch (the probe builds
+/// it once the server answers, `connection::open`), or on the picker when
+/// there is no server.
+#[cfg(desktop)]
+fn open_main_window<R: Runtime>(app: &AppHandle<R>) {
+    dlog!("no window left; opening a new main window");
+    match app.state::<AppState>().frontend() {
+        Some(origin) => connection::open(app, MAIN_WINDOW, origin),
+        None => open_picker_window(app),
+    }
+}
+
+/// A new main window on the server picker. Built off the caller, which may
+/// be a menu or run-loop callback: creating a webview inside one deadlocks
+/// on Windows.
+#[cfg(desktop)]
+fn open_picker_window<R: Runtime>(app: &AppHandle<R>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = build_window(&app, MAIN_WINDOW, WebviewUrl::App("index.html".into())) {
+            dlog!("could not open the server picker: {e}");
+        }
+    });
+}
+
+/// Change server…: stop what the app is doing with the current server and
+/// show the picker in the main window (or any open one, or a new one).
+#[cfg(desktop)]
+fn show_server_picker<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<AppState>();
+    state.signin.cancel();
+    state.connection.stop();
+    match window_or_any(app, MAIN_WINDOW) {
+        Some(window) => {
+            let _ = window.navigate(bundled_url("index.html"));
+            bring_to_front(&window);
+        }
+        None => open_picker_window(app),
+    }
+}
+
+/// The frontend's settings page, when `current` is a page on the frontend:
+/// where the app menu's Settings… sends the focused window. `None` on a
+/// bundled page (the picker, the unreachable-server page) or with no server.
+#[cfg(desktop)]
+fn settings_url(current: &Url, frontend: Option<&Url>) -> Option<Url> {
+    let frontend = frontend?;
+    if current.origin() != frontend.origin() {
+        return None;
+    }
+    frontend.join("/settings").ok()
+}
+
+/// Sends the page to `url` (same origin) by a client-side route change, the
+/// way the frontend's own links do: `pushState` with the history state
+/// React Router keeps (`idx`, so Back returns here), then the `popstate` it
+/// listens to. A full load would drop the page's in-memory state, edits not
+/// yet synced included. Falls back to a load if the History API refuses.
+#[cfg(desktop)]
+fn client_route_script(url: &Url) -> String {
+    let path = match url.query() {
+        Some(query) => format!("{}?{query}", url.path()),
+        None => url.path().to_string(),
+    };
+    format!(
+        "(function () {{ var to = {path:?}; if (location.pathname + location.search === to) return; \
+         try {{ var idx = history.state && typeof history.state.idx === 'number' ? history.state.idx + 1 : 0; \
+         history.pushState({{ usr: null, key: Math.random().toString(36).slice(2, 10), idx: idx }}, '', to); \
+         window.dispatchEvent(new PopStateEvent('popstate', {{ state: history.state }})); }} \
+         catch (e) {{ location.assign(to); }} }})()"
+    )
+}
+
+/// App menu › Settings…: the focused window to the frontend's settings page,
+/// or the server picker when it shows a bundled page or there is no server.
+#[cfg(desktop)]
+fn open_settings<R: Runtime>(app: &AppHandle<R>) {
+    let frontend = app.state::<AppState>().frontend();
+    let Some(window) = focused_window(app) else {
+        // No window left (macOS): reopen one; Settings is a click away.
+        match frontend {
+            Some(_) => open_main_window(app),
+            None => show_server_picker(app),
+        }
+        return;
+    };
+    let target = window
+        .url()
+        .ok()
+        .and_then(|current| settings_url(&current, frontend.as_ref()));
+    match target {
+        Some(url) => {
+            dlog!("settings: {}", log_url(&url));
+            if let Err(e) = window.eval(client_route_script(&url)) {
+                dlog!("could not open settings in the page ({e}); loading it");
+                let _ = window.navigate(url);
+            }
+            bring_to_front(&window);
+        }
+        None => show_server_picker(app),
     }
 }
 
@@ -808,6 +936,10 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         None::<&str>,
     )?;
     let change = MenuItem::with_id(app, CHANGE_SERVER_ID, "Change server…", true, None::<&str>)?;
+    // Cmd/Ctrl+, is free in every editor: Docs' subscript moved off it in the
+    // shell (Ctrl+Cmd+- on a Mac).
+    let settings = MenuItem::with_id(app, SETTINGS_ID, "Settings…", true, Some("CmdOrCtrl+,"))?;
+    let settings_separator = PredefinedMenuItem::separator(app)?;
     let items = menu.items()?;
     // macOS: the first submenu is the app menu. Elsewhere: the File menu.
     let target = if cfg!(target_os = "macos") {
@@ -820,13 +952,17 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             .cloned()
     };
     match target {
+        // After "About" and its separator on macOS, Settings… first in its
+        // own group as the HIG places it.
+        Some(submenu) if cfg!(target_os = "macos") => {
+            submenu.insert_items(&[&settings, &settings_separator, &updates, &change], 2)?;
+        }
+        // First in File elsewhere.
         Some(submenu) => {
-            // After "About" and its separator on macOS; first in File elsewhere.
-            let at = if cfg!(target_os = "macos") { 2 } else { 0 };
-            submenu.insert_items(&[&updates, &change], at)?;
+            submenu.insert_items(&[&updates, &change, &settings], 0)?;
         }
         None => {
-            let file = Submenu::with_items(app, "File", true, &[&updates, &change])?;
+            let file = Submenu::with_items(app, "File", true, &[&updates, &change, &settings])?;
             menu.prepend(&file)?;
         }
     }
@@ -929,22 +1065,79 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .filter_map(MenuItemKind::as_submenu)
         .find(|s| s.text().is_ok_and(|t| t == "Window"))
         .cloned();
-    if let Some(window_menu) = window_menu {
-        for (at, item) in window_menu.items()?.iter().enumerate() {
-            if let MenuItemKind::Predefined(predefined) = item {
-                // Windows labels carry an `&` mnemonic marker.
-                if predefined
-                    .text()
-                    .is_ok_and(|t| t.replace('&', "") == "Minimize")
-                {
-                    window_menu.remove(predefined)?;
-                    window_menu.insert(&minimize, at)?;
-                    break;
-                }
+    if let Some(window_menu) = &window_menu {
+        replace_predefined(window_menu, |t| t == "Minimize", &minimize)?;
+        // macOS: the standard last item, raising every app window.
+        #[cfg(target_os = "macos")]
+        window_menu.append_items(&[
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::bring_all_to_front(app, None)?,
+        ])?;
+    }
+
+    // Quit (macOS app menu, "Quit Wafflebase") and Exit (Windows File menu)
+    // swapped, in place, for the shell's own item, so quitting asks pages
+    // with unsaved work first (`close_guard::quit`): the predefined ones end
+    // the app without an event the shell can stop. Linux's default menu has
+    // none; closing the last window quits there.
+    for submenu in menu.items()?.iter().filter_map(MenuItemKind::as_submenu) {
+        let quit_text = submenu.items()?.iter().find_map(|item| match item {
+            MenuItemKind::Predefined(p) => {
+                p.text().ok().filter(|t| is_quit_label(&t.replace('&', "")))
+            }
+            _ => None,
+        });
+        if let Some(text) = quit_text {
+            let accelerator = cfg!(target_os = "macos").then_some("CmdOrCtrl+Q");
+            let quit = MenuItem::with_id(app, QUIT_ID, text, true, accelerator)?;
+            replace_predefined(submenu, is_quit_label, &quit)?;
+        }
+    }
+
+    // Help › Wafflebase Help, in the default Help menu (empty on macOS, where
+    // AppKit adds its search field; About on Windows and Linux).
+    let help = MenuItem::with_id(app, HELP_ID, "Wafflebase Help", true, None::<&str>)?;
+    let help_menu = menu
+        .items()?
+        .iter()
+        .filter_map(MenuItemKind::as_submenu)
+        .find(|s| s.text().is_ok_and(|t| t == "Help"))
+        .cloned();
+    match help_menu {
+        Some(help_menu) => help_menu.prepend(&help)?,
+        None => menu.append(&Submenu::with_items(app, "Help", true, &[&help])?)?,
+    }
+    Ok(menu)
+}
+
+/// Swap the first predefined item in `submenu` whose label (without its
+/// Windows `&` mnemonic marker) `matches` for `replacement`, in place.
+#[cfg(desktop)]
+fn replace_predefined<R: Runtime>(
+    submenu: &Submenu<R>,
+    matches: impl Fn(&str) -> bool,
+    replacement: &MenuItem<R>,
+) -> tauri::Result<()> {
+    for (at, item) in submenu.items()?.iter().enumerate() {
+        if let MenuItemKind::Predefined(predefined) = item {
+            if predefined
+                .text()
+                .is_ok_and(|t| matches(&t.replace('&', "")))
+            {
+                submenu.remove(predefined)?;
+                submenu.insert(replacement, at)?;
+                break;
             }
         }
     }
-    Ok(menu)
+    Ok(())
+}
+
+/// The predefined quit item's label: "Quit Wafflebase" (or "Quit") on macOS
+/// and Linux, "Exit" on Windows.
+#[cfg(desktop)]
+fn is_quit_label(label: &str) -> bool {
+    label == "Quit" || label.starts_with("Quit ") || label == "Exit"
 }
 
 /// The window the user is looking at, for menu commands that act on a page.
@@ -1201,12 +1394,14 @@ fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     } else if event.id() == CHECK_UPDATES_ID {
         update::check_from_menu(app);
     } else if event.id() == CHANGE_SERVER_ID {
-        let state = app.state::<AppState>();
-        state.signin.cancel();
-        state.connection.stop();
-        if let Some(window) = window_or_any(app, MAIN_WINDOW) {
-            let _ = window.navigate(bundled_url("index.html"));
-            bring_to_front(&window);
+        show_server_picker(app);
+    } else if event.id() == SETTINGS_ID {
+        open_settings(app);
+    } else if event.id() == QUIT_ID {
+        close_guard::quit(app);
+    } else if event.id() == HELP_ID {
+        if let Ok(url) = Url::parse(HELP_URL) {
+            open_external(app, &url);
         }
     }
 }
@@ -1254,11 +1449,18 @@ pub fn run() {
     let builder = builder.menu(build_menu).on_menu_event(on_menu_event);
     builder
         .on_window_event(|window, event| {
+            #[cfg(desktop)]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                close_guard::close_requested(window, api);
+            }
             if let tauri::WindowEvent::Destroyed = event {
                 let state = window.state::<AppState>();
                 state.connection.window_closed(window.label());
                 #[cfg(desktop)]
-                state.zoom.window_closed(window.label());
+                {
+                    state.zoom.window_closed(window.label());
+                    state.close_guard.window_destroyed(window.label());
+                }
             }
         })
         .setup(|app| {
@@ -1276,6 +1478,8 @@ pub fn run() {
                 zoom: zoom::Zoom::default(),
                 #[cfg(desktop)]
                 clipboard: std::sync::Mutex::new(None),
+                #[cfg(desktop)]
+                close_guard: close_guard::CloseGuard::default(),
                 #[cfg(debug_assertions)]
                 smoke_signin_started: std::sync::atomic::AtomicBool::new(false),
             });
@@ -1312,9 +1516,28 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building the Wafflebase desktop app")
         .run(|_app, _event| {
+            // A downloaded update installs on every way out: Quit
+            // (`app.exit`), the last window closing (Windows, Linux) and
+            // macOS's `terminate:` (Dock › Quit, logout), which reaches only
+            // this event.
             #[cfg(desktop)]
             if let tauri::RunEvent::Exit = _event {
                 update::install_pending_at_exit(_app);
+            }
+            // macOS apps stay running with no window open, and the Dock icon
+            // reopens one. `code` is `None` only for the last window closing:
+            // Quit exits through `app.exit(0)` (`Some(0)`), and a restart
+            // cannot be prevented.
+            #[cfg(target_os = "macos")]
+            match _event {
+                tauri::RunEvent::ExitRequested {
+                    code: None, api, ..
+                } => api.prevent_exit(),
+                tauri::RunEvent::Reopen {
+                    has_visible_windows: false,
+                    ..
+                } => focus_main(_app),
+                _ => {}
             }
         });
 }
@@ -1395,6 +1618,84 @@ mod tests {
         );
         assert_eq!(super::window_title("  "), "Wafflebase");
         assert_eq!(super::window_title(""), "Wafflebase");
+    }
+
+    /// Settings… opens the frontend's `/settings` only from a page on the
+    /// frontend; everywhere else the caller opens the picker.
+    #[cfg(desktop)]
+    #[test]
+    fn settings_opens_only_from_a_frontend_page() {
+        use url::Url;
+        let frontend = Url::parse("https://app.example.com").unwrap();
+        let on = |current: &str| {
+            super::settings_url(&Url::parse(current).unwrap(), Some(&frontend))
+                .map(|u| u.to_string())
+        };
+        assert_eq!(
+            on("https://app.example.com/w/abc/d/123?tab=2#x").as_deref(),
+            Some("https://app.example.com/settings")
+        );
+        assert_eq!(
+            on("https://app.example.com/settings").as_deref(),
+            Some("https://app.example.com/settings")
+        );
+        // The bundled picker and unreachable-server pages.
+        assert_eq!(
+            super::settings_url(&super::bundled_url("index.html"), Some(&frontend)),
+            None
+        );
+        assert_eq!(
+            super::settings_url(
+                &super::bundled_url(super::connection::OFFLINE_PAGE),
+                Some(&frontend)
+            ),
+            None
+        );
+        // Another origin, another port, and no server at all.
+        assert_eq!(on("https://other.example.com/"), None);
+        assert_eq!(on("https://app.example.com:8443/"), None);
+        let current = Url::parse("https://app.example.com/").unwrap();
+        assert_eq!(super::settings_url(&current, None), None);
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn settings_is_a_client_side_route_change() {
+        let url = url::Url::parse("https://app.example.com/settings").unwrap();
+        let script = super::client_route_script(&url);
+        assert!(script.contains("var to = \"/settings\";"), "{script}");
+        assert!(script.contains("history.pushState("), "{script}");
+        assert!(script.contains("new PopStateEvent('popstate'"), "{script}");
+        assert!(script.contains("location.assign(to)"), "{script}");
+        // Never the origin: the page routes within itself.
+        assert!(!script.contains("app.example.com"), "{script}");
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn only_the_predefined_quit_items_are_swapped() {
+        for quit in ["Quit", "Quit Wafflebase", "Exit"] {
+            assert!(super::is_quit_label(quit), "{quit}");
+        }
+        for other in [
+            "Quitter",
+            "Close Window",
+            "Hide Wafflebase",
+            "Exit Full Screen",
+            "",
+        ] {
+            assert!(!super::is_quit_label(other), "{other}");
+        }
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn help_opens_the_official_user_guide() {
+        let url = url::Url::parse(super::HELP_URL).unwrap();
+        assert_eq!(url.scheme(), "https");
+        assert_eq!(url.host_str(), Some("wafflebase.io"));
+        // The documentation site's VitePress `base`.
+        assert_eq!(url.path(), "/docs/");
     }
 
     /// iOS sign-in returns on `wafflebase://auth/callback`, a custom scheme

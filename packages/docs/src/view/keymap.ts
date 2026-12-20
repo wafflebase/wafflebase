@@ -77,7 +77,13 @@ const RULES: ReadonlyArray<KeyRule> = [
     keys: { mac: ['Mod+Shift+X'], other: ['Mod+Shift+X', 'Alt+Shift+5'] },
   },
   { command: 'superscript', keys: ['Mod+.'] },
-  { command: 'subscript', keys: ['Mod+,'] },
+  // The desktop app's Settings… menu item claims ⌘, before the page sees
+  // it, so a Mac also gets Pages' subscript chord ⌃⌘-. ⌘, stays first (the
+  // label) and still works in a browser tab.
+  {
+    command: 'subscript',
+    keys: { mac: ['Mod+,', 'Ctrl+Mod+-'], other: ['Mod+,'] },
+  },
   { command: 'fontSizeUp', keys: ['Mod+Shift+.'] },
   { command: 'fontSizeDown', keys: ['Mod+Shift+,'] },
   { command: 'link', keys: ['Mod+K'] },

@@ -64,6 +64,11 @@ export class CellInput {
 
     this.input = document.createElement('div');
     this.input.contentEditable = 'true';
+    // Cells hold formulas and data: macOS smart quotes turn `="a"` into an
+    // invalid `=“a”`, and autocorrect/auto-capitalisation rewrite values.
+    this.input.spellcheck = false;
+    this.input.setAttribute('autocorrect', 'off');
+    this.input.setAttribute('autocapitalize', 'off');
     this.input.style.border = 'none';
     this.input.style.outline = `2px solid ${this.getThemeColor('activeCellColor')}`;
     this.input.style.fontFamily = 'Arial, sans-serif';

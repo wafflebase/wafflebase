@@ -67,6 +67,15 @@ describe('docs keymap', () => {
     expect(cmd({ key: '<', code: 'Comma', metaKey: true, shiftKey: true }, true)).toBe('fontSizeDown');
   });
 
+  it('adds Pages\' ⌃⌘- subscript on a Mac, where the desktop app claims ⌘,', () => {
+    expect(cmd({ key: ',', code: 'Comma', metaKey: true }, true)).toBe('subscript');
+    expect(cmd({ key: '-', code: 'Minus', metaKey: true, ctrlKey: true }, true)).toBe('subscript');
+    // ⌘- alone is still zoom out (the frontend zoom kit), not subscript.
+    expect(cmd({ key: '-', code: 'Minus', metaKey: true }, true)).toBeNull();
+    expect(cmd({ key: ',', code: 'Comma', ctrlKey: true }, false)).toBe('subscript');
+    expect(cmd({ key: '-', code: 'Minus', ctrlKey: true, metaKey: true }, false)).toBeNull();
+  });
+
   it('splits Enter into page break and soft break', () => {
     expect(cmd({ key: 'Enter', code: 'Enter', ctrlKey: true }, false)).toBe('pageBreak');
     expect(cmd({ key: 'Enter', code: 'Enter', shiftKey: true }, false)).toBe('softBreak');
