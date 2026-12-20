@@ -5,3 +5,16 @@
 - Next.js serves metadata in `<head>` only to its bot allowlist; a parser
   tested with hand-written head-only fixtures will miss it. Test with the
   streaming shape.
+- Reading body metadata key-by-key widens the trust boundary: a body may
+  hold user-written HTML. Fall back to the body only when the head names
+  nothing, as a whole section.
+- An unsalted hash of a URL in logs is a confirmation oracle for secret
+  links; log the host only.
+
+## Self-review
+
+- Round 1: security (major) blocked on body metadata filling a site's card;
+  fixed with the head-or-body section rule and foreign-content skipping.
+  Also fixed: host-only logs (hash oracle), the unlogged image `none` path,
+  head-vs-body title test, truncation test name, design doc logging lines.
+  Deferred: 512 KB cap unchanged (naver metadata sits at ~19 KB).

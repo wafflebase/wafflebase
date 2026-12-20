@@ -11,22 +11,24 @@ Next.js streams `<title>` / `og:*` into `<body>` (`htmlLimitedBots`), and
   metascraper, open-graph-scraper, summaly) reads the whole fetched document
   up to a byte cap; none stops at `</head>`. Facebook only requires tags in
   the first 1 MB.
-- Keep first-value-wins: head comes first in the document, so head values
-  still win and body values only fill missing keys.
+- Body metadata is a whole-section fallback, used only when `<head>` has no
+  title and no `og:*` / `twitter:*`: a body can hold user-written content,
+  so it never fills keys into a site's own card (self-review round 1).
 - Do not change the User-Agent to borrow an allowlisted token (Slackbot,
   facebookexternalhit): impersonation, site-configurable, and bot managers
   verify those names.
 
 ## Plan
 
-- [ ] `html-meta.ts`: no pause at `<body>` / `</head>`; ignore `<title>`
-      inside `<svg>` and `<template>`
-- [ ] `html-meta.spec.ts`: flip the two stop tests; add Next.js streaming
-      shape, head-wins, svg title in body
-- [ ] `fetch-preview.ts`: comments (512 KB covers the document we parse)
-- [ ] `chat-unfurl.service.ts`: log `failed` reason and `none`, host only
-- [ ] Design doc `chat-link-previews.md` § Fetch and logging lines
-- [ ] Local check: the naver URL yields `ok` via `fetchLinkPreview`
-- [ ] `pnpm backend test`, backend eslint, PR
+- [x] `html-meta.ts`: read past `</head>`; head section, else body
+      section; skip `<meta>`/`<title>` in `<svg>`, `<math>`, `<template>`
+- [x] `html-meta.spec.ts`: Next.js streaming shape, head card wins whole,
+      head title blocks body, empty head title falls back, foreign content
+- [x] `fetch-preview.ts`: comments
+- [x] `chat-unfurl.service.ts`: log `failed` reason and both `none` paths,
+      host only
+- [x] Design doc `chat-link-previews.md` § Fetch, § Async fetch, Risks
+- [x] Local check: the naver URL yields `ok` via `fetchLinkPreview`
+- [ ] `pnpm backend test`, backend eslint, self-review, PR
 
 ## Review

@@ -43,32 +43,43 @@ function dimension(value: string | undefined): number | null {
   return n > 0 && n <= 100_000 ? n : null;
 }
 
+/** Metadata gathered from one part of the page: `<head>` or `<body>`. */
+interface Section {
+  meta: Map<string, string>;
+  title: string | null;
+}
+
+/** Elements whose content is not the page's own metadata. */
+const FOREIGN = new Set(['svg', 'math', 'template']);
+
 /**
- * Parse the whole text given (the fetcher already caps it), not just
- * `<head>`: Next.js App Router streams `<title>` and `og:*` into `<body>`
- * for user agents outside its bot allowlist, and other unfurlers (Mastodon,
- * Synapse, metascraper) read the whole document too. The first value of a
- * key wins, so a `<head>` value beats a later `<body>` one, and the body
- * only fills keys the head lacks. A `<title>` inside `<svg>` names an icon,
- * and `<template>` content is inert; neither is the page's. Entities are
+ * `<head>` metadata, or `<body>` metadata when the head carries none.
+ *
+ * Next.js App Router streams `<title>` and `og:*` into `<body>` for user
+ * agents outside its bot allowlist, so a head-only parser misses them. But a
+ * body may hold content the site's users wrote, so the body is a fallback
+ * for a head with no title and no `og:*` / `twitter:*` at all, never a
+ * per-key fill-in: a site that sets its own card keeps exactly that card,
+ * and an `og:image` never pairs with dimensions from elsewhere. `<meta>`
+ * and `<title>` inside `<svg>`, `<math>` or `<template>` are skipped (an
+ * icon's title, inert content). The fetcher caps the text; entities are
  * decoded by the parser.
  */
 export function parseHtmlMeta(html: string): HtmlMeta {
-  // First value wins per key: a page often repeats `og:image`.
-  const meta = new Map<string, string>();
-  let title: string | null = null;
+  const head: Section = { meta: new Map(), title: null };
+  const body: Section = { meta: new Map(), title: null };
+  let section = head;
   let inTitle = false;
   let titleText = '';
-  let svgDepth = 0;
-  let templateDepth = 0;
+  let foreignDepth = 0;
 
   const parser = new Parser(
     {
       onopentag(name, attribs) {
-        if (name === 'svg') svgDepth++;
-        if (name === 'template') templateDepth++;
-        if (templateDepth > 0) return;
-        if (name === 'title' && svgDepth === 0 && title === null) {
+        if (name === 'body') section = body;
+        if (FOREIGN.has(name)) foreignDepth++;
+        if (foreignDepth > 0) return;
+        if (name === 'title' && section.title === null && !inTitle) {
           inTitle = true;
           titleText = '';
         }
@@ -77,8 +88,9 @@ export function parseHtmlMeta(html: string): HtmlMeta {
             .trim()
             .toLowerCase();
           const content = attribs.content;
-          if (key && content !== undefined && !meta.has(key)) {
-            meta.set(key, content);
+          // First value wins per key: a page often repeats `og:image`.
+          if (key && content !== undefined && !section.meta.has(key)) {
+            section.meta.set(key, content);
           }
         }
       },
@@ -86,12 +98,12 @@ export function parseHtmlMeta(html: string): HtmlMeta {
         if (inTitle) titleText += text;
       },
       onclosetag(name) {
-        if (name === 'svg' && svgDepth > 0) svgDepth--;
-        if (name === 'template' && templateDepth > 0) templateDepth--;
+        if (FOREIGN.has(name) && foreignDepth > 0) foreignDepth--;
         if (name === 'title' && inTitle) {
           inTitle = false;
-          title = titleText;
+          section.title = titleText;
         }
+        if (name === 'head') section = body;
       },
     },
     {
@@ -101,7 +113,9 @@ export function parseHtmlMeta(html: string): HtmlMeta {
     },
   );
   parser.write(html);
-  if (inTitle) title = titleText;
+  if (inTitle) section.title = titleText;
+
+  const { meta, title } = hasCard(head) ? head : body;
 
   const pick = (...keys: string[]) => {
     for (const key of keys) {
@@ -125,6 +139,15 @@ export function parseHtmlMeta(html: string): HtmlMeta {
     imageWidth: ogImage ? dimension(meta.get('og:image:width')) : null,
     imageHeight: ogImage ? dimension(meta.get('og:image:height')) : null,
   };
+}
+
+/** Whether a section names the page: a title, or any card key. */
+function hasCard({ meta, title }: Section): boolean {
+  if (title?.trim()) return true;
+  for (const [key, value] of meta) {
+    if (/^(og|twitter):/.test(key) && value.trim()) return true;
+  }
+  return false;
 }
 
 /** The charset label from a Content-Type header or a `<meta>` in the bytes. */

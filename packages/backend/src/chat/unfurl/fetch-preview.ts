@@ -144,7 +144,8 @@ export async function fetchLinkPreview(
       allowedCidrs: opts.allowedCidrs,
       timeoutMs,
       // An image link is read whole (to its cap); a page up to 512 KB,
-      // which the metadata parser reads all of.
+      // which covers its <head> and, for Next.js streaming, the metadata
+      // that follows the page content in <body>.
       maxBytes: (contentType) =>
         isImageType(mimeOf(contentType)) ? IMAGE_MAX_BYTES : HTML_MAX_BYTES,
       accept: PAGE_ACCEPT,

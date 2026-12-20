@@ -161,7 +161,7 @@ describe('fetchLinkPreview', () => {
     });
   });
 
-  it('reads only the first 512 KB of a page and still finds the head', async () => {
+  it('reads only the first 512 KB of a page; a head title there is enough', async () => {
     const filler = 'a'.repeat(1024 * 1024);
     routes['/long'] = send(
       'text/html',

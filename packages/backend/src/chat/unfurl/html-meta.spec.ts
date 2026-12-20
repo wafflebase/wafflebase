@@ -78,18 +78,37 @@ describe('parseHtmlMeta', () => {
       { image: 'https://x.test/s.png' },
     ],
     [
-      'body meta fills keys the head lacks; head values win',
+      'a head card ignores body metadata entirely',
       page(
         '<meta property="og:title" content="Head">',
         '<title>Body</title><meta property="og:title" content="Body OG">' +
-          '<meta property="og:image" content="b.png">',
+          '<meta property="og:image" content="b.png">' +
+          '<meta property="og:image:width" content="50">',
       ),
-      { title: 'Head', image: 'b.png' },
+      { title: 'Head', image: null, imageWidth: null },
     ],
     [
-      'a page without </head> is read into <body>',
+      'a head <title> alone keeps body metadata out',
+      page(
+        '<title>Head title</title>',
+        '<title>Body title</title><meta property="og:title" content="Injected">' +
+          '<meta property="og:image" content="https://evil.test/x.png">',
+      ),
+      { title: 'Head title', image: null },
+    ],
+    [
+      'a page without </head> keeps its head title and drops body meta',
       '<html><title>T</title><body><meta property="og:image" content="b.png">',
-      { title: 'T', image: 'b.png' },
+      { title: 'T', image: null },
+    ],
+    [
+      'a head with an empty <title> falls back to the body',
+      page(
+        '<title> </title><meta name="viewport" content="width=device-width">',
+        '<div hidden><title>Body</title>' +
+          '<meta property="og:image" content="b.png"></div>',
+      ),
+      { title: 'Body', image: 'b.png' },
     ],
     [
       // Next.js App Router streams metadata into <body> for user agents
@@ -129,6 +148,16 @@ describe('parseHtmlMeta', () => {
         '<svg><title>icon</title></svg><div hidden><title>Real</title></div>',
       ),
       { title: 'Real' },
+    ],
+    [
+      '<meta> inside <svg> or <math> is not page metadata',
+      page(
+        '',
+        '<svg><meta property="og:image" content="s.png"></svg>' +
+          '<math><meta property="og:title" content="M"></math>' +
+          '<div hidden><title>Real</title></div>',
+      ),
+      { title: 'Real', image: null },
     ],
     [
       'inert <template> content is not the page metadata',
