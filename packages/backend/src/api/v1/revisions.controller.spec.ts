@@ -84,6 +84,18 @@ describe('ApiV1RevisionsController', () => {
       );
       expect(withDocument).not.toHaveBeenCalled();
     }
+    await expect(harness('pdf').controller.list(WS, DOC)).rejects.toThrow(
+      'Revisions are only available on sheet, doc, slides, note, board and form documents',
+    );
+  });
+
+  it('opens a form on its own key', async () => {
+    const { controller, withDocument } = harness('form');
+    await controller.list(WS, DOC);
+    expect(withDocument.mock.calls[0][2]).toEqual({
+      docKeyPrefix: 'form-',
+      syncMode: 'readonly',
+    });
   });
 
   describe('list', () => {

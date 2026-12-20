@@ -13,3 +13,11 @@
   grep the app for `docs/<section>` URLs before moving headings.
 - VitePress fails the build on dead page links but not on dead `#anchors`;
   check anchors separately.
+
+## Self-review
+
+- Round 1: clean (no blocking). Took two minors: dropped the honeypot's
+  behavior from the public API page, added a revisions spec for `form`.
+  Checked the cleanUrls minor against the live site (extensionless URLs
+  serve the page) and left it. Deferred: home-page copy lists of document
+  types, and the public form view returning author-only settings.

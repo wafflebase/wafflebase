@@ -232,7 +232,7 @@ Returns bookings for each `datetime` question that has a seat limit, by question
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `answers` | object | Yes | Question ID to answer. Each answer is a string, or an array of option IDs for checkboxes. Formats are in [Submit a response](/developers/cli/forms#submit-a-response) |
-| `website` | string | No | Spam trap. Leave it out or empty |
+| `website` | string | No | Reserved. Leave it out |
 | `version` | integer | No | The `version` the respondent loaded. When it isn't the current one, the response is refused so they can review the updated form |
 
 ```bash
@@ -248,8 +248,6 @@ This submits one response to a form open to anyone with the link. It returns `20
 ```
 
 For a `datetime` question with a seat limit, the response also has `bookings`, such as `{ "q-arrival": { "status": "confirmed" } }` or `{ "status": "waitlisted", "position": 2 }`. The response reaches the sheet within a few seconds. Answers to unknown IDs, and to questions a branch skips, are dropped.
-
-A request whose `website` field isn't empty gets a `202` with `seq` `0` and is thrown away.
 
 | Status | Body or message | Cause |
 |---|---|---|

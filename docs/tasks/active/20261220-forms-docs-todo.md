@@ -19,7 +19,8 @@ have revisions, which the code allows.
 - [ ] E. Cross-cutting pages: start/*, templates, version history, comments
 - [ ] Integrate: sidebar + nav in `.vitepress/config.ts`, README catalog,
   cross-links, docs build
-- [ ] verify:fast, self-review, PR
+- [x] verify:fast, self-review (1 round, clean)
+- [ ] PR
 
 ## Review
 
