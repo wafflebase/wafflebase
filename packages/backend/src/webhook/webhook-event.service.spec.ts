@@ -1,6 +1,12 @@
 import type { Prisma } from '@prisma/client';
 import type { PrismaService } from '../database/prisma.service';
-import { loadWebhookConfig, MAX_PAYLOAD_BYTES } from './webhook-config';
+import {
+  loadWebhookConfig,
+  MAX_API_WRITERS,
+  MAX_OAUTH_WRITERS,
+  MAX_PAYLOAD_BYTES,
+} from './webhook-config';
+import { contentWritersOf } from './webhook-delivery.worker';
 import {
   WebhookEventService,
   webhookMatches,
@@ -286,6 +292,56 @@ describe('WebhookEventService family helpers', () => {
     });
   });
 
+  // The attack: many self-registered OAuth clients with maximal ids (a CIMD
+  // URL may be 2000 chars) and names, plus every API key, all writing to one
+  // document. The window's writers are bounded on the way out, so the event
+  // is still delivered instead of being refused as oversized.
+  it('still delivers content_updated when the window is full of writers', async () => {
+    const at = (i: number) =>
+      new Date(Date.UTC(2026, 11, 20, 0, 0, i)).toISOString();
+    const stored = [
+      ...Array.from({ length: 50 }, (_, i) => ({
+        api_key_id: `key-${i}-${'k'.repeat(30)}`,
+        user_id: 7,
+        at: at(i),
+      })),
+      ...Array.from({ length: 50 }, (_, i) => ({
+        oauth_client_id: `https://evil.example/${i}/${'c'.repeat(1970)}`,
+        oauth_client_name: 'n'.repeat(5000),
+        user_id: 7,
+        at: at(100 + i),
+      })),
+    ];
+    const tx = makeTx([hook('h1')]);
+    await makeService().service.emitDocumentEvent(asTx(tx), {
+      type: 'document.content_updated',
+      actor: null,
+      document: { ...doc, title: 't'.repeat(1000) },
+      extra: {
+        window_start: at(0),
+        updated_at: at(200),
+        ...contentWritersOf(stored),
+      },
+    });
+    const { data } = deliveries(tx)[0].payload as {
+      data: {
+        api_writers: Array<{ api_key_id: string }>;
+        oauth_writers: Array<{ client_id: string; client_name: string }>;
+      };
+    };
+    expect(Buffer.byteLength(JSON.stringify(data))).toBeLessThan(
+      MAX_PAYLOAD_BYTES,
+    );
+    expect(data.api_writers.length).toBeGreaterThan(0);
+    expect(data.api_writers.length).toBeLessThanOrEqual(MAX_API_WRITERS);
+    expect(data.oauth_writers.length).toBeGreaterThan(0);
+    expect(data.oauth_writers.length).toBeLessThanOrEqual(MAX_OAUTH_WRITERS);
+    // The most recent writers survive the trim.
+    expect(data.api_writers.at(-1)?.api_key_id).toMatch(/^key-49-/);
+    expect(data.oauth_writers.at(-1)?.client_id).toMatch(/\/49\//);
+    expect(data.oauth_writers[0].client_name).toHaveLength(100);
+  });
+
   it('routes a document event to another workspace when told to', async () => {
     const tx = makeTx([hook('h1')]);
     await makeService().service.emitDocumentEvent(asTx(tx), {
@@ -509,6 +565,24 @@ describe('WebhookEventService content_updated intake', () => {
         },
       ]),
     );
+  });
+
+  // DCR is open: one member could register many clients and write through
+  // each. The stored list keeps only the latest few of each kind, so the
+  // OAuth side can neither grow without bound nor evict API-key entries (the
+  // loop guard's).
+  it('keeps the latest few writers of each kind', async () => {
+    const { service, prisma } = makeService();
+    await service.noteApiWrite('d1', {
+      userId: 7,
+      oauthClient: { id: 'client-1', name: 'Claude' },
+    });
+    const { sql, values } = rawCall(prisma.$executeRaw);
+    expect(sql).toContain(
+      "row_number() OVER (\n              PARTITION BY (w->>'api_key_id') IS NULL",
+    );
+    expect(values).toContain(MAX_API_WRITERS);
+    expect(values).toContain(MAX_OAUTH_WRITERS);
   });
 
   it('writes nothing while disabled', async () => {

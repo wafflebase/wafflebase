@@ -1,8 +1,13 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
-import type { OAuthActingClient } from '../oauth/oauth-token.types';
 import {
+  MAX_CLIENT_NAME_LENGTH,
+  type OAuthActingClient,
+} from '../oauth/oauth-token.types';
+import {
+  MAX_API_WRITERS,
+  MAX_OAUTH_WRITERS,
   MAX_PAYLOAD_BYTES,
   WEBHOOK_NOTIFY_CHANNEL,
   type WebhookConfig,
@@ -290,7 +295,9 @@ export class WebhookEventService {
    *
    * One entry per API key — or per OAuth app and user — keeping the latest
    * write, so a writer hammering one document cannot grow the payload past
-   * its cap.
+   * its cap; and only the latest `MAX_API_WRITERS` / `MAX_OAUTH_WRITERS` of
+   * each kind, so many writers (DCR lets anyone register clients) cannot
+   * either. The delivery worker also fits the lists to a byte budget.
    */
   async noteApiWrite(
     documentId: string,
@@ -307,7 +314,10 @@ export class WebhookEventService {
           }
         : {
             oauth_client_id: writer.oauthClient.id,
-            oauth_client_name: writer.oauthClient.name,
+            oauth_client_name: writer.oauthClient.name.slice(
+              0,
+              MAX_CLIENT_NAME_LENGTH,
+            ),
             user_id: writer.userId,
             at: at.toISOString(),
           },
@@ -330,12 +340,21 @@ export class WebhookEventService {
             "apiWriters" = (
           SELECT COALESCE(jsonb_agg(w ORDER BY w->>'at'), '[]'::jsonb)
           FROM (
-            SELECT DISTINCT ON (COALESCE(w->>'api_key_id', 'oauth:' || (w->>'oauth_client_id') || ':' || (w->>'user_id'))) w
-            FROM jsonb_array_elements(
-              "WebhookContentPending"."apiWriters" || EXCLUDED."apiWriters"
-            ) AS w
-            ORDER BY COALESCE(w->>'api_key_id', 'oauth:' || (w->>'oauth_client_id') || ':' || (w->>'user_id')), w->>'at' DESC
-          ) AS latest
+            -- The latest few of each kind (MAX_API_WRITERS, MAX_OAUTH_WRITERS).
+            SELECT w, row_number() OVER (
+              PARTITION BY (w->>'api_key_id') IS NULL
+              ORDER BY w->>'at' DESC
+            ) AS rank
+            FROM (
+              SELECT DISTINCT ON (COALESCE(w->>'api_key_id', 'oauth:' || (w->>'oauth_client_id') || ':' || (w->>'user_id'))) w
+              FROM jsonb_array_elements(
+                "WebhookContentPending"."apiWriters" || EXCLUDED."apiWriters"
+              ) AS w
+              ORDER BY COALESCE(w->>'api_key_id', 'oauth:' || (w->>'oauth_client_id') || ':' || (w->>'user_id')), w->>'at' DESC
+            ) AS latest
+          ) AS ranked
+          WHERE rank <= CASE WHEN (w->>'api_key_id') IS NULL
+            THEN ${MAX_OAUTH_WRITERS}::int ELSE ${MAX_API_WRITERS}::int END
         )`;
   }
 }

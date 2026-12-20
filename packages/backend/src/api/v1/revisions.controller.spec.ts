@@ -178,6 +178,23 @@ describe('ApiV1RevisionsController', () => {
     });
   });
 
+  it('caps a long client name in `via`', async () => {
+    const { controller, client } = harness();
+    const longName = {
+      user: {
+        id: ME,
+        isApiKey: true,
+        scopes: ['write'],
+        oauthClient: { id: 'client-1', name: 'n'.repeat(1000) },
+      },
+    } as never;
+    await controller.create(WS, DOC, longName, {});
+    const meta = JSON.parse(client.createRevision.mock.calls[0][2]) as {
+      via: { clientName: string };
+    };
+    expect(meta.via.clientName).toHaveLength(100);
+  });
+
   describe('restore', () => {
     it('names the OAuth app on the safety revision', async () => {
       const { controller, client } = harness();
