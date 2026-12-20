@@ -149,7 +149,9 @@ describe('worksheet-styles validators', () => {
       const result = shadowedRangeStyleIndices(stored, added);
       const elapsed = performance.now() - start;
       expect(result).toHaveLength(MAX_RANGE_STYLE_PATCHES);
-      expect(elapsed).toBeLessThan(200);
+      // ~40–70 ms linear vs ~5.5 s for the old quadratic prune. The bound
+      // leaves room for loaded CI machines while still failing the old shape.
+      expect(elapsed).toBeLessThan(1500);
     });
   });
 });
