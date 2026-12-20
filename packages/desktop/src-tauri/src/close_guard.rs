@@ -236,6 +236,13 @@ pub const LEAVE_FOR_PICKER: Prompt = Prompt {
     proceed: "Leave",
 };
 
+/// Settings… routes the page away from the document it shows.
+pub const OPEN_SETTINGS: Prompt = Prompt {
+    title: "Open Settings?",
+    message: "You have changes that haven't synced yet. Open Settings anyway?",
+    proceed: "Open Settings",
+};
+
 /// Whether work in `windows` may be dropped: asks every one of them that
 /// shows the frontend at once (the frontend as it is now, so call this
 /// before switching it) and, when any has unsaved work, brings it to the

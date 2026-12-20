@@ -898,8 +898,9 @@ fn settings_url(current: &Url, frontend: Option<&Url>) -> Option<Url> {
 /// Sends the page to `url` (same origin) by a client-side route change, the
 /// way the frontend's own links do: `pushState` with the history state
 /// React Router keeps (`idx`, so Back returns here), then the `popstate` it
-/// listens to. A full load would drop the page's in-memory state, edits not
-/// yet synced included. Falls back to a load if the History API refuses.
+/// listens to. A full load would also reload the shell around the page. It
+/// bypasses the page's navigation guard, so the caller asks about unsynced
+/// work first. Falls back to a load if the History API refuses.
 #[cfg(desktop)]
 fn client_route_script(url: &Url) -> String {
     let path = match url.query() {
@@ -935,12 +936,24 @@ fn open_settings<R: Runtime>(app: &AppHandle<R>) {
     let current = window.url().ok();
     match settings_action(current.as_ref(), frontend.as_ref()) {
         SettingsAction::Route(url) => {
-            dlog!("settings: {}", log_url(&url));
-            if let Err(e) = window.eval(client_route_script(&url)) {
-                dlog!("could not open settings in the page ({e}); loading it");
-                let _ = window.navigate(url);
-            }
-            bring_to_front(&window);
+            // The route change unmounts the page's document, and with it any
+            // change not yet synced: the page's own guard never sees it (it
+            // wraps the router's push, not `history`), so the shell asks
+            // first, as Close does. Off the menu callback: the page's answer
+            // comes back through the event loop this callback runs on.
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let prompt = &close_guard::OPEN_SETTINGS;
+                if !close_guard::confirm_discard(&app, [window.clone()], prompt).await {
+                    return;
+                }
+                dlog!("settings: {}", log_url(&url));
+                if let Err(e) = window.eval(client_route_script(&url)) {
+                    dlog!("could not open settings in the page ({e}); loading it");
+                    let _ = window.navigate(url);
+                }
+                bring_to_front(&window);
+            });
         }
         SettingsAction::Picker => show_server_picker(app),
         SettingsAction::Raise => bring_to_front(&window),
@@ -955,7 +968,8 @@ enum SettingsAction {
     Route(Url),
     /// No server chosen: the picker is the only setting.
     Picker,
-    /// A bundled page for the chosen server: leave it be.
+    /// A bundled page for the chosen server, or the settings page itself:
+    /// leave it be.
     Raise,
 }
 
@@ -964,8 +978,10 @@ fn settings_action(current: Option<&Url>, frontend: Option<&Url>) -> SettingsAct
     if frontend.is_none() {
         return SettingsAction::Picker;
     }
-    match current.and_then(|current| settings_url(current, frontend)) {
-        Some(url) => SettingsAction::Route(url),
+    match current.and_then(|current| Some((current, settings_url(current, frontend)?))) {
+        // Already there: nothing to leave, so nothing to ask about.
+        Some((current, url)) if current.path() == url.path() => SettingsAction::Raise,
+        Some((_, url)) => SettingsAction::Route(url),
         None => SettingsAction::Raise,
     }
 }
@@ -1784,6 +1800,12 @@ mod tests {
                 "{bundled}"
             );
         }
+        // Already on the settings page: no route change, so no prompt.
+        let settings = Url::parse("https://app.example.com/settings").unwrap();
+        assert_eq!(
+            super::settings_action(Some(&settings), Some(&frontend)),
+            SettingsAction::Raise
+        );
         assert_eq!(
             super::settings_action(None, Some(&frontend)),
             SettingsAction::Raise

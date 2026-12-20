@@ -25,7 +25,9 @@
 //! windows, as a browser does. The
 //! first time the main window shows a page a session may hold
 //! (`restore_ready`), the saved windows come back: the main window takes the
-//! first tab, the rest open as tabs and windows. A launch that lands on
+//! first tab, the rest open as tabs and windows. If the main window closed
+//! before that (during sign-in, with another window left), the first
+//! surviving window to show such a page takes its place. A launch that lands on
 //! `/login` waits until sign-in reaches such a page. A file saved for another server, a corrupt one or one
 //! of another version is ignored, and at most `MAX_RESTORED_TABS` tabs come
 //! back. Until the restore has run, nothing overwrites the file, so a launch
@@ -267,11 +269,13 @@ pub fn restorable(session: &Session, frontend: &Url) -> Vec<Group> {
 }
 
 /// Whether the saved windows may come back now that window `label` shows
-/// `url`: only once the main window is on a page a session may hold. On
-/// `/login`, the server picker or an error page the restore waits, so
-/// reopened tabs do not all bounce to the sign-in page.
-pub fn restore_ready(label: &str, url: Option<&Url>, frontend: &Url) -> bool {
-    label == MAIN_WINDOW && url.is_some_and(|u| session_url(u, frontend).is_some())
+/// `url`: only once the main window is on a page a session may hold, or,
+/// when the main window is gone (`main_open` false: closed during sign-in
+/// with another window left), once any window is. On `/login`, the server
+/// picker or an error page the restore waits, so reopened tabs do not all
+/// bounce to the sign-in page.
+pub fn restore_ready(label: &str, url: Option<&Url>, frontend: &Url, main_open: bool) -> bool {
+    (label == MAIN_WINDOW || !main_open) && url.is_some_and(|u| session_url(u, frontend).is_some())
 }
 
 /// Whether the main window, showing `live`, must be sent to `saved` to
@@ -482,7 +486,13 @@ pub fn page_changed<R: Runtime>(window: &WebviewWindow<R>) {
         let Some(frontend) = app.state::<AppState>().frontend() else {
             return;
         };
-        if !restore_ready(window.label(), window.url().ok().as_ref(), &frontend) {
+        let main_open = app.get_webview_window(MAIN_WINDOW).is_some();
+        if !restore_ready(
+            window.label(),
+            window.url().ok().as_ref(),
+            &frontend,
+            main_open,
+        ) {
             // Still pending: the file keeps the windows to bring back.
             return;
         }
@@ -493,14 +503,17 @@ pub fn page_changed<R: Runtime>(window: &WebviewWindow<R>) {
         // save of a half-restored set overwrites the file.
         let session = lock(&tabs.restore).clone();
         if let Some(session) = session {
-            restore(&app, &session);
+            restore(&app, &session, window.label());
         }
         *lock(&tabs.restore) = None;
         schedule_save(&app);
     });
 }
 
-fn restore<R: Runtime>(app: &AppHandle<R>, session: &Session) {
+/// Bring `session` back around `anchor`, the window whose page made the
+/// restore ready (the main window, unless it was gone): it takes the first
+/// saved tab, the rest open as tabs and windows.
+fn restore<R: Runtime>(app: &AppHandle<R>, session: &Session, anchor: &str) {
     let Some(frontend) = app.state::<AppState>().frontend() else {
         return;
     };
@@ -520,11 +533,11 @@ fn restore<R: Runtime>(app: &AppHandle<R>, session: &Session) {
                 continue;
             };
             if i == 0 && j == 0 {
-                if let Some(main) = app.get_webview_window(MAIN_WINDOW) {
-                    if needs_navigation(main.url().ok().as_ref(), &url, &frontend) {
-                        let _ = main.navigate(url);
+                if let Some(window) = app.get_webview_window(anchor) {
+                    if needs_navigation(window.url().ok().as_ref(), &url, &frontend) {
+                        let _ = window.navigate(url);
                     }
-                    opened.push(Some(MAIN_WINDOW.to_string()));
+                    opened.push(Some(anchor.to_string()));
                     continue;
                 }
             }
@@ -1123,27 +1136,45 @@ mod tests {
             "https://evil.example/d/a",
         ] {
             assert!(
-                !restore_ready(MAIN_WINDOW, Some(&url(waiting)), &f),
+                !restore_ready(MAIN_WINDOW, Some(&url(waiting)), &f, true),
                 "{waiting}"
             );
         }
-        assert!(!restore_ready(MAIN_WINDOW, None, &f));
-        // Only the main window's page counts.
+        assert!(!restore_ready(MAIN_WINDOW, None, &f, true));
+        // While the main window is open, only its page counts.
         assert!(!restore_ready(
             "window-1",
             Some(&url("https://app.example.com/d/a")),
-            &f
+            &f,
+            true
         ));
         assert!(restore_ready(
             MAIN_WINDOW,
             Some(&url("https://app.example.com/")),
-            &f
+            &f,
+            true
         ));
         assert!(restore_ready(
             MAIN_WINDOW,
             Some(&url("https://app.example.com/documents?x=1")),
-            &f
+            &f,
+            true
         ));
+        // With the main window gone, a surviving window takes over, still
+        // only on a restorable page.
+        assert!(restore_ready(
+            "window-1",
+            Some(&url("https://app.example.com/d/a")),
+            &f,
+            false
+        ));
+        assert!(!restore_ready(
+            "window-1",
+            Some(&url("https://app.example.com/login")),
+            &f,
+            false
+        ));
+        assert!(!restore_ready("window-1", None, &f, false));
     }
 
     #[test]

@@ -137,7 +137,7 @@ The shell adds these menu items:
 
 | Menu | Item | Shortcut |
 |------|------|----------|
-| App menu (macOS; File elsewhere) | Settings…: the focused window to the frontend's `/settings`, by a client-side route change. On a bundled page (connecting, sign-in, handoff, offline, the picker) it only raises the window, so a sign-in or connection in flight is never cancelled; with no server chosen it shows the picker | Cmd+, (macOS); none elsewhere |
+| App menu (macOS; File elsewhere) | Settings…: the focused window to the frontend's `/settings`, by a client-side route change; with changes that have not synced it asks first, since that change bypasses the page's navigation guard and unmounts the document. On a bundled page (connecting, sign-in, handoff, offline, the picker) it only raises the window, so a sign-in or connection in flight is never cancelled; with no server chosen it shows the picker | Cmd+, (macOS); none elsewhere |
 | App menu (macOS; File on Windows) | Quit (Exit on Windows): asks first when a page has unsaved work (below) | Cmd+Q (macOS) |
 | File | New Tab: a tab of the focused window at the server's root (a new window outside macOS) | Cmd/Ctrl+T |
 | File | New Window: another app window at the server's root (focuses the picker when no server is chosen) | Cmd/Ctrl+N |

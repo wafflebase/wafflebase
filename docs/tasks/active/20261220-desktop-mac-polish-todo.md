@@ -67,7 +67,14 @@ options, Apple HIG checklist, web-wrapper pitfalls), 2026-12-20.
   which skips `ExitRequested`, so no guard can run. Dock › Quit and logout
   still skip the unsaved-work check (documented).
 - Settings navigates client-side (pushState + popstate) instead of a full
-  load, so unsynced edits in the window survive.
+  load. That alone does not keep unsynced edits: the route change unmounts
+  the document and bypasses the frontend's navigation guard (it wraps the
+  router's push). So the shell runs its unsaved-work check for that window
+  first (`OPEN_SETTINGS` prompt) and navigates only on Open Settings or a
+  clean page (CodeRabbit).
+- Session restore moves to a surviving window when the main window closed
+  during sign-in; otherwise `tabs.restore` stayed set and every later save,
+  the exit one included, was skipped (CodeRabbit).
 - The context-menu guard keeps WebKit's menu over links too (Copy Link,
   Open Link in New Window).
 - Debug build verified by driving the app menus, with the config folder

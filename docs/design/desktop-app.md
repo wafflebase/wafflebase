@@ -971,7 +971,8 @@ window opens or closes) and at exit, and reopens them the first time after
 launch that the main window shows a page a session may hold (at most 20
 tabs, same server only). A launch that lands on `/login` waits until
 sign-in reaches such a page, so the tabs do not reopen onto the sign-in
-page. Only routes that carry no capability are saved,
+page; if the main window was closed meanwhile with another window left, the
+first window to reach such a page takes the main window's place. Only routes that carry no capability are saved,
 without query string, fragment or userinfo, so share, invite and template
 links and URL credentials never reach session.json. A save that would
 leave no window (closing the last one, which quits on Windows and Linux, or
@@ -1013,7 +1014,11 @@ without the function (a bundled page, or an older server) reports nothing
 unsaved, so an old server closes as before.
 
 **Settings and Cmd+,.** **Settings…** (Cmd+,) in the app menu sends the
-focused window to the frontend's `/settings`. On a bundled page (connecting,
+focused window to the frontend's `/settings` by a client-side route change.
+That change bypasses the page's own navigation guard and unmounts the
+document, so when the page has changes that have not synced the shell asks
+first, as Close does, and leaves the editor as it is on Cancel; on the
+settings page already it does nothing. On a bundled page (connecting,
 sign-in, handoff, offline, the picker) it only raises the window: opening the
 picker there would cancel a sign-in or connection in flight. With no server
 chosen it shows the picker, the shell's only setting. The accelerator is
