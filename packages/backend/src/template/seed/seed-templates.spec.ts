@@ -318,17 +318,26 @@ describe('writeContent', () => {
       ).not.toBe(base);
     });
 
-    it('leaves a seed without them hashing as the empty worksheet did', () => {
-      // `[]` / `{}` are what the canonical empty worksheet already holds, so
-      // adding the fields to the format did not move any untouched seed.
+    it('leaves a seed without them hashing exactly as before the fields existed', () => {
+      // Pinned from `expectedRootHash` at b4e9ebeeb, before `colWidths` and
+      // `conditionalFormats` were part of the format: a seed that does not
+      // use them must keep its root hash, or every existing sheet listing
+      // would read as foreign-edited and be rewritten on the next sync.
       const plain = {
-        ...sheet,
-        colWidths: undefined,
-        conditionalFormats: undefined,
+        kind: 'sheet' as const,
+        tabName: 'Budget',
+        frozenRows: 1,
+        cells: {
+          A1: { v: 'Item' },
+          B1: { v: 'Amount' },
+          A2: { v: 'Rent' },
+          B2: { v: '100' },
+          B3: { f: '=SUM(B2:B2)', v: '100' },
+        },
       };
-      expect(
-        expectedRootHash({ ...plain, colWidths: {}, conditionalFormats: [] }),
-      ).toBe(expectedRootHash(plain));
+      expect(expectedRootHash(plain)).toBe(
+        'f532e40c4d9b8368c8a021601e588d9439f3c383b3f0b7990b722cc8c7adbee0',
+      );
     });
   });
 });

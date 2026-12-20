@@ -18,7 +18,7 @@ disjoint files. Design docs are integrated centrally at the end.
 - [x] F. Metrics: gallery view → "Use template" conversion per listing
 - [x] G. Taxonomy v3 (HR, sales/ops leaves) + re-categorise seeds
 - [x] Docs: scaling/gallery design docs current, wave-1 task docs archived
-- [ ] Integrate, re-render all thumbnails, verify, self-review, PR
+- [x] Integrate, re-render all thumbnails, verify, self-review (3 rounds) — PR next
 
 ## After merge (operator)
 

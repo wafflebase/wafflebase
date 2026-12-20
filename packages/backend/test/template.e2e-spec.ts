@@ -314,6 +314,27 @@ describeDb('Template gallery (HTTP, Prisma-backed)', () => {
       expect(after?.useCount).toBe(1);
     });
 
+    it('accepts the time zone the frontend sends, through the real pipe', async () => {
+      // The global ValidationPipe forbids unknown fields, and every "Use
+      // template" from the app now carries the browser's zone — so this is
+      // the body the product actually sends. A zone the server does not
+      // recognise is ignored rather than refused (template.service `use`);
+      // only a malformed value fails validation.
+      const listing = await publish({ visibility: 'unlisted' });
+      for (const timeZone of ['Asia/Seoul', 'Not/AZone']) {
+        await request(app.getHttpServer())
+          .post(`/templates/${listing.id}/use`)
+          .set('Cookie', authCookie(outsider))
+          .send({ workspaceId: outsiderWorkspaceId, timeZone })
+          .expect(201);
+      }
+      await request(app.getHttpServer())
+        .post(`/templates/${listing.id}/use`)
+        .set('Cookie', authCookie(outsider))
+        .send({ workspaceId: outsiderWorkspaceId, timeZone: 'x'.repeat(65) })
+        .expect(400);
+    });
+
     it('counts a visitor view once, and never the publisher’s', async () => {
       // A real browser UA: anything that does not claim to be one is treated
       // as a crawler and not counted, supertest's default included.
