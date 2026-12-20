@@ -147,8 +147,12 @@ content type and the body bytes.
   (other unfurlers, such as Mastodon and Synapse, read the whole document).
   The body is a whole-section fallback, not a per-key fill-in, because a
   body can hold text the site's users wrote: a site that sets its own card
-  keeps exactly that card. `<meta>` and `<title>` inside `<svg>`, `<math>`
-  or `<template>` are skipped. We do not borrow an allowlisted crawler token
+  keeps exactly that card. From the body, only `<meta>` / `<title>` that
+  are children of `<body>` itself, or of a `<div hidden>` child of it,
+  count: React emits streamed metadata there, while anything a page renders
+  (user-written or not) sits inside its layout elements and so cannot
+  outrank the streamed card. `<meta>` and `<title>` inside `<svg>`,
+  `<math>` or `<template>` are skipped. We do not borrow an allowlisted crawler token
   (Slackbot, facebookexternalhit) in our User-Agent: that is impersonation,
   and sites can change the list. Within the section, take `og:*`, then
   `twitter:*`, then `<title>` / `<meta name=description>`.

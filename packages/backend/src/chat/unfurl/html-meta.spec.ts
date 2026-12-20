@@ -137,6 +137,30 @@ describe('parseHtmlMeta', () => {
       },
     ],
     [
+      // A page that renders user-written HTML (a profile, a comment) puts it
+      // inside its layout, ahead of the streamed card.
+      'user markup in the page layout cannot outrank the streamed card',
+      page(
+        '<meta charSet="utf-8"/>',
+        '<main><div class="bio"><title>Pwned</title>' +
+          '<meta property="og:title" content="Injected">' +
+          '<meta property="og:image" content="https://evil.test/x.png">' +
+          '</div></main><script>self.__next_f.push([1,""])</script>' +
+          '<title>Real</title><meta property="og:title" content="Real OG">' +
+          '<meta property="og:image" content="https://site.test/og.jpg">',
+      ),
+      { title: 'Real OG', image: 'https://site.test/og.jpg' },
+    ],
+    [
+      'nested body metadata alone makes no card',
+      page(
+        '',
+        '<div><meta property="og:title" content="Injected"></div>' +
+          '<div hidden><p><title>Deep</title></p></div>',
+      ),
+      { title: null, image: null },
+    ],
+    [
       'an <svg> <title> is not the page title',
       page('<svg><title>icon</title></svg><title>Real</title>'),
       { title: 'Real' },

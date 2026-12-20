@@ -18,3 +18,7 @@
   Also fixed: host-only logs (hash oracle), the unlogged image `none` path,
   head-vs-body title test, truncation test name, design doc logging lines.
   Deferred: 512 KB cap unchanged (naver metadata sits at ~19 KB).
+- Round 2: security (major) blocked again: on a streaming page, user markup
+  earlier in <body> beat the streamed card under first-value-wins. Fixed by
+  counting only body-top metadata (children of <body> or of a top-level
+  `<div hidden>`), where React emits it; verified on the real naver HTML.

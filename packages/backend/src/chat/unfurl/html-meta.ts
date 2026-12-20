@@ -57,13 +57,19 @@ const FOREIGN = new Set(['svg', 'math', 'template']);
  *
  * Next.js App Router streams `<title>` and `og:*` into `<body>` for user
  * agents outside its bot allowlist, so a head-only parser misses them. But a
- * body may hold content the site's users wrote, so the body is a fallback
- * for a head with no title and no `og:*` / `twitter:*` at all, never a
- * per-key fill-in: a site that sets its own card keeps exactly that card,
- * and an `og:image` never pairs with dimensions from elsewhere. `<meta>`
- * and `<title>` inside `<svg>`, `<math>` or `<template>` are skipped (an
- * icon's title, inert content). The fetcher caps the text; entities are
- * decoded by the parser.
+ * body may hold content the site's users wrote, so:
+ * - the body is a fallback for a head with no title and no `og:*` /
+ *   `twitter:*` at all, never a per-key fill-in: a site that sets its own
+ *   card keeps exactly that card, and an `og:image` never pairs with
+ *   dimensions from elsewhere;
+ * - from the body, only `<meta>` and `<title>` that are children of
+ *   `<body>` itself, or of a `<div hidden>` child of it, count. React emits
+ *   streamed metadata there; content a page renders, user-written or not,
+ *   sits inside the app's layout elements, so it cannot outrank the site's
+ *   streamed card.
+ * `<meta>` and `<title>` inside `<svg>`, `<math>` or `<template>` are
+ * skipped (an icon's title, inert content). The fetcher caps the text;
+ * entities are decoded by the parser.
  */
 export function parseHtmlMeta(html: string): HtmlMeta {
   const head: Section = { meta: new Map(), title: null };
@@ -72,13 +78,24 @@ export function parseHtmlMeta(html: string): HtmlMeta {
   let inTitle = false;
   let titleText = '';
   let foreignDepth = 0;
+  // Open elements below <body>: whether each is a `<div hidden>`.
+  const bodyStack: boolean[] = [];
+  const atBodyTop = () =>
+    bodyStack.length === 0 || (bodyStack.length === 1 && bodyStack[0]);
 
   const parser = new Parser(
     {
       onopentag(name, attribs) {
-        if (name === 'body') section = body;
+        if (name === 'body') {
+          section = body;
+          return;
+        }
+        const counts = section === head || atBodyTop();
+        if (section === body) {
+          bodyStack.push(name === 'div' && attribs.hidden !== undefined);
+        }
         if (FOREIGN.has(name)) foreignDepth++;
-        if (foreignDepth > 0) return;
+        if (foreignDepth > 0 || !counts) return;
         if (name === 'title' && section.title === null && !inTitle) {
           inTitle = true;
           titleText = '';
@@ -104,6 +121,7 @@ export function parseHtmlMeta(html: string): HtmlMeta {
           section.title = titleText;
         }
         if (name === 'head') section = body;
+        else if (section === body && name !== 'body') bodyStack.pop();
       },
     },
     {
