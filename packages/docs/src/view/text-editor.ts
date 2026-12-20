@@ -1,6 +1,7 @@
 import type { Block, BlockCellInfo, BlockType, CellAddress, DocPosition, DocRange, ImageData, Inline, InlineStyle, HeadingLevel, TableCell } from '../model/types.js';
-import { generateBlockId, getBlockText, getBlockTextLength, unlistedBlockType, isRuleBlock, CLEAR_INLINE_STYLE, DEFAULT_BLOCK_STYLE, createBlock, createTableBlock, normalizeTableMerges, isStructuralInline } from '../model/types.js';
+import { generateBlockId, getBlockText, getBlockTextLength, CLEAR_INLINE_STYLE, DEFAULT_BLOCK_STYLE, createBlock, createTableBlock, normalizeTableMerges, isStructuralInline } from '../model/types.js';
 import { Doc, type EditContext } from '../model/document.js';
+import { setBlocksType, toggleBlocksList, allBlocksAtHeadingLevel } from '../model/block-commands.js';
 import { cloneBlockWithFreshIds, mergeDropsHeadingMemory } from '../store/block-helpers.js';
 import { serializeClipboard, deserializeClipboard, capTableNesting, capTableCellsNesting, cloneTableCells, parseHtmlToBlocks, parseHtmlTableToTableCells, parseMarkdownTableToTableCells, parseMarkdownWithTables, WAFFLEDOCS_MIME } from './clipboard.js';
 import { Cursor } from './cursor.js';
@@ -1423,12 +1424,7 @@ export class TextEditor {
         const level = Number(command.slice('heading'.length)) as HeadingLevel;
         // Like Google Docs: the chord toggles off only when every selected
         // block is already at that level; a mixed selection all becomes it.
-        let allAtLevel = true;
-        this.forEachBlockInSelection((block) => {
-          if (isRuleBlock(block)) return;
-          if (block.type !== 'heading' || block.headingLevel !== level) allAtLevel = false;
-        });
-        if (allAtLevel) this.setSelectionBlockType('paragraph');
+        if (allBlocksAtHeadingLevel(this.walkSelection, level)) this.setSelectionBlockType('paragraph');
         else this.setSelectionBlockType('heading', { headingLevel: level });
         return true;
       }
@@ -2849,20 +2845,7 @@ export class TextEditor {
 
   private toggleList(kind: 'ordered' | 'unordered'): void {
     this.saveSnapshot();
-    this.withUndoUnit(() => {
-      this.forEachBlockInSelection((block) => {
-        if (isRuleBlock(block)) return;
-        if (block.type === 'list-item' && block.listKind === kind) {
-          const exit = unlistedBlockType(block);
-          this.doc.setBlockType(block.id, exit.type, exit.opts);
-        } else {
-          this.doc.setBlockType(block.id, 'list-item', {
-            listKind: kind,
-            listLevel: block.listLevel ?? 0,
-          });
-        }
-      });
-    });
+    this.withUndoUnit(() => toggleBlocksList(this.doc, this.walkSelection, kind));
     this.invalidateLayout();
     this.requestRender();
   }
@@ -2873,15 +2856,14 @@ export class TextEditor {
     opts?: { headingLevel?: HeadingLevel },
   ): void {
     this.saveSnapshot();
-    this.withUndoUnit(() => {
-      this.forEachBlockInSelection((block) => {
-        if (isRuleBlock(block)) return;
-        this.doc.setBlockType(block.id, type, opts);
-      });
-    });
+    this.withUndoUnit(() => setBlocksType(this.doc, this.walkSelection, type, opts));
     this.invalidateLayout();
     this.requestRender();
   }
+
+  /** {@link forEachBlockInSelection}, bound for the shared block commands. */
+  private readonly walkSelection = (fn: (block: Block) => void): void =>
+    this.forEachBlockInSelection(fn);
 
   private handleIndent(): void {
     const INDENT_STEP = 36;

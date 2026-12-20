@@ -60,9 +60,9 @@ export const SHEET_KEYS = {
   insertTime: ['Mod+Shift+;'],
   toggleCheckbox: ['Space'],
   openDropdown: ['Alt+Down'],
-  // Rows and columns: on a row / column header selection, as in Google.
-  insertRowsOrColumns: ['Mod+Alt+='],
-  deleteRowsOrColumns: ['Mod+Alt+-'],
+  // Hide rows / columns, as in Google. Google's insert / delete chords
+  // (Mod+Alt+= / Mod+Alt+-) stay unbound: the desktop app's page zoom menu
+  // owns them, so the sheet would advertise chords that never arrive.
   hideRows: ['Mod+Alt+9'],
   hideColumns: ['Mod+Alt+0'],
   // While editing a cell
@@ -163,8 +163,6 @@ export const SHORTCUTS: ReadonlyArray<ShortcutEntry> = [
   { category: 'Editing', keys: K.toggleCheckbox,              id: 'toggleCheckbox' },
   { category: 'Editing', keys: K.openDropdown,                id: 'openDropdown' },
   { category: 'Editing', keys: K.toggleMerge,                 id: 'toggleMerge' },
-  { category: 'Editing', keys: K.insertRowsOrColumns,         id: 'insertRowsOrColumns' },
-  { category: 'Editing', keys: K.deleteRowsOrColumns,         id: 'deleteRowsOrColumns' },
   { category: 'Editing', keys: K.hideRows,                    id: 'hideRows' },
   { category: 'Editing', keys: K.hideColumns,                 id: 'hideColumns' },
   { category: 'Editing', keys: ['Mod+Click'],                 id: 'openLinkUnderPointer' },

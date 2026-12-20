@@ -45,7 +45,11 @@ import { LineIconButton } from "../slides/line-picker";
 import { linePickerEntries } from "../slides/line-picker-helpers";
 import { shapesMessages } from "../slides/shapes.messages";
 import { STICKY_COLORS } from "./sticky";
-import { SHAPE_TOOL_HINTS, TOOL_HINTS } from "./board-shortcuts";
+import {
+  SHAPE_TOOL_HINTS,
+  TOOL_HINTS,
+  isTextEntryTarget,
+} from "./board-shortcuts";
 import {
   ariaKeyShortcuts,
   formatCombo,
@@ -283,9 +287,12 @@ export function BoardToolDock({
     };
     // Innermost first: the tray is the innermost thing an Esc can close,
     // so it takes the key — the editor must not also clear the selection
-    // (the sticky just dropped) on the same press.
+    // (the sticky just dropped) on the same press. This listener runs in
+    // capture, before anything inside a dialog, menu or text field sees
+    // the key, so an Esc aimed at one of those is theirs, not the tray's.
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || isImeKeyEvent(e)) return;
+      if (isTextEntryTarget(e.target)) return;
       e.preventDefault();
       e.stopPropagation();
       setStickyTrayOpen(false);

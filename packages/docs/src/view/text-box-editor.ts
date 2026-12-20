@@ -28,8 +28,9 @@
 import type { Block, PageSetup, InlineStyle, BlockStyle, BlockType, HeadingLevel } from '../model/types.js';
 import type { ColorResolver } from '../model/color.js';
 import { defaultColorResolver, resolveColorAtPosition } from '../model/color.js';
-import { createEmptyBlock, unlistedBlockType, CLEAR_INLINE_STYLE, DEFAULT_INLINE_STYLE } from '../model/types.js';
+import { createEmptyBlock, CLEAR_INLINE_STYLE, DEFAULT_INLINE_STYLE } from '../model/types.js';
 import { planListLevelChanges } from '../model/list-level.js';
+import { setBlocksType, toggleBlocksList } from '../model/block-commands.js';
 import { Doc } from '../model/document.js';
 import { MemDocStore } from '../store/memory.js';
 import { CanvasTextMeasurer } from './canvas-measurer.js';
@@ -1139,8 +1140,11 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
 
     applyBlockStyle(style: Partial<BlockStyle>): void {
       docStore.snapshot();
-      forEachBlockInSelection((block) => {
-        doc.applyBlockStyle(block.id, style);
+      // One undo unit however many blocks — see `toggleList` below.
+      doc.batch(() => {
+        forEachBlockInSelection((block) => {
+          doc.applyBlockStyle(block.id, style);
+        });
       });
       layoutCache = undefined;
       requestRender();
@@ -1169,7 +1173,9 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
       // without breaking callers that pass those values through a shared API.
       if (type === 'title' || type === 'subtitle' || type === 'horizontal-rule' || type === 'table' || type === 'page-break') return;
       docStore.snapshot();
-      doc.setBlockType(cursor.position.blockId, type, opts);
+      // Every selected block, in one undo unit — the same verdict the
+      // `TextEditor` chords give for the same selection.
+      doc.batch(() => setBlocksType(doc, forEachBlockInSelection, type, opts));
       layoutCache = undefined;
       requestRender();
       notifyStyleApplied();
@@ -1182,19 +1188,7 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
       // one store write per block otherwise costs one Cmd+Z per block (and on
       // a capped undo stack strands the oldest of them; issue #1045). Only
       // the writes go inside; layout and paint read the document afterwards.
-      doc.batch(() => {
-        forEachBlockInSelection((block) => {
-          if (block.type === 'list-item' && block.listKind === kind) {
-            const exit = unlistedBlockType(block);
-            doc.setBlockType(block.id, exit.type, exit.opts);
-          } else {
-            doc.setBlockType(block.id, 'list-item', {
-              listKind: kind,
-              listLevel: block.listLevel ?? 0,
-            });
-          }
-        });
-      });
+      doc.batch(() => toggleBlocksList(doc, forEachBlockInSelection, kind));
       layoutCache = undefined;
       requestRender();
       notifyStyleApplied();

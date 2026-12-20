@@ -7,7 +7,7 @@ import {
   matchesAny,
 } from '@wafflebase/core/keymap';
 import type { KeyRule } from '../keymap';
-import { findElementPath } from '../../../model/group';
+import { applyInversePoint, findElementPath } from '../../../model/group';
 
 /**
  * Look up an element anywhere in `slide.elements` (including nested
@@ -55,7 +55,7 @@ function containsElementType(el: Element, type: Element['type']): boolean {
   }
   return false;
 }
-import { toWorldFrame, fromWorldFrame } from '../frame-space';
+import { toWorldFrame, fromWorldFrame, scopeAncestorTransform } from '../frame-space';
 import {
   MIME_TYPE,
   serializeElements,
@@ -495,7 +495,13 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
           const pasteSources = ctx.suppressSlideChrome
             ? selected.filter((el) => !containsElementType(el, 'table'))
             : selected;
-          const { dx, dy } = pasteOffsetFor(ctx, pasteSources, 'duplicate');
+          // `pasteOffset` judges visibility against the world viewport,
+          // so ask it with world frames, then map the world delta back
+          // into the group's local space the copies are stored in.
+          const world = pasteOffsetFor(
+            ctx, toWorldSources(pasteSources, scope, slide), 'duplicate',
+          );
+          const { dx, dy } = worldDeltaToScope(world, scope, slide);
           let newIds: string[] = [];
           ctx.store.batch(() => {
             newIds = pasteElements(ctx.store, slide.id, pasteSources, dx, dy, parentGroupId);
@@ -917,13 +923,44 @@ function selectedForClipboard(
   ids: readonly string[],
 ): Element[] {
   const scope = ctx.selection.getScope();
-  return scopeElements(slide, scope)
-    .filter((el) => ids.includes(el.id))
-    .map((el) =>
-      scope.length === 0 || el.type === 'connector'
-        ? el
-        : ({ ...el, frame: toWorldFrame(el.frame, scope, slide) } as Element),
-    );
+  return toWorldSources(
+    scopeElements(slide, scope).filter((el) => ids.includes(el.id)),
+    scope,
+    slide,
+  );
+}
+
+/**
+ * Lift scope-level elements to world frames. Connector frames derive
+ * from world-space endpoints and need no conversion.
+ */
+function toWorldSources(
+  elements: readonly Element[],
+  scope: readonly string[],
+  slide: NonNullable<ReturnType<typeof currentSlide>>,
+): Element[] {
+  return elements.map((el) =>
+    scope.length === 0 || el.type === 'connector'
+      ? el
+      : ({ ...el, frame: toWorldFrame(el.frame, scope, slide) } as Element),
+  );
+}
+
+/**
+ * Map a world-space translation into the scope's local space (the
+ * inverse of the scope's linear part; the translation cancels out).
+ * Identity at the slide root.
+ */
+function worldDeltaToScope(
+  delta: { dx: number; dy: number },
+  scope: readonly string[],
+  slide: NonNullable<ReturnType<typeof currentSlide>>,
+): { dx: number; dy: number } {
+  if (scope.length === 0) return delta;
+  const t = scopeAncestorTransform(slide, scope);
+  const o = applyInversePoint(0, 0, t);
+  const p = applyInversePoint(delta.dx, delta.dy, t);
+  return { dx: p.x - o.x, dy: p.y - o.y };
 }
 
 function currentSlide(ctx: KeyboardContext) {

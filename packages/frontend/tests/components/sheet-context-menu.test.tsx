@@ -345,20 +345,20 @@ describe('SheetContextMenu shortcuts', () => {
     expect(item.textContent).toContain('Ctrl+Alt+M');
   });
 
-  it('labels header insert, delete and hide with their chords', async () => {
+  it('labels header hide with its chord, but not insert or delete', async () => {
     renderMenu(
       createSpreadsheet({
         hit: { axis: 'row', index: 2 },
         indices: { axis: 'row', from: 2, to: 2 },
       }),
     );
+    // Mod+Alt+= / Mod+Alt+- belong to the desktop app's page zoom.
     const insert = await screen.findByRole('menuitem', {
       name: 'Insert row above',
     });
-    expect(insert.getAttribute('aria-keyshortcuts')).toBe('Control+Alt+=');
-    expect(insert.textContent).toContain('Ctrl+Alt+=');
+    expect(insert.hasAttribute('aria-keyshortcuts')).toBe(false);
     const del = screen.getByRole('menuitem', { name: 'Delete row' });
-    expect(del.getAttribute('aria-keyshortcuts')).toBe('Control+Alt+-');
+    expect(del.hasAttribute('aria-keyshortcuts')).toBe(false);
     const hide = screen.getByRole('menuitem', { name: 'Hide row' });
     expect(hide.getAttribute('aria-keyshortcuts')).toBe('Control+Alt+9');
   });

@@ -6449,33 +6449,6 @@ export class Worksheet {
         },
       },
       {
-        // Mod+Alt+= / Mod+Alt+- insert before / delete the selected rows or
-        // columns. Like Google, they act on a header selection; a cell
-        // selection is left alone rather than guessing an axis.
-        match: (event) =>
-          matchesAny(event, SHEET_KEYS.insertRowsOrColumns) ||
-          matchesAny(event, SHEET_KEYS.deleteRowsOrColumns),
-        run: async (event) => {
-          event.preventDefault();
-          if (this.readOnly || this.sheet!.isPivotSheet()) return;
-          const sel = this.sheet!.getSelectedIndices();
-          if (!sel) return;
-          const from = Math.min(sel.from, sel.to);
-          const count = Math.abs(sel.to - sel.from) + 1;
-          const insert = matchesAny(event, SHEET_KEYS.insertRowsOrColumns);
-          if (sel.axis === 'row') {
-            await (insert
-              ? this.sheet!.insertRows(from, count)
-              : this.sheet!.deleteRows(from, count));
-          } else {
-            await (insert
-              ? this.sheet!.insertColumns(from, count)
-              : this.sheet!.deleteColumns(from, count));
-          }
-          this.render();
-        },
-      },
-      {
         // Mod+Alt+9 / Mod+Alt+0 hide the selection's rows / columns. A whole
         // column selection spans every row, so it hides no rows (and a row
         // selection no columns).

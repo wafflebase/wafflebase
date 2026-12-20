@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import '../../../../src/view/canvas/test-canvas-env';
 import { MemSlidesStore } from '../../../../src/store/memory';
 import { initialize, type SlidesEditor } from '../../../../src/view/editor/editor';
-import { MIME_TYPE, serializeElements } from '../../../../src/view/editor/interactions/clipboard';
+import { MIME_TYPE, serializeElements, deserializeElements } from '../../../../src/view/editor/interactions/clipboard';
 import { isMac } from '@wafflebase/core/keymap';
 
 /** The platform modifier as a real browser reports it: ⌘ on a Mac, Ctrl elsewhere. */
@@ -1202,6 +1202,114 @@ describe('keyboard — drilled-in group scope', () => {
         reader.readAsText(item.parts[MIME_TYPE]);
       });
       expect(text).toContain(aId);
+    } finally {
+      if (original) Object.defineProperty(navigator, 'clipboard', original);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+      (globalThis as { ClipboardItem?: unknown }).ClipboardItem = originalItem as never;
+    }
+  });
+});
+
+describe('keyboard — drilled-in group away from the origin', () => {
+  // a + b grouped far from the origin, on a board-style mount whose
+  // `pasteOffset` nudges an on-screen source and recentres an
+  // off-screen one (mirrors the board's `boardPasteOffset`).
+  const visible = { x: 1900, y: 1900, w: 800, h: 600 };
+  function farGroupFixture() {
+    document.body.innerHTML = '';
+    const canvas = document.createElement('canvas');
+    canvas.width = 960; canvas.height = 540;
+    const overlay = document.createElement('div');
+    document.body.appendChild(canvas);
+    document.body.appendChild(overlay);
+    const store = new MemSlidesStore();
+    let slideId = '';
+    let aId = '';
+    let bId = '';
+    let groupId = '';
+    store.batch(() => {
+      slideId = store.addSlide('blank');
+      aId = store.addElement(slideId, {
+        type: 'shape',
+        frame: { x: 2000, y: 2000, w: 100, h: 100, rotation: 0 },
+        data: { kind: 'rect', fill: { kind: 'srgb' as const, value: '#f00' } },
+      });
+      bId = store.addElement(slideId, {
+        type: 'shape',
+        frame: { x: 2200, y: 2000, w: 100, h: 100, rotation: 0 },
+        data: { kind: 'rect', fill: { kind: 'srgb' as const, value: '#00f' } },
+      });
+      groupId = store.group(slideId, [aId, bId]).groupId;
+    });
+    const pasteOffset = (b: { x: number; y: number; w: number; h: number }) => {
+      const cx = b.x + b.w / 2 + 10;
+      const cy = b.y + b.h / 2 + 10;
+      const onScreen =
+        cx >= visible.x && cx <= visible.x + visible.w &&
+        cy >= visible.y && cy <= visible.y + visible.h;
+      if (onScreen) return { dx: 10, dy: 10 };
+      return {
+        dx: Math.round(visible.x + visible.w / 2 - (b.x + b.w / 2)),
+        dy: Math.round(visible.y + visible.h / 2 - (b.y + b.h / 2)),
+      };
+    };
+    const editor = initialize({
+      canvas, overlay, store, hostWidth: 960, hostHeight: 540, dpr: 1, pasteOffset,
+    });
+    trackedEditors.push(editor);
+    const sel = (editor as unknown as {
+      selection: { setScope(s: string[]): void; set(ids: string[]): void };
+    }).selection;
+    sel.setScope([groupId]);
+    sel.set([aId]);
+    const group = () => {
+      const slide = store.read().slides.find((s) => s.id === slideId)!;
+      const g = slide.elements.find((el) => el.id === groupId)!;
+      if (g.type !== 'group') throw new Error('not a group');
+      return g;
+    };
+    return { store, editor, slideId, aId, bId, groupId, group };
+  }
+
+  it('Mod+D offsets the copy by the standard nudge in world space', () => {
+    const { editor, aId, group } = farGroupFixture();
+    const before = group().data.children.find((c) => c.id === aId)!.frame;
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', ...MOD, bubbles: true, cancelable: true }));
+    const [copyId] = editor.getSelection();
+    expect(copyId).not.toBe(aId);
+    const copy = group().data.children.find((c) => c.id === copyId)!;
+    expect(copy).toBeDefined();
+    expect(copy.frame.x).toBe(before.x + 10);
+    expect(copy.frame.y).toBe(before.y + 10);
+  });
+
+  it('Mod+X removes the child from the group and copies world frames', async () => {
+    const { aId, bId, group } = farGroupFixture();
+    const write = vi.fn(async (_items: unknown[]) => {});
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const originalItem = (globalThis as { ClipboardItem?: unknown }).ClipboardItem;
+    (globalThis as unknown as { ClipboardItem: unknown }).ClipboardItem = class {
+      constructor(public readonly parts: Record<string, Blob>) {}
+    };
+    Object.defineProperty(navigator, 'clipboard', { value: { write }, configurable: true });
+    try {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', ...MOD, bubbles: true, cancelable: true }));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(write).toHaveBeenCalledOnce();
+      const item = (write.mock.calls[0][0] as Array<{ parts: Record<string, Blob> }>)[0];
+      const text = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.readAsText(item.parts[MIME_TYPE]);
+      });
+      const copied = deserializeElements(text)!;
+      expect(copied).toHaveLength(1);
+      expect(copied[0].id).toBe(aId);
+      // World frame, not the group-local (0, 0).
+      expect(copied[0].frame.x).toBeCloseTo(2000);
+      expect(copied[0].frame.y).toBeCloseTo(2000);
+      expect(group().data.children.map((c) => c.id)).not.toContain(aId);
+      expect(group().data.children.map((c) => c.id)).toContain(bId);
     } finally {
       if (original) Object.defineProperty(navigator, 'clipboard', original);
       else delete (navigator as { clipboard?: unknown }).clipboard;

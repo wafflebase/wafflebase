@@ -40,6 +40,9 @@ Picked (each editor's agent owns only its package; core goes to the docs agent):
   IME guards in section rename/find/cursor chat; presence keys bypass
   matcher; Shape tooltip; innermost-first Esc.
 
+Dropped after review: Sheets insert/delete rows/cols (Mod+Alt+= / -) — the
+desktop app's page-zoom menu accelerators own those chords.
+
 Deferred (LARGE): element lock, Alt-drag duplicate, flip, move paragraph,
 word count, sheets cell links, slide clipboard in filmstrip.
 
@@ -54,7 +57,8 @@ word count, sheets cell links, slide clipboard in filmstrip.
 ## Phase 4 — Verify & ship
 
 - [x] `pnpm verify:fast`
-- [ ] /self-review
+- [x] /self-review (round 1: drilled-in Mod+D offset, test gaps; round 2:
+      sticky-tray Esc in capture, text-box block semantics, desktop clash)
 - [ ] Commit, push, open one PR
 
 ## Review

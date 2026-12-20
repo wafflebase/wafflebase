@@ -630,48 +630,21 @@ describe('Google Sheets parity chords', () => {
     expect((await ctx.sheet.getStyle({ r: 1, c: 1 }))?.nf).toBeUndefined();
   });
 
-  it('inserts and deletes the selected rows on Mod+Alt+= / Mod+Alt+-', async () => {
+  it('leaves Mod+Alt+= / Mod+Alt+- to the browser and desktop zoom', async () => {
     const ctx = chordCtx();
-    await ctx.sheet.setData({ r: 2, c: 1 }, 'two');
     ctx.sheet.selectStart({ r: 2, c: 1 });
     proto.selectEntireAxis.call(ctx, 'row');
-
-    await proto.handleGridKeydown.call(
-      ctx,
-      rich('=', 'Equal', { ...MOD, altKey: true }).event,
-    );
-    expect((await ctx.sheet.getCell({ r: 3, c: 1 }))?.v).toBe('two');
-    expect(await ctx.sheet.getCell({ r: 2, c: 1 })).toBeUndefined();
-
-    await proto.handleGridKeydown.call(
-      ctx,
-      rich('-', 'Minus', { ...MOD, altKey: true }).event,
-    );
-    expect((await ctx.sheet.getCell({ r: 2, c: 1 }))?.v).toBe('two');
-  });
-
-  it('inserts the selected columns on Mod+Alt+=', async () => {
-    const ctx = chordCtx();
-    await ctx.sheet.setData({ r: 1, c: 2 }, 'b');
-    ctx.sheet.selectStart({ r: 1, c: 2 });
-    proto.selectEntireAxis.call(ctx, 'column');
-
-    await proto.handleGridKeydown.call(
-      ctx,
-      rich('=', 'Equal', { ...MOD, altKey: true }).event,
-    );
-    expect((await ctx.sheet.getCell({ r: 1, c: 3 }))?.v).toBe('b');
-  });
-
-  it('leaves a cell selection alone on Mod+Alt+-', async () => {
-    const ctx = chordCtx();
-    await ctx.sheet.setData({ r: 2, c: 1 }, 'keep');
-    ctx.sheet.selectStart({ r: 1, c: 1 });
-    await proto.handleGridKeydown.call(
-      ctx,
-      rich('-', 'Minus', { ...MOD, altKey: true }).event,
-    );
-    expect((await ctx.sheet.getCell({ r: 2, c: 1 }))?.v).toBe('keep');
+    const inserted = vi.spyOn(ctx.sheet, 'insertRows');
+    const deleted = vi.spyOn(ctx.sheet, 'deleteRows');
+    for (const made of [
+      rich('=', 'Equal', { ...MOD, altKey: true }),
+      rich('-', 'Minus', { ...MOD, altKey: true }),
+    ]) {
+      await proto.handleGridKeydown.call(ctx, made.event);
+      expect(made.preventDefault, made.event.key).not.toHaveBeenCalled();
+    }
+    expect(inserted).not.toHaveBeenCalled();
+    expect(deleted).not.toHaveBeenCalled();
   });
 
   it('hides the selection rows on Mod+Alt+9 and columns on Mod+Alt+0', async () => {
@@ -693,6 +666,43 @@ describe('Google Sheets parity chords', () => {
       rich('0', 'Digit0', { ...MOD, altKey: true }).event,
     );
     expect([...ctx.sheet.getHiddenColumns()].sort()).toEqual([3, 4]);
+  });
+
+  it('refuses hide chords on a read-only sheet', async () => {
+    for (const axis of ['row', 'column'] as const) {
+      const ctx = Object.assign(chordCtx(), { readOnly: true });
+      const hideRows = vi.spyOn(ctx.sheet, 'hideRows');
+      const hideColumns = vi.spyOn(ctx.sheet, 'hideColumns');
+      const chords = () => [
+        rich('9', 'Digit9', { ...MOD, altKey: true }),
+        rich('0', 'Digit0', { ...MOD, altKey: true }),
+      ];
+      ctx.sheet.selectStart({ r: 2, c: 2 });
+      proto.selectEntireAxis.call(ctx, axis);
+      for (const made of chords()) {
+        await proto.handleGridKeydown.call(ctx, made.event);
+        expect(made.preventDefault, `${axis} ${made.event.key}`).toHaveBeenCalled();
+      }
+      // A cell selection reaches the hide paths for both axes.
+      ctx.sheet.selectStart({ r: 2, c: 2 });
+      for (const made of chords()) {
+        await proto.handleGridKeydown.call(ctx, made.event);
+        expect(made.preventDefault).toHaveBeenCalled();
+      }
+      expect(hideRows, axis).not.toHaveBeenCalled();
+      expect(hideColumns, axis).not.toHaveBeenCalled();
+    }
+  });
+
+  it('still hides rows on a pivot sheet, as the context menu allows', async () => {
+    const ctx = chordCtx();
+    vi.spyOn(ctx.sheet, 'isPivotSheet').mockReturnValue(true);
+    ctx.sheet.selectStart({ r: 2, c: 3 });
+    await proto.handleGridKeydown.call(
+      ctx,
+      rich('9', 'Digit9', { ...MOD, altKey: true }).event,
+    );
+    expect([...ctx.sheet.getHiddenRows()]).toEqual([2]);
   });
 
   it('clears contents on a bare Delete / Backspace only', async () => {

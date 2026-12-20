@@ -376,6 +376,42 @@ describe("BoardToolDock sticky tray", () => {
     }
   });
 
+  it("leaves an Escape aimed at a dialog or text field to it", async () => {
+    renderDock();
+    await userEvent.click(button("Sticky note"));
+    for (const make of [
+      () => {
+        const dialog = document.createElement("div");
+        dialog.setAttribute("role", "dialog");
+        const inner = document.createElement("button");
+        dialog.appendChild(inner);
+        document.body.appendChild(dialog);
+        return { target: inner, root: dialog };
+      },
+      () => {
+        const input = document.createElement("input");
+        document.body.appendChild(input);
+        return { target: input, root: input };
+      },
+    ]) {
+      const { target, root } = make();
+      const seen = vi.fn();
+      root.addEventListener("keydown", seen);
+      try {
+        act(() => {
+          target.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+          );
+        });
+        expect(seen).toHaveBeenCalledTimes(1);
+        expect(seen.mock.calls[0][0].defaultPrevented).toBe(false);
+        expect(tray("Sticky note color")).toBeTruthy();
+      } finally {
+        root.remove();
+      }
+    }
+  });
+
   it("closes when Select is picked, and Select reads as live again", async () => {
     renderDock();
     await userEvent.click(button("Sticky note"));

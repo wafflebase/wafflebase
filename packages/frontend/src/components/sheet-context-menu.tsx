@@ -486,24 +486,14 @@ export function SheetContextMenu({
         )}
         {menuType === "row" && (
           <>
-            <ContextMenuItem
-              disabled={structuralDisabled}
-              onSelect={onInsertBefore}
-              aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.insertRowsOrColumns)}
-            >
+            <ContextMenuItem disabled={structuralDisabled} onSelect={onInsertBefore}>
               <IconRowInsertTop size={16} /> {t.insertRowsAbove(count)}
-              <MenuShortcut combo={SHEET_KEYS.insertRowsOrColumns[0]} />
             </ContextMenuItem>
             <ContextMenuItem disabled={structuralDisabled} onSelect={onInsertAfter}>
               <IconRowInsertBottom size={16} /> {t.insertRowsBelow(count)}
             </ContextMenuItem>
-            <ContextMenuItem
-              disabled={structuralDisabled}
-              onSelect={onDeleteRowCol}
-              aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.deleteRowsOrColumns)}
-            >
+            <ContextMenuItem disabled={structuralDisabled} onSelect={onDeleteRowCol}>
               <IconTrash size={16} /> {t.deleteRows(count)}
-              <MenuShortcut combo={SHEET_KEYS.deleteRowsOrColumns[0]} />
             </ContextMenuItem>
             <ContextMenuSeparator />
             <ContextMenuItem
@@ -543,24 +533,14 @@ export function SheetContextMenu({
         )}
         {menuType === "column" && (
           <>
-            <ContextMenuItem
-              disabled={structuralDisabled}
-              onSelect={onInsertBefore}
-              aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.insertRowsOrColumns)}
-            >
+            <ContextMenuItem disabled={structuralDisabled} onSelect={onInsertBefore}>
               <IconColumnInsertLeft size={16} /> {t.insertColumnsLeft(count)}
-              <MenuShortcut combo={SHEET_KEYS.insertRowsOrColumns[0]} />
             </ContextMenuItem>
             <ContextMenuItem disabled={structuralDisabled} onSelect={onInsertAfter}>
               <IconColumnInsertRight size={16} /> {t.insertColumnsRight(count)}
             </ContextMenuItem>
-            <ContextMenuItem
-              disabled={structuralDisabled}
-              onSelect={onDeleteRowCol}
-              aria-keyshortcuts={ariaKeyShortcuts(SHEET_KEYS.deleteRowsOrColumns)}
-            >
+            <ContextMenuItem disabled={structuralDisabled} onSelect={onDeleteRowCol}>
               <IconTrash size={16} /> {t.deleteColumns(count)}
-              <MenuShortcut combo={SHEET_KEYS.deleteRowsOrColumns[0]} />
             </ContextMenuItem>
             <ContextMenuSeparator />
             <ContextMenuItem
