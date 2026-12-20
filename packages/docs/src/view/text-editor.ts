@@ -842,6 +842,14 @@ export class TextEditor {
     // entry outside a `[data-zoom-surface]`) still zoom from here, while
     // the host's own inputs in the same container keep the browser's keys.
     this.textarea.dataset.zoomSurface = '';
+    // An invisible input proxy: the OS must not rewrite what passes through
+    // it (macOS smart quotes, autocorrect, auto-capitalisation) or draw
+    // squiggles nobody can see — the canvas runs its own spellchecker. IME
+    // composition is unaffected.
+    this.textarea.spellcheck = false;
+    this.textarea.setAttribute('autocorrect', 'off');
+    this.textarea.setAttribute('autocapitalize', 'off');
+    this.textarea.setAttribute('autocomplete', 'off');
     container.appendChild(this.textarea);
 
     this.textarea.addEventListener('input', this.handleInput);

@@ -969,7 +969,7 @@ jobs:
     # after 30s, so a stalled Yorkie fails with a diagnosis long before this.
     timeout-minutes: 10
     env:
-      DATABASE_URL: postgresql://wafflebase:wafflebase@localhost:5432/wafflebase
+      DATABASE_URL: postgresql://wafflebase:wafflebase@localhost:5432/wafflebase_test
       DATASOURCE_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
       RUN_DB_INTEGRATION_TESTS: "true"
       # Pair with the Yorkie service below to unlock the
@@ -999,11 +999,11 @@ jobs:
         env:
           POSTGRES_USER: wafflebase
           POSTGRES_PASSWORD: wafflebase
-          POSTGRES_DB: wafflebase
+          POSTGRES_DB: wafflebase_test
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U wafflebase -d wafflebase"
+          --health-cmd "pg_isready -U wafflebase -d wafflebase_test"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5

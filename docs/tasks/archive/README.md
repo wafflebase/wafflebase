@@ -6,15 +6,16 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 788
+Total archived tasks: 789
 
-## 2026/12 (77 tasks)
+## 2026/12 (78 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
 | agent authoring tools (2026-12-20) | [20261220-agent-authoring-tools-todo.md](./2026/12/20261220-agent-authoring-tools-todo.md) | [20261220-agent-authoring-tools-lessons.md](./2026/12/20261220-agent-authoring-tools-lessons.md) |
 | agent first site (2026-12-20) | [20261220-agent-first-site-todo.md](./2026/12/20261220-agent-first-site-todo.md) | [20261220-agent-first-site-lessons.md](./2026/12/20261220-agent-first-site-lessons.md) |
 | chat link previews (2026-12-20) | [20261220-chat-link-previews-todo.md](./2026/12/20261220-chat-link-previews-todo.md) | [20261220-chat-link-previews-lessons.md](./2026/12/20261220-chat-link-previews-lessons.md) |
+| desktop mac polish (2026-12-20) | [20261220-desktop-mac-polish-todo.md](./2026/12/20261220-desktop-mac-polish-todo.md) | [20261220-desktop-mac-polish-lessons.md](./2026/12/20261220-desktop-mac-polish-lessons.md) |
 | docs llms txt (2026-12-20) | [20261220-docs-llms-txt-todo.md](./2026/12/20261220-docs-llms-txt-todo.md) | [20261220-docs-llms-txt-lessons.md](./2026/12/20261220-docs-llms-txt-lessons.md) |
 | forms docs (2026-12-20) | [20261220-forms-docs-todo.md](./2026/12/20261220-forms-docs-todo.md) | [20261220-forms-docs-lessons.md](./2026/12/20261220-forms-docs-lessons.md) |
 | keyboard shortcuts (2026-12-20) | [20261220-keyboard-shortcuts-todo.md](./2026/12/20261220-keyboard-shortcuts-todo.md) | [20261220-keyboard-shortcuts-lessons.md](./2026/12/20261220-keyboard-shortcuts-lessons.md) |

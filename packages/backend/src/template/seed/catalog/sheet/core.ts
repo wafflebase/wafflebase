@@ -1,5 +1,13 @@
 import type { Cell, CellStyle } from '@wafflebase/sheets';
-import { cell, formula, money, moneyFormula, rows } from '../../builders';
+import {
+  cell,
+  colWidths,
+  conditionalFormat,
+  formula,
+  money,
+  moneyFormula,
+  rows,
+} from '../../builders';
 import type { TemplateSeed } from '../../types';
 
 /*
@@ -17,12 +25,29 @@ import type { TemplateSeed } from '../../types';
  * - Note: italic in the picker's mid ink, so guidance stays out of the way of
  *   the data. #857060 is 4.68:1 on white and 3.56:1 on the dark grid.
  *
+ * - Status: a conditional format, not a cell fill, so the colour follows the
+ *   word when somebody changes it. Done-like words take the picker's leaf
+ *   wash, in-flight ones its butter, blocked ones its deeper berry — the
+ *   strongest of the three, so the problem is what the eye finds first; the rest
+ *   stay plain, so colour only marks what someone should look at. Each rule
+ *   also covers the summary's matching labels, which then read as a legend.
+ *   No rule sets a text colour, so the dark theme's ink-flip still applies.
+ * - Widths: columns are sized to what they hold (`colWidths`), so labels and
+ *   notes read in full instead of being trimmed to the default 100px.
+ *
  * Placeholders (`<name>`) deliberately carry no colour: typing over a cell
  * keeps its style, so a grey placeholder would leave the user's own text grey.
  */
 const HEAD_BG = '#E8DCC4';
 const WASH_BG = '#FBF6EC';
 const NOTE_TC = '#857060';
+const DONE_BG = '#E0EAD0';
+const BUSY_BG = '#FBE8A8';
+const STUCK_BG = '#F4C2C5';
+
+/** Fill every cell in `ranges` that reads `word` (case-insensitive). */
+const whenText = (id: string, ranges: string[], word: string, bg: string) =>
+  conditionalFormat(id, ranges, 'textContains', { bg }, word);
 
 /** Restyle a built cell, keeping its number format. */
 const styled = (c: Cell, s: CellStyle): Cell => ({ ...c, s: { ...c.s, ...s } });
@@ -55,16 +80,52 @@ const monthlyBudgetTracker: TemplateSeed = {
     kind: 'sheet',
     tabName: 'Budget',
     frozenRows: 1,
+    colWidths: colWidths({ A: 140 }),
     cells: {
       ...rows('A1', [
         [th('Category'), thr('Planned'), thr('Actual'), thr('Variance')],
-        [cell('Rent'), money('1500'), money('1500'), moneyFormula('=B2-C2', '0')],
-        [cell('Groceries'), money('600'), money('648'), moneyFormula('=B3-C3', '-48')],
-        [cell('Transport'), money('180'), money('142'), moneyFormula('=B4-C4', '38')],
-        [cell('Utilities'), money('220'), money('231'), moneyFormula('=B5-C5', '-11')],
-        [cell('Subscriptions'), money('60'), money('74'), moneyFormula('=B6-C6', '-14')],
-        [cell('Dining out'), money('250'), money('312'), moneyFormula('=B7-C7', '-62')],
-        [cell('Savings'), money('800'), money('800'), moneyFormula('=B8-C8', '0')],
+        [
+          cell('Rent'),
+          money('1500'),
+          money('1500'),
+          moneyFormula('=B2-C2', '0'),
+        ],
+        [
+          cell('Groceries'),
+          money('600'),
+          money('648'),
+          moneyFormula('=B3-C3', '-48'),
+        ],
+        [
+          cell('Transport'),
+          money('180'),
+          money('142'),
+          moneyFormula('=B4-C4', '38'),
+        ],
+        [
+          cell('Utilities'),
+          money('220'),
+          money('231'),
+          moneyFormula('=B5-C5', '-11'),
+        ],
+        [
+          cell('Subscriptions'),
+          money('60'),
+          money('74'),
+          moneyFormula('=B6-C6', '-14'),
+        ],
+        [
+          cell('Dining out'),
+          money('250'),
+          money('312'),
+          moneyFormula('=B7-C7', '-62'),
+        ],
+        [
+          cell('Savings'),
+          money('800'),
+          money('800'),
+          moneyFormula('=B8-C8', '0'),
+        ],
       ]),
       ...rows('A10', [
         [
@@ -89,6 +150,20 @@ const sprintTaskTracker: TemplateSeed = {
     kind: 'sheet',
     tabName: 'Sprint',
     frozenRows: 1,
+    colWidths: colWidths({
+      A: 170,
+      B: 110,
+      C: 110,
+      D: 100,
+      E: 100,
+      F: 220,
+      H: 120,
+    }),
+    conditionalFormats: [
+      whenText('sprint-done', ['C2:C50', 'H5'], 'Done', DONE_BG),
+      whenText('sprint-doing', ['C2:C50', 'H3'], 'In progress', BUSY_BG),
+      whenText('sprint-blocked', ['C2:C50', 'H4'], 'Blocked', STUCK_BG),
+    ],
     cells: {
       ...rows('A1', [
         [
@@ -99,10 +174,8 @@ const sprintTaskTracker: TemplateSeed = {
           thr('Actual (d)'),
           th('Notes'),
         ],
-        // Task names stay within a default-width column: the Owner cell
-        // beside them is never empty, so a longer name would be clipped.
         [
-          cell('Draft API spec'),
+          cell('Draft the API spec'),
           cell('—'),
           cell('Done'),
           cell('2'),
@@ -110,7 +183,7 @@ const sprintTaskTracker: TemplateSeed = {
           cell(''),
         ],
         [
-          cell('Wire read path'),
+          cell('Wire up the read path'),
           cell('—'),
           cell('In progress'),
           cell('3'),
@@ -126,7 +199,7 @@ const sprintTaskTracker: TemplateSeed = {
           cell('Waiting on staging data'),
         ],
         [
-          cell('Failure tests'),
+          cell('Add failure tests'),
           cell('—'),
           cell('To do'),
           cell('1'),
@@ -180,6 +253,19 @@ const contentCalendar: TemplateSeed = {
     kind: 'sheet',
     tabName: 'Calendar',
     frozenRows: 1,
+    colWidths: colWidths({
+      A: 110,
+      B: 180,
+      C: 110,
+      D: 100,
+      E: 100,
+      F: 160,
+      H: 110,
+    }),
+    conditionalFormats: [
+      whenText('calendar-published', ['E2:E100', 'H4'], 'Published', DONE_BG),
+      whenText('calendar-draft', ['E2:E100', 'H3'], 'Draft', BUSY_BG),
+    ],
     cells: {
       ...rows('A1', [
         [
@@ -200,7 +286,7 @@ const contentCalendar: TemplateSeed = {
         ],
         [
           cell('2026-09-09'),
-          cell('Feature dive'),
+          cell('Feature deep dive'),
           cell('Newsletter'),
           cell('—'),
           cell('Draft'),
@@ -246,6 +332,7 @@ const invoice: TemplateSeed = {
   content: {
     kind: 'sheet',
     tabName: 'Invoice',
+    colWidths: colWidths({ A: 170, B: 120, C: 110, D: 110, E: 140 }),
     cells: {
       // The title rules off the page head, as wide as the Bill to block.
       ...rows('A1', [
@@ -325,12 +412,13 @@ const regionalSalesReport: TemplateSeed = {
   title: 'Regional Sales Report',
   description:
     'Compare revenue by region across the four quarters, with year totals, each region’s share and quarter-on-quarter change worked out for you.',
-  category: 'work/report-review',
+  category: 'sales/sales-report',
   tags: ['sales', 'quarterly', 'report', 'formulas'],
   content: {
     kind: 'sheet',
     tabName: 'Sales',
     frozenRows: 1,
+    colWidths: colWidths({ A: 170 }),
     cells: {
       ...rows('A1', [
         [
@@ -425,6 +513,16 @@ const teamDirectory: TemplateSeed = {
     kind: 'sheet',
     tabName: 'Team',
     frozenRows: 1,
+    colWidths: colWidths({
+      A: 120,
+      B: 110,
+      C: 100,
+      D: 180,
+      E: 120,
+      F: 110,
+      G: 170,
+      I: 120,
+    }),
     cells: {
       ...rows('A1', [
         [
@@ -487,6 +585,7 @@ const sharedExpenseSplitter: TemplateSeed = {
     kind: 'sheet',
     tabName: 'Expenses',
     frozenRows: 1,
+    colWidths: colWidths({ A: 110, C: 110, E: 110, G: 110 }),
     cells: {
       ...rows('A1', [
         [th('Item'), th('Category'), th('Paid by'), thr('Amount'), th('Notes')],

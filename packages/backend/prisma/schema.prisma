@@ -512,6 +512,13 @@ model TemplateListing {
   /// occasional lost increment is acceptable, and it is what a future creator
   /// program would rank and pay on.
   useCount    Int       @default(0)
+  /// Incremented when someone other than the listing's managers opens its
+  /// landing page or gallery preview (`GET /templates/:id`), at most once per
+  /// viewer (user, else IP) per listing per dedupe window, and never for a
+  /// crawler. The other half of the gallery funnel: `useCount / viewCount` is
+  /// what the reviewer Performance view reports as conversion. A counter, not
+  /// a ledger, for the same reasons as `useCount`.
+  viewCount   Int       @default(0)
   /// When the publisher granted the license that lets others copy and modify
   /// the content. Required before a listing may go `public`.
   licensedAt  DateTime?

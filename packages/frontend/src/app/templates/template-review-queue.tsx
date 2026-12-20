@@ -19,6 +19,7 @@ import { SharedDocumentByToken } from "@/app/shared/shared-document";
 import { typeMeta } from "@/app/documents/document-type-meta";
 import { templateCategoryLabel } from "./messages";
 import { templateReviewMessages } from "./review.messages";
+import { TemplatePerformance } from "./template-performance";
 
 /**
  * What each decision is called once it is done. A table rather than
@@ -109,6 +110,11 @@ export function TemplateReviewQueue() {
       // A takedown closes every open report about the listing, server-side
       // and inside the same transaction — so the list has to be refetched.
       void queryClient.invalidateQueries({ queryKey: ["template-reports"] });
+      // An approval lists a template and a takedown delists it, so the
+      // Performance table's rows change with the decision.
+      void queryClient.invalidateQueries({
+        queryKey: ["template-performance"],
+      });
     },
     onError: (error: unknown) => {
       if (isAuthExpiredError(error)) return;
@@ -367,6 +373,8 @@ export function TemplateReviewQueue() {
           ))}
         </ul>
       )}
+
+      <TemplatePerformance />
     </div>
   );
 }

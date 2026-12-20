@@ -1,6 +1,6 @@
 ---
 title: Use the desktop app
-description: Install the Wafflebase desktop app on a Mac, sign in, connect it to your team's server, and keep it up to date.
+description: Install the Wafflebase desktop app on a Mac, sign in, connect it to your team's server, work in tabs and windows, and keep it up to date.
 type: how-to
 ---
 
@@ -57,14 +57,25 @@ To go back to the official server, open **Change server…** again and click **U
 ## Work in the app
 
 - **Links:** links to other websites, and to this documentation, open in your web browser. Links inside Wafflebase stay in the app.
-- **Windows:** a link that opens in a new tab in a browser opens a new app window instead. Each window is titled after the document in it. To open another window, choose **File > New Window** (`⌘+N`). To open a document in its own window, click **⋯** next to it in the document list and choose **Open in new window**.
+- **Settings:** choose **Settings…** in the **Wafflebase** menu, or press `⌘+,` on a Mac, to open the Settings page in the window you're in. Before you've picked a server, it opens **Change server…** instead.
+- **Tabs and windows:** a link that opens in a new tab in a browser opens as a new tab in the same app window. Choose **File > New Tab** (`⌘+T`) to open another tab, or **File > New Window** (`⌘+N`) to open a separate window. To open a document in a new tab, click **⋯** next to it in the document list and choose **Open in new window**. Each tab is titled after the document in it. The **Window** menu has the usual macOS tab commands: **Show Tab Bar**, **Show All Tabs**, **Merge All Windows**, and **Move Tab to New Window**. You can also drag a tab out of the tab bar to make it a window. **Window > Bring All to Front** brings every app window forward.
 - **Back and Forward:** the window has no address bar or toolbar. Use the back and forward arrows at the top left of the page, swipe left or right with two fingers on the trackpad, or press the back and forward buttons on your mouse. The arrows are dimmed when there's nowhere to go, and hidden when the window is as narrow as a phone. If your latest edits haven't been saved yet, the arrows and mouse buttons ask before you leave. **View > Back** and **View > Forward** work too.
 - **Reload:** choose **View > Reload**.
 - **Share the page:** choose **File > Copy Link** to copy the address of the page you're on, or **File > Open in Browser** to open it in your web browser. Both work on any page from your Wafflebase server, including its sign-in page, but not on the app's own pages, such as **Change server…** or **Can't reach**.
 - **Zoom:** choose **View > Zoom In** (`⌘+Option+=`), **Zoom Out** (`⌘+Option+-`), or **Actual Size** to make everything in the window bigger or smaller, including the header and toolbars. Each window keeps its own zoom until you close it. To zoom only the document you're in, press `⌘+=`, `⌘+-`, or `⌘+0` instead.
+- **Drag in files:** drag files from Finder into the app the same way you would into a browser tab, for example to attach them in chat or drop them into a sheet or doc.
+- **Help:** choose **Help > Wafflebase Help** to open this documentation in your web browser.
 - **Downloads:** exported and downloaded files go straight to your **Downloads** folder. A file with the same name gets a number added, such as `budget (1).xlsx`, instead of replacing the old one.
 
-Back, Forward, Reload, and **Actual Size** have no keyboard shortcuts in the app, because the editors already use those keys. Editor keyboard shortcuts work the same as in a browser. See the shortcuts for [Sheets](/sheets/keyboard-shortcuts), [Docs](/docs-editor/keyboard-shortcuts), [Slides](/slides/keyboard-shortcuts), [Notes](/notes/keyboard-shortcuts), [Board](/board/keyboard-shortcuts), and [Forms](/forms/keyboard-shortcuts).
+Back, Forward, Reload, and **Actual Size** have no keyboard shortcuts in the app, because the editors already use those keys. Editor keyboard shortcuts work the same as in a browser, except that `⌘+,` opens Settings, so in Docs press `Ctrl+⌘+-` for subscript. See the shortcuts for [Sheets](/sheets/keyboard-shortcuts), [Docs](/docs-editor/keyboard-shortcuts), [Slides](/slides/keyboard-shortcuts), [Notes](/notes/keyboard-shortcuts), [Board](/board/keyboard-shortcuts), and [Forms](/forms/keyboard-shortcuts).
+
+## Close windows and quit
+
+- Closing the last window doesn't quit the app. It keeps running in the Dock. Click its Dock icon to open a window again.
+- To quit, choose **Quit Wafflebase** in the **Wafflebase** menu or press `⌘+Q`.
+- If your latest edits haven't been saved to the server yet, closing a window or quitting asks before it goes ahead. Wait for **Saving…** to finish, or close anyway and lose those edits.
+- When you open the app again, it reopens the windows and tabs you had open.
+- A window you hide, minimize, or cover keeps receiving your collaborators' changes, so it's up to date when you come back to it. This needs macOS 14 Sonoma or later.
 
 ## Keep the app up to date
 

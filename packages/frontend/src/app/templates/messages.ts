@@ -1,5 +1,9 @@
 import { defineMessages } from "@wafflebase/core/i18n";
-import { categoryLabel, resolveCategory } from "@wafflebase/core/templates";
+import {
+  categoryLabel,
+  resolveCategory,
+  type TemplateCategorySlug,
+} from "@wafflebase/core/templates";
 
 /** The template gallery, the `/t/:id` landing page, and "New from template". */
 export const templatesMessages = defineMessages({
@@ -78,7 +82,11 @@ export const templatesMessages = defineMessages({
       view: "View",
       empty: "No templates have been published to the public gallery yet.",
     },
-    /** Category labels by slug (`@wafflebase/core/templates`). */
+    /**
+     * Category labels by slug (`@wafflebase/core/templates`). `satisfies`
+     * makes a slug added to the tree without a label here a compile error,
+     * and the ko table must match this shape.
+     */
     categories: {
       work: "Work",
       "work/pitch-proposal": "Pitch & proposal",
@@ -86,6 +94,7 @@ export const templatesMessages = defineMessages({
       "work/plan-roadmap": "Plan & roadmap",
       "work/meeting": "Meeting & 1:1",
       "work/retro-workshop": "Retro & workshop",
+      "work/diagram-framework": "Diagram & framework",
       "work/project-tracker": "Project tracker",
       finance: "Finance",
       "finance/budget": "Budget",
@@ -99,10 +108,21 @@ export const templatesMessages = defineMessages({
       "marketing/campaign": "Campaign",
       "marketing/content-calendar": "Content calendar",
       "marketing/brand-press": "Brand & press",
+      sales: "Sales & customers",
+      "sales/pipeline-crm": "Pipeline & CRM",
+      "sales/sales-report": "Sales report",
+      "sales/customer-feedback": "Customer feedback",
       people: "HR & people",
       "people/resume-cover-letter": "Resume & cover letter",
+      "people/hiring": "Hiring",
       "people/onboarding": "Onboarding",
+      "people/time-attendance": "Time & attendance",
+      "people/performance": "Performance & engagement",
       "people/directory-org": "Directory & org chart",
+      operations: "Operations",
+      "operations/inventory": "Inventory & assets",
+      "operations/purchasing": "Purchasing & vendors",
+      "operations/requests": "Requests & approvals",
       personal: "Personal",
       "personal/personal-finance": "Personal finance",
       "personal/planner-journal": "Planner & journal",
@@ -111,7 +131,7 @@ export const templatesMessages = defineMessages({
       "design/design-review": "Design review",
       "design/moodboard": "Moodboard",
       other: "Other",
-    } as Record<string, string>,
+    } satisfies Record<TemplateCategorySlug, string>,
   },
   ko: {
     gallery: {
@@ -194,6 +214,7 @@ export const templatesMessages = defineMessages({
       "work/plan-roadmap": "계획·로드맵",
       "work/meeting": "회의·1:1",
       "work/retro-workshop": "회고·워크숍",
+      "work/diagram-framework": "다이어그램·프레임워크",
       "work/project-tracker": "프로젝트 관리",
       finance: "재무",
       "finance/budget": "예산",
@@ -207,10 +228,21 @@ export const templatesMessages = defineMessages({
       "marketing/campaign": "캠페인",
       "marketing/content-calendar": "콘텐츠 캘린더",
       "marketing/brand-press": "브랜드·보도자료",
+      sales: "영업·고객",
+      "sales/pipeline-crm": "파이프라인·CRM",
+      "sales/sales-report": "영업 보고서",
+      "sales/customer-feedback": "고객 피드백",
       people: "인사",
       "people/resume-cover-letter": "이력서·자기소개서",
+      "people/hiring": "채용",
       "people/onboarding": "온보딩",
+      "people/time-attendance": "근태·휴가",
+      "people/performance": "성과·직원 설문",
       "people/directory-org": "주소록·조직도",
+      operations: "운영",
+      "operations/inventory": "재고·자산",
+      "operations/purchasing": "구매·거래처",
+      "operations/requests": "요청·승인",
       personal: "개인",
       "personal/personal-finance": "개인 재무",
       "personal/planner-journal": "플래너·일기",

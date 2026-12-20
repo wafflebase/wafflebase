@@ -140,7 +140,7 @@ const vendorOnboarding: TemplateSeed = {
   title: 'Vendor Onboarding',
   description:
     'A setup plan for bringing a new supplier on board, from signed agreement to first purchase order, with owners and the paperwork to collect.',
-  category: 'people/onboarding',
+  category: 'operations/purchasing',
   tags: ['vendor', 'procurement', 'onboarding', 'checklist'],
   content: {
     kind: 'doc',

@@ -1,7 +1,11 @@
 import { spawn } from "node:child_process";
 
+// A scratch database, never the dev one (the e2e helpers refuse it). It need
+// not exist beforehand: the `prisma migrate deploy` below creates a missing
+// database, which is what lets `verify:integration:docker` run against a
+// fresh compose Postgres.
 const DEFAULT_TEST_DATABASE_URL =
-  "postgresql://wafflebase:wafflebase@localhost:5432/wafflebase";
+  "postgresql://wafflebase:wafflebase@localhost:5432/wafflebase_test";
 const DEFAULT_ENCRYPTION_KEY =
   "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 

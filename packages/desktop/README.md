@@ -26,6 +26,8 @@ open.
 | `src-tauri/src/login.rs` | Loopback listener + PKCE, with the CLI's rules (tested) |
 | `src-tauri/src/signin.rs` | Sign-in orchestration: providers check, browser, handoff |
 | `src-tauri/src/zoom.rs` | View menu zoom: fixed levels, one per window (tested) |
+| `src-tauri/src/tabs.rs` | Native window tabs and window restore (tested) |
+| `src-tauri/src/close_guard.rs` | Unsaved-work check before a window closes and before Quit (tested) |
 | `src-tauri/src/update.rs` | Updater: silent launch/daily check installed on quit; menu check with Restart Now / Later |
 | `src-tauri/src/lib.rs` | Windows, hooks, menu, plugins, commands |
 | `src-tauri/capabilities/local.json` | IPC for the bundled pages only |
@@ -128,21 +130,79 @@ WAFFLEBASE_DESKTOP_SERVER=http://127.0.0.1:59321 pnpm --filter @wafflebase/deskt
 
 Links to another site open in the system browser, and so does the docs site
 under `/docs` on the server's own origin. Links within the app stay in the
-window; ones that ask for a new window open another app window, titled after
-the page.
+window; ones that ask for a new window open as a tab of their window on
+macOS (another app window elsewhere), titled after the page.
 
 The shell adds these menu items:
 
 | Menu | Item | Shortcut |
 |------|------|----------|
+| App menu (macOS; File elsewhere) | Settings…: the focused window to the frontend's `/settings`, by a client-side route change; with changes that have not synced it asks first, since that change bypasses the page's navigation guard and unmounts the document. On a bundled page (connecting, sign-in, handoff, offline, the picker) it only raises the window, so a sign-in or connection in flight is never cancelled; with no server chosen it shows the picker | Cmd+, (macOS); none elsewhere |
+| App menu (macOS; File on Windows) | Quit (Exit on Windows): asks first when a page has unsaved work (below) | Cmd+Q (macOS) |
+| File | New Tab: a tab of the focused window at the server's root (a new window outside macOS) | Cmd/Ctrl+T |
 | File | New Window: another app window at the server's root (focuses the picker when no server is chosen) | Cmd/Ctrl+N |
 | File | Copy Link, Open in Browser: the focused window's page, only when it is on the frontend origin | None (Cmd/Ctrl+Shift+C copies formatting in Docs) |
 | View | Back, Forward, Reload | None (Cmd+[ / Cmd+] indent in Docs, Cmd+R fills right in Sheets) |
 | View | Zoom In, Zoom Out, Actual Size: 50% to 300%, per window, reset when it closes | None (Board zooms its canvas on Cmd/Ctrl+= / - / 0) |
+| Window | Minimize, without its Cmd+M (Slides' new slide); Bring All to Front (macOS) | None |
+| Help | Wafflebase Help: `https://wafflebase.io/docs/` in the system browser | None |
 
 A menu accelerator wins over the page, so an item gets one only when no
 editor uses the key. Copy Link writes the clipboard from Rust (`arboard`); no
 page gets a clipboard permission or capability for it.
+
+Cmd/Ctrl+, is Docs' subscript on the web. On a Mac the menu takes Cmd+, for
+Settings… and Docs offers Ctrl+Cmd+- instead; on Windows and Linux Settings…
+has no accelerator, so Ctrl+, stays subscript.
+
+### Tabs and restore
+
+On macOS every window shares one tabbing identifier, so windows can be tabs
+of one another (View › Show Tab Bar, Window › Merge All Windows, the tab
+bar's +). A window built without the identifier would turn tabbing off for
+the whole app, so every window goes through `build_window`. Open windows and
+tabs on the frontend are saved to `session.json` in the app's config folder
+whenever they change (page load, title change, a window opening or closing)
+and at quit, only on routes that carry no capability
+(`/`, `/documents`, `/settings`, `/templates`, `/w/…` and the editors'
+`/d/ /s/ /p/ /n/ /b/ /f/ /q/`) and without query string, fragment or
+`user:pass@`, so no share, invite or template token or credential reaches
+the file. A save that would leave no window (the last window closed, or a
+quit with none open) keeps the file, so closing every window and quitting
+still reopens the last windows. The first time the main window shows one of
+those routes they reopen (a launch on `/login` waits for sign-in), at most
+20 tabs, and only for the same server.
+Numbered windows (`window-N`) keep no saved frame, since their numbers
+restart every launch.
+
+### Window lifecycle
+
+- **Closing the last window does not quit on macOS.** The app stays in the
+  Dock and menu bar (`RunEvent::ExitRequested` with `code: None` is
+  prevented); clicking the Dock icon (`RunEvent::Reopen`), a second launch
+  or Settings… opens a new main window on the chosen server (or the picker),
+  and New Window still opens one at the server's root. Windows and Linux quit when the last window closes.
+- **Unsaved work.** Before a window on the frontend closes, the shell asks
+  the page `window.__wafflebaseHasUnsavedWork()` (the page gets no IPC, so
+  it is a plain function the frontend defines) and, when it returns `true`,
+  confirms "You have changes that haven't synced yet. Close anyway?". Quit
+  asks every window at once and confirms once. A page without the
+  function, one that throws, or one that does not answer within 1.5 s is
+  taken as clean. The predefined Quit/Exit items end the app without an
+  event the shell can stop (`terminate:` reaches tao's
+  `applicationWillTerminate`, straight to `RunEvent::Exit`), so the menu's
+  Quit is the shell's own item, which exits with `app.exit(0)`. Quitting
+  from the Dock's menu, at logout or at shutdown still goes through
+  `terminate:` and is **not** guarded. Choosing another server in the
+  picker (it closes every other window) and **Change server…** (it replaces
+  the main window's page) ask the same way first; on Cancel nothing changes
+  and the picker shows why. A downloaded update installs on
+  every way out (`RunEvent::Exit`).
+- **Drops and background sync.** Every window turns off Tauri's drag-drop
+  handler, so files dragged in from Finder reach the page's own HTML5 drop
+  handlers (Tauri's drop events need IPC the frontend lacks), and turns off
+  WebKit's background throttling, so a hidden or minimized window keeps its
+  realtime sync (honored on macOS 14+; WebView2 and WebKitGTK ignore it).
 
 Back and Forward have three more ways in, none a shortcut: the frontend's
 header buttons (shown when the page sees the shell's marker, the platform
@@ -326,7 +386,7 @@ The same crate builds the iOS app, one universal app for iPhone and iPad
 
 | Desktop only | Why, and what iOS does instead |
 |--------------|--------------------------------|
-| App menu (Change server…, Check for Updates…, New Window, Copy Link, Open in Browser, Back/Forward/Reload, zoom) | iOS has no app menu. The picker is reached from **Change server…** on the unreachable-server page, on a failed sign-in, and in the frontend's account menu, which shows it only when the marker says `platform: "ios"` and navigates to `tauri://localhost/index.html` (the navigation policy lets any page open a bundled page in its own window) |
+| App menu (Settings…, Change server…, Check for Updates…, New Window, Copy Link, Open in Browser, Back/Forward/Reload, zoom) | iOS has no app menu. The picker is reached from **Change server…** on the unreachable-server page, on a failed sign-in, and in the frontend's account menu, which shows it only when the marker says `platform: "ios"` and navigates to `tauri://localhost/index.html` (the navigation policy lets any page open a bundled page in its own window) |
 | Updater and its dialogs | The App Store updates the app |
 | Single-instance, window-state | iOS runs one instance with one full-screen window |
 | Extra app windows | A link that asks for a new app window loads in the one window |

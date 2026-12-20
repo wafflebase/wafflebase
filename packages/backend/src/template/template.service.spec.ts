@@ -241,6 +241,11 @@ function makeService(
         Promise.resolve({ count: opts.staleWrite ? 0 : 1 }),
       ),
     },
+    // The raw `viewCount` increment `recordView` sends (a tagged template, so
+    // the mock sees the SQL fragments then the bound values).
+    $executeRaw: jest.fn<Promise<number>, [TemplateStringsArray, ...unknown[]]>(
+      () => Promise.resolve(1),
+    ),
     // The interactive transaction `review()` runs its compare-and-set in.
     // Passing the same mock client through means a test sees the calls exactly
     // as it would outside one; the value of the real thing is atomicity, which
@@ -320,6 +325,20 @@ function makeService(
     notificationService,
   };
 }
+
+/** The raw `useCount` increments `use()` issued, as `[sql, ...values]`. */
+function useIncrements(prisma: { $executeRaw: jest.Mock }) {
+  return (prisma.$executeRaw.mock.calls as [string[], ...unknown[]][])
+    .filter(([sql]) => sql.join('?').includes('"useCount"'))
+    .map(([sql, ...values]) => ({
+      sql: sql.join('?').replace(/\s+/g, ' ').trim(),
+      values,
+    }));
+}
+const USE_INCREMENT = {
+  sql: 'UPDATE "TemplateListing" SET "useCount" = "useCount" + 1 WHERE "id" = ?',
+  values: ['tpl-1'],
+};
 
 describe('TemplateService.publish', () => {
   it('lets the document author publish', async () => {
@@ -1036,6 +1055,38 @@ describe('TemplateService.use', () => {
     });
   });
 
+  it("passes the caller's time zone on for a copied form to adopt", async () => {
+    const { service, documentCopyService } = makeService({
+      members: { 'ws-2:9': 'member' },
+    });
+    await service.use('tpl-1', 9, {
+      workspaceId: 'ws-2',
+      timeZone: 'Asia/Seoul',
+    });
+    expect(documentCopyService.copy).toHaveBeenCalledWith(
+      DOC,
+      9,
+      expect.objectContaining({ formTimeZone: 'Asia/Seoul' }),
+    );
+  });
+
+  it('ignores a time zone the runtime does not know', async () => {
+    // Refusing would lock a browser with an odd zone out of templates; the
+    // copy just keeps the source's zone (or none, which reads as UTC).
+    const { service, documentCopyService } = makeService({
+      members: { 'ws-2:9': 'member' },
+    });
+    await service.use('tpl-1', 9, {
+      workspaceId: 'ws-2',
+      timeZone: 'Mars/Base',
+    });
+    expect(documentCopyService.copy).toHaveBeenCalledWith(
+      DOC,
+      9,
+      expect.not.objectContaining({ formTimeZone: expect.anything() }),
+    );
+  });
+
   it('accepts a workspace slug as the destination', async () => {
     // The New-from-template picker is mounted from the documents list, whose
     // `workspaceId` prop is the slug out of `/w/:workspaceId`.
@@ -1089,10 +1140,9 @@ describe('TemplateService.use', () => {
       members: { 'ws-2:9': 'member' },
     });
     await service.use('tpl-1', 9, { workspaceId: 'ws-2' });
-    expect(prisma.templateListing.update).toHaveBeenCalledWith({
-      where: { id: 'tpl-1' },
-      data: { useCount: { increment: 1 } },
-    });
+    expect(useIncrements(prisma)).toEqual([USE_INCREMENT]);
+    // Raw, so the card-edit version (`updatedAt`) does not move.
+    expect(prisma.templateListing.update).not.toHaveBeenCalled();
   });
 
   it('still returns the document when the counter write fails', async () => {
@@ -1100,7 +1150,7 @@ describe('TemplateService.use', () => {
     const { service, prisma } = makeService({
       members: { 'ws-2:9': 'member' },
     });
-    prisma.templateListing.update.mockRejectedValueOnce(new Error('db down'));
+    prisma.$executeRaw.mockRejectedValueOnce(new Error('db down'));
     await expect(
       service.use('tpl-1', 9, { workspaceId: 'ws-2' }),
     ).resolves.toEqual({ id: 'new-1' });
@@ -2175,7 +2225,7 @@ describe('useCount ranking guards', () => {
       listing: { ...LISTING, createdBy: 7 },
     });
     await service.use('tpl-1', 7, { workspaceId: 'ws-1' });
-    expect(prisma.templateListing.update).not.toHaveBeenCalled();
+    expect(useIncrements(prisma)).toEqual([]);
   });
 
   it('counts a use by anyone else', async () => {
@@ -2184,10 +2234,7 @@ describe('useCount ranking guards', () => {
       members: { 'ws-2:9': 'member' },
     });
     await service.use('tpl-1', 9, { workspaceId: 'ws-2' });
-    expect(prisma.templateListing.update).toHaveBeenCalledWith({
-      where: { id: 'tpl-1' },
-      data: { useCount: { increment: 1 } },
-    });
+    expect(useIncrements(prisma)).toEqual([USE_INCREMENT]);
   });
 });
 
@@ -2329,5 +2376,172 @@ describe('TemplateService with a trashed source document', () => {
     expect(prisma.document.findUnique).toHaveBeenCalledWith({
       where: { id: 'doc-1', deletedAt: null },
     });
+  });
+});
+
+describe('TemplateService view counting', () => {
+  const BROWSER = {
+    ip: '203.0.113.5',
+    userAgent:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+  };
+
+  function viewIncrements(prisma: ReturnType<typeof makeService>['prisma']) {
+    return prisma.$executeRaw.mock.calls
+      .filter(([sql]) => sql.join('?').includes('"viewCount"'))
+      .map(([sql, ...values]) => ({
+        sql: sql.join('?').replace(/\s+/g, ' ').trim(),
+        values,
+      }));
+  }
+
+  it('counts an anonymous browser view', async () => {
+    const { service, prisma } = makeService();
+    await service.findForViewer('tpl-1', undefined, BROWSER);
+    expect(viewIncrements(prisma)).toEqual([
+      {
+        sql: 'UPDATE "TemplateListing" SET "viewCount" = "viewCount" + 1 WHERE "id" = ?',
+        values: ['tpl-1'],
+      },
+    ]);
+  });
+
+  // `updatedAt` is part of the card-edit compare-and-set (`listingVersion`),
+  // and Prisma stamps `@updatedAt` on every client update — a view counted
+  // through `templateListing.update` would 409 the publisher's next edit.
+  it('counts the view without a client update that would stamp updatedAt', async () => {
+    const { service, prisma } = makeService();
+    await service.findForViewer('tpl-1', undefined, BROWSER);
+    expect(viewIncrements(prisma)).toHaveLength(1);
+    expect(prisma.templateListing.update).not.toHaveBeenCalled();
+    expect(prisma.templateListing.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('counts a signed-in non-manager', async () => {
+    const { service, prisma } = makeService({
+      listing: { ...LISTING, visibility: 'workspace' },
+      members: { 'ws-1:9': 'member' },
+    });
+    await service.findForViewer('tpl-1', 9, BROWSER);
+    expect(viewIncrements(prisma)).toHaveLength(1);
+  });
+
+  it('does not count the publisher or another manager', async () => {
+    const { service, prisma } = makeService({
+      members: { 'ws-1:7': 'member', 'ws-1:8': 'owner' },
+    });
+    await service.findForViewer('tpl-1', 7, BROWSER);
+    await service.findForViewer('tpl-1', 8, BROWSER);
+    expect(viewIncrements(prisma)).toHaveLength(0);
+  });
+
+  it('does not count the publisher after they leave the workspace', async () => {
+    // No longer a manager, still the listing's author: their opens are still
+    // the publisher iterating, not a visitor considering it.
+    const { service, prisma } = makeService({ members: {} });
+    await service.findForViewer('tpl-1', 7, BROWSER);
+    expect(viewIncrements(prisma)).toHaveLength(0);
+  });
+
+  it('counts one viewer once per window, per listing', async () => {
+    const { service, prisma } = makeService();
+    await service.findForViewer('tpl-1', undefined, BROWSER);
+    await service.findForViewer('tpl-1', undefined, BROWSER);
+    await service.findForViewer('tpl-1', undefined, {
+      ...BROWSER,
+      ip: '198.51.100.7',
+    });
+    expect(viewIncrements(prisma)).toHaveLength(2);
+  });
+
+  it('keys a signed-in viewer on the user, not the address', async () => {
+    const { service, prisma } = makeService({
+      members: { 'ws-1:9': 'member', 'ws-1:10': 'member' },
+    });
+    await service.findForViewer('tpl-1', 9, BROWSER);
+    await service.findForViewer('tpl-1', 9, { ...BROWSER, ip: '198.51.100.7' });
+    await service.findForViewer('tpl-1', 10, BROWSER);
+    expect(viewIncrements(prisma)).toHaveLength(2);
+  });
+
+  it('does not count crawlers or non-browser clients', async () => {
+    const { service, prisma } = makeService();
+    await service.findForViewer('tpl-1', undefined, {
+      ip: '66.249.66.1',
+      userAgent:
+        'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+    });
+    await service.findForViewer('tpl-1', undefined, {
+      ip: '203.0.113.9',
+      userAgent: 'curl/8.4.0',
+    });
+    await service.findForViewer('tpl-1', undefined, { ip: '203.0.113.10' });
+    expect(viewIncrements(prisma)).toHaveLength(0);
+  });
+
+  it('does not count an internal read that names no viewer', async () => {
+    const { service, prisma } = makeService();
+    await service.findForViewer('tpl-1');
+    expect(viewIncrements(prisma)).toHaveLength(0);
+  });
+
+  it('does not count a refused read', async () => {
+    const { service, prisma } = makeService({
+      listing: { ...LISTING, visibility: 'workspace' },
+    });
+    await expect(
+      service.findForViewer('tpl-1', undefined, BROWSER),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(viewIncrements(prisma)).toHaveLength(0);
+  });
+
+  it('serves the page when the increment fails', async () => {
+    const { service, prisma } = makeService();
+    prisma.$executeRaw.mockImplementationOnce(() =>
+      Promise.reject(new Error('db down')),
+    );
+    const view = await service.findForViewer('tpl-1', undefined, BROWSER);
+    expect(view.id).toBe('tpl-1');
+    expect(viewIncrements(prisma)).toHaveLength(1);
+  });
+});
+
+describe('TemplateService.listPerformance', () => {
+  it('reads only live, public, not-taken-down listings, most viewed first', async () => {
+    const { service, prisma } = makeService({ rows: [] });
+    await service.listPerformance();
+    const [args] = prisma.templateListing.findMany.mock.calls[0];
+    expect(args.where).toEqual({
+      visibility: 'public',
+      status: { not: 'removed' },
+      document: { deletedAt: null },
+    });
+    expect(args.orderBy[0]).toEqual({ viewCount: 'desc' });
+  });
+
+  it('reports views, uses and conversion, with no data as null', async () => {
+    const { service } = makeService({
+      rows: [
+        { ...LISTING, visibility: 'public', viewCount: 40, useCount: 10 },
+        { ...LISTING, id: 'tpl-2', visibility: 'public', viewCount: 0 },
+      ],
+    });
+    const [first, second] = await service.listPerformance();
+    expect(first).toEqual({
+      id: 'tpl-1',
+      title: 'Weekly Report',
+      documentType: 'sheet',
+      category: null,
+      status: 'listed',
+      author: 'author',
+      publishedAt: '2026-09-01T00:00:00.000Z',
+      viewCount: 40,
+      useCount: 10,
+      conversion: 0.25,
+    });
+    expect(second.conversion).toBeNull();
+    // A table of numbers, not a review surface: no capability rides along.
+    expect(first).not.toHaveProperty('previewToken');
+    expect(first).not.toHaveProperty('documentId');
   });
 });

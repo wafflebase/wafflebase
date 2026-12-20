@@ -46,6 +46,10 @@ arboard = { version = "=3.7.0", default-features = false }
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "objc2-app-kit", "WKWebView"] }
+# Native window tabs (`src/tabs.rs`): NSWindow's tab group, which tao
+# already builds AppKit's bindings for.
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSGraphics", "NSResponder", "NSWindow", "NSWindowTabGroup"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray"] }
 
 # Mobile only: the `wafflebase://` URL scheme sign-in returns on (the desktop
 # returns on a loopback listener instead).

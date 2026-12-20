@@ -399,7 +399,7 @@ const swotAnalysis: TemplateSeed = {
   title: 'SWOT analysis',
   description:
     'Strengths, weaknesses, opportunities and threats in four quadrants, split inside and outside, with prompt stickies and a row for the moves you take away.',
-  category: 'work/retro-workshop',
+  category: 'work/diagram-framework',
   tags: ['swot', 'strategy', 'board', 'planning'],
   content: {
     kind: 'board',
@@ -578,7 +578,7 @@ const businessModelCanvas: TemplateSeed = {
   title: 'Business model board',
   description:
     'Lay out a business on one board: value, customers, channels and relationships, then activities, resources and partners, then revenue and costs.',
-  category: 'work/plan-roadmap',
+  category: 'work/diagram-framework',
   tags: ['business model', 'strategy', 'board', 'startup'],
   content: {
     kind: 'board',
@@ -661,7 +661,7 @@ const eisenhowerMatrix: TemplateSeed = {
   title: 'Eisenhower matrix',
   description:
     'Sort a to-do list by urgency and importance: a row to dump tasks into, then four quadrants to do now, schedule, delegate or drop.',
-  category: 'work/plan-roadmap',
+  category: 'work/diagram-framework',
   tags: ['prioritization', 'productivity', 'board', 'planning'],
   content: {
     kind: 'board',
@@ -748,7 +748,7 @@ const stakeholderMap: TemplateSeed = {
   title: 'Stakeholder map',
   description:
     'Place the people around a project on an influence and interest grid, so you know who to involve closely and who just needs updates.',
-  category: 'work/plan-roadmap',
+  category: 'work/diagram-framework',
   tags: ['stakeholders', 'project', 'board', 'planning'],
   content: {
     kind: 'board',
@@ -866,7 +866,7 @@ const raciMatrix: TemplateSeed = {
   title: 'RACI matrix',
   description:
     'Agree who does what: work items down the side, roles across the top, and colour-coded stickies for responsible, accountable, consulted and informed.',
-  category: 'work/project-tracker',
+  category: 'work/diagram-framework',
   tags: ['raci', 'roles', 'board', 'project'],
   content: {
     kind: 'board',
@@ -970,7 +970,7 @@ const customerJourneyMap: TemplateSeed = {
   title: 'Customer journey map',
   description:
     'Follow one customer from discovery to repeat use: stages across, and lanes for what they do, think and feel, where it hurts, and what to improve.',
-  category: 'design/design-review',
+  category: 'work/diagram-framework',
   tags: ['customer journey', 'ux', 'board', 'research'],
   content: {
     kind: 'board',

@@ -20,6 +20,7 @@ import { UserThrottlerGuard } from 'src/notification/user-throttler.guard';
 import {
   TemplateBrowsePage,
   TemplateListingView,
+  TemplatePerformanceRow,
   TemplateReportView,
   TemplateService,
 } from './template.service';
@@ -129,7 +130,12 @@ export class TemplateController {
     @Req() req: Request & { user?: { id: number } },
   ): Promise<TemplateListingView> {
     const userId = req.user ? Number(req.user.id) : undefined;
-    return this.templateService.findForViewer(id, userId);
+    // The address and user agent feed only the listing's `viewCount` dedupe
+    // and crawler filter; neither is stored.
+    return this.templateService.findForViewer(id, userId, {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
   }
 
   /**
@@ -187,6 +193,16 @@ export class TemplateController {
     @Body() body: ReportTemplateDto,
   ): Promise<{ reported: true }> {
     return this.templateService.report(id, Number(req.user.id), body);
+  }
+
+  /**
+   * The gallery funnel per public listing — views, uses, conversion — for the
+   * Performance section of the review page. Reviewer-gated like the queue.
+   */
+  @Get('admin/templates/performance')
+  @UseGuards(JwtAuthGuard, TemplateReviewerGuard)
+  async listPerformance(): Promise<TemplatePerformanceRow[]> {
+    return this.templateService.listPerformance();
   }
 
   /** Open reports, for the review queue. */

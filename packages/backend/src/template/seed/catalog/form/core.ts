@@ -11,7 +11,9 @@ import type { TemplateSeed } from '../../types';
  * keeps them, which is harmless — ids only need to be unique within a form.
  *
  * `timeZone` is deliberately absent: a template does not know where its
- * author is, and an absent zone reads as UTC, labeled as such.
+ * author is. "Use template" fills in the user's browser zone
+ * (`CopyDestination.formTimeZone`); a copy made without one (the CLI, the
+ * v1 API) reads as UTC, labeled as such, until the author sets a zone.
  */
 
 /** Settings every template starts from: open, link-shared, no notification. */
@@ -33,7 +35,7 @@ const itEquipmentRequest: TemplateSeed = {
   title: 'IT Equipment Request',
   description:
     'An intake form for laptops and monitors. The device you pick decides which detail page comes next, so IT gets exactly what it needs to order.',
-  category: 'work/project-tracker',
+  category: 'operations/requests',
   tags: ['form', 'it', 'request', 'intake'],
   content: {
     kind: 'form',
@@ -292,7 +294,7 @@ const employeePulseSurvey: TemplateSeed = {
   title: 'Employee Pulse Survey',
   description:
     'A short recurring check-in for your team: a rating, four scale questions and one open answer. Members only, one response each.',
-  category: 'work/retro-workshop',
+  category: 'people/performance',
   tags: ['form', 'survey', 'pulse', 'engagement'],
   content: {
     kind: 'form',
@@ -374,7 +376,7 @@ const customerFeedback: TemplateSeed = {
   title: 'Customer Feedback',
   description:
     'Ask customers how you did: a star rating, what went well, what to improve, and a contact page that only appears when they agree to hear back.',
-  category: 'work/report-review',
+  category: 'sales/customer-feedback',
   tags: ['form', 'feedback', 'customer', 'survey'],
   content: {
     kind: 'form',

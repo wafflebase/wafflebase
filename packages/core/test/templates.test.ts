@@ -21,6 +21,7 @@ const UNION: Record<TemplateCategorySlug, true> = {
   'work/plan-roadmap': true,
   'work/meeting': true,
   'work/retro-workshop': true,
+  'work/diagram-framework': true,
   'work/project-tracker': true,
   finance: true,
   'finance/budget': true,
@@ -34,10 +35,21 @@ const UNION: Record<TemplateCategorySlug, true> = {
   'marketing/campaign': true,
   'marketing/content-calendar': true,
   'marketing/brand-press': true,
+  sales: true,
+  'sales/pipeline-crm': true,
+  'sales/sales-report': true,
+  'sales/customer-feedback': true,
   people: true,
   'people/resume-cover-letter': true,
+  'people/hiring': true,
   'people/onboarding': true,
+  'people/time-attendance': true,
+  'people/performance': true,
   'people/directory-org': true,
+  operations: true,
+  'operations/inventory': true,
+  'operations/purchasing': true,
+  'operations/requests': true,
   personal: true,
   'personal/personal-finance': true,
   'personal/planner-journal': true,
@@ -74,6 +86,66 @@ describe('TEMPLATE_CATEGORY_TREE', () => {
       ...t.children.map((l) => l.label),
     ]);
     expect(new Set(labels).size).toBe(labels.length);
+  });
+
+  it('keeps every v2 slug (v3 is additive; live listings key on them)', () => {
+    // Taxonomy v2 as shipped. Renaming or dropping one would strand stored
+    // listings and links on a value the DTO no longer accepts, so a change
+    // that breaks this needs a data migration, not an edit here.
+    const v2 = [
+      'work',
+      'work/pitch-proposal',
+      'work/report-review',
+      'work/plan-roadmap',
+      'work/meeting',
+      'work/retro-workshop',
+      'work/project-tracker',
+      'finance',
+      'finance/budget',
+      'finance/invoice-quote',
+      'finance/financial-model',
+      'education',
+      'education/lesson-lecture',
+      'education/study-notes',
+      'education/classroom-admin',
+      'marketing',
+      'marketing/campaign',
+      'marketing/content-calendar',
+      'marketing/brand-press',
+      'people',
+      'people/resume-cover-letter',
+      'people/onboarding',
+      'people/directory-org',
+      'personal',
+      'personal/personal-finance',
+      'personal/planner-journal',
+      'personal/travel-events',
+      'design',
+      'design/design-review',
+      'design/moodboard',
+      'other',
+    ];
+    for (const slug of v2) expect(isCategorySlug(slug)).toBe(true);
+  });
+
+  it('slots the v3 tops between the existing ones', () => {
+    expect(TEMPLATE_CATEGORY_TREE.map((t) => t.slug)).toEqual([
+      'work',
+      'finance',
+      'education',
+      'marketing',
+      'sales',
+      'people',
+      'operations',
+      'personal',
+      'design',
+      'other',
+    ]);
+    expect(childrenOf('sales')).toEqual([
+      'sales/pipeline-crm',
+      'sales/sales-report',
+      'sales/customer-feedback',
+    ]);
   });
 
   it('uses URL-safe slugs with no nested separator', () => {
@@ -137,6 +209,8 @@ describe('categoryLabel', () => {
   it('labels tops, leaves, legacy labels and unknown values', () => {
     expect(categoryLabel('people')).toBe('HR & people');
     expect(categoryLabel('work/meeting')).toBe('Meeting & 1:1');
+    expect(categoryLabel('people/hiring')).toBe('Hiring');
+    expect(categoryLabel('operations')).toBe('Operations');
     expect(categoryLabel('Project management')).toBe('Project tracker');
     expect(categoryLabel('Gardening')).toBe('Gardening');
   });

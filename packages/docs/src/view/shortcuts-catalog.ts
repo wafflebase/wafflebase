@@ -62,8 +62,9 @@ export function shortcutCategoryLabel(category: ShortcutCategory): string {
 }
 
 /**
- * The catalog for one platform. Find & replace and the Alt+Shift+5
- * strikethrough alias differ between a Mac and other platforms.
+ * The catalog for one platform. Find & replace, the Alt+Shift+5
+ * strikethrough alias and the Ctrl+Mod+- subscript alias differ between a
+ * Mac and other platforms.
  */
 export function docsShortcuts(mac: boolean): ReadonlyArray<ShortcutEntry> {
   const k = (command: DocsKeyCommand) => docsKeyCombos(command, mac);

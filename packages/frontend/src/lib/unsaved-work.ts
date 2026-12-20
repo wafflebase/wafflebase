@@ -46,6 +46,29 @@ export function hasUnsavedWork(): boolean {
   return false;
 }
 
+/**
+ * The name the desktop app's window-close and Quit guard calls
+ * (`window.__wafflebaseHasUnsavedWork?.()`, packages/desktop). Native close
+ * and Quit never fire `beforeunload`, so the shell has to ask.
+ */
+export const SHELL_UNSAVED_WORK_HOOK = "__wafflebaseHasUnsavedWork";
+
+/**
+ * Publishes {@link hasUnsavedWork} on `target` for an app shell to call. The
+ * function reads the live registry, so it is installed once for the page and
+ * follows every document that mounts or unmounts after it. Returns the
+ * uninstall function.
+ */
+export function exposeUnsavedWorkToShell(target: object): () => void {
+  const host = target as Record<string, unknown>;
+  host[SHELL_UNSAVED_WORK_HOOK] = hasUnsavedWork;
+  return () => {
+    if (host[SHELL_UNSAVED_WORK_HOOK] === hasUnsavedWork) {
+      delete host[SHELL_UNSAVED_WORK_HOOK];
+    }
+  };
+}
+
 /** Test-only: drops every registration. */
 export function resetUnsavedWorkProbes(): void {
   probes.clear();

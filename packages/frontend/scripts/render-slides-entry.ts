@@ -25,8 +25,10 @@ import {
 } from "../src/app/templates/seed-thumbnail-source";
 import { renderSheetThumbnail } from "../src/app/spreadsheet/sheet-thumbnail";
 import { renderBoardThumbnail } from "../src/app/board/board-thumbnail";
+import { renderDocThumbnail } from "../src/app/docs/docs-thumbnail";
 import { createSlideRenderHook } from "../src/app/slides/slide-render-hook";
 import { renderDeckThumbnail } from "../src/app/slides/slides-thumbnail";
+import { loadDeckFonts } from "../src/app/slides/pdf-actions";
 import {
   NOTE_THUMBNAIL_THEMES,
   renderNoteThumbnail,
@@ -60,6 +62,10 @@ window.__renderSlide = (doc, index) => createSlideRenderHook(() => doc).render(i
 async function settledDeckThumbnail(
   doc: SlidesDocument,
 ): Promise<HTMLCanvasElement | string> {
+  // The deck's own families (theme Inter, Manrope, …) as the PDF export and
+  // the board thumbnail load them: the canvas paint alone never requests a
+  // web font, so without this every deck card painted in the fallback sans.
+  await loadDeckFonts(doc);
   let painted: HTMLCanvasElement | null = null;
   const hook = createSlideRenderHook(() => doc, {
     render: async (d) => (painted = await renderDeckThumbnail(d)),
@@ -121,6 +127,11 @@ window.__renderThumbnail = async (content) => {
       // The export path the board registers as its source — which loads the
       // deck's fonts and fetches its images before rasterizing.
       canvas = await renderBoardThumbnail(source.document);
+      break;
+    case "doc":
+      // The docs editor itself, mounted read-only offscreen, captured the way
+      // its registered source captures the live one.
+      canvas = await renderDocThumbnail(source.document);
       break;
     case "unsupported":
       return { ok: false, unsupported: true, reason: source.reason };
