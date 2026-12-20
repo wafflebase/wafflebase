@@ -129,6 +129,32 @@ describe('near-duplicate similarity', () => {
   });
 });
 
+// The synthetic cases above only exercise notes. These run every kind's real
+// fingerprint, so a fingerprint that goes blank or constant for one kind —
+// which would silently switch the gate off for it — fails here.
+describe.each(
+  (['slides', 'sheet', 'doc', 'note', 'board', 'form'] as const).map((kind) => [
+    kind,
+    TEMPLATE_CATALOG.filter((s) => s.content.kind === kind),
+  ]),
+)('%s fingerprint', (kind, seeds) => {
+  it('flags a renamed copy of a real seed', () => {
+    expect(seeds.length).toBeGreaterThan(0);
+    const original = seeds[0];
+    const copy = { ...original, slug: `${original.slug}-copy` };
+    expect(nearDuplicates([original, copy])).toEqual([
+      expect.objectContaining({ kind, structure: 1, text: 1 }),
+    ]);
+  });
+
+  it('tells two different seeds of the kind apart', () => {
+    if (seeds.length < 2) return;
+    expect(
+      structureSimilarity(fingerprint(seeds[0]), fingerprint(seeds[1])),
+    ).toBeLessThan(1);
+  });
+});
+
 describe('seed templates have no unlisted near-duplicates', () => {
   const found = nearDuplicates(TEMPLATE_CATALOG);
   const allowed = new Set(NEAR_DUPLICATE_ALLOW.map((e) => pairKey(e.a, e.b)));

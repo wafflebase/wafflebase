@@ -13,3 +13,13 @@
 - `verify:entropy` checks backticked file names in design docs against
   tracked files: commit new files before running it, and do not backtick
   runtime output names.
+- Never build docs with `String.prototype.replace(str, str)` when the new
+  text can hold a dollar sign: "$`" in the replacement inserts the text
+  before the match. Use split/join or a replacer function.
+
+## Self-review
+
+- Round 1: docs (todo file duplicated by a `$`-pattern replace) and
+  test-adequacy (near-duplicate fingerprints only tested on notes). Fixed
+  both: rewrote the todo; added per-kind tests (a renamed real seed is
+  flagged; two real seeds of a kind differ), mutation-checked.
