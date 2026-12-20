@@ -1,8 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import {
-  normalizeRangeStylePatch,
-  pruneShadowedRangeStylePatches,
-} from '@wafflebase/sheets';
+import { normalizeRangeStylePatch } from '@wafflebase/sheets';
 import type { CellStyle, RangeStylePatch } from '@wafflebase/sheets';
 import { parseCellStyle } from './cell-style';
 
@@ -96,23 +93,61 @@ export function parseRangeStylesAppend(body: unknown): RangeStylePatch[] {
 
 /**
  * The indices of `stored` patches that `added` (appended after them) fully
- * shadows: every style key of the stored patch is overridden by an added
- * patch whose range contains the stored patch's range. Same rule as
- * `pruneShadowedRangeStylePatches`, which decides it; a patch it would only
- * trim (some keys survive) is kept whole. `undefined` entries (unreadable
- * stored patches) are never reported. Ascending order.
+ * shadows: every style key of the stored patch is set by some added patch
+ * whose range contains the stored patch's range. This is the rule
+ * `pruneShadowedRangeStylePatches` drops a whole patch by (a patch it would
+ * only trim is kept), computed directly so it stays O(stored × added): each
+ * stored patch is tested against each added range once, after a quick reject
+ * against the bounding box of all added ranges. `undefined` entries
+ * (unreadable stored patches) are never reported. Ascending order.
  */
 export function shadowedRangeStyleIndices(
   stored: Array<RangeStylePatch | undefined>,
   added: RangeStylePatch[],
 ): number[] {
+  const covers = added.map((patch) => ({
+    r1: patch.range[0].r,
+    c1: patch.range[0].c,
+    r2: patch.range[1].r,
+    c2: patch.range[1].c,
+    keys: Object.keys(patch.style),
+  }));
+  if (covers.length === 0) return [];
+  const bounds = {
+    r1: Math.min(...covers.map((a) => a.r1)),
+    c1: Math.min(...covers.map((a) => a.c1)),
+    r2: Math.max(...covers.map((a) => a.r2)),
+    c2: Math.max(...covers.map((a) => a.c2)),
+  };
+
   const out: number[] = [];
   stored.forEach((patch, index) => {
     if (!patch) return;
-    // `added` is already self-pruned, so each of its patches survives; the
-    // stored patch is dropped exactly when nothing of it does.
-    const kept = pruneShadowedRangeStylePatches([patch, ...added]);
-    if (kept.length === added.length) out.push(index);
+    const [from, to] = patch.range;
+    if (
+      from.r < bounds.r1 ||
+      from.c < bounds.c1 ||
+      to.r > bounds.r2 ||
+      to.c > bounds.c2
+    ) {
+      return;
+    }
+    const needed = new Set(Object.keys(patch.style));
+    for (const cover of covers) {
+      if (
+        cover.r1 > from.r ||
+        cover.c1 > from.c ||
+        cover.r2 < to.r ||
+        cover.c2 < to.c
+      ) {
+        continue;
+      }
+      for (const key of cover.keys) needed.delete(key);
+      if (needed.size === 0) {
+        out.push(index);
+        return;
+      }
+    }
   });
   return out;
 }
