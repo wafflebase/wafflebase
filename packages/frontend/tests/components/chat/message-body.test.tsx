@@ -417,6 +417,47 @@ describe("MessageBody", () => {
       );
     }
 
+    it("leaves a picture's link plain: the image draws after the body", () => {
+      const url = `${window.location.origin}/f/${ID}`;
+      const image = { documentId: ID, type: "image", title: "shot.png", anchor: null };
+      // With a thumbnail it is a picture: no chip, the link as written.
+      const { unmount } = renderRouted(`look ${url}`, [
+        { ...image, thumbnailVersion: "v1" } as never,
+      ]);
+      const link = screen.getByRole("link");
+      expect(link).not.toHaveAttribute("data-document-card");
+      expect(link).toHaveTextContent(url);
+      unmount();
+
+      // Without one yet, and a PDF with one, keep the chip.
+      renderRouted(`look ${url}`, [image as never]);
+      expect(screen.getByRole("link")).toHaveAttribute("data-document-card", ID);
+      cleanup();
+      renderRouted(`look ${url}`, [
+        { ...image, type: "pdf", thumbnailVersion: "v1" } as never,
+      ]);
+      expect(screen.getByRole("link")).toHaveAttribute("data-document-card", ID);
+    });
+
+    it("draws nothing for a body that only links its pictures", () => {
+      const url = `${window.location.origin}/f/${ID}`;
+      const picture = {
+        documentId: ID,
+        type: "image",
+        title: "shot.png",
+        anchor: null,
+        thumbnailVersion: "v1",
+      };
+      const { unmount } = renderRouted(` ${url} `, [picture as never]);
+      expect(screen.queryByRole("link")).toBeNull();
+      expect(screen.queryByText(url)).toBeNull();
+      unmount();
+
+      // Any other text keeps the body, link and all.
+      renderRouted(`see ${url}`, [picture as never]);
+      expect(screen.getByRole("link")).toHaveTextContent(url);
+    });
+
     it("renders a resolved link as a card that opens the document with ?chat=", () => {
       const url = `${window.location.origin}/s/${ID}?at=${encodeAnchor(ref.anchor)}`;
       renderRouted(`look ${url}.`);

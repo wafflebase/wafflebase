@@ -284,6 +284,39 @@ describe("Conversation", () => {
     expect(log().scrollTop).toBe(300);
   });
 
+  it("stays pinned when rows grow after layout, only while at the bottom", () => {
+    // jsdom has no ResizeObserver: capture the log's, and fire it by hand
+    // as a decoded picture or link preview would.
+    const observers: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          observers.push(cb);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      renderConversation();
+      const grow = (height: number) => {
+        contentHeight = height;
+        act(() => observers.forEach((cb) => cb()));
+      };
+
+      grow(2300);
+      expect(log().scrollTop).toBe(2300);
+
+      scrollTo(300);
+      grow(2600);
+      // Reading history: a picture loading below does not yank the view.
+      expect(log().scrollTop).toBe(300);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps the reader's place when older messages are prepended", async () => {
     let resolve: (v: boolean) => void = () => {};
     loadOlder.mockImplementation(

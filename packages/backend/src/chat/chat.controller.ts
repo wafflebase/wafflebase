@@ -23,6 +23,7 @@ import {
   AddMembersDto,
   ContextQueryDto,
   CreateChannelDto,
+  DismissUnfurlQueryDto,
   EditMessageDto,
   ListFilesQueryDto,
   ListMessagesQueryDto,
@@ -341,6 +342,28 @@ export class ChatController {
       Number(req.user.id),
       messageId,
       body.body,
+      workspaceId,
+    );
+  }
+
+  /**
+   * Remove one link preview from one's own message; `?url=` is the link.
+   * Author only, as for an edit. Throttled per user like `post`.
+   */
+  @Delete('messages/:messageId/unfurls')
+  @HttpCode(204)
+  @UseGuards(UserThrottlerGuard)
+  @Throttle(MESSAGE_WRITE_THROTTLE)
+  async dismissUnfurl(
+    @Param('workspaceId') workspaceId: string,
+    @Param('messageId') messageId: string,
+    @Query() query: DismissUnfurlQueryDto,
+    @Req() req: AuthenticatedRequest,
+  ): Promise<void> {
+    await this.messages.dismissUnfurl(
+      Number(req.user.id),
+      messageId,
+      query.url,
       workspaceId,
     );
   }

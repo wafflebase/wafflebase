@@ -61,6 +61,7 @@ import {
 import type { MessageGroup } from "./group-messages";
 import { applyFormatKey, enterSends } from "./markdown-keys";
 import { InAppLink, MessageBody } from "./message-body";
+import { MessageAttachments } from "./message-attachments";
 import { messageMessages } from "./message.messages";
 import { chatMessages } from "./messages";
 import { ProfileCard } from "./profile-card";
@@ -587,6 +588,17 @@ function MessageLine({ message, showHeader, author, host }: LineProps) {
                 )}
               </div>
             )}
+            {mode !== "edit" &&
+              !message.deleted &&
+              !collapsed &&
+              local !== "pending" && (
+                <MessageAttachments
+                  message={message}
+                  me={me}
+                  workspaceId={workspaceId}
+                  tabbable={active}
+                />
+              )}
             {local === "failed" && message.clientId && (
               <div
                 role="group"

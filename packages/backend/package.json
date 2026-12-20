@@ -64,6 +64,7 @@
     "cookie-parser": "^1.4.7",
     "emojibase-data": "18.0.0",
     "express-session": "^1.18.1",
+    "htmlparser2": "^10.1.0",
     "jsonwebtoken": "^9.0.3",
     "kafkajs": "^2.2.4",
     "ms": "^2.1.3",

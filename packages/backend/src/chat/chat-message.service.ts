@@ -42,6 +42,13 @@ import {
   toRefDtos,
 } from './chat-document-refs';
 import { ChatPresenceService } from './chat-presence.service';
+import { announceMessageUpdate } from './chat-announce';
+import {
+  ChatUnfurlService,
+  toUnfurlDtos,
+  UNFURLS_INCLUDE,
+  UnfurlRow,
+} from './unfurl/chat-unfurl.service';
 import {
   assertNoDmBlock,
   blockedByViewer,
@@ -101,16 +108,21 @@ const DELETED_REPLAY = 'That message was sent and has since been deleted';
 
 const AUTHOR = { select: USER_SUMMARY_SELECT } as const;
 
-/** What a message read includes: its author and its document cards. */
+/**
+ * What a message read includes: its author, its document cards and its
+ * link previews.
+ */
 export const MESSAGE_INCLUDE = {
   author: AUTHOR,
   refs: REFS_INCLUDE,
+  unfurls: UNFURLS_INCLUDE,
   channel: { select: { workspaceId: true } },
 } as const;
 
 export type MessageRow = ChatMessage & {
   author: UserSummaryRow | null;
   refs?: RefRow[];
+  unfurls?: UnfurlRow[];
   channel?: { workspaceId: string };
 };
 
@@ -142,6 +154,8 @@ function toDto(m: MessageRow): ChatMessageDto {
     createdAt: m.createdAt.toISOString(),
     refs:
       m.deletedAt || !m.channel ? [] : toRefDtos(m.refs, m.channel.workspaceId),
+    // `toDtos` empties them again when unfurl is off.
+    unfurls: m.deletedAt ? [] : toUnfurlDtos(m.unfurls),
     // A new message has none; reads fill them in through `toDtos`.
     reactions: [],
     // Viewer-relative, like `reactions`: `toDtos` fills them in.
@@ -183,6 +197,7 @@ export class ChatMessageService {
     private readonly documentRefs: ChatDocumentRefService,
     private readonly agentTasks: ChatAgentTaskTrigger,
     private readonly presence: ChatPresenceService,
+    private readonly unfurls: ChatUnfurlService,
   ) {}
 
   /**
@@ -367,6 +382,8 @@ export class ChatMessageService {
 
     const dto = toDto(created);
     dto.refs = await this.documentRefs.sync(dto.id, channel, body);
+    // Never throws: the cached previews now, the rest announced as they land.
+    dto.unfurls = await this.unfurls.schedule({ id: dto.id, channelId, body });
     await recordSentEmoji(this.prisma, userId, body);
     try {
       await this.bus.notifyMessage({
@@ -653,6 +670,12 @@ export class ChatMessageService {
     // The re-read below carries the refs as stored: the new body's on
     // success, none after a failed sync (which clears them to match).
     await this.documentRefs.sync(messageId, channel, text);
+    // Never throws; the re-read below carries the previews already cached.
+    await this.unfurls.schedule({
+      id: messageId,
+      channelId: channel.id,
+      body: text,
+    });
     await recordSentEmoji(this.prisma, userId, text, message.body);
     const updated = await this.prisma.chatMessage.findUniqueOrThrow({
       where: { id: messageId },
@@ -788,6 +811,7 @@ export class ChatMessageService {
         });
       }
       await tx.chatDocumentRef.deleteMany({ where: { messageId } });
+      await tx.chatMessageUnfurl.deleteMany({ where: { messageId } });
       // Gone from the database, not hidden, as the body is.
       await tx.chatMessageReaction.deleteMany({ where: { messageId } });
       await tx.notification.deleteMany({
@@ -833,6 +857,7 @@ export class ChatMessageService {
     viewerId: number,
   ): Promise<ChatMessageDto[]> {
     const dtos = rows.map(toDto);
+    if (!this.unfurls.enabled) for (const dto of dtos) dto.unfurls = [];
     const live = dtos.filter((d) => !d.deleted);
     const liveIds = live.map((d) => d.id);
     const authorIds = live.flatMap((d) => (d.author ? [d.author.id] : []));
@@ -866,6 +891,30 @@ export class ChatMessageService {
       select: { targetId: true },
     });
     return new Set(rows.map((r) => r.targetId));
+  }
+
+  /**
+   * Remove one link preview from one's own message
+   * (docs/design/chat-link-previews.md § Wire shape). `url` is the link as
+   * written, or any spelling that normalizes the same. Who may do it is who
+   * may edit (`ownMessage`): anyone else, and a link the message does not
+   * carry, get a 404. The dismissal sticks across edits.
+   */
+  async dismissUnfurl(
+    userId: number,
+    messageId: string,
+    url: string,
+    workspaceIdOrSlug?: string,
+  ): Promise<void> {
+    const { message, channel } = await this.ownMessage(
+      userId,
+      messageId,
+      workspaceIdOrSlug,
+    );
+    if (!(await this.unfurls.dismiss(messageId, url))) {
+      throw new NotFoundException('Preview not found');
+    }
+    await this.announceUpdate(message, channel);
   }
 
   /**
@@ -926,29 +975,12 @@ export class ChatMessageService {
     return { message, channel, ctx };
   }
 
-  /**
-   * Tell the channel's open streams that a message changed, after the write
-   * has committed. Ids only: each client refetches the message, so the new
-   * text (or its absence) is read under the reader's own access. A failure
-   * is logged, never thrown — the edit stands, as a post does.
-   */
+  /** `announceMessageUpdate` for this service's edits and deletes. */
   private async announceUpdate(
     message: ChatMessage,
     channel: ChatChannel,
   ): Promise<void> {
-    try {
-      await this.bus.notifyUpdate({
-        t: 'upd',
-        c: channel.id,
-        w: channel.workspaceId,
-        id: message.id,
-        r: message.threadRootId,
-      });
-    } catch (err) {
-      this.logger.warn(
-        `chat update notify failed for ${message.id}: ${String(err)}`,
-      );
-    }
+    await announceMessageUpdate(this.bus, this.logger, message, channel);
   }
 
   /**

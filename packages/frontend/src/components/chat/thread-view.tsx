@@ -1,4 +1,11 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 
@@ -168,6 +175,22 @@ export function ThreadView({
     onScroll();
   }, [lastReply, thread.isLoading, highlightMessageId, onScroll]);
 
+  // Rows grow after layout (a picture or link preview loads) with no new
+  // reply and no scroll event: a reader at the end stays there, as in the
+  // channel (`conversation.tsx`).
+  const [content, setContent] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!content || !el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (atBottomRef.current && !highlightMessageId) {
+        el.scrollTop = el.scrollHeight;
+      }
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [content, highlightMessageId]);
+
   // Optimistic, as in the channel: the reply is drawn at once (and followed
   // to the end), and a failure stays on its row with Retry rather than
   // being thrown back at the composer.
@@ -276,85 +299,87 @@ export function ThreadView({
         // landmark, and a second one by the same name only doubles it.
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-3"
       >
-        {root ? (
-          // `pt-2` keeps the root's hover toolbar, which rides up over the
-          // row's top edge, inside the scroller instead of clipped by it.
-          // Replies follow their own divider; only a thread without them
-          // closes the root with a rule.
-          <ol className={cn("pt-2 pb-2", !showsReplies && "border-b")}>
-            <MessageGroupView
-              group={{ author: root.author, first: root, rest: [] }}
-              {...host}
-            />
-          </ol>
-        ) : null}
-        {thread.isLoading ? (
-          <p className="p-4 text-sm text-muted-foreground">{t.loading}</p>
-        ) : thread.error && !thread.data?.length ? (
-          <div className="flex flex-col items-start gap-3 p-4">
-            <p role="alert" className="text-sm text-muted-foreground">
-              {userFacingError(thread.error, t.loadFailed)}
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void thread.retry()}
-            >
-              {common.retry}
-            </Button>
-          </div>
-        ) : display.length === 0 ? (
-          <p className="p-4 text-sm text-muted-foreground">{t.noReplies}</p>
-        ) : (
-          <>
-            {/* A hairline divider like the log's day dividers. */}
-            <p className="mx-4 mt-3 flex items-center gap-3 text-xs font-medium text-muted-foreground">
-              {t.replies(replyCount)}
-              <span aria-hidden className="h-px flex-1 bg-border" />
-            </p>
-            {thread.hasOlder && (
-              // Below the root and above the replies it reads in, so the
-              // reader's place does not move when they arrive.
-              <div className="mx-4 mt-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="pointer-coarse:min-h-11"
-                  onClick={() => void loadOlder()}
-                  disabled={thread.loadingOlder}
-                >
-                  {thread.loadingOlder ? common.loading : t.showEarlier}
-                </Button>
-              </div>
-            )}
-            <ol className="flex flex-col">
-              {groups.map((g) => (
-                <MessageGroupView
-                  key={g.first.id}
-                  group={g}
-                  {...host}
-                  highlightId={flashing}
-                />
-              ))}
+        <div ref={setContent}>
+          {root ? (
+            // `pt-2` keeps the root's hover toolbar, which rides up over the
+            // row's top edge, inside the scroller instead of clipped by it.
+            // Replies follow their own divider; only a thread without them
+            // closes the root with a rule.
+            <ol className={cn("pt-2 pb-2", !showsReplies && "border-b")}>
+              <MessageGroupView
+                group={{ author: root.author, first: root, rest: [] }}
+                {...host}
+              />
             </ol>
-          </>
-        )}
-        {refreshFailed && (
-          // A failed refetch keeps the replies React Query already holds;
-          // replacing them with the error state would throw away the
-          // reader's place for a background read they never asked for.
-          <div className="mx-4 mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-            <span>{t.refreshFailed}</span>
-            <Button
-              variant="link"
-              size="sm"
-              className="h-auto p-0 text-xs pointer-coarse:min-h-11"
-              onClick={() => void thread.retry()}
-            >
-              {common.retry}
-            </Button>
-          </div>
-        )}
+          ) : null}
+          {thread.isLoading ? (
+            <p className="p-4 text-sm text-muted-foreground">{t.loading}</p>
+          ) : thread.error && !thread.data?.length ? (
+            <div className="flex flex-col items-start gap-3 p-4">
+              <p role="alert" className="text-sm text-muted-foreground">
+                {userFacingError(thread.error, t.loadFailed)}
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void thread.retry()}
+              >
+                {common.retry}
+              </Button>
+            </div>
+          ) : display.length === 0 ? (
+            <p className="p-4 text-sm text-muted-foreground">{t.noReplies}</p>
+          ) : (
+            <>
+              {/* A hairline divider like the log's day dividers. */}
+              <p className="mx-4 mt-3 flex items-center gap-3 text-xs font-medium text-muted-foreground">
+                {t.replies(replyCount)}
+                <span aria-hidden className="h-px flex-1 bg-border" />
+              </p>
+              {thread.hasOlder && (
+                // Below the root and above the replies it reads in, so the
+                // reader's place does not move when they arrive.
+                <div className="mx-4 mt-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="pointer-coarse:min-h-11"
+                    onClick={() => void loadOlder()}
+                    disabled={thread.loadingOlder}
+                  >
+                    {thread.loadingOlder ? common.loading : t.showEarlier}
+                  </Button>
+                </div>
+              )}
+              <ol className="flex flex-col">
+                {groups.map((g) => (
+                  <MessageGroupView
+                    key={g.first.id}
+                    group={g}
+                    {...host}
+                    highlightId={flashing}
+                  />
+                ))}
+              </ol>
+            </>
+          )}
+          {refreshFailed && (
+            // A failed refetch keeps the replies React Query already holds;
+            // replacing them with the error state would throw away the
+            // reader's place for a background read they never asked for.
+            <div className="mx-4 mt-3 flex items-center gap-2 text-xs text-muted-foreground">
+              <span>{t.refreshFailed}</span>
+              <Button
+                variant="link"
+                size="sm"
+                className="h-auto p-0 text-xs pointer-coarse:min-h-11"
+                onClick={() => void thread.retry()}
+              >
+                {common.retry}
+              </Button>
+            </div>
+          )}
+        </div>
       </div>
       <span aria-live="polite" className="sr-only">
         {arrival}

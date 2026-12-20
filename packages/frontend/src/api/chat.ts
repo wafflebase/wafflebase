@@ -86,6 +86,12 @@ export interface ChatMessageDto {
    */
   refs?: ChatDocumentRefDto[];
   /**
+   * Server-fetched link previews, in body order (docs/design/
+   * chat-link-previews.md). Absent from an older backend and on an
+   * optimistic send; empty while pending or when none.
+   */
+  unfurls?: ChatUnfurlDto[];
+  /**
    * Reactions, in order of each emoji's first reaction (docs/design/
    * chat-reactions.md). `undefined` — not `[]` — means a backend from
    * before reactions: the UI then offers none, so it never calls a route that
@@ -137,6 +143,32 @@ export interface ChatDocumentRefDto {
   type: string;
   title: string;
   anchor: ChatDocumentAnchor | null;
+  /**
+   * The document's thumbnail version for `thumbnailUrl`; null while it has
+   * none, absent from an older backend. An image ref with one renders as a
+   * picture.
+   */
+  thumbnailVersion?: string | null;
+  /** ThumbHash of that thumbnail: blur placeholder and aspect ratio. */
+  thumbnailHash?: string | null;
+}
+
+/**
+ * A server-fetched preview of an external link in a message body. Every
+ * field comes from the server's fetch; render it as text, never markup.
+ */
+export interface ChatUnfurlDto {
+  /** The link as written in the body; the card belongs to it. */
+  url: string;
+  /** `image` when the URL itself is an image. */
+  kind: "link" | "image";
+  title: string | null;
+  description: string | null;
+  siteName: string | null;
+  /** Re-hosted on this backend, as a backend-relative path (`/images/<id>`). */
+  imageUrl: string | null;
+  imageWidth: number | null;
+  imageHeight: number | null;
 }
 
 /** A row of a channel's Files list: a document at its latest share. */
@@ -504,6 +536,23 @@ export async function deleteMessage(
     { method: "DELETE" },
   );
   await assertOk(res, chatApiMessages().deleteMessageFailed);
+}
+
+/**
+ * Remove one link preview from the caller's own message, named by the link
+ * as written in the body (docs/design/chat-link-previews.md). The server
+ * answers 404 for somebody else's message and on an older backend.
+ */
+export async function dismissUnfurl(
+  workspaceId: string,
+  messageId: string,
+  url: string,
+): Promise<void> {
+  const res = await fetchWithAuth(
+    `${chatBase(workspaceId)}/messages/${seg(messageId)}/unfurls?url=${encodeURIComponent(url)}`,
+    { method: "DELETE" },
+  );
+  await assertOk(res, chatApiMessages().dismissUnfurlFailed);
 }
 
 /** Advance the caller's read position. The server never moves it backwards. */

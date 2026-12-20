@@ -152,6 +152,9 @@ export class ImageController {
       EXT_CONTENT_TYPE[ext] ?? 'application/octet-stream',
     );
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    // Chat link previews store bytes fetched from arbitrary pages here
+    // (sniffed, but still remote-chosen): never let a browser re-sniff them.
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.end(Buffer.from(body));
   }
 

@@ -27,6 +27,7 @@ import { useBroadcastAddressesReader } from "./use-broadcast";
 import { cn } from "@/lib/utils";
 import { useOpenChatLink } from "./chat-link-context";
 import { parseChatMessageLink } from "./message-links";
+import { isPictureRef } from "./picture-refs";
 import { CodeBlock } from "./code-block";
 import { CustomEmojiImage } from "./emoji-glyph";
 import { useCustomEmoji, type CustomEmojiSet } from "./use-custom-emoji";
@@ -339,6 +340,32 @@ function pickCards(
   return new Map([...counts.keys()].map((id) => [id, matched.get(id) ?? 0]));
 }
 
+/**
+ * Whether the body is nothing but links to picture refs: what the paste,
+ * drop and paperclip path writes. The pictures after the body say it all,
+ * so the raw URLs are not drawn above them (as in Slack).
+ */
+function picturesOnly(
+  blocks: ReturnType<typeof parseChatMarkdown>,
+  refs: ChatDocumentRefDto[] | undefined,
+): boolean {
+  const pictures = new Set(
+    (refs ?? []).filter(isPictureRef).map((r) => r.documentId),
+  );
+  if (pictures.size === 0 || blocks.length !== 1 || blocks[0].t !== "para") {
+    return false;
+  }
+  let linked = false;
+  for (const inline of blocks[0].c) {
+    if (inline.t === "text" && inline.v.trim() === "") continue;
+    if (inline.t !== "link") return false;
+    const doc = parseDocumentLink(inline.url);
+    if (!doc || !pictures.has(doc.documentId)) return false;
+    linked = true;
+  }
+  return linked;
+}
+
 /** The card for `url` if it is the chosen link to a referenced document. */
 function cardFor(url: string, key: string, ctx: RenderContext): ReactNode {
   const doc = parseDocumentLink(url);
@@ -617,7 +644,11 @@ export function MessageBody({
     () => jumbomojiCount(blocks, (name) => emoji.byName.has(name)) > 0,
     [blocks, emoji],
   );
-  const refMap = new Map((refs ?? []).map((r) => [r.documentId, r]));
+  // A picture ref draws as its image after the body (`message-images.tsx`),
+  // so its link here stays the plain link it would be without a card.
+  const refMap = new Map(
+    (refs ?? []).filter((r) => !isPictureRef(r)).map((r) => [r.documentId, r]),
+  );
   // Tokens carry the id as text.
   const self = me === undefined ? null : String(me);
   // `@channel` / `@here` address every member of the channel.
@@ -662,6 +693,9 @@ export function MessageBody({
   }, [body, measured, expanded]);
 
   const last = blocks[blocks.length - 1];
+  if (picturesOnly(blocks, refs)) {
+    return suffix ? <span className="basis-full">{suffix}</span> : null;
+  }
   const inlineSuffix =
     suffix && (last?.t === "para" || last?.t === "boldline");
   const trailing = inlineSuffix ? <> {suffix}</> : null;
