@@ -30,6 +30,8 @@ mod server;
 mod share_token;
 mod signin;
 #[cfg(desktop)]
+mod tabs;
+#[cfg(desktop)]
 mod update;
 #[cfg(desktop)]
 mod zoom;
@@ -353,6 +355,8 @@ fn build_window<R: Runtime>(
     let builder = builder
         .disable_drag_drop_handler()
         .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
+    #[cfg(desktop)]
+    let builder = tabs::prepare(app, label, builder);
     let window = builder
         .on_navigation(move |url| {
             if navigation::web_sign_in_provider(url).is_some() {
@@ -404,8 +408,9 @@ fn build_window<R: Runtime>(
                     // Built off this callback: creating a window from inside a
                     // webview delegate call deadlocks on Windows.
                     let app = new_app.clone();
+                    let opener = new_label.clone();
                     tauri::async_runtime::spawn(async move {
-                        open_app_window(&app, url);
+                        tabs::open_tab(&app, url, Some(&opener));
                     });
                 }
                 // Never asked on iOS: wry has no new-window hook there, and
@@ -512,10 +517,14 @@ fn build_window<R: Runtime>(
                     share_token::frontend_loaded(&window, &frontend);
                 }
             }
+            #[cfg(desktop)]
+            tabs::page_loaded(&window, on_frontend);
             #[cfg(debug_assertions)]
             smoke_signin(&window, payload.url());
         })
         .build()?;
+    #[cfg(desktop)]
+    tabs::built(&window);
     allow_swipe_navigation(&window);
     #[cfg(target_os = "ios")]
     configure_ios_webview(&window);
@@ -967,8 +976,9 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         }
     }
 
-    // Cmd/Ctrl+N is free in every editor. Copy Link has no accelerator:
-    // Cmd/Ctrl+Shift+C, the usual one, copies formatting in Docs.
+    // Cmd/Ctrl+N and Cmd/Ctrl+T are free in every editor. Copy Link has no
+    // accelerator: Cmd/Ctrl+Shift+C, the usual one, copies formatting in Docs.
+    let new_tab = MenuItem::with_id(app, tabs::NEW_TAB_ID, "New Tab", true, Some("CmdOrCtrl+T"))?;
     let new_window =
         MenuItem::with_id(app, NEW_WINDOW_ID, "New Window", true, Some("CmdOrCtrl+N"))?;
     let copy_link = MenuItem::with_id(app, COPY_LINK_ID, "Copy Link", true, None::<&str>)?;
@@ -992,6 +1002,7 @@ fn build_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     {
         file.insert_items(
             &[
+                &new_tab,
                 &new_window,
                 &file_separators[0],
                 &copy_link,
@@ -1379,6 +1390,8 @@ fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
             }
             None => focus_main(app),
         }
+    } else if event.id() == tabs::NEW_TAB_ID {
+        tabs::new_tab(app);
     } else if event.id() == COPY_LINK_ID {
         if let Some(url) = focused_shareable_url(app) {
             copy_text(app, url.as_str());
@@ -1415,7 +1428,11 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             focus_main(app);
         }))
-        .plugin(tauri_plugin_window_state::Builder::default().build());
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_filter(tabs::tracks_window_state)
+                .build(),
+        );
     // Without its link script. That script catches every `target=_blank`
     // click, cancels it and asks over IPC to open the URL, but the
     // deployment's pages get no IPC on purpose (capabilities/local.json),
@@ -1460,6 +1477,7 @@ pub fn run() {
                 {
                     state.zoom.window_closed(window.label());
                     state.close_guard.window_destroyed(window.label());
+                    tabs::window_destroyed(window.app_handle());
                 }
             }
         })
@@ -1502,6 +1520,9 @@ pub fn run() {
             // reaches the notification center's delegate (push.rs).
             #[cfg(target_os = "ios")]
             push::install(app.handle());
+            // Before the main window: it restores the saved windows.
+            #[cfg(desktop)]
+            tabs::init(app.handle());
             // Builds the main window once the server answers (or with the
             // unreachable-server page if it does not); on iOS at once, on
             // the launch page (`connection::launch`).
@@ -1522,6 +1543,7 @@ pub fn run() {
             // this event.
             #[cfg(desktop)]
             if let tauri::RunEvent::Exit = _event {
+                tabs::app_exiting(_app);
                 update::install_pending_at_exit(_app);
             }
             // macOS apps stay running with no window open, and the Dock icon

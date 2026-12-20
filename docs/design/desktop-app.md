@@ -966,9 +966,11 @@ Window) for any window with a tabbing identifier, so the shell draws none of
 it. Each tab is an ordinary window with its own webview, title and zoom, so
 the navigation policy, downloads and menus need no tab-specific path. The
 shell records the open windows, their URLs and tab groups, and reopens them
-at the next launch; window labels are reassigned in order, so `window-state`
-keys its saved frames by position in that list, not by a label a previous
-run happened to use.
+the first time the main window loads the frontend after launch (at most 20
+tabs, same server only). `window-state` keeps tracking only the stable
+`main` label: numbered `window-N` labels restart every launch, so a saved
+frame would land on the wrong window, and restored extra windows open at
+the default position instead.
 
 Two alternatives were rejected (Alternatives Considered). Several webviews
 in one window (Tauri's `unstable` multiwebview) is behind an unstable

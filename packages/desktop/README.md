@@ -26,6 +26,7 @@ open.
 | `src-tauri/src/login.rs` | Loopback listener + PKCE, with the CLI's rules (tested) |
 | `src-tauri/src/signin.rs` | Sign-in orchestration: providers check, browser, handoff |
 | `src-tauri/src/zoom.rs` | View menu zoom: fixed levels, one per window (tested) |
+| `src-tauri/src/tabs.rs` | Native window tabs and window restore (tested) |
 | `src-tauri/src/close_guard.rs` | Unsaved-work check before a window closes and before Quit (tested) |
 | `src-tauri/src/update.rs` | Updater: silent launch/daily check installed on quit; menu check with Restart Now / Later |
 | `src-tauri/src/lib.rs` | Windows, hooks, menu, plugins, commands |
@@ -129,8 +130,8 @@ WAFFLEBASE_DESKTOP_SERVER=http://127.0.0.1:59321 pnpm --filter @wafflebase/deskt
 
 Links to another site open in the system browser, and so does the docs site
 under `/docs` on the server's own origin. Links within the app stay in the
-window; ones that ask for a new window open another app window, titled after
-the page.
+window; ones that ask for a new window open as a tab of their window on
+macOS (another app window elsewhere), titled after the page.
 
 The shell adds these menu items:
 
@@ -138,6 +139,7 @@ The shell adds these menu items:
 |------|------|----------|
 | App menu (macOS; File elsewhere) | Settings…: the focused window to the frontend's `/settings`, by a client-side route change; the picker when the window shows a bundled page | Cmd/Ctrl+, |
 | App menu (macOS; File on Windows) | Quit (Exit on Windows): asks first when a page has unsaved work (below) | Cmd+Q (macOS) |
+| File | New Tab: a tab of the focused window at the server's root (a new window outside macOS) | Cmd/Ctrl+T |
 | File | New Window: another app window at the server's root (focuses the picker when no server is chosen) | Cmd/Ctrl+N |
 | File | Copy Link, Open in Browser: the focused window's page, only when it is on the frontend origin | None (Cmd/Ctrl+Shift+C copies formatting in Docs) |
 | View | Back, Forward, Reload | None (Cmd+[ / Cmd+] indent in Docs, Cmd+R fills right in Sheets) |
@@ -151,6 +153,18 @@ page gets a clipboard permission or capability for it.
 
 Cmd/Ctrl+, is Docs' subscript on the web; in the shell the menu takes it and
 Docs offers Ctrl+Cmd+- on a Mac instead.
+
+### Tabs and restore
+
+On macOS every window shares one tabbing identifier, so windows can be tabs
+of one another (View › Show Tab Bar, Window › Merge All Windows, the tab
+bar's +). A window built without the identifier would turn tabbing off for
+the whole app, so every window goes through `build_window`. Open windows and
+tabs on the frontend are saved to `session.json` in the app's config folder
+when a window closes and at quit. The first time the main window loads the
+frontend they reopen, at most 20 tabs, and only for the same server.
+Numbered windows (`window-N`) keep no saved frame, since their numbers
+restart every launch.
 
 ### Window lifecycle
 

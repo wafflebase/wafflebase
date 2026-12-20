@@ -1,0 +1,914 @@
+//! Native window tabs (macOS) and the windows and tabs a relaunch restores.
+//!
+//! **Tabs.** Every window carries the same tabbing identifier
+//! (`TABBING_ID`, set in `build_window`), which keeps AppKit's automatic
+//! window tabbing on: View › Show Tab Bar, Window › Merge All Windows, and
+//! dragging a tab out or in all work as in any document app. File › New Tab
+//! (Cmd/Ctrl+T), the tab bar's "+" button and a link that asks for a new app
+//! window open a tab of the window they came from: the new window is built
+//! hidden (`prepare`), joined to that window's tab group with
+//! `addTabbedWindow:ordered:` on the main thread (`built`) and only then
+//! shown, so it never flashes as a separate window. Elsewhere, where there
+//! are no native tabs, the same commands open a window.
+//!
+//! **Restore.** The open windows are written to `session.json` in the app's
+//! config folder when a window closes and when the app exits: per window
+//! (tab group), its tabs' URLs in order and the selected tab. Only frontend
+//! pages are kept (`navigation::shareable_url`), never a bundled page. The
+//! first time the main window loads the frontend after launch, the saved
+//! windows come back: the main window takes the first tab, the rest open as
+//! tabs and windows. A file saved for another server, a corrupt one or one
+//! of another version is ignored, and at most `MAX_RESTORED_TABS` tabs come
+//! back. Until the restore has run, nothing overwrites the file, so a launch
+//! that never reaches the server (offline, a quit at the picker) keeps it.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use url::Url;
+
+use crate::{dlog, navigation, AppState, MAIN_WINDOW};
+
+/// The tabbing identifier every app window shares, so any two can be tabs
+/// of one window.
+#[cfg(target_os = "macos")]
+pub const TABBING_ID: &str = "io.wafflebase.document";
+
+/// File › New Tab.
+pub const NEW_TAB_ID: &str = "new-tab";
+
+/// The saved windows, in the app's config folder.
+const SESSION_FILE: &str = "session.json";
+
+/// The format of `session.json`. A file of any other version is ignored.
+const SESSION_VERSION: u32 = 1;
+
+/// The most tabs a relaunch reopens, across all windows: a session that grew
+/// past it is cut, not refused.
+pub const MAX_RESTORED_TABS: usize = 20;
+
+// ---------------------------------------------------------------------------
+// Pure logic: what is saved and what comes back.
+
+/// What `session.json` holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Session {
+    pub version: u32,
+    /// The frontend origin the tabs belong to.
+    pub server: String,
+    /// One per window (tab group): the main window's first, then the others
+    /// in the order they were opened. Which was frontmost is not kept.
+    pub groups: Vec<Group>,
+}
+
+/// One window: its tabs' URLs, in tab-bar order, and the selected one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Group {
+    pub tabs: Vec<String>,
+    #[serde(default)]
+    pub selected: usize,
+}
+
+/// An open window as the snapshot sees it.
+#[derive(Debug, Clone)]
+pub struct OpenWindow {
+    pub label: String,
+    pub url: Option<Url>,
+    /// The labels of the window's tab group in tab-bar order, itself
+    /// included. Empty, or without the window, for an untabbed window.
+    pub tabs: Vec<String>,
+    /// The selected tab of its group.
+    pub selected: Option<String>,
+}
+
+/// Whether `label` is one of the numbered windows `open_tab` and
+/// `open_app_window` make (`window-<n>`).
+pub fn is_sequential_label(label: &str) -> bool {
+    label
+        .strip_prefix("window-")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Whether the window-state plugin saves and restores window `label`'s
+/// frame. Not for the numbered windows: their numbers restart every launch,
+/// so a saved `window-3` frame would land on whatever window gets that
+/// number next, and a restored tab takes its group's frame anyway.
+pub fn tracks_window_state(label: &str) -> bool {
+    !is_sequential_label(label)
+}
+
+/// Windows in the order they are saved: the main window first, then the
+/// numbered ones by number, then anything else by name.
+fn label_order(label: &str) -> (u8, u64, &str) {
+    if label == MAIN_WINDOW {
+        (0, 0, label)
+    } else if is_sequential_label(label) {
+        let n = label["window-".len()..].parse().unwrap_or(u64::MAX);
+        (1, n, label)
+    } else {
+        (2, 0, label)
+    }
+}
+
+/// Keep at most `max` tabs in total, in order, dropping groups left empty.
+fn cap_tabs(groups: Vec<Group>, max: usize) -> Vec<Group> {
+    let mut left = max;
+    let mut capped = Vec::new();
+    for mut group in groups {
+        if left == 0 {
+            break;
+        }
+        group.tabs.truncate(left);
+        left -= group.tabs.len();
+        if group.selected >= group.tabs.len() {
+            group.selected = 0;
+        }
+        if !group.tabs.is_empty() {
+            capped.push(group);
+        }
+    }
+    capped
+}
+
+/// The session to save for `windows` on `frontend`: one group per tab
+/// group, holding the tabs that show a frontend page.
+pub fn session_from_windows(frontend: &Url, windows: &[OpenWindow]) -> Session {
+    let urls: HashMap<&str, Option<Url>> = windows
+        .iter()
+        .map(|w| {
+            let url = w
+                .url
+                .as_ref()
+                .and_then(|u| navigation::shareable_url(u, Some(frontend)));
+            (w.label.as_str(), url)
+        })
+        .collect();
+    let mut sorted: Vec<&OpenWindow> = windows.iter().collect();
+    sorted.sort_by(|a, b| label_order(&a.label).cmp(&label_order(&b.label)));
+
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut groups = Vec::new();
+    for window in sorted {
+        if seen.contains(window.label.as_str()) {
+            continue;
+        }
+        let members: Vec<&str> = if window.tabs.contains(&window.label) {
+            window.tabs.iter().map(String::as_str).collect()
+        } else {
+            vec![window.label.as_str()]
+        };
+        let mut group = Group {
+            tabs: Vec::new(),
+            selected: 0,
+        };
+        for member in members {
+            if !urls.contains_key(member) || !seen.insert(member) {
+                continue;
+            }
+            if let Some(Some(url)) = urls.get(member) {
+                if window.selected.as_deref() == Some(member) {
+                    group.selected = group.tabs.len();
+                }
+                group.tabs.push(url.to_string());
+            }
+        }
+        if !group.tabs.is_empty() {
+            groups.push(group);
+        }
+    }
+    Session {
+        version: SESSION_VERSION,
+        server: frontend.origin().ascii_serialization(),
+        groups: cap_tabs(groups, MAX_RESTORED_TABS),
+    }
+}
+
+/// `session.json`'s contents, or `None` when they are not a session.
+pub fn parse_session(text: &str) -> Option<Session> {
+    serde_json::from_str(text).ok()
+}
+
+/// The groups of `session` to reopen on `frontend`: none when it was saved
+/// for another server or in another format, and only frontend pages, at
+/// most `MAX_RESTORED_TABS` of them.
+pub fn restorable(session: &Session, frontend: &Url) -> Vec<Group> {
+    if session.version != SESSION_VERSION
+        || session.server != frontend.origin().ascii_serialization()
+    {
+        return Vec::new();
+    }
+    let groups = session
+        .groups
+        .iter()
+        .map(|group| {
+            let mut kept = Group {
+                tabs: Vec::new(),
+                selected: 0,
+            };
+            for (i, raw) in group.tabs.iter().enumerate() {
+                let Some(url) = Url::parse(raw)
+                    .ok()
+                    .and_then(|u| navigation::shareable_url(&u, Some(frontend)))
+                else {
+                    continue;
+                };
+                if i == group.selected {
+                    kept.selected = kept.tabs.len();
+                }
+                kept.tabs.push(url.to_string());
+            }
+            kept
+        })
+        .collect();
+    cap_tabs(groups, MAX_RESTORED_TABS)
+}
+
+// ---------------------------------------------------------------------------
+// The app's side.
+
+/// The tabs' state, managed by the app (`init`).
+pub struct Tabs {
+    /// Windows being built as a tab: new label → the window to join.
+    pending: Mutex<HashMap<String, String>>,
+    /// The saved session, until the main window first loads the frontend.
+    restore: Mutex<Option<Session>>,
+    file: Option<PathBuf>,
+    /// Set once the app has saved at exit; later closes save nothing.
+    exited: Mutex<bool>,
+}
+
+/// Load the saved session and register the tab bar's "+" action. Called
+/// from `setup`.
+pub fn init<R: Runtime>(app: &AppHandle<R>) {
+    let file = match app.path().app_config_dir() {
+        Ok(dir) => Some(dir.join(SESSION_FILE)),
+        Err(e) => {
+            dlog!("no config folder ({e}); windows will not be restored");
+            None
+        }
+    };
+    let restore = file.as_deref().and_then(read_session);
+    app.manage(Tabs {
+        pending: Mutex::new(HashMap::new()),
+        restore: Mutex::new(restore),
+        file,
+        exited: Mutex::new(false),
+    });
+    #[cfg(target_os = "macos")]
+    {
+        let handle = app.clone();
+        macos::set_new_tab_action(Box::new(move || new_tab(&handle)));
+    }
+}
+
+fn read_session(path: &Path) -> Option<Session> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let session = parse_session(&text);
+    if session.is_none() {
+        dlog!("ignoring an unreadable {SESSION_FILE}");
+    }
+    session
+}
+
+fn write_session(path: &Path, session: &Session) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let json = serde_json::to_vec_pretty(session).map_err(std::io::Error::other)?;
+    // Written aside and renamed over, so a crash mid-write leaves the old file.
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, json)?;
+    std::fs::rename(&tmp, path)
+}
+
+/// Set up a window's builder: the shared tabbing identifier, and hidden
+/// when it is being opened as a tab, until `built` joins it to its group.
+pub fn prepare<'a, R: Runtime, M: Manager<R>>(
+    app: &AppHandle<R>,
+    label: &str,
+    builder: WebviewWindowBuilder<'a, R, M>,
+) -> WebviewWindowBuilder<'a, R, M> {
+    #[cfg(target_os = "macos")]
+    {
+        let as_tab = app
+            .try_state::<Tabs>()
+            .is_some_and(|t| lock(&t.pending).contains_key(label));
+        let builder = builder.tabbing_identifier(TABBING_ID);
+        if as_tab {
+            builder.visible(false)
+        } else {
+            builder
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, label);
+        builder
+    }
+}
+
+/// After a window is built: on macOS, give its class the tab bar's "+"
+/// action, and join it to the window it was opened as a tab of, then show
+/// it. AppKit is only touched on the main thread.
+pub fn built<R: Runtime>(window: &WebviewWindow<R>) {
+    #[cfg(target_os = "macos")]
+    {
+        let target = window
+            .try_state::<Tabs>()
+            .and_then(|t| lock(&t.pending).remove(window.label()));
+        let window = window.clone();
+        let app = window.app_handle().clone();
+        let result = app.run_on_main_thread(move || {
+            macos::install_new_tab_action(&window);
+            if let Some(target) = target {
+                macos::join(&window, &target);
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        });
+        if let Err(e) = result {
+            dlog!("could not set up the window's tab: {e}");
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+}
+
+/// Open `url` in a new numbered window, as a tab of window `tab_of` where
+/// there are native tabs and that window is still open. Returns the new
+/// window's label. Never call it from a webview or menu callback: building a
+/// window there deadlocks on Windows.
+pub fn open_tab<R: Runtime>(app: &AppHandle<R>, url: Url, tab_of: Option<&str>) -> Option<String> {
+    let seq = app
+        .state::<AppState>()
+        .window_seq
+        .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let label = format!("window-{seq}");
+    let tabs = app.try_state::<Tabs>();
+    if cfg!(target_os = "macos") {
+        if let (Some(tabs), Some(target)) = (&tabs, tab_of) {
+            if app.get_webview_window(target).is_some() {
+                lock(&tabs.pending).insert(label.clone(), target.to_string());
+            }
+        }
+    }
+    match crate::build_window(app, &label, WebviewUrl::External(url)) {
+        Ok(_) => Some(label),
+        Err(e) => {
+            if let Some(tabs) = &tabs {
+                lock(&tabs.pending).remove(&label);
+            }
+            dlog!("could not open a new tab: {e}");
+            None
+        }
+    }
+}
+
+/// File › New Tab and the tab bar's "+": a tab of the focused window at the
+/// server's root, as New Window opens. With no server chosen there is
+/// nothing to open but the picker the main window already shows.
+pub fn new_tab<R: Runtime>(app: &AppHandle<R>) {
+    match app.state::<AppState>().frontend() {
+        Some(frontend) => {
+            let target = crate::focused_window(app).map(|w| w.label().to_string());
+            let url = frontend.join("/").unwrap_or(frontend);
+            let app = app.clone();
+            // Off the menu callback, as New Window is.
+            tauri::async_runtime::spawn(async move {
+                open_tab(&app, url, target.as_deref());
+            });
+        }
+        None => crate::focus_main(app),
+    }
+}
+
+/// A page finished loading in `window`: the first frontend page of the main
+/// window after launch brings the saved windows back.
+pub fn page_loaded<R: Runtime>(window: &WebviewWindow<R>, on_frontend: bool) {
+    if !on_frontend || window.label() != MAIN_WINDOW {
+        return;
+    }
+    let Some(tabs) = window.try_state::<Tabs>() else {
+        return;
+    };
+    let Some(session) = lock(&tabs.restore).take() else {
+        return;
+    };
+    let app = window.app_handle().clone();
+    // Off the page-load callback: windows are built here.
+    tauri::async_runtime::spawn(async move { restore(&app, &session) });
+}
+
+fn restore<R: Runtime>(app: &AppHandle<R>, session: &Session) {
+    let Some(frontend) = app.state::<AppState>().frontend() else {
+        return;
+    };
+    let groups = restorable(session, &frontend);
+    dlog!(
+        "restoring {} window(s), {} tab(s)",
+        groups.len(),
+        groups.iter().map(|g| g.tabs.len()).sum::<usize>()
+    );
+    let mut focus = Vec::new();
+    for (i, group) in groups.iter().enumerate() {
+        let mut labels: Vec<String> = Vec::new();
+        for (j, raw) in group.tabs.iter().enumerate() {
+            let Ok(url) = Url::parse(raw) else { continue };
+            if i == 0 && j == 0 {
+                if let Some(main) = app.get_webview_window(MAIN_WINDOW) {
+                    if main.url().ok().as_ref() != Some(&url) {
+                        let _ = main.navigate(url);
+                    }
+                    labels.push(MAIN_WINDOW.to_string());
+                    continue;
+                }
+            }
+            // Each tab after the one before it: `addTabbedWindow` puts a tab
+            // right after the window it joins.
+            let previous = labels.last().map(String::as_str);
+            if let Some(label) = open_tab(app, url, previous) {
+                labels.push(label);
+            }
+        }
+        if let Some(selected) = labels.get(group.selected).or(labels.first()) {
+            focus.push(selected.clone());
+        }
+    }
+    // The main window's group last, so it ends up in front. Queued after
+    // the tabs' own joins (`built`), which select the newest tab.
+    if !focus.is_empty() {
+        focus.rotate_left(1);
+    }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        for label in focus {
+            if let Some(window) = handle.get_webview_window(&label) {
+                let _ = window.set_focus();
+            }
+        }
+    });
+}
+
+/// A window closed: save the windows left. Spawned, so the snapshot is not
+/// taken inside the window event.
+pub fn window_destroyed<R: Runtime>(app: &AppHandle<R>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || save(&handle, false));
+    });
+}
+
+/// The app is exiting: save every open window. Runs on the main thread
+/// (`RunEvent::Exit`), where on Cmd+Q the windows are all still open.
+pub fn app_exiting<R: Runtime>(app: &AppHandle<R>) {
+    save(app, true);
+}
+
+/// Write the open windows to `session.json`. Main thread only (AppKit).
+fn save<R: Runtime>(app: &AppHandle<R>, exiting: bool) {
+    let Some(tabs) = app.try_state::<Tabs>() else {
+        return;
+    };
+    let mut exited = lock(&tabs.exited);
+    if *exited {
+        return;
+    }
+    if exiting {
+        *exited = true;
+    }
+    if lock(&tabs.restore).is_some() {
+        // Not restored yet: the file still holds windows to bring back.
+        return;
+    }
+    let (Some(file), Some(frontend)) = (&tabs.file, app.state::<AppState>().frontend()) else {
+        return;
+    };
+    let session = session_from_windows(&frontend, &open_windows(app));
+    if let Err(e) = write_session(file, &session) {
+        dlog!("could not save the open windows: {e}");
+    }
+}
+
+/// The open windows with their tab groups. Main thread only.
+fn open_windows<R: Runtime>(app: &AppHandle<R>) -> Vec<OpenWindow> {
+    let windows = app.webview_windows();
+    #[cfg(target_os = "macos")]
+    let groups = macos::tab_groups(&windows);
+    windows
+        .iter()
+        .map(|(label, window)| {
+            #[cfg(target_os = "macos")]
+            let (tabs, selected) = groups.get(label).cloned().unwrap_or_default();
+            #[cfg(not(target_os = "macos"))]
+            let (tabs, selected) = (vec![label.clone()], Some(label.clone()));
+            OpenWindow {
+                label: label.clone(),
+                url: window.url().ok(),
+                tabs,
+                selected,
+            }
+        })
+        .collect()
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+    use objc2::sel;
+    use objc2_app_kit::{NSWindow, NSWindowOrderingMode};
+    use tauri::{Manager, Runtime, WebviewWindow};
+
+    use crate::dlog;
+
+    type Action = Box<dyn Fn() + Send + Sync>;
+
+    static NEW_TAB_ACTION: OnceLock<Action> = OnceLock::new();
+
+    pub fn set_new_tab_action(action: Action) {
+        let _ = NEW_TAB_ACTION.set(action);
+    }
+
+    /// `-[NSResponder newWindowForTab:]`, which the tab bar's "+" sends up
+    /// the responder chain.
+    extern "C-unwind" fn new_window_for_tab(_this: &AnyObject, _cmd: Sel, _sender: *mut AnyObject) {
+        if let Some(action) = NEW_TAB_ACTION.get() {
+            action();
+        }
+    }
+
+    /// `window`'s NSWindow. Main thread only; it lives as long as the window.
+    fn ns_window<R: Runtime>(window: &WebviewWindow<R>) -> Option<&NSWindow> {
+        let ptr = window.ns_window().ok()?;
+        // SAFETY: Tauri hands out the window's live NSWindow, retained by the
+        // window, and this runs on the main thread.
+        unsafe { ptr.cast::<NSWindow>().as_ref() }
+    }
+
+    /// AppKit shows the tab bar's "+" only when something in the responder
+    /// chain implements `newWindowForTab:`. tao's NSWindow subclass does
+    /// not, so the method is added to it, once per class.
+    pub fn install_new_tab_action<R: Runtime>(window: &WebviewWindow<R>) {
+        let Some(ns) = ns_window(window) else {
+            return;
+        };
+        let class: &AnyClass = ns.class();
+        let sel = sel!(newWindowForTab:);
+        if class.responds_to(sel) {
+            return;
+        }
+        type Method = extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject);
+        // SAFETY: the function's signature is the type encoding's
+        // (`v@:@`: void return, self, _cmd, an object), the one
+        // `newWindowForTab:` is declared with; the class is a live,
+        // registered class, and this runs on the main thread.
+        let added = unsafe {
+            let imp = std::mem::transmute::<Method, Imp>(new_window_for_tab);
+            objc2::ffi::class_addMethod(
+                class as *const AnyClass as *mut AnyClass,
+                sel,
+                imp,
+                c"v@:@".as_ptr(),
+            )
+        };
+        if !added.as_bool() {
+            dlog!("could not add the tab bar's + action");
+        }
+    }
+
+    /// Join `window` to the tab group of window `target`, right after it.
+    pub fn join<R: Runtime>(window: &WebviewWindow<R>, target: &str) {
+        let Some(target) = window.app_handle().get_webview_window(target) else {
+            dlog!("the window to open a tab of is gone; opening a window");
+            return;
+        };
+        let (Some(group), Some(tab)) = (ns_window(&target), ns_window(window)) else {
+            return;
+        };
+        let already = group.tabbedWindows().is_some_and(|tabs| {
+            tabs.to_vec()
+                .iter()
+                .any(|w| std::ptr::eq(Retained::as_ptr(w), tab))
+        });
+        if !already {
+            group.addTabbedWindow_ordered(tab, NSWindowOrderingMode::Above);
+        }
+    }
+
+    /// Each window's tab group (labels in tab-bar order) and selected tab,
+    /// by label. Main thread only.
+    #[allow(clippy::type_complexity)]
+    pub fn tab_groups<R: Runtime>(
+        windows: &HashMap<String, WebviewWindow<R>>,
+    ) -> HashMap<String, (Vec<String>, Option<String>)> {
+        let natives: Vec<(&str, &NSWindow)> = windows
+            .iter()
+            .filter_map(|(label, w)| ns_window(w).map(|ns| (label.as_str(), ns)))
+            .collect();
+        let label_of = |ns: &NSWindow| {
+            natives
+                .iter()
+                .find(|(_, other)| std::ptr::eq(*other, ns))
+                .map(|(label, _)| label.to_string())
+        };
+        natives
+            .iter()
+            .map(|(label, ns)| {
+                let (tabs, selected) = match ns.tabGroup() {
+                    Some(group) => (
+                        group
+                            .windows()
+                            .to_vec()
+                            .iter()
+                            .filter_map(|w| label_of(w))
+                            .collect(),
+                        group.selectedWindow().and_then(|w| label_of(&w)),
+                    ),
+                    None => (vec![label.to_string()], Some(label.to_string())),
+                };
+                (label.to_string(), (tabs, selected))
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frontend() -> Url {
+        Url::parse("https://app.example.com").unwrap()
+    }
+
+    fn window(label: &str, url: &str, tabs: &[&str], selected: Option<&str>) -> OpenWindow {
+        OpenWindow {
+            label: label.to_string(),
+            url: Url::parse(url).ok(),
+            tabs: tabs.iter().map(|t| t.to_string()).collect(),
+            selected: selected.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn numbered_windows_keep_no_frame() {
+        assert!(is_sequential_label("window-1"));
+        assert!(is_sequential_label("window-42"));
+        assert!(!is_sequential_label("window-"));
+        assert!(!is_sequential_label("window-a"));
+        assert!(!is_sequential_label("main"));
+        assert!(tracks_window_state("main"));
+        assert!(!tracks_window_state("window-3"));
+    }
+
+    #[test]
+    fn tab_groups_are_saved_in_tab_order_with_the_main_window_first() {
+        let windows = [
+            window(
+                "window-4",
+                "https://app.example.com/d/c",
+                &["window-4"],
+                Some("window-4"),
+            ),
+            window(
+                "window-2",
+                "https://app.example.com/d/b",
+                &["main", "window-3", "window-2"],
+                Some("window-3"),
+            ),
+            window(
+                "main",
+                "https://app.example.com/d/a",
+                &["main", "window-3", "window-2"],
+                Some("window-3"),
+            ),
+            window(
+                "window-3",
+                "https://app.example.com/s/x?tab=2#r",
+                &["main", "window-3", "window-2"],
+                Some("window-3"),
+            ),
+        ];
+        let session = session_from_windows(&frontend(), &windows);
+        assert_eq!(session.version, SESSION_VERSION);
+        assert_eq!(session.server, "https://app.example.com");
+        assert_eq!(
+            session.groups,
+            vec![
+                Group {
+                    tabs: vec![
+                        "https://app.example.com/d/a".into(),
+                        "https://app.example.com/s/x?tab=2#r".into(),
+                        "https://app.example.com/d/b".into(),
+                    ],
+                    selected: 1,
+                },
+                Group {
+                    tabs: vec!["https://app.example.com/d/c".into()],
+                    selected: 0,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn only_frontend_pages_are_saved() {
+        let windows = [
+            window("main", "tauri://localhost/offline.html", &[], None),
+            window("window-1", "https://evil.example/d/a", &[], None),
+            window("window-2", "https://app.example.com/d/b", &[], None),
+        ];
+        let session = session_from_windows(&frontend(), &windows);
+        assert_eq!(
+            session.groups,
+            vec![Group {
+                tabs: vec!["https://app.example.com/d/b".into()],
+                selected: 0,
+            }]
+        );
+        // A group whose selected tab is dropped selects its first.
+        let windows = [
+            window(
+                "main",
+                "tauri://localhost/signin.html",
+                &["main", "window-1"],
+                Some("main"),
+            ),
+            window(
+                "window-1",
+                "https://app.example.com/d/b",
+                &["main", "window-1"],
+                Some("main"),
+            ),
+        ];
+        let session = session_from_windows(&frontend(), &windows);
+        assert_eq!(session.groups[0].selected, 0);
+        assert_eq!(session.groups[0].tabs.len(), 1);
+    }
+
+    #[test]
+    fn a_tab_group_naming_closed_windows_keeps_the_open_ones() {
+        let windows = [window(
+            "window-1",
+            "https://app.example.com/d/a",
+            &["window-9", "window-1"],
+            Some("window-9"),
+        )];
+        let session = session_from_windows(&frontend(), &windows);
+        assert_eq!(
+            session.groups,
+            vec![Group {
+                tabs: vec!["https://app.example.com/d/a".into()],
+                selected: 0,
+            }]
+        );
+    }
+
+    #[test]
+    fn the_session_round_trips_through_json() {
+        let windows = [window("main", "https://app.example.com/d/a", &[], None)];
+        let session = session_from_windows(&frontend(), &windows);
+        let json = serde_json::to_string(&session).unwrap();
+        assert_eq!(parse_session(&json), Some(session.clone()));
+        assert_eq!(restorable(&session, &frontend()), session.groups);
+    }
+
+    #[test]
+    fn a_corrupt_file_is_ignored() {
+        assert_eq!(parse_session(""), None);
+        assert_eq!(parse_session("{"), None);
+        assert_eq!(parse_session("[]"), None);
+        assert_eq!(
+            parse_session(r#"{"version":1,"server":3,"groups":[]}"#),
+            None
+        );
+        assert_eq!(
+            parse_session(r#"{"version":1,"server":"https://a.example","groups":[{"tabs":"x"}]}"#),
+            None
+        );
+    }
+
+    #[test]
+    fn nothing_is_restored_for_another_server_or_version() {
+        let session = Session {
+            version: SESSION_VERSION,
+            server: "https://other.example.com".into(),
+            groups: vec![Group {
+                tabs: vec!["https://other.example.com/d/a".into()],
+                selected: 0,
+            }],
+        };
+        assert!(restorable(&session, &frontend()).is_empty());
+        let session = Session {
+            version: SESSION_VERSION + 1,
+            server: "https://app.example.com".into(),
+            groups: vec![Group {
+                tabs: vec!["https://app.example.com/d/a".into()],
+                selected: 0,
+            }],
+        };
+        assert!(restorable(&session, &frontend()).is_empty());
+    }
+
+    #[test]
+    fn a_restore_drops_foreign_pages_and_keeps_the_selection() {
+        let session = Session {
+            version: SESSION_VERSION,
+            server: "https://app.example.com".into(),
+            groups: vec![
+                Group {
+                    tabs: vec![
+                        "https://evil.example/x".into(),
+                        "not a url".into(),
+                        "https://app.example.com/d/a".into(),
+                        "https://app.example.com/d/b".into(),
+                    ],
+                    selected: 3,
+                },
+                Group {
+                    tabs: vec!["tauri://localhost/index.html".into()],
+                    selected: 0,
+                },
+                Group {
+                    tabs: vec!["https://app.example.com/d/c".into()],
+                    selected: 7,
+                },
+            ],
+        };
+        assert_eq!(
+            restorable(&session, &frontend()),
+            vec![
+                Group {
+                    tabs: vec![
+                        "https://app.example.com/d/a".into(),
+                        "https://app.example.com/d/b".into(),
+                    ],
+                    selected: 1,
+                },
+                Group {
+                    tabs: vec!["https://app.example.com/d/c".into()],
+                    selected: 0,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn at_most_the_cap_is_restored() {
+        let tabs: Vec<String> = (0..15)
+            .map(|i| format!("https://app.example.com/d/{i}"))
+            .collect();
+        let session = Session {
+            version: SESSION_VERSION,
+            server: "https://app.example.com".into(),
+            groups: vec![
+                Group {
+                    tabs: tabs.clone(),
+                    selected: 2,
+                },
+                Group {
+                    tabs: tabs.clone(),
+                    selected: 10,
+                },
+                Group {
+                    tabs: tabs.clone(),
+                    selected: 0,
+                },
+            ],
+        };
+        let groups = restorable(&session, &frontend());
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].tabs.len(), 15);
+        assert_eq!(groups[0].selected, 2);
+        assert_eq!(groups[1].tabs.len(), MAX_RESTORED_TABS - 15);
+        // Its selected tab was cut: the first is selected instead.
+        assert_eq!(groups[1].selected, 0);
+    }
+
+    #[test]
+    fn the_session_file_is_written_whole() {
+        let dir = std::env::temp_dir().join(format!("wb-tabs-test-{}", std::process::id()));
+        let path = dir.join(SESSION_FILE);
+        let session = Session {
+            version: SESSION_VERSION,
+            server: "https://app.example.com".into(),
+            groups: vec![],
+        };
+        write_session(&path, &session).unwrap();
+        assert_eq!(read_session(&path), Some(session));
+        assert!(!path.with_extension("json.tmp").exists());
+        std::fs::write(&path, "garbage").unwrap();
+        assert_eq!(read_session(&path), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
