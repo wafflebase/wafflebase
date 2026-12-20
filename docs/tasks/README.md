@@ -18,7 +18,6 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
-| sidebar search dedupe (2026-12-20) | [20261220-sidebar-search-dedupe-todo.md](./active/20261220-sidebar-search-dedupe-todo.md) | [20261220-sidebar-search-dedupe-lessons.md](./active/20261220-sidebar-search-dedupe-lessons.md) |
 | agent integration messaging (2026-12-19) | [20261219-agent-integration-messaging-todo.md](./active/20261219-agent-integration-messaging-todo.md) | [20261219-agent-integration-messaging-lessons.md](./active/20261219-agent-integration-messaging-lessons.md) |
 | forms datetime (2026-12-19) | [20261219-forms-datetime-todo.md](./active/20261219-forms-datetime-todo.md) | [20261219-forms-datetime-lessons.md](./active/20261219-forms-datetime-lessons.md) |
 | forms slot booking (2026-12-19) | [20261219-forms-slot-booking-todo.md](./active/20261219-forms-slot-booking-todo.md) | [20261219-forms-slot-booking-lessons.md](./active/20261219-forms-slot-booking-lessons.md) |
@@ -65,7 +64,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 755
+- Archived task count: 756
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: sidebar search dedupe (2026-12-20)
+Latest active task: agent integration messaging (2026-12-19)
