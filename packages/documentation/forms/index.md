@@ -16,6 +16,8 @@ Use it to:
 
 The builder has three tabs: **Questions**, **Responses**, and **Settings**. On **Questions**, an outline of sections and questions sits on the left, the selected item in the middle, and a preview of what respondents see on the right.
 
+![Workshop sign-up form on the Questions tab with the outline, the Pick a session question, and the phone preview](/images/forms/index-overview.png)
+
 ## Get started
 
 1. In your workspace, click **New**, then select **New form**. A form named **Untitled form** opens with one question. To start from a ready-made form instead, select **New from template**, such as **Event Registration** or **Customer Feedback**. See [Templates](/collaborate/templates).
@@ -62,7 +64,9 @@ Comments aren't available in the form builder. To discuss responses, comment on 
 
 ## On a phone
 
-On a phone, the outline fills the screen. Tap a question to edit it on its own screen, and tap the back button to return. **Preview**, **Theme**, and **Add editors** are in the **⋮** menu in the header. Respondents can fill in any form on a phone. See [Use Wafflebase on a phone](/start/phone).
+On a phone, the outline fills the screen. Tap a question to edit it on its own screen, and tap the back button to return. **Preview**, **Theme**, **Add editors**, **Version history**, and **Chat** are in the **⋮** menu in the header. A published form also has **Publish again** there, or **Discard changes** when it has unpublished edits. Respondents can fill in any form on a phone. See [Use Wafflebase on a phone](/start/phone).
+
+![Form builder on a phone with the outline filling the screen and Send and the ⋮ menu in the header](/images/forms/index-builder-mobile.png)
 
 ## Reference
 

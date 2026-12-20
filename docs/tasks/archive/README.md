@@ -17,6 +17,7 @@ Total archived tasks: 767
 | desktop mac polish (2026-12-20) | [20261220-desktop-mac-polish-todo.md](./2026/12/20261220-desktop-mac-polish-todo.md) | [20261220-desktop-mac-polish-lessons.md](./2026/12/20261220-desktop-mac-polish-lessons.md) |
 | docs llms txt (2026-12-20) | [20261220-docs-llms-txt-todo.md](./2026/12/20261220-docs-llms-txt-todo.md) | [20261220-docs-llms-txt-lessons.md](./2026/12/20261220-docs-llms-txt-lessons.md) |
 | forms docs (2026-12-20) | [20261220-forms-docs-todo.md](./2026/12/20261220-forms-docs-todo.md) | [20261220-forms-docs-lessons.md](./2026/12/20261220-forms-docs-lessons.md) |
+| forms docs screenshots (2026-12-20) | [20261220-forms-docs-screenshots-todo.md](./2026/12/20261220-forms-docs-screenshots-todo.md) | [20261220-forms-docs-screenshots-lessons.md](./2026/12/20261220-forms-docs-screenshots-lessons.md) |
 | keyboard shortcuts (2026-12-20) | [20261220-keyboard-shortcuts-todo.md](./2026/12/20261220-keyboard-shortcuts-todo.md) | [20261220-keyboard-shortcuts-lessons.md](./2026/12/20261220-keyboard-shortcuts-lessons.md) |
 | release v0.7.0 (2026-12-20) | [20261220-release-v0.7.0-todo.md](./2026/12/20261220-release-v0.7.0-todo.md) | [20261220-release-v0.7.0-lessons.md](./2026/12/20261220-release-v0.7.0-lessons.md) |
 | sharing bulk revoke (2026-12-20) | [20261220-sharing-bulk-revoke-todo.md](./2026/12/20261220-sharing-bulk-revoke-todo.md) | [20261220-sharing-bulk-revoke-lessons.md](./2026/12/20261220-sharing-bulk-revoke-lessons.md) |

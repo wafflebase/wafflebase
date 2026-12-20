@@ -34,7 +34,9 @@ By default, respondents go from one page to the next. You can change where they 
 2. Turn on **Go to section based on answer**.
 3. In the **Go to** select beside each option, pick **Next section**, a section, or **Submit form**.
 
-Respondents who pick that option go to that section, or straight to submit. In the outline, each option shows a badge with where it goes, such as "Goes to section 3 · Equipment".
+![Builder with "How will you join?" selected: In person goes to Section 2 Travel, Remotely to Section 3 Remote setup](/images/forms/sections-and-branching-branch.png)
+
+Respondents who pick that option go to that section, or straight to submit. In the outline, each option shows a badge with where it goes: a section number such as **→ 3**, or **Submit**. Hover the badge to see the full target, such as "Goes to section 3 · Equipment".
 
 ### Set what comes after a section
 

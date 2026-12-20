@@ -145,6 +145,8 @@ Your finished form should have:
 - **Published · Closed** in the header
 - One response on the **Responses** tab, and one matching row on the **Form responses** tab of **Workshop sign-up (Responses)**
 
+![Finished Workshop sign-up form with five questions, the Leaf theme, and Published · Closed in the header](/images/forms/run-a-sign-up-form-final.png)
+
 ## What you learned
 
 - A new question copies the type of the selected one, and **Response validation** checks typed answers such as email addresses.
