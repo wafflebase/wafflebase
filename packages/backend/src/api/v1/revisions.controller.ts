@@ -192,7 +192,7 @@ export class ApiV1RevisionsController {
     });
     if (!CRDT_TYPES.has(meta.type)) {
       throw new BadRequestException(
-        `Revisions are only available on sheet, doc, slides, note and board ` +
+        `Revisions are only available on sheet, doc, slides, note, board and form ` +
           `documents; "${documentId}" is a "${meta.type}" document.`,
       );
     }

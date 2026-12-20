@@ -570,7 +570,7 @@ describe("FormInspector", () => {
     const learn = screen.getByRole("link", {
       name: "Learn more about going to a section based on answers",
     });
-    expect(learn).toHaveAttribute("href", "https://wafflebase.io/docs/forms/#send-respondents-to-a-section");
+    expect(learn).toHaveAttribute("href", "https://wafflebase.io/docs/forms/sections-and-branching#send-respondents-to-a-section");
     expect(learn).toHaveAttribute("target", "_blank");
   });
 
@@ -582,7 +582,7 @@ describe("FormInspector", () => {
     renderInspector("q1", seed);
     expect(
       screen.getByRole("link", { name: "Learn more about pattern validation" }),
-    ).toHaveAttribute("href", "https://wafflebase.io/docs/forms/#check-answers");
+    ).toHaveAttribute("href", "https://wafflebase.io/docs/forms/build-a-form#check-answers");
   });
 
   it("offers no branching switch on a text question", () => {
