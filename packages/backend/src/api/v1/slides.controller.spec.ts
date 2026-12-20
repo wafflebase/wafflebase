@@ -95,7 +95,9 @@ describe('ApiV1SlidesController', () => {
       // passes through no codec — so without a band this writer *commits*
       // `fontSize: 1e9` into real blocks on `root.slides`.
       const { controller, root, slides } = harness();
-      const masters = root.masters as { placeholderStyles: Record<string, Record<string, number>> }[];
+      const masters = root.masters as {
+        placeholderStyles: Record<string, Record<string, number>>;
+      }[];
       for (const style of Object.values(masters[0].placeholderStyles)) {
         style.fontSize = 1e9;
         style.lineHeight = 1e9;
@@ -106,10 +108,14 @@ describe('ApiV1SlidesController', () => {
       const texts = (added?.elements ?? []).filter((e) => e.type === 'text');
       expect(texts.length).toBeGreaterThan(0);
       for (const el of texts) {
-        const blocks = (el.data as { blocks: {
-          style: { lineHeight?: number };
-          inlines: { style: { fontSize?: number } }[];
-        }[] }).blocks;
+        const blocks = (
+          el.data as {
+            blocks: {
+              style: { lineHeight?: number };
+              inlines: { style: { fontSize?: number } }[];
+            }[];
+          }
+        ).blocks;
         expect(blocks[0].inlines[0].style.fontSize).toBe(MAX_FONT_SIZE);
         expect(blocks[0].style.lineHeight).toBe(MAX_LINE_HEIGHT);
       }
@@ -218,6 +224,110 @@ describe('ApiV1SlidesController', () => {
       expect(layouts.find((l) => l.id === 'title-body')).toMatchObject({
         placeholders: ['title', 'body'],
       });
+    });
+
+    it('reports the deck’s slide size, honoring a per-deck height', async () => {
+      const { controller, root } = harness();
+      expect(await controller.layouts(WS, DOC)).toMatchObject({
+        slideWidth: 1920,
+        slideHeight: 1080,
+      });
+      (root.meta as Record<string, unknown>).slideHeight = 1440;
+      expect(await controller.layouts(WS, DOC)).toMatchObject({
+        slideWidth: 1920,
+        slideHeight: 1440,
+      });
+    });
+  });
+
+  describe('setNotes', () => {
+    it('replaces one slide’s notes, one paragraph per line', async () => {
+      const { controller, slides } = harness();
+      const [first, second] = slides();
+      const otherNotes = second.notes;
+      const res = await controller.setNotes(WS, DOC, first.id, {
+        text: 'Open with the churn number.\nPause for questions.',
+      });
+      expect(res).toEqual({
+        id: first.id,
+        notes: 'Open with the churn number.\nPause for questions.',
+      });
+      expect(slides()[0].notes.map((b) => b.inlines[0].text)).toEqual([
+        'Open with the churn number.',
+        'Pause for questions.',
+      ]);
+      expect(slides()[1].notes).toBe(otherNotes);
+    });
+
+    it('clears notes with empty text', async () => {
+      const { controller, slides } = harness();
+      const id = slides()[0].id;
+      await controller.setNotes(WS, DOC, id, { text: 'x' });
+      await controller.setNotes(WS, DOC, id, { text: '' });
+      expect(slides()[0].notes).toEqual([]);
+    });
+
+    it('400s a non-string text and 404s an unknown slide', async () => {
+      const { controller, slides } = harness();
+      for (const body of [undefined, {}, { text: 1 }]) {
+        await expect(
+          controller.setNotes(WS, DOC, slides()[0].id, body),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      }
+      await expect(
+        controller.setNotes(WS, DOC, 'nope', { text: 'x' }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('lint', () => {
+    function addOffSlideBox(root: Record<string, unknown>, slideIndex = 1) {
+      const slide = (root.slides as Slide[])[slideIndex];
+      slide.elements.push({
+        id: 'off',
+        type: 'shape',
+        frame: { x: 2000, y: 200, w: 600, h: 400, rotation: 0 },
+        data: { kind: 'rect', fill: { kind: 'srgb', value: '#ff0000' } },
+      } as Slide['elements'][number]);
+      return slide.id;
+    }
+
+    it('reports findings with 1-based slide numbers, read-only', async () => {
+      const { controller, root, withDocument } = harness();
+      const slideId = addOffSlideBox(root);
+      const { findings } = await controller.lint(WS, DOC);
+      expect(withDocument.mock.calls.at(-1)?.[2]).toMatchObject({
+        syncMode: 'readonly',
+      });
+      expect(findings).toContainEqual(
+        expect.objectContaining({
+          rule: 'out-of-bounds',
+          slide: 2,
+          slideId,
+          elementId: 'off',
+        }),
+      );
+    });
+
+    it('narrows to one slide and to the named rules', async () => {
+      const { controller, root } = harness();
+      addOffSlideBox(root);
+      const onFirst = await controller.lint(WS, DOC, '1', 'out-of-bounds');
+      expect(onFirst.findings).toEqual([]);
+      const onSecond = await controller.lint(WS, DOC, '2', 'out-of-bounds');
+      expect(onSecond.findings.map((f) => f.rule)).toEqual(['out-of-bounds']);
+    });
+
+    it('400s an unknown rule or a bad slide number', async () => {
+      const { controller } = harness();
+      await expect(
+        controller.lint(WS, DOC, undefined, 'overflow,nope'),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      for (const slide of ['0', 'x', '1.5']) {
+        await expect(controller.lint(WS, DOC, slide)).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+      }
     });
   });
 });

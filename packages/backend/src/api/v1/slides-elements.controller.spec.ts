@@ -242,4 +242,147 @@ describe('ApiV1SlidesElementsController', () => {
       }
     });
   });
+
+  describe('add', () => {
+    const BOX = { x: 120, y: 200, width: 800, height: 120 };
+    const IMAGE_ID = '0123abcd-0000-4000-8000-0123456789ab.png';
+
+    it('appends a styled text box at the given frame', async () => {
+      const { controller, slideId, slide } = harness();
+      const before = slide().elements.length;
+      const res = await controller.add(WS, DOC, slideId, {
+        type: 'text',
+        ...BOX,
+        text: 'Revenue grew 40%\nChurn fell',
+        fontSize: 32,
+        bold: true,
+        color: '#112233',
+        align: 'center',
+      });
+      expect(res).toMatchObject({
+        kind: 'text',
+        text: 'Revenue grew 40%\nChurn fell',
+        x: 120,
+        y: 200,
+        width: 800,
+        height: 120,
+      });
+      const els = slide().elements;
+      expect(els).toHaveLength(before + 1);
+      const added = els.at(-1) as Element & { type: 'text' };
+      expect(added.id).toBe(res.id);
+      expect(added.data.autofit).toBe('grow');
+      const [first, second] = added.data.blocks;
+      expect(first.inlines[0]).toEqual({
+        text: 'Revenue grew 40%',
+        style: {
+          fontSize: 32,
+          bold: true,
+          color: { kind: 'srgb', value: '#112233' },
+        },
+      });
+      expect(first.style.alignment).toBe('center');
+      expect(second.inlines[0].text).toBe('Churn fell');
+    });
+
+    it('seeds a plain text box from the slide default run', async () => {
+      const { controller, slideId, slide } = harness();
+      await controller.add(WS, DOC, slideId, {
+        type: 'text',
+        ...BOX,
+        text: 'x',
+      });
+      const added = slide().elements.at(-1) as Element & { type: 'text' };
+      expect(added.data.blocks[0].inlines[0].style).toEqual({
+        fontSize: 18,
+        color: { kind: 'role', role: 'text' },
+      });
+    });
+
+    it('adds a shape with theme fill, or a given fill and label', async () => {
+      const { controller, slideId, slide } = harness();
+      await controller.add(WS, DOC, slideId, { type: 'shape', ...BOX });
+      const plain = slide().elements.at(-1) as Element & { type: 'shape' };
+      expect(plain.data).toEqual({
+        kind: 'rect',
+        fill: { kind: 'role', role: 'accent1' },
+        stroke: { color: { kind: 'role', role: 'text' }, width: 1 },
+      });
+
+      const res = await controller.add(WS, DOC, slideId, {
+        type: 'shape',
+        ...BOX,
+        shape: 'ellipse',
+        fill: '#ffcc00',
+        text: 'Step 1',
+      });
+      expect(res).toMatchObject({ kind: 'shape', text: 'Step 1' });
+      const labelled = slide().elements.at(-1) as Element & { type: 'shape' };
+      expect(labelled.data.kind).toBe('ellipse');
+      expect(labelled.data.fill).toEqual({ kind: 'srgb', value: '#ffcc00' });
+    });
+
+    it('adds an image from an uploaded image id or an https URL', async () => {
+      const { controller, slideId, slide } = harness();
+      await controller.add(WS, DOC, slideId, {
+        type: 'image',
+        ...BOX,
+        imageId: IMAGE_ID,
+        alt: 'Chart',
+      });
+      const uploaded = slide().elements.at(-1) as Element & { type: 'image' };
+      expect(uploaded.data).toEqual({
+        src: `/api/v1/workspaces/${WS}/images/${IMAGE_ID}`,
+        alt: 'Chart',
+      });
+
+      await controller.add(WS, DOC, slideId, {
+        type: 'image',
+        ...BOX,
+        src: 'https://example.com/logo.png',
+      });
+      const external = slide().elements.at(-1) as Element & { type: 'image' };
+      expect(external.data.src).toBe('https://example.com/logo.png');
+    });
+
+    it('400s an invalid request without writing', async () => {
+      const { controller, slideId, update } = harness();
+      const bad: unknown[] = [
+        undefined,
+        { type: 'chart', ...BOX },
+        { type: 'text', ...BOX },
+        { type: 'text', ...BOX, text: 'x', width: 0 },
+        { type: 'text', ...BOX, text: 'x', x: Number.NaN },
+        { type: 'text', ...BOX, text: 'x', y: 1e9 },
+        { type: 'text', ...BOX, text: 'x', fontSize: 0 },
+        { type: 'text', ...BOX, text: 'x', color: 'red' },
+        { type: 'text', ...BOX, text: 'x', align: 'justify' },
+        { type: 'shape', ...BOX, shape: 'notAShape' },
+        { type: 'image', ...BOX },
+        { type: 'image', ...BOX, src: 'http://example.com/a.png' },
+        { type: 'image', ...BOX, src: 'javascript:alert(1)' },
+        { type: 'image', ...BOX, imageId: '../secret' },
+        {
+          type: 'image',
+          ...BOX,
+          imageId: IMAGE_ID,
+          src: 'https://example.com/a.png',
+        },
+      ];
+      for (const body of bad) {
+        await expect(
+          controller.add(WS, DOC, slideId, body),
+        ).rejects.toBeInstanceOf(BadRequestException);
+      }
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('404s an unknown slide without writing', async () => {
+      const { controller, update } = harness();
+      await expect(
+        controller.add(WS, DOC, 'nope', { type: 'text', ...BOX, text: 'x' }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(update).not.toHaveBeenCalled();
+    });
+  });
 });

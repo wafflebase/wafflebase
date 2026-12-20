@@ -63,6 +63,8 @@ describe('tool catalog', () => {
     'list_revisions',
     'forms_status',
     'forms_responses',
+    'slides_list_layouts',
+    'slides_lint',
   ];
   const WRITE = [
     'create_document',
@@ -77,6 +79,10 @@ describe('tool catalog', () => {
     'comment_add',
     'snapshot_document',
     'forms_publish',
+    'slides_add_element',
+    'slides_set_notes',
+    'slides_duplicate_slide',
+    'slides_move_slide',
   ];
   const SENSITIVE = [
     'docs_delete_block',
@@ -93,6 +99,7 @@ describe('tool catalog', () => {
     'docs_replace_text',
     'notes_replace_text',
     'slides_set_text',
+    'slides_set_notes',
   ];
 
   it('exposes exactly the design-doc tools, each with a title', () => {

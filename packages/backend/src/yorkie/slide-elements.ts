@@ -1,6 +1,12 @@
 import { DEFAULT_BLOCK_STYLE, generateBlockId } from '@wafflebase/docs';
 import type { Block, BlockType, InlineStyle } from '@wafflebase/docs';
-import type { Element, Slide } from '@wafflebase/slides';
+import { makeDefaultSlidesTextBlock } from '@wafflebase/slides';
+import type {
+  Element,
+  ElementInit,
+  ShapeKind,
+  Slide,
+} from '@wafflebase/slides';
 import { unwrapJson } from './yorkie-json';
 
 /**
@@ -238,4 +244,152 @@ function findProxyElement(
     }
   }
   return undefined;
+}
+
+// --- adding elements ---------------------------------------------------------
+
+/**
+ * The shapes `POST …/elements` can add: the common basic shapes and block
+ * arrows a generated deck reaches for. The engine knows ~180 presets; the
+ * rest stay reachable through `PUT …/content`.
+ */
+export const ADDABLE_SHAPE_KINDS = [
+  'rect',
+  'roundRect',
+  'ellipse',
+  'triangle',
+  'diamond',
+  'pentagon',
+  'hexagon',
+  'chevron',
+  'rightArrow',
+  'leftArrow',
+  'upArrow',
+  'downArrow',
+  'star5',
+  'cloud',
+  'heart',
+] as const satisfies readonly ShapeKind[];
+
+export type AddableShapeKind = (typeof ADDABLE_SHAPE_KINDS)[number];
+
+/** How a new element's text looks. Colors are `#RRGGBB`. */
+export type NewTextStyle = {
+  fontSize?: number;
+  bold?: boolean;
+  color?: string;
+  align?: 'left' | 'center' | 'right';
+};
+
+export type NewFrame = { x: number; y: number; w: number; h: number };
+
+/** A validated `POST …/elements` request. */
+export type NewElementSpec =
+  | ({ type: 'text'; frame: NewFrame; text: string } & NewTextStyle)
+  | ({
+      type: 'shape';
+      frame: NewFrame;
+      shape: AddableShapeKind;
+      text?: string;
+      fill?: string;
+    } & NewTextStyle)
+  | { type: 'image'; frame: NewFrame; src: string; alt?: string };
+
+/**
+ * The element `spec` describes, styled the way the editor's insert tools
+ * style a fresh one (`buildInsertElement`): a text box that grows with its
+ * text, seeded from the slide default run (theme text color, 18 pt); a shape
+ * filled with the theme's first accent and outlined in its text color. Theme
+ * roles rather than fixed colors, so the element follows a theme change.
+ */
+export function buildElementInit(spec: NewElementSpec): ElementInit {
+  const frame = { ...spec.frame, rotation: 0 };
+  switch (spec.type) {
+    case 'text':
+      return {
+        type: 'text',
+        frame,
+        data: { autofit: 'grow', blocks: styledBlocks(spec.text, spec) },
+      };
+    case 'shape':
+      return {
+        type: 'shape',
+        frame,
+        data: {
+          kind: spec.shape,
+          fill: spec.fill
+            ? { kind: 'srgb', value: spec.fill }
+            : { kind: 'role', role: 'accent1' },
+          stroke: { color: { kind: 'role', role: 'text' }, width: 1 },
+          ...(spec.text
+            ? { text: { blocks: styledBlocks(spec.text, spec) } }
+            : {}),
+        },
+      };
+    case 'image':
+      return {
+        type: 'image',
+        frame,
+        data: { src: spec.src, ...(spec.alt ? { alt: spec.alt } : {}) },
+      };
+  }
+}
+
+function styledBlocks(text: string, style: NewTextStyle): Block[] {
+  const seed = makeDefaultSlidesTextBlock();
+  const run = seed.inlines[0].style as Record<string, unknown>;
+  if (style.fontSize !== undefined) run.fontSize = style.fontSize;
+  if (style.bold) run.bold = true;
+  if (style.color) run.color = { kind: 'srgb', value: style.color };
+  if (style.align) seed.style = { ...seed.style, alignment: style.align };
+  return textToBlocks(text, [seed]);
+}
+
+/**
+ * Append `element` to the top level of one slide on the live root. Must run
+ * inside `doc.update`. One `push` onto that slide's `elements`, as
+ * `YorkieSlidesStore.addElement` does, so a concurrent edit to any other
+ * element of the slide survives. Returns whether the slide was found.
+ */
+export function pushSlideElement(
+  slides: Iterable<{ id?: unknown; elements?: { push(el: unknown): unknown } }>,
+  slideId: string,
+  element: Element,
+): boolean {
+  for (const s of slides) {
+    if (s.id !== slideId) continue;
+    if (s.elements) s.elements.push(element);
+    else (s as { elements?: unknown }).elements = [element];
+    return true;
+  }
+  return false;
+}
+
+// --- speaker notes -----------------------------------------------------------
+
+/**
+ * `text` as speaker-note blocks: one paragraph per line, styled like the
+ * slide's current first note run when it has one. Empty text clears them.
+ */
+export function textToNotes(text: string, current: Block[]): Block[] {
+  if (text === '') return [];
+  return textToBlocks(text, current);
+}
+
+/**
+ * Write one slide's speaker notes on the live root. Must run inside
+ * `doc.update`. Assigns that slide's `notes` field alone — the write
+ * `YorkieSlidesStore.withNotes` makes. Returns whether the slide was found.
+ */
+export function writeSlideNotes(
+  slides: Iterable<{ id?: unknown; notes?: unknown }>,
+  slideId: string,
+  notes: Block[],
+): boolean {
+  for (const s of slides) {
+    if (s.id !== slideId) continue;
+    s.notes = notes;
+    return true;
+  }
+  return false;
 }
